@@ -1,7 +1,7 @@
 use crate::{
     error::{ParseError, TokenResult},
     lexer::{Lexer, is_digit},
-    token::{Literal, Token, TokenKind, symbol::Symbol},
+    token::{Literal, Token, TokenKind},
 };
 
 impl<'src> Lexer<'src> {

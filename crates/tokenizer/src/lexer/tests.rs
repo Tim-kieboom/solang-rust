@@ -11,6 +11,7 @@ use crate::{
 enum T {
     Symbol(&'static str),
     Keyword(&'static str),
+    InternalType(&'static str),
     Ident(String),
     Int(i64),
     Uint(u64),
@@ -32,6 +33,7 @@ fn simplify(kind: &TokenKind) -> T {
     match kind {
         TokenKind::Symbol(s) => T::Symbol(s.as_str()),
         TokenKind::Keyword(k) => T::Keyword(k.as_str()),
+        TokenKind::InternalType(ty) => T::InternalType(ty.as_str()),
         TokenKind::Ident(i) => T::Ident(i.str.to_string()),
         TokenKind::EndLine => T::EndLine,
         TokenKind::Literal(Literal::Int(v)) => T::Int(*v),
@@ -176,6 +178,28 @@ fn identifier_stops_at_symbol() {
 #[test]
 fn single_char_identifier_at_end_of_input() {
     assert_eq!(lex("x"), vec![id("x")]);
+}
+
+#[test]
+fn every_internal_type_lexes_to_internal_type_token() {
+    use crate::token::internal_type::InternalType;
+
+    for name in InternalType::STRING_VALUES {
+        assert_eq!(lex(name), vec![T::InternalType(name)], "type {name:?}");
+    }
+}
+
+#[test]
+fn internal_type_name_prefix_is_an_identifier() {
+    assert_eq!(lex("u8x u16_ boolean"), vec![id("u8x"), id("u16_"), id("boolean")]);
+}
+
+#[test]
+fn internal_type_in_parameter_list() {
+    assert_eq!(
+        lex("a u8, b bool"),
+        vec![id("a"), T::InternalType("u8"), T::Symbol(","), id("b"), T::InternalType("bool")]
+    );
 }
 
 // ---------- numbers ----------

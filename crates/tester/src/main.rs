@@ -6,10 +6,10 @@ use std::{
 use error::MolResult;
 use tokenizer::declare_store::DeclareStore;
 
-const SOURCE: &[u8] = include_bytes!("../molSrc/main.sol");
+const SOURCE: &[u8] = include_bytes!("../../../testMol/main.sol");
 const PATH: LazyLock<PathBuf> = LazyLock::new(|| {
     let mut this_folder = Path::new(file!()).parent().unwrap().to_path_buf();
-    this_folder.push("../molSrc/main.sol");
+    this_folder.push("../../../testMol/main.sol");
     this_folder
 });
 
@@ -28,5 +28,3 @@ fn run(source: &[u8], store: &mut DeclareStore) -> MolResult {
     }
     Ok(())
 }
-// crates/tester/src/main.rs:6:21 cannot call
-// conditionally-const associated function `Path::new::<str>` in constants

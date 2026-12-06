@@ -55,5 +55,6 @@ define_str_enum! {
         CurlyClose => "}",
         SquareOpen => "[",
         SquareClose => "]",
+
     }
 }

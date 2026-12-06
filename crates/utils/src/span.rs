@@ -3,7 +3,6 @@ use std::fmt::Display;
 use crate::impl_sol_ids;
 
 impl_sol_ids!(FileId);
-impl_sol_ids!(PackageId);
 
 #[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub struct Span {

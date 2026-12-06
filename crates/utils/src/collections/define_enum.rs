@@ -109,7 +109,6 @@ macro_rules! define_str_enum {
     ) => {
 
         $(#[$enum_doc])*
-        #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
         $vis enum $enum_name {
             $(
                 $(#[$attr])*

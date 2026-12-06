@@ -11,7 +11,7 @@ use utils::{
 
 use crate::{
     error::{TokenError, TokenErrorKind, TokenResult},
-    token::{Ident, Token, TokenKind, keyword::Keyword},
+    token::{Ident, Token, TokenKind, internal_type::InternalType, keyword::Keyword},
 };
 
 pub struct Lexer<'src> {
@@ -83,6 +83,10 @@ impl<'src> Lexer<'src> {
         let raw_token = self.raw_token()?;
         if let Ok(keyword) = Keyword::from_str(raw_token) {
             return Ok(self.new_token(TokenKind::Keyword(keyword), start_position));
+        }
+
+        if let Ok(ty) = InternalType::from_str(raw_token) {
+            return Ok(self.new_token(TokenKind::InternalType(ty), start_position));
         }
 
         let span = self.new_span(start_position);

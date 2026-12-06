@@ -1,3 +1,4 @@
+pub mod internal_type;
 pub mod keyword;
 pub mod symbol;
 use std::fmt::Display;
@@ -7,7 +8,7 @@ use utils::{
     span::Span,
 };
 
-use crate::token::{keyword::Keyword, symbol::Symbol};
+use crate::token::{internal_type::InternalType, keyword::Keyword, symbol::Symbol};
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Token {
@@ -28,6 +29,7 @@ pub enum TokenKind {
     Ident(Ident),
     Symbol(Symbol),
     Keyword(Keyword),
+    InternalType(InternalType),
     Literal(Literal),
 }
 
@@ -80,6 +82,7 @@ impl Display for TokenKind {
             TokenKind::Ident(ident) => format_args!("{}", ident).fmt(f),
             TokenKind::Symbol(symbol) => format_args!("{}", symbol).fmt(f),
             TokenKind::Keyword(keyword) => format_args!("{}", keyword).fmt(f),
+            TokenKind::InternalType(ty) => format_args!("{}", ty).fmt(f),
             TokenKind::Literal(literal) => format_args!("{}", literal).fmt(f),
         }
     }
