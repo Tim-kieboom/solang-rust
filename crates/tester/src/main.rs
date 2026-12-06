@@ -23,7 +23,9 @@ fn main() {
 fn run(source: &[u8], store: &mut DeclareStore) -> MolResult {
     let file_id = store.insert_file(&*PATH);
     let mut tokens = tokenizer::parse(source, file_id)?;
-    println!("{:#?}", tokens.to_list()?);
+    for token in tokens.to_list()? {
+        println!("{:<10} {}", token.span.to_string(), token.kind);
+    }
     Ok(())
 }
 // crates/tester/src/main.rs:6:21 cannot call

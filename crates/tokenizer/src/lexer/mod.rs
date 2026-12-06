@@ -39,12 +39,12 @@ impl<'src> Lexer<'src> {
             return Ok(self.new_endfile());
         }
 
-        if let Some(token) = self.parse_whitespace() {
+        if let Some(token) = self.skip_whitespace_and_comment() {
             return Ok(token);
         }
 
-        let start_position = self.span_line;
-        let start_offset = self.offset;
+        let start_position = self.current_start();
+        let start_offset = self.offset - self.current.len_utf8();
 
         match self.current {
             '\'' => return self.parse_char(),
@@ -58,16 +58,14 @@ impl<'src> Lexer<'src> {
             return Ok(symbol);
         }
 
-        let end_offset = if self.offset == start_offset {
-            self.offset + 1
+        let end_offset = self.offset;
+        let raw_token = if end_offset == start_offset {
+            self.source[self.offset].to_string().into_boxed_str()
         } else {
-            self.offset
+            self.get_sub_str(&self.source[start_offset..end_offset], start_position)?
+                .to_string()
+                .into_boxed_str()
         };
-
-        let raw_token = self
-            .get_sub_str(&self.source[start_offset..end_offset], start_position)?
-            .to_string()
-            .into_boxed_str();
 
         Err(self.new_error(TokenErrorKind::InvalidToken(raw_token), start_position))
     }
@@ -81,7 +79,7 @@ impl<'src> Lexer<'src> {
     }
 
     fn parse_raw_ident(&mut self) -> TokenResult<Token> {
-        let start_position = self.span_line;
+        let start_position = self.current_start();
         let raw_token = self.raw_token()?;
         if let Ok(keyword) = Keyword::from_str(raw_token) {
             return Ok(self.new_token(TokenKind::Keyword(keyword), start_position));
@@ -94,7 +92,7 @@ impl<'src> Lexer<'src> {
     }
 
     fn raw_token(&mut self) -> TokenResult<&'src str> {
-        let start_position = self.span_line;
+        let start_position = self.current_start();
         let start = self.offset - self.current.len_utf8();
         while !self.is_end() {
             let ch = self.peek_char().unwrap_or(self.current);
@@ -110,7 +108,15 @@ impl<'src> Lexer<'src> {
         self.get_sub_str(&self.source[start..end], start_position)
     }
 
-    fn parse_whitespace(&mut self) -> Option<Token> {
+    fn skip_whitespace_and_comment(&mut self) -> Option<Token> {
+        if let Some(token) = self.skip_whitespace() {
+            return Some(token);
+        }
+
+        self.skip_comment()
+    }
+
+    fn skip_whitespace(&mut self) -> Option<Token> {
         while self.current.is_whitespace() {
             if let Some(token) = self.try_get_endline() {
                 return Some(token);
@@ -121,22 +127,32 @@ impl<'src> Lexer<'src> {
             }
         }
 
-        self.skip_comment()
+        None
     }
 
     fn try_get_endline(&mut self) -> Option<Token> {
+        const NOT_END_LINE: char = 'd';
+
         if !is_end_line(self.current) {
             return None;
         }
 
-        let start = self.span_line;
-        while is_end_line(self.current) {
+        let peek_is_endln = |this: &Self| {
+            let peek = this.peek_char().unwrap_or(NOT_END_LINE);
+            is_end_line(peek)
+        };
+
+        let start = self.current_start();
+        while peek_is_endln(self) {
             self.span_line.line += 1;
             self.span_line.offset = 0;
 
             let peek = self.peek_char();
             if self.current == '\r' && peek == Some('\n') {
                 self.next_char();
+                if !peek_is_endln(self) {
+                    break;
+                }
             }
 
             if self.next_char().is_none() {
@@ -144,6 +160,8 @@ impl<'src> Lexer<'src> {
             }
         }
 
+        self.span_line.line += 1;
+        self.span_line.offset = 0;
         Some(self.new_token(TokenKind::EndLine, start))
     }
 
@@ -175,7 +193,11 @@ impl<'src> Lexer<'src> {
 
             self.next_char();
             self.next_char();
-            return self.try_get_endline();
+            if let Some(endln) = self.try_get_endline() {
+                return Some(endln);
+            }
+
+            return self.skip_whitespace();
         }
 
         None
@@ -191,6 +213,40 @@ impl<'src> Lexer<'src> {
         is_number_char(self.current, 1) || (self.current == '-' && is_number_char(peek, 2))
     }
 
+    fn peek_multiple_char(&self, n: usize) -> Option<char> {
+        let mut ch = self.current;
+        let mut offset = self.offset;
+        for _ in 0..n {
+            let (peek, size) = char_at(self.source, offset)?;
+            ch = peek;
+            offset += size;
+        }
+
+        Some(ch)
+    }
+
+    #[inline]
+    fn current_start(&self) -> SpanLine {
+        SpanLine {
+            line: self.span_line.line,
+            offset: self.span_line.offset.saturating_sub(1),
+        }
+    }
+
+    #[inline]
+    fn peek_char(&self) -> Option<char> {
+        char_at(self.source, self.offset).map(|(ch, _)| ch)
+    }
+
+    #[inline]
+    fn next_char(&mut self) -> Option<char> {
+        let (ch, size) = char_at(self.source, self.offset)?;
+        self.current = ch;
+        self.offset += size;
+        self.span_line.offset += 1;
+        Some(ch)
+    }
+
     #[inline]
     fn is_dot_float(&self, ch: char, peek: usize) -> bool {
         let Some(peek) = self.peek_multiple_char(peek) else {
@@ -202,7 +258,7 @@ impl<'src> Lexer<'src> {
 
     #[inline]
     fn new_endfile(&self) -> Token {
-        self.new_token(TokenKind::EndFile, self.span_line)
+        self.new_token(TokenKind::EndFile, self.current_start())
     }
 
     #[inline]
@@ -228,32 +284,6 @@ impl<'src> Lexer<'src> {
             path: self.file,
             end: self.span_line,
         }
-    }
-
-    #[inline]
-    fn peek_char(&self) -> Option<char> {
-        char_at(self.source, self.offset).map(|(ch, _)| ch)
-    }
-
-    fn peek_multiple_char(&self, n: usize) -> Option<char> {
-        let mut ch = self.current;
-        let mut offset = self.offset;
-        for _ in 0..n {
-            let (peek, size) = char_at(self.source, offset)?;
-            ch = peek;
-            offset += size;
-        }
-
-        Some(ch)
-    }
-
-    #[inline]
-    fn next_char(&mut self) -> Option<char> {
-        let (ch, size) = char_at(self.source, self.offset)?;
-        self.current = ch;
-        self.offset += size;
-        self.span_line.offset += 1;
-        Some(ch)
     }
 }
 
@@ -311,3 +341,6 @@ fn char_at(bytes: &[u8], index: usize) -> Option<(char, usize)> {
 
     Some((ch, len))
 }
+
+#[cfg(test)]
+mod tests;

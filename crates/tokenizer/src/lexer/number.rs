@@ -6,18 +6,12 @@ use crate::{
 
 impl<'src> Lexer<'src> {
     pub(super) fn parse_number(&mut self) -> TokenResult<Token> {
-        let start_postion = self.span_line;
-        let start = self.offset - 1;
+        const NOT_DIGIT: char = '.';
+
+        let start_postion = self.current_start();
+        let start = self.offset.saturating_sub(1);
         let is_negative = self.current == '-';
-        let mut starts_with_dot = self.current == '.';
-
-        if is_negative {
-            if self.next_char().is_none() {
-                return Ok(self.new_token(TokenKind::Symbol(Symbol::Sub), start_postion));
-            }
-
-            starts_with_dot = self.current == '.';
-        }
+        let starts_with_dot = self.current == '.';
 
         let mut is_float = starts_with_dot;
         loop {
@@ -41,8 +35,8 @@ impl<'src> Lexer<'src> {
             }
 
             is_float = true;
-            let next = self.peek_char();
-            if next.is_none_or(|ch| is_digit(ch)) {
+            let next = self.peek_char().unwrap_or(NOT_DIGIT);
+            if !is_digit(next) {
                 let kind = ParseError::NoDigitAfterDot;
                 return Err(self.new_error(kind, start_postion));
             }

@@ -8,7 +8,7 @@ use crate::{
 
 impl<'src> Lexer<'src> {
     pub(super) fn parse_string(&mut self) -> TokenResult<Token> {
-        let start_position = self.span_line;
+        let start_position = self.current_start();
         let mut first_error = None;
         let mut string_builder = String::new();
 
@@ -27,8 +27,6 @@ impl<'src> Lexer<'src> {
                 Some(ch) => string_builder.push(ch),
                 None => return Err(self.new_error(ParseError::UnterminatedString, start_position)),
             }
-
-            break;
         }
 
         if let Some(err) = first_error {
@@ -41,7 +39,7 @@ impl<'src> Lexer<'src> {
     }
 
     pub(super) fn parse_char(&mut self) -> TokenResult<Token> {
-        let start_position = self.span_line;
+        let start_position = self.current_start();
 
         let Some(ch) = self.next_char() else {
             return Err(self.new_error(ParseError::UnterminatedChar, start_position));
@@ -57,7 +55,7 @@ impl<'src> Lexer<'src> {
     }
 
     fn parse_escape(&mut self) -> TokenResult<char> {
-        let start_position = self.span_line;
+        let start_position = self.current_start();
         let Some(ch) = self.next_char() else {
             return Err(self.new_error(ParseError::UnterminatedString, start_position));
         };

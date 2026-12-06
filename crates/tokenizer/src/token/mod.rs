@@ -70,3 +70,33 @@ impl Display for Ident {
         self.str.fmt(f)
     }
 }
+
+impl Display for TokenKind {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            TokenKind::EndLine => format_args!("\\n").fmt(f),
+            TokenKind::EndFile => format_args!("<end of file>").fmt(f),
+            TokenKind::Invalid(ch) => format_args!("Invalid({ch})").fmt(f),
+            TokenKind::Ident(ident) => format_args!("{}", ident).fmt(f),
+            TokenKind::Symbol(symbol) => format_args!("{}", symbol).fmt(f),
+            TokenKind::Keyword(keyword) => format_args!("{}", keyword).fmt(f),
+            TokenKind::Literal(literal) => format_args!("{}", literal).fmt(f),
+        }
+    }
+}
+
+impl Display for Literal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Literal::Int(num) => format_args!("{num}").fmt(f),
+            Literal::Uint(num) => format_args!("{num}").fmt(f),
+            Literal::Float(num) => format_args!("{num}").fmt(f),
+            Literal::Char(ch) => format_args!("{ch:?}").fmt(f),
+            Literal::Bool(con) => format_args!("{con}").fmt(f),
+            Literal::String(literal_string) => {
+                let tag = if literal_string.fstr { "f" } else { "" };
+                format_args!("{tag}{:?}", literal_string.str).fmt(f)
+            }
+        }
+    }
+}

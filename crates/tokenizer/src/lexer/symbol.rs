@@ -24,7 +24,7 @@ impl<'src> Lexer<'src> {
             return None;
         }
 
-        let start_position = self.span_line;
+        let start_position = self.current_start();
         let start = self.offset - 1;
 
         let max_len = MAX_SYMBOL_LEN.min(self.source.len() - start);
