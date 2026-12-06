@@ -1,8 +1,7 @@
-import {
-    crate.net
-}
+import crate.package
+import crate.package.sub
 
-var := 'f'
+mut var := 'f'
 var = "foo"
 add(a int, b int) int {return a + b}
 add(1, 2)

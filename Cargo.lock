@@ -13,17 +13,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "error"
-version = "0.0.1"
-dependencies = [
- "serde",
- "serde_json",
- "thiserror",
- "tokenizer",
- "utils",
-]
-
-[[package]]
 name = "itoa"
 version = "1.0.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -39,6 +28,7 @@ checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 name = "parser"
 version = "0.0.1"
 dependencies = [
+ "ast",
  "serde",
  "thiserror",
  "tokenizer",
@@ -121,11 +111,12 @@ dependencies = [
 name = "tester"
 version = "0.0.1"
 dependencies = [
- "error",
+ "parser",
  "serde",
  "serde_json",
  "thiserror",
  "tokenizer",
+ "utils",
 ]
 
 [[package]]

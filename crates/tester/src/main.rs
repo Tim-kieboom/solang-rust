@@ -1,9 +1,11 @@
+mod error;
+
 use std::{
     path::{Path, PathBuf},
     sync::LazyLock,
 };
 
-use error::MolResult;
+use crate::error::MolResult;
 use tokenizer::declare_store::DeclareStore;
 
 const SOURCE: &[u8] = include_bytes!("../../../testMol/main.sol");

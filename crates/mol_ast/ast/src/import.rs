@@ -1,9 +1,5 @@
 use tokenizer::token::Ident;
-use utils::{
-    collections::array::Arr,
-    impl_sol_ids,
-    span::{FileId, Span},
-};
+use utils::{collections::array::Arr, span::Span};
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Import {
@@ -25,10 +21,17 @@ pub enum ImportRoot {
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct ImportItem {
+    pub name: Ident,
+    pub alias: Option<Ident>,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub enum ImportTarget {
-    /// no `.this`: the last segment names an item. The resolver reports an error
-    /// if no such item exists (there is no fallback to a package of the same name)
-    Item,
-    /// path ended with `.this`: the last segment names the package itself
-    Package,
+    // import crate.net.{a, b [as c]}
+    Items(Arr<ImportItem>),
+    /// import crate.net.name [as n]
+    Package {
+        alias: Option<Ident>,
+    },
 }
