@@ -21,6 +21,19 @@ pub struct Spanned<T> {
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct Crate {
+    pub id: CrateId,
+    pub root: PackageId,
+    pub packages: IdArena<PackageId, Package>,
+
+    pub expressions: IdArena<ExpressionId, Expression>,
+    pub statements: IdArena<StatementId, Statement>,
+    pub functions: IdArena<FunctionId, Function>,
+    pub types: IdArena<TypeNodeId, TypeNode>,
+    pub bodies: IdArena<BodyId, Body>,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Package {
     pub id: PackageId,
     pub crate_id: CrateId,
@@ -33,17 +46,4 @@ pub struct File {
     pub id: FileId,
     pub imports: Arr<Import>,
     pub items: Arr<StatementId>,
-}
-
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub struct Crate {
-    pub id: CrateId,
-    pub root: PackageId,
-    pub packages: IdArena<PackageId, Package>,
-
-    pub expressions: IdArena<ExpressionId, Expression>,
-    pub statements: IdArena<StatementId, Statement>,
-    pub functions: IdArena<FunctionId, Function>,
-    pub types: IdArena<TypeNodeId, TypeNode>,
-    pub bodies: IdArena<BodyId, Body>,
 }
