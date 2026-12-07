@@ -30,6 +30,7 @@ version = "0.0.1"
 dependencies = [
  "ast",
  "serde",
+ "source",
  "thiserror",
  "tokenizer",
  "utils",
@@ -119,6 +120,7 @@ dependencies = [
 name = "tester"
 version = "0.0.1"
 dependencies = [
+ "ast",
  "parser",
  "serde",
  "serde_json",

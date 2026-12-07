@@ -5,8 +5,9 @@ use std::{
     sync::LazyLock,
 };
 
+use ast::{CrateId, PackageId};
+
 use crate::error::MolResult;
-use tokenizer::declare_store::DeclareStore;
 
 const SOURCE: &[u8] = include_bytes!("../../../testMol/main.sol");
 const PATH: LazyLock<PathBuf> = LazyLock::new(|| {
@@ -16,15 +17,15 @@ const PATH: LazyLock<PathBuf> = LazyLock::new(|| {
 });
 
 fn main() {
-    let mut store = DeclareStore::default();
-    if let Err(err) = run(SOURCE, &mut store) {
-        eprintln!("{}", err.to_display(&store))
+    let mut krate = ast::Crate::new(CrateId::ERROR, PackageId::ERROR);
+    if let Err(err) = run(SOURCE, &mut krate) {
+        eprintln!("{}", err.to_display(&krate.files))
     }
 }
 
-fn run(source: &[u8], store: &mut DeclareStore) -> MolResult {
-    let file_id = store.insert_file(&*PATH);
-    let mut tokens = tokenizer::parse(source, file_id)?;
+fn run(source: &[u8], krate: &mut ast::Crate) -> MolResult {
+    let file_id = krate.insert_file(&*PATH)?;
+    let mut tokens = tokenizer::tokens(source, file_id)?;
     for token in tokens.to_list()? {
         println!("{:<10} {}", token.span.to_string(), token.kind);
     }

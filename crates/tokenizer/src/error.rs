@@ -1,26 +1,27 @@
 use std::num::{ParseFloatError, ParseIntError};
 
 use thiserror::Error;
-use utils::span::Span;
+use utils::{fault::FaultKind, span::Span};
 
-pub type TokenResult<T = ()> = Result<T, TokenError>;
+pub type TokenResult<T = ()> = Result<T, TokenFault>;
 
-pub struct TokenError {
+pub struct TokenFault {
     pub span: Span,
-    pub kind: TokenErrorKind,
+    pub mode: FaultKind,
+    pub kind: TokenFaultKind,
 }
 
-#[derive(Debug, Clone, Error)]
-pub enum TokenErrorKind {
+#[derive(Debug, Clone, Error, serde::Serialize, serde::Deserialize)]
+pub enum TokenFaultKind {
     #[error("{0}")]
-    Utf8(#[from] std::str::Utf8Error),
+    Utf8(Box<str>),
     #[error("{0}")]
     ParseNumber(#[from] ParseError),
     #[error("`{0}` is invalid token")]
     InvalidToken(Box<str>),
 }
 
-#[derive(Debug, Clone, Error)]
+#[derive(Debug, Clone, Error, serde::Serialize, serde::Deserialize)]
 pub enum ParseError {
     #[error("float can not have muliple decimal points")]
     MoreThenOneDot,
@@ -38,7 +39,25 @@ pub enum ParseError {
     UnexpectedEndEscapeInString,
 
     #[error("{0}")]
-    Float(#[from] ParseFloatError),
+    Float(Box<str>),
     #[error("{0}")]
-    Int(#[from] ParseIntError),
+    Int(Box<str>),
+}
+
+impl From<std::str::Utf8Error> for TokenFaultKind {
+    fn from(value: std::str::Utf8Error) -> Self {
+        Self::Utf8(value.to_string().into_boxed_str())
+    }
+}
+
+impl From<ParseFloatError> for ParseError {
+    fn from(value: ParseFloatError) -> Self {
+        Self::Float(value.to_string().into_boxed_str())
+    }
+}
+
+impl From<ParseIntError> for ParseError {
+    fn from(value: ParseIntError) -> Self {
+        Self::Float(value.to_string().into_boxed_str())
+    }
 }

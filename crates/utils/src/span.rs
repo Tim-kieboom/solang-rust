@@ -4,7 +4,7 @@ use crate::impl_sol_ids;
 
 impl_sol_ids!(FileId);
 
-#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Span {
     pub path: FileId,
     pub start: SpanLine,

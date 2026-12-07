@@ -1,7 +1,7 @@
 use utils::define_str_enum;
 
 define_str_enum! {
-    #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+    #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
     pub enum Symbol {
         Add => "+",
         Sub => "-",
@@ -45,7 +45,7 @@ define_str_enum! {
 
         Dot => ".",
         Comma => ",",
-        Colone => ":",
+        Colon => ":",
         SemiColon => ";",
         ELLIPSIS => "...",
 
@@ -56,5 +56,6 @@ define_str_enum! {
         SquareOpen => "[",
         SquareClose => "]",
 
+        Hash => "#",
     }
 }

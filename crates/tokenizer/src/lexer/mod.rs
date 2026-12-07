@@ -10,9 +10,15 @@ use utils::{
 };
 
 use crate::{
-    error::{TokenError, TokenErrorKind, TokenResult},
+    error::{TokenFault, TokenFaultKind, TokenResult},
     token::{Ident, Token, TokenKind, internal_type::InternalType, keyword::Keyword},
 };
+
+pub struct LexerSnapshot {
+    offset: usize,
+    current: char,
+    span_line: SpanLine,
+}
 
 pub struct Lexer<'src> {
     file: FileId,
@@ -32,6 +38,20 @@ impl<'src> Lexer<'src> {
             source,
             file,
         }
+    }
+
+    pub fn save_snapshot(&self) -> LexerSnapshot {
+        LexerSnapshot {
+            offset: self.offset,
+            current: self.current,
+            span_line: self.span_line,
+        }
+    }
+
+    pub fn load_snapshot(&mut self, snapshot: LexerSnapshot) {
+        self.offset = snapshot.offset;
+        self.current = snapshot.current;
+        self.span_line = snapshot.span_line;
     }
 
     pub fn next(&mut self) -> TokenResult<Token> {
@@ -67,7 +87,7 @@ impl<'src> Lexer<'src> {
                 .into_boxed_str()
         };
 
-        Err(self.new_error(TokenErrorKind::InvalidToken(raw_token), start_position))
+        Err(self.new_error(TokenFaultKind::InvalidToken(raw_token), start_position))
     }
 
     pub fn is_end(&self) -> bool {
@@ -75,7 +95,7 @@ impl<'src> Lexer<'src> {
     }
 
     fn get_sub_str<'a>(&self, sub: &'a [u8], span: SpanLine) -> TokenResult<&'a str> {
-        str::from_utf8(sub).map_err(|err| self.new_error(TokenErrorKind::Utf8(err), span))
+        str::from_utf8(sub).map_err(|err| self.new_error(TokenFaultKind::from(err), span))
     }
 
     fn parse_raw_ident(&mut self) -> TokenResult<Token> {
@@ -274,10 +294,11 @@ impl<'src> Lexer<'src> {
     }
 
     #[inline]
-    fn new_error(&self, kind: impl Into<TokenErrorKind>, start: SpanLine) -> TokenError {
-        TokenError {
+    fn new_error(&self, kind: impl Into<TokenFaultKind>, start: SpanLine) -> TokenFault {
+        TokenFault {
             kind: kind.into(),
             span: self.new_span(start),
+            mode: utils::fault::FaultKind::Error,
         }
     }
 

@@ -21,7 +21,7 @@ impl Token {
     }
 }
 
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum TokenKind {
     Invalid(char),
     EndFile,
@@ -33,7 +33,7 @@ pub enum TokenKind {
     Literal(Literal),
 }
 
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Literal {
     Int(i64),
     Uint(u64),
@@ -43,7 +43,7 @@ pub enum Literal {
     String(LiteralString),
 }
 
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct LiteralString {
     pub fstr: bool,
     pub str: SharedStr,
@@ -54,7 +54,7 @@ impl LiteralString {
     }
 }
 
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Ident {
     pub span: Span,
     pub str: SharedStr,

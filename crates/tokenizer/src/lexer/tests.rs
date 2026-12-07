@@ -1,7 +1,7 @@
 use utils::span::FileId;
 
 use crate::{
-    error::{ParseError, TokenErrorKind},
+    error::{ParseError, TokenFaultKind},
     lexer::Lexer,
     token::{Literal, TokenKind},
 };
@@ -46,7 +46,7 @@ fn simplify(kind: &TokenKind) -> T {
 }
 
 /// Lex everything, returning tokens up to (excluding) EndFile, or the first error.
-fn try_lex(src: &str) -> Result<Vec<T>, TokenErrorKind> {
+fn try_lex(src: &str) -> Result<Vec<T>, TokenFaultKind> {
     let mut lexer = Lexer::new(src.as_bytes(), FileId::ERROR);
     let mut out = Vec::new();
     // guard against infinite loops in a broken lexer
@@ -69,7 +69,7 @@ fn lex(src: &str) -> Vec<T> {
     }
 }
 
-fn lex_err(src: &str) -> TokenErrorKind {
+fn lex_err(src: &str) -> TokenFaultKind {
     match try_lex(src) {
         Ok(tokens) => panic!("expected error for {src:?}, got {tokens:?}"),
         Err(err) => err,
@@ -125,14 +125,14 @@ fn declare_and_assign_are_distinct() {
 #[test]
 fn unknown_ascii_char_is_invalid_token() {
     match lex_err("@") {
-        TokenErrorKind::InvalidToken(raw) => assert_eq!(&*raw, "@"),
+        TokenFaultKind::InvalidToken(raw) => assert_eq!(&*raw, "@"),
         other => panic!("wrong error: {other}"),
     }
 }
 
 #[test]
 fn non_ascii_symbol_char_is_invalid_token() {
-    assert!(matches!(lex_err("€"), TokenErrorKind::InvalidToken(_)));
+    assert!(matches!(lex_err("€"), TokenFaultKind::InvalidToken(_)));
 }
 
 // ---------- identifiers & keywords ----------
@@ -248,7 +248,7 @@ fn max_u64_is_accepted() {
 fn u64_overflow_is_an_error() {
     assert!(matches!(
         lex_err("18446744073709551616"),
-        TokenErrorKind::ParseNumber(ParseError::Int(_))
+        TokenFaultKind::ParseNumber(ParseError::Int(_))
     ));
 }
 
@@ -261,7 +261,7 @@ fn i64_min_is_accepted() {
 fn two_dots_in_number_is_an_error() {
     assert!(matches!(
         lex_err("1.2.3"),
-        TokenErrorKind::ParseNumber(ParseError::MoreThenOneDot)
+        TokenFaultKind::ParseNumber(ParseError::MoreThenOneDot)
     ));
 }
 
@@ -269,7 +269,7 @@ fn two_dots_in_number_is_an_error() {
 fn trailing_dot_in_number_is_an_error() {
     assert!(matches!(
         lex_err("1."),
-        TokenErrorKind::ParseNumber(ParseError::NoDigitAfterDot)
+        TokenFaultKind::ParseNumber(ParseError::NoDigitAfterDot)
     ));
 }
 
@@ -329,7 +329,7 @@ fn char_hex_escape() {
 fn unterminated_char_is_an_error() {
     assert!(matches!(
         lex_err("'a"),
-        TokenErrorKind::ParseNumber(ParseError::UnterminatedChar)
+        TokenFaultKind::ParseNumber(ParseError::UnterminatedChar)
     ));
 }
 
@@ -337,7 +337,7 @@ fn unterminated_char_is_an_error() {
 fn char_with_two_chars_is_an_error() {
     assert!(matches!(
         lex_err("'ab'"),
-        TokenErrorKind::ParseNumber(ParseError::UnterminatedChar)
+        TokenFaultKind::ParseNumber(ParseError::UnterminatedChar)
     ));
 }
 
@@ -345,7 +345,7 @@ fn char_with_two_chars_is_an_error() {
 fn lone_quote_at_end_is_an_error() {
     assert!(matches!(
         lex_err("'"),
-        TokenErrorKind::ParseNumber(ParseError::UnterminatedChar)
+        TokenFaultKind::ParseNumber(ParseError::UnterminatedChar)
     ));
 }
 
@@ -353,7 +353,7 @@ fn lone_quote_at_end_is_an_error() {
 fn unknown_char_escape_is_an_error() {
     assert!(matches!(
         lex_err(r"'\q'"),
-        TokenErrorKind::ParseNumber(ParseError::UnknownEscapeInString('q'))
+        TokenFaultKind::ParseNumber(ParseError::UnknownEscapeInString('q'))
     ));
 }
 
@@ -401,7 +401,7 @@ fn two_strings_in_a_row() {
 fn unterminated_string_is_an_error() {
     assert!(matches!(
         lex_err(r#""abc"#),
-        TokenErrorKind::ParseNumber(ParseError::UnterminatedString)
+        TokenFaultKind::ParseNumber(ParseError::UnterminatedString)
     ));
 }
 
@@ -409,7 +409,7 @@ fn unterminated_string_is_an_error() {
 fn unknown_string_escape_is_an_error() {
     assert!(matches!(
         lex_err(r#""\q""#),
-        TokenErrorKind::ParseNumber(ParseError::UnknownEscapeInString('q'))
+        TokenFaultKind::ParseNumber(ParseError::UnknownEscapeInString('q'))
     ));
 }
 
@@ -417,7 +417,7 @@ fn unknown_string_escape_is_an_error() {
 fn invalid_hex_digit_in_escape_is_an_error() {
     assert!(matches!(
         lex_err(r#""\xZZ""#),
-        TokenErrorKind::ParseNumber(ParseError::UnknownEscapeInString('Z'))
+        TokenFaultKind::ParseNumber(ParseError::UnknownEscapeInString('Z'))
     ));
 }
 
@@ -425,7 +425,7 @@ fn invalid_hex_digit_in_escape_is_an_error() {
 fn surrogate_escape_is_an_error() {
     assert!(matches!(
         lex_err(r#""\ud800""#),
-        TokenErrorKind::ParseNumber(ParseError::InvalidEscapeInString(0xd800))
+        TokenFaultKind::ParseNumber(ParseError::InvalidEscapeInString(0xd800))
     ));
 }
 
@@ -435,7 +435,7 @@ fn truncated_hex_escape_is_an_error() {
     assert!(
         matches!(
             res,
-            TokenErrorKind::ParseNumber(ParseError::UnterminatedString)
+            TokenFaultKind::ParseNumber(ParseError::UnterminatedString)
         ),
         "{:?}",
         res

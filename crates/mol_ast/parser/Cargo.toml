@@ -10,4 +10,5 @@ serde = { workspace = true }
 thiserror = { workspace = true }
 ast = { path = "../ast" }
 utils = { path = "../../utils" }
+source = { path = "../../source" }
 tokenizer = { path = "../../tokenizer" }

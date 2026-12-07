@@ -1,16 +1,20 @@
 use crate::{
-    error::TokenResult,
-    lexer::Lexer,
+    error::{TokenFault, TokenResult},
+    lexer::{Lexer, LexerSnapshot},
     token::{Token, TokenKind},
 };
 use utils::span::{FileId, Span};
-pub mod declare_store;
 pub mod error;
 mod lexer;
 pub mod token;
 
-pub fn parse<'src>(source: &'src [u8], file: FileId) -> TokenResult<TokenStream<'src>> {
+pub fn tokens<'src>(source: &'src [u8], file: FileId) -> TokenResult<TokenStream<'src>> {
     TokenStream::new(source, file)
+}
+
+pub struct Snapshot {
+    lexer: LexerSnapshot,
+    current: Token,
 }
 
 pub struct TokenStream<'src> {
@@ -27,10 +31,33 @@ impl<'src> TokenStream<'src> {
         Ok(this)
     }
 
+    pub fn save_snapshot(&self) -> Snapshot {
+        Snapshot {
+            lexer: self.lexer.save_snapshot(),
+            current: self.current.clone(),
+        }
+    }
+
+    pub fn load_snapshot(&mut self, snapshot: Snapshot) {
+        self.lexer.load_snapshot(snapshot.lexer);
+        self.current = snapshot.current;
+    }
+
     pub fn advance(&mut self) -> TokenResult {
-        let token = self.lexer.next()?;
-        self.current = token;
+        self.current = self.lexer.next()?;
         Ok(())
+    }
+
+    pub fn consume_advance(&mut self) -> (Token, Option<TokenFault>) {
+        use std::mem::swap;
+
+        let mut consume_token = Token::new(TokenKind::EndLine, Span::new_error());
+        swap(&mut self.current, &mut consume_token);
+        if let Err(err) = self.advance() {
+            (consume_token, Some(err))
+        } else {
+            (consume_token, None)
+        }
     }
 
     pub fn current(&self) -> &Token {

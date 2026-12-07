@@ -12,3 +12,4 @@ thiserror = { workspace = true }
 utils = { path = "../utils" }
 tokenizer = { path = "../tokenizer" }
 parser = { path = "../mol_ast/parser" }
+ast = { path = "../mol_ast/ast" }
