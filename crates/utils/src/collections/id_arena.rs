@@ -35,6 +35,13 @@ impl<Id: ArenaId, T> IdArena<Id, T> {
         id
     }
 
+    pub fn alloc_new(&mut self, ctor: impl FnOnce(Id) -> T) -> Id {
+        let id = self.ids.alloc();
+        let node = ctor(id);
+        self.nodes.insert(id, node);
+        id
+    }
+
     pub fn len(&self) -> usize {
         self.nodes.len()
     }
@@ -53,6 +60,14 @@ impl<Id: ArenaId, T> IdArena<Id, T> {
 
     pub fn get(&self, id: Id) -> Result<&T, IdArenaError<Id>> {
         self.nodes.get(id).ok_or(IdArenaError::NotFound(id))
+    }
+
+    pub fn force_get_mut(&mut self, id: Id) -> &mut T {
+        self.get_mut(id).expect("should have id")
+    }
+
+    pub fn force_get(&self, id: Id) -> &T {
+        self.get(id).expect("should have id")
     }
 }
 impl<Id: ArenaId, T> Default for IdArena<Id, T> {

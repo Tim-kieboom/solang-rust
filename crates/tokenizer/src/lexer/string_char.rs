@@ -1,4 +1,4 @@
-use utils::span::SpanLine;
+use utils::{collections::shared_str::SharedStrFactory, span::SpanLine};
 
 use crate::{
     error::{ParseError, TokenResult},
@@ -7,7 +7,10 @@ use crate::{
 };
 
 impl<'src> Lexer<'src> {
-    pub(super) fn parse_string(&mut self) -> TokenResult<Token> {
+    pub(super) fn parse_string(
+        &mut self,
+        str_factory: &mut SharedStrFactory,
+    ) -> TokenResult<Token> {
         let start_position = self.current_start();
         let mut first_error = None;
         let mut string_builder = String::new();
@@ -32,7 +35,7 @@ impl<'src> Lexer<'src> {
         if let Some(err) = first_error {
             Err(err)
         } else {
-            let shared = self.str_factory.get_shared_str(&string_builder);
+            let shared = str_factory.get_shared_str(&string_builder);
             let value = Literal::String(LiteralString::new(shared));
             Ok(self.new_token(TokenKind::Literal(value), start_position))
         }

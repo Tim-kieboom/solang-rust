@@ -2,7 +2,8 @@ use std::{fmt::Display, path::Path, sync::Arc};
 
 use thiserror::Error;
 use utils::{
-    collections::id_arena::IdArena,
+    collections::id_arena::{ArenaId, IdArena, IdArenaError},
+    ids::IdAlloc,
     span::{FileId, Span},
 };
 
@@ -27,10 +28,17 @@ pub enum MolErrorKind {
     #[error("{0}")]
     Token(#[from] tokenizer::error::TokenFaultKind),
     #[error("{0}")]
-    Ast(#[from] ast::AstFaultKind),
+    Ast(#[from] ast::FaultKind),
 }
 
 impl MolError {
+    pub fn new_empty_span(kind: MolErrorKind) -> Self {
+        Self {
+            kind,
+            span: Span::new_error(),
+        }
+    }
+
     pub fn to_display<'a>(&'a self, files: &'a IdArena<FileId, Arc<Path>>) -> DisplayError<'a> {
         DisplayError { files, error: self }
     }
@@ -44,8 +52,8 @@ impl<'a> Display for DisplayError<'a> {
         }
     }
 }
-impl From<ast::AstFault> for MolError {
-    fn from(value: ast::AstFault) -> Self {
+impl From<ast::Fault> for MolError {
+    fn from(value: ast::Fault) -> Self {
         Self {
             kind: value.kind.into(),
             span: value.span,

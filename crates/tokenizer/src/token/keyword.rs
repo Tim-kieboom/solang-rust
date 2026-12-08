@@ -1,20 +1,29 @@
 use utils::define_str_enum;
 
 define_str_enum! {
-    #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
     pub enum Keyword {
-        Import => "import",
-        Const => "const",
-        Copy => "copy",
-        Mut => "mut",
-        Pub => "pub",
         As => "as",
-        For => "for",
-        In => "in",
-        If => "if",
-        Else => "else",
-        Match => "match",
+        This => "this",
+        Crate => "crate",
+        Import => "import",
+
+        Pub => "pub",
+        Mut => "mut",
+        Copy => "copy",
+        Const => "const",
+
         True => "true",
         False => "false",
+
+        If => "if",
+        In => "in",
+        For => "for",
+        Else => "else",
+        Match => "match",
+
+        Break => "break",
+        Return => "return",
+        Continue => "continue",
     }
 }

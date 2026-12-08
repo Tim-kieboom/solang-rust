@@ -235,7 +235,6 @@ macro_rules! define_symbols {
     ) => {
 
         $(#[$enum_doc])*
-        #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
         $vis enum $enum_name {
             $(
                 $(#[$attr])*

@@ -28,10 +28,15 @@ pub struct ImportItem {
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub enum ImportTarget {
-    // import crate.net.{a, b [as c]}
-    Items(Arr<ImportItem>),
+    // import crate.net.*
+    Glob,
+    // import crate.net.{this, a, b [as c]}
+    Items {
+        items: Arr<ImportItem>,
+        this: bool,
+    },
     /// import crate.net.name [as n]
     Package {
-        alias: Option<Ident>,
+        name: Ident,
     },
 }

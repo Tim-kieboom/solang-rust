@@ -18,6 +18,10 @@ macro_rules! impl_sol_ids {
             impl $ty {
                 #[allow(unused)]
                 pub const ERROR: $ty = $ty(0);
+
+                pub fn is_error(&self) -> bool {
+                    *self == Self::ERROR
+                }
             }
 
             impl $crate::collections::vec_map::VecMapIndex for $ty {

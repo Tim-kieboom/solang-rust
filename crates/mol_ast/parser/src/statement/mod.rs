@@ -1,15 +1,23 @@
-use ast::{AstResult, Statement, StatementId};
-use tokenizer::token::TokenKind;
+pub mod declare;
+mod import;
+
+use ast::{
+    AssignType, Declare, ExpressionId, Fault, Result, ResultTryErr, Statement, StatementId,
+    StatementKind, TryErr, TryError, TryNotValue, TryOk,
+};
+use tokenizer::token::{Ident, Token, TokenKind, keyword::Keyword};
+use utils::{mol_error_internal, span::Span};
 
 use crate::{
     FileParser,
     utils::{
-        CURLY_CLOSE, CURLY_OPEN, HASH, SEMI_COLON, STAMENT_END_TOKENS, STAMENT_SKIP_TOKENS, STAR,
+        CURLY_CLOSE, CURLY_OPEN, DECLARE, DOT, HASH, ROUND_OPEN, SEMI_COLON, STAMENT_END_TOKENS,
+        STAMENT_SKIP_TOKENS, STAR,
     },
 };
 
 impl<'ctx, 'src> FileParser<'ctx, 'src> {
-    pub fn parse_global_statements(&mut self) {
+    pub(super) fn parse_global_statements(&mut self) {
         self.skip_end_lines();
 
         while !self.current_is(&TokenKind::EndFile) {
@@ -28,12 +36,12 @@ impl<'ctx, 'src> FileParser<'ctx, 'src> {
         }
     }
 
-    pub fn parse_statement_id(&mut self) -> AstResult<StatementId> {
+    pub(super) fn parse_statement_id(&mut self) -> Result<StatementId> {
         let node = self.parse_statement()?;
-        Ok(self.krate.statements.alloc(node))
+        Ok(self.krate_mut().statements.alloc(node))
     }
 
-    pub fn parse_statement(&mut self) -> AstResult<Statement> {
+    pub(super) fn parse_statement(&mut self) -> Result<Statement> {
         let snapshot = self.tokens.save_snapshot();
 
         self.skip_while_any(STAMENT_SKIP_TOKENS);
@@ -47,6 +55,149 @@ impl<'ctx, 'src> FileParser<'ctx, 'src> {
             todo!("deref or deref assign")
         }
 
+        match self.parse_possible_statement(start_span) {
+            Ok(statement) => return Ok(statement),
+            Err(TryError::Error(err)) => return Err(err),
+            Err(TryError::NotValue(_)) => (),
+        }
+
+        match self.parse_expression_id(STAMENT_END_TOKENS) {
+            Ok(id) => {
+                let semicolon = self.ends_semicolon();
+                Ok(self.new_statement_expression(id, semicolon))
+            }
+            Err(err) => {
+                self.tokens.load_snapshot(snapshot);
+                Err(err)
+            }
+        }
+    }
+
+    fn parse_possible_statement(&mut self, start_span: Span) -> ast::TryResult<Statement> {
+        match &self.token().kind {
+            &STAR => unreachable!(),
+            &ROUND_OPEN => self.try_parse_round_open(start_span),
+            &CURLY_OPEN => self.try_parse_curly_open(start_span),
+            TokenKind::Keyword(keyword) => self.try_parse_keyword(*keyword, start_span),
+            TokenKind::Ident(_) | TokenKind::InternalType(_) => {
+                self.try_parse_from_ident(start_span)
+            }
+            _ => TryNotValue(Fault::empty()),
+        }
+    }
+
+    fn try_parse_keyword(
+        &mut self,
+        keyword: Keyword,
+        start_span: Span,
+    ) -> ast::TryResult<Statement> {
+        TryOk(match keyword {
+            Keyword::Import => {
+                self.parse_import().try_err()?;
+                return TryOk(Statement::new(
+                    StatementKind::Import,
+                    self.span_combine(start_span),
+                ));
+            }
+            Keyword::Pub => todo!(),
+            Keyword::Mut => todo!(),
+            Keyword::Const => todo!(),
+            Keyword::True => todo!(),
+            Keyword::False => todo!(),
+            Keyword::If => todo!(),
+            Keyword::For => todo!(),
+            Keyword::Else => todo!(),
+            Keyword::Match => todo!(),
+            Keyword::Break => todo!(),
+            Keyword::Return => todo!(),
+            Keyword::Continue => todo!(),
+            Keyword::This => todo!(),
+
+            Keyword::In | Keyword::As | Keyword::Copy | Keyword::Crate => {
+                return TryErr(ast::Fault::new_error(
+                    ast::FaultKind::Custom(mol_error_internal!(format!(
+                        "keyword '{}' should be parsed in expression not statement",
+                        keyword.as_str()
+                    ))),
+                    Span::new_error(),
+                ));
+            }
+        })
+    }
+
+    fn try_parse_round_open(&mut self, start_span: Span) -> ast::TryResult<Statement> {
+        todo!("impl tuple pattern")
+    }
+
+    fn try_parse_curly_open(&mut self, start_span: Span) -> ast::TryResult<Statement> {
+        todo!("impl named tuple pattern")
+    }
+
+    fn try_parse_from_ident(&mut self, start_span: Span) -> ast::TryResult<Statement> {
+        let ident = self.try_token_as_ident().try_err()?;
+
+        self.inner_parse_from_ident(ident, None, start_span)
+    }
+
+    fn inner_parse_from_ident(
+        &mut self,
+        ident: Ident,
+        ty: Option<Ident>,
+        start_span: Span,
+    ) -> ast::TryResult<Statement> {
+        let peek = self.peek();
+        match &peek.kind {
+            &ROUND_OPEN => self.parse_any_function().try_err(),
+            &DECLARE => self.parse_variable().try_err(),
+            TokenKind::Ident(_) | TokenKind::InternalType(_) => {
+                if ty.is_some() {
+                    return TryErr(Fault::new_error(ast::FaultKind::InvalidForIdent, peek.span));
+                }
+
+                self.bump();
+                let new_type = self.try_token_as_ident().try_err()?;
+                return self.inner_parse_from_ident(ident, Some(new_type), start_span);
+            }
+            &DOT => self.parse_extension_functions(start_span).try_err(),
+            &CURLY_OPEN => self.parse_ident_curly_open(start_span).try_err(),
+            _ => todo!(),
+        }
+    }
+
+    fn parse_ident_curly_open(&mut self, start_span: Span) -> ast::Result<Statement> {
+        let snapshot = self.tokens.save_snapshot();
+        let Ok(type_name) = self.try_token_as_ident() else {
+            self.tokens.load_snapshot(snapshot);
+            return self.parse_assign_or_expression(start_span);
+        };
+
+        match (
+            self.parse_declare_pattern(type_name),
+            try_assign_type(self.token()),
+        ) {
+            (Ok(pattern), Some(AssignType::Assign))
+            | (Ok(pattern), Some(AssignType::Declaration)) => {
+                self.bump();
+                return self.parse_expression_id(STAMENT_END_TOKENS).map(|value| {
+                    self.new_declare(Declare::new(pattern, value), self.span_combine(start_span))
+                });
+            }
+            _ => (),
+        };
+
+        self.tokens.load_snapshot(snapshot);
+        self.parse_assign_or_expression(start_span)
+    }
+
+    fn parse_any_function(&mut self) -> ast::Result<Statement> {
+        todo!()
+    }
+
+    fn parse_variable(&mut self) -> ast::Result<Statement> {
+        todo!()
+    }
+
+    fn parse_extension_functions(&mut self, start_span: Span) -> ast::Result<Statement> {
         todo!()
     }
 
@@ -71,5 +222,40 @@ impl<'ctx, 'src> FileParser<'ctx, 'src> {
                 return;
             }
         }
+    }
+
+    fn new_statement_expression(&self, id: ExpressionId, ends_semicolon: bool) -> Statement {
+        let span = self.force_get_expression(id).span;
+        Statement {
+            span,
+            kind: ast::StatementKind::Expression {
+                value: id,
+                ends_semicolon,
+            },
+        }
+    }
+
+    fn new_declare(&self, declare: Declare, span: Span) -> Statement {
+        Statement {
+            span,
+            kind: ast::StatementKind::Declare(declare),
+        }
+    }
+
+    fn new_assign(&self, left: ExpressionId, right: ExpressionId) -> Statement {
+        let lspan = self.force_get_expression(left).span;
+        let rspan = self.force_get_expression(right).span;
+
+        Statement {
+            span: lspan.combine(rspan),
+            kind: ast::StatementKind::Assign { left, right },
+        }
+    }
+}
+
+fn try_assign_type(token: &Token) -> Option<AssignType> {
+    match token.kind {
+        TokenKind::Symbol(symbol) => AssignType::from_symbool(symbol),
+        _ => None,
     }
 }

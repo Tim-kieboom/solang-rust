@@ -20,19 +20,18 @@ pub struct LexerSnapshot {
     span_line: SpanLine,
 }
 
+#[derive(Debug, Clone)]
 pub struct Lexer<'src> {
     file: FileId,
     offset: usize,
     current: char,
     source: &'src [u8],
     span_line: SpanLine,
-    str_factory: SharedStrFactory,
 }
 impl<'src> Lexer<'src> {
     pub fn new(source: &'src [u8], file: FileId) -> Self {
         Self {
             span_line: SpanLine { line: 1, offset: 0 },
-            str_factory: SharedStrFactory::new(),
             current: 0 as char,
             offset: 0,
             source,
@@ -54,7 +53,7 @@ impl<'src> Lexer<'src> {
         self.span_line = snapshot.span_line;
     }
 
-    pub fn next(&mut self) -> TokenResult<Token> {
+    pub fn next(&mut self, str_factory: &mut SharedStrFactory) -> TokenResult<Token> {
         if self.next_char().is_none() {
             return Ok(self.new_endfile());
         }
@@ -68,8 +67,8 @@ impl<'src> Lexer<'src> {
 
         match self.current {
             '\'' => return self.parse_char(),
-            '"' => return self.parse_string(),
-            ch if is_ident_letter(ch) => return self.parse_raw_ident(),
+            '"' => return self.parse_string(str_factory),
+            ch if is_ident_letter(ch) => return self.parse_raw_ident(str_factory),
             _ if self.is_number() => return self.parse_number(),
             _ => (),
         }
@@ -98,7 +97,7 @@ impl<'src> Lexer<'src> {
         str::from_utf8(sub).map_err(|err| self.new_error(TokenFaultKind::from(err), span))
     }
 
-    fn parse_raw_ident(&mut self) -> TokenResult<Token> {
+    fn parse_raw_ident(&mut self, str_factory: &mut SharedStrFactory) -> TokenResult<Token> {
         let start_position = self.current_start();
         let raw_token = self.raw_token()?;
         if let Ok(keyword) = Keyword::from_str(raw_token) {
@@ -110,7 +109,7 @@ impl<'src> Lexer<'src> {
         }
 
         let span = self.new_span(start_position);
-        let ident = Ident::new(&mut self.str_factory, raw_token, span);
+        let ident = Ident::new(str_factory, raw_token, span);
 
         Ok(self.new_token(TokenKind::Ident(ident), start_position))
     }
@@ -298,7 +297,7 @@ impl<'src> Lexer<'src> {
         TokenFault {
             kind: kind.into(),
             span: self.new_span(start),
-            mode: utils::fault::FaultKind::Error,
+            mode: utils::fault::FaultMode::Error,
         }
     }
 

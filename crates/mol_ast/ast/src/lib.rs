@@ -11,6 +11,7 @@ pub use crate::import::*;
 pub use crate::mol_type::*;
 pub use crate::statement::*;
 
+use utils::ids::IdAlloc;
 use utils::{
     collections::{array::Arr, id_arena::IdArena, shared_str::SharedStr},
     impl_sol_ids,
@@ -18,10 +19,16 @@ use utils::{
 };
 
 impl_sol_ids!(PackageId, CrateId);
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Spanned<T> {
     pub kind: T,
     pub span: Span,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct GlobalContext {
+    root: CrateId,
+    crates: IdArena<CrateId, Crate>,
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -37,7 +44,7 @@ pub struct Crate {
     pub types: IdArena<TypeNodeId, TypeNode>,
     pub bodies: IdArena<BodyId, Body>,
 
-    pub faults: Vec<AstFault>,
+    pub faults: Vec<Fault>,
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -55,29 +62,137 @@ pub struct File {
     pub items: Arr<StatementId>,
 }
 
-impl Crate {
-    pub fn new(id: CrateId, root: PackageId) -> Self {
-        Self {
-            id,
-            root,
-            files: IdArena::default(),
-            packages: IdArena::default(),
-            expressions: IdArena::default(),
-            statements: IdArena::default(),
-            functions: IdArena::default(),
-            types: IdArena::default(),
-            bodies: IdArena::default(),
-            faults: vec![],
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum TypeModifier {
+    /// is mutable
+    Mut,
+    /// is immutable
+    Immut,
+    /// is compiletime
+    Comptime,
+}
+impl TypeModifier {
+    pub fn to_mutable(&self) -> Mutable {
+        if *self == TypeModifier::Mut {
+            Mutable::Mut
+        } else {
+            Mutable::Immut
         }
     }
+}
 
-    pub fn insert_file(&mut self, path: impl AsRef<Path>) -> AstResult<FileId> {
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum Mutable {
+    Mut,
+    Immut,
+}
+impl Mutable {
+    pub fn is_mut(&self) -> bool {
+        matches!(self, Mutable::Mut)
+    }
+    pub fn to_type_modifier(&self) -> TypeModifier {
+        if self.is_mut() {
+            TypeModifier::Mut
+        } else {
+            TypeModifier::Immut
+        }
+    }
+}
+
+impl<T> Spanned<T> {
+    pub fn new(value: T, span: Span) -> Self {
+        Self { kind: value, span }
+    }
+}
+
+impl Crate {
+    pub fn new(id: CrateId) -> Self {
+        let mut this = Self::default();
+        this.id = id;
+        this
+    }
+
+    pub fn insert_file(&mut self, path: impl AsRef<Path>) -> Result<FileId> {
         let full_path = path
             .as_ref()
             .canonicalize()
-            .map_err(|err| AstFaultKind::FailedToCanonize(err.to_string().into_boxed_str()))
-            .map_err(|err| AstFault::new_error(err, Span::new_error()))?;
+            .map_err(|err| FaultKind::FailedToCanonize(err.to_string().into_boxed_str()))
+            .map_err(|err| Fault::new_error(err, Span::new_error()))?;
 
         Ok(self.files.alloc(full_path.into()))
+    }
+}
+
+impl Default for Crate {
+    fn default() -> Self {
+        let mut this = Self {
+            id: IdAlloc::error(),
+            root: IdAlloc::error(),
+            files: Default::default(),
+            packages: Default::default(),
+            expressions: Default::default(),
+            statements: Default::default(),
+            functions: Default::default(),
+            types: Default::default(),
+            bodies: Default::default(),
+            faults: Default::default(),
+        };
+        let id = this.packages.alloc_new(|id| Package {
+            id,
+            name: SharedStr::from("."),
+            files: Arr::new(),
+            crate_id: CrateId::ERROR,
+        });
+
+        this.packages.force_get_mut(id).id = id;
+        this
+    }
+}
+
+impl GlobalContext {
+    pub fn new() -> Self {
+        let mut this = Self {
+            root: CrateId::ERROR,
+            crates: IdArena::new(),
+        };
+        this.root = this.add_crate(Crate::new);
+        this
+    }
+
+    #[inline]
+    pub fn root_crate(&self) -> &Crate {
+        self.get_crate(self.root).expect("should always have root")
+    }
+
+    #[inline]
+    pub fn root_crate_mut(&mut self) -> &mut Crate {
+        self.get_crate_mut(self.root)
+            .expect("should always have root")
+    }
+
+    #[inline]
+    pub fn get_crate(&self, id: CrateId) -> Result<&Crate> {
+        self.crates
+            .get(id)
+            .map_err(FaultKind::from)
+            .map_err(|kind| Fault::new_error(kind, Span::new_error()))
+    }
+
+    #[inline]
+    pub fn get_crate_mut(&mut self, id: CrateId) -> Result<&mut Crate> {
+        self.crates
+            .get_mut(id)
+            .map_err(FaultKind::from)
+            .map_err(|kind| Fault::new_error(kind, Span::new_error()))
+    }
+
+    #[inline]
+    pub fn root(&self) -> CrateId {
+        self.root
+    }
+
+    #[inline]
+    pub fn add_crate(&mut self, krate: impl FnOnce(CrateId) -> Crate) -> CrateId {
+        self.crates.alloc_new(krate)
     }
 }

@@ -7,10 +7,10 @@ impl_sol_ids!(ExpressionId, BodyId);
 
 pub type Expression = Spanned<ExpressionKind>;
 
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum ExpressionKind {
     Literal(Literal),
-    Binding(Binding),
+    Binding(DeclarePattern),
     Body(BodyId),
     Unary {
         left: ExpressionId,
@@ -26,20 +26,38 @@ pub enum ExpressionKind {
         args: Arr<ExpressionId>,
         callee: Option<ExpressionId>,
     },
-    If {},
-    For {},
-    Match {},
+    If(If),
+    For(For),
+    Break,
+    Continue,
+    Return(Option<ExpressionId>),
 }
 
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct If {
+    pub condition: ExpressionId,
+    pub then: BodyId,
+    pub branch: Option<IfBranch>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub enum IfBranch {
+    If(Box<If>),
+    Else(BodyId),
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct For {}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Body {
     pub id: BodyId,
     pub span: Span,
     pub statements: Arr<StatementId>,
 }
 
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub enum Binding {
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub enum DeclarePattern {
     Variable(Ident),
     // todo tuple de/contructor `(a, b)` or `(a, ...)`
     // todo typed de/contructor `Foo{a, b}` or `Foo{a, b, ...}` or `Some(a)`

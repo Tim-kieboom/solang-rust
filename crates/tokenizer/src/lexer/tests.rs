@@ -1,4 +1,4 @@
-use utils::span::FileId;
+use utils::{collections::shared_str::SharedStrFactory, span::FileId};
 
 use crate::{
     error::{ParseError, TokenFaultKind},
@@ -51,7 +51,7 @@ fn try_lex(src: &str) -> Result<Vec<T>, TokenFaultKind> {
     let mut out = Vec::new();
     // guard against infinite loops in a broken lexer
     for _ in 0..10_000 {
-        match lexer.next() {
+        match lexer.next(&mut SharedStrFactory::new()) {
             Ok(token) => match token.kind {
                 TokenKind::EndFile => return Ok(out),
                 ref kind => out.push(simplify(kind)),
@@ -191,14 +191,23 @@ fn every_internal_type_lexes_to_internal_type_token() {
 
 #[test]
 fn internal_type_name_prefix_is_an_identifier() {
-    assert_eq!(lex("u8x u16_ boolean"), vec![id("u8x"), id("u16_"), id("boolean")]);
+    assert_eq!(
+        lex("u8x u16_ boolean"),
+        vec![id("u8x"), id("u16_"), id("boolean")]
+    );
 }
 
 #[test]
 fn internal_type_in_parameter_list() {
     assert_eq!(
         lex("a u8, b bool"),
-        vec![id("a"), T::InternalType("u8"), T::Symbol(","), id("b"), T::InternalType("bool")]
+        vec![
+            id("a"),
+            T::InternalType("u8"),
+            T::Symbol(","),
+            id("b"),
+            T::InternalType("bool")
+        ]
     );
 }
 
@@ -548,7 +557,10 @@ fn function_call_with_string_argument() {
 fn token_span_covers_the_symbol() {
     let mut lexer = Lexer::new(b"  <<=", FileId::ERROR);
 
-    let token = lexer.next().ok().expect("token");
+    let token = lexer
+        .next(&mut SharedStrFactory::new())
+        .ok()
+        .expect("token");
 
     assert_eq!(token.span.start.line, 1);
     assert_eq!(
@@ -566,7 +578,10 @@ fn token_after_newline_is_on_next_line() {
     let mut last = None;
 
     for _ in 0..4 {
-        let token = lexer.next().ok().expect("token");
+        let token = lexer
+            .next(&mut SharedStrFactory::new())
+            .ok()
+            .expect("token");
         if matches!(token.kind, TokenKind::EndFile) {
             break;
         }
@@ -580,10 +595,11 @@ fn token_after_newline_is_on_next_line() {
 
 #[test]
 fn identical_identifiers_share_one_allocation() {
+    let mut factory = SharedStrFactory::new();
     let mut lexer = Lexer::new(b"foo foo", FileId::ERROR);
 
-    let first = lexer.next().ok().expect("token");
-    let second = lexer.next().ok().expect("token");
+    let first = lexer.next(&mut factory).ok().expect("token");
+    let second = lexer.next(&mut factory).ok().expect("token");
 
     match (first.kind, second.kind) {
         (TokenKind::Ident(a), TokenKind::Ident(b)) => {

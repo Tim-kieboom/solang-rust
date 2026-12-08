@@ -1,7 +1,7 @@
 use std::{collections::HashSet, sync::Arc};
 
 pub type SharedStr = Arc<str>;
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct SharedStrFactory {
     store: HashSet<SharedStr>,
 }

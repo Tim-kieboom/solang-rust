@@ -1,13 +1,13 @@
 use std::num::{ParseFloatError, ParseIntError};
 
 use thiserror::Error;
-use utils::{fault::FaultKind, span::Span};
+use utils::{fault::FaultMode, span::Span};
 
 pub type TokenResult<T = ()> = Result<T, TokenFault>;
 
 pub struct TokenFault {
     pub span: Span,
-    pub mode: FaultKind,
+    pub mode: FaultMode,
     pub kind: TokenFaultKind,
 }
 
