@@ -57,7 +57,10 @@ impl<'ctx, 'src> FileParser<'ctx, 'src> {
                 ));
             }
         };
-        self.bump();
+        // for `.name` the leading dot doubles as the segment separator
+        if !matches!(root, ImportRoot::Local { .. }) {
+            self.bump();
+        }
 
         let segments = self.parse_import_segments()?;
         let target = match &self.token().kind {
@@ -114,6 +117,7 @@ impl<'ctx, 'src> FileParser<'ctx, 'src> {
         };
 
         let alias = if self.current_is(&AS) {
+            self.bump();
             Some(self.try_bump_consume_ident()?)
         } else {
             None
