@@ -3,6 +3,7 @@ mod expression;
 mod import;
 mod mol_type;
 mod statement;
+pub mod visualize;
 use std::{path::Path, sync::Arc};
 
 pub use crate::error::*;
@@ -113,10 +114,10 @@ impl Crate {
     }
 
     pub fn insert_file(&mut self, path: impl AsRef<Path>) -> Result<FileId> {
+        let path = path.as_ref();
         let full_path = path
-            .as_ref()
             .canonicalize()
-            .map_err(|err| FaultKind::FailedToCanonize(err.to_string().into_boxed_str()))
+            .map_err(|err| PathError::new(err, path).into())
             .map_err(|err| Fault::new_error(err, Span::new_error()))?;
 
         Ok(self.files.alloc(full_path.into()))

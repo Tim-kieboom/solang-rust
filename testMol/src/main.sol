@@ -16,7 +16,7 @@ import (
 // foo = 2
 // add(a int, b int) int {return a + b}
 // add(1, 2)
-/////
+
 
 // struct Data(
 //     text str,

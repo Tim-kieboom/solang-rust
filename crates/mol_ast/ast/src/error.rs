@@ -1,3 +1,5 @@
+use std::{fmt::Display, path::PathBuf};
+
 use thiserror::Error;
 use tokenizer::{error::TokenFault, token::TokenKind};
 use utils::{
@@ -44,8 +46,8 @@ pub enum FaultKind {
     #[error("{0}")]
     Token(#[from] tokenizer::error::TokenFaultKind),
 
-    #[error("fail to canonize file path: {0}")]
-    FailedToCanonize(Box<str>),
+    #[error("{0}")]
+    Io(#[from] PathError),
 
     #[error("expected ident got `{0}`")]
     ExpectedIdent(TokenKind),
@@ -66,6 +68,12 @@ pub enum FaultKind {
     InvalidInImport(TokenKind),
     #[error("invalid import path")]
     InvalidImportPath,
+}
+
+#[derive(Debug, Clone, Error, serde::Serialize, serde::Deserialize)]
+pub struct PathError {
+    pub path: PathBuf,
+    pub io_error: Box<str>,
 }
 
 impl<Id: ArenaId> From<IdArenaError<Id>> for FaultKind {
@@ -89,7 +97,7 @@ impl Fault {
         Self {
             span: Span::new_error(),
             mode: FaultMode::Error,
-            kind: FaultKind::FailedToCanonize("".to_string().into_boxed_str()),
+            kind: FaultKind::Custom("".to_string().into_boxed_str()),
         }
     }
 
@@ -116,5 +124,20 @@ where
             Ok(val) => TryOk(val),
             Err(err) => TryErr(err.into()),
         }
+    }
+}
+
+impl PathError {
+    pub fn new(io: std::io::Error, path: impl Into<PathBuf>) -> Self {
+        Self {
+            io_error: io.to_string().into_boxed_str(),
+            path: path.into(),
+        }
+    }
+}
+
+impl Display for PathError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        format_args!("error: {} at path: {:?}", self.io_error, self.path).fmt(f)
     }
 }

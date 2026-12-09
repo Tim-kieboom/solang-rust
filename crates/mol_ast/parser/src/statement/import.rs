@@ -2,7 +2,6 @@ use ast::{ImportItem, ImportRoot, ImportTarget};
 use tokenizer::token::{
     Ident,
     TokenKind::{self, EndFile},
-    keyword::Keyword,
 };
 use utils::collections::array::Arr;
 
@@ -38,7 +37,6 @@ impl<'ctx, 'src> FileParser<'ctx, 'src> {
             self.skip_end_lines();
         }
 
-        println!("a {:?}", self.token());
         self.expect(&MULTI_CLOSE)?;
         Ok(())
     }

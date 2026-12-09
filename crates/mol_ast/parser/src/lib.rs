@@ -20,3 +20,6 @@ pub fn parse(
     let parser = FileParser::new(crate_id, source, file, context, factory, &assignment_tokens)?;
     Ok(parser.parse_file(file))
 }
+
+#[cfg(test)]
+mod tests;

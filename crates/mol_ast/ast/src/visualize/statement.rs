@@ -1,0 +1,63 @@
+use crate::{
+    Declare, DeclarePattern, Statement, StatementKind, TypeModifier,
+    visualize::{Visualize, Visualizer},
+};
+
+impl Visualize for Statement {
+    fn visualize(&self, v: &mut Visualizer<'_>) {
+        // exhaustive on purpose: a new `StatementKind` must be handled here
+        match &self.kind {
+            // imports are printed from `File::imports`
+            StatementKind::Import => (),
+            StatementKind::Expression {
+                value,
+                ends_semicolon,
+            } => {
+                v.expression(*value);
+                if *ends_semicolon {
+                    v.write(";");
+                }
+            }
+            StatementKind::Function(id) => v.function(*id),
+            StatementKind::Declare(declare) => declare.visualize(v),
+            StatementKind::Assign { left, right } => {
+                v.expression(*left);
+                v.write(" = ");
+                v.expression(*right);
+            }
+        }
+    }
+}
+
+impl Visualize for Declare {
+    fn visualize(&self, v: &mut Visualizer<'_>) {
+        if self.is_public {
+            v.write("pub ");
+        }
+
+        // exhaustive on purpose
+        match self.modifier {
+            TypeModifier::Mut => v.write("mut "),
+            TypeModifier::Comptime => v.write("const "),
+            TypeModifier::Immut => (),
+        }
+
+        self.pattern.visualize(v);
+        if let Some(ty) = self.ty {
+            v.write(" ");
+            v.ty(ty);
+        }
+
+        v.write(" := ");
+        v.expression(self.right);
+    }
+}
+
+impl Visualize for DeclarePattern {
+    fn visualize(&self, v: &mut Visualizer<'_>) {
+        // exhaustive on purpose
+        match self {
+            DeclarePattern::Variable(name) => v.write(name.as_str()),
+        }
+    }
+}

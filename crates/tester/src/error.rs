@@ -1,4 +1,8 @@
-use std::{fmt::Display, path::Path, sync::Arc};
+use std::{
+    fmt::Display,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 use thiserror::Error;
 use utils::{
@@ -23,7 +27,7 @@ pub struct MolError {
 #[derive(Debug, Clone, Error)]
 pub enum MolErrorKind {
     #[error("{0}")]
-    Io(Arc<std::io::Error>),
+    Reader(#[from] ast::PathError),
 
     #[error("{0}")]
     Token(#[from] tokenizer::error::TokenFaultKind),
@@ -52,6 +56,7 @@ impl<'a> Display for DisplayError<'a> {
         }
     }
 }
+
 impl From<ast::Fault> for MolError {
     fn from(value: ast::Fault) -> Self {
         Self {
@@ -66,11 +71,5 @@ impl From<tokenizer::error::TokenFault> for MolError {
             kind: value.kind.into(),
             span: value.span,
         }
-    }
-}
-
-impl From<std::io::Error> for MolErrorKind {
-    fn from(value: std::io::Error) -> Self {
-        Self::Io(Arc::new(value))
     }
 }

@@ -1,0 +1,120 @@
+use crate::{
+    Body, Expression, ExpressionId, ExpressionKind, If, IfBranch,
+    visualize::{Visualize, Visualizer},
+};
+
+impl Visualize for Expression {
+    fn visualize(&self, v: &mut Visualizer<'_>) {
+        match &self.kind {
+            ExpressionKind::Literal(literal) => literal.visualize(v),
+            ExpressionKind::Binding(pattern) => pattern.visualize(v),
+            ExpressionKind::Body(id) => v.body(*id),
+            ExpressionKind::Unary { left, operator } => {
+                v.write(operator.kind.as_str());
+                v.operand(*left);
+            }
+            ExpressionKind::Binary {
+                left,
+                operator,
+                right,
+            } => {
+                v.operand(*left);
+                v.write(" ");
+                v.write(operator.kind.as_str());
+                v.write(" ");
+                v.operand(*right);
+            }
+            ExpressionKind::Call { name, args, callee } => {
+                if let Some(callee) = callee {
+                    v.operand(*callee);
+                    v.write(".");
+                }
+                v.write(name.as_str());
+                v.write("(");
+                for (index, arg) in args.iter().enumerate() {
+                    if index != 0 {
+                        v.write(", ");
+                    }
+                    v.expression(*arg);
+                }
+                v.write(")");
+            }
+            ExpressionKind::If(node) => node.visualize(v),
+            ExpressionKind::Break => v.write("break"),
+            ExpressionKind::Continue => v.write("continue"),
+            ExpressionKind::Return(value) => {
+                v.write("return");
+                if let Some(value) = value {
+                    v.write(" ");
+                    v.expression(*value);
+                }
+            }
+
+            // fallback on purpose: a kind without a printer (like `For` today) must not
+            // block the build, it shows up as a visible marker in the output
+            other => v.unprinted(&kind_name(other)),
+        }
+    }
+}
+
+impl Visualize for If {
+    fn visualize(&self, v: &mut Visualizer<'_>) {
+        v.write("if ");
+        v.expression(self.condition);
+        v.write(" ");
+        v.body(self.then);
+
+        match &self.branch {
+            None => (),
+            Some(IfBranch::If(next)) => {
+                v.write(" else ");
+                next.visualize(v);
+            }
+            Some(IfBranch::Else(body)) => {
+                v.write(" else ");
+                v.body(*body);
+            }
+        }
+    }
+}
+
+impl Visualize for Body {
+    fn visualize(&self, v: &mut Visualizer<'_>) {
+        if self.statements.is_empty() {
+            v.write("{}");
+            return;
+        }
+
+        v.braces(|v| v.print_statements(self.statements.iter().copied()));
+    }
+}
+
+impl<'a> Visualizer<'a> {
+    /// An operand of an operator or call. Nested operators get parentheses so the
+    /// precedence the parser chose is visible in the output.
+    pub(super) fn operand(&mut self, id: ExpressionId) {
+        let needs_parens = self.krate.expressions.get(id).is_ok_and(|node| {
+            matches!(
+                node.kind,
+                ExpressionKind::Binary { .. } | ExpressionKind::Unary { .. }
+            )
+        });
+
+        if needs_parens {
+            self.write("(");
+            self.expression(id);
+            self.write(")");
+        } else {
+            self.expression(id);
+        }
+    }
+}
+
+/// Variant name for the marker, taken from the `Debug` output (`For(For {..})` -> `For`).
+fn kind_name(kind: &ExpressionKind) -> String {
+    let debug = format!("{kind:?}");
+    let end = debug
+        .find(|ch: char| !ch.is_alphanumeric() && ch != '_')
+        .unwrap_or(debug.len());
+    debug[..end].to_string()
+}
