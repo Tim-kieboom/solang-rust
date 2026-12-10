@@ -1,5 +1,5 @@
 use tokenizer::token::{Ident, Literal};
-use utils::{collections::array::Arr, define_str_enum, impl_sol_ids, span::Span};
+use utils::{Precedence, collections::array::Arr, define_str_enum, impl_sol_ids, span::Span};
 
 use crate::{Spanned, StatementId};
 
@@ -9,8 +9,10 @@ pub type Expression = Spanned<ExpressionKind>;
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum ExpressionKind {
+    /// none literal `()`
+    None,
     Literal(Literal),
-    Binding(DeclarePattern),
+    Binding(Binding),
     Body(BodyId),
     Unary {
         left: ExpressionId,
@@ -28,9 +30,15 @@ pub enum ExpressionKind {
     },
     If(If),
     For(For),
+    Match(Match),
     Break,
     Continue,
     Return(Option<ExpressionId>),
+    Ref {
+        left: ExpressionId,
+        mutable: bool,
+    },
+    Deref(ExpressionId),
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -50,6 +58,9 @@ pub enum IfBranch {
 pub struct For {}
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Match {}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Body {
     pub id: BodyId,
     pub span: Span,
@@ -57,19 +68,16 @@ pub struct Body {
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-pub enum DeclarePattern {
+pub enum Binding {
     Variable(Ident),
-    // todo tuple de/contructor `(a, b)` or `(a, ...)`
-    // todo typed de/contructor `Foo{a, b}` or `Foo{a, b, ...}` or `Some(a)`
-    // todo array de/contructor `[a, b]` or `[a, ...]` or `List.[a, ...]`
 }
 
 pub type UnaryOperator = Spanned<UnaryOperatorKind>;
 define_str_enum! {
     #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
     pub enum UnaryOperatorKind {
-        Negative => "-",    10,
-        Not => "!",         10,
+        Negative => "-",            Precedence::new(10),
+        Not => "!",                 Precedence::new(10),
     }
 }
 
@@ -77,27 +85,31 @@ pub type BinaryOperator = Spanned<BinaryOperatorKind>;
 define_str_enum! {
     #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
     pub enum BinaryOperatorKind {
-        Add => "+",         8,
-        Sub => "-",         8,
-        Mul => "*",         9,
-        Div => "/",         9,
-        Rem => "%",         9,
+        Add => "+",                 Precedence::new(8),
+        Sub => "-",                 Precedence::new(8),
+        Mul => "*",                 Precedence::new(9),
+        Pow => "**",                Precedence::new(9),
+        Div => "/",                 Precedence::new(9),
+        Rem => "%",                 Precedence::new(9),
+        Root => "</",               Precedence::new(9),
 
-        And => "&",         6,
-        Or => "|",          4,
-        Xor => "^",         5,
-        ShiftLeft => "<<",  7,
-        ShiftRight => ">>", 7,
+        And => "&",                 Precedence::new(6),
+        Or => "|",                  Precedence::new(4),
+        Xor => "^",                 Precedence::new(5),
+        ShiftLeft => "<<",          Precedence::new(7),
+        ShiftRight => ">>",         Precedence::new(7),
 
-        Eq => "==",         2,
-        NotEq => "!=",      2,
-        Lesser => "<",      3,
-        Greater => ">",     3,
-        LesserEQ => "<=",   3,
-        GreaterEq => ">=",  3,
+        Eq => "==",                 Precedence::new(3),
+        NotEq => "!=",              Precedence::new(3),
+        Lesser => "<",              Precedence::new(3),
+        Greater => ">",             Precedence::new(3),
+        LesserEQ => "<=",           Precedence::new(3),
+        GreaterEq => ">=",          Precedence::new(3),
 
-        LogicalOr => "||",  0,
-        LogicalAnd => "&&", 1,
+        LogicalAnd => "&&",         Precedence::new(2),
+        LogicalOr => "||",          Precedence::new(1),
+        Range => "..",              Precedence::new(0),
+        RangeInclusive => "..=",    Precedence::new(0),
     }
 }
 impl UnaryOperatorKind {

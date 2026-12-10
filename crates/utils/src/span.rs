@@ -1,8 +1,14 @@
-use std::fmt::Display;
+use std::{fmt::Display, path::Path, sync::Arc};
 
-use crate::impl_sol_ids;
+use crate::{collections::id_arena::IdArena, impl_sol_ids};
 
 impl_sol_ids!(FileId);
+
+#[derive(Debug, Clone)]
+pub struct SpanDisplayPath<'a> {
+    pub span: Span,
+    pub files: &'a IdArena<FileId, Arc<Path>>,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Span {
@@ -57,6 +63,13 @@ impl Span {
         }
     }
 
+    pub fn display_with_span<'a>(
+        &self,
+        files: &'a IdArena<FileId, Arc<Path>>,
+    ) -> SpanDisplayPath<'a> {
+        SpanDisplayPath { span: *self, files }
+    }
+
     fn combine_start_offset(&self, other: &Self) -> usize {
         if self.start.line == other.start.line {
             return self.start.offset.min(other.start.offset);
@@ -79,6 +92,15 @@ impl Span {
         } else {
             other.end.offset
         }
+    }
+}
+impl<'a> Display for SpanDisplayPath<'a> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if let Ok(path) = self.files.get(self.span.path) {
+            return format_args!("{}:{}", path.as_os_str().to_string_lossy(), self.span).fmt(f);
+        }
+
+        self.span.fmt(f)
     }
 }
 

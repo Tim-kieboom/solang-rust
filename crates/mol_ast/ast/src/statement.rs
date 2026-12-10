@@ -1,7 +1,9 @@
+use std::sync::Arc;
+
 use tokenizer::token::{Ident, symbol::Symbol};
 use utils::{bitflags, collections::array::Arr, define_symbols, impl_sol_ids, span::Span};
 
-use crate::{BodyId, DeclarePattern, ExpressionId, Spanned, TypeModifier, TypeNodeId};
+use crate::{BodyId, ExpressionId, Spanned, TypeModifier, TypeNode, TypeNodeId};
 
 impl_sol_ids!(StatementId, FunctionId);
 
@@ -29,7 +31,7 @@ pub struct Declare {
     pub right: ExpressionId,
     pub modifier: TypeModifier,
     pub pattern: DeclarePattern,
-    pub ty: Option<TypeNodeId>,
+    pub ty: Option<TypeNode>,
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -38,19 +40,38 @@ pub struct Function {
     pub body: BodyId,
 }
 
+pub type FunctionSignature = Arc<InnerFunctionSignature>;
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub struct FunctionSignature {
+pub struct InnerFunctionSignature {
     pub span: Span,
     pub name: Ident,
     pub kind: FunctionKind,
+    pub generics: Arr<Generic>,
     pub parameter: Arr<Parameter>,
-    pub return_type: Option<TypeNodeId>,
+    pub return_type: Option<TypeNode>,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct Generic {
+    pub name: Ident,
+    pub bound: Option<TypeNode>,
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub enum FunctionKind {
     Normal,
-    Method { ty: TypeNodeId, this: ThisType },
+    Method { ty: TypeNode, this: ThisType },
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub enum DeclarePattern {
+    /// example `_ := 1`
+    Discard,
+    /// example `ident := 1`
+    Variable(Ident),
+    // todo tuple de/contructor `(a, b)` or `(a, ...)`
+    // todo typed de/contructor `Foo{a, b}` or `Foo{a, b, ...}` or `Some(a)`
+    // todo array de/contructor `[a, b]` or `[a, ...]` or `List.[a, ...]`
 }
 
 bitflags! {
@@ -71,7 +92,7 @@ bitflags! {
 pub struct Parameter {
     pub is_mut: bool,
     pub name: Ident,
-    pub ty: TypeNodeId,
+    pub ty: TypeNode,
 }
 
 define_symbols!(
@@ -80,7 +101,7 @@ define_symbols!(
     ///
     /// These operators are used to assign values to variables, with various
     /// compound assignment forms.
-    #[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
     pub enum AssignType {
         /// Declaration assignment (`:=`).
         Declaration => ":=", Symbol::Declare,
@@ -109,7 +130,7 @@ impl Declare {
         }
     }
 
-    pub fn apply_type(mut self, value: Option<TypeNodeId>) -> Self {
+    pub fn apply_type(mut self, value: Option<TypeNode>) -> Self {
         self.ty = value;
         self
     }

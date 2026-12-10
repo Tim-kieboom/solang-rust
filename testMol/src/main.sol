@@ -3,7 +3,7 @@ import (
     crate.package.sub.{this, func, a as b}
 )
  
-// const global := Lazy.(runtime)
+const global := 1
 
 // var := true
 // var2 int := 1

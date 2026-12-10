@@ -1,5 +1,5 @@
 use crate::{
-    Body, Expression, ExpressionId, ExpressionKind, If, IfBranch,
+    Binding, Body, Expression, ExpressionId, ExpressionKind, If, IfBranch,
     visualize::{Visualize, Visualizer},
 };
 
@@ -53,6 +53,14 @@ impl Visualize for Expression {
             // fallback on purpose: a kind without a printer (like `For` today) must not
             // block the build, it shows up as a visible marker in the output
             other => v.unprinted(&kind_name(other)),
+        }
+    }
+}
+
+impl Visualize for Binding {
+    fn visualize(&self, v: &mut Visualizer<'_>) {
+        match self {
+            Binding::Variable(ident) => v.write(ident.as_str()),
         }
     }
 }

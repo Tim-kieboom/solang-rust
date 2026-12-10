@@ -1,29 +1,30 @@
-use utils::define_str_enum;
+use utils::{Precedence, define_str_enum};
 
 define_str_enum! {
     #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
     pub enum Keyword {
-        As => "as",
-        This => "this",
-        Crate => "crate",
-        Import => "import",
+        As => "as",             Precedence::new(0),
+        This => "this",         Precedence::new(0),
+        Crate => "crate",       Precedence::new(0),
+        Where => "where",       Precedence::new(0),
+        Import => "import",     Precedence::new(0),
 
-        Pub => "pub",
-        Mut => "mut",
-        Copy => "copy",
-        Const => "const",
+        Pub => "pub",           Precedence::new(0),
+        Mut => "mut",           Precedence::new(0),
+        Copy => "copy",         Precedence::new(0),
+        Const => "const",       Precedence::new(0),
 
-        True => "true",
-        False => "false",
+        True => "true",         Precedence::new(0),
+        False => "false",       Precedence::new(0),
 
-        If => "if",
-        In => "in",
-        For => "for",
-        Else => "else",
-        Match => "match",
+        If => "if",             Precedence::new(5),
+        For => "for",           Precedence::new(5),
+        Else => "else",         Precedence::new(5),
+        Match => "match",       Precedence::new(5),
+        In => "in",             Precedence::new(0),
 
-        Break => "break",
-        Return => "return",
-        Continue => "continue",
+        Break => "break",       Precedence::new(0),
+        Return => "return",     Precedence::new(0),
+        Continue => "continue", Precedence::new(0),
     }
 }

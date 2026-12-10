@@ -7,8 +7,8 @@ use utils::{
 use crate::{
     Body, BodyId, Crate, Declare, DeclarePattern, Expression, ExpressionId, ExpressionKind, File,
     Function, FunctionKind, FunctionSignature, If, IfBranch, Import, ImportItem, ImportRoot,
-    ImportTarget, Parameter, Spanned, Statement, StatementId, StatementKind, ThisType, TypeModifier,
-    TypeNode, TypeNodeId,
+    ImportTarget, InnerFunctionSignature, Parameter, Spanned, Statement, StatementId,
+    StatementKind, ThisType, TypeModifier, TypeNode, TypeNodeId,
     visualize::{crate_to_code, file_to_code},
 };
 
@@ -46,10 +46,15 @@ impl Builder {
 
     fn var(&mut self, name: &str) -> ExpressionId {
         let ident = self.ident(name);
-        self.expr(ExpressionKind::Binding(DeclarePattern::Variable(ident)))
+        self.expr(ExpressionKind::Binding(crate::Binding::Variable(ident)))
     }
 
-    fn binary(&mut self, left: ExpressionId, op: crate::BinaryOperatorKind, right: ExpressionId) -> ExpressionId {
+    fn binary(
+        &mut self,
+        left: ExpressionId,
+        op: crate::BinaryOperatorKind,
+        right: ExpressionId,
+    ) -> ExpressionId {
         self.expr(ExpressionKind::Binary {
             left,
             operator: Spanned::new(op, Span::new_error()),
@@ -64,7 +69,10 @@ impl Builder {
     }
 
     fn expr_stmt(&mut self, value: ExpressionId, ends_semicolon: bool) -> StatementId {
-        self.stmt(StatementKind::Expression { value, ends_semicolon })
+        self.stmt(StatementKind::Expression {
+            value,
+            ends_semicolon,
+        })
     }
 
     fn body(&mut self, statements: Vec<StatementId>) -> BodyId {
@@ -75,8 +83,8 @@ impl Builder {
         })
     }
 
-    fn internal(&mut self, ty: InternalType) -> TypeNodeId {
-        self.krate.types.alloc(TypeNode::Internal(ty))
+    fn internal(&mut self, ty: InternalType) -> TypeNode {
+        TypeNode::Internal(ty)
     }
 
     fn file(&self, imports: Vec<Import>, items: Vec<StatementId>) -> File {
@@ -203,7 +211,10 @@ fn call_prints_arguments_and_optional_callee() {
 #[test]
 fn break_continue_and_return() {
     let mut b = Builder::new();
-    let (brk, cont) = (b.expr(ExpressionKind::Break), b.expr(ExpressionKind::Continue));
+    let (brk, cont) = (
+        b.expr(ExpressionKind::Break),
+        b.expr(ExpressionKind::Continue),
+    );
     let bare = b.expr(ExpressionKind::Return(None));
     let one = b.uint(1);
     let valued = b.expr(ExpressionKind::Return(Some(one)));
@@ -254,7 +265,10 @@ fn expression_statement_keeps_its_semicolon() {
 fn assign_statement() {
     let mut b = Builder::new();
     let (x, one) = (b.var("x"), b.uint(1));
-    let stmt = b.stmt(StatementKind::Assign { left: x, right: one });
+    let stmt = b.stmt(StatementKind::Assign {
+        left: x,
+        right: one,
+    });
 
     assert_eq!(b.print(vec![stmt]), "x = 1");
 }
@@ -265,7 +279,10 @@ fn compound_assign_prints_as_the_desugared_binary() {
     let mut b = Builder::new();
     let (a1, a2, one) = (b.var("a"), b.var("a"), b.uint(1));
     let sum = b.binary(a2, Add, one);
-    let stmt = b.stmt(StatementKind::Assign { left: a1, right: sum });
+    let stmt = b.stmt(StatementKind::Assign {
+        left: a1,
+        right: sum,
+    });
 
     assert_eq!(b.print(vec![stmt]), "a = a + 1");
 }
@@ -347,7 +364,11 @@ fn nested_blocks_indent_one_level_per_depth() {
     let inner_stmt = b.expr_stmt(one, false);
     let inner = b.body(vec![inner_stmt]);
     let cond = b.var("a");
-    let node = b.expr(ExpressionKind::If(If { condition: cond, then: inner, branch: None }));
+    let node = b.expr(ExpressionKind::If(If {
+        condition: cond,
+        then: inner,
+        branch: None,
+    }));
     let outer_stmt = b.expr_stmt(node, false);
     let outer = b.body(vec![outer_stmt]);
     let outer_node = b.expr(ExpressionKind::Body(outer));
@@ -375,13 +396,15 @@ fn function(
     let name = b.ident("add");
     let body = b.body(body);
     let id = b.krate.functions.alloc(Function {
-        signature: FunctionSignature {
+        signature: InnerFunctionSignature {
             span: Span::new_error(),
             name,
             kind,
             parameter: Arr::from_vec(parameter),
             return_type,
-        },
+            generics: Arr::new(),
+        }
+        .into(),
         body,
     });
     b.stmt(StatementKind::Function(id))
@@ -397,12 +420,18 @@ fn function_with_params_return_type_and_body() {
     let stmt = function(
         &mut b,
         FunctionKind::Normal,
-        vec![(false, "a", InternalType::I32), (true, "b", InternalType::I32)],
+        vec![
+            (false, "a", InternalType::I32),
+            (true, "b", InternalType::I32),
+        ],
         Some(InternalType::I32),
         body,
     );
 
-    assert_eq!(b.print(vec![stmt]), "add(a i32, mut b i32) i32 {\n    return a + b\n}");
+    assert_eq!(
+        b.print(vec![stmt]),
+        "add(a i32, mut b i32) i32 {\n    return a + b\n}"
+    );
 }
 
 #[test]
@@ -418,8 +447,14 @@ fn method_prints_receiver_type_and_this_flags() {
     let cases = [
         (ThisType::NONE, "i32.add(a u8) {}"),
         (ThisType::HAS_THIS, "i32.add(this, a u8) {}"),
-        (ThisType::HAS_THIS | ThisType::HAS_MUT, "i32.add(mut this, a u8) {}"),
-        (ThisType::HAS_THIS | ThisType::HAS_REF, "i32.add(&this, a u8) {}"),
+        (
+            ThisType::HAS_THIS | ThisType::HAS_MUT,
+            "i32.add(mut this, a u8) {}",
+        ),
+        (
+            ThisType::HAS_THIS | ThisType::HAS_REF,
+            "i32.add(&this, a u8) {}",
+        ),
         (
             ThisType::HAS_THIS | ThisType::HAS_REF | ThisType::HAS_MUT,
             "i32.add(&mut this, a u8) {}",
@@ -469,8 +504,14 @@ fn import_items_glob_local_and_alias() {
         ImportTarget::Items {
             this: true,
             items: Arr::from_vec(vec![
-                ImportItem { name: a, alias: None },
-                ImportItem { name: c, alias: Some(d) },
+                ImportItem {
+                    name: a,
+                    alias: None,
+                },
+                ImportItem {
+                    name: c,
+                    alias: Some(d),
+                },
             ]),
         },
     );

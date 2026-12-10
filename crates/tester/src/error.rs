@@ -1,13 +1,8 @@
-use std::{
-    fmt::Display,
-    path::{Path, PathBuf},
-    sync::Arc,
-};
+use std::{fmt::Display, path::Path, sync::Arc};
 
 use thiserror::Error;
 use utils::{
-    collections::id_arena::{ArenaId, IdArena, IdArenaError},
-    ids::IdAlloc,
+    collections::id_arena::IdArena,
     span::{FileId, Span},
 };
 

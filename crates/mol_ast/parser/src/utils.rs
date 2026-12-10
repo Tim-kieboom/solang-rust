@@ -1,6 +1,7 @@
 use tokenizer::token::{TokenKind, keyword::Keyword, symbol::Symbol};
 
 pub const THIS: TokenKind = TokenKind::Keyword(Keyword::This);
+pub const WHERE: TokenKind = TokenKind::Keyword(Keyword::Where);
 pub const CRATE: TokenKind = TokenKind::Keyword(Keyword::Crate);
 #[allow(unused)]
 pub const OR: TokenKind = TokenKind::Symbol(Symbol::Or);
@@ -45,6 +46,8 @@ pub const IMPORT: TokenKind = TokenKind::Keyword(Keyword::Import);
 pub const OPTIONAL: TokenKind = TokenKind::Symbol(Symbol::Question);
 pub const CURLY_OPEN: TokenKind = TokenKind::Symbol(Symbol::CurlyOpen);
 pub const ROUND_OPEN: TokenKind = TokenKind::Symbol(Symbol::RoundOpen);
+pub const ARROW_LEFT: TokenKind = TokenKind::Symbol(Symbol::Lesser);
+pub const ARROW_RIGHT: TokenKind = TokenKind::Symbol(Symbol::Greater);
 pub const SEMI_COLON: TokenKind = TokenKind::Symbol(Symbol::SemiColon);
 pub const DECLARE: TokenKind = TokenKind::Symbol(Symbol::Declare);
 #[allow(unused)]

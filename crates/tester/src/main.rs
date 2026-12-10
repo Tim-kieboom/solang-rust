@@ -6,15 +6,9 @@ use ast::GlobalContext;
 use std::{path::PathBuf, sync::LazyLock};
 use utils::collections::shared_str::SharedStrFactory;
 
+const SOURCE: &[u8] = include_bytes!("../../../testMol/src/main.sol");
 const MOL_PROJECT_PATH: LazyLock<PathBuf> =
     LazyLock::new(|| PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../testMol")));
-
-const SOURCE: &[u8] = include_bytes!("../../../testMol/src/main.sol");
-const MAIN_PATH: LazyLock<PathBuf> = LazyLock::new(|| {
-    let mut this_folder = MOL_PROJECT_PATH.clone();
-    this_folder.push("src/main.sol");
-    this_folder
-});
 
 fn main() {
     let mut context = GlobalContext::new();
@@ -27,7 +21,8 @@ fn main() {
 fn run(source: &[u8], context: &mut GlobalContext) -> MolResult {
     let krate = context.root_crate_mut();
 
-    let file_id = krate.insert_file(&*MAIN_PATH)?;
+    let main_path = MOL_PROJECT_PATH.as_path().join("src/main.sol");
+    let file_id = krate.insert_file(&main_path)?;
     let mut factory = SharedStrFactory::new();
 
     let ast = parser::parse(
@@ -39,7 +34,8 @@ fn run(source: &[u8], context: &mut GlobalContext) -> MolResult {
         &mut factory,
     )?;
 
+    let krate = context.root_crate_mut();
+    visualize::tokens(source, file_id, &mut factory, krate)?;
     visualize::ast(ast, context)?;
-    visualize::tokens(source, file_id, &mut factory)?;
     Ok(())
 }

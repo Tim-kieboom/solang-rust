@@ -43,7 +43,7 @@ impl Visualize for Declare {
         }
 
         self.pattern.visualize(v);
-        if let Some(ty) = self.ty {
+        if let Some(ty) = &self.ty {
             v.write(" ");
             v.ty(ty);
         }
@@ -57,6 +57,7 @@ impl Visualize for DeclarePattern {
     fn visualize(&self, v: &mut Visualizer<'_>) {
         // exhaustive on purpose
         match self {
+            DeclarePattern::Discard => v.write("_"),
             DeclarePattern::Variable(name) => v.write(name.as_str()),
         }
     }

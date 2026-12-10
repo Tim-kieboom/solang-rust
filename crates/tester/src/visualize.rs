@@ -6,6 +6,9 @@ use crate::{
     error::{MolError, MolResult},
 };
 
+const AST_OUTPUT: &str = "output/visualize/ast.solc";
+const TOKENS_OUTPUT: &str = "output/visualize/tokens.solc";
+
 pub fn ast(ast: ast::File, context: &GlobalContext) -> MolResult {
     let code = ast::visualize::file_to_code(context.root_crate(), &ast);
     write_output(AST_OUTPUT, &code)?;
@@ -13,20 +16,36 @@ pub fn ast(ast: ast::File, context: &GlobalContext) -> MolResult {
     Ok(())
 }
 
-pub fn tokens(source: &[u8], file_id: FileId, factory: &mut SharedStrFactory) -> MolResult {
+pub fn tokens(
+    source: &[u8],
+    file_id: FileId,
+    factory: &mut SharedStrFactory,
+    krate: &ast::Crate,
+) -> MolResult {
     let mut tokens = tokenizer::tokens(source, file_id, factory)?;
-    let mut token_dump = String::new();
-    for token in tokens.to_list(factory)? {
-        token_dump.push_str(&format!("{:<10} {}\n", token.span.to_string(), token.kind));
+    let mut token_dump = "".to_string();
+
+    let list = tokens.to_list(factory)?;
+    let mut tokens = list.iter();
+    let Some(token) = tokens.next() else {
+        write_output(TOKENS_OUTPUT, &token_dump)?;
+        println!("tokens written to {TOKENS_OUTPUT}");
+        return Ok(());
+    };
+
+    token_dump.push_str(&format!(
+        "{:<10} {}\n",
+        token.span.display_with_span(&krate.files),
+        token.kind
+    ));
+
+    for token in tokens {
+        token_dump.push_str(&format!("{:<10} {}\n", token.span, token.kind));
     }
     write_output(TOKENS_OUTPUT, &token_dump)?;
     println!("tokens written to {TOKENS_OUTPUT}");
     Ok(())
 }
-
-/// Generated files go under `testMol/output/`, relative to this crate so any cwd works.
-const AST_OUTPUT: &str = "output/visualize/ast.solc";
-const TOKENS_OUTPUT: &str = "output/visualize/tokens.solc";
 
 fn write_output(path: &str, content: &str) -> MolResult {
     let mut pathbuf = MOL_PROJECT_PATH.clone();

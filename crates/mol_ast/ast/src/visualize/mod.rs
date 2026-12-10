@@ -20,7 +20,7 @@ mod statement;
 #[cfg(test)]
 mod tests;
 
-use crate::{BodyId, Crate, ExpressionId, File, FunctionId, StatementId, TypeNodeId};
+use crate::{BodyId, Crate, ExpressionId, File, FunctionId, StatementId, TypeNode, TypeNodeId};
 
 /// Anything that can print itself with a [`Visualizer`].
 pub trait Visualize {
@@ -138,10 +138,7 @@ impl<'a> Visualizer<'a> {
         }
     }
 
-    pub fn ty(&mut self, id: TypeNodeId) {
-        match self.krate.types.get(id) {
-            Ok(node) => node.visualize(self),
-            Err(_) => self.unprinted(&format!("missing {id:?}")),
-        }
+    pub fn ty(&mut self, id: &TypeNode) {
+        id.visualize(self);
     }
 }

@@ -12,7 +12,7 @@ impl Visualize for Function {
         match &signature.kind {
             FunctionKind::Normal => (),
             FunctionKind::Method { ty, this: flags } => {
-                v.ty(*ty);
+                v.ty(ty);
                 v.write(".");
                 this = flags.clone();
             }
@@ -42,7 +42,7 @@ impl Visualize for Function {
         }
         v.write(")");
 
-        if let Some(ty) = signature.return_type {
+        if let Some(ty) = &signature.return_type {
             v.write(" ");
             v.ty(ty);
         }
@@ -59,6 +59,6 @@ impl Visualize for Parameter {
         }
         v.write(self.name.as_str());
         v.write(" ");
-        v.ty(self.ty);
+        v.ty(&self.ty);
     }
 }

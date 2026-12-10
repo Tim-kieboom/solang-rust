@@ -58,6 +58,6 @@ impl From<ParseFloatError> for ParseError {
 
 impl From<ParseIntError> for ParseError {
     fn from(value: ParseIntError) -> Self {
-        Self::Float(value.to_string().into_boxed_str())
+        Self::Int(value.to_string().into_boxed_str())
     }
 }

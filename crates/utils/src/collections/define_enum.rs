@@ -130,7 +130,7 @@ macro_rules! define_str_enum {
             }
 
             /// Returns the precedence value of this variant.
-            pub const fn precedence(&self) -> u8 {
+            pub const fn precedence(&self) -> Precedence {
                 match self {
                     $( $enum_name::$name => $precedence, )*
                 }
@@ -346,7 +346,7 @@ macro_rules! define_symbols {
             }
 
             /// Returns the precedence value of this variant.
-            pub const fn precedence(&self) -> u8 {
+            pub const fn precedence(&self) -> Precedence {
                 match self {
                     $( $enum_name::$name => $precedence, )*
                 }

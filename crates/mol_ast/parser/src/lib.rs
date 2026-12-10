@@ -1,6 +1,8 @@
 mod expression;
+mod function;
 mod parser;
 mod statement;
+mod types;
 mod utils;
 
 use crate::{parser::FileParser, statement::declare::create_assignment_tokens};

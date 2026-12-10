@@ -1,7 +1,10 @@
 use std::{fmt::Display, path::PathBuf};
 
 use thiserror::Error;
-use tokenizer::{error::TokenFault, token::TokenKind};
+use tokenizer::{
+    error::TokenFault,
+    token::{TokenKind, keyword::Keyword},
+};
 use utils::{
     collections::id_arena::{ArenaId, IdArenaError},
     fault::FaultMode,
@@ -17,7 +20,7 @@ pub type Result<T = ()> = std::result::Result<T, Fault>;
 pub type TryResult<T = (), N = Fault, E = Fault> = std::result::Result<T, TryError<E, N>>;
 
 #[allow(non_snake_case)]
-pub const fn TryOk<T, E>(value: T) -> TryResult<T, E> {
+pub const fn TryOk<T, N, E>(value: T) -> TryResult<T, N, E> {
     Ok(value)
 }
 
@@ -58,6 +61,9 @@ pub enum FaultKind {
     #[error("expected: `{}` but found: `{}`", expected, found)]
     ExpectedExactToken { expected: Box<str>, found: Box<str> },
 
+    #[error("expected on of: [`{expected}`] but found: `{found}`")]
+    ExpectedOneOfTokens { expected: Box<str>, found: Box<str> },
+
     #[error("'{0}' should be a assign symbool")]
     ExpectedAssignSymbol(TokenKind),
 
@@ -68,6 +74,24 @@ pub enum FaultKind {
     InvalidInImport(TokenKind),
     #[error("invalid import path")]
     InvalidImportPath,
+
+    #[error("'{0}' should be ':='")]
+    InvalidAssignSymbol(TokenKind),
+
+    #[error("`{0}` is not a valid operator")]
+    InvalidOperator(Box<str>),
+
+    #[error("`{0}` is not a valid unary operator")]
+    InvalidUnaryOperator(Box<str>),
+
+    #[error("`{0}` is invalid as start of expression")]
+    InvalidExpressionStart(Box<str>),
+
+    #[error("can not have `{0}` in expression")]
+    KeywordNotAllowedInExpression(Keyword),
+
+    #[error("unexpected end of file while parsing expression")]
+    UnexpectedEndOfFileInExpression,
 }
 
 #[derive(Debug, Clone, Error, serde::Serialize, serde::Deserialize)]
@@ -110,9 +134,63 @@ impl Fault {
     }
 }
 
+/// Utility trait for converting `TryResult` to `Result<Option>` where None if NotValue.
+pub trait ResultTryOk<T, E> {
+    /// Utility trait for converting `TryResult` to `Result<Option>` where None if NotValue.
+    fn try_ok(self) -> std::result::Result<Option<T>, E>;
+}
+
 /// Utility trait for converting `Result` to `TryResult`.
 pub trait ResultTryErr<T, R> {
+    /// Utility trait for converting `Result` to `TryResult`.
     fn try_err(self) -> TryResult<T, R>;
+}
+
+/// Utility trait for converting `Result` to `TryResult`.
+pub trait ResultTryNotValue<T, R, K> {
+    /// Utility trait for converting `Result` to `TryResult`.
+    fn try_not_value(self) -> TryResult<T, R, K>;
+}
+
+/// Utility trait for merging `TryResult` to `SolResult`.
+pub trait ToResult<T, E> {
+    /// Utility trait for merging `TryResult` to `SolResult`.
+    fn merge_to_result(self) -> std::result::Result<T, E>;
+}
+
+impl<T, E1, E2> ToResult<T, E1> for TryResult<T, E1, E2>
+where
+    E1: From<E2>,
+{
+    fn merge_to_result(self) -> std::result::Result<T, E1> {
+        match self {
+            Ok(val) => Ok(val),
+            Err(TryError::Error(err)) => Err(err.into()),
+            Err(TryError::NotValue(err)) => Err(err),
+        }
+    }
+}
+
+impl<T, E1, E2> ResultTryNotValue<T, E1, E2> for std::result::Result<T, E1>
+where
+    E2: From<E1>,
+{
+    fn try_not_value(self) -> TryResult<T, E1, E2> {
+        match self {
+            Ok(val) => TryOk(val),
+            Err(err) => TryErr(err.into()),
+        }
+    }
+}
+
+impl<T, E, N> ResultTryOk<T, E> for TryResult<T, N, E> {
+    fn try_ok(self) -> std::result::Result<Option<T>, E> {
+        match self {
+            Ok(ok) => Ok(Some(ok)),
+            Err(TryError::Error(err)) => Err(err),
+            Err(TryError::NotValue(_)) => Ok(None),
+        }
+    }
 }
 
 impl<T, E1, E2> ResultTryErr<T, E2> for std::result::Result<T, E1>

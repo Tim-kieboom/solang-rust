@@ -4,7 +4,7 @@ use tokenizer::{
     token::{Ident, Token, TokenKind},
 };
 use utils::{
-    collections::{id_arena::IdArenaError, shared_str::SharedStrFactory},
+    collections::shared_str::SharedStrFactory,
     span::{FileId, Span},
 };
 
@@ -63,11 +63,43 @@ impl<'ctx, 'src> FileParser<'ctx, 'src> {
         }
     }
 
+    /// Expects exact token kind, errors if mismatch.
+    pub(crate) fn expect_any(&mut self, kinds: &[TokenKind]) -> ast::Result {
+        if self.current_is_any(kinds) {
+            self.bump();
+            Ok(())
+        } else {
+            Err(self.get_expect_any_error(kinds))
+        }
+    }
+
     /// Creates error for expected single token kind.
     pub(super) fn get_expect_error(&self, expected: &TokenKind) -> ast::Fault {
         ast::Fault::new_error(
             ast::FaultKind::ExpectedExactToken {
                 expected: expected.to_string().into_boxed_str(),
+                found: self.token().kind.to_string().into_boxed_str(),
+            },
+            self.token().span,
+        )
+    }
+
+    /// Creates error for expected token from set.
+    pub(super) fn get_expect_any_error(&self, expected: &[TokenKind]) -> ast::Fault {
+        use std::fmt::Write;
+        let mut tokens_string = String::new();
+
+        let last_index = expected.len().saturating_sub(1);
+        for (i, token) in expected.iter().enumerate() {
+            write!(tokens_string, "{token}");
+            if i != last_index {
+                tokens_string.push_str("`, `");
+            }
+        }
+
+        ast::Fault::new_error(
+            ast::FaultKind::ExpectedOneOfTokens {
+                expected: tokens_string.into_boxed_str(),
                 found: self.token().kind.to_string().into_boxed_str(),
             },
             self.token().span,
@@ -98,6 +130,12 @@ impl<'ctx, 'src> FileParser<'ctx, 'src> {
     #[inline]
     pub(super) fn current_is(&self, kind: &TokenKind) -> bool {
         &self.token().kind == kind
+    }
+
+    /// Checks if current token matches exact kind.
+    #[inline]
+    pub(super) fn peek_is(&mut self, kind: &TokenKind) -> bool {
+        &self.peek().kind == kind
     }
 
     /// Returns reference to current token.
@@ -201,14 +239,6 @@ impl<'ctx, 'src> FileParser<'ctx, 'src> {
     #[inline]
     pub(super) fn alloc_expression(&mut self, node: Expression) -> ExpressionId {
         self.krate_mut().expressions.alloc(node)
-    }
-
-    #[inline]
-    pub(super) fn get_expression(
-        &self,
-        node: ExpressionId,
-    ) -> Result<&Expression, IdArenaError<ExpressionId>> {
-        self.krate().expressions.get(node)
     }
 
     #[inline]

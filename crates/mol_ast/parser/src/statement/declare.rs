@@ -1,16 +1,15 @@
 use std::iter;
 
+use crate::{
+    parser::FileParser,
+    utils::{CURLY_CLOSE, CURLY_OPEN, SEMI_COLON, STAMENT_END_TOKENS},
+};
 use ast::{
     AssignType, BinaryOperator, BinaryOperatorKind, DeclarePattern, Expression, ExpressionId,
     Fault, Statement,
 };
 use tokenizer::token::{Ident, TokenKind};
 use utils::span::Span;
-
-use crate::{
-    parser::FileParser,
-    utils::{CURLY_CLOSE, CURLY_OPEN, SEMI_COLON, STAMENT_END_TOKENS},
-};
 
 pub fn create_assignment_tokens() -> Vec<tokenizer::token::TokenKind> {
     AssignType::SYMBOL_VALUES

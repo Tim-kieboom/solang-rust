@@ -255,10 +255,12 @@ fn max_u64_is_accepted() {
 
 #[test]
 fn u64_overflow_is_an_error() {
-    assert!(matches!(
-        lex_err("18446744073709551616"),
-        TokenFaultKind::ParseNumber(ParseError::Int(_))
-    ));
+    let result = lex_err("18446744073709551616");
+    assert!(
+        matches!(result, TokenFaultKind::ParseNumber(ParseError::Int(_))),
+        "{:?}",
+        result
+    );
 }
 
 #[test]

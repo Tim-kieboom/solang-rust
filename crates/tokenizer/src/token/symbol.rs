@@ -6,8 +6,10 @@ define_str_enum! {
         Add => "+",
         Sub => "-",
         Mul => "*",
+        Pow => "**",
         Div => "/",
         Rem => "%",
+        Root => "</",
 
         And => "&",
         Or => "|",
@@ -33,7 +35,7 @@ define_str_enum! {
 
         LogicalAnd => "&&",
         LogicalOr => "||",
-        Arraw => "=>",
+        Arrow => "=>",
 
         Eq => "==",
         Assign => "=",
@@ -47,7 +49,9 @@ define_str_enum! {
         Comma => ",",
         Colon => ":",
         SemiColon => ";",
-        ELLIPSIS => "...",
+        Range => "..",
+        RangeInclusive => "..=",
+        Ellipsis => "...",
 
         RoundOpen => "(",
         RoundClose => ")",
