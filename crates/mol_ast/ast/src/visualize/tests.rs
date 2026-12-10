@@ -230,11 +230,6 @@ fn break_continue_and_return() {
 }
 
 #[test]
-fn unfinished_expression_kind_prints_a_visible_marker() {
-    todo!()
-}
-
-#[test]
 fn id_missing_from_the_arena_prints_a_marker_instead_of_panicking() {
     let b = Builder::new();
     let stmt_id = {

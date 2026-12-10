@@ -123,11 +123,9 @@ impl<'ctx, 'src> FileParser<'ctx, 'src> {
 
             Keyword::True | Keyword::False => {
                 let value = keyword == Keyword::True;
+                let span = self.token().span;
                 self.bump();
-                Expression::new(
-                    ast::ExpressionKind::Literal(Literal::Bool(value)),
-                    self.token().span,
-                )
+                Expression::new(ast::ExpressionKind::Literal(Literal::Bool(value)), span)
             }
 
             Keyword::Break | Keyword::Return | Keyword::Continue => {

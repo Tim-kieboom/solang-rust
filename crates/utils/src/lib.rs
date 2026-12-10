@@ -4,6 +4,11 @@ pub mod fault;
 pub mod ids;
 pub mod span;
 
+#[cfg(test)]
+mod span_tests;
+#[cfg(test)]
+mod tests;
+
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
 )]
