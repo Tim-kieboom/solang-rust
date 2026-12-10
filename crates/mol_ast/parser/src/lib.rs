@@ -25,3 +25,6 @@ pub fn parse(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod expression_tests;

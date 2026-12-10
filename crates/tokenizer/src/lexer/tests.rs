@@ -107,8 +107,18 @@ fn adjacent_symbols_split_at_longest_boundary() {
 }
 
 #[test]
-fn two_dots_are_two_dot_symbols() {
-    assert_eq!(lex(".."), vec![T::Symbol("."), T::Symbol(".")]);
+fn two_dots_are_one_range_symbol() {
+    assert_eq!(lex(".."), vec![T::Symbol("..")]);
+}
+
+#[test]
+fn dot_dot_equals_is_one_inclusive_range_symbol() {
+    assert_eq!(lex("..="), vec![T::Symbol("..=")]);
+}
+
+#[test]
+fn three_dots_are_one_symbol() {
+    assert_eq!(lex("..."), vec![T::Symbol("...")]);
 }
 
 #[test]
