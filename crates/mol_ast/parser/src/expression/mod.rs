@@ -1,9 +1,11 @@
 mod body;
 mod conditionals;
 mod primary;
+mod var_pattern;
 
 use ast::{
-    BinaryOperator, BinaryOperatorKind, Expression, ExpressionId, UnaryOperator, UnaryOperatorKind,
+    BinaryOperator, BinaryOperatorKind, Expression, ExpressionId, TypeNode, UnaryOperator,
+    UnaryOperatorKind,
 };
 use tokenizer::token::{Token, TokenKind, keyword::Keyword, symbol::Symbol};
 use utils::{LoopState, Precedence, define_symbols, span::Span};
@@ -227,6 +229,10 @@ impl<'ctx, 'src> FileParser<'ctx, 'src> {
             _ => Precedence::NONE,
         }
     }
+
+    fn parse_generic_define(&mut self) -> ast::TryResult<Vec<TypeNode>> {
+        todo!()
+    }
 }
 
 fn try_to_binary_operator(symbol: &Symbol) -> Option<BinaryOperatorKind> {
@@ -292,6 +298,15 @@ define_symbols!(
         /// bitwise xor `^`
         BitXor => "^", Symbol::Xor,
 
+        /// shift left `<<`
+        ShiftLeft => "<<", Symbol::ShiftLeft,
+        /// shift right `>>`
+        ShiftRight => ">>", Symbol::ShiftRight,
+        /// power `**`
+        Pow => "**", Symbol::Pow,
+
+        /// logical and `&&`
+        LogAnd => "&&", Symbol::LogicalAnd,
         /// logical or `||`
         LogOr => "||", Symbol::LogicalOr,
     }
@@ -313,17 +328,21 @@ impl Operator {
             Operator::Mod => BinaryOperatorKind::Rem,
             Operator::Add => BinaryOperatorKind::Add,
             Operator::Sub => BinaryOperatorKind::Sub,
-            Operator::Root => BinaryOperatorKind::Root,
-            Operator::LessEq => BinaryOperatorKind::LesserEQ,
-            Operator::GreatEq => BinaryOperatorKind::GreaterEq,
-            Operator::LessThen => BinaryOperatorKind::Lesser,
-            Operator::NotEq => BinaryOperatorKind::NotEq,
-            Operator::Range => BinaryOperatorKind::Range,
+            Operator::Pow => BinaryOperatorKind::Pow,
             Operator::BitOr => BinaryOperatorKind::Or,
-            Operator::LogOr => BinaryOperatorKind::LogicalOr,
-            Operator::GreatThen => BinaryOperatorKind::Greater,
+            Operator::Root => BinaryOperatorKind::Root,
             Operator::BitAnd => BinaryOperatorKind::And,
             Operator::BitXor => BinaryOperatorKind::Xor,
+            Operator::NotEq => BinaryOperatorKind::NotEq,
+            Operator::Range => BinaryOperatorKind::Range,
+            Operator::LogOr => BinaryOperatorKind::LogicalOr,
+            Operator::LessEq => BinaryOperatorKind::LesserEQ,
+            Operator::LessThen => BinaryOperatorKind::Lesser,
+            Operator::GreatEq => BinaryOperatorKind::GreaterEq,
+            Operator::GreatThen => BinaryOperatorKind::Greater,
+            Operator::LogAnd => BinaryOperatorKind::LogicalAnd,
+            Operator::ShiftLeft => BinaryOperatorKind::ShiftLeft,
+            Operator::ShiftRight => BinaryOperatorKind::ShiftRight,
             Operator::RangeInclusive => BinaryOperatorKind::RangeInclusive,
 
             Operator::Not => return None,

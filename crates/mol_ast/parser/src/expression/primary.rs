@@ -1,5 +1,5 @@
-use ast::{Binding, Expression, TryErr, TryNotValue, TypeModifier};
-use tokenizer::token::{Literal, TokenKind, keyword::Keyword};
+use ast::{Expression, ResultTryOk, VariablePattern};
+use tokenizer::token::{Ident, Literal, TokenKind, keyword::Keyword};
 use utils::span::Span;
 
 use crate::{
@@ -35,7 +35,7 @@ impl<'ctx, 'src> FileParser<'ctx, 'src> {
 
         let expression = match &self.token().kind {
             &CURLY_OPEN => {
-                let body = self.parse_body(None)?;
+                let body = self.parse_body()?;
                 Expression::new(
                     ast::ExpressionKind::Body(body),
                     self.span_combine(start_span),
@@ -48,8 +48,31 @@ impl<'ctx, 'src> FileParser<'ctx, 'src> {
                 todo!("tuple")
             }
             TokenKind::Ident(_) => self.parse_primary_ident(start_span)?,
-            TokenKind::InternalType(_) => todo!(),
-            TokenKind::Keyword(_) => todo!(),
+            TokenKind::InternalType(ty) => {
+                let type_str = ty.as_str();
+                let name = Ident::new(self.factory, type_str, start_span);
+                self.bump();
+                if self.current_is(&ARROW_LEFT) {
+                    _ = self.parse_generic_define().try_ok()?;
+                }
+                let variable = ast::VariablePattern::Variable {
+                    name,
+                    modifier: ast::TypeModifier::Immut,
+                };
+                Expression::new(ast::ExpressionKind::Binding(variable), start_span)
+            }
+            TokenKind::Keyword(keyword) => {
+                let keyword = *keyword;
+                match self.parse_keyword_primary()? {
+                    Some(val) => val,
+                    None => {
+                        return Err(ast::Fault::new_error(
+                            ast::FaultKind::InvalidExpressionStart(keyword.as_str().into()),
+                            start_span,
+                        ));
+                    }
+                }
+            }
             other => {
                 return Err(ast::Fault::new_error(
                     ast::FaultKind::InvalidExpressionStart(other.to_string().into()),
@@ -62,16 +85,15 @@ impl<'ctx, 'src> FileParser<'ctx, 'src> {
     }
 
     fn parse_primary_ident(&mut self, start_span: Span) -> ast::Result<Expression> {
-        if let Some(primary) = self.parse_keyword_primary(start_span)? {
+        if let Some(primary) = self.parse_keyword_primary()? {
             return Ok(primary);
         }
 
-        let ident = self.try_bump_consume_ident()?;
-        let span = ident.span;
+        let name = self.try_bump_consume_ident()?;
+        let span = name.span;
 
-        let peek = self.peek();
         match &self.token().kind {
-            &ROUND_OPEN | &ARROW_LEFT => match self.try_parse_function_call(start_span, &ident) {
+            &ROUND_OPEN | &ARROW_LEFT => match self.try_parse_function_call(start_span, &name) {
                 Ok(val) => return Ok(val),
                 Err(ast::TryError::NotValue(_)) => (),
                 Err(ast::TryError::Error(err)) => return Err(err),
@@ -79,14 +101,17 @@ impl<'ctx, 'src> FileParser<'ctx, 'src> {
             _ => (),
         };
 
-        let variable = Binding::Variable(ident);
+        let variable = VariablePattern::Variable {
+            name,
+            modifier: ast::TypeModifier::Immut,
+        };
         Ok(Expression::new(
             ast::ExpressionKind::Binding(variable),
             span,
         ))
     }
 
-    fn parse_keyword_primary(&mut self, start_span: Span) -> ast::Result<Option<Expression>> {
+    fn parse_keyword_primary(&mut self) -> ast::Result<Option<Expression>> {
         let TokenKind::Keyword(keyword) = self.token().kind else {
             return Ok(None);
         };

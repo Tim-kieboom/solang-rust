@@ -1,10 +1,10 @@
 mod error;
 mod visualize;
 
-use crate::error::MolResult;
-use ast::GlobalContext;
+use crate::error::{MolError, MolResult};
+use ast::{ExpressionId, GlobalContext};
 use std::{path::PathBuf, sync::LazyLock};
-use utils::collections::shared_str::SharedStrFactory;
+use utils::collections::{shared_str::SharedStrFactory, vec_map::VecMapIndex};
 
 const SOURCE: &[u8] = include_bytes!("../../../testMol/src/main.sol");
 const MOL_PROJECT_PATH: LazyLock<PathBuf> =
@@ -37,5 +37,10 @@ fn run(source: &[u8], context: &mut GlobalContext) -> MolResult {
     let krate = context.root_crate_mut();
     visualize::tokens(source, file_id, &mut factory, krate)?;
     visualize::ast(ast, context)?;
+
+    let krate = context.root_crate_mut();
+    for fault in &krate.faults {
+        eprintln!("{}", MolError::from(fault.clone()).to_display(&krate.files));
+    }
     Ok(())
 }

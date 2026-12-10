@@ -1,14 +1,13 @@
 use ast::{
-    AssignType::ModAssign, Expression, Function, FunctionId, FunctionKind, FunctionSignature,
-    Generic, Parameter, ResultTryErr, ResultTryNotValue, Spanned, Statement, ToResult, TryErr,
-    TryNotValue, TryOk, TypeModifier, TypeNodeId,
+    Expression, Function, FunctionId, FunctionKind, FunctionSignature, Generic, Parameter,
+    ResultTryErr, ResultTryNotValue, Spanned, Statement, ToResult, TryErr, TryOk, TypeModifier,
 };
-use tokenizer::token::{Ident, TokenKind, internal_type::InternalType};
-use utils::{collections::array::Arr, span::Span};
+use tokenizer::token::{Ident, TokenKind, internal_type::InternalType, keyword::Keyword};
+use utils::span::Span;
 
 use crate::{
     parser::FileParser,
-    utils::{ARROW_LEFT, ARROW_RIGHT, COLON, COMMA, ROUND_OPEN, WHERE},
+    utils::{ARROW_LEFT, ARROW_RIGHT, COLON, COMMA, ROUND_OPEN},
 };
 
 impl<'ctx, 'src> FileParser<'ctx, 'src> {
@@ -18,8 +17,8 @@ impl<'ctx, 'src> FileParser<'ctx, 'src> {
 
     pub(super) fn try_parse_function_call(
         &mut self,
-        start_span: Span,
-        name: &Ident,
+        _start_span: Span,
+        _name: &Ident,
     ) -> ast::TryResult<Expression> {
         todo!()
     }
@@ -44,7 +43,8 @@ impl<'ctx, 'src> FileParser<'ctx, 'src> {
         modifier: TypeModifier,
         name: Ident,
     ) -> ast::TryResult<Spanned<Function>> {
-        let snapshot = self.tokens.save_snapshot();
+        let _snapshot = self.tokens.save_snapshot();
+        self.inner_function_declare(start_span, modifier, name)?;
         todo!()
     }
 
@@ -54,7 +54,7 @@ impl<'ctx, 'src> FileParser<'ctx, 'src> {
         modifier: TypeModifier,
         name: Ident,
     ) -> ast::TryResult<Spanned<Function>> {
-        let signature = self.try_parse_signature(start_span, modifier, name);
+        let _signature = self.try_parse_signature(start_span, modifier, name);
         todo!()
     }
 
@@ -74,22 +74,22 @@ impl<'ctx, 'src> FileParser<'ctx, 'src> {
 
     fn inner_parse_signature(
         &mut self,
-        start_span: Span,
-        modifier: TypeModifier,
-        name: Ident,
+        _start_span: Span,
+        _modifier: TypeModifier,
+        _name: Ident,
     ) -> ast::TryResult<FunctionSignature> {
         self.expect_any(&[ROUND_OPEN, ARROW_LEFT]).try_not_value()?;
 
-        let generics = self
+        let _generics = self
             .parse_generic_declare()
             .try_not_value()?
             .unwrap_or(vec![]);
 
         self.expect(&ROUND_OPEN).try_err()?;
-        let (parameters, function_kind) = self.try_parse_parameters()?;
-        let return_type = match self.try_parse_type() {
+        let (_parameters, _function_kind) = self.try_parse_parameters()?;
+        let _return_type = match self.try_parse_type() {
             Ok(ty) => ty,
-            Err(ast::TryError::NotValue(err)) => ast::TypeNode::Internal(InternalType::None),
+            Err(ast::TryError::NotValue(_)) => ast::TypeNode::Internal(InternalType::None),
             Err(ast::TryError::Error(err)) => return TryErr(err),
         };
 
@@ -102,7 +102,7 @@ impl<'ctx, 'src> FileParser<'ctx, 'src> {
     }
 
     fn parse_where_clause(&mut self, mut generics: Vec<Generic>) -> ast::Result<Vec<Generic>> {
-        if !self.current_is(&WHERE) {
+        if !self.current_is(&TokenKind::Keyword(Keyword::Where)) {
             return Ok(generics);
         }
 
@@ -139,7 +139,7 @@ impl<'ctx, 'src> FileParser<'ctx, 'src> {
         Ok(generics)
     }
 
-    fn parse_generic_declare(&mut self) -> ast::Result<Option<Vec<Generic>>> {
+    pub(super) fn parse_generic_declare(&mut self) -> ast::Result<Option<Vec<Generic>>> {
         if !self.current_is(&ARROW_LEFT) {
             return Ok(None);
         }

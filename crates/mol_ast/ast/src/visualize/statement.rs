@@ -1,5 +1,5 @@
 use crate::{
-    Declare, DeclarePattern, Statement, StatementKind, TypeModifier,
+    Declare, DeclareKind, DeclarePattern, Statement, StatementKind, TypeModifier,
     visualize::{Visualize, Visualizer},
 };
 
@@ -36,14 +36,14 @@ impl Visualize for Declare {
         }
 
         // exhaustive on purpose
-        match self.modifier {
+        match self.pattern.modifier {
             TypeModifier::Mut => v.write("mut "),
             TypeModifier::Comptime => v.write("const "),
             TypeModifier::Immut => (),
         }
 
         self.pattern.visualize(v);
-        if let Some(ty) = &self.ty {
+        if let Some(ty) = &self.pattern.ty {
             v.write(" ");
             v.ty(ty);
         }
@@ -56,9 +56,9 @@ impl Visualize for Declare {
 impl Visualize for DeclarePattern {
     fn visualize(&self, v: &mut Visualizer<'_>) {
         // exhaustive on purpose
-        match self {
-            DeclarePattern::Discard => v.write("_"),
-            DeclarePattern::Variable(name) => v.write(name.as_str()),
+        match &self.kind {
+            DeclareKind::Discard => v.write("_"),
+            DeclareKind::Variable(name) => v.write(name.as_str()),
         }
     }
 }

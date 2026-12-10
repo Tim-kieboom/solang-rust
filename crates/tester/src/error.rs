@@ -46,7 +46,13 @@ impl MolError {
 impl<'a> Display for DisplayError<'a> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self.files.get(self.error.span.path) {
-            Ok(path) => format_args!("{path:?}:{}; {}", self.error.span, self.error.kind).fmt(f),
+            Ok(path) => format_args!(
+                "{}:{}; {}",
+                path.as_os_str().to_string_lossy(),
+                self.error.span,
+                self.error.kind
+            )
+            .fmt(f),
             Err(_) => format_args!("{}; {}", self.error.span, self.error.kind).fmt(f),
         }
     }

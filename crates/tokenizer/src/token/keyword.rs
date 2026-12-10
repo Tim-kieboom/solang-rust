@@ -7,6 +7,7 @@ define_str_enum! {
         This => "this",         Precedence::new(0),
         Crate => "crate",       Precedence::new(0),
         Where => "where",       Precedence::new(0),
+        Limit => "limit",       Precedence::new(0),
         Import => "import",     Precedence::new(0),
 
         Pub => "pub",           Precedence::new(0),

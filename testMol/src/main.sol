@@ -4,6 +4,25 @@ import (
 )
  
 const global := 1
+if true {
+    const var := 1
+} else if false {
+    const var2 := 1
+} else {
+    const var3 := 1
+}
+
+for {
+    const loop := 1
+}
+
+for true {
+    const while := 1
+}
+
+for el in array {
+    const a := el
+}
 
 // var := true
 // var2 int := 1

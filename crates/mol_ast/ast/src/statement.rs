@@ -3,7 +3,7 @@ use std::sync::Arc;
 use tokenizer::token::{Ident, symbol::Symbol};
 use utils::{bitflags, collections::array::Arr, define_symbols, impl_sol_ids, span::Span};
 
-use crate::{BodyId, ExpressionId, Spanned, TypeModifier, TypeNode, TypeNodeId};
+use crate::{BodyId, ExpressionId, Spanned, TypeModifier, TypeNode};
 
 impl_sol_ids!(StatementId, FunctionId);
 
@@ -29,9 +29,7 @@ pub enum StatementKind {
 pub struct Declare {
     pub is_public: bool,
     pub right: ExpressionId,
-    pub modifier: TypeModifier,
     pub pattern: DeclarePattern,
-    pub ty: Option<TypeNode>,
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -64,7 +62,14 @@ pub enum FunctionKind {
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-pub enum DeclarePattern {
+pub struct DeclarePattern {
+    pub kind: DeclareKind,
+    pub ty: Option<TypeNode>,
+    pub modifier: TypeModifier,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub enum DeclareKind {
     /// example `_ := 1`
     Discard,
     /// example `ident := 1`
@@ -120,23 +125,25 @@ define_symbols!(
 );
 
 impl Declare {
-    pub const fn new(pattern: DeclarePattern, right: ExpressionId) -> Self {
+    pub const fn new(kind: DeclareKind, right: ExpressionId) -> Self {
         Self {
-            ty: None,
-            right,
-            pattern,
-            modifier: TypeModifier::Immut,
             is_public: false,
+            right,
+            pattern: DeclarePattern {
+                kind,
+                ty: None,
+                modifier: TypeModifier::Immut,
+            },
         }
     }
 
     pub fn apply_type(mut self, value: Option<TypeNode>) -> Self {
-        self.ty = value;
+        self.pattern.ty = value;
         self
     }
 
     pub fn apply_modifier(mut self, value: TypeModifier) -> Self {
-        self.modifier = value;
+        self.pattern.modifier = value;
         self
     }
 

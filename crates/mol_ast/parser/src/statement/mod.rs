@@ -2,7 +2,7 @@ pub mod declare;
 mod import;
 
 use ast::{
-    AssignType, Declare, DeclarePattern, ExpressionId, Fault, Result, ResultTryErr, ResultTryOk,
+    AssignType, Declare, DeclareKind, ExpressionId, Fault, Result, ResultTryErr, ResultTryOk,
     Statement, StatementId, StatementKind, ToResult, TryErr, TryError, TryNotValue, TryOk,
     TypeModifier,
 };
@@ -104,19 +104,27 @@ impl<'ctx, 'src> FileParser<'ctx, 'src> {
             Keyword::Const => self.parse_from_const(start_span).try_err()?,
 
             Keyword::This => todo!(),
-            Keyword::True => todo!(),
-            Keyword::False => todo!(),
-            Keyword::If => todo!(),
-            Keyword::Else => todo!(),
-            Keyword::For => todo!(),
-            Keyword::Match => todo!(),
+            Keyword::True
+            | Keyword::False
+            | Keyword::For
+            | Keyword::If
+            | Keyword::Else
+            | Keyword::Match => {
+                let id = self.parse_expression_id(STAMENT_END_TOKENS).try_err()?;
+                self.new_statement_expression(id, self.current_is(&SEMI_COLON))
+            }
 
             Keyword::Pub => todo!(),
             Keyword::Break => todo!(),
             Keyword::Return => todo!(),
             Keyword::Continue => todo!(),
 
-            Keyword::Where | Keyword::In | Keyword::As | Keyword::Copy | Keyword::Crate => {
+            Keyword::Limit
+            | Keyword::Where
+            | Keyword::In
+            | Keyword::As
+            | Keyword::Copy
+            | Keyword::Crate => {
                 return TryErr(ast::Fault::new_error(
                     ast::FaultKind::Custom(mol_error_internal!(format!(
                         "keyword `{keyword}` should not be parsed in start of statement",
@@ -133,9 +141,9 @@ impl<'ctx, 'src> FileParser<'ctx, 'src> {
 
         let name = self.try_bump_consume_ident()?;
         let pattern = if name.as_str() == "_" {
-            DeclarePattern::Discard
+            DeclareKind::Discard
         } else {
-            DeclarePattern::Variable(name)
+            DeclareKind::Variable(name)
         };
 
         let ty = self.try_parse_type().try_ok()?;
@@ -182,7 +190,7 @@ impl<'ctx, 'src> FileParser<'ctx, 'src> {
                 .map(|id| Statement::new(StatementKind::Function(id.kind), id.span))
                 .merge_to_result(),
             _ => {
-                let pattern = DeclarePattern::Variable(name);
+                let kind = DeclareKind::Variable(name);
                 let assign = match &self.token().kind {
                     TokenKind::Symbol(symbol)
                         if let Some(assign) = AssignType::from_symbool(*symbol) =>
@@ -198,13 +206,7 @@ impl<'ctx, 'src> FileParser<'ctx, 'src> {
 
                 self.bump();
                 let right = self.parse_expression_id(STAMENT_END_TOKENS)?;
-                let declare = Declare {
-                    is_public: false,
-                    right,
-                    modifier,
-                    pattern,
-                    ty: None,
-                };
+                let declare = Declare::new(kind, right).apply_modifier(modifier);
                 Ok(Statement::new(
                     StatementKind::Declare(declare),
                     self.span_combine(start_span),
@@ -220,11 +222,11 @@ impl<'ctx, 'src> FileParser<'ctx, 'src> {
         )
     }
 
-    fn try_parse_round_open(&mut self, start_span: Span) -> ast::TryResult<Statement> {
+    fn try_parse_round_open(&mut self, _start_span: Span) -> ast::TryResult<Statement> {
         todo!("impl tuple pattern")
     }
 
-    fn try_parse_curly_open(&mut self, start_span: Span) -> ast::TryResult<Statement> {
+    fn try_parse_curly_open(&mut self, _start_span: Span) -> ast::TryResult<Statement> {
         todo!("impl named tuple pattern")
     }
 
@@ -288,7 +290,7 @@ impl<'ctx, 'src> FileParser<'ctx, 'src> {
         todo!()
     }
 
-    fn parse_extension_functions(&mut self, start_span: Span) -> ast::Result<Statement> {
+    fn parse_extension_functions(&mut self, _start_span: Span) -> ast::Result<Statement> {
         todo!()
     }
 

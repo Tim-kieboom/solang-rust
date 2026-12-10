@@ -5,8 +5,8 @@ use crate::{
     utils::{CURLY_CLOSE, CURLY_OPEN, SEMI_COLON, STAMENT_END_TOKENS},
 };
 use ast::{
-    AssignType, BinaryOperator, BinaryOperatorKind, DeclarePattern, Expression, ExpressionId,
-    Fault, Statement,
+    AssignType, BinaryOperator, BinaryOperatorKind, DeclareKind, Expression, ExpressionId, Fault,
+    Statement,
 };
 use tokenizer::token::{Ident, TokenKind};
 use utils::span::Span;
@@ -55,10 +55,7 @@ impl<'ctx, 'src> FileParser<'ctx, 'src> {
         Ok(self.new_assign(left, right))
     }
 
-    pub(super) fn parse_declare_pattern(
-        &mut self,
-        type_name: Ident,
-    ) -> ast::Result<DeclarePattern> {
+    pub(crate) fn parse_declare_pattern(&mut self, _type_name: Ident) -> ast::Result<DeclareKind> {
         self.expect(&CURLY_OPEN)?;
 
         todo!()

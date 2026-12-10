@@ -20,7 +20,9 @@ mod statement;
 #[cfg(test)]
 mod tests;
 
-use crate::{BodyId, Crate, ExpressionId, File, FunctionId, StatementId, TypeNode, TypeNodeId};
+use std::fmt::Write;
+
+use crate::{BodyId, Crate, ExpressionId, File, FunctionId, StatementId, TypeNode};
 
 /// Anything that can print itself with a [`Visualizer`].
 pub trait Visualize {
@@ -75,6 +77,10 @@ impl<'a> Visualizer<'a> {
 
     pub fn write(&mut self, text: &str) {
         self.out.push_str(text);
+    }
+
+    pub fn write_fmt(&mut self, arg: std::fmt::Arguments<'_>) {
+        self.out.write_fmt(arg).expect("no fmt error");
     }
 
     /// Ends the current line and indents the next one.

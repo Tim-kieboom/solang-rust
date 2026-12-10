@@ -1,4 +1,4 @@
-use ast::{Expression, ExpressionId};
+use ast::{Expression, ExpressionId, TypeModifier};
 use tokenizer::{
     TokenStream,
     token::{Ident, Token, TokenKind},
@@ -8,7 +8,7 @@ use utils::{
     span::{FileId, Span},
 };
 
-use crate::utils::SEMI_COLON;
+use crate::utils::{CONST, MUT, SEMI_COLON};
 
 pub struct FileParser<'ctx, 'src> {
     pub(super) crate_id: ast::CrateId,
@@ -53,6 +53,13 @@ impl<'ctx, 'src> FileParser<'ctx, 'src> {
         start_span.combine(self.token().span)
     }
 
+    /// Skips tokens matching any of given kinds.
+    pub(crate) fn skip_till(&mut self, kinds: &[TokenKind]) {
+        while !self.current_is_any(kinds) && !self.current_is(&TokenKind::EndFile) {
+            self.bump();
+        }
+    }
+
     /// Expects exact token kind, errors if mismatch.
     pub(crate) fn expect(&mut self, kind: &TokenKind) -> ast::Result {
         if self.current_is(kind) {
@@ -91,7 +98,7 @@ impl<'ctx, 'src> FileParser<'ctx, 'src> {
 
         let last_index = expected.len().saturating_sub(1);
         for (i, token) in expected.iter().enumerate() {
-            write!(tokens_string, "{token}");
+            write!(tokens_string, "{token}").expect("should have no fmt error");
             if i != last_index {
                 tokens_string.push_str("`, `");
             }
@@ -128,8 +135,27 @@ impl<'ctx, 'src> FileParser<'ctx, 'src> {
 
     /// Checks if current token matches exact kind.
     #[inline]
+    pub(super) fn try_bump_modifier(&mut self) -> Option<TypeModifier> {
+        match &self.token().kind {
+            &MUT => Some(TypeModifier::Mut),
+            &CONST => Some(TypeModifier::Comptime),
+            _ => None,
+        }
+    }
+
+    /// Checks if current token matches exact kind.
+    #[inline]
     pub(super) fn current_is(&self, kind: &TokenKind) -> bool {
         &self.token().kind == kind
+    }
+
+    /// Checks if current token matches exact kind.
+    #[inline]
+    pub(super) fn current_is_ident(&self, string: &str) -> bool {
+        match &self.token().kind {
+            TokenKind::Ident(ident) => ident.as_str() == string,
+            _ => false,
+        }
     }
 
     /// Checks if current token matches exact kind.

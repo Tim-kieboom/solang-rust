@@ -1,5 +1,7 @@
+use tokenizer::token::keyword::Keyword;
+
 use crate::{
-    Binding, Body, Expression, ExpressionId, ExpressionKind, If, IfBranch,
+    Body, Expression, ExpressionId, ExpressionKind, ForKind, If, IfBranch, VariablePattern,
     visualize::{Visualize, Visualizer},
 };
 
@@ -39,6 +41,7 @@ impl Visualize for Expression {
                 }
                 v.write(")");
             }
+            ExpressionKind::For(node) => node.visualize(v),
             ExpressionKind::If(node) => node.visualize(v),
             ExpressionKind::Break => v.write("break"),
             ExpressionKind::Continue => v.write("continue"),
@@ -57,10 +60,49 @@ impl Visualize for Expression {
     }
 }
 
-impl Visualize for Binding {
+impl Visualize for crate::For {
+    fn visualize(&self, v: &mut Visualizer<'_>) {
+        v.write("for ");
+        match &self.kind {
+            ForKind::Loop => (),
+            ForKind::While(value) => {
+                v.expression(*value);
+            }
+            ForKind::Foreach {
+                index,
+                element,
+                collection,
+            } => {
+                if let Some(index) = index {
+                    index.visualize(v);
+                    v.write(", ");
+                }
+
+                element.visualize(v);
+                v.write(" in ");
+                v.expression(*collection);
+                v.write(" ");
+            }
+        }
+
+        v.body(self.body);
+    }
+}
+
+impl Visualize for VariablePattern {
     fn visualize(&self, v: &mut Visualizer<'_>) {
         match self {
-            Binding::Variable(ident) => v.write(ident.as_str()),
+            VariablePattern::Variable { name, modifier } => {
+                match modifier {
+                    crate::TypeModifier::Mut => v.write_fmt(format_args!("{} ", Keyword::Mut)),
+                    crate::TypeModifier::Immut => (),
+                    crate::TypeModifier::Comptime => {
+                        v.write_fmt(format_args!("{} ", Keyword::Const))
+                    }
+                }
+                v.write(name.as_str())
+            }
+            VariablePattern::Discard => v.write("_"),
         }
     }
 }

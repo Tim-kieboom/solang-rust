@@ -1,7 +1,7 @@
 use tokenizer::token::{Ident, Literal};
 use utils::{Precedence, collections::array::Arr, define_str_enum, impl_sol_ids, span::Span};
 
-use crate::{Spanned, StatementId};
+use crate::{DeclarePattern, Spanned, StatementId, TypeModifier};
 
 impl_sol_ids!(ExpressionId, BodyId);
 
@@ -12,7 +12,7 @@ pub enum ExpressionKind {
     /// none literal `()`
     None,
     Literal(Literal),
-    Binding(Binding),
+    Binding(VariablePattern),
     Body(BodyId),
     Unary {
         left: ExpressionId,
@@ -55,7 +55,21 @@ pub enum IfBranch {
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct For {}
+pub struct For {
+    pub kind: ForKind,
+    pub body: BodyId,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub enum ForKind {
+    Loop,
+    While(ExpressionId),
+    Foreach {
+        index: Option<DeclarePattern>,
+        element: DeclarePattern,
+        collection: ExpressionId,
+    },
+}
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Match {}
@@ -68,8 +82,9 @@ pub struct Body {
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-pub enum Binding {
-    Variable(Ident),
+pub enum VariablePattern {
+    Discard,
+    Variable { name: Ident, modifier: TypeModifier },
 }
 
 pub type UnaryOperator = Spanned<UnaryOperatorKind>;

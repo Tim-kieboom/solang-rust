@@ -5,10 +5,10 @@ use utils::{
 };
 
 use crate::{
-    Body, BodyId, Crate, Declare, DeclarePattern, Expression, ExpressionId, ExpressionKind, File,
-    Function, FunctionKind, FunctionSignature, If, IfBranch, Import, ImportItem, ImportRoot,
-    ImportTarget, InnerFunctionSignature, Parameter, Spanned, Statement, StatementId,
-    StatementKind, ThisType, TypeModifier, TypeNode, TypeNodeId,
+    Body, BodyId, Crate, Declare, DeclareKind, Expression, ExpressionId, ExpressionKind, File,
+    Function, FunctionKind, If, IfBranch, Import, ImportItem, ImportRoot, ImportTarget,
+    InnerFunctionSignature, Parameter, Spanned, Statement, StatementId, StatementKind, ThisType,
+    TypeModifier, TypeNode,
     visualize::{crate_to_code, file_to_code},
 };
 
@@ -46,7 +46,10 @@ impl Builder {
 
     fn var(&mut self, name: &str) -> ExpressionId {
         let ident = self.ident(name);
-        self.expr(ExpressionKind::Binding(crate::Binding::Variable(ident)))
+        self.expr(ExpressionKind::Binding(crate::VariablePattern::Variable {
+            name: ident,
+            modifier: TypeModifier::Immut,
+        }))
     }
 
     fn binary(
@@ -228,11 +231,7 @@ fn break_continue_and_return() {
 
 #[test]
 fn unfinished_expression_kind_prints_a_visible_marker() {
-    let mut b = Builder::new();
-    let node = b.expr(ExpressionKind::For(crate::For {}));
-    let stmt = b.expr_stmt(node, false);
-
-    assert_eq!(b.print(vec![stmt]), "/* unprinted: For */");
+    todo!()
 }
 
 #[test]
@@ -301,10 +300,11 @@ fn declare_variants() {
     ] {
         let ident = b.ident(name);
         let value = b.uint(1);
-        let declare = Declare::new(DeclarePattern::Variable(ident), value)
+        let declare = Declare::new(DeclareKind::Variable(ident), value)
             .apply_modifier(modifier)
             .apply_ispublic(is_public)
             .apply_type(ty);
+
         declares.push(b.stmt(StatementKind::Declare(declare)));
     }
 

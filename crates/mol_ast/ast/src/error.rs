@@ -3,7 +3,7 @@ use std::{fmt::Display, path::PathBuf};
 use thiserror::Error;
 use tokenizer::{
     error::TokenFault,
-    token::{TokenKind, keyword::Keyword},
+    token::{TokenKind, keyword::Keyword, symbol::Symbol},
 };
 use utils::{
     collections::id_arena::{ArenaId, IdArenaError},
@@ -92,6 +92,21 @@ pub enum FaultKind {
 
     #[error("unexpected end of file while parsing expression")]
     UnexpectedEndOfFileInExpression,
+
+    #[error("can not have 'else or 'else if' after 'else'")]
+    DuplicateElseBranch,
+
+    #[error("'mut' cannot be applied to constructor patterns; use per-field 'mut' instead")]
+    MutOnConstructorPattern,
+
+    #[error("expected variable name, `_`, `(`, or `{{` but found `{0}`")]
+    ExpectedPatternStart(Box<str>),
+
+    #[error("`{0}` is invalid")]
+    InvalidSymbolHere(Symbol),
+
+    #[error("expected type")]
+    ExpectedType,
 }
 
 #[derive(Debug, Clone, Error, serde::Serialize, serde::Deserialize)]
@@ -171,11 +186,11 @@ where
     }
 }
 
-impl<T, E1, E2> ResultTryNotValue<T, E1, E2> for std::result::Result<T, E1>
+impl<T, N, E> ResultTryNotValue<T, N, E> for std::result::Result<T, E>
 where
-    E2: From<E1>,
+    E: From<N>,
 {
-    fn try_not_value(self) -> TryResult<T, E1, E2> {
+    fn try_not_value(self) -> TryResult<T, N, E> {
         match self {
             Ok(val) => TryOk(val),
             Err(err) => TryErr(err.into()),
