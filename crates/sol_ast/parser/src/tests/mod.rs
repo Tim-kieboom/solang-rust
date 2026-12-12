@@ -15,6 +15,11 @@ pub(crate) enum Expr {
     Lit(Literal),
     Var(String),
     Bin(BinaryOperatorKind, Box<Expr>, Box<Expr>),
+    Call {
+        name: String,
+        /// `(label, value)` per argument, in source order
+        args: Vec<(Option<String>, Expr)>,
+    },
     /// a kind without a shape here (fails any comparison on purpose)
     Other(String),
 }
@@ -130,6 +135,26 @@ fn expr(krate: &Crate, id: ExpressionId) -> Expr {
             Box::new(expr(krate, *left)),
             Box::new(expr(krate, *right)),
         ),
+        ExpressionKind::Call { name, args, callee: None } => Expr::Call {
+            name: name.str.to_string(),
+            args: args
+                .iter()
+                .map(|arg| (arg.name.as_ref().map(|n| n.str.to_string()), expr(krate, arg.value)))
+                .collect(),
+        },
         other => Expr::Other(format!("{other:?}")),
     }
+}
+
+/// Like [`parse_source`] but gives up after `limit`, for inputs that may loop forever.
+/// A timed out parse leaves its thread running until the test process exits.
+#[allow(dead_code)]
+pub(crate) fn parse_source_within(src: &str, limit: std::time::Duration) -> Option<Parsed> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let src = src.to_string();
+    std::thread::spawn(move || {
+        let _ = tx.send(parse_source(&src));
+    });
+
+    rx.recv_timeout(limit).ok()
 }
