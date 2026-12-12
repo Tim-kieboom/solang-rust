@@ -889,7 +889,6 @@ fn foreach_element_can_be_mut() {
 }
 
 #[test]
-#[ignore = "try_parse_type returns the type without bumping its token"]
 fn foreach_element_can_have_a_type() {
     assert_parses(
         "for x i32 in 1 { }",

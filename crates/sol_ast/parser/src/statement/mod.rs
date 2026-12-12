@@ -1,5 +1,7 @@
 pub mod declare;
 mod import;
+#[cfg(test)]
+mod tests;
 
 use ast::{
     AssignType, Declare, DeclareKind, Expression, ExpressionId, Fault, Result, ResultTryErr,
@@ -236,24 +238,37 @@ impl<'ctx, 'src> FileParser<'ctx, 'src> {
 
     fn try_parse_from_ident(&mut self, start_span: Span) -> ast::TryResult<Statement> {
         let ident = self.try_token_as_ident().try_err()?;
-        self.inner_parse_from_ident(ident, None, start_span)
+        const SHOULD_PEEK: bool = true;
+        self.inner_parse_from_ident(SHOULD_PEEK, ident, None, start_span)
     }
 
     fn inner_parse_from_ident(
         &mut self,
+        should_peek: bool,
         ident: Ident,
         ty: Option<TypeNode>,
         start_span: Span,
     ) -> ast::TryResult<Statement> {
-        let peek = self.peek();
-        match &peek.kind {
+        let token = if should_peek {
+            &self.peek()
+        } else {
+            self.token()
+        };
+
+        match &token.kind {
             &ROUND_OPEN => self.parse_any_function().try_err(),
             &DECLARE => {
-                self.bump();
+                if should_peek {
+                    self.bump();
+                }
+
                 self.parse_declare(ident, ty, start_span).try_err()
             }
             &ASSIGN => {
-                self.bump();
+                if should_peek {
+                    self.bump();
+                }
+
                 self.expect(&ASSIGN).try_err()?;
                 let span = ident.span;
                 let left = Expression::new(
@@ -276,9 +291,19 @@ impl<'ctx, 'src> FileParser<'ctx, 'src> {
                         self.token().span,
                     ));
                 }
+                const SHOULD_NOT_PEEK: bool = false;
+
+                if should_peek {
+                    self.bump();
+                }
 
                 let new_type = self.try_parse_type().merge_to_result().try_err()?;
-                return self.inner_parse_from_ident(ident, Some(new_type), start_span);
+                return self.inner_parse_from_ident(
+                    SHOULD_NOT_PEEK,
+                    ident,
+                    Some(new_type),
+                    start_span,
+                );
             }
             &DOT => self.parse_extension_functions(start_span).try_err(),
             &CURLY_OPEN => self.parse_ident_curly_open(start_span).try_err(),

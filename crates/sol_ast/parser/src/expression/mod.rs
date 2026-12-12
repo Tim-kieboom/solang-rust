@@ -3,6 +3,9 @@ mod conditionals;
 mod primary;
 mod var_pattern;
 
+#[cfg(test)]
+mod tests;
+
 use ast::{
     BinaryOperator, BinaryOperatorKind, Expression, ExpressionId, TypeNode, UnaryOperator,
     UnaryOperatorKind,

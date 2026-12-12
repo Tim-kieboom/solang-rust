@@ -2,9 +2,12 @@ mod expression;
 mod function;
 mod parser;
 mod statement;
+
+#[cfg(test)]
+mod tests;
+
 mod types;
 mod utils;
-
 use crate::{parser::FileParser, statement::declare::create_assignment_tokens};
 use ::utils::{collections::shared_str::SharedStrFactory, span::FileId};
 use ast::PackageId;
@@ -22,9 +25,3 @@ pub fn parse(
     let parser = FileParser::new(crate_id, source, file, context, factory, &assignment_tokens)?;
     Ok(parser.parse_file(file))
 }
-
-#[cfg(test)]
-mod tests;
-
-#[cfg(test)]
-mod expression_tests;

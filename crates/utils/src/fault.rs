@@ -114,7 +114,7 @@ fn display_message<T: Display>(
 
 fn display_snippet(f: &mut std::fmt::Formatter<'_>, span: &Span, path: &Path) -> std::fmt::Result {
     // used for `begin_space` to avoid allocation
-    const BIG_EMPTY_STRING: &str = "                                                    ";
+    const BIG_EMPTY_STRING: &str = "                                                 ";
 
     let start_line = span.start.line;
     let number_len = get_usize_string_len(start_line) + 3;
