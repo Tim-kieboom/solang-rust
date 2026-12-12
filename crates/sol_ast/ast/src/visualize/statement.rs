@@ -25,6 +25,12 @@ impl Visualize for Statement {
                 v.write(" = ");
                 v.expression(*right);
             }
+            StatementKind::Return { value } => {
+                v.write("return ");
+                if let Some(value) = value {
+                    v.expression(*value);
+                }
+            }
         }
     }
 }

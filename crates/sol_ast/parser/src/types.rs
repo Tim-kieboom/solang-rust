@@ -16,6 +16,7 @@ impl<'ctx, 'src> FileParser<'ctx, 'src> {
             }
         };
 
+        self.bump();
         TryOk(ty)
     }
 }

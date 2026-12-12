@@ -3,7 +3,7 @@ use std::sync::Arc;
 use tokenizer::token::{Ident, symbol::Symbol};
 use utils::{bitflags, collections::array::Arr, define_symbols, impl_sol_ids, span::Span};
 
-use crate::{BodyId, ExpressionId, Spanned, TypeModifier, TypeNode};
+use crate::{BodyId, ExpressionId, Mutable, Spanned, TypeModifier, TypeNode};
 
 impl_sol_ids!(StatementId, FunctionId);
 
@@ -22,6 +22,9 @@ pub enum StatementKind {
     Assign {
         left: ExpressionId,
         right: ExpressionId,
+    },
+    Return {
+        value: Option<ExpressionId>,
     },
 }
 
@@ -45,8 +48,8 @@ pub struct InnerFunctionSignature {
     pub name: Ident,
     pub kind: FunctionKind,
     pub generics: Arr<Generic>,
-    pub parameter: Arr<Parameter>,
-    pub return_type: Option<TypeNode>,
+    pub parameters: Arr<Parameter>,
+    pub return_type: TypeNode,
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -80,7 +83,7 @@ pub enum DeclareKind {
 }
 
 bitflags! {
-    #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
     pub struct ThisType: u8 {
         /// example if equals `int.func()`
         NONE = 0,
@@ -93,11 +96,22 @@ bitflags! {
     }
 }
 
+impl ThisType {
+    pub fn as_mutable(&self) -> Mutable {
+        if self.contains(Self::HAS_MUT) {
+            Mutable::Mut
+        } else {
+            Mutable::Immut
+        }
+    }
+}
+
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Parameter {
-    pub is_mut: bool,
+    pub mutable: Mutable,
     pub name: Ident,
     pub ty: TypeNode,
+    pub default: Option<ExpressionId>,
 }
 
 define_symbols!(
@@ -123,6 +137,15 @@ define_symbols!(
         BitXorAssign => "^=", Symbol::XorAssign,
     }
 );
+
+impl Function {
+    pub fn new(signature: InnerFunctionSignature, body: BodyId) -> Self {
+        Self {
+            signature: FunctionSignature::from(signature),
+            body,
+        }
+    }
+}
 
 impl Declare {
     pub const fn new(kind: DeclareKind, right: ExpressionId) -> Self {

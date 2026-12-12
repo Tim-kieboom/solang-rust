@@ -1,9 +1,9 @@
 use ast::GlobalContext;
-use utils::{collections::shared_str::SharedStrFactory, span::FileId};
+use utils::{collections::shared_str::SharedStrFactory, fault::Faultable, span::FileId};
 
 use crate::{
     MOL_PROJECT_PATH,
-    error::{MolError, MolResult},
+    error::{MolFault, MolResult},
 };
 
 const AST_OUTPUT: &str = "output/visualize/ast.solc";
@@ -52,11 +52,11 @@ fn write_output(path: &str, content: &str) -> MolResult {
     pathbuf.push(path);
     if let Some(folder) = pathbuf.parent() {
         if let Err(err) = std::fs::create_dir_all(folder) {
-            return Err(MolError::new_empty_span(
+            return Err(MolFault::new_empty_span(
                 ast::PathError::new(err, pathbuf).into(),
             ));
         }
     }
     std::fs::write(&pathbuf, content)
-        .map_err(|err| MolError::new_empty_span(ast::PathError::new(err, pathbuf).into()))
+        .map_err(|err| MolFault::new_empty_span(ast::PathError::new(err, pathbuf).into()))
 }

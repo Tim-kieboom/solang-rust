@@ -1,22 +1,34 @@
-use std::{fmt::Display, path::Path, sync::Arc};
+use std::fmt::Display;
 
 use thiserror::Error;
 use utils::{
-    collections::id_arena::IdArena,
-    span::{FileId, Span},
+    fault::{FaultMode, Faultable},
+    span::Span,
 };
 
-pub type MolResult<T = ()> = Result<T, MolError>;
+pub type MolResult<T = ()> = Result<T, MolFault>;
 
-pub struct DisplayError<'a> {
-    files: &'a IdArena<FileId, Arc<Path>>,
-    error: &'a MolError,
+pub struct MolFault {
+    span: Span,
+    mode: FaultMode,
+    kind: MolErrorKind,
 }
+impl Faultable<MolErrorKind> for MolFault {
+    fn kind(&self) -> &MolErrorKind {
+        &self.kind
+    }
 
-#[derive(Debug, Clone)]
-pub struct MolError {
-    pub kind: MolErrorKind,
-    pub span: Span,
+    fn span(&self) -> &Span {
+        &self.span
+    }
+
+    fn mode(&self) -> &FaultMode {
+        &self.mode
+    }
+
+    fn new_fault(kind: MolErrorKind, span: Span, mode: FaultMode) -> Self {
+        Self { span, mode, kind }
+    }
 }
 
 #[derive(Debug, Clone, Error)]
@@ -30,46 +42,20 @@ pub enum MolErrorKind {
     Ast(#[from] ast::FaultKind),
 }
 
-impl MolError {
-    pub fn new_empty_span(kind: MolErrorKind) -> Self {
-        Self {
-            kind,
-            span: Span::new_error(),
-        }
-    }
-
-    pub fn to_display<'a>(&'a self, files: &'a IdArena<FileId, Arc<Path>>) -> DisplayError<'a> {
-        DisplayError { files, error: self }
-    }
-}
-
-impl<'a> Display for DisplayError<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self.files.get(self.error.span.path) {
-            Ok(path) => format_args!(
-                "{}:{}; {}",
-                path.as_os_str().to_string_lossy(),
-                self.error.span,
-                self.error.kind
-            )
-            .fmt(f),
-            Err(_) => format_args!("{}; {}", self.error.span, self.error.kind).fmt(f),
-        }
-    }
-}
-
-impl From<ast::Fault> for MolError {
+impl From<ast::Fault> for MolFault {
     fn from(value: ast::Fault) -> Self {
         Self {
             kind: value.kind.into(),
+            mode: value.mode,
             span: value.span,
         }
     }
 }
-impl From<tokenizer::error::TokenFault> for MolError {
+impl From<tokenizer::error::TokenFault> for MolFault {
     fn from(value: tokenizer::error::TokenFault) -> Self {
         Self {
             kind: value.kind.into(),
+            mode: value.mode,
             span: value.span,
         }
     }

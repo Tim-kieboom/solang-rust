@@ -11,5 +11,5 @@ serde_json = { workspace = true }
 thiserror = { workspace = true }
 utils = { path = "../utils" }
 tokenizer = { path = "../tokenizer" }
-parser = { path = "../mol_ast/parser" }
-ast = { path = "../mol_ast/ast" }
+parser = { path = "../sol_ast/parser" }
+ast = { path = "../sol_ast/ast" }

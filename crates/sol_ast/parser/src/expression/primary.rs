@@ -55,10 +55,7 @@ impl<'ctx, 'src> FileParser<'ctx, 'src> {
                 if self.current_is(&ARROW_LEFT) {
                     _ = self.parse_generic_define().try_ok()?;
                 }
-                let variable = ast::VariablePattern::Variable {
-                    name,
-                    modifier: ast::TypeModifier::Immut,
-                };
+                let variable = ast::VariablePattern::Variable(name);
                 Expression::new(ast::ExpressionKind::Binding(variable), start_span)
             }
             TokenKind::Keyword(keyword) => {
@@ -92,19 +89,16 @@ impl<'ctx, 'src> FileParser<'ctx, 'src> {
         let name = self.try_bump_consume_ident()?;
         let span = name.span;
 
-        match &self.token().kind {
-            &ROUND_OPEN | &ARROW_LEFT => match self.try_parse_function_call(start_span, &name) {
+        let name = match &self.token().kind {
+            &ROUND_OPEN | &ARROW_LEFT => match self.try_parse_function_call(start_span, name) {
                 Ok(val) => return Ok(val),
-                Err(ast::TryError::NotValue(_)) => (),
+                Err(ast::TryError::NotValue((_err, ident))) => ident,
                 Err(ast::TryError::Error(err)) => return Err(err),
             },
-            _ => (),
+            _ => name,
         };
 
-        let variable = VariablePattern::Variable {
-            name,
-            modifier: ast::TypeModifier::Immut,
-        };
+        let variable = VariablePattern::Variable(name);
         Ok(Expression::new(
             ast::ExpressionKind::Binding(variable),
             span,

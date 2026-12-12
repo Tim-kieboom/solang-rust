@@ -1,6 +1,6 @@
 use core::slice;
-use std::{
-    ops::{Deref, Index, RangeFull, RangeTo, Range, RangeFrom, RangeInclusive, RangeToInclusive},
+use std::ops::{
+    Deref, Index, Range, RangeFrom, RangeFull, RangeInclusive, RangeTo, RangeToInclusive,
 };
 
 /// A fixed-size, exclusively-owned array (`Box<[T]>` under the hood).

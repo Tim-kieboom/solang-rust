@@ -116,14 +116,14 @@ impl Display for Span {
 
         if self.start.line == self.end.line {
             return format_args!(
-                "{}:{}-{}",
+                "{}:{} - {}",
                 self.start.line, self.start.offset, self.end.offset
             )
             .fmt(f);
         }
 
         format_args!(
-            "{}:{}-{}:{}",
+            "{}:{} - {}:{}",
             self.start.line, self.start.offset, self.end.line, self.end.offset
         )
         .fmt(f)

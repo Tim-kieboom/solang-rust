@@ -30,7 +30,6 @@ version = "0.0.1"
 dependencies = [
  "ast",
  "serde",
- "source",
  "thiserror",
  "tokenizer",
  "utils",
@@ -95,14 +94,6 @@ dependencies = [
  "serde",
  "serde_core",
  "zmij",
-]
-
-[[package]]
-name = "source"
-version = "0.0.1"
-dependencies = [
- "thiserror",
- "utils",
 ]
 
 [[package]]

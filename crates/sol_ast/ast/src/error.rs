@@ -96,6 +96,12 @@ pub enum FaultKind {
     #[error("can not have 'else or 'else if' after 'else'")]
     DuplicateElseBranch,
 
+    #[error("can not have more then one 'this' in methode")]
+    DuplicateThisParameter,
+
+    #[error("can not have 'this' in function without method type")]
+    ThisParameterWithoutMethod,
+
     #[error("'mut' cannot be applied to constructor patterns; use per-field 'mut' instead")]
     MutOnConstructorPattern,
 
@@ -156,21 +162,70 @@ pub trait ResultTryOk<T, E> {
 }
 
 /// Utility trait for converting `Result` to `TryResult`.
-pub trait ResultTryErr<T, R> {
+pub trait ResultTryErr<T, E> {
     /// Utility trait for converting `Result` to `TryResult`.
-    fn try_err(self) -> TryResult<T, R>;
+    fn try_err(self) -> TryResult<T, E>;
 }
 
 /// Utility trait for converting `Result` to `TryResult`.
-pub trait ResultTryNotValue<T, R, K> {
+pub trait ResultTryErrWith<T, E1> {
     /// Utility trait for converting `Result` to `TryResult`.
-    fn try_not_value(self) -> TryResult<T, R, K>;
+    fn try_err_with(self, func: impl FnOnce(E1) -> Fault) -> TryResult<T>;
+}
+
+/// Utility trait for converting `Result` to `TryResult`.
+pub trait ResultTryNotValue<T, N, E> {
+    /// Utility trait for converting `Result` to `TryResult`.
+    fn try_not_value(self) -> TryResult<T, N, E>;
+}
+
+/// Utility trait for converting `Result` to `TryResult`.
+pub trait ResultTryNotValueWith<T, N, E> {
+    /// Utility trait for converting `Result` to `TryResult`.
+    fn try_not_value_with(self, func: impl FnOnce(E) -> N) -> TryResult<T, N, E>;
 }
 
 /// Utility trait for merging `TryResult` to `SolResult`.
 pub trait ToResult<T, E> {
     /// Utility trait for merging `TryResult` to `SolResult`.
     fn merge_to_result(self) -> std::result::Result<T, E>;
+}
+
+pub trait ResultTryMapErr<T, N, E1, E2> {
+    fn map_try_err(self, func: impl FnOnce(E1) -> E2) -> TryResult<T, N, E2>;
+}
+
+pub trait ResultTryMapNotValue<T, N1, N2, E> {
+    fn map_try_not_value(self, func: impl FnOnce(N1) -> N2) -> TryResult<T, N2, E>;
+}
+
+impl<T, E1> ResultTryErrWith<T, E1> for std::result::Result<T, E1> {
+    fn try_err_with(self, func: impl FnOnce(E1) -> Fault) -> TryResult<T> {
+        match self {
+            Ok(v) => TryOk(v),
+            Err(err) => TryErr(func(err)),
+        }
+    }
+}
+
+impl<T, N, E1, E2> ResultTryMapErr<T, N, E1, E2> for TryResult<T, N, E1> {
+    fn map_try_err(self, func: impl FnOnce(E1) -> E2) -> TryResult<T, N, E2> {
+        match self {
+            Ok(v) => Ok(v),
+            Err(TryError::Error(err)) => Err(TryError::Error(func(err))),
+            Err(TryError::NotValue(err)) => Err(TryError::NotValue(err)),
+        }
+    }
+}
+
+impl<T, N1, N2, E> ResultTryMapNotValue<T, N1, N2, E> for TryResult<T, N1, E> {
+    fn map_try_not_value(self, func: impl FnOnce(N1) -> N2) -> TryResult<T, N2, E> {
+        match self {
+            Ok(v) => Ok(v),
+            Err(TryError::Error(err)) => Err(TryError::Error(err)),
+            Err(TryError::NotValue(err)) => Err(TryError::NotValue(func(err))),
+        }
+    }
 }
 
 impl<T, E1, E2> ToResult<T, E1> for TryResult<T, E1, E2>
@@ -188,12 +243,21 @@ where
 
 impl<T, N, E> ResultTryNotValue<T, N, E> for std::result::Result<T, E>
 where
-    E: From<N>,
+    N: From<E>,
 {
     fn try_not_value(self) -> TryResult<T, N, E> {
         match self {
             Ok(val) => TryOk(val),
-            Err(err) => TryErr(err.into()),
+            Err(err) => Err(TryError::NotValue(err.into())),
+        }
+    }
+}
+
+impl<T, N, E> ResultTryNotValueWith<T, N, E> for std::result::Result<T, E> {
+    fn try_not_value_with(self, func: impl FnOnce(E) -> N) -> TryResult<T, N, E> {
+        match self {
+            Ok(val) => TryOk(val),
+            Err(err) => Err(TryError::NotValue(func(err))),
         }
     }
 }

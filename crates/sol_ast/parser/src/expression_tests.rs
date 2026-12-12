@@ -27,8 +27,31 @@ enum Shape {
         then: Vec<Shape>,
         branch: Option<Box<Branch>>,
     },
+    For {
+        kind: ForShape,
+        body: Vec<Shape>,
+    },
     /// a kind this helper has no shape for (fails any comparison on purpose)
     Other(String),
+}
+
+#[derive(Debug, PartialEq)]
+enum ForShape {
+    Loop,
+    While(Box<Shape>),
+    Foreach {
+        index: Option<Pat>,
+        element: Pat,
+        collection: Box<Shape>,
+    },
+}
+
+/// A foreach loop variable: `None` name is the discard pattern `_`.
+#[derive(Debug, PartialEq)]
+struct Pat {
+    name: Option<String>,
+    ty: Option<ast::TypeNode>,
+    modifier: ast::TypeModifier,
 }
 
 /// What follows the `then` body of an `if`.
@@ -53,6 +76,21 @@ fn if_(condition: Shape, then: Vec<Shape>, branch: Option<Branch>) -> Shape {
         then,
         branch: branch.map(Box::new),
     }
+}
+fn loop_(body: Vec<Shape>) -> Shape {
+    Shape::For { kind: ForShape::Loop, body }
+}
+fn while_(condition: Shape, body: Vec<Shape>) -> Shape {
+    Shape::For { kind: ForShape::While(Box::new(condition)), body }
+}
+fn foreach(index: Option<Pat>, element: Pat, collection: Shape, body: Vec<Shape>) -> Shape {
+    Shape::For {
+        kind: ForShape::Foreach { index, element, collection: Box::new(collection) },
+        body,
+    }
+}
+fn pat(name: &str) -> Pat {
+    Pat { name: Some(name.to_string()), ty: None, modifier: ast::TypeModifier::Immut }
 }
 fn else_(body: Vec<Shape>) -> Option<Branch> {
     Some(Branch::Else(body))
@@ -139,12 +177,37 @@ fn if_shape(krate: &Crate, node: &ast::If) -> Shape {
     }
 }
 
+fn pat_shape(krate_pat: &ast::DeclarePattern) -> Pat {
+    Pat {
+        name: match &krate_pat.kind {
+            ast::DeclareKind::Discard => None,
+            ast::DeclareKind::Variable(ident) => Some(ident.str.to_string()),
+        },
+        ty: krate_pat.ty.clone(),
+        modifier: krate_pat.modifier,
+    }
+}
+
+fn for_shape(krate: &Crate, node: &ast::For) -> Shape {
+    let kind = match &node.kind {
+        ast::ForKind::Loop => ForShape::Loop,
+        ast::ForKind::While(condition) => ForShape::While(Box::new(shape(krate, *condition))),
+        ast::ForKind::Foreach { index, element, collection } => ForShape::Foreach {
+            index: index.as_ref().map(pat_shape),
+            element: pat_shape(element),
+            collection: Box::new(shape(krate, *collection)),
+        },
+    };
+
+    Shape::For { kind, body: body_shapes(krate, node.body) }
+}
+
 fn shape(krate: &Crate, id: ExpressionId) -> Shape {
     let node = |id| Box::new(shape(krate, id));
     match &krate.expressions.get(id).unwrap().kind {
         ExpressionKind::None => Shape::None,
         ExpressionKind::Literal(literal) => Shape::Lit(literal.clone()),
-        ExpressionKind::Binding(ast::VariablePattern::Variable { name, .. }) => {
+        ExpressionKind::Binding(ast::VariablePattern::Variable(name)) => {
             Shape::Var(name.str.to_string())
         }
         ExpressionKind::Binary {
@@ -160,6 +223,7 @@ fn shape(krate: &Crate, id: ExpressionId) -> Shape {
         ExpressionKind::Deref(inner) => Shape::Deref(node(*inner)),
         ExpressionKind::Body(body) => Shape::Body(body_shapes(krate, *body)),
         ExpressionKind::If(node) => if_shape(krate, node),
+        ExpressionKind::For(node) => for_shape(krate, node),
         other => Shape::Other(format!("{other:?}")),
     }
 }
@@ -661,4 +725,185 @@ fn second_else_is_a_fault() {
     let faults = faults("if true { 1 } else { 2 } else { 3 }");
 
     assert!(!faults.is_empty());
+}
+
+// ---------- for ----------
+
+fn pat_ty(name: &str, ty: ast::TypeNode) -> Pat {
+    Pat { ty: Some(ty), ..pat(name) }
+}
+
+#[test]
+fn infinite_loop() {
+    assert_parses("for { 1 }", loop_(vec![int(1)]));
+}
+
+#[test]
+fn loop_with_empty_body() {
+    assert_parses("for {}", loop_(vec![]));
+}
+
+#[test]
+fn while_loop_condition() {
+    assert_parses("for true { 1 }", while_(tru(), vec![int(1)]));
+}
+
+#[test]
+fn while_condition_is_a_full_expression() {
+    assert_parses(
+        "for 1 + 2 < 4 { }",
+        while_(bin(B::Lesser, bin(B::Add, int(1), int(2)), int(4)), vec![]),
+    );
+}
+
+#[test]
+fn foreach_with_one_variable() {
+    assert_parses("for x in 1 { 2 }", foreach(None, pat("x"), int(1), vec![int(2)]));
+}
+
+#[test]
+fn foreach_with_index_and_element() {
+    assert_parses(
+        "for i, x in 1 { 2 }",
+        foreach(Some(pat("i")), pat("x"), int(1), vec![int(2)]),
+    );
+}
+
+#[test]
+fn foreach_collection_is_a_full_expression() {
+    assert_parses(
+        "for x in 1 .. 3 { }",
+        foreach(None, pat("x"), bin(B::Range, int(1), int(3)), vec![]),
+    );
+    assert_parses(
+        "for x in 1 + 2 { }",
+        foreach(None, pat("x"), bin(B::Add, int(1), int(2)), vec![]),
+    );
+}
+
+#[test]
+fn foreach_collection_can_be_an_identifier() {
+    assert_parses("for x in items { }", foreach(None, pat("x"), var("items"), vec![]));
+}
+
+#[test]
+fn for_body_has_several_statements() {
+    assert_parses(
+        "for {\n1\n2\n}",
+        loop_(vec![int(1), int(2)]),
+    );
+}
+
+#[test]
+fn for_nested_in_a_for() {
+    assert_parses(
+        "for true { for { 1 } }",
+        while_(tru(), vec![loop_(vec![int(1)])]),
+    );
+}
+
+#[test]
+fn if_nested_in_a_for() {
+    assert_parses(
+        "for { if true { 1 } else { 2 } }",
+        loop_(vec![if_(tru(), vec![int(1)], else_(vec![int(2)]))]),
+    );
+}
+
+#[test]
+fn for_nested_in_an_if() {
+    assert_parses(
+        "if true { for { 1 } }",
+        if_(tru(), vec![loop_(vec![int(1)])], None),
+    );
+}
+
+#[test]
+fn statement_after_a_for_is_not_swallowed() {
+    let parsed = parse_source("for { 1 }\n2");
+
+    assert!(parsed.faults.is_empty(), "{:?}", parsed.faults);
+    assert_eq!(parsed.statements, vec![loop_(vec![int(1)]), int(2)]);
+}
+
+#[test]
+fn foreach_without_a_body_is_a_fault() {
+    let faults = faults("for x in 1");
+
+    assert!(!faults.is_empty());
+}
+
+#[test]
+fn for_without_anything_is_a_fault() {
+    assert!(!faults("for").is_empty());
+}
+
+#[test]
+fn unclosed_for_body_is_an_expected_token_fault() {
+    let faults = faults("for { 1");
+
+    assert!(
+        faults.iter().any(|f| matches!(f, FaultKind::ExpectedExactToken { .. })),
+        "{faults:?}"
+    );
+}
+
+#[test]
+fn foreach_with_a_missing_element_after_the_comma_is_a_fault() {
+    assert!(!faults("for i, in 1 { }").is_empty());
+}
+
+#[test]
+fn bad_statement_in_a_for_body_does_not_hide_the_next_one() {
+    let parsed = parse_source("for { 1 +\n2 }");
+
+    assert!(!parsed.faults.is_empty());
+    assert_eq!(parsed.statements, vec![loop_(vec![int(2)])]);
+}
+
+// ---------- for: known gaps ----------
+
+#[test]
+#[ignore = "`_` is lexed as an identifier, so foreach gives Variable(\"_\") instead of Discard"]
+fn foreach_underscore_is_the_discard_pattern() {
+    let Shape::For { kind: ForShape::Foreach { element, .. }, .. } = single("for _ in 1 { }")
+    else {
+        panic!("expected a foreach");
+    };
+
+    assert_eq!(element.name, None);
+}
+
+#[test]
+#[ignore = "try_bump_modifier peeks the `mut` token but never bumps it"]
+fn foreach_element_can_be_mut() {
+    assert_parses(
+        "for mut x in 1 { }",
+        foreach(
+            None,
+            Pat { modifier: ast::TypeModifier::Mut, ..pat("x") },
+            int(1),
+            vec![],
+        ),
+    );
+}
+
+#[test]
+#[ignore = "try_parse_type returns the type without bumping its token"]
+fn foreach_element_can_have_a_type() {
+    assert_parses(
+        "for x i32 in 1 { }",
+        foreach(
+            None,
+            pat_ty("x", ast::TypeNode::Internal(tokenizer::token::internal_type::InternalType::I32)),
+            int(1),
+            vec![],
+        ),
+    );
+}
+
+#[test]
+#[ignore = "an identifier condition is treated as a foreach header, its fault stops the while fallback"]
+fn while_condition_can_be_an_identifier() {
+    assert_parses("for running { 1 }", while_(var("running"), vec![int(1)]));
 }

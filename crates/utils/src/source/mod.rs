@@ -1,6 +1,6 @@
 pub mod fs_provider;
+use crate::collections::{array::Arr, shared_str::SharedStr};
 use std::sync::Arc;
-use utils::collections::{array::Arr, shared_str::SharedStr};
 
 /// `crate.net.http` -> ["net", "http"]; the root package is empty.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]

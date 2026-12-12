@@ -1,20 +1,26 @@
 mod error;
 mod visualize;
 
-use crate::error::{MolError, MolResult};
-use ast::{ExpressionId, GlobalContext};
+use crate::error::{MolFault, MolResult};
+use ast::GlobalContext;
 use std::{path::PathBuf, sync::LazyLock};
-use utils::collections::{shared_str::SharedStrFactory, vec_map::VecMapIndex};
+use utils::{
+    collections::shared_str::SharedStrFactory,
+    fault::{DisplayErrorMode, Faultable},
+};
 
 const SOURCE: &[u8] = include_bytes!("../../../testMol/src/main.sol");
 const MOL_PROJECT_PATH: LazyLock<PathBuf> =
     LazyLock::new(|| PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../testMol")));
 
+const ERROR_MODE: DisplayErrorMode =
+    DisplayErrorMode::WITH_PREVIEW.add(DisplayErrorMode::WITH_COLOR);
+
 fn main() {
     let mut context = GlobalContext::new();
     if let Err(err) = run(SOURCE, &mut context) {
         let krate = context.root_crate_mut();
-        eprintln!("{}", err.to_display(&krate.files))
+        eprintln!("{}", err.to_display(&krate.files, ERROR_MODE))
     }
 }
 
@@ -40,7 +46,10 @@ fn run(source: &[u8], context: &mut GlobalContext) -> MolResult {
 
     let krate = context.root_crate_mut();
     for fault in &krate.faults {
-        eprintln!("{}", MolError::from(fault.clone()).to_display(&krate.files));
+        eprintln!(
+            "{}",
+            MolFault::from(fault.clone()).to_display(&krate.files, ERROR_MODE)
+        );
     }
     Ok(())
 }

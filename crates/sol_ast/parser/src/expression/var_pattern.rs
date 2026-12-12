@@ -7,10 +7,7 @@ use crate::{
 };
 
 impl<'ctx, 'src> FileParser<'ctx, 'src> {
-    pub(super) fn parse_var_pattern(
-        &mut self,
-        default_modifier: TypeModifier,
-    ) -> ast::Result<VariablePattern> {
+    pub(super) fn parse_var_pattern(&mut self) -> ast::Result<VariablePattern> {
         let is_mut = self.current_is(&MUT);
         let mut modifier = None;
         if is_mut {
@@ -36,8 +33,7 @@ impl<'ctx, 'src> FileParser<'ctx, 'src> {
 
                     return self.parse_constructor_pattern();
                 }
-                let modifier = modifier.unwrap_or(default_modifier);
-                Ok(VariablePattern::Variable { name, modifier })
+                Ok(VariablePattern::Variable(name))
             }
             &ROUND_OPEN => todo!("tuple"),
             &CURLY_OPEN => todo!("named tuple"),

@@ -1,7 +1,7 @@
 use tokenizer::token::{Ident, Literal};
 use utils::{Precedence, collections::array::Arr, define_str_enum, impl_sol_ids, span::Span};
 
-use crate::{DeclarePattern, Spanned, StatementId, TypeModifier};
+use crate::{DeclarePattern, Spanned, StatementId};
 
 impl_sol_ids!(ExpressionId, BodyId);
 
@@ -84,7 +84,7 @@ pub struct Body {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum VariablePattern {
     Discard,
-    Variable { name: Ident, modifier: TypeModifier },
+    Variable(Ident),
 }
 
 pub type UnaryOperator = Spanned<UnaryOperatorKind>;

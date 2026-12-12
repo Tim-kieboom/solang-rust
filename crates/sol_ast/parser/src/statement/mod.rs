@@ -2,9 +2,9 @@ pub mod declare;
 mod import;
 
 use ast::{
-    AssignType, Declare, DeclareKind, ExpressionId, Fault, Result, ResultTryErr, ResultTryOk,
-    Statement, StatementId, StatementKind, ToResult, TryErr, TryError, TryNotValue, TryOk,
-    TypeModifier,
+    AssignType, Declare, DeclareKind, Expression, ExpressionId, Fault, Result, ResultTryErr,
+    ResultTryMapNotValue, ResultTryOk, Statement, StatementId, StatementKind, ToResult, TryErr,
+    TryError, TryNotValue, TryOk, TypeModifier, TypeNode,
 };
 use tokenizer::token::{Ident, Token, TokenKind, keyword::Keyword};
 use utils::{mol_error_internal, span::Span};
@@ -12,8 +12,8 @@ use utils::{mol_error_internal, span::Span};
 use crate::{
     FileParser,
     utils::{
-        ARROW_LEFT, CONST, CURLY_CLOSE, CURLY_OPEN, DECLARE, DOT, HASH, MUT, ROUND_OPEN,
-        SEMI_COLON, STAMENT_END_TOKENS, STAMENT_SKIP_TOKENS, STAR,
+        ARROW_LEFT, ASSIGN, CONST, CURLY_CLOSE, CURLY_OPEN, DECLARE, DOT, HASH, MUT, RETURN,
+        ROUND_OPEN, SEMI_COLON, STAMENT_END_TOKENS, STAMENT_SKIP_TOKENS, STAR,
     },
 };
 
@@ -47,7 +47,6 @@ impl<'ctx, 'src> FileParser<'ctx, 'src> {
 
         self.skip_while_any(STAMENT_SKIP_TOKENS);
         let start_span = self.token().span;
-
         if self.current_is(&HASH) {
             todo!("attribute not yet implemented")
         }
@@ -116,7 +115,7 @@ impl<'ctx, 'src> FileParser<'ctx, 'src> {
 
             Keyword::Pub => todo!(),
             Keyword::Break => todo!(),
-            Keyword::Return => todo!(),
+            Keyword::Return => self.parse_return(start_span).try_err()?,
             Keyword::Continue => todo!(),
 
             Keyword::Limit
@@ -186,11 +185,13 @@ impl<'ctx, 'src> FileParser<'ctx, 'src> {
         match &self.token().kind {
             &CURLY_OPEN => todo!("impl struct declare"),
             &ROUND_OPEN | &ARROW_LEFT => self
-                .parse_function_declare_id(start_span, modifier, name)
+                .try_parse_function_declare_id(start_span, modifier, name)
                 .map(|id| Statement::new(StatementKind::Function(id.kind), id.span))
+                .map_try_not_value(|(err, _)| err)
                 .merge_to_result(),
             _ => {
                 let kind = DeclareKind::Variable(name);
+                let ty = self.try_parse_type().try_ok()?;
                 let assign = match &self.token().kind {
                     TokenKind::Symbol(symbol)
                         if let Some(assign) = AssignType::from_symbool(*symbol) =>
@@ -206,7 +207,10 @@ impl<'ctx, 'src> FileParser<'ctx, 'src> {
 
                 self.bump();
                 let right = self.parse_expression_id(STAMENT_END_TOKENS)?;
-                let declare = Declare::new(kind, right).apply_modifier(modifier);
+                let declare = Declare::new(kind, right)
+                    .apply_modifier(modifier)
+                    .apply_type(ty);
+
                 Ok(Statement::new(
                     StatementKind::Declare(declare),
                     self.span_combine(start_span),
@@ -232,32 +236,56 @@ impl<'ctx, 'src> FileParser<'ctx, 'src> {
 
     fn try_parse_from_ident(&mut self, start_span: Span) -> ast::TryResult<Statement> {
         let ident = self.try_token_as_ident().try_err()?;
-
         self.inner_parse_from_ident(ident, None, start_span)
     }
 
     fn inner_parse_from_ident(
         &mut self,
         ident: Ident,
-        ty: Option<Ident>,
+        ty: Option<TypeNode>,
         start_span: Span,
     ) -> ast::TryResult<Statement> {
         let peek = self.peek();
         match &peek.kind {
             &ROUND_OPEN => self.parse_any_function().try_err(),
-            &DECLARE => self.parse_variable().try_err(),
+            &DECLARE => {
+                self.bump();
+                self.parse_declare(ident, ty, start_span).try_err()
+            }
+            &ASSIGN => {
+                self.bump();
+                self.expect(&ASSIGN).try_err()?;
+                let span = ident.span;
+                let left = Expression::new(
+                    ast::ExpressionKind::Binding(ast::VariablePattern::Variable(ident)),
+                    span,
+                );
+                let right = self.parse_expression_id(STAMENT_END_TOKENS).try_err()?;
+                TryOk(Statement::new(
+                    StatementKind::Assign {
+                        left: self.krate_mut().expressions.alloc(left),
+                        right,
+                    },
+                    self.span_combine(start_span),
+                ))
+            }
             TokenKind::Ident(_) | TokenKind::InternalType(_) => {
                 if ty.is_some() {
-                    return TryErr(Fault::new_error(ast::FaultKind::InvalidForIdent, peek.span));
+                    return TryErr(Fault::new_error(
+                        ast::FaultKind::InvalidForIdent,
+                        self.token().span,
+                    ));
                 }
 
-                self.bump();
-                let new_type = self.try_token_as_ident().try_err()?;
+                let new_type = self.try_parse_type().merge_to_result().try_err()?;
                 return self.inner_parse_from_ident(ident, Some(new_type), start_span);
             }
             &DOT => self.parse_extension_functions(start_span).try_err(),
             &CURLY_OPEN => self.parse_ident_curly_open(start_span).try_err(),
-            _ => todo!(),
+            _ => TryNotValue(ast::Fault::new_error(
+                ast::FaultKind::InvalidForIdent,
+                self.span_combine(start_span),
+            )),
         }
     }
 
@@ -286,8 +314,20 @@ impl<'ctx, 'src> FileParser<'ctx, 'src> {
         self.parse_assign_or_expression(start_span)
     }
 
-    fn parse_variable(&mut self) -> ast::Result<Statement> {
-        todo!()
+    fn parse_declare(
+        &mut self,
+        ident: Ident,
+        ty: Option<TypeNode>,
+        start_span: Span,
+    ) -> ast::Result<Statement> {
+        self.expect(&DECLARE)?;
+        let right = self.parse_expression_id(STAMENT_END_TOKENS)?;
+
+        let declare = Declare::new(DeclareKind::Variable(ident), right).apply_type(ty);
+        Ok(Statement::new(
+            StatementKind::Declare(declare),
+            self.span_combine(start_span),
+        ))
     }
 
     fn parse_extension_functions(&mut self, _start_span: Span) -> ast::Result<Statement> {
@@ -343,6 +383,18 @@ impl<'ctx, 'src> FileParser<'ctx, 'src> {
             span: lspan.combine(rspan),
             kind: ast::StatementKind::Assign { left, right },
         }
+    }
+
+    fn parse_return(&mut self, start_span: Span) -> ast::Result<Statement> {
+        self.expect(&RETURN)?;
+        if self.current_is_any(STAMENT_END_TOKENS) {
+            let value = StatementKind::Return { value: None };
+            return Ok(Statement::new(value, self.span_combine(start_span)));
+        }
+
+        let value = self.parse_expression_id(STAMENT_END_TOKENS)?;
+        let value = StatementKind::Return { value: Some(value) };
+        return Ok(Statement::new(value, self.span_combine(start_span)));
     }
 }
 

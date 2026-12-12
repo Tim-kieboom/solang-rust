@@ -3,9 +3,8 @@ resolver = "3"
 members = [
     "crates/utils",
     "crates/tester",
-    "crates/source",
     "crates/tokenizer",
-    "crates/mol_ast/*", 
+    "crates/sol_ast/*", 
 ]
 default-members = ["crates/tester"]
  

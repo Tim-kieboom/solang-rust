@@ -7,8 +7,8 @@ use utils::{
 use crate::{
     Body, BodyId, Crate, Declare, DeclareKind, Expression, ExpressionId, ExpressionKind, File,
     Function, FunctionKind, If, IfBranch, Import, ImportItem, ImportRoot, ImportTarget,
-    InnerFunctionSignature, Parameter, Spanned, Statement, StatementId, StatementKind, ThisType,
-    TypeModifier, TypeNode,
+    InnerFunctionSignature, Mutable, Parameter, Spanned, Statement, StatementId, StatementKind,
+    ThisType, TypeModifier, TypeNode,
     visualize::{crate_to_code, file_to_code},
 };
 
@@ -46,10 +46,9 @@ impl Builder {
 
     fn var(&mut self, name: &str) -> ExpressionId {
         let ident = self.ident(name);
-        self.expr(ExpressionKind::Binding(crate::VariablePattern::Variable {
-            name: ident,
-            modifier: TypeModifier::Immut,
-        }))
+        self.expr(ExpressionKind::Binding(crate::VariablePattern::Variable(
+            ident,
+        )))
     }
 
     fn binary(
@@ -381,10 +380,14 @@ fn function(
 ) -> StatementId {
     let parameter: Vec<Parameter> = params
         .into_iter()
-        .map(|(is_mut, name, ty)| Parameter {
-            is_mut,
-            name: b.ident(name),
-            ty: b.internal(ty),
+        .map(|(is_mut, name, ty)| {
+            let mutable = if is_mut { Mutable::Mut } else { Mutable::Immut };
+            Parameter {
+                mutable,
+                name: b.ident(name),
+                ty: b.internal(ty),
+                default: None,
+            }
         })
         .collect();
     let return_type = ret.map(|ty| b.internal(ty));
@@ -395,7 +398,7 @@ fn function(
             span: Span::new_error(),
             name,
             kind,
-            parameter: Arr::from_vec(parameter),
+            parameters: Arr::from_vec(parameter),
             return_type,
             generics: Arr::new(),
         }

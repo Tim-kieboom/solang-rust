@@ -1,6 +1,25 @@
-use std::{collections::HashSet, sync::Arc};
+use std::{borrow::Borrow, collections::HashSet, ops::Deref, sync::Arc};
 
-pub type SharedStr = Arc<str>;
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub struct SharedStr(Arc<str>);
+impl Borrow<str> for SharedStr {
+    fn borrow(&self) -> &str {
+        &self.0
+    }
+}
+impl Deref for SharedStr {
+    type Target = <Arc<str> as Deref>::Target;
+
+    fn deref(&self) -> &Self::Target {
+        self.0.deref()
+    }
+}
+impl SharedStr {
+    pub fn new(string: &str) -> Self {
+        Self(Arc::from(string))
+    }
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct SharedStrFactory {
     store: HashSet<SharedStr>,
@@ -17,7 +36,7 @@ impl SharedStrFactory {
             return shared.clone();
         }
 
-        let shared = SharedStr::from(string);
+        let shared = SharedStr::new(string);
         self.store.insert(shared.clone());
         return shared;
     }

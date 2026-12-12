@@ -12,7 +12,7 @@ impl<'ctx, 'src> FileParser<'ctx, 'src> {
     /// A statement that fails to parse is logged as a fault and skipped, so one bad
     /// statement does not hide the rest of the body. The closing `}` is never
     /// consumed by that recovery.
-    pub(super) fn parse_body(&mut self) -> ast::Result<BodyId> {
+    pub(crate) fn parse_body(&mut self) -> ast::Result<BodyId> {
         let start_span = self.token().span;
         self.expect(&CURLY_OPEN)?;
 

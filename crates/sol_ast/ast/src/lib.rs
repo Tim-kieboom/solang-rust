@@ -140,7 +140,7 @@ impl Default for Crate {
         };
         let id = this.packages.alloc_new(|id| Package {
             id,
-            name: SharedStr::from("."),
+            name: SharedStr::new("."),
             files: Arr::new(),
             crate_id: CrateId::ERROR,
         });

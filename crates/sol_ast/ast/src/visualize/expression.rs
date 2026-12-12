@@ -1,5 +1,3 @@
-use tokenizer::token::keyword::Keyword;
-
 use crate::{
     Body, Expression, ExpressionId, ExpressionKind, ForKind, If, IfBranch, VariablePattern,
     visualize::{Visualize, Visualizer},
@@ -92,16 +90,7 @@ impl Visualize for crate::For {
 impl Visualize for VariablePattern {
     fn visualize(&self, v: &mut Visualizer<'_>) {
         match self {
-            VariablePattern::Variable { name, modifier } => {
-                match modifier {
-                    crate::TypeModifier::Mut => v.write_fmt(format_args!("{} ", Keyword::Mut)),
-                    crate::TypeModifier::Immut => (),
-                    crate::TypeModifier::Comptime => {
-                        v.write_fmt(format_args!("{} ", Keyword::Const))
-                    }
-                }
-                v.write(name.as_str())
-            }
+            VariablePattern::Variable(name) => v.write(name.as_str()),
             VariablePattern::Discard => v.write("_"),
         }
     }

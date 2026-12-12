@@ -4,9 +4,8 @@ use std::{
     sync::Arc,
 };
 
-use utils::collections::array::Arr;
-
-use crate::{PackagePath, RawFile, SourceError, SourceProvider};
+use crate::collections::array::Arr;
+use crate::source::{PackagePath, RawFile, SourceError, SourceProvider};
 
 pub struct FsProvider {
     root: PathBuf,
@@ -89,7 +88,8 @@ mod tests {
     struct TempDir(PathBuf);
     impl TempDir {
         fn new(name: &str) -> Self {
-            let dir = std::env::temp_dir().join(format!("mol_source_{}_{name}", std::process::id()));
+            let dir =
+                std::env::temp_dir().join(format!("mol_source_{}_{name}", std::process::id()));
             let _ = fs::remove_dir_all(&dir);
             fs::create_dir_all(&dir).unwrap();
             Self(dir)

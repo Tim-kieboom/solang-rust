@@ -1,7 +1,9 @@
 pub mod collections;
+pub mod colors;
 pub mod error;
 pub mod fault;
 pub mod ids;
+pub mod source;
 pub mod span;
 
 #[cfg(test)]

@@ -33,19 +33,15 @@ impl Visualize for Function {
             first = false;
         }
 
-        for parameter in signature.parameter.iter() {
+        for parameter in signature.parameters.iter() {
             if !first {
                 v.write(", ");
             }
             first = false;
             parameter.visualize(v);
         }
-        v.write(")");
-
-        if let Some(ty) = &signature.return_type {
-            v.write(" ");
-            v.ty(ty);
-        }
+        v.write(") ");
+        v.ty(&signature.return_type);
 
         v.write(" ");
         v.body(self.body);
@@ -54,7 +50,7 @@ impl Visualize for Function {
 
 impl Visualize for Parameter {
     fn visualize(&self, v: &mut Visualizer<'_>) {
-        if self.is_mut {
+        if self.mutable.is_mut() {
             v.write("mut ");
         }
         v.write(self.name.as_str());
