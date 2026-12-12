@@ -615,7 +615,7 @@ fn identical_identifiers_share_one_allocation() {
 
     match (first.kind, second.kind) {
         (TokenKind::Ident(a), TokenKind::Ident(b)) => {
-            assert!(std::sync::Arc::ptr_eq(&a.str, &b.str))
+            assert!(std::ptr::eq(&*a.str, &*b.str))
         }
         other => panic!("expected idents, got {other:?}"),
     }

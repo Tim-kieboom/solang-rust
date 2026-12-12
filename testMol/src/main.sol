@@ -1,42 +1,42 @@
-// import (
-//     crate.package 
-//     crate.package.sub.{this, func, a as b}
-// )
+import (
+    crate.package 
+    crate.package.sub.{this, func, a as b}
+)
 
-// const global := 1
-// if true {
-//     const var := 1
-// } else if false {
-//     const var2 := 1
-// } else {
-//     const var3 := 1
-// }
+const global := 1
+if true {
+    const var := 1
+} else if false {
+    const var2 := 1
+} else {
+    const var3 := 1
+}
 
-// for {
-//     const loop := 1
-// }
+for {
+    const loop := 1
+}
 
-// for true {
-//     mut b := 1
-//     b = 2
-// }
+for true {
+    mut b := 1
+    b = 2
+}
 
-// for el in array {
-//     a := el
-// }
+for el in array {
+    a := el
+}
 
-// for i, el in array {
-//     index := i
-// }
+for i, el in array {
+    index := i
+}
 
-// var := true
-// var2 int := 1
-// mut var3 := 'f'
-// mut var4 char := 'f'
-// const var5 := 1
-// const var6 u8 := 1
-// mut foo = 1
-// foo = 2
+var := true
+var2 int := 1
+mut var3 := 'f'
+mut var4 char := 'f'
+const var5 := 1
+const var6 u8 := 1
+mut foo = 1
+foo = 2
 
 add(a int, b int) int {return a + b}
 add(a int, b int) int => a + b

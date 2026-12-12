@@ -390,7 +390,7 @@ fn function(
             }
         })
         .collect();
-    let return_type = ret.map(|ty| b.internal(ty));
+    let return_type = b.internal(ret.unwrap_or(InternalType::None));
     let name = b.ident("add");
     let body = b.body(body);
     let id = b.krate.functions.alloc(Function {
@@ -437,25 +437,25 @@ fn function_without_return_type_or_params() {
     let mut b = Builder::new();
     let stmt = function(&mut b, FunctionKind::Normal, vec![], None, vec![]);
 
-    assert_eq!(b.print(vec![stmt]), "add() {}");
+    assert_eq!(b.print(vec![stmt]), "add() none {}");
 }
 
 #[test]
 fn method_prints_receiver_type_and_this_flags() {
     let cases = [
-        (ThisType::NONE, "i32.add(a u8) {}"),
-        (ThisType::HAS_THIS, "i32.add(this, a u8) {}"),
+        (ThisType::NONE, "i32.add(a u8) none {}"),
+        (ThisType::HAS_THIS, "i32.add(this, a u8) none {}"),
         (
             ThisType::HAS_THIS | ThisType::HAS_MUT,
-            "i32.add(mut this, a u8) {}",
+            "i32.add(mut this, a u8) none {}",
         ),
         (
             ThisType::HAS_THIS | ThisType::HAS_REF,
-            "i32.add(&this, a u8) {}",
+            "i32.add(&this, a u8) none {}",
         ),
         (
             ThisType::HAS_THIS | ThisType::HAS_REF | ThisType::HAS_MUT,
-            "i32.add(&mut this, a u8) {}",
+            "i32.add(&mut this, a u8) none {}",
         ),
     ];
 

@@ -127,14 +127,14 @@ fn display_single_position() {
 fn display_range_on_one_line() {
     let (_, id) = file();
 
-    assert_eq!(span(id, (3, 7), (3, 12)).to_string(), "3:7-12");
+    assert_eq!(span(id, (3, 7), (3, 12)).to_string(), "3:7 - 12");
 }
 
 #[test]
 fn display_range_over_several_lines() {
     let (_, id) = file();
 
-    assert_eq!(span(id, (3, 7), (5, 2)).to_string(), "3:7-5:2");
+    assert_eq!(span(id, (3, 7), (5, 2)).to_string(), "3:7 - 5:2");
 }
 
 #[test]
@@ -143,7 +143,7 @@ fn display_with_span_prefixes_the_file_path() {
 
     let shown = span(id, (3, 7), (3, 12)).display_with_span(&files).to_string();
 
-    assert_eq!(shown, "src/main.mol:3:7-12");
+    assert_eq!(shown, "src/main.mol:3:7 - 12");
 }
 
 #[test]
