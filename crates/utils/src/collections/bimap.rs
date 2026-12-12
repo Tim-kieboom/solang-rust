@@ -58,8 +58,17 @@ where
 
     /// Forces insertion of a key-value pair, overwriting any existing entry for either the key or value.
     pub fn force_insert(&mut self, key: K, value: V) {
-        self.key_to_value.insert(key, value.clone());
-        self.value_to_key.insert(value, key);
+        // the key's previous value and the value's previous key would both be left
+        // pointing at an entry that no longer matches, so drop them first
+        if let Some(old_value) = self.key_to_value.insert(key, value.clone()) {
+            self.value_to_key.remove(&old_value);
+        }
+
+        if let Some(old_key) = self.value_to_key.insert(value, key) {
+            if old_key.index() != key.index() {
+                self.key_to_value.remove(old_key);
+            }
+        }
     }
 
     /// Looks up a value by its key.

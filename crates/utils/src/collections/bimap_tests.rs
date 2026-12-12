@@ -128,7 +128,6 @@ fn default_map_is_empty() {
 }
 
 #[test]
-#[ignore = "force_insert docs say it overwrites either side, but the replaced value stays in value_to_key"]
 fn force_insert_over_an_existing_key_forgets_the_old_value() {
     let mut map = Map::new();
     let key = Key::begin();
@@ -137,5 +136,53 @@ fn force_insert_over_an_existing_key_forgets_the_old_value() {
     map.force_insert(key, "new");
 
     assert_eq!(map.get_value(key), Some(&"new"));
+    assert_eq!(map.get_key(&"new"), Some(key));
     assert_eq!(map.get_key(&"old"), None);
+}
+
+#[test]
+fn force_insert_of_an_existing_value_moves_it_to_the_new_key() {
+    let mut ids = IdGenerator::<Key>::new();
+    let (first, second) = (ids.alloc(), ids.alloc());
+    let mut map = Map::new();
+    map.force_insert(first, "a");
+
+    map.force_insert(second, "a");
+
+    assert_eq!(map.get_key(&"a"), Some(second));
+    assert_eq!(map.get_value(second), Some(&"a"));
+    assert_eq!(map.get_value(first), None);
+    assert_eq!(map.keys().collect::<Vec<_>>(), vec![second]);
+}
+
+#[test]
+fn force_insert_of_the_same_pair_twice_changes_nothing() {
+    let mut map = Map::new();
+    let key = Key::begin();
+    map.force_insert(key, "a");
+
+    map.force_insert(key, "a");
+
+    assert_eq!(map.get_value(key), Some(&"a"));
+    assert_eq!(map.get_key(&"a"), Some(key));
+    assert_eq!(map.keys().count(), 1);
+}
+
+#[test]
+fn both_directions_stay_in_step_after_overwrites() {
+    let mut ids = IdGenerator::<Key>::new();
+    let (k1, k2) = (ids.alloc(), ids.alloc());
+    let mut map = Map::new();
+    map.force_insert(k1, "a");
+    map.force_insert(k2, "b");
+
+    // swap the values between the keys
+    map.force_insert(k1, "b");
+    map.force_insert(k2, "a");
+
+    assert_eq!(map.get_value(k1), Some(&"b"));
+    assert_eq!(map.get_value(k2), Some(&"a"));
+    assert_eq!(map.get_key(&"b"), Some(k1));
+    assert_eq!(map.get_key(&"a"), Some(k2));
+    assert_eq!(map.keys().count(), 2);
 }
