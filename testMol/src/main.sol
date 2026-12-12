@@ -40,7 +40,7 @@ foo = 2
 
 add(a int, b int) int {return a + b}
 add(a int, b int) int => a + b
-// add(1, 2)
+add(1, 2)
 
 
 // struct Data(

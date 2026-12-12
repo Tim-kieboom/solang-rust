@@ -1,16 +1,20 @@
 use ast::{
-    Body, Expression, Fault, Function, FunctionId, FunctionKind, Generic, InnerFunctionSignature,
-    Parameter, ResultTryErr, ResultTryMapNotValue, ResultTryNotValue, Spanned, Statement, ThisType,
-    ToResult, TryErr, TryError, TryNotValue, TryOk, TypeModifier, TypeNode,
+    Argument, Body, Expression, ExpressionKind, Fault, Function, FunctionId, FunctionKind, Generic,
+    InnerFunctionSignature, Parameter, ResultTryErr, ResultTryMapNotValue, ResultTryNotValue,
+    Spanned, Statement, ThisType, ToResult, TryErr, TryError, TryNotValue, TryOk, TypeModifier,
+    TypeNode,
 };
-use tokenizer::token::{Ident, TokenKind, internal_type::InternalType, keyword::Keyword};
+use tokenizer::{
+    Snapshot,
+    token::{Ident, TokenKind, internal_type::InternalType, keyword::Keyword},
+};
 use utils::{LoopState, collections::array::Arr, span::Span};
 
 use crate::{
     parser::FileParser,
     utils::{
-        ARROW_LEFT, ARROW_RIGHT, ASSIGN, COLON, COMMA, LAMBDA_ARROW, MUT, REF, ROUND_CLOSE,
-        ROUND_OPEN, SEMI_COLON, STAMENT_END_TOKENS, THIS,
+        ARROW_LEFT, ARROW_RIGHT, ASSIGN, COLON, COMMA, CURLY_OPEN, DOT, LAMBDA_ARROW, MUT, REF,
+        ROUND_CLOSE, ROUND_OPEN, SEMI_COLON, STAMENT_END_TOKENS, THIS,
     },
 };
 
@@ -47,10 +51,39 @@ impl<'ctx, 'src> FileParser<'ctx, 'src> {
 
     pub(super) fn try_parse_function_call(
         &mut self,
-        _start_span: Span,
-        _name: Ident,
+        start_span: Span,
+        name: Ident,
     ) -> ast::TryResult<Expression, (Fault, Ident)> {
-        todo!()
+        if !self.current_is_any(&[ROUND_OPEN, ARROW_LEFT]) {
+            return TryNotValue((self.get_expect_any_error(&[ROUND_OPEN, ARROW_LEFT]), name));
+        }
+
+        let generics = if self.current_is(&ARROW_LEFT) {
+            match self.parse_generic_define() {
+                Ok(v) => v,
+                Err(TryError::Error(err)) => return TryErr(err),
+                Err(TryError::NotValue(err)) => return TryNotValue((err, name)),
+            }
+        } else {
+            vec![]
+        };
+
+        self.try_parse_function_call_generics(start_span, name, generics.into())
+    }
+
+    pub(super) fn try_parse_function_call_generics(
+        &mut self,
+        start_span: Span,
+        name: Ident,
+        generics: Vec<TypeNode>,
+    ) -> ast::TryResult<Expression, (Fault, Ident)> {
+        let snapshot = self.tokens.save_snapshot();
+        let result = self.inner_function_call(start_span, name, generics);
+        if result.is_err() {
+            self.tokens.load_snapshot(snapshot);
+        }
+
+        result
     }
 
     pub(super) fn try_parse_function_declare_id(
@@ -82,6 +115,25 @@ impl<'ctx, 'src> FileParser<'ctx, 'src> {
                 TryNotValue(err)
             }
         }
+    }
+
+    fn inner_function_call(
+        &mut self,
+        start_span: Span,
+        name: Ident,
+        generics: Vec<TypeNode>,
+    ) -> ast::TryResult<Expression, (Fault, Ident)> {
+        if !self.current_is(&ROUND_OPEN) {
+            return TryNotValue((self.get_expect_error(&CURLY_OPEN), name));
+        }
+
+        let arguments = self.parse_arguments().try_err()?;
+        let call = ExpressionKind::Call {
+            name,
+            callee: None,
+            args: arguments.into(),
+        };
+        TryOk(Expression::new(call, self.span_combine(start_span)))
     }
 
     fn inner_function_declare(
@@ -187,6 +239,40 @@ impl<'ctx, 'src> FileParser<'ctx, 'src> {
             self.tokens.load_snapshot(snapshot);
         }
         result
+    }
+
+    fn parse_arguments(&mut self) -> ast::Result<Vec<Argument>> {
+        self.expect(&ROUND_OPEN)?;
+        if self.current_is(&ROUND_CLOSE) {
+            self.bump();
+            return Ok(vec![]);
+        }
+
+        let mut values = vec![];
+        loop {
+            let name = if self.peek().kind == COLON {
+                let name = self.try_bump_consume_ident()?;
+                self.expect(&COLON)?;
+                Some(name)
+            } else {
+                None
+            };
+
+            if self.current_is(&ROUND_CLOSE) {
+                break;
+            }
+
+            let value = self.parse_expression_id(&[COMMA, ROUND_CLOSE])?;
+            values.push(Argument { name, value });
+            if !self.current_is(&COMMA) {
+                break;
+            }
+
+            self.bump();
+        }
+
+        self.expect(&ROUND_CLOSE)?;
+        Ok(values)
     }
 
     fn inner_parameters(&mut self) -> ast::TryResult<(Vec<Parameter>, FunctionKind)> {

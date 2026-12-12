@@ -1,5 +1,6 @@
 mod body;
 mod conditionals;
+pub mod generics_define;
 mod primary;
 mod var_pattern;
 
@@ -231,10 +232,6 @@ impl<'ctx, 'src> FileParser<'ctx, 'src> {
             },
             _ => Precedence::NONE,
         }
-    }
-
-    fn parse_generic_define(&mut self) -> ast::TryResult<Vec<TypeNode>> {
-        todo!()
     }
 }
 

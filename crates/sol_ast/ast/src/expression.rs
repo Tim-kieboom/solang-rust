@@ -25,7 +25,7 @@ pub enum ExpressionKind {
     },
     Call {
         name: Ident,
-        args: Arr<ExpressionId>,
+        args: Arr<Argument>,
         callee: Option<ExpressionId>,
     },
     If(If),
@@ -85,6 +85,18 @@ pub struct Body {
 pub enum VariablePattern {
     Discard,
     Variable(Ident),
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Argument {
+    pub name: Option<Ident>,
+    pub value: ExpressionId,
+}
+
+impl Argument {
+    pub fn new(value: ExpressionId) -> Self {
+        Self { name: None, value }
+    }
 }
 
 pub type UnaryOperator = Spanned<UnaryOperatorKind>;

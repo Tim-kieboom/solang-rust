@@ -35,7 +35,10 @@ impl Visualize for Expression {
                     if index != 0 {
                         v.write(", ");
                     }
-                    v.expression(*arg);
+                    if let Some(name) = &arg.name {
+                        v.write_fmt(format_args!("{name}: "));
+                    }
+                    v.expression(arg.value);
                 }
                 v.write(")");
             }

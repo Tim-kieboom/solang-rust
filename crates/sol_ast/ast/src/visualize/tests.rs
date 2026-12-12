@@ -5,8 +5,8 @@ use utils::{
 };
 
 use crate::{
-    Body, BodyId, Crate, Declare, DeclareKind, Expression, ExpressionId, ExpressionKind, File,
-    Function, FunctionKind, If, IfBranch, Import, ImportItem, ImportRoot, ImportTarget,
+    Argument, Body, BodyId, Crate, Declare, DeclareKind, Expression, ExpressionId, ExpressionKind,
+    File, Function, FunctionKind, If, IfBranch, Import, ImportItem, ImportRoot, ImportTarget,
     InnerFunctionSignature, Mutable, Parameter, Spanned, Statement, StatementId, StatementKind,
     ThisType, TypeModifier, TypeNode,
     visualize::{crate_to_code, file_to_code},
@@ -192,7 +192,11 @@ fn unary_operator_is_prefixed_and_wraps_operators() {
 #[test]
 fn call_prints_arguments_and_optional_callee() {
     let mut b = Builder::new();
-    let (one, two, recv) = (b.uint(1), b.uint(2), b.var("obj"));
+    let (one, two, recv) = (
+        Argument::new(b.uint(1)),
+        Argument::new(b.uint(2)),
+        Argument::new(b.var("obj")),
+    );
     let name = b.ident("add");
     let plain = b.expr(ExpressionKind::Call {
         name: name.clone(),
@@ -202,7 +206,7 @@ fn call_prints_arguments_and_optional_callee() {
     let method = b.expr(ExpressionKind::Call {
         name,
         args: Arr::new(),
-        callee: Some(recv),
+        callee: Some(recv.value),
     });
     let s1 = b.expr_stmt(plain, false);
     let s2 = b.expr_stmt(method, false);
