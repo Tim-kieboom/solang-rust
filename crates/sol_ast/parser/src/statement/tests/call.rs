@@ -289,6 +289,171 @@ fn doubled_comma_is_an_invalid_expression_start() {
     );
 }
 
+// ---------- comparisons after an identifier (`<` is also the generic opener) ----------
+
+/// Parses within a time limit so a parser loop fails the test instead of hanging it.
+fn parsed_in_time(src: &str) -> Vec<Stmt> {
+    let parsed = parse_source_within(src, Duration::from_secs(2))
+        .unwrap_or_else(|| panic!("parser did not finish within 2 seconds for {src:?}"));
+
+    assert!(parsed.faults.is_empty(), "faults for {src:?}: {:?}", parsed.faults);
+    parsed.statements
+}
+
+#[test]
+fn identifier_compared_with_a_literal() {
+    assert_eq!(
+        parsed_in_time("a < 1"),
+        vec![expression(bin(B::Lesser, var("a"), int(1)))]
+    );
+}
+
+#[test]
+fn comparison_as_a_declare_value() {
+    assert_eq!(
+        parsed_in_time("x := a < b"),
+        vec![Stmt::Declare {
+            name: Some("x".to_string()),
+            ty: None,
+            modifier: TypeModifier::Immut,
+            value: bin(B::Lesser, var("a"), var("b")),
+        }]
+    );
+}
+
+#[test]
+fn comparison_as_a_return_value() {
+    assert_eq!(
+        parsed_in_time("return a < b"),
+        vec![Stmt::Return(Some(bin(B::Lesser, var("a"), var("b"))))]
+    );
+}
+
+#[test]
+fn comparison_without_spaces() {
+    assert_eq!(
+        parsed_in_time("a<b"),
+        vec![expression(bin(B::Lesser, var("a"), var("b")))]
+    );
+}
+
+#[test]
+fn comparison_binds_looser_than_arithmetic_on_both_sides() {
+    assert_eq!(
+        parsed_in_time("a < b + 1"),
+        vec![expression(bin(B::Lesser, var("a"), bin(B::Add, var("b"), int(1))))]
+    );
+    assert_eq!(
+        parsed_in_time("1 + a < b"),
+        vec![expression(bin(B::Lesser, bin(B::Add, int(1), var("a")), var("b")))]
+    );
+}
+
+#[test]
+fn chained_comparisons_group_left() {
+    assert_eq!(
+        parsed_in_time("a < b < c"),
+        vec![expression(bin(
+            B::Lesser,
+            bin(B::Lesser, var("a"), var("b")),
+            var("c")
+        ))]
+    );
+    assert_eq!(
+        parsed_in_time("a < b > c"),
+        vec![expression(bin(
+            B::Greater,
+            bin(B::Lesser, var("a"), var("b")),
+            var("c")
+        ))]
+    );
+}
+
+#[test]
+fn comparison_as_a_call_argument() {
+    assert_eq!(
+        parsed_in_time("f(a < b)"),
+        vec![expression(call("f", vec![bin(B::Lesser, var("a"), var("b"))]))]
+    );
+}
+
+#[test]
+fn comparison_with_nothing_after_it_is_a_fault_not_a_hang() {
+    let parsed = parse_source_within("a <", Duration::from_secs(2))
+        .expect("parser did not finish within 2 seconds");
+
+    assert!(
+        parsed.faults.iter().any(|f| matches!(f, FaultKind::InvalidExpressionStart(_))),
+        "{:?}",
+        parsed.faults
+    );
+}
+
+// ---------- generic calls (`name<T = Type>(args)`) ----------
+// The type arguments are parsed but `ExpressionKind::Call` has nowhere to keep them yet,
+// so these only check that the call itself comes out right.
+
+#[test]
+fn generic_call_with_one_type_argument() {
+    assert_eq!(
+        parsed_in_time("add<T = i32>(1)"),
+        vec![expression(call("add", vec![int(1)]))]
+    );
+}
+
+#[test]
+fn generic_call_with_several_type_arguments() {
+    assert_eq!(
+        parsed_in_time("add<T = i32, U = u8>(1, 2)"),
+        vec![expression(call("add", vec![int(1), int(2)]))]
+    );
+}
+
+#[test]
+fn generic_call_with_a_custom_type_argument() {
+    assert_eq!(
+        parsed_in_time("add<T = Foo>(1)"),
+        vec![expression(call("add", vec![int(1)]))]
+    );
+}
+
+#[test]
+fn generic_call_without_arguments() {
+    assert_eq!(
+        parsed_in_time("add<T = i32>()"),
+        vec![expression(call("add", vec![]))]
+    );
+}
+
+#[test]
+fn generic_call_as_a_declare_value() {
+    assert_eq!(
+        parsed_in_time("x := add<T = i32>(1)"),
+        vec![Stmt::Declare {
+            name: Some("x".to_string()),
+            ty: None,
+            modifier: TypeModifier::Immut,
+            value: call("add", vec![int(1)]),
+        }]
+    );
+}
+
+#[test]
+fn unclosed_generic_list_is_a_fault_not_a_hang() {
+    let parsed = parse_source_within("add<T = i32(1)", Duration::from_secs(2))
+        .expect("parser did not finish within 2 seconds");
+
+    assert!(!parsed.faults.is_empty());
+}
+
+#[test]
+fn empty_generic_list_is_a_fault_not_a_hang() {
+    let parsed = parse_source_within("add<>(1)", Duration::from_secs(2))
+        .expect("parser did not finish within 2 seconds");
+
+    assert!(!parsed.faults.is_empty());
+}
+
 // ---------- known gaps ----------
 
 #[test]
@@ -313,27 +478,4 @@ fn call_as_the_left_operand_of_a_statement() {
 #[ignore = "`add(a:)` silently produces a call without arguments"]
 fn label_without_a_value_is_a_fault() {
     assert!(!faults("add(a:)").is_empty());
-}
-
-#[test]
-#[ignore = "an identifier followed by `<` is tried as a generic call, and inner_generic_define loops forever"]
-fn identifier_less_than_identifier_parses() {
-    let parsed = parse_source_within("a < b", Duration::from_secs(2))
-        .expect("parser did not finish within 2 seconds");
-
-    assert!(parsed.faults.is_empty(), "{:?}", parsed.faults);
-    assert_eq!(
-        parsed.statements,
-        vec![expression(bin(B::Lesser, var("a"), var("b")))]
-    );
-}
-
-#[test]
-#[ignore = "generic call arguments never parse: the loop ends on `<` instead of `>` and spins on a bare type"]
-fn generic_call_with_a_named_type_argument() {
-    let parsed = parse_source_within("add<T = i32>(1)", Duration::from_secs(2))
-        .expect("parser did not finish within 2 seconds");
-
-    assert!(parsed.faults.is_empty(), "{:?}", parsed.faults);
-    assert_eq!(parsed.statements, vec![expression(call("add", vec![int(1)]))]);
 }
