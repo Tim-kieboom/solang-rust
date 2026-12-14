@@ -15,8 +15,8 @@ use utils::{collections::array::Arr, span::Span};
 use crate::{
     Abort, AbortResult, Progress, Scope, StatementHost, expect_ident, expect_symbol, expression,
     fault_here, finish_statement, function_modifier, generics_definition,
-    helpers::function::{signature_rest, span_since},
-    helpers::statement::{arrow_body, block},
+    item::function::{signature_rest, span_since},
+    statement::{arrow_body, block},
     list, method_block_body, recover_item, ty, visibility, visibility_restriction,
 };
 
@@ -270,7 +270,7 @@ fn trait_method<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::helpers::testing::{Run, run};
+    use crate::testing::{Run, run};
 
     struct Outcome {
         shown: Vec<String>,

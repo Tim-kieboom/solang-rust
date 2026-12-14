@@ -5,6 +5,11 @@
 //!
 //! No operator is named in the loops: the one table lives in `ast` (`BinaryOperatorKind`).
 
+mod match_expression;
+mod primary;
+
+pub use match_expression::{match_expression, match_pattern};
+
 use ast::{
     Argument, AssignType, Assoc, BinaryOperatorKind, Expression, ExpressionId, ExpressionKind,
     Fault, FaultKind, Spanned, UnaryOperatorKind,
@@ -18,7 +23,7 @@ use utils::{Precedence, collections::array::Arr, span::Span};
 use crate::{
     AbortResult, HasCursor, Report,
     generic_args_follow,
-    helpers::expect::{expect_symbol, expected, fault_here},
+    support::{expect_symbol, expected, fault_here},
     list, type_arguments,
 };
 
@@ -556,7 +561,7 @@ fn argument<'src, 'a, P: ExpressionHost<'src, 'a>>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::helpers::testing::{Run, run, show};
+    use crate::testing::{Run, run, show};
     use ast::Fault;
 
     /// Parses `src` as an expression: the s-expression, what is left, and the fault messages.

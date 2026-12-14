@@ -10,7 +10,7 @@ use tokenizer::{
 };
 use utils::{collections::array::Arr, span::Span};
 
-use super::statement::{arrow_body, block, finish_statement};
+use crate::statement::{arrow_body, block, finish_statement};
 use crate::{
     Abort, AbortResult, HasCursor, Progress, Report, Scope, StatementHost, expect_ident,
     expect_symbol, expected, expression, fault_here, list, modifier, recover_item, starts_type, ty,
@@ -498,7 +498,7 @@ pub(crate) fn span_since<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
 mod tests {
     use super::*;
     use crate::HasCursor;
-    use crate::helpers::testing::{Run, run};
+    use crate::testing::{Run, run};
     use utils::fault::FaultMode;
 
     struct Outcome {
@@ -509,7 +509,7 @@ mod tests {
 
     fn outcome(
         source: &str,
-        parse: impl FnOnce(&mut crate::helpers::testing::Host) -> AbortResult<Vec<StatementId>>,
+        parse: impl FnOnce(&mut crate::testing::Host) -> AbortResult<Vec<StatementId>>,
     ) -> Outcome {
         let Run {
             result,

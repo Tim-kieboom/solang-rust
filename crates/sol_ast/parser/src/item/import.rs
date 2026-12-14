@@ -272,7 +272,7 @@ fn import_items<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
 mod tests {
     use super::*;
     use crate::HasCursor;
-    use crate::helpers::testing::{Run, run};
+    use crate::testing::{Run, run};
 
     /// `crate.a.b`, `.net.*`, `ext.a.{this, x as y}`, ` as alias`: one import in a compact form.
     fn show(import: &Import) -> String {

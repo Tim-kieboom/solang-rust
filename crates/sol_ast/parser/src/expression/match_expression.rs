@@ -20,7 +20,7 @@ use utils::{collections::array::Arr, span::Span};
 
 use crate::{
     Abort, AbortResult, ExpressionHost, Progress, expect_symbol, expected, expression, fault_here,
-    helpers::expression::{fold_negative_literal, starts_expression}, list,
+    expression::{fold_negative_literal, starts_expression}, list,
 };
 
 type SourceCursor<'source, 'sinks> = Cursor<'source, 'sinks, Fault>;
@@ -315,7 +315,7 @@ fn span_since(cursor: &SourceCursor, start: Span) -> Span {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::helpers::testing::{Run, run, show, show_match_pattern};
+    use crate::testing::{Run, run, show, show_match_pattern};
 
     struct Outcome {
         shown: String,

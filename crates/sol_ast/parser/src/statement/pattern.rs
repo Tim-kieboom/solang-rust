@@ -17,8 +17,8 @@ use utils::collections::array::Arr;
 
 use crate::{
     AbortResult, HasCursor, Report,
-    helpers::expect::fault_here,
-    helpers::ty::{starts_type, ty},
+    support::fault_here,
+    ty::{starts_type, ty},
     list,
 };
 
@@ -129,7 +129,7 @@ fn tuple_element<'src, 'a, P: HasCursor<'src, 'a>>(parser: &mut P) -> AbortResul
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::helpers::testing::{Run, run};
+    use crate::testing::{Run, run};
     use ast::TypeNode;
 
     /// Compact text for a pattern: `mut a`, `_`, `const a u8`, `(a, mut b)`.

@@ -1,14 +1,20 @@
 //! Items at the top level of a file (GRAMMAR 2): the dispatch, the item list, and what is not supported yet.
 
+mod declaration;
+mod function;
+mod import;
+
+pub use declaration::{enum_declaration, struct_declaration, trait_declaration, union_declaration};
+pub use function::{
+    FunctionScope, cast_definition, function, function_modifier, generics_definition, method,
+    method_block, method_block_body, parameters, visibility, visibility_restriction, where_clause,
+};
+pub use import::import;
+
 use ast::{FaultKind, Import, StatementId};
 use tokenizer::token::keyword::Keyword;
 
-use super::declaration::{
-    enum_declaration, struct_declaration, trait_declaration, union_declaration,
-};
-use super::function::{FunctionScope, cast_definition, function, method, method_block};
-use super::import::import;
-use super::statement::{DeclareScope, declare};
+use crate::statement::{DeclareScope, declare};
 use crate::{
     Abort, AbortResult, Progress, Scope, StatementHost, StatementStart, fault_here, recover_item,
     statement_start,
@@ -83,7 +89,7 @@ pub fn item_list<'source, 'sinks, P: StatementHost<'source, 'sinks>>(parser: &mu
 mod tests {
     use super::*;
     use crate::HasCursor;
-    use crate::helpers::testing::{Run, run};
+    use crate::testing::{Run, run};
 
     struct Outcome {
         shown: Vec<String>,

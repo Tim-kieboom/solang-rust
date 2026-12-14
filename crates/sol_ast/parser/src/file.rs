@@ -1,5 +1,5 @@
-//! The concrete parser for one file: owns the arenas and implements the host traits the helpers need, so the
-//! helpers (expressions, statements, items) run on it unchanged. `parse_file` is the driver.
+//! The concrete parser for one file: owns the arenas and implements the host traits the productions need, so
+//! they (expressions, statements, items) run on it unchanged. `parse_file` is the driver.
 
 use ast::{
     Body, BodyId, CrateId, Expression, ExpressionId, ExpressionKind, Fault, File, Function,
@@ -52,7 +52,7 @@ pub fn parse_file(
     })
 }
 
-/// The parser of one file. Its productions are in `primary.rs` and in the helpers.
+/// The parser of one file. Its own productions are in `expression/primary.rs`; the rest are free functions in the modules.
 pub struct FileParser<'source, 'sinks> {
     pub(crate) cursor: Cursor<'source, 'sinks, Fault>,
     pub(crate) depth: Depth,

@@ -3,6 +3,10 @@
 //! The parser supplies the arenas through [`StatementHost`] (on top of [`ExpressionHost`], which supplies the
 //! expression leaves). Items are in `function.rs` and `item.rs`.
 
+mod pattern;
+
+pub use pattern::{binding_pattern, declare_pattern, modifier};
+
 use ast::{
     BinaryOperatorKind, BodyId, Declare, Expression, ExpressionId, ExpressionKind, FaultKind,
     Function, FunctionId, Spanned, Statement, StatementId, StatementKind, TypeModifier, Visibility,
@@ -13,10 +17,10 @@ use tokenizer::{
 };
 use utils::span::Span;
 
-use super::function::{FunctionScope, function, visibility};
+use crate::item::{FunctionScope, function, visibility};
 use crate::{
     Abort, AbortResult, ExpressionHost, Progress, Report, Scope, StatementStart, assign_operator,
-    declare_pattern, expect_symbol, expression, fault_here, recover_statement, starts_expression,
+    expect_symbol, expression, fault_here, recover_statement, starts_expression,
     statement_start,
 };
 
@@ -315,7 +319,7 @@ pub fn arrow_body<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
 mod tests {
     use super::*;
     use crate::HasCursor;
-    use crate::helpers::testing::{Run, run};
+    use crate::testing::{Run, run};
 
     struct Outcome {
         shown: String,
