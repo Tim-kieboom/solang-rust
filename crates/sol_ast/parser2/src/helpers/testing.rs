@@ -249,7 +249,7 @@ impl<'src, 'a> Host<'src, 'a> {
             TypeModifier::Immut => out += "immut ",
         }
 
-        if let FunctionKind::Method { ty, .. } = &signature.kind {
+        if let FunctionKind::Method { ty, .. } | FunctionKind::Cast { ty } = &signature.kind {
             out += &format!("{}::", show_type(ty));
         }
         out += signature.name.as_str();
@@ -497,6 +497,10 @@ pub fn show(exprs: &IdArena<ExpressionId, Expression>, id: ExpressionId) -> Stri
             }
             format!("({})", parts.join(" "))
         }
+        ExpressionKind::Cast { ty, value } => match value {
+            Some(value) => format!("(cast {} {})", show_type(ty), s(*value)),
+            None => format!("(cast {})", show_type(ty)),
+        },
         ExpressionKind::Match(node) => {
             let mut parts = vec!["match".to_string(), s(node.subject)];
             for arm in node.arms.iter() {

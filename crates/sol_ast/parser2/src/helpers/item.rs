@@ -6,7 +6,7 @@ use tokenizer::token::keyword::Keyword;
 use super::declaration::{
     enum_declaration, struct_declaration, trait_declaration, union_declaration,
 };
-use super::function::{FunctionScope, function, method, method_block};
+use super::function::{FunctionScope, cast_definition, function, method, method_block};
 use super::import::import;
 use super::statement::{DeclareScope, declare};
 use crate::{
@@ -46,7 +46,7 @@ pub fn item<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
             statements: vec![],
             imports: import(parser)?,
         }),
-        StatementStart::Cast => Err(unsupported(parser.cursor(), "a type cast")),
+        StatementStart::Cast => Ok(statements(vec![cast_definition(parser)?])),
         StatementStart::Keyword(Keyword::Struct) => Ok(statements(struct_declaration(parser)?)),
         StatementStart::Keyword(Keyword::Union) => Ok(statements(union_declaration(parser)?)),
         StatementStart::Keyword(Keyword::Enum) => Ok(statements(enum_declaration(parser)?)),
@@ -169,19 +169,15 @@ mod tests {
     }
 
     #[test]
-    fn unsupported_items_are_one_fault_and_the_next_item_still_parses() {
-        for (source, what) in [("Data::This.(x int) => 1", "cast")] {
-            let outcome = parse_file(&format!("{source}\nf() {{}}"));
-            assert_eq!(outcome.faults.len(), 1, "{source}: {:?}", outcome.faults);
-            assert!(
-                outcome.faults[0].contains(what),
-                "{source}: {:?}",
-                outcome.faults
-            );
-            assert!(outcome.faults[0].contains("not supported yet"), "{source}");
-            assert_eq!(outcome.shown, ["(fn mut f() none {})"], "{source}");
-            assert_eq!(outcome.left, "");
-        }
+    fn cast_definitions_are_items() {
+        let items = ok_file("Data::This.(name str) => 1\nf() {}");
+        assert_eq!(
+            items,
+            [
+                "(fn mut Data::This(name:str) Data {(expr 1)})",
+                "(fn mut f() none {})"
+            ]
+        );
     }
 
     #[test]

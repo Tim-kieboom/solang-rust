@@ -232,6 +232,12 @@ pub enum FaultKind {
     #[error("expected `(crate)` or `(super)` after `mut` on a field")]
     ExpectedWriteVisibility,
 
+    #[error("a cast takes one parameter, or none for the default value")]
+    CastParameterCount,
+
+    #[error("a cast takes one value, or none for the default value")]
+    CastValueCount,
+
     #[error("expected `,` or a newline after a match arm")]
     ExpectedMatchArmEnd,
 

@@ -1,7 +1,7 @@
 use tokenizer::token::{Ident, Literal};
 use utils::{Precedence, collections::array::Arr, define_str_enum, impl_sol_ids, span::Span};
 
-use crate::{DeclarePattern, Spanned, StatementId};
+use crate::{DeclarePattern, Spanned, StatementId, TypeNode};
 
 impl_sol_ids!(ExpressionId, BodyId);
 
@@ -59,6 +59,11 @@ pub enum ExpressionKind {
     Try(ExpressionId),
     /// `value.copy`
     Copy(ExpressionId),
+    /// `int.('a')` converts, `int.()` is the default value of the type.
+    Cast {
+        ty: TypeNode,
+        value: Option<ExpressionId>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]

@@ -1,7 +1,7 @@
 //! Functions, methods and their pieces (GRAMMAR 2.2, 2.3): visibility, modifiers, generics, parameters.
 
 use ast::{
-    FaultKind, Function, FunctionKind, Generic, InnerFunctionSignature, Mutable, Parameter,
+    BodyId, FaultKind, Function, FunctionKind, Generic, InnerFunctionSignature, Mutable, Parameter,
     Spanned, StatementId, StatementKind, ThisType, TypeModifier, TypeNode, Visibility,
 };
 use tokenizer::{
@@ -13,7 +13,7 @@ use utils::{collections::array::Arr, span::Span};
 use super::statement::{arrow_body, block, finish_statement};
 use crate::{
     Abort, AbortResult, HasCursor, Progress, Report, Scope, StatementHost, expect_ident,
-    expect_symbol, expression, fault_here, list, modifier, recover_item, starts_type, ty,
+    expect_symbol, expected, expression, fault_here, list, modifier, recover_item, starts_type, ty,
 };
 
 type SourceCursor<'source, 'sinks> = Cursor<'source, 'sinks, ast::Fault>;
@@ -338,10 +338,7 @@ fn method_block_member<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     let is_cast = matches!(&parser.cursor().kind(), TokenKind::Ident(ident) if ident.as_str() == "This")
         && matches!(parser.cursor().nth(1).kind, TokenKind::Symbol(Symbol::Dot));
     if is_cast {
-        return Err(fault_here(
-            parser.cursor(),
-            FaultKind::Unsupported("a type cast".into()),
-        ));
+        return cast_rest(parser, start, visibility, modifier, receiver.clone());
     }
 
     let name = expect_ident(parser.cursor())?;
@@ -365,19 +362,81 @@ fn function_rest<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     receiver: Option<TypeNode>,
 ) -> AbortResult<StatementId> {
     let mut signature = signature_rest(parser, visibility, modifier, name, receiver)?;
-
-    let body = if parser.cursor().at_symbol(Symbol::CurlyOpen) {
-        block(parser)?
-    } else if parser.cursor().at_symbol(Symbol::Arrow) {
-        arrow_body(parser)?
-    } else {
-        return Err(fault_here(parser.cursor(), FaultKind::ExpectedFunctionBody));
-    };
-
+    let body = function_body(parser)?;
     finish_statement(parser.cursor())?;
 
     let span = span_since(parser, start);
     signature.span = span;
+    let function = parser.alloc_function(Function::new(signature, body));
+    Ok(parser.alloc_statement(Spanned::new(StatementKind::Function(function), span)))
+}
+
+/// `{ ... }` or `=> expression`.
+fn function_body<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
+    parser: &mut P,
+) -> AbortResult<BodyId> {
+    if parser.cursor().at_symbol(Symbol::CurlyOpen) {
+        block(parser)
+    } else if parser.cursor().at_symbol(Symbol::Arrow) {
+        arrow_body(parser)
+    } else {
+        Err(fault_here(parser.cursor(), FaultKind::ExpectedFunctionBody))
+    }
+}
+
+/// `[vis] [mod] Type :: This . ( [name type] ) body`: a cast definition at the top level of a file.
+pub fn cast_definition<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
+    parser: &mut P,
+) -> AbortResult<StatementId> {
+    let start = parser.cursor().span();
+    let visibility = visibility(parser.cursor())?;
+    let modifier = function_modifier(parser.cursor());
+    let receiver = ty(parser)?;
+    expect_symbol(parser.cursor(), Symbol::ColonColon)?;
+    cast_rest(parser, start, visibility, modifier, receiver)
+}
+
+/// At `This`: `This . ( [name type] ) body`. Also a member of a method block, where `receiver` is implied.
+fn cast_rest<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
+    parser: &mut P,
+    start: Span,
+    visibility: Visibility,
+    modifier: TypeModifier,
+    receiver: TypeNode,
+) -> AbortResult<StatementId> {
+    let name = match parser.cursor().kind().clone() {
+        TokenKind::Ident(name) if name.as_str() == "This" => {
+            parser.cursor().bump();
+            name
+        }
+        _ => return Err(expected(parser.cursor(), "`This`")),
+    };
+
+    expect_symbol(parser.cursor(), Symbol::Dot)?;
+    let (_, parameters) = parameters(parser, false)?;
+    if let Some(extra) = parameters.get(1) {
+        let kind = FaultKind::CastParameterCount;
+        let span = extra.name.span;
+        return Err(parser.cursor().faults_mut().error(kind, span));
+    }
+
+    let body = function_body(parser)?;
+    finish_statement(parser.cursor())?;
+
+    let span = span_since(parser, start);
+    let signature = InnerFunctionSignature {
+        span,
+        name,
+        kind: FunctionKind::Cast {
+            ty: receiver.clone(),
+        },
+        modifier,
+        generics: Arr::from_vec(vec![]),
+        parameters: Arr::from_vec(parameters),
+        return_type: receiver,
+        visibility,
+    };
+
     let function = parser.alloc_function(Function::new(signature, body));
     Ok(parser.alloc_statement(Spanned::new(StatementKind::Function(function), span)))
 }
@@ -493,6 +552,13 @@ mod tests {
 
     fn ok_method(source: &str) -> String {
         let result = parse_method(source);
+        assert!(result.faults.is_empty(), "{source}: {:?}", result.faults);
+        assert_eq!(result.left, "", "{source}");
+        result.shown
+    }
+
+    fn ok_cast(source: &str) -> String {
+        let result = outcome(source, |parser| cast_definition(parser).map(|id| vec![id]));
         assert!(result.faults.is_empty(), "{source}: {:?}", result.faults);
         assert_eq!(result.left, "", "{source}");
         result.shown
@@ -750,12 +816,77 @@ mod tests {
     }
 
     #[test]
-    fn a_cast_in_a_method_block_is_unsupported_for_now() {
-        let result = outcome("Data::{ This.(x int) => 1\n a() {} }", |parser| {
+    fn casts() {
+        assert_eq!(
+            ok_cast("Data::This.(name str) => 1"),
+            "(fn mut Data::This(name:str) Data {(expr 1)})"
+        );
+        assert_eq!(
+            ok_cast("Data::This.() => 1"),
+            "(fn mut Data::This() Data {(expr 1)})"
+        );
+        assert_eq!(
+            ok_cast("pub const Data::This.(x int) { 1 }"),
+            "(fn pub const Data::This(x:int) Data {(expr 1)})"
+        );
+        assert_eq!(
+            ok_cast("List<int>::This.(x int) => 1"),
+            "(fn mut List<int>::This(x:int) List<int> {(expr 1)})"
+        );
+        assert_eq!(
+            ok_cast("u8::This.(c char) => 1"),
+            "(fn mut u8::This(c:char) u8 {(expr 1)})"
+        );
+    }
+
+    #[test]
+    fn cast_errors() {
+        let fails = |source: &str, needle: &str| {
+            let result = outcome(source, |parser| cast_definition(parser).map(|id| vec![id]));
+            assert_eq!(result.shown, "<abort>", "{source}");
+            assert!(
+                result
+                    .faults
+                    .iter()
+                    .any(|(_, message)| message.contains(needle)),
+                "{source}: {:?}",
+                result.faults
+            );
+        };
+
+        // exactly one parameter
+        fails("Data::This.(a int, b int) => 1", "one parameter");
+        fails("Data::This.(a int)", "function body");
+        fails("Data::That.(a int) => 1", "`This`");
+        fails("Data::This(a int) => 1", "expected");
+        fails("Data::This.(a int", "expected");
+    }
+
+    #[test]
+    fn a_bad_cast_parameter_is_skipped_like_any_other() {
+        let result = outcome("Data::This.(a) => 1", |parser| {
+            cast_definition(parser).map(|id| vec![id])
+        });
+        assert_eq!(result.shown, "(fn mut Data::This() Data {(expr 1)})");
+        assert_eq!(result.faults.len(), 1, "{:?}", result.faults);
+    }
+
+    #[test]
+    fn a_cast_in_a_method_block_has_the_block_type_as_receiver() {
+        let result = outcome(
+            "Data::{\n This.(name str) => 1\n This.() => 2\n value(&this) int => 3\n}",
+            |parser| method_block(parser),
+        );
+        assert!(result.faults.is_empty(), "{:?}", result.faults);
+        assert_eq!(
+            result.shown,
+            "(fn mut Data::This(name:str) Data {(expr 1)}) | (fn mut Data::This() Data {(expr 2)}) | (fn mut Data::value(&this) int {(expr 3)})"
+        );
+
+        let result = outcome("Data::{ This.(a int, b int) => 1\n a() {} }", |parser| {
             method_block(parser)
         });
-        assert_eq!(result.faults.len(), 1);
-        assert!(result.faults[0].1.contains("cast"));
+        assert_eq!(result.faults.len(), 1, "{:?}", result.faults);
         assert_eq!(result.shown, "(fn mut Data::a() none {})");
     }
 

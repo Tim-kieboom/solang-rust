@@ -1,7 +1,7 @@
 //! Primary expressions (GRAMMAR 5): what a unary/binary/postfix chain is built from.
 
 use ast::{
-    DeclarePattern, ExpressionId, ExpressionKind, FaultKind, For, ForKind, If, IfBranch,
+    DeclarePattern, ExpressionId, ExpressionKind, FaultKind, For, ForKind, If, IfBranch, TypeNode,
     VariablePattern,
 };
 use tokenizer::token::{Ident, Literal, TokenKind, keyword::Keyword, symbol::Symbol};
@@ -28,6 +28,9 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
                 // `int` used as a value, e.g. `int(x)`: a name like any other for now
                 let name = Ident::new(self.cursor.factory_mut(), internal.as_str(), start);
                 self.cursor.bump();
+                if self.at_cast_use() {
+                    return self.cast_use(TypeNode::Internal(internal), start);
+                }
                 self.name_or_call(name, start)
             }
             TokenKind::Symbol(Symbol::RoundOpen) => self.parenthesized(),
@@ -85,6 +88,10 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
             return Ok(self.alloc_kind(ExpressionKind::Binding(VariablePattern::Discard), start));
         }
 
+        if self.at_cast_use() {
+            return self.cast_use(TypeNode::Custom(name.str), start);
+        }
+
         self.name_or_call(name, start)
     }
 
@@ -113,6 +120,39 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
             args,
             callee: None,
         };
+        Ok(self.alloc_kind(kind, self.span_from(start)))
+    }
+
+    /// After a type name: `.(` with nothing between them, as in `int.('a')`. A `.(` anywhere else is a tuple
+    /// literal, which cannot follow an operand.
+    fn at_cast_use(&mut self) -> bool {
+        let cursor = &mut self.cursor;
+        if !cursor.at_symbol(Symbol::Dot) || !cursor.touches_prev() {
+            return false;
+        }
+
+        let dot = cursor.token().clone();
+        let next = cursor.nth(1);
+        next.kind == TokenKind::Symbol(Symbol::RoundOpen) && next.touches(&dot)
+    }
+
+    /// `.( [value] )` after the type name: converts `value` into the type, or makes its default value.
+    fn cast_use(&mut self, ty: TypeNode, start: utils::span::Span) -> AbortResult<ExpressionId> {
+        self.cursor.bump(); // `.`
+        self.cursor.bump(); // `(`
+        let value = if self.cursor.eat_symbol(Symbol::RoundClose) {
+            None
+        } else {
+            let value = expression(self)?;
+            if self.cursor.at_symbol(Symbol::Comma) {
+                return Err(fault_here(&mut self.cursor, FaultKind::CastValueCount));
+            }
+
+            crate::expect_symbol(&mut self.cursor, Symbol::RoundClose)?;
+            Some(value)
+        };
+
+        let kind = ExpressionKind::Cast { ty, value };
         Ok(self.alloc_kind(kind, self.span_from(start)))
     }
 

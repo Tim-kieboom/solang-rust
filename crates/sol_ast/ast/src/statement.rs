@@ -74,7 +74,15 @@ pub struct Generic {
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub enum FunctionKind {
     Normal,
-    Method { ty: TypeNode, this: ThisType },
+    Method {
+        ty: TypeNode,
+        this: ThisType,
+    },
+    /// `Type::This.(name str) body`: converts a value into `ty`. The signature has zero parameters (the
+    /// default value) or one (the value to convert); the return type is `ty`.
+    Cast {
+        ty: TypeNode,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]

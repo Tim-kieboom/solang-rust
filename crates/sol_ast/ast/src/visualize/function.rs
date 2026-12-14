@@ -24,6 +24,19 @@ impl<'a> Visualizer<'a> {
         let mut this = ThisType::NONE;
         match &signature.kind {
             FunctionKind::Normal => (),
+            // `Data.(name str)`: the return type is the type itself
+            FunctionKind::Cast { ty } => {
+                self.ty(ty);
+                self.write(".(");
+                for (index, parameter) in signature.parameters.iter().enumerate() {
+                    if index != 0 {
+                        self.write(", ");
+                    }
+                    parameter.visualize(self);
+                }
+                self.write(")");
+                return;
+            }
             FunctionKind::Method { ty, this: flags } => {
                 if with_receiver {
                     self.ty(ty);

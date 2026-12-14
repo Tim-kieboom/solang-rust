@@ -28,8 +28,8 @@ pub use expression::{
     starts_expression, unary,
 };
 pub use function::{
-    FunctionScope, function, function_modifier, generics_definition, method, method_block,
-    method_block_body, parameters, visibility, visibility_restriction, where_clause,
+    FunctionScope, cast_definition, function, function_modifier, generics_definition, method,
+    method_block, method_block_body, parameters, visibility, visibility_restriction, where_clause,
 };
 pub use import::import;
 pub use item::{Items, item, item_list, unsupported};

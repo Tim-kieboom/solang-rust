@@ -350,6 +350,45 @@ mod tests {
     }
 
     #[test]
+    fn cast_uses() {
+        let body = |expression: &str| ok(&format!("f() => {expression}"));
+        assert_eq!(body("int.('a')"), "f() none {\n    int.('a')\n}");
+        assert_eq!(body("int.()"), "f() none {\n    int.()\n}");
+        assert_eq!(body("Data.(x + 1)"), "f() none {\n    Data.(x + 1)\n}");
+        assert_eq!(
+            body("u8.(a) + u8.(b)"),
+            "f() none {\n    u8.(a) + u8.(b)\n}"
+        );
+        ok("f() { x := int.('a')\n y := float.()\n }");
+        ok("f() { g(int.(x), 2) }");
+        // a cast is an operand: postfix applies
+        ok("f() => int.(x).copy");
+    }
+
+    #[test]
+    fn a_cast_use_needs_the_dot_and_the_paren_to_touch() {
+        // not a cast, and a tuple literal cannot follow an operand: faults, but no hang
+        for source in ["f() => int .(x)", "f() => int. (x)"] {
+            assert!(!faults_of(source).is_empty(), "{source}");
+        }
+    }
+
+    #[test]
+    fn a_cast_takes_at_most_one_value() {
+        let faults = faults_of("f() => int.(1, 2)");
+        assert_eq!(faults.len(), 1, "{faults:?}");
+        assert!(faults[0].contains("one value"));
+    }
+
+    #[test]
+    fn cast_definitions_print_back() {
+        let code = ok("Data::{\n This.(name str) => 1\n This.() => 2\n}\nu8::This.(c char) { 3 }");
+        assert!(code.contains("Data.(name str) {"), "{code}");
+        assert!(code.contains("Data.() {"), "{code}");
+        assert!(code.contains("u8.(c char) {"), "{code}");
+    }
+
+    #[test]
     fn match_expressions() {
         let code = ok(
             "f() {\n x := match a {\n 1 | 2 => 10,\n n if n > 5 => { n * 2 }\n 5..=9 => 0\n _ => -1,\n }\n }",

@@ -89,6 +89,15 @@ impl Visualize for Expression {
                 v.write(".copy");
             }
 
+            ExpressionKind::Cast { ty, value } => {
+                v.ty(ty);
+                v.write(".(");
+                if let Some(value) = value {
+                    v.expression(*value);
+                }
+                v.write(")");
+            }
+
             // fallback on purpose: a kind without a printer (like `For` today) must not
             // block the build, it shows up as a visible marker in the output
             other => v.unprinted(&kind_name(other)),
