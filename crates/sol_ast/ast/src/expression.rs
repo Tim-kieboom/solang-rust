@@ -35,6 +35,8 @@ pub enum ExpressionKind {
     Match(Match),
     Break,
     Continue,
+    /// `return [value]` as the whole body of a match arm. Anywhere else `return` is a statement
+    /// (`StatementKind::Return`), so a pass that looks for returns must handle both.
     Return(Option<ExpressionId>),
     Ref {
         left: ExpressionId,

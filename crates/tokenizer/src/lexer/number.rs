@@ -23,7 +23,7 @@ impl<'src> Lexer<'src> {
             };
 
             if radix != 0 {
-                return self.parse_radix_number(radix, start, start_postion);
+                return self.parse_radix_number(radix, start_postion);
             }
         }
 
@@ -115,7 +115,6 @@ impl<'src> Lexer<'src> {
     fn parse_radix_number(
         &mut self,
         radix: u32,
-        start: usize,
         start_postion: SpanLine,
     ) -> TokenResult<Token> {
         self.next_char(); // the prefix letter
@@ -130,7 +129,6 @@ impl<'src> Lexer<'src> {
         let digits = str::from_utf8(&self.source[digits_start..self.offset])
             .map_err(|err| self.new_error(err, start_postion))?
             .replace('_', "");
-        let _ = start;
         if digits.is_empty() {
             return Err(self.new_error(ParseError::NoDigitsAfterPrefix, start_postion));
         }

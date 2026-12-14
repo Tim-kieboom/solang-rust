@@ -227,17 +227,28 @@ impl<'src> Lexer<'src> {
             || (self.is_dot_float(self.current, 1) && !self.follows_operand())
     }
 
-    /// Whether the token before the current char ends an operand: then `.5` is a member access (`t.0`),
-    /// not a number.
+    /// Whether the char right before the current `.` ends an operand: then `.5` is a member access (`t.0`),
+    /// not a number. Only the directly adjacent char counts, so a tuple field must stay on the line of its
+    /// operand: `b\n.0` is the expression `b` followed by the float `.0`, so write `b.0` on one line.
     fn follows_operand(&self) -> bool {
-        let Some(index) = self.offset.checked_sub(2) else {
+        // the previous char: step back over UTF-8 continuation bytes to its first byte
+        let Some(mut start) = self.offset.checked_sub(2) else {
             return false;
         };
 
-        match self.source.get(index) {
-            Some(byte) => byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b')' | b']'),
-            None => false,
+        while start > 0 && self.source.get(start).is_some_and(|byte| byte & 0xC0 == 0x80) {
+            start -= 1;
         }
+
+        let end = self.offset - 1;
+        let Some(text) = self.source.get(start..end).and_then(|bytes| str::from_utf8(bytes).ok())
+        else {
+            return false;
+        };
+
+        text.chars()
+            .next_back()
+            .is_some_and(|ch| ch.is_alphanumeric() || matches!(ch, '_' | ')' | ']'))
     }
 
     fn peek_multiple_char(&self, n: usize) -> Option<char> {

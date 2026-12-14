@@ -11,8 +11,18 @@ use crate::{Abort, AbortResult, Report};
 
 type Cur<'src, 'a> = Cursor<'src, 'a, Fault>;
 
+/// An `Invalid` token is the lexer's way of saying it already recorded a fault for these characters; the
+/// parser must not add a second, less helpful one ("expected an expression but found Invalid(0)").
+fn at_invalid(cursor: &mut Cur) -> bool {
+    matches!(cursor.kind(), TokenKind::Invalid(_))
+}
+
 /// Records "expected `what` but found `<current token>`" and returns the `Abort`.
 pub fn expected(cursor: &mut Cur, what: &str) -> Abort {
+    if at_invalid(cursor) {
+        return Abort;
+    }
+
     let kind = FaultKind::ExpectedExactToken {
         expected: what.into(),
         found: cursor.kind().to_string().into(),
@@ -23,6 +33,10 @@ pub fn expected(cursor: &mut Cur, what: &str) -> Abort {
 
 /// Records "expected one of `,`, `close`".
 pub fn expected_one_of(cursor: &mut Cur, close: &str) -> Abort {
+    if at_invalid(cursor) {
+        return Abort;
+    }
+
     let kind = FaultKind::ExpectedOneOfTokens {
         expected: format!(",`, `{close}").into(),
         found: cursor.kind().to_string().into(),
@@ -52,6 +66,10 @@ pub fn expect_ident(cursor: &mut Cur) -> AbortResult<Ident> {
         if let TokenKind::Ident(ident) = cursor.bump().kind {
             return Ok(ident);
         }
+    }
+
+    if at_invalid(cursor) {
+        return Err(Abort);
     }
 
     let kind = FaultKind::ExpectedIdent(cursor.kind().clone());

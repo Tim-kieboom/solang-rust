@@ -241,6 +241,12 @@ pub enum FaultKind {
     #[error("a tuple literal needs at least one value; `()` is the none value")]
     EmptyTupleLiteral,
 
+    #[error("a named tuple literal needs at least one field")]
+    EmptyNamedTupleLiteral,
+
+    #[error("a struct literal in the head of an `if`, `for` or `match` needs parentheses")]
+    StructLiteralInHead,
+
     #[error("`..` must be the last entry of a struct literal")]
     RestNotLast,
 

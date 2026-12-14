@@ -920,3 +920,14 @@ fn a_dot_after_an_operand_is_a_member_access_not_a_float() {
     assert_eq!(lex("x = .5"), vec![id("x"), T::Symbol("="), T::Float(0.5)]);
     assert_eq!(lex("(.5)"), vec![T::Symbol("("), T::Float(0.5), T::Symbol(")")]);
 }
+
+#[test]
+fn a_dot_after_a_non_ascii_identifier_is_a_member_access() {
+    assert_eq!(lex("é.0"), vec![id("é"), T::Symbol("."), T::Uint(0)]);
+}
+
+#[test]
+fn a_tuple_field_must_stay_on_the_line_of_its_operand() {
+    // the `.0` on the next line is a float of its own
+    assert_eq!(lex("b\n.0"), vec![id("b"), T::Float(0.0)]);
+}

@@ -507,6 +507,33 @@ mod tests {
     }
 
     #[test]
+    fn an_empty_named_tuple_is_a_fault_like_an_empty_tuple() {
+        let faults = faults_of("f() { a := .{} }");
+        assert_eq!(faults.len(), 1, "{faults:?}");
+        assert!(faults[0].contains("at least one field"), "{faults:?}");
+    }
+
+    #[test]
+    fn a_struct_literal_in_a_head_asks_for_parentheses_and_keeps_the_statement() {
+        let parsed = parse("f() { if a == Data{y} { b := 1 }\n c := 2 }");
+        assert_eq!(parsed.faults.len(), 1, "{:?}", parsed.faults);
+        assert!(parsed.faults[0].contains("needs parentheses"), "{:?}", parsed.faults);
+        assert!(parsed.code.contains("b := 1"), "{}", parsed.code);
+        assert!(parsed.code.contains("c := 2"), "{}", parsed.code);
+        // the ordinary heads are untouched
+        ok("f() { if a == b { c := 1 } else { d := 2 } }");
+        ok("f() { for x in y { c := 1 } }");
+        ok("f() { match x { _ => 1 } }");
+    }
+
+    #[test]
+    fn a_lexer_fault_is_not_reported_a_second_time_by_the_parser() {
+        let faults = faults_of("f() { a := 0x\n }");
+        assert_eq!(faults.len(), 1, "{faults:?}");
+        assert!(faults[0].contains("after `0x`"), "{faults:?}");
+    }
+
+    #[test]
     fn match_arms_can_jump() {
         let code = ok("f() {\n for el in items {\n match el {\n 0 => break,\n 1 => continue,\n 2 => return,\n 3 => return 1 + 2,\n _ => g(el),\n }\n }\n}");
         for line in ["0 => break,", "1 => continue,", "2 => return,", "3 => return 1 + 2,"] {

@@ -124,6 +124,13 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
             return self.struct_literal(name, generics, start);
         }
 
+        if cursor.at_symbol(Symbol::CurlyOpen) && self.struct_literal_then_body() {
+            // `if a == Data{x} { ... }`: the fields are followed by the real body. Say what is wrong and
+            // parse the literal anyway, so the rest of the statement is not lost.
+            let _ = fault_here(&mut self.cursor, FaultKind::StructLiteralInHead);
+            return self.struct_literal(name, generics, start);
+        }
+
         let cursor = &mut self.cursor;
         if !cursor.at_symbol(Symbol::RoundOpen) {
             return Ok(self.alloc_kind(binding(name), start));
@@ -137,6 +144,17 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
             callee: None,
         };
         Ok(self.alloc_kind(kind, self.span_from(start)))
+    }
+
+    /// In a head, where `name {` is normally the body: whether this `{ ... }` is directly followed by another
+    /// `{`, which makes the first one a struct literal that needed parentheses.
+    fn struct_literal_then_body(&mut self) -> bool {
+        let cursor = &mut self.cursor;
+        let Some(close) = cursor.matching_close() else {
+            return false;
+        };
+
+        cursor.nth(close + 1).kind == TokenKind::Symbol(Symbol::CurlyOpen)
     }
 
     /// After a type name: `.(` with nothing between them, as in `int.('a')`. A `.(` anywhere else is a tuple
@@ -191,6 +209,11 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
             let items = self.expression_list(Symbol::RoundOpen, Symbol::RoundClose)?;
             ExpressionKind::Tuple(Arr::from_vec(items))
         } else if self.cursor.at_symbol(Symbol::CurlyOpen) {
+            if self.cursor.nth(1).kind == TokenKind::Symbol(Symbol::CurlyClose) {
+                let kind = FaultKind::EmptyNamedTupleLiteral;
+                return Err(fault_here(&mut self.cursor, kind));
+            }
+
             let fields = self.field_values(true)?;
             ExpressionKind::NamedTuple(Arr::from_vec(fields.values))
         } else {
