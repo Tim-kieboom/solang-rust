@@ -237,47 +237,64 @@ fn import_items<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
         return Err(fault_here(parser.cursor(), FaultKind::EmptyImportGroup));
     }
 
-    let mut this = false;
-    let mut items = vec![];
+    let mut group = ImportGroup::default();
     list(parser, Symbol::CurlyOpen, Symbol::CurlyClose, |parser| {
-        let cursor = parser.cursor();
-        match cursor.kind().clone() {
-            TokenKind::Keyword(Keyword::This) => {
-                cursor.bump();
-                if cursor.at(&AS) {
-                    let unsupported = FaultKind::Unsupported("an alias on `this`".into());
-                    return Err(fault_here(cursor, unsupported));
-                }
-
-                this = true;
-                Ok(())
-            }
-            TokenKind::Ident(name) => {
-                let start = cursor.span();
-                cursor.bump();
-                let has_path = !cursor.endline_before()
-                    && (cursor.at_symbol(Symbol::Dot) || cursor.at_symbol(Symbol::CurlyOpen));
-                if has_path {
-                    let mut path = segments.to_vec();
-                    path.push(name);
-                    return parser
-                        .nested(|parser| import_chain(parser, root.clone(), path, start, nested));
-                }
-
-                let alias = if cursor.eat(&AS) {
-                    Some(expect_ident(cursor)?)
-                } else {
-                    None
-                };
-                items.push(ImportItem { name, alias });
-                Ok(())
-            }
-            other => Err(fault_here(cursor, FaultKind::InvalidInImport(other))),
-        }
+        group_item(parser, root, segments, nested, &mut group)
     })?;
 
     Ok(ImportTarget::Items {
-        items: Arr::from_vec(items),
-        this,
+        items: Arr::from_vec(group.items),
+        this: group.this,
     })
+}
+
+/// What the plain entries of a `{ group }` add up to.
+#[derive(Default)]
+struct ImportGroup {
+    this: bool,
+    items: Vec<ImportItem>,
+}
+
+/// One entry of a group: `this`, a name with an optional alias, or a name with a path of its own.
+fn group_item<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
+    parser: &mut P,
+    root: &ImportRoot,
+    segments: &[Ident],
+    nested: &mut Vec<Import>,
+    group: &mut ImportGroup,
+) -> AbortResult<()> {
+    let cursor = parser.cursor();
+    match cursor.kind().clone() {
+        TokenKind::Keyword(Keyword::This) => {
+            cursor.bump();
+            if cursor.at(&AS) {
+                let unsupported = FaultKind::Unsupported("an alias on `this`".into());
+                return Err(fault_here(cursor, unsupported));
+            }
+
+            group.this = true;
+            Ok(())
+        }
+        TokenKind::Ident(name) => {
+            let start = cursor.span();
+            cursor.bump();
+            let has_path = !cursor.endline_before()
+                && (cursor.at_symbol(Symbol::Dot) || cursor.at_symbol(Symbol::CurlyOpen));
+            if has_path {
+                let mut path = segments.to_vec();
+                path.push(name);
+                return parser
+                    .nested(|parser| import_chain(parser, root.clone(), path, start, nested));
+            }
+
+            let alias = if cursor.eat(&AS) {
+                Some(expect_ident(cursor)?)
+            } else {
+                None
+            };
+            group.items.push(ImportItem { name, alias });
+            Ok(())
+        }
+        other => Err(fault_here(cursor, FaultKind::InvalidInImport(other))),
+    }
 }

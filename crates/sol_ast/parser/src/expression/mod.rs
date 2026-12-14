@@ -229,18 +229,27 @@ pub(crate) fn binary<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
         ));
 
         if kind.assoc() == Assoc::None {
-            let cursor = parser.cursor();
-            let chained = !cursor.endline_before()
-                && binary_operator(cursor.kind()).is_some_and(|next| {
-                    next.precedence() == precedence && next.assoc() == Assoc::None
-                });
-            if chained {
-                return Err(fault_here(parser.cursor(), FaultKind::ChainedOperator));
-            }
+            reject_chained(parser, precedence)?;
         }
     }
 
     Ok(left)
+}
+
+/// `a < b < c`: an operator that cannot chain must not be followed by another one of its level.
+fn reject_chained<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
+    parser: &mut P,
+    precedence: Precedence,
+) -> AbortResult<()> {
+    let cursor = parser.cursor();
+    let chained = !cursor.endline_before()
+        && binary_operator(cursor.kind())
+            .is_some_and(|next| next.precedence() == precedence && next.assoc() == Assoc::None);
+    if chained {
+        return Err(fault_here(parser.cursor(), FaultKind::ChainedOperator));
+    }
+
+    Ok(())
 }
 
 /// Prefix operators `-` `!` `&` `&mut` `*`, then a postfix chain. A `-` that directly touches a number is a
@@ -475,6 +484,17 @@ fn member<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
         }
     };
 
+    member_access(parser, base, name, token.span)
+}
+
+/// After `.name`: type arguments and a call (`.name<T>(args)`, `.name(args)`), or a plain field.
+fn member_access<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
+    parser: &mut P,
+    base: ExpressionId,
+    name: Ident,
+    name_span: Span,
+) -> AbortResult<ExpressionId> {
+    let base_span = parser.span_of(base);
     let cursor = parser.cursor();
     let mut generics = Arr::new();
     if cursor.at_symbol(Symbol::Lesser) && generic_args_follow(cursor) {
@@ -487,7 +507,7 @@ fn member<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
     let cursor = parser.cursor();
     if cursor.at_symbol(Symbol::RoundOpen) && !cursor.endline_before() {
         let args = call_args(parser)?;
-        let span = base_span.combine(parser.cursor().prev_span().unwrap_or(token.span));
+        let span = base_span.combine(parser.cursor().prev_span().unwrap_or(name_span));
         return Ok(parser.alloc_expression(Spanned::new(
             ExpressionKind::Call {
                 name,
@@ -499,7 +519,7 @@ fn member<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
         )));
     }
 
-    let span = base_span.combine(token.span);
+    let span = base_span.combine(name_span);
     Ok(parser.alloc_expression(Spanned::new(
         ExpressionKind::Field { target: base, name },
         span,
@@ -532,18 +552,27 @@ fn index<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
 pub(crate) fn call_args<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
     parser: &mut P,
 ) -> AbortResult<Arr<Argument>> {
-    let mut seen_named = false;
+    let mut order = ArgumentOrder::Positional;
     let args = parser.with_struct_literals(StructLiterals::Allowed, |parser| {
         list(parser, Symbol::RoundOpen, Symbol::RoundClose, |parser| {
-            argument(parser, &mut seen_named)
+            argument(parser, &mut order)
         })
     })?;
     Ok(Arr::from_vec(args))
 }
 
+/// Where a call's argument list is: named arguments must follow all positional ones.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ArgumentOrder {
+    /// No named argument yet.
+    Positional,
+    /// A named argument was seen, so a positional one is a fault.
+    Named,
+}
+
 fn argument<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
     parser: &mut P,
-    seen_named: &mut bool,
+    order: &mut ArgumentOrder,
 ) -> AbortResult<Argument> {
     let cursor = parser.cursor();
     let name = match cursor.kind().clone() {
@@ -558,7 +587,7 @@ fn argument<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
     if let Some(name) = name {
         parser.cursor().bump(); // the name
         parser.cursor().bump(); // `:`
-        *seen_named = true;
+        *order = ArgumentOrder::Named;
         let value = expression(parser)?;
         return Ok(Argument {
             name: Some(name),
@@ -568,7 +597,7 @@ fn argument<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
 
     let start = parser.cursor().span();
     let value = expression(parser)?;
-    if *seen_named {
+    if *order == ArgumentOrder::Named {
         let kind = FaultKind::PositionalAfterNamed;
         return Err(fault_at(parser.cursor(), kind, start));
     }

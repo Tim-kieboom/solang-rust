@@ -1,11 +1,4 @@
-#[cfg(test)]
-use ast::FaultKind;
 use tokenizer::{Cursor, error::TokenFault};
-#[cfg(test)]
-use utils::span::Span;
-
-#[cfg(test)]
-use crate::{AbortResult, Diagnostics, Report};
 
 /// Deepest nesting of `expr` / `ty` / `block` before the parser gives up with a fault instead of overflowing
 /// the stack.
@@ -28,20 +21,8 @@ impl Depth {
         self.level
     }
 
-    /// Enters one nesting level. Beyond [`MAX_DEPTH`] it records "nested too deeply" and returns `Abort`
-    /// (without entering, so the caller must not call `leave`).
-    #[cfg(test)]
-    pub(crate) fn enter(&mut self, diag: &mut Diagnostics, span: Span) -> AbortResult<()> {
-        if self.level >= MAX_DEPTH {
-            let kind = FaultKind::NestedTooDeeply;
-            return Err(diag.error(kind, span));
-        }
-
-        self.level += 1;
-        Ok(())
-    }
-
-    /// Like [`Depth::enter`] without recording a fault: `false` when the limit is reached (nothing entered).
+    /// Enters one nesting level: `false` when [`MAX_DEPTH`] is reached (nothing entered, so the caller must not
+    /// call `leave`).
     pub(crate) fn try_enter(&mut self) -> bool {
         if self.level >= MAX_DEPTH {
             return false;

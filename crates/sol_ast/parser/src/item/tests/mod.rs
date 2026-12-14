@@ -2,7 +2,6 @@ mod declaration;
 mod function;
 mod import;
 
-use crate::HasCursor;
 use crate::item::*;
 use crate::tests::{Run, run};
 
@@ -134,7 +133,7 @@ fn a_fault_inside_an_item_does_not_hide_the_next_item() {
 #[test]
 fn faults_in_a_body_do_not_hide_the_following_items() {
     let outcome = parse_file("f() {\n a := \n b := 1 2\n}\ng() {}");
-    assert!(outcome.faults.len() >= 1);
+    assert!(!outcome.faults.is_empty());
     assert!(
         outcome.shown.contains(&"(fn mut g() none {})".to_string()),
         "{:?}",
@@ -182,13 +181,4 @@ fn every_prefix_of_a_file_terminates() {
     for end in 0..=source.len() {
         let _ = parse_file(&source[..end]);
     }
-}
-
-#[test]
-fn unsupported_records_one_fault_and_consumes_nothing() {
-    let Run { faults, left, .. } = run("struct S", |parser| {
-        let _ = unsupported(parser.cursor(), "`struct`");
-    });
-    assert_eq!(faults.len(), 1);
-    assert_eq!(left, "struct S");
 }

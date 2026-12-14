@@ -163,20 +163,8 @@ impl<'src, 'a> Host<'src, 'a> {
                     .map(|method| {
                         let signature = &method.signature;
                         let mut parameters = vec![];
-                        if let FunctionKind::Method { this, .. } = &signature.kind {
-                            if this.contains(ThisType::HAS_THIS) {
-                                let reference = if this.contains(ThisType::HAS_REF) {
-                                    "&"
-                                } else {
-                                    ""
-                                };
-                                let mutable = if this.contains(ThisType::HAS_MUT) {
-                                    "mut "
-                                } else {
-                                    ""
-                                };
-                                parameters.push(format!("{reference}{mutable}this"));
-                            }
+                        if let Some(this) = this_parameter_text(signature) {
+                            parameters.push(this);
                         }
                         for parameter in signature.parameters.iter() {
                             parameters.push(format!(
@@ -254,7 +242,7 @@ impl<'src, 'a> Host<'src, 'a> {
         }
         out += signature.name.as_str();
 
-        if signature.generics.len() > 0 {
+        if !signature.generics.is_empty() {
             let generics: Vec<_> = signature
                 .generics
                 .iter()
@@ -271,20 +259,8 @@ impl<'src, 'a> Host<'src, 'a> {
         }
 
         let mut parameters = vec![];
-        if let FunctionKind::Method { this, .. } = &signature.kind {
-            if this.contains(ThisType::HAS_THIS) {
-                let reference = if this.contains(ThisType::HAS_REF) {
-                    "&"
-                } else {
-                    ""
-                };
-                let mutable = if this.contains(ThisType::HAS_MUT) {
-                    "mut "
-                } else {
-                    ""
-                };
-                parameters.push(format!("{reference}{mutable}this"));
-            }
+        if let Some(this) = this_parameter_text(signature) {
+            parameters.push(this);
         }
         for parameter in signature.parameters.iter() {
             let default = match parameter.default {
@@ -604,4 +580,26 @@ pub fn run<R>(src: &str, f: impl FnOnce(&mut Host) -> R) -> Run<R> {
         faults,
         left,
     }
+}
+
+/// `this`, `&this` or `&mut this` when the signature is a method that takes the receiver.
+fn this_parameter_text(signature: &ast::InnerFunctionSignature) -> Option<String> {
+    let FunctionKind::Method { this, .. } = &signature.kind else {
+        return None;
+    };
+    if !this.contains(ThisType::HAS_THIS) {
+        return None;
+    }
+
+    let reference = if this.contains(ThisType::HAS_REF) {
+        "&"
+    } else {
+        ""
+    };
+    let mutable = if this.contains(ThisType::HAS_MUT) {
+        "mut "
+    } else {
+        ""
+    };
+    Some(format!("{reference}{mutable}this"))
 }

@@ -68,10 +68,10 @@ pub(crate) fn expect_symbol(cursor: &mut Cur, symbol: Symbol) -> AbortResult<Tok
 
 /// Consumes an identifier, or records a fault and returns `Abort` (nothing consumed).
 pub(crate) fn expect_ident(cursor: &mut Cur) -> AbortResult<Ident> {
-    if let TokenKind::Ident(_) = cursor.kind() {
-        if let TokenKind::Ident(ident) = cursor.bump().kind {
-            return Ok(ident);
-        }
+    if matches!(cursor.kind(), TokenKind::Ident(_))
+        && let TokenKind::Ident(ident) = cursor.bump().kind
+    {
+        return Ok(ident);
     }
 
     if at_invalid(cursor) {

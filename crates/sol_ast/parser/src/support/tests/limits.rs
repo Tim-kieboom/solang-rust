@@ -1,8 +1,6 @@
 use crate::support::limits::*;
-use crate::{Abort, Diagnostics};
 use ast::Fault;
 use tokenizer::Cursor;
-use utils::span::Span;
 use utils::{collections::shared_str::SharedStrFactory, span::FileId};
 
 fn with<R>(src: &str, f: impl FnOnce(&mut Cursor<Fault>) -> R) -> R {
@@ -14,40 +12,33 @@ fn with<R>(src: &str, f: impl FnOnce(&mut Cursor<Fault>) -> R) -> R {
 
 #[test]
 fn depth_allows_up_to_the_limit() {
-    let mut diag = Diagnostics::new();
     let mut depth = Depth::new();
     for _ in 0..MAX_DEPTH {
-        assert!(depth.enter(&mut diag, Span::new_error()).is_ok());
+        assert!(depth.try_enter());
     }
     assert_eq!(depth.level(), MAX_DEPTH);
-    assert!(diag.is_empty());
 }
 
 #[test]
-fn depth_beyond_the_limit_is_one_fault_and_does_not_enter() {
-    let mut diag = Diagnostics::new();
+fn depth_beyond_the_limit_does_not_enter() {
     let mut depth = Depth::new();
     for _ in 0..MAX_DEPTH {
-        depth.enter(&mut diag, Span::new_error()).ok();
+        depth.try_enter();
     }
 
-    assert_eq!(depth.enter(&mut diag, Span::new_error()), Err(Abort));
+    assert!(!depth.try_enter());
     assert_eq!(depth.level(), MAX_DEPTH);
-    assert_eq!(diag.len(), 1);
-    assert!(diag[0].kind.to_string().contains("too deeply"));
 }
 
 #[test]
 fn depth_leave_makes_room_again() {
-    let mut diag = Diagnostics::new();
     let mut depth = Depth::new();
     for _ in 0..MAX_DEPTH {
-        depth.enter(&mut diag, Span::new_error()).ok();
+        depth.try_enter();
     }
 
     depth.leave();
-    assert!(depth.enter(&mut diag, Span::new_error()).is_ok());
-    assert!(diag.is_empty());
+    assert!(depth.try_enter());
 }
 
 #[test]

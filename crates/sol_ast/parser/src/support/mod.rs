@@ -12,8 +12,6 @@ mod recover;
 mod tests;
 
 pub(crate) use classify::{StatementStart, generic_args_follow, statement_start};
-#[cfg(test)]
-pub(crate) use diagnostics::Diagnostics;
 pub(crate) use diagnostics::{Abort, AbortResult, Report};
 pub(crate) use expect::{expect_ident, expect_symbol, expected, fault_at, fault_here};
 pub(crate) use limits::{Depth, Progress};

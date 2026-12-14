@@ -255,7 +255,7 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
     /// `open expression, expression, ... close`
     fn expression_list(&mut self, open: Symbol, close: Symbol) -> AbortResult<Vec<ExpressionId>> {
         self.with_struct_literals(StructLiterals::Allowed, |parser| {
-            list(parser, open, close, |p| expression(p))
+            list(parser, open, close, expression)
         })
     }
 

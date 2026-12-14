@@ -118,7 +118,7 @@ fn bounds<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
 /// `where T: A + B, U: C` at the current `where`. The bounds are added to the generic of that name.
 pub(crate) fn where_clause<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     parser: &mut P,
-    generics: &mut Vec<Generic>,
+    generics: &mut [Generic],
 ) -> AbortResult<()> {
     parser.cursor().bump(); // `where`
     loop {

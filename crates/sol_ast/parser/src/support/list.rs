@@ -50,7 +50,7 @@ pub(crate) trait HasCursor<'source, 'sinks> {
 ///
 /// Recovery is per item: when `item` returns `Abort` (its fault is already recorded) the list skips to the
 /// next `,` or closer and carries on, so one bad item does not lose the others. The failed item is left out
-/// of the result, so an `Ok` list can be shorter than the source; check `Diagnostics` for errors.
+/// of the result, so an `Ok` list can be shorter than the source; check the faults for errors.
 ///
 /// Returns `Err(Abort)` only when the list itself is broken: the opener is missing, or the file / an
 /// enclosing closer ends it before `close`. In that case the closer is not consumed.
@@ -92,30 +92,29 @@ where
         }
 
         match item(parser) {
-            Ok(value) => {
-                items.push(value);
-                after_separator = false;
-            }
-            Err(Abort) => {
-                recover_list(parser.cursor(), close);
-                after_separator = false;
-            }
+            Ok(value) => items.push(value),
+            Err(Abort) => recover_list(parser.cursor(), close),
         }
 
-        let cursor = parser.cursor();
-        if cursor.eat_symbol(Symbol::Comma) {
-            after_separator = true;
-        } else if !at_close(cursor, close) && !cursor.at_endfile() && !is_closer(cursor.kind()) {
-            // two items without a comma: `f(1 2)`
-            let _ = expected_one_of(cursor, close.as_str());
-            recover_list(cursor, close);
-            if cursor.eat_symbol(Symbol::Comma) {
-                after_separator = true;
-            }
-        }
-
+        after_separator = separator(parser.cursor(), close);
         progress.ensure(parser.cursor());
     }
+}
+
+/// After an item: eats the `,` and returns whether one was found. Two items without a comma (`f(1 2)`) are
+/// a fault, and the list skips to the next `,` or the closer.
+fn separator(cursor: &mut Cursor<'_, '_, Fault>, close: Symbol) -> bool {
+    if cursor.eat_symbol(Symbol::Comma) {
+        return true;
+    }
+
+    if at_close(cursor, close) || cursor.at_endfile() || is_closer(cursor.kind()) {
+        return false;
+    }
+
+    let _ = expected_one_of(cursor, close.as_str());
+    recover_list(cursor, close);
+    cursor.eat_symbol(Symbol::Comma)
 }
 
 /// `close` is next. For `>` that includes the first half of a `>>` (nested generics).

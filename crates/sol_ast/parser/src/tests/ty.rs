@@ -208,7 +208,7 @@ fn a_bad_generic_argument_does_not_lose_the_rest() {
     // `1` is not a type; the list recovers at `>` and `List<..>` is then an empty-args fault: still one
     // fault for the bad argument plus the empty list is reported once
     let run = run("List<1> := 1", |p| ty(p));
-    assert!(run.faults.len() >= 1);
+    assert!(!run.faults.is_empty());
     assert_eq!(run.left, ":= 1");
 }
 

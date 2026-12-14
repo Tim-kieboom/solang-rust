@@ -266,10 +266,10 @@ fn tuple<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
 ) -> AbortResult<MatchPattern> {
     let start = parser.cursor().span();
     let mut items = list(parser, Symbol::RoundOpen, Symbol::RoundClose, match_pattern)?;
-    if items.len() == 1 {
-        if let Some(only) = items.pop() {
-            return Ok(only);
-        }
+    if items.len() == 1
+        && let Some(only) = items.pop()
+    {
+        return Ok(only);
     }
 
     let span = span_since(parser.cursor(), start);

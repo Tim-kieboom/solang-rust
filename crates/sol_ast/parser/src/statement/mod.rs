@@ -193,6 +193,15 @@ fn expression_statement<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
         )));
     };
 
+    assignment(parser, left, operator)
+}
+
+/// At the assign `operator` after the place `left`: `left op right`.
+fn assignment<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
+    parser: &mut P,
+    left: ExpressionId,
+    operator: ast::AssignType,
+) -> AbortResult<StatementId> {
     let operator_span = parser.cursor().span();
     if operator == ast::AssignType::Declaration {
         let kind = FaultKind::DeclareTargetNotPattern;

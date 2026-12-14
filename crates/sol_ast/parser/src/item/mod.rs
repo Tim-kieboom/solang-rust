@@ -24,21 +24,12 @@ use crate::{
     Abort, AbortResult, Progress, Scope, StatementHost, StatementStart, fault_here, recover_item,
     statement_start,
 };
-#[cfg(test)]
-use tokenizer::Cursor;
-
-/// Records "`what` is not supported yet" at the current token and returns the `Abort`. Nothing is consumed;
-/// the recovery of the caller skips the construct.
-#[cfg(test)]
-pub(crate) fn unsupported(cursor: &mut Cursor<'_, '_, ast::Fault>, what: &str) -> Abort {
-    fault_here(cursor, ast::FaultKind::Unsupported(what.into()))
-}
 
 /// What an item adds to the file: statements (functions, globals), or imports (which are not statements).
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Items {
-    pub statements: Vec<StatementId>,
-    pub imports: Vec<Import>,
+    pub(crate) statements: Vec<StatementId>,
+    pub(crate) imports: Vec<Import>,
 }
 
 /// One item. A method block gives several statements, an `import` gives one import per path.
