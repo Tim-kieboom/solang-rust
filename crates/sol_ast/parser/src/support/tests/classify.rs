@@ -1,0 +1,282 @@
+use crate::support::classify::*;
+use ast::Fault;
+use tokenizer::Cursor;
+use utils::{collections::shared_str::SharedStrFactory, span::FileId};
+type FaultCursor<'src, 'a> = Cursor<'src, 'a, Fault>;
+
+fn with<R>(src: &str, f: impl FnOnce(&mut FaultCursor) -> R) -> R {
+    let mut factory = SharedStrFactory::new();
+    let mut faults: Vec<Fault> = vec![];
+    let mut cursor = Cursor::new(src.as_bytes(), FileId::ERROR, &mut factory, &mut faults);
+    f(&mut cursor)
+}
+
+fn start(src: &str) -> StatementStart {
+    with(src, |c| {
+        let pos = c.position();
+        let result = statement_start(c);
+        assert_eq!(c.position(), pos, "classification must not consume: {src}");
+        result
+    })
+}
+
+/// Consumes the leading identifier, then asks about the generic `<` (the parser's situation).
+fn generics(src: &str) -> bool {
+    with(src, |c| {
+        c.bump();
+        let pos = c.position();
+        let result = generic_args_follow(c);
+        assert_eq!(c.position(), pos);
+        result
+    })
+}
+
+use StatementStart::*;
+use tokenizer::token::keyword::Keyword;
+
+#[test]
+fn keywords_decide() {
+    assert_eq!(start("if x { }"), Keyword(Keyword::If));
+    assert_eq!(start("for x in y { }"), Keyword(Keyword::For));
+    assert_eq!(start("match x { }"), Keyword(Keyword::Match));
+    assert_eq!(start("return 1"), Keyword(Keyword::Return));
+    assert_eq!(start("break"), Keyword(Keyword::Break));
+    assert_eq!(start("continue"), Keyword(Keyword::Continue));
+    assert_eq!(start("import crate.a"), Keyword(Keyword::Import));
+    assert_eq!(start("struct Data(a int)"), Keyword(Keyword::Struct));
+    assert_eq!(start("union U(A)"), Keyword(Keyword::Union));
+    assert_eq!(start("enum E(A)"), Keyword(Keyword::Enum));
+    assert_eq!(start("trait T { }"), Keyword(Keyword::Trait));
+    assert_eq!(start("pub struct Data(a int)"), Keyword(Keyword::Struct));
+}
+
+#[test]
+fn declares() {
+    for src in [
+        "a := 1",
+        "_ := f()",
+        "mut a := 1",
+        "const a := 1",
+        "a int := 1",
+        "mut a char := 'f'",
+        "const a u8 := 1",
+        "p &mut int := &mut x",
+        "p &int := &x",
+        "p *int := x",
+        "a [_]int := [1, 2]",
+        "a [3]int := x",
+        "a []int := x",
+        "d [dyn]int := x",
+        "s [&]int := x",
+        "m List<int> := x",
+        "m Map<str, List<int>> := x",
+        "var (int, int) := .(1, 2)",
+        "n (id int, name str) := x",
+        "(a, b) := x",
+        "(a, mut b) := x",
+        "pub const MAX u8 := 10",
+        "pub(crate) const MAX := 10",
+    ] {
+        assert_eq!(start(src), Declare, "{src}");
+    }
+}
+
+#[test]
+fn functions() {
+    for src in [
+        "add(a int, b int) int { a + b }",
+        "add(a int, b int) int => a + b",
+        "const add(a int, b int) int => a + b",
+        "mut add(a int) int => a",
+        "pub(crate) const add(a int) int => a",
+        "add() {}",
+        "add() => 1",
+        "greet(name str, loud bool = false) { }",
+        "add<T>(a T) T where T: Display => a",
+        "add<T: Display + Clone>(a T) T => a",
+        "add<T, U>(a T, b U) {}",
+        "f(x) &int { }",
+        "f(x) [3]int { }",
+        "f(x) (int, int) { }",
+        "f(x) List<int> { }",
+        "f(x) where T: Trait { }",
+        "add(a int) int",
+        "#[inline] add() {}",
+        "#[inline]\npub add() {}",
+    ] {
+        assert_eq!(start(src), Function, "{src}");
+    }
+}
+
+#[test]
+fn calls_are_expressions() {
+    for src in [
+        "add(1, 2)",
+        "add(1, 2).x",
+        "add(1, 2) + 1",
+        "add(1, 2)\nnext",
+        "add(1, 2);",
+        "add(1,\n 2)",
+        "parse<int>(\"1\")",
+        "pair<int, str>(1, \"a\")",
+        "List<int>.new()",
+        "Point<int>{x: 1}",
+        "add(a)\n{ x }",
+        "add(a)\nint",
+    ] {
+        assert_eq!(start(src), Expression, "{src}");
+    }
+}
+
+#[test]
+fn comparisons_and_assigns_are_expressions() {
+    for src in [
+        "a < b",
+        "a < b && c > d",
+        "a<b",
+        "a <int>(1)",
+        "a = 1",
+        "a += 1",
+        "a.b = 1",
+        "a[0] = 1",
+        "a [0] = 1",
+        "*p = 3",
+        "a & b",
+        "a * b",
+        "1 + 2",
+        "-1",
+        "x",
+        "this.x",
+        "int.('a')",
+        ".(1, 2)",
+        "(a + b) * c",
+        "(a, b)",
+        "{ x }",
+    ] {
+        assert_eq!(start(src), Expression, "{src}");
+    }
+}
+
+#[test]
+fn methods_casts_and_method_blocks() {
+    assert_eq!(start("u8::max() u8 => 255"), Method);
+    assert_eq!(start("Data::value(&this) int => this.value"), Method);
+    assert_eq!(start("Data::set(&mut this, v int) { }"), Method);
+    assert_eq!(start("pub Data::value(&this) int => 1"), Method);
+    assert_eq!(start("const Data::f() => 1"), Method);
+    assert_eq!(start("List<int>::len(&this) int => 1"), Method);
+    assert_eq!(start("&Data::f() {}"), Method);
+    assert_eq!(start("Data::{ value(&this) int => 1 }"), MethodBlock);
+    assert_eq!(start("Data::{\n a() {}\n}"), MethodBlock);
+    assert_eq!(start("Data::This.(name str) => This{name, ..}"), Cast);
+    assert_eq!(start("pub Data::This.(x int) => 1"), Cast);
+}
+
+#[test]
+fn prefix_without_a_following_statement_is_not_misread() {
+    assert_eq!(start("pub"), Expression);
+    assert_eq!(start("mut"), Expression);
+    assert_eq!(start("#"), Expression);
+    assert_eq!(start("#[a"), Expression);
+    assert_eq!(start(""), Expression);
+}
+
+#[test]
+fn unbalanced_input_is_an_expression_not_a_hang() {
+    for src in ["add(a, b", "add<T", "(a, b", "x [", "x &", "a <"] {
+        assert_eq!(start(src), Expression, "{src}");
+    }
+}
+
+#[test]
+fn generics_in_expressions_follow_the_tight_rule() {
+    // ok: tight `<`, balanced `>`, tight `(` `{` `.`
+    for src in [
+        "f<int>(1)",
+        "pair<int, str>(1, \"a\")",
+        "List<int>.new()",
+        "Point<int>{x: 1}",
+        "Map<str, List<int>>.new()",
+        "f< int >(1)",
+        "f<&int>(1)",
+        "f<[3]int>(1)",
+        "f<(int, str)>(1)",
+        "f<_>(1)",
+        "f<&mut int>(1)",
+        "f<List<int>>(1)",
+    ] {
+        assert!(generics(src), "{src}");
+    }
+}
+
+#[test]
+fn comparisons_are_not_generics() {
+    for src in [
+        "f <int>(1)", // `<` does not touch `f`
+        "f<int> (1)", // `>` does not touch `(`
+        "f<int>",     // nothing after
+        "f<int>x",    // not `(` `{` `.`
+        "a < b",
+        "a < b && c > d",
+        "a<b && c>(d)", // `&&` is not type-like
+        "a<b",          // never closed
+        "a<b>",         //
+        "a<1 + 2>(c)",  // `+` is not type-like
+        "a<b>>(c)",     // `>>` closes more than are open
+        "a < b > (c)",
+    ] {
+        assert!(!generics(src), "{src}");
+    }
+}
+
+#[test]
+fn the_documented_unspaced_ambiguity_reads_as_a_generic_call() {
+    // GRAMMAR 5.2: `f(a<b, c>(d))` - the inner `a<b, c>(d)` is a generic call
+    with("f(a<b, c>(d))", |c| {
+        c.bump(); // f
+        c.bump(); // (
+        c.bump(); // a
+        assert!(generic_args_follow(c));
+    });
+    // with spaces it is two comparisons
+    with("f(a < b, c > (d))", |c| {
+        c.bump();
+        c.bump();
+        c.bump();
+        assert!(!generic_args_follow(c));
+    });
+}
+
+#[test]
+fn generics_scan_is_bounded() {
+    let long = format!("a<{}>(x)", vec!["b"; 200].join(","));
+    assert!(!generics(&long));
+}
+
+#[test]
+fn generics_without_a_current_less_is_false() {
+    with("a + b", |c| {
+        c.bump();
+        assert!(!generic_args_follow(c));
+    });
+    with("<int>(1)", |c| assert!(!generic_args_follow(c)));
+}
+
+#[test]
+fn classification_never_moves_the_cursor_on_any_prefix() {
+    let src = "pub(crate) const add<T: Display>(a T, b Map<str, [3]int>) &int where T: X => a";
+    let tokens = with(src, |c| {
+        let mut n = 0;
+        while !c.at_endfile() {
+            c.bump();
+            n += 1;
+        }
+        n
+    });
+    // every prefix of the token stream (cut by bytes at char boundaries) must classify without panic
+    for end in 0..=src.len() {
+        let prefix = &src[..end];
+        let _ = start(prefix);
+    }
+    assert!(tokens > 10);
+}

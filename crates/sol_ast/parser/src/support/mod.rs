@@ -7,6 +7,8 @@ mod expect;
 mod limits;
 mod list;
 mod recover;
+#[cfg(test)]
+mod tests;
 
 pub use classify::{StatementStart, generic_args_follow, statement_start};
 pub use diagnostics::{Abort, AbortResult, Diagnostics, Report};

@@ -66,7 +66,6 @@ fn simplify(kind: &TokenKind) -> T {
 /// or the first lexical error.
 fn try_lex_flags(src: &str) -> Result<Vec<(T, bool)>, TokenFaultKind> {
     let mut lexer = TestLexer::new(src.as_bytes());
-    let mut factory = SharedStrFactory::new();
     let mut out = Vec::new();
     // guard against infinite loops in a broken lexer
     for _ in 0..10_000 {
@@ -874,7 +873,10 @@ fn hex_binary_and_octal_numbers() {
     assert_eq!(lex("0b1010"), vec![T::Uint(10)]);
     assert_eq!(lex("0o17"), vec![T::Uint(15)]);
     assert_eq!(lex("0"), vec![T::Uint(0)]);
-    assert_eq!(lex("0x1..0x3"), vec![T::Uint(1), T::Symbol(".."), T::Uint(3)]);
+    assert_eq!(
+        lex("0x1..0x3"),
+        vec![T::Uint(1), T::Symbol(".."), T::Uint(3)]
+    );
 }
 
 #[test]
@@ -914,11 +916,33 @@ fn exponents_make_floats() {
 #[test]
 fn a_dot_after_an_operand_is_a_member_access_not_a_float() {
     assert_eq!(lex("t.0"), vec![id("t"), T::Symbol("."), T::Uint(0)]);
-    assert_eq!(lex("a[0].1"), vec![id("a"), T::Symbol("["), T::Uint(0), T::Symbol("]"), T::Symbol("."), T::Uint(1)]);
-    assert_eq!(lex("f().2"), vec![id("f"), T::Symbol("("), T::Symbol(")"), T::Symbol("."), T::Uint(2)]);
+    assert_eq!(
+        lex("a[0].1"),
+        vec![
+            id("a"),
+            T::Symbol("["),
+            T::Uint(0),
+            T::Symbol("]"),
+            T::Symbol("."),
+            T::Uint(1)
+        ]
+    );
+    assert_eq!(
+        lex("f().2"),
+        vec![
+            id("f"),
+            T::Symbol("("),
+            T::Symbol(")"),
+            T::Symbol("."),
+            T::Uint(2)
+        ]
+    );
     // a leading-dot float elsewhere is still a float
     assert_eq!(lex("x = .5"), vec![id("x"), T::Symbol("="), T::Float(0.5)]);
-    assert_eq!(lex("(.5)"), vec![T::Symbol("("), T::Float(0.5), T::Symbol(")")]);
+    assert_eq!(
+        lex("(.5)"),
+        vec![T::Symbol("("), T::Float(0.5), T::Symbol(")")]
+    );
 }
 
 #[test]

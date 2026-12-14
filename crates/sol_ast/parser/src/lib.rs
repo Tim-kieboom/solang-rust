@@ -21,7 +21,7 @@ mod item;
 mod statement;
 mod support;
 #[cfg(test)]
-mod testing;
+mod tests;
 mod ty;
 
 pub use expression::*;
