@@ -849,3 +849,20 @@ fn lexer_always_terminates_on_garbage() {
         assert!(done, "lexer did not terminate for {src:?}");
     }
 }
+
+#[test]
+fn double_colon_is_one_symbol() {
+    assert_eq!(
+        lex("Data::new"),
+        vec![id("Data"), T::Symbol("::"), id("new")]
+    );
+    assert_eq!(lex("a: b"), vec![id("a"), T::Symbol(":"), id("b")]);
+    assert_eq!(lex("a :: b"), vec![id("a"), T::Symbol("::"), id("b")]);
+}
+
+#[test]
+fn item_words_are_keywords() {
+    for word in ["struct", "union", "enum", "trait"] {
+        assert_eq!(lex(word), vec![T::Keyword(word)], "{word}");
+    }
+}

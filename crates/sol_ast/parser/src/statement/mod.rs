@@ -125,7 +125,12 @@ impl<'ctx, 'src> FileParser<'ctx, 'src> {
             | Keyword::In
             | Keyword::As
             | Keyword::Copy
-            | Keyword::Crate => {
+            | Keyword::Crate
+            // item keywords are only supported by the new parser (`parser2`)
+            | Keyword::Struct
+            | Keyword::Union
+            | Keyword::Enum
+            | Keyword::Trait => {
                 return TryErr(ast::Fault::new_error(
                     ast::FaultKind::Custom(mol_error_internal!(format!(
                         "keyword `{keyword}` should not be parsed in start of statement",

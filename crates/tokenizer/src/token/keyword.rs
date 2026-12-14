@@ -10,6 +10,11 @@ define_str_enum! {
         Limit => "limit",       Precedence::new(0),
         Import => "import",     Precedence::new(0),
 
+        Struct => "struct",     Precedence::new(0),
+        Union => "union",       Precedence::new(0),
+        Enum => "enum",         Precedence::new(0),
+        Trait => "trait",       Precedence::new(0),
+
         Pub => "pub",           Precedence::new(0),
         Mut => "mut",           Precedence::new(0),
         Copy => "copy",         Precedence::new(0),

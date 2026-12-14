@@ -48,16 +48,16 @@ impl<'src, 'a, F: From<TokenFault>> Cursor<'src, 'a, F> {
     }
 
     /// A newline sits between the previous token and the current one.
-    pub fn nl_before(&self) -> bool {
+    pub fn endline_before(&self) -> bool {
         self.token().nl_before
     }
 
-    pub fn at_eof(&self) -> bool {
+    pub fn at_endfile(&self) -> bool {
         matches!(self.kind(), TokenKind::EndFile)
     }
 
     /// Number of tokens consumed so far; unchanged by lookahead and by `bump` at `EndFile`.
-    pub fn pos(&self) -> usize {
+    pub fn position(&self) -> usize {
         self.buf.consumed()
     }
 
@@ -117,12 +117,17 @@ impl<'src, 'a, F: From<TokenFault>> Cursor<'src, 'a, F> {
     /// Nesting is counted over all three bracket kinds together, so a mismatched closer is not detected here
     /// (the parser reports it when it consumes the tokens). The scanned tokens stay buffered.
     pub fn matching_close(&mut self) -> Option<usize> {
-        if !is_open(self.kind()) {
+        self.matching_close_from(0)
+    }
+
+    /// Like [`Cursor::matching_close`], for the opener at lookahead index `from`.
+    pub fn matching_close_from(&mut self, from: usize) -> Option<usize> {
+        if !is_open(&self.nth(from).kind) {
             return None;
         }
 
         let mut depth = 0usize;
-        let mut n = 0;
+        let mut n = from;
         loop {
             let kind = &self.nth(n).kind;
             if is_open(kind) {
@@ -213,10 +218,10 @@ mod tests {
     fn bump_stops_at_end_of_file() {
         with("a", |c| {
             c.bump();
-            assert!(c.at_eof());
+            assert!(c.at_endfile());
             for _ in 0..5 {
                 assert!(matches!(c.bump().kind, TokenKind::EndFile));
-                assert!(c.at_eof());
+                assert!(c.at_endfile());
             }
         });
     }
@@ -224,7 +229,7 @@ mod tests {
     #[test]
     fn empty_file_is_eof() {
         with("", |c| {
-            assert!(c.at_eof());
+            assert!(c.at_endfile());
             assert!(matches!(c.bump().kind, TokenKind::EndFile));
         });
     }
@@ -264,11 +269,11 @@ mod tests {
     #[test]
     fn nl_before_is_per_token() {
         with("a\nb c", |c| {
-            assert!(!c.nl_before());
+            assert!(!c.endline_before());
             c.bump();
-            assert!(c.nl_before());
+            assert!(c.endline_before());
             c.bump();
-            assert!(!c.nl_before());
+            assert!(!c.endline_before());
         });
     }
 
@@ -338,7 +343,7 @@ mod tests {
     fn lexical_errors_become_invalid_tokens_and_faults() {
         let (kinds, faults) = with("a $ b", |c| {
             let mut kinds = vec![];
-            while !c.at_eof() {
+            while !c.at_endfile() {
                 kinds.push(c.bump().kind);
             }
             kinds
@@ -353,11 +358,21 @@ mod tests {
         let (_, faults) = with("a $ b", |c| {
             c.nth(2);
             c.nth(2);
-            while !c.at_eof() {
+            while !c.at_endfile() {
                 c.bump();
             }
         });
         assert_eq!(faults, 1);
+    }
+
+    #[test]
+    fn matching_close_from_a_later_opener() {
+        with("a (b, [c]) d", |c| {
+            assert_eq!(c.matching_close_from(0), None); // `a` is not an opener
+            assert_eq!(c.matching_close_from(1), Some(7));
+            assert_eq!(c.matching_close_from(4), Some(6));
+            assert_eq!(c.matching_close_from(2), None);
+        });
     }
 
     #[test]

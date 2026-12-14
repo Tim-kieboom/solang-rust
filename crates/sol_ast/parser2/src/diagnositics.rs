@@ -8,7 +8,7 @@ use utils::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Abort;
 
-pub type PResult<T> = Result<T, Abort>;
+pub type AbortResult<T> = Result<T, Abort>;
 
 /// Errors and warnings of one parse. The cursor pushes lexical faults into the same vector, so there is
 /// one channel and one order (source order of detection).
@@ -79,10 +79,10 @@ mod tests {
 
     #[test]
     fn abort_propagates_with_question_mark() {
-        fn inner(diag: &mut Diagnostics) -> PResult<u8> {
+        fn inner(diag: &mut Diagnostics) -> AbortResult<u8> {
             Err(diag.error(custom("x"), Span::new_error()))
         }
-        fn outer(diag: &mut Diagnostics) -> PResult<u8> {
+        fn outer(diag: &mut Diagnostics) -> AbortResult<u8> {
             let v = inner(diag)?;
             Ok(v + 1)
         }

@@ -48,6 +48,7 @@ define_str_enum! {
         Dot => ".",
         Comma => ",",
         Colon => ":",
+        ColonColon => "::",
         SemiColon => ";",
         Range => "..",
         RangeInclusive => "..=",

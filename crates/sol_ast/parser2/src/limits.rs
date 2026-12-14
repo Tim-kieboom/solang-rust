@@ -2,7 +2,7 @@ use ast::FaultKind;
 use tokenizer::{Cursor, error::TokenFault};
 use utils::span::Span;
 
-use crate::{Diagnostics, PResult, Report};
+use crate::{AbortResult, Diagnostics, Report};
 
 /// Deepest nesting of `expr` / `ty` / `block` before the parser gives up with a fault instead of overflowing
 /// the stack.
@@ -26,7 +26,7 @@ impl Depth {
 
     /// Enters one nesting level. Beyond [`MAX_DEPTH`] it records "nested too deeply" and returns `Abort`
     /// (without entering, so the caller must not call `leave`).
-    pub fn enter(&mut self, diag: &mut Diagnostics, span: Span) -> PResult<()> {
+    pub fn enter(&mut self, diag: &mut Diagnostics, span: Span) -> AbortResult<()> {
         if self.level >= MAX_DEPTH {
             let kind = FaultKind::Custom("nested too deeply".into());
             return Err(diag.error(kind, span));
@@ -61,18 +61,18 @@ pub struct Progress {
 
 impl Progress {
     pub fn new<F: From<TokenFault>>(cursor: &Cursor<'_, '_, F>) -> Self {
-        Self { last: cursor.pos() }
+        Self { last: cursor.position() }
     }
 
     /// Returns `true` when the cursor advanced since the last call (or since `new`).
     pub fn ensure<F: From<TokenFault>>(&mut self, cursor: &mut Cursor<'_, '_, F>) -> bool {
-        let advanced = cursor.pos() != self.last;
-        if !advanced && !cursor.at_eof() {
+        let advanced = cursor.position() != self.last;
+        if !advanced && !cursor.at_endfile() {
             debug_assert!(false, "parser loop made no progress at {}", cursor.span());
             cursor.bump();
         }
 
-        self.last = cursor.pos();
+        self.last = cursor.position();
         advanced
     }
 }
@@ -146,7 +146,7 @@ mod tests {
             c.bump();
             let mut progress = Progress::new(c);
             assert!(!progress.ensure(c)); // no bump needed, no panic: the loop ends on eof anyway
-            assert!(c.at_eof());
+            assert!(c.at_endfile());
         });
     }
 
@@ -163,22 +163,22 @@ mod tests {
     #[test]
     fn lookahead_is_not_progress() {
         with("a b c", |c| {
-            let before = c.pos();
+            let before = c.position();
             c.nth(2);
             c.matching_close();
-            assert_eq!(c.pos(), before);
+            assert_eq!(c.position(), before);
         });
     }
 
     #[test]
     fn pos_counts_consumed_tokens_and_stops_at_eof() {
         with("a b", |c| {
-            assert_eq!(c.pos(), 0);
+            assert_eq!(c.position(), 0);
             c.bump();
             c.bump();
-            assert_eq!(c.pos(), 2);
+            assert_eq!(c.position(), 2);
             c.bump(); // at EndFile: nothing consumed
-            assert_eq!(c.pos(), 2);
+            assert_eq!(c.position(), 2);
         });
     }
 }

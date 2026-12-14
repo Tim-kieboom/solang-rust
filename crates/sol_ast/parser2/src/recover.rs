@@ -27,19 +27,23 @@ pub enum Scope {
 /// Skips until the next token is at depth 0 and either has `nl_before` (the first token of the next
 /// statement; never swallowed), or the enclosing `}` ([`Scope::Block`], not consumed). A `;` at depth 0 ends
 /// the broken statement and is consumed.
-pub fn recover_statement<F: From<TokenFault>>(c: &mut Cursor<'_, '_, F>, scope: Scope, start: usize) {
-    skip(c, scope, start, |_| true);
+pub fn recover_statement<F: From<TokenFault>>(
+    cursor: &mut Cursor<'_, '_, F>,
+    scope: Scope,
+    start: usize,
+) {
+    skip(cursor, scope, start, |_| true);
 }
 
 /// Recovery in an item list: like [`recover_statement`], but a line start only ends the recovery when
 /// `is_item_start` accepts that token (items may continue on a following line at depth 0).
 pub fn recover_item<F: From<TokenFault>>(
-    c: &mut Cursor<'_, '_, F>,
+    cursor: &mut Cursor<'_, '_, F>,
     scope: Scope,
     start: usize,
     is_item_start: impl Fn(&Token) -> bool,
 ) {
-    skip(c, scope, start, is_item_start);
+    skip(cursor, scope, start, is_item_start);
 }
 
 /// Recovery in a delimited list: skips to the next `,` or closer at depth 0 and stops **in front of** it.
@@ -47,45 +51,45 @@ pub fn recover_item<F: From<TokenFault>>(
 /// Any closer (`)`, `]`, `}`) stops it, not only the list's own, so a missing closer cannot swallow the
 /// rest of the file; the list helper decides what a mismatched closer means. It may consume nothing (when
 /// already at `,` or a closer): the list helper consumes the `,` or ends the list, so the loop still moves on.
-pub fn recover_list<F: From<TokenFault>>(c: &mut Cursor<'_, '_, F>) {
+pub fn recover_list<F: From<TokenFault>>(cursor: &mut Cursor<'_, '_, F>) {
     let mut depth = 0usize;
-    while !c.at_eof() {
-        let kind = c.kind();
+    while !cursor.at_endfile() {
+        let kind = cursor.kind();
         if depth == 0 && (is_symbol(kind, Symbol::Comma) || is_close(kind)) {
             return;
         }
 
         track_depth(kind, &mut depth);
-        c.bump();
+        cursor.bump();
     }
 }
 
 fn skip<F: From<TokenFault>>(
-    c: &mut Cursor<'_, '_, F>,
+    cursor: &mut Cursor<'_, '_, F>,
     scope: Scope,
     start: usize,
     is_line_start: impl Fn(&Token) -> bool,
 ) {
     let mut depth = 0usize;
-    while !c.at_eof() {
+    while !cursor.at_endfile() {
         if depth == 0 {
-            let consumed_something = c.pos() > start;
-            if scope == Scope::Block && is_symbol(c.kind(), Symbol::CurlyClose) {
+            let consumed_something = cursor.position() > start;
+            if scope == Scope::Block && is_symbol(cursor.kind(), Symbol::CurlyClose) {
                 return;
             }
 
-            if is_symbol(c.kind(), Symbol::SemiColon) {
-                c.bump();
+            if is_symbol(cursor.kind(), Symbol::SemiColon) {
+                cursor.bump();
                 return;
             }
 
-            if consumed_something && c.nl_before() && is_line_start(c.token()) {
+            if consumed_something && cursor.endline_before() && is_line_start(cursor.token()) {
                 return;
             }
         }
 
-        track_depth(c.kind(), &mut depth);
-        c.bump();
+        track_depth(cursor.kind(), &mut depth);
+        cursor.bump();
     }
 }
 
@@ -132,7 +136,7 @@ mod tests {
     /// Tokens left after recovery, as source-like text (identifiers as their text).
     fn rest(c: &mut Cursor<Fault>) -> String {
         let mut out = vec![];
-        while !c.at_eof() {
+        while !c.at_endfile() {
             out.push(c.bump().kind.to_string());
         }
         out.join(" ")
@@ -165,7 +169,7 @@ mod tests {
     fn a_failed_statement_that_consumed_nothing_still_makes_progress() {
         with("a\nb c\nd", |c| {
             c.bump(); // `a`, `b` now has nl_before
-            let start = c.pos();
+            let start = c.position();
             recover_statement(c, Scope::File, start);
             assert_eq!(rest(c), "d");
         });
@@ -216,14 +220,21 @@ mod tests {
     #[test]
     fn repeated_recovery_always_reaches_the_end() {
         // a statement loop that fails on every token must still terminate
-        for src in ["} ) ] ( {", "a\nb\nc", ") ) )\n} }", "( ( (", ";;;;", "a ; ; b\n; c"] {
+        for src in [
+            "} ) ] ( {",
+            "a\nb\nc",
+            ") ) )\n} }",
+            "( ( (",
+            ";;;;",
+            "a ; ; b\n; c",
+        ] {
             for scope in [Scope::File, Scope::Block] {
                 with(src, |c| {
                     let mut steps = 0;
-                    while !c.at_eof() {
-                        let start = c.pos();
+                    while !c.at_endfile() {
+                        let start = c.position();
                         recover_statement(c, scope, start);
-                        if c.pos() == start {
+                        if c.position() == start {
                             // only the enclosing `}` may stop in place; the statement list ends there
                             assert_eq!(scope, Scope::Block, "{src}");
                             c.bump();
