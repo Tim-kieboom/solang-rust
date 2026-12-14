@@ -98,6 +98,17 @@ impl Visualize for Expression {
                 v.write(")");
             }
 
+            ExpressionKind::Ref { left, mutable } => {
+                v.write("&");
+                if *mutable {
+                    v.write("mut ");
+                }
+                v.expression(*left);
+            }
+            ExpressionKind::Deref(left) => {
+                v.write("*");
+                v.expression(*left);
+            }
             // fallback on purpose: a kind without a printer (like `For` today) must not
             // block the build, it shows up as a visible marker in the output
             other => v.unprinted(&kind_name(other)),

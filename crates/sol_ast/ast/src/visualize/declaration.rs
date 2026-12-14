@@ -14,7 +14,7 @@ fn visibility(v: &mut Visualizer<'_>, visibility: Visibility) {
     }
 }
 
-fn generics(v: &mut Visualizer<'_>, generics: &[Generic]) {
+pub(super) fn generics(v: &mut Visualizer<'_>, generics: &[Generic]) {
     if generics.is_empty() {
         return;
     }

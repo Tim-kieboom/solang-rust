@@ -1,6 +1,6 @@
 use crate::{
-    Function, FunctionKind, InnerFunctionSignature, Parameter, ThisType,
-    visualize::{Visualize, Visualizer},
+    Function, FunctionKind, Generic, InnerFunctionSignature, Parameter, ThisType,
+    visualize::{Visualize, Visualizer, declaration::generics},
 };
 
 impl Visualize for Function {
@@ -40,13 +40,14 @@ impl<'a> Visualizer<'a> {
             FunctionKind::Method { ty, this: flags } => {
                 if with_receiver {
                     self.ty(ty);
-                    self.write(".");
+                    self.write("::");
                 }
                 this = flags.clone();
             }
         }
 
         self.write(signature.name.as_str());
+        generics(self, &signature.generics);
         self.write("(");
 
         let mut first = true;
@@ -70,6 +71,24 @@ impl<'a> Visualizer<'a> {
         }
         self.write(") ");
         self.ty(&signature.return_type);
+    }
+}
+
+impl Visualize for Generic {
+    fn visualize(&self, v: &mut Visualizer<'_>) {
+        v.write(self.name.as_str());
+        if self.bounds.is_empty() {
+            return;
+        }
+
+        v.write(": ");
+        let last_index = self.bounds.len().saturating_sub(1);
+        for (i, bound) in self.bounds.iter().enumerate() {
+            v.ty(bound);
+            if i != last_index {
+                v.write(" + ");
+            }
+        }
     }
 }
 
