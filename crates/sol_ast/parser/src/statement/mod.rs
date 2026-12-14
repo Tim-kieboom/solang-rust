@@ -6,7 +6,7 @@ mod tests;
 use ast::{
     AssignType, Declare, DeclareKind, Expression, ExpressionId, Fault, Result, ResultTryErr,
     ResultTryMapNotValue, ResultTryOk, Statement, StatementId, StatementKind, ToResult, TryErr,
-    TryError, TryNotValue, TryOk, TypeModifier, TypeNode, Visibility,
+    TryError, TryNotValue, TryOk, TypeModifier, TypeNode,
 };
 use tokenizer::token::{Ident, Token, TokenKind, keyword::Keyword};
 use utils::{fault::Faultable, mol_error_internal, span::Span};
@@ -14,15 +14,10 @@ use utils::{fault::Faultable, mol_error_internal, span::Span};
 use crate::{
     FileParser,
     utils::{
-        ARROW_LEFT, ASSIGN, CONST, CURLY_CLOSE, CURLY_OPEN, DECLARE, DOT, HASH, MUT, RETURN,
-        ROUND_OPEN, SEMI_COLON, STAMENT_END_TOKENS, STAMENT_SKIP_TOKENS, STAR,
+        ARROW_LEFT, ASSIGN, CONST, CURLY_CLOSE, CURLY_OPEN, DECLARE, DOT, HASH, RETURN, ROUND_OPEN,
+        SEMI_COLON, STAMENT_END_TOKENS, STAMENT_SKIP_TOKENS, STAR,
     },
 };
-
-trait TryAdd {
-    fn try_add_visibility(&mut self, visibility: Visibility) -> ast::Result;
-    fn try_add_modifier(&mut self, modifier: TypeModifier) -> ast::Result;
-}
 
 impl<'ctx, 'src> FileParser<'ctx, 'src> {
     pub(super) fn parse_global_statements(&mut self) {
@@ -141,52 +136,8 @@ impl<'ctx, 'src> FileParser<'ctx, 'src> {
         })
     }
 
-    fn parse_from_mut(&mut self, start_span: Span) -> ast::Result<Statement> {
-        self.expect(&MUT)?;
-        let mut statement = self.parse_statement()?;
-        statement.try_add_mut()?;
-        Ok(statement)
-
-        // let name = self.try_bump_consume_ident()?;
-
-        // let ty = self.try_parse_type().try_ok()?;
-        // let assign = match &self.token().kind {
-        //     TokenKind::Symbol(symbol) if let Some(assign) = AssignType::from_symbool(*symbol) => {
-        //         assign
-        //     }
-        //     &ROUND_OPEN | &ARROW_LEFT => {
-        //         let function = self
-        //             .try_parse_function_declare_id(start_span, MODIFIER, name)
-        //             .map(|func| Statement::new(StatementKind::Function(func.kind), func.span))
-        //             .map_try_not_value(|(err, _ident)| err)
-        //             .merge_to_result()?;
-
-        //         self.log_warning(ast::FaultKind::ExplicitMutInFunction, function.span);
-        //         return Ok(function);
-        //     }
-        //     _ => return Err(self.invalid_assign()),
-        // };
-
-        // let pattern = if name.as_str() == "_" {
-        //     DeclareKind::Discard
-        // } else {
-        //     DeclareKind::Variable(name)
-        // };
-
-        // if assign != AssignType::Assign && assign != AssignType::Declaration {
-        //     return Err(self.invalid_assign());
-        // }
-
-        // self.bump();
-        // let right = self.parse_expression_id(STAMENT_END_TOKENS)?;
-        // let declare = Declare::new(pattern, right)
-        //     .apply_modifier(MODIFIER)
-        //     .apply_type(ty);
-
-        // Ok(Statement::new(
-        //     StatementKind::Declare(declare),
-        //     self.span_combine(start_span),
-        // ))
+    fn parse_from_mut(&mut self, _start_span: Span) -> ast::Result<Statement> {
+        todo!()
     }
 
     fn parse_from_const(&mut self, start_span: Span) -> ast::Result<Statement> {
@@ -323,7 +274,7 @@ impl<'ctx, 'src> FileParser<'ctx, 'src> {
                     start_span,
                 );
             }
-            &DOT => self.parse_extension_functions(start_span, ident).try_err(),
+            &DOT => todo!(),
             &CURLY_OPEN => self.parse_ident_curly_open(start_span).try_err(),
             _ => TryNotValue(ast::Fault::new_error(
                 ast::FaultKind::InvalidForIdent,
@@ -371,10 +322,6 @@ impl<'ctx, 'src> FileParser<'ctx, 'src> {
             StatementKind::Declare(declare),
             self.span_combine(start_span),
         ))
-    }
-
-    fn parse_extension_functions(&mut self, _start_span: Span) -> ast::Result<Statement> {
-        todo!()
     }
 
     fn skip_over_statement(&mut self) {
@@ -445,67 +392,5 @@ fn try_assign_type(token: &Token) -> Option<AssignType> {
     match token.kind {
         TokenKind::Symbol(symbol) => AssignType::from_symbool(symbol),
         _ => None,
-    }
-}
-
-impl TryAdd for Statement {
-    fn try_add_visibility(&mut self, visibility: Visibility) -> ast::Result {
-        match &mut self.kind {
-            StatementKind::Function(function_id) => {
-                krate
-                    .functions
-                    .force_get_mut(*function_id)
-                    .signature
-                    .write()
-                    .map_err(|err| ast::Fault::new_error(err, self.span))?
-                    .visibility = visibility
-            }
-            StatementKind::Declare(declare) => declare.apply_visibility(visibility),
-
-            StatementKind::Import
-            | StatementKind::Return { .. }
-            | StatementKind::Assign { .. }
-            | StatementKind::Expression { .. } => {
-                return Err(ast::Fault::new_error(
-                    ast::FaultKind::ModifierInvalidInStatement {
-                        modifier,
-                        tag: self.kind.to_tag_str(),
-                    },
-                    self.span,
-                ));
-            }
-        }
-
-        Ok(())
-    }
-
-    fn try_add_modifier(&mut self, krate: &mut ast::Crate, modifier: TypeModifier) -> ast::Result {
-        match &mut self.kind {
-            StatementKind::Function(function_id) => {
-                krate
-                    .functions
-                    .force_get_mut(*function_id)
-                    .signature
-                    .write()
-                    .map_err(|err| ast::Fault::new_error(err, self.span))?
-                    .modifier = modifier
-            }
-            StatementKind::Declare(declare) => declare.apply_modifier(modifier),
-
-            StatementKind::Import
-            | StatementKind::Return { .. }
-            | StatementKind::Assign { .. }
-            | StatementKind::Expression { .. } => {
-                return Err(ast::Fault::new_error(
-                    ast::FaultKind::ModifierInvalidInStatement {
-                        modifier,
-                        tag: self.kind.to_tag_str(),
-                    },
-                    self.span,
-                ));
-            }
-        }
-
-        Ok(())
     }
 }

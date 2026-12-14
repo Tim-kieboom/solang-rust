@@ -4,16 +4,13 @@ use ast::{
     Spanned, Statement, ThisType, ToResult, TryErr, TryError, TryNotValue, TryOk, TypeModifier,
     TypeNode, Visibility,
 };
-use tokenizer::{
-    Snapshot,
-    token::{Ident, TokenKind, internal_type::InternalType, keyword::Keyword},
-};
-use utils::{LoopState, collections::array::Arr, fault::Faultable, span::Span};
+use tokenizer::token::{Ident, TokenKind, internal_type::InternalType};
+use utils::{LoopState, fault::Faultable, span::Span};
 
 use crate::{
     parser::FileParser,
     utils::{
-        ARROW_LEFT, ARROW_RIGHT, ASSIGN, COLON, COMMA, CURLY_OPEN, DOT, LAMBDA_ARROW, MUT, REF,
+        ARROW_LEFT, ARROW_RIGHT, ASSIGN, COLON, COMMA, CURLY_OPEN, LAMBDA_ARROW, MUT, REF,
         ROUND_CLOSE, ROUND_OPEN, SEMI_COLON, STAMENT_END_TOKENS, THIS,
     },
 };
@@ -121,7 +118,7 @@ impl<'ctx, 'src> FileParser<'ctx, 'src> {
         &mut self,
         start_span: Span,
         name: Ident,
-        generics: Vec<TypeNode>,
+        _generics: Vec<TypeNode>,
     ) -> ast::TryResult<Expression, (Fault, Ident)> {
         if !self.current_is(&ROUND_OPEN) {
             return TryNotValue((self.get_expect_error(&CURLY_OPEN), name));
@@ -395,44 +392,6 @@ impl<'ctx, 'src> FileParser<'ctx, 'src> {
         }
 
         TryOk(LoopState::None)
-    }
-
-    fn parse_where_clause(&mut self, mut generics: Vec<Generic>) -> ast::Result<Vec<Generic>> {
-        if !self.current_is(&TokenKind::Keyword(Keyword::Where)) {
-            return Ok(generics);
-        }
-
-        self.bump();
-        while !self.current_is(&TokenKind::EndFile) {
-            self.skip_end_lines();
-            let name = self.try_bump_consume_ident()?;
-
-            self.expect(&COLON)?;
-            let bound = self.try_parse_type().merge_to_result()?;
-
-            match generics
-                .iter_mut()
-                .find(|g| g.name.as_str() == name.as_str())
-            {
-                Some(existing) => {
-                    if existing.bound.is_none() {
-                        existing.bound = Some(bound)
-                    }
-                }
-                None => generics.push(Generic {
-                    name,
-                    bound: Some(bound),
-                }),
-            }
-
-            self.skip_end_lines();
-            if !self.current_is(&COMMA) {
-                break;
-            }
-            self.bump();
-        }
-
-        Ok(generics)
     }
 
     pub(super) fn parse_generic_declare(&mut self) -> ast::Result<Option<Vec<Generic>>> {

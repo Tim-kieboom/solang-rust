@@ -8,8 +8,7 @@ mod var_pattern;
 mod tests;
 
 use ast::{
-    BinaryOperator, BinaryOperatorKind, Expression, ExpressionId, TypeNode, UnaryOperator,
-    UnaryOperatorKind,
+    BinaryOperator, BinaryOperatorKind, Expression, ExpressionId, UnaryOperator, UnaryOperatorKind,
 };
 use tokenizer::token::{Token, TokenKind, keyword::Keyword, symbol::Symbol};
 use utils::{LoopState, Precedence, define_symbols, fault::Faultable, span::Span};

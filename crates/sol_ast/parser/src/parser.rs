@@ -29,10 +29,16 @@ impl<'ctx, 'src> FileParser<'ctx, 'src> {
         factory: &'ctx mut SharedStrFactory,
         assignment_tokens: &'ctx [TokenKind],
     ) -> ast::Result<Self> {
+        let faults = &mut context
+            .get_crate_mut(crate_id)
+            .expect("shuold have crate_id")
+            .faults;
+
+        let tokens = tokenizer::tokens(source, file, factory, faults)?;
         Ok(Self {
             crate_id,
             context,
-            tokens: tokenizer::tokens(source, file, factory)?,
+            tokens,
             items: vec![],
             imports: vec![],
             factory,
@@ -68,16 +74,6 @@ impl<'ctx, 'src> FileParser<'ctx, 'src> {
             Ok(())
         } else {
             Err(self.get_expect_error(kind))
-        }
-    }
-
-    /// Expects exact token kind, errors if mismatch.
-    pub(crate) fn expect_any(&mut self, kinds: &[TokenKind]) -> ast::Result {
-        if self.current_is_any(kinds) {
-            self.bump();
-            Ok(())
-        } else {
-            Err(self.get_expect_any_error(kinds))
         }
     }
 
@@ -152,15 +148,6 @@ impl<'ctx, 'src> FileParser<'ctx, 'src> {
 
     /// Checks if current token matches exact kind.
     #[inline]
-    pub(super) fn current_is_ident(&self, string: &str) -> bool {
-        match &self.token().kind {
-            TokenKind::Ident(ident) => ident.as_str() == string,
-            _ => false,
-        }
-    }
-
-    /// Checks if current token matches exact kind.
-    #[inline]
     pub(super) fn peek_is(&mut self, kind: &TokenKind) -> bool {
         &self.peek().kind == kind
     }
@@ -174,7 +161,13 @@ impl<'ctx, 'src> FileParser<'ctx, 'src> {
     /// Advances to next token.
     #[inline]
     pub(super) fn bump(&mut self) {
-        if let Err(err) = self.tokens.advance(self.factory) {
+        let faults = &mut self
+            .context
+            .get_crate_mut(self.crate_id)
+            .expect("should have crate_id")
+            .faults;
+
+        if let Err(err) = self.tokens.advance(self.factory, faults) {
             self.log_fault(err);
         }
     }
@@ -182,7 +175,13 @@ impl<'ctx, 'src> FileParser<'ctx, 'src> {
     /// Consumes current token and advances.
     #[inline]
     pub(super) fn bump_consume(&mut self) -> Token {
-        match self.tokens.consume_advance(self.factory) {
+        let faults = &mut self
+            .context
+            .get_crate_mut(self.crate_id)
+            .expect("should have crate_id")
+            .faults;
+
+        match self.tokens.consume_advance(self.factory, faults) {
             (token, None) => token,
             (token, Some(err)) => {
                 self.log_fault(err);
@@ -194,7 +193,13 @@ impl<'ctx, 'src> FileParser<'ctx, 'src> {
     /// Peeks at next token without consuming.
     #[inline]
     pub(super) fn peek(&mut self) -> Token {
-        match self.tokens.peek(self.factory) {
+        let faults = &mut self
+            .context
+            .get_crate_mut(self.crate_id)
+            .expect("should have crate_id")
+            .faults;
+
+        match self.tokens.peek(self.factory, faults) {
             Ok(val) => val,
             Err(err) => {
                 self.log_fault(err);
@@ -248,28 +253,14 @@ impl<'ctx, 'src> FileParser<'ctx, 'src> {
     pub(super) fn krate(&self) -> &ast::Crate {
         self.context
             .get_crate(self.crate_id)
-            .expect("should have crate")
+            .expect("should have crate_id")
     }
 
     #[inline]
     pub(super) fn krate_mut(&mut self) -> &mut ast::Crate {
         self.context
             .get_crate_mut(self.crate_id)
-            .expect("should have crate")
-    }
-
-    #[inline]
-    pub(super) fn log_warning(&mut self, kind: ast::FaultKind, span: Span) {
-        self.krate_mut()
-            .faults
-            .push(ast::Fault::new_warning(kind, span));
-    }
-
-    #[inline]
-    pub(super) fn log_error(&mut self, kind: ast::FaultKind, span: Span) {
-        self.krate_mut()
-            .faults
-            .push(ast::Fault::new_error(kind, span));
+            .expect("should have crate_id")
     }
 
     #[inline]
