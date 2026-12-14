@@ -12,21 +12,22 @@ use utils::{collections::array::Arr, span::Span};
 
 use crate::statement::{arrow_body, block, finish_statement};
 use crate::{
-    Abort, AbortResult, HasCursor, Progress, Report, Scope, StatementHost, expect_ident,
-    expect_symbol, expected, expression, fault_here, list, modifier, recover_item, starts_type, ty,
+    Abort, AbortResult, HasCursor, Progress, Report, Scope, StatementHost, cast_starts_at,
+    expect_ident, expect_symbol, expected, expression, fault_at, fault_here, is_super,
+    is_this_type, list, modifier, recover_item, starts_type, ty,
 };
 
 type SourceCursor<'source, 'sinks> = Cursor<'source, 'sinks, ast::Fault>;
 
 /// Where a free function sits. A nested function (inside a body) cannot have a visibility.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum FunctionScope {
+pub(crate) enum FunctionScope {
     File,
     Nested,
 }
 
 /// `pub`, `pub(crate)`, `pub(super)`, or nothing (private).
-pub fn visibility(cursor: &mut SourceCursor) -> AbortResult<Visibility> {
+pub(crate) fn visibility(cursor: &mut SourceCursor) -> AbortResult<Visibility> {
     if !cursor.eat(&TokenKind::Keyword(Keyword::Pub)) {
         return Ok(Visibility::Private);
     }
@@ -36,11 +37,11 @@ pub fn visibility(cursor: &mut SourceCursor) -> AbortResult<Visibility> {
 
 /// `(crate)` or `(super)`, after `pub` or `mut`. `None` (nothing consumed) when the `(` is not one of those:
 /// it belongs to what comes next (`pub (int, int) a`).
-pub fn visibility_restriction(cursor: &mut SourceCursor) -> AbortResult<Option<Visibility>> {
+pub(crate) fn visibility_restriction(cursor: &mut SourceCursor) -> AbortResult<Option<Visibility>> {
     let restricted = cursor.at_symbol(Symbol::RoundOpen)
         && match &cursor.nth(1).kind {
             TokenKind::Keyword(Keyword::Crate) => true,
-            TokenKind::Ident(ident) => ident.as_str() == "super",
+            TokenKind::Ident(ident) => is_super(ident),
             _ => false,
         };
     if !restricted {
@@ -57,7 +58,7 @@ pub fn visibility_restriction(cursor: &mut SourceCursor) -> AbortResult<Option<V
 }
 
 /// `[mut | const]`. `mut` is the default for a function and is redundant: it is a warning, not a fault.
-pub fn function_modifier(cursor: &mut SourceCursor) -> TypeModifier {
+pub(crate) fn function_modifier(cursor: &mut SourceCursor) -> TypeModifier {
     let span = cursor.span();
     match modifier(cursor) {
         TypeModifier::Mut => {
@@ -71,7 +72,7 @@ pub fn function_modifier(cursor: &mut SourceCursor) -> TypeModifier {
 }
 
 /// `<T, U: Display + Clone>`, or nothing when there is no `<`.
-pub fn generics_definition<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
+pub(crate) fn generics_definition<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     parser: &mut P,
 ) -> AbortResult<Vec<Generic>> {
     if !parser.cursor().at_symbol(Symbol::Lesser) {
@@ -115,7 +116,7 @@ fn bounds<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
 }
 
 /// `where T: A + B, U: C` at the current `where`. The bounds are added to the generic of that name.
-pub fn where_clause<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
+pub(crate) fn where_clause<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     parser: &mut P,
     generics: &mut Vec<Generic>,
 ) -> AbortResult<()> {
@@ -131,7 +132,7 @@ pub fn where_clause<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
             .find(|generic| generic.name.as_str() == name.as_str())
         else {
             let kind = FaultKind::UnknownGenericParameter(name.as_str().into());
-            return Err(parser.cursor().faults_mut().error(kind, name_span));
+            return Err(fault_at(parser.cursor(), kind, name_span));
         };
 
         let mut all: Vec<TypeNode> = generic.bounds.iter().cloned().collect();
@@ -155,11 +156,28 @@ enum ParameterItem {
     Parameter(Parameter),
 }
 
+/// Whether a parameter list may start with `this`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ThisParameter {
+    Allowed,
+    Forbidden,
+}
+
+impl ThisParameter {
+    fn allowed_for(is_method: bool) -> Self {
+        if is_method {
+            Self::Allowed
+        } else {
+            Self::Forbidden
+        }
+    }
+}
+
 /// `( [this-parameter ,] parameter, ... )`. The `this` parameter is only allowed in a method, and first.
 /// Optional parameters (`name type = default`) must follow all required ones.
-pub fn parameters<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
+fn parameters<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     parser: &mut P,
-    allow_this: bool,
+    policy: ThisParameter,
 ) -> AbortResult<(ThisType, Vec<Parameter>)> {
     let mut index = 0usize;
     let mut seen_optional = false;
@@ -168,7 +186,7 @@ pub fn parameters<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
         index += 1;
 
         if let Some(this) = this_parameter(parser.cursor()) {
-            if !allow_this || position != 0 {
+            if policy == ThisParameter::Forbidden || position != 0 {
                 return Err(fault_here(
                     parser.cursor(),
                     FaultKind::ThisNotFirstParameter,
@@ -183,7 +201,7 @@ pub fn parameters<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
         } else if seen_optional {
             let kind = FaultKind::RequiredAfterOptionalParameter;
             let span = parameter.name.span;
-            return Err(parser.cursor().faults_mut().error(kind, span));
+            return Err(fault_at(parser.cursor(), kind, span));
         }
 
         Ok(ParameterItem::Parameter(parameter))
@@ -255,7 +273,7 @@ fn parameter<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
 }
 
 /// A function that is not a method: `[vis] [mod] name [generics] (params) [type] [where] body`.
-pub fn function<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
+pub(crate) fn function<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     parser: &mut P,
     scope: FunctionScope,
 ) -> AbortResult<StatementId> {
@@ -276,7 +294,7 @@ pub fn function<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
 }
 
 /// `[vis] [mod] Type :: name [generics] ([this,] params) [type] [where] body`
-pub fn method<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
+pub(crate) fn method<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     parser: &mut P,
 ) -> AbortResult<StatementId> {
     let start = parser.cursor().span();
@@ -290,7 +308,7 @@ pub fn method<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
 
 /// `Type :: { [vis] [mod] name(...) ... }`: every member is a method of `Type`. A member that fails is skipped
 /// (recovery per member), the others are kept.
-pub fn method_block<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
+pub(crate) fn method_block<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     parser: &mut P,
 ) -> AbortResult<Vec<StatementId>> {
     let receiver = ty(parser)?;
@@ -300,7 +318,7 @@ pub fn method_block<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
 
 /// `{ members }` of a method block, at the `{`; every member is a method of `receiver`. Also the tail of a
 /// `struct`, `union` or `enum` (`)::{ ... }`).
-pub fn method_block_body<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
+pub(crate) fn method_block_body<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     parser: &mut P,
     receiver: &TypeNode,
 ) -> AbortResult<Vec<StatementId>> {
@@ -335,9 +353,7 @@ fn method_block_member<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     let visibility = visibility(parser.cursor())?;
     let modifier = function_modifier(parser.cursor());
 
-    let is_cast = matches!(&parser.cursor().kind(), TokenKind::Ident(ident) if ident.as_str() == "This")
-        && matches!(parser.cursor().nth(1).kind, TokenKind::Symbol(Symbol::Dot));
-    if is_cast {
+    if cast_starts_at(parser.cursor(), 0) {
         return cast_rest(parser, start, visibility, modifier, receiver.clone());
     }
 
@@ -385,7 +401,7 @@ fn function_body<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
 }
 
 /// `[vis] [mod] Type :: This . ( [name type] ) body`: a cast definition at the top level of a file.
-pub fn cast_definition<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
+pub(crate) fn cast_definition<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     parser: &mut P,
 ) -> AbortResult<StatementId> {
     let start = parser.cursor().span();
@@ -404,20 +420,20 @@ fn cast_rest<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     modifier: TypeModifier,
     receiver: TypeNode,
 ) -> AbortResult<StatementId> {
-    let name = match parser.cursor().kind().clone() {
-        TokenKind::Ident(name) if name.as_str() == "This" => {
-            parser.cursor().bump();
-            name
-        }
-        _ => return Err(expected(parser.cursor(), "`This`")),
+    let TokenKind::Ident(name) = parser.cursor().kind().clone() else {
+        return Err(expected(parser.cursor(), "`This`"));
     };
+    if !is_this_type(&TokenKind::Ident(name.clone())) {
+        return Err(expected(parser.cursor(), "`This`"));
+    }
+    parser.cursor().bump();
 
     expect_symbol(parser.cursor(), Symbol::Dot)?;
-    let (_, parameters) = parameters(parser, false)?;
+    let (_, parameters) = parameters(parser, ThisParameter::Forbidden)?;
     if let Some(extra) = parameters.get(1) {
         let kind = FaultKind::CastParameterCount;
         let span = extra.name.span;
-        return Err(parser.cursor().faults_mut().error(kind, span));
+        return Err(fault_at(parser.cursor(), kind, span));
     }
 
     let body = function_body(parser)?;
@@ -452,7 +468,7 @@ pub(crate) fn signature_rest<'source, 'sinks, P: StatementHost<'source, 'sinks>>
 ) -> AbortResult<InnerFunctionSignature> {
     let start = name.span;
     let mut generics = generics_definition(parser)?;
-    let (this, parameters) = parameters(parser, receiver.is_some())?;
+    let (this, parameters) = parameters(parser, ThisParameter::allowed_for(receiver.is_some()))?;
 
     let cursor = parser.cursor();
     let has_return_type = !cursor.endline_before() && starts_type(cursor.kind());

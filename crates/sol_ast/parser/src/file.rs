@@ -11,7 +11,9 @@ use utils::{
     span::{FileId, Span},
 };
 
-use crate::{AbortResult, Depth, ExpressionHost, HasCursor, StatementHost, item_list};
+use crate::{
+    AbortResult, Depth, ExpressionHost, HasCursor, StatementHost, StructLiterals, item_list,
+};
 
 /// Parses one file into the arenas of crate `crate_id` and returns its items.
 ///
@@ -37,7 +39,7 @@ pub fn parse_file(
     let mut parser = FileParser {
         cursor: Cursor::new(source, file, factory, faults),
         depth: Depth::new(),
-        struct_literals: true,
+        struct_literals: StructLiterals::Allowed,
         expressions,
         statements,
         functions,
@@ -56,8 +58,7 @@ pub fn parse_file(
 pub struct FileParser<'source, 'sinks> {
     pub(crate) cursor: Cursor<'source, 'sinks, Fault>,
     pub(crate) depth: Depth,
-    /// false in the head of an `if` / `for` / `match`, where `name {` starts the body
-    pub(crate) struct_literals: bool,
+    struct_literals: StructLiterals,
     pub(crate) expressions: &'sinks mut IdArena<ExpressionId, Expression>,
     pub(crate) statements: &'sinks mut IdArena<StatementId, Statement>,
     pub(crate) functions: &'sinks mut IdArena<FunctionId, Function>,
@@ -71,6 +72,11 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
             Some(end) => start.combine(end),
             None => start,
         }
+    }
+
+    /// False in the head of an `if` / `for` / `match`, where `name {` starts the body.
+    pub(crate) fn struct_literals_allowed(&self) -> bool {
+        self.struct_literals == StructLiterals::Allowed
     }
 
     pub(crate) fn alloc_kind(&mut self, kind: ExpressionKind, span: Span) -> ExpressionId {
@@ -101,8 +107,12 @@ impl<'source, 'sinks> ExpressionHost<'source, 'sinks> for FileParser<'source, 's
         self.primary_expression()
     }
 
-    fn with_struct_literals<T>(&mut self, allowed: bool, f: impl FnOnce(&mut Self) -> T) -> T {
-        let before = std::mem::replace(&mut self.struct_literals, allowed);
+    fn with_struct_literals<T>(
+        &mut self,
+        literals: StructLiterals,
+        f: impl FnOnce(&mut Self) -> T,
+    ) -> T {
+        let before = std::mem::replace(&mut self.struct_literals, literals);
         let result = f(self);
         self.struct_literals = before;
         result

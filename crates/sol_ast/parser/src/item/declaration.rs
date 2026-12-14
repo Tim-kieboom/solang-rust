@@ -22,7 +22,7 @@ use crate::{
 };
 
 /// `[vis] struct Name [<generics>] ( fields ) [:: { methods }]`, at `pub` or `struct`.
-pub fn struct_declaration<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
+pub(crate) fn struct_declaration<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     parser: &mut P,
 ) -> AbortResult<Vec<StatementId>> {
     let start = parser.cursor().span();
@@ -93,7 +93,7 @@ fn struct_field<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
 }
 
 /// `[vis] union Name ( variants ) [:: { methods }]`, at `pub` or `union`.
-pub fn union_declaration<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
+pub(crate) fn union_declaration<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     parser: &mut P,
 ) -> AbortResult<Vec<StatementId>> {
     let start = parser.cursor().span();
@@ -137,7 +137,7 @@ fn union_variant<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
 }
 
 /// `[vis] enum Name [as type] ( Variant [= value], ... ) [:: { methods }]`, at `pub` or `enum`.
-pub fn enum_declaration<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
+pub(crate) fn enum_declaration<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     parser: &mut P,
 ) -> AbortResult<Vec<StatementId>> {
     let start = parser.cursor().span();
@@ -198,7 +198,7 @@ fn finish_declaration<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
 
 /// `[vis] trait Name { methods }`, at `pub` or `trait`. A method is a signature, optionally with a default
 /// body; each one ends at a newline or `;`. A method that fails is skipped, the others are kept.
-pub fn trait_declaration<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
+pub(crate) fn trait_declaration<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     parser: &mut P,
 ) -> AbortResult<Vec<StatementId>> {
     let start = parser.cursor().span();

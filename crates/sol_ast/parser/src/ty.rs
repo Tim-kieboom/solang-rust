@@ -5,12 +5,12 @@ use tokenizer::token::{Ident, Literal, TokenKind, keyword::Keyword, symbol::Symb
 use utils::collections::array::Arr;
 
 use crate::{
-    Abort, AbortResult, HasCursor, Report, list,
+    Abort, AbortResult, HasCursor, fault_at, is_discard, list,
     support::{expect_symbol, fault_here},
 };
 
 /// Whether `kind` can start a type. Used by productions where a type is optional (`a int := 1`).
-pub fn starts_type(kind: &TokenKind) -> bool {
+pub(crate) fn starts_type(kind: &TokenKind) -> bool {
     matches!(
         kind,
         TokenKind::Ident(_)
@@ -30,11 +30,15 @@ pub fn starts_type(kind: &TokenKind) -> bool {
 ///
 /// Spacing inside type arguments is free (`Map< str, int >`): in type position there is no comparison.
 /// The closing `>>` of nested arguments is split by the cursor.
-pub fn ty<'src, 'a, P: HasCursor<'src, 'a>>(parser: &mut P) -> AbortResult<TypeNode> {
+pub(crate) fn ty<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
+    parser: &mut P,
+) -> AbortResult<TypeNode> {
     parser.nested(parse_type)
 }
 
-fn parse_type<'src, 'a, P: HasCursor<'src, 'a>>(parser: &mut P) -> AbortResult<TypeNode> {
+fn parse_type<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
+    parser: &mut P,
+) -> AbortResult<TypeNode> {
     match parser.cursor().kind().clone() {
         TokenKind::InternalType(internal) => {
             parser.cursor().bump();
@@ -46,12 +50,12 @@ fn parse_type<'src, 'a, P: HasCursor<'src, 'a>>(parser: &mut P) -> AbortResult<T
         }
         TokenKind::Symbol(Symbol::And) => {
             parser.cursor().bump();
-            Ok(reference(parser, false)?)
+            Ok(reference(parser)?)
         }
         // `&&T` lexes as one token: a reference to a reference
         TokenKind::Symbol(Symbol::LogicalAnd) => {
             parser.cursor().bump();
-            let inner = reference(parser, false)?;
+            let inner = reference(parser)?;
             Ok(TypeNode::Ref {
                 mutable: false,
                 inner: Box::new(inner),
@@ -71,18 +75,14 @@ fn parse_type<'src, 'a, P: HasCursor<'src, 'a>>(parser: &mut P) -> AbortResult<T
         TokenKind::Symbol(Symbol::SquareOpen) => array(parser),
         _ => {
             let span = parser.cursor().span();
-            Err(parser
-                .cursor()
-                .faults_mut()
-                .error(FaultKind::ExpectedType, span))
+            Err(fault_at(parser.cursor(), FaultKind::ExpectedType, span))
         }
     }
 }
 
 /// After `&`: `[mut] T`.
-fn reference<'src, 'a, P: HasCursor<'src, 'a>>(
+fn reference<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
     parser: &mut P,
-    _unused: bool,
 ) -> AbortResult<TypeNode> {
     let mutable = parser.cursor().eat(&TokenKind::Keyword(Keyword::Mut));
     let inner = Box::new(ty(parser)?);
@@ -90,7 +90,10 @@ fn reference<'src, 'a, P: HasCursor<'src, 'a>>(
 }
 
 /// After the name: `Name` or `Name<args>`.
-fn named<'src, 'a, P: HasCursor<'src, 'a>>(parser: &mut P, name: Ident) -> AbortResult<TypeNode> {
+fn named<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
+    parser: &mut P,
+    name: Ident,
+) -> AbortResult<TypeNode> {
     if !parser.cursor().at_symbol(Symbol::Lesser) {
         return Ok(TypeNode::Custom(name.str));
     }
@@ -103,14 +106,14 @@ fn named<'src, 'a, P: HasCursor<'src, 'a>>(parser: &mut P, name: Ident) -> Abort
 }
 
 /// `<type, type, ...>`, at the `<`. At least one type.
-pub fn type_arguments<'src, 'a, P: HasCursor<'src, 'a>>(
+pub(crate) fn type_arguments<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
     parser: &mut P,
 ) -> AbortResult<Arr<TypeNode>> {
     let args_span = parser.cursor().span();
     let args = list(parser, Symbol::Lesser, Symbol::Greater, ty)?;
     if args.is_empty() {
         let kind = FaultKind::EmptyTypeArguments;
-        return Err(parser.cursor().faults_mut().error(kind, args_span));
+        return Err(fault_at(parser.cursor(), kind, args_span));
     }
 
     Ok(Arr::from_vec(args))
@@ -122,13 +125,13 @@ enum TupleItem {
 }
 
 /// `(int, str)` or `(id int, name str)`. All items are named or none is.
-fn tuple<'src, 'a, P: HasCursor<'src, 'a>>(parser: &mut P) -> AbortResult<TypeNode> {
+fn tuple<'source, 'sinks, P: HasCursor<'source, 'sinks>>(parser: &mut P) -> AbortResult<TypeNode> {
     let open_span = parser.cursor().span();
     let items = list(parser, Symbol::RoundOpen, Symbol::RoundClose, tuple_item)?;
     if items.is_empty() {
         // there is no spelling `()`, the unit type is `none`
         let kind = FaultKind::UnitIsNotAType;
-        return Err(parser.cursor().faults_mut().error(kind, open_span));
+        return Err(fault_at(parser.cursor(), kind, open_span));
     }
 
     let named_count = items
@@ -137,7 +140,7 @@ fn tuple<'src, 'a, P: HasCursor<'src, 'a>>(parser: &mut P) -> AbortResult<TypeNo
         .count();
     if named_count != 0 && named_count != items.len() {
         let kind = FaultKind::MixedTupleTypeNames;
-        return Err(parser.cursor().faults_mut().error(kind, open_span));
+        return Err(fault_at(parser.cursor(), kind, open_span));
     }
 
     if named_count == 0 {
@@ -156,7 +159,9 @@ fn tuple<'src, 'a, P: HasCursor<'src, 'a>>(parser: &mut P) -> AbortResult<TypeNo
 }
 
 /// `type` or `IDENT type`: an identifier directly followed by something that starts a type is a name.
-fn tuple_item<'src, 'a, P: HasCursor<'src, 'a>>(parser: &mut P) -> AbortResult<TupleItem> {
+fn tuple_item<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
+    parser: &mut P,
+) -> AbortResult<TupleItem> {
     let cursor = parser.cursor();
     let is_named = matches!(cursor.kind(), TokenKind::Ident(_)) && starts_type(&cursor.nth(1).kind);
     if !is_named {
@@ -171,7 +176,7 @@ fn tuple_item<'src, 'a, P: HasCursor<'src, 'a>>(parser: &mut P) -> AbortResult<T
 }
 
 /// `[3]T`, `[_]T`, `[]T`, `[&]T`, `[&mut]T`, `[dyn]T`
-fn array<'src, 'a, P: HasCursor<'src, 'a>>(parser: &mut P) -> AbortResult<TypeNode> {
+fn array<'source, 'sinks, P: HasCursor<'source, 'sinks>>(parser: &mut P) -> AbortResult<TypeNode> {
     parser.cursor().bump(); // `[`
     let kind = match parser.cursor().kind().clone() {
         TokenKind::Symbol(Symbol::SquareClose) => ArrayKind::NoLen,
@@ -179,7 +184,7 @@ fn array<'src, 'a, P: HasCursor<'src, 'a>>(parser: &mut P) -> AbortResult<TypeNo
             parser.cursor().bump();
             ArrayKind::Fixed(len)
         }
-        TokenKind::Ident(ident) if &*ident.str == "_" => {
+        TokenKind::Ident(ident) if is_discard(&ident) => {
             parser.cursor().bump();
             ArrayKind::Inferred
         }

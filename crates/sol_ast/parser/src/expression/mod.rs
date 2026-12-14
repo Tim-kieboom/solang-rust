@@ -1,5 +1,5 @@
 //! Expression machinery (GRAMMAR section 5): precedence climbing, prefix operators, postfix chains, ranges
-//! and call arguments. The parser supplies the leaves and the arena through [`ExprHost`]:
+//! and call arguments. The parser supplies the leaves and the arena through [`ExpressionHost`]:
 //! `primary` is everything that starts an expression by itself (literals, names and their calls, `this`,
 //! `(expr)`, blocks, `if` / `for` / `match`, array / tuple / struct literals).
 //!
@@ -10,7 +10,7 @@ mod primary;
 #[cfg(test)]
 mod tests;
 
-pub use match_expression::{match_expression, match_pattern};
+pub(crate) use match_expression::match_expression;
 
 use ast::{
     Argument, AssignType, Assoc, BinaryOperatorKind, Expression, ExpressionId, ExpressionKind,
@@ -23,13 +23,24 @@ use tokenizer::{
 use utils::{Precedence, collections::array::Arr, span::Span};
 
 use crate::{
-    AbortResult, HasCursor, Report, generic_args_follow, list,
+    AbortResult, HasCursor, Report, fault_at, generic_args_follow, list,
     support::{expect_symbol, expected, fault_here},
     type_arguments,
 };
 
+/// The lowest precedence a binary operator can have (ranges sit below it, at 0).
+const FIRST_BINARY: Precedence = Precedence::new(1);
+
+/// Whether `Name { .. }` may be read as a struct literal at this point.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum StructLiterals {
+    Allowed,
+    /// In the head of an `if`, `for` or `match`, where `name {` starts the body.
+    Forbidden,
+}
+
 /// What the expression helpers need from the parser.
-pub trait ExpressionHost<'src, 'a>: HasCursor<'src, 'a> {
+pub(crate) trait ExpressionHost<'source, 'sinks>: HasCursor<'source, 'sinks> {
     fn alloc_expression(&mut self, expression: Expression) -> ExpressionId;
 
     fn span_of(&mut self, id: ExpressionId) -> Span;
@@ -41,7 +52,11 @@ pub trait ExpressionHost<'src, 'a>: HasCursor<'src, 'a> {
     /// Runs `f` with struct literals allowed or not. They are not allowed in the head of an `if`, `for` or
     /// `match` (`if x {` is not a struct literal), and allowed again inside any bracket. A host without
     /// struct literals can ignore this.
-    fn with_struct_literals<T>(&mut self, _allowed: bool, f: impl FnOnce(&mut Self) -> T) -> T
+    fn with_struct_literals<T>(
+        &mut self,
+        _literals: StructLiterals,
+        f: impl FnOnce(&mut Self) -> T,
+    ) -> T
     where
         Self: Sized,
     {
@@ -49,12 +64,9 @@ pub trait ExpressionHost<'src, 'a>: HasCursor<'src, 'a> {
     }
 }
 
-/// The lowest precedence a binary operator can have (ranges sit below it, at 0).
-const FIRST_BINARY: Precedence = Precedence::new(1);
-
 /// The assignment operator at `kind`, if any (`=`, `+=`, ...). Assignment is a statement, so the statement
 /// parser calls this after parsing a place expression.
-pub fn assign_operator(kind: &TokenKind) -> Option<AssignType> {
+pub(crate) fn assign_operator(kind: &TokenKind) -> Option<AssignType> {
     match kind {
         TokenKind::Symbol(symbol) => AssignType::from_symbool(*symbol),
         _ => None,
@@ -63,7 +75,7 @@ pub fn assign_operator(kind: &TokenKind) -> Option<AssignType> {
 
 /// The binary operator at `kind`, if any. Ranges are not binary operators here (they have optional
 /// operands and no chaining, see [`expression`]).
-pub fn binary_operator(kind: &TokenKind) -> Option<BinaryOperatorKind> {
+pub(crate) fn binary_operator(kind: &TokenKind) -> Option<BinaryOperatorKind> {
     let TokenKind::Symbol(symbol) = kind else {
         return None;
     };
@@ -80,7 +92,7 @@ fn is_range_operator(kind: &TokenKind) -> bool {
 
 /// Whether `kind` can start an expression. `{` is deliberately not included: after a range `..` it would make
 /// `for i in 0.. { }` ambiguous, a block as a range end must be parenthesised.
-pub fn starts_expression(kind: &TokenKind) -> bool {
+pub(crate) fn starts_expression(kind: &TokenKind) -> bool {
     match kind {
         TokenKind::Literal(_) | TokenKind::Ident(_) | TokenKind::InternalType(_) => true,
         TokenKind::Keyword(keyword) => matches!(
@@ -109,14 +121,16 @@ pub fn starts_expression(kind: &TokenKind) -> bool {
 }
 
 /// A full expression, including a range (GRAMMAR 5.9). Records one fault and returns `Abort` when none starts.
-pub fn expression<'src, 'a, P: ExpressionHost<'src, 'a>>(
+pub(crate) fn expression<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
     parser: &mut P,
 ) -> AbortResult<ExpressionId> {
     parser.nested(range_level)
 }
 
 /// `[expr] '..' [expr]`, lowest precedence, non-associative.
-fn range_level<'src, 'a, P: ExpressionHost<'src, 'a>>(parser: &mut P) -> AbortResult<ExpressionId> {
+fn range_level<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
+    parser: &mut P,
+) -> AbortResult<ExpressionId> {
     if is_range_operator(parser.cursor().kind()) {
         return range(parser, None);
     }
@@ -131,7 +145,7 @@ fn range_level<'src, 'a, P: ExpressionHost<'src, 'a>>(parser: &mut P) -> AbortRe
 }
 
 /// At the `..` / `..=`. An end that starts on the next line is not taken: `r := 1..` ends the statement.
-fn range<'src, 'a, P: ExpressionHost<'src, 'a>>(
+fn range<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
     parser: &mut P,
     start: Option<ExpressionId>,
 ) -> AbortResult<ExpressionId> {
@@ -177,7 +191,7 @@ fn range<'src, 'a, P: ExpressionHost<'src, 'a>>(
 /// - a token with `endline_before` ends the expression (a line starting with an operator is a new statement);
 /// - the right operand may start on the next line (a newline after an operator is ignored);
 /// - non-chainable operators (`a < b < c`) are a fault.
-pub fn binary<'src, 'a, P: ExpressionHost<'src, 'a>>(
+pub(crate) fn binary<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
     parser: &mut P,
     min: Precedence,
 ) -> AbortResult<ExpressionId> {
@@ -231,11 +245,15 @@ pub fn binary<'src, 'a, P: ExpressionHost<'src, 'a>>(
 
 /// Prefix operators `-` `!` `&` `&mut` `*`, then a postfix chain. A `-` that directly touches a number is a
 /// negative literal (GRAMMAR 1.1).
-pub fn unary<'src, 'a, P: ExpressionHost<'src, 'a>>(parser: &mut P) -> AbortResult<ExpressionId> {
+pub(crate) fn unary<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
+    parser: &mut P,
+) -> AbortResult<ExpressionId> {
     parser.nested(unary_inner)
 }
 
-fn unary_inner<'src, 'a, P: ExpressionHost<'src, 'a>>(parser: &mut P) -> AbortResult<ExpressionId> {
+fn unary_inner<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
+    parser: &mut P,
+) -> AbortResult<ExpressionId> {
     let TokenKind::Symbol(symbol) = parser.cursor().kind().clone() else {
         return operand(parser);
     };
@@ -307,7 +325,7 @@ fn unary_inner<'src, 'a, P: ExpressionHost<'src, 'a>>(parser: &mut P) -> AbortRe
 }
 
 /// One prefix operator token, then its operand.
-fn prefix<'src, 'a, P: ExpressionHost<'src, 'a>>(
+fn prefix<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
     parser: &mut P,
     build: impl FnOnce(ExpressionId, Span) -> ExpressionKind,
 ) -> AbortResult<ExpressionId> {
@@ -322,7 +340,7 @@ fn prefix<'src, 'a, P: ExpressionHost<'src, 'a>>(
 }
 
 /// Allocates `kind` spanning from `start` (if known) to the end of `inner`.
-fn wrap<'src, 'a, P: ExpressionHost<'src, 'a>>(
+fn wrap<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
     parser: &mut P,
     start: Option<Span>,
     kind: ExpressionKind,
@@ -336,7 +354,9 @@ fn wrap<'src, 'a, P: ExpressionHost<'src, 'a>>(
     parser.alloc_expression(Spanned::new(kind, span))
 }
 
-fn operand<'src, 'a, P: ExpressionHost<'src, 'a>>(p: &mut P) -> AbortResult<ExpressionId> {
+fn operand<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
+    p: &mut P,
+) -> AbortResult<ExpressionId> {
     let base = p.primary()?;
     postfix(p, base)
 }
@@ -377,7 +397,7 @@ pub(crate) fn fold_negative_literal(
 }
 
 /// `-` directly followed (no space) by a number: one negative literal. `None` when it is a plain unary minus.
-fn negative_literal<'src, 'a, P: ExpressionHost<'src, 'a>>(
+fn negative_literal<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
     parser: &mut P,
 ) -> AbortResult<Option<ExpressionId>> {
     let Some((literal, span)) = fold_negative_literal(parser.cursor())? else {
@@ -395,7 +415,7 @@ fn negative_literal<'src, 'a, P: ExpressionHost<'src, 'a>>(
 /// A `.` continues the expression across a newline (`object\n.method()`) but only when a member name follows
 /// (a `.(` or `.{` on a new line is a literal that starts a new statement). `[` and `?` must be on the same
 /// line.
-pub fn postfix<'src, 'a, P: ExpressionHost<'src, 'a>>(
+pub(crate) fn postfix<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
     parser: &mut P,
     mut base: ExpressionId,
 ) -> AbortResult<ExpressionId> {
@@ -433,7 +453,7 @@ pub fn postfix<'src, 'a, P: ExpressionHost<'src, 'a>>(
 }
 
 /// At the `.` of `.name`, `.name(args)` or `.copy`.
-fn member<'src, 'a, P: ExpressionHost<'src, 'a>>(
+fn member<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
     parser: &mut P,
     base: ExpressionId,
 ) -> AbortResult<ExpressionId> {
@@ -455,10 +475,11 @@ fn member<'src, 'a, P: ExpressionHost<'src, 'a>>(
         // `t.0.1` lexes as `t` `.` `0.1`
         TokenKind::Literal(Literal::Float(_)) => {
             let span = token.span;
-            return Err(parser
-                .cursor()
-                .faults_mut()
-                .error(FaultKind::ChainedTupleIndex, span));
+            return Err(fault_at(
+                parser.cursor(),
+                FaultKind::ChainedTupleIndex,
+                span,
+            ));
         }
         _ => {
             return Err(fault_here(parser.cursor(), FaultKind::ExpectedMemberName));
@@ -497,7 +518,7 @@ fn member<'src, 'a, P: ExpressionHost<'src, 'a>>(
 }
 
 /// At the `[` of `base[index]`. The index may be a range; an empty index is a fault.
-fn index<'src, 'a, P: ExpressionHost<'src, 'a>>(
+fn index<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
     parser: &mut P,
     base: ExpressionId,
 ) -> AbortResult<ExpressionId> {
@@ -506,7 +527,7 @@ fn index<'src, 'a, P: ExpressionHost<'src, 'a>>(
         return Err(fault_here(parser.cursor(), FaultKind::EmptyIndex));
     }
 
-    let index = parser.with_struct_literals(true, expression)?;
+    let index = parser.with_struct_literals(StructLiterals::Allowed, expression)?;
     let close = expect_symbol(parser.cursor(), Symbol::SquareClose)?;
     let span = parser.span_of(base).combine(close.span);
     Ok(parser.alloc_expression(Spanned::new(
@@ -519,11 +540,11 @@ fn index<'src, 'a, P: ExpressionHost<'src, 'a>>(
 }
 
 /// `( arg, ... )` with `arg = expr | IDENT ':' expr`. Named arguments follow all positional ones.
-pub fn call_args<'src, 'a, P: ExpressionHost<'src, 'a>>(
+pub(crate) fn call_args<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
     parser: &mut P,
 ) -> AbortResult<Arr<Argument>> {
     let mut seen_named = false;
-    let args = parser.with_struct_literals(true, |parser| {
+    let args = parser.with_struct_literals(StructLiterals::Allowed, |parser| {
         list(parser, Symbol::RoundOpen, Symbol::RoundClose, |parser| {
             argument(parser, &mut seen_named)
         })
@@ -531,18 +552,22 @@ pub fn call_args<'src, 'a, P: ExpressionHost<'src, 'a>>(
     Ok(Arr::from_vec(args))
 }
 
-fn argument<'src, 'a, P: ExpressionHost<'src, 'a>>(
+fn argument<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
     parser: &mut P,
     seen_named: &mut bool,
 ) -> AbortResult<Argument> {
     let cursor = parser.cursor();
-    let is_named = matches!(cursor.kind(), TokenKind::Ident(_))
-        && matches!(cursor.nth(1).kind, TokenKind::Symbol(Symbol::Colon));
+    let name = match cursor.kind().clone() {
+        TokenKind::Ident(name)
+            if matches!(cursor.nth(1).kind, TokenKind::Symbol(Symbol::Colon)) =>
+        {
+            Some(name)
+        }
+        _ => None,
+    };
 
-    if is_named {
-        let TokenKind::Ident(name) = parser.cursor().bump().kind else {
-            return Err(crate::Abort);
-        };
+    if let Some(name) = name {
+        parser.cursor().bump(); // the name
         parser.cursor().bump(); // `:`
         *seen_named = true;
         let value = expression(parser)?;
@@ -556,7 +581,7 @@ fn argument<'src, 'a, P: ExpressionHost<'src, 'a>>(
     let value = expression(parser)?;
     if *seen_named {
         let kind = FaultKind::PositionalAfterNamed;
-        return Err(parser.cursor().faults_mut().error(kind, start));
+        return Err(fault_at(parser.cursor(), kind, start));
     }
 
     Ok(Argument { name: None, value })

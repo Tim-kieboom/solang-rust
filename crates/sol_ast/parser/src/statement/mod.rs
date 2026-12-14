@@ -7,7 +7,7 @@ mod pattern;
 #[cfg(test)]
 mod tests;
 
-pub use pattern::{binding_pattern, declare_pattern, modifier};
+pub(crate) use pattern::{binding_pattern, declare_pattern, modifier};
 
 use ast::{
     BinaryOperatorKind, BodyId, Declare, Expression, ExpressionId, ExpressionKind, FaultKind,
@@ -21,14 +21,15 @@ use utils::span::Span;
 
 use crate::item::{FunctionScope, function, visibility};
 use crate::{
-    Abort, AbortResult, ExpressionHost, Progress, Report, Scope, StatementStart, assign_operator,
-    expect_symbol, expression, fault_here, recover_statement, starts_expression, statement_start,
+    Abort, AbortResult, ExpressionHost, Progress, Scope, StatementStart, StructLiterals,
+    assign_operator, expect_symbol, expression, fault_at, fault_here, recover_statement,
+    starts_expression, statement_start,
 };
 
 type SourceCursor<'source, 'sinks> = Cursor<'source, 'sinks, ast::Fault>;
 
 /// What the statement helpers need from the parser, on top of the expression helpers.
-pub trait StatementHost<'source, 'sinks>: ExpressionHost<'source, 'sinks> {
+pub(crate) trait StatementHost<'source, 'sinks>: ExpressionHost<'source, 'sinks> {
     fn alloc_statement(&mut self, statement: Statement) -> StatementId;
 
     fn alloc_body(&mut self, statements: Vec<StatementId>, span: Span) -> BodyId;
@@ -41,7 +42,7 @@ pub trait StatementHost<'source, 'sinks>: ExpressionHost<'source, 'sinks> {
 
 /// A statement ends at `;`, at the `}` of the enclosing block, at the end of the file, or in front of a token
 /// that starts a new line (GRAMMAR 1.2).
-pub fn at_statement_end(cursor: &SourceCursor) -> bool {
+pub(crate) fn at_statement_end(cursor: &SourceCursor) -> bool {
     cursor.at_symbol(Symbol::SemiColon)
         || cursor.at_symbol(Symbol::CurlyClose)
         || cursor.at_endfile()
@@ -50,7 +51,7 @@ pub fn at_statement_end(cursor: &SourceCursor) -> bool {
 
 /// Ends the statement that was just parsed. Consumes a `;` (and returns `true`); a newline, `}` or the end of the
 /// file also end it (`false`). Anything else is a fault: two statements on one line need a `;`.
-pub fn finish_statement(cursor: &mut SourceCursor) -> AbortResult<bool> {
+pub(crate) fn finish_statement(cursor: &mut SourceCursor) -> AbortResult<bool> {
     if cursor.eat_symbol(Symbol::SemiColon) {
         return Ok(true);
     }
@@ -65,7 +66,7 @@ pub fn finish_statement(cursor: &mut SourceCursor) -> AbortResult<bool> {
 /// Statements up to the `}` of the block ([`Scope::Block`]) or the end of the file ([`Scope::File`]); the
 /// closer is not consumed. A statement that fails is recovered from, so one fault does not hide the next
 /// statement and the list always ends. A `;` without a statement in front of it is a fault.
-pub fn statement_list<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
+pub(crate) fn statement_list<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     parser: &mut P,
     scope: Scope,
 ) -> Vec<StatementId> {
@@ -97,7 +98,7 @@ pub fn statement_list<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
 }
 
 /// One statement, decided by [`statement_start`] without backtracking.
-pub fn statement<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
+pub(crate) fn statement<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     parser: &mut P,
 ) -> AbortResult<StatementId> {
     parser.nested(statement_inner)
@@ -125,7 +126,7 @@ fn statement_inner<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
 
 /// Where a declaration sits: a local variable, or a global at the top level of a file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DeclareScope {
+pub(crate) enum DeclareScope {
     /// Visibility is not allowed.
     Local,
     /// Must be `const` (GRAMMAR 2.5); visibility is allowed.
@@ -133,7 +134,7 @@ pub enum DeclareScope {
 }
 
 /// `[vis] [mod] pattern [type] ':=' expression`
-pub fn declare<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
+pub(crate) fn declare<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     parser: &mut P,
     scope: DeclareScope,
 ) -> AbortResult<StatementId> {
@@ -155,7 +156,7 @@ pub fn declare<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
             TypeModifier::Mut => FaultKind::GlobalMutable,
             _ => FaultKind::GlobalNotConst,
         };
-        return Err(parser.cursor().faults_mut().error(kind, modifier_span));
+        return Err(fault_at(parser.cursor(), kind, modifier_span));
     }
 
     expect_symbol(parser.cursor(), Symbol::Declare)?;
@@ -195,13 +196,13 @@ fn expression_statement<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     let operator_span = parser.cursor().span();
     if operator == ast::AssignType::Declaration {
         let kind = FaultKind::DeclareTargetNotPattern;
-        return Err(parser.cursor().faults_mut().error(kind, operator_span));
+        return Err(fault_at(parser.cursor(), kind, operator_span));
     }
 
     if !is_place(&parser.expression_kind(left)) {
         let span = parser.span_of(left);
         let kind = FaultKind::InvalidAssignTarget;
-        return Err(parser.cursor().faults_mut().error(kind, span));
+        return Err(fault_at(parser.cursor(), kind, span));
     }
 
     parser.cursor().bump(); // the assign operator
@@ -210,7 +211,7 @@ fn expression_statement<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
         let name = operator.as_str().trim_end_matches('=');
         let Some(kind) = name.parse::<BinaryOperatorKind>().ok() else {
             let kind = FaultKind::Unsupported(format!("`{}`", operator.as_str()).into());
-            return Err(parser.cursor().faults_mut().error(kind, operator_span));
+            return Err(fault_at(parser.cursor(), kind, operator_span));
         };
 
         let span = parser.span_of(left).combine(parser.span_of(right));
@@ -288,20 +289,21 @@ fn jump_statement<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
 }
 
 /// `{ statements }`. The last expression statement without a `;` is the value of the block.
-pub fn block<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
+pub(crate) fn block<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     parser: &mut P,
 ) -> AbortResult<BodyId> {
     parser.nested(|parser| {
         let open = expect_symbol(parser.cursor(), Symbol::CurlyOpen)?;
-        let statements =
-            parser.with_struct_literals(true, |parser| statement_list(parser, Scope::Block));
+        let statements = parser.with_struct_literals(StructLiterals::Allowed, |parser| {
+            statement_list(parser, Scope::Block)
+        });
         let close = expect_symbol(parser.cursor(), Symbol::CurlyClose)?;
         Ok(parser.alloc_body(statements, open.span.combine(close.span)))
     })
 }
 
 /// `=> expression`: a body that is one tail expression.
-pub fn arrow_body<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
+pub(crate) fn arrow_body<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     parser: &mut P,
 ) -> AbortResult<BodyId> {
     let arrow = expect_symbol(parser.cursor(), Symbol::Arrow)?;

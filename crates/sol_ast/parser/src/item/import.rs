@@ -9,13 +9,15 @@ use tokenizer::token::{Ident, TokenKind, keyword::Keyword, symbol::Symbol};
 use utils::{collections::array::Arr, span::Span};
 
 use crate::{
-    AbortResult, HasCursor, Progress, Report, expect_ident, expected, fault_here, finish_statement,
-    list,
+    AbortResult, HasCursor, Progress, expect_ident, expected, fault_at, fault_here,
+    finish_statement, list,
 };
+
+const AS: TokenKind = TokenKind::Keyword(Keyword::As);
 
 /// `import path` or `import ( path ... )`, at the `import` keyword. Paths in the parenthesized form are
 /// separated by newlines or `,`; a path that fails is skipped (its fault is recorded) and the others are kept.
-pub fn import<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
+pub(crate) fn import<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
     parser: &mut P,
 ) -> AbortResult<Vec<Import>> {
     parser.cursor().bump(); // `import`
@@ -186,8 +188,6 @@ fn import_chain<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
     Ok(())
 }
 
-const AS: TokenKind = TokenKind::Keyword(Keyword::As);
-
 /// A path without a group or `*` imports its last segment as a package.
 fn package_target<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
     parser: &mut P,
@@ -201,10 +201,11 @@ fn package_target<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
                 Some(end) => start.combine(end),
                 None => start,
             };
-            Err(parser
-                .cursor()
-                .faults_mut()
-                .error(FaultKind::InvalidImportPath, span))
+            Err(fault_at(
+                parser.cursor(),
+                FaultKind::InvalidImportPath,
+                span,
+            ))
         }
     }
 }

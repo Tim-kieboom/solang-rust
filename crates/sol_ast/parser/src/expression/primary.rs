@@ -1,16 +1,17 @@
 //! Primary expressions (GRAMMAR 5): what a unary/binary/postfix chain is built from.
 
 use ast::{
-    DeclarePattern, ExpressionId, ExpressionKind, FaultKind, FieldValue, For, ForKind, If, IfBranch,
-    StructLiteral, TypeNode, VariablePattern,
+    DeclarePattern, ExpressionId, ExpressionKind, FaultKind, FieldValue, For, ForKind, If,
+    IfBranch, StructLiteral, TypeNode, VariablePattern,
 };
-use utils::collections::array::Arr;
 use tokenizer::token::{Ident, Literal, TokenKind, keyword::Keyword, symbol::Symbol};
+use utils::collections::array::Arr;
 
 use crate::file::FileParser;
 use crate::{
-    AbortResult, ExpressionHost, HasCursor, binding_pattern, block, call_args, expect_ident, expected,
-    expression, fault_here, generic_args_follow, list, match_expression, type_arguments,
+    AbortResult, ExpressionHost, HasCursor, StructLiterals, binding_pattern, block, call_args,
+    expect_ident, expected, expression, fault_here, generic_args_follow, is_discard, list,
+    match_expression, type_arguments,
 };
 
 impl<'source, 'sinks> FileParser<'source, 'sinks> {
@@ -79,7 +80,7 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
     fn name_primary(&mut self, name: Ident) -> AbortResult<ExpressionId> {
         let start = self.cursor.span();
         self.cursor.bump();
-        if name.as_str() == "_" {
+        if is_discard(&name) {
             return Ok(self.alloc_kind(ExpressionKind::Binding(VariablePattern::Discard), start));
         }
 
@@ -119,8 +120,9 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
             }
         }
 
+        let literals_allowed = self.struct_literals_allowed() || !generics.is_empty();
         let cursor = &mut self.cursor;
-        if cursor.at_symbol(Symbol::CurlyOpen) && (self.struct_literals || !generics.is_empty()) {
+        if cursor.at_symbol(Symbol::CurlyOpen) && literals_allowed {
             return self.struct_literal(name, generics, start);
         }
 
@@ -177,7 +179,7 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
         let value = if self.cursor.eat_symbol(Symbol::RoundClose) {
             None
         } else {
-            let value = self.with_struct_literals(true, expression)?;
+            let value = self.with_struct_literals(StructLiterals::Allowed, expression)?;
             if self.cursor.at_symbol(Symbol::Comma) {
                 return Err(fault_here(&mut self.cursor, FaultKind::CastValueCount));
             }
@@ -194,7 +196,10 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
     fn array_literal(&mut self) -> AbortResult<ExpressionId> {
         let start = self.cursor.span();
         let items = self.expression_list(Symbol::SquareOpen, Symbol::SquareClose)?;
-        Ok(self.alloc_kind(ExpressionKind::Array(Arr::from_vec(items)), self.span_from(start)))
+        Ok(self.alloc_kind(
+            ExpressionKind::Array(Arr::from_vec(items)),
+            self.span_from(start),
+        ))
     }
 
     /// `.(a, b)` or `.{name: a, other: b}`, at the `.`. A `.` that starts an expression can only be one of
@@ -242,14 +247,16 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
 
     /// `open expression, expression, ... close`
     fn expression_list(&mut self, open: Symbol, close: Symbol) -> AbortResult<Vec<ExpressionId>> {
-        self.with_struct_literals(true, |parser| list(parser, open, close, |p| expression(p)))
+        self.with_struct_literals(StructLiterals::Allowed, |parser| {
+            list(parser, open, close, |p| expression(p))
+        })
     }
 
     /// The `{ ... }` of a struct literal (`named` is false: `name` alone is allowed, `..` ends the list) or of
     /// a named tuple (`named` is true: every entry is `name: value`).
     fn field_values(&mut self, named: bool) -> AbortResult<FieldValues> {
         let mut rest = false;
-        let values = self.with_struct_literals(true, |parser| {
+        let values = self.with_struct_literals(StructLiterals::Allowed, |parser| {
             list(parser, Symbol::CurlyOpen, Symbol::CurlyClose, |parser| {
                 if rest {
                     return Err(fault_here(&mut parser.cursor, FaultKind::RestNotLast));
@@ -264,7 +271,10 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
                 let value = if parser.cursor.eat_symbol(Symbol::Colon) {
                     Some(expression(parser)?)
                 } else if named {
-                    return Err(fault_here(&mut parser.cursor, FaultKind::ExpectedFieldValue));
+                    return Err(fault_here(
+                        &mut parser.cursor,
+                        FaultKind::ExpectedFieldValue,
+                    ));
                 } else {
                     None
                 };
@@ -286,7 +296,7 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
             return Ok(self.alloc_kind(ExpressionKind::None, self.span_from(start)));
         }
 
-        let inner = self.with_struct_literals(true, expression)?;
+        let inner = self.with_struct_literals(StructLiterals::Allowed, expression)?;
         if self.cursor.at_symbol(Symbol::Comma) {
             return Err(fault_here(&mut self.cursor, FaultKind::ParenthesizedTuple));
         }
@@ -298,7 +308,7 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
     /// `if condition block [else (if | block)]`, at the `if`.
     fn if_expression(&mut self) -> AbortResult<If> {
         self.cursor.bump(); // `if`
-        let condition = self.with_struct_literals(false, expression)?;
+        let condition = self.with_struct_literals(StructLiterals::Forbidden, expression)?;
         let then = block(self)?;
 
         let branch = if self.cursor.eat(&TokenKind::Keyword(Keyword::Else)) {
@@ -329,14 +339,14 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
         } else if self.foreach_head_follows() {
             self.foreach_head()?
         } else {
-            ForKind::While(self.with_struct_literals(false, expression)?)
+            ForKind::While(self.with_struct_literals(StructLiterals::Forbidden, expression)?)
         };
 
         if self.cursor.at(&TokenKind::Keyword(Keyword::Limit)) {
             // a fault, but the rest of the loop still parses
             let _ = fault_here(&mut self.cursor, FaultKind::Unsupported("`limit`".into()));
             self.cursor.bump();
-            self.with_struct_literals(false, expression)?;
+            self.with_struct_literals(StructLiterals::Forbidden, expression)?;
         }
 
         let body = block(self)?;
@@ -405,7 +415,7 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
             return Err(expected(&mut self.cursor, "`in`"));
         }
 
-        let collection = self.with_struct_literals(false, expression)?;
+        let collection = self.with_struct_literals(StructLiterals::Forbidden, expression)?;
         Ok(ForKind::Foreach {
             index,
             element,

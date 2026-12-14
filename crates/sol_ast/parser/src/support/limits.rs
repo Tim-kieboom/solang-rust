@@ -1,32 +1,37 @@
+#[cfg(test)]
 use ast::FaultKind;
 use tokenizer::{Cursor, error::TokenFault};
+#[cfg(test)]
 use utils::span::Span;
 
+#[cfg(test)]
 use crate::{AbortResult, Diagnostics, Report};
 
 /// Deepest nesting of `expr` / `ty` / `block` before the parser gives up with a fault instead of overflowing
 /// the stack.
-pub const MAX_DEPTH: u32 = 256;
+pub(super) const MAX_DEPTH: u32 = 256;
 
 /// Recursion guard. Call [`Depth::enter`] at the top of every recursive production and [`Depth::leave`]
 /// on every way out of it (the `?`-safe way is one wrapper function, `Parser::nested`).
 #[derive(Debug, Default, Clone, Copy)]
-pub struct Depth {
+pub(crate) struct Depth {
     level: u32,
 }
 
 impl Depth {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self::default()
     }
 
-    pub fn level(&self) -> u32 {
+    #[cfg(test)]
+    pub(crate) fn level(&self) -> u32 {
         self.level
     }
 
     /// Enters one nesting level. Beyond [`MAX_DEPTH`] it records "nested too deeply" and returns `Abort`
     /// (without entering, so the caller must not call `leave`).
-    pub fn enter(&mut self, diag: &mut Diagnostics, span: Span) -> AbortResult<()> {
+    #[cfg(test)]
+    pub(crate) fn enter(&mut self, diag: &mut Diagnostics, span: Span) -> AbortResult<()> {
         if self.level >= MAX_DEPTH {
             let kind = FaultKind::NestedTooDeeply;
             return Err(diag.error(kind, span));
@@ -37,7 +42,7 @@ impl Depth {
     }
 
     /// Like [`Depth::enter`] without recording a fault: `false` when the limit is reached (nothing entered).
-    pub fn try_enter(&mut self) -> bool {
+    pub(crate) fn try_enter(&mut self) -> bool {
         if self.level >= MAX_DEPTH {
             return false;
         }
@@ -46,7 +51,7 @@ impl Depth {
         true
     }
 
-    pub fn leave(&mut self) {
+    pub(crate) fn leave(&mut self) {
         debug_assert!(self.level > 0, "Depth::leave without enter");
         self.level = self.level.saturating_sub(1);
     }
@@ -65,19 +70,19 @@ impl Depth {
 /// Debug builds panic (a parser bug: find it in the first test run); release builds force one `bump` so the
 /// loop still terminates.
 #[derive(Debug, Clone, Copy)]
-pub struct Progress {
+pub(crate) struct Progress {
     last: usize,
 }
 
 impl Progress {
-    pub fn new<F: From<TokenFault>>(cursor: &Cursor<'_, '_, F>) -> Self {
+    pub(crate) fn new<F: From<TokenFault>>(cursor: &Cursor<'_, '_, F>) -> Self {
         Self {
             last: cursor.position(),
         }
     }
 
     /// Returns `true` when the cursor advanced since the last call (or since `new`).
-    pub fn ensure<F: From<TokenFault>>(&mut self, cursor: &mut Cursor<'_, '_, F>) -> bool {
+    pub(crate) fn ensure<F: From<TokenFault>>(&mut self, cursor: &mut Cursor<'_, '_, F>) -> bool {
         let advanced = cursor.position() != self.last;
         if !advanced && !cursor.at_endfile() {
             debug_assert!(false, "parser loop made no progress at {}", cursor.span());

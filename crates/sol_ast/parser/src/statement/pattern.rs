@@ -16,13 +16,13 @@ use tokenizer::{
 use utils::collections::array::Arr;
 
 use crate::{
-    AbortResult, HasCursor, Report, list,
+    AbortResult, HasCursor, fault_at, is_discard, list,
     support::fault_here,
     ty::{starts_type, ty},
 };
 
 /// Consumes an optional `mut` or `const`. Immutable is the default.
-pub fn modifier<F: From<tokenizer::error::TokenFault>>(
+pub(crate) fn modifier<F: From<tokenizer::error::TokenFault>>(
     cursor: &mut Cursor<'_, '_, F>,
 ) -> TypeModifier {
     if cursor.eat(&TokenKind::Keyword(Keyword::Mut)) {
@@ -34,23 +34,30 @@ pub fn modifier<F: From<tokenizer::error::TokenFault>>(
     }
 }
 
+/// Whether a pattern may be followed by a type.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TypeAnnotation {
+    Allowed,
+    Forbidden,
+}
+
 /// `[mod] pattern [type]`, as it stands before the `:=` of a declaration.
-pub fn declare_pattern<'src, 'a, P: HasCursor<'src, 'a>>(
+pub(crate) fn declare_pattern<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
     parser: &mut P,
 ) -> AbortResult<DeclarePattern> {
-    pattern(parser, true)
+    pattern(parser, TypeAnnotation::Allowed)
 }
 
 /// `[mod] pattern` without a type, for loop bindings (`for index, element in ...`).
-pub fn binding_pattern<'src, 'a, P: HasCursor<'src, 'a>>(
+pub(crate) fn binding_pattern<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
     parser: &mut P,
 ) -> AbortResult<DeclarePattern> {
-    pattern(parser, false)
+    pattern(parser, TypeAnnotation::Forbidden)
 }
 
-fn pattern<'src, 'a, P: HasCursor<'src, 'a>>(
+fn pattern<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
     parser: &mut P,
-    allow_type: bool,
+    annotation: TypeAnnotation,
 ) -> AbortResult<DeclarePattern> {
     let modifier = modifier(parser.cursor());
     let kind = match parser.cursor().kind().clone() {
@@ -63,18 +70,18 @@ fn pattern<'src, 'a, P: HasCursor<'src, 'a>>(
                 // `mut (a, b)` is ambiguous about which elements are mutable
                 let span = parser.cursor().span();
                 let kind = FaultKind::MutOnConstructorPattern;
-                return Err(parser.cursor().faults_mut().error(kind, span));
+                return Err(fault_at(parser.cursor(), kind, span));
             }
             tuple(parser)?
         }
         other => {
             let span = parser.cursor().span();
             let kind = FaultKind::ExpectedPatternStart(other.to_string().into());
-            return Err(parser.cursor().faults_mut().error(kind, span));
+            return Err(fault_at(parser.cursor(), kind, span));
         }
     };
 
-    let ty = if allow_type && starts_type(parser.cursor().kind()) {
+    let ty = if annotation == TypeAnnotation::Allowed && starts_type(parser.cursor().kind()) {
         Some(ty(parser)?)
     } else {
         None
@@ -84,7 +91,7 @@ fn pattern<'src, 'a, P: HasCursor<'src, 'a>>(
 }
 
 fn name_kind(ident: Ident) -> DeclareKind {
-    if ident.as_str() == "_" {
+    if is_discard(&ident) {
         DeclareKind::Discard
     } else {
         DeclareKind::Variable(ident)
@@ -92,18 +99,22 @@ fn name_kind(ident: Ident) -> DeclareKind {
 }
 
 /// `(a, mut b, _)`: every element is a name or `_` with an optional modifier.
-fn tuple<'src, 'a, P: HasCursor<'src, 'a>>(parser: &mut P) -> AbortResult<DeclareKind> {
+fn tuple<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
+    parser: &mut P,
+) -> AbortResult<DeclareKind> {
     let open_span = parser.cursor().span();
     let items = list(parser, Symbol::RoundOpen, Symbol::RoundClose, tuple_element)?;
     if items.is_empty() {
         let kind = FaultKind::EmptyTuplePattern;
-        return Err(parser.cursor().faults_mut().error(kind, open_span));
+        return Err(fault_at(parser.cursor(), kind, open_span));
     }
 
     Ok(DeclareKind::Tuple(Arr::from_vec(items)))
 }
 
-fn tuple_element<'src, 'a, P: HasCursor<'src, 'a>>(parser: &mut P) -> AbortResult<DeclarePattern> {
+fn tuple_element<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
+    parser: &mut P,
+) -> AbortResult<DeclarePattern> {
     let modifier = modifier(parser.cursor());
     match parser.cursor().kind().clone() {
         TokenKind::Ident(ident) => {
@@ -120,7 +131,7 @@ fn tuple_element<'src, 'a, P: HasCursor<'src, 'a>>(parser: &mut P) -> AbortResul
         other => {
             let span = parser.cursor().span();
             let kind = FaultKind::ExpectedPatternStart(other.to_string().into());
-            Err(parser.cursor().faults_mut().error(kind, span))
+            Err(fault_at(parser.cursor(), kind, span))
         }
     }
 }

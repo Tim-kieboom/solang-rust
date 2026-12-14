@@ -7,12 +7,14 @@ mod import;
 #[cfg(test)]
 mod tests;
 
-pub use declaration::{enum_declaration, struct_declaration, trait_declaration, union_declaration};
-pub use function::{
-    FunctionScope, cast_definition, function, function_modifier, generics_definition, method,
-    method_block, method_block_body, parameters, visibility, visibility_restriction, where_clause,
+pub(crate) use declaration::{
+    enum_declaration, struct_declaration, trait_declaration, union_declaration,
 };
-pub use import::import;
+pub(crate) use function::{
+    FunctionScope, cast_definition, function, function_modifier, generics_definition, method,
+    method_block, method_block_body, visibility, visibility_restriction,
+};
+pub(crate) use import::import;
 
 use ast::{FaultKind, Import, StatementId};
 use tokenizer::token::keyword::Keyword;
@@ -22,23 +24,25 @@ use crate::{
     Abort, AbortResult, Progress, Scope, StatementHost, StatementStart, fault_here, recover_item,
     statement_start,
 };
+#[cfg(test)]
 use tokenizer::Cursor;
 
 /// Records "`what` is not supported yet" at the current token and returns the `Abort`. Nothing is consumed;
 /// the recovery of the caller skips the construct.
-pub fn unsupported(cursor: &mut Cursor<'_, '_, ast::Fault>, what: &str) -> Abort {
+#[cfg(test)]
+pub(crate) fn unsupported(cursor: &mut Cursor<'_, '_, ast::Fault>, what: &str) -> Abort {
     fault_here(cursor, ast::FaultKind::Unsupported(what.into()))
 }
 
 /// What an item adds to the file: statements (functions, globals), or imports (which are not statements).
 #[derive(Debug, Clone, Default)]
-pub struct Items {
+pub(crate) struct Items {
     pub statements: Vec<StatementId>,
     pub imports: Vec<Import>,
 }
 
 /// One item. A method block gives several statements, an `import` gives one import per path.
-pub fn item<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
+pub(crate) fn item<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     parser: &mut P,
 ) -> AbortResult<Items> {
     let statements = |statements: Vec<StatementId>| Items {
@@ -68,7 +72,9 @@ pub fn item<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
 
 /// Items up to the end of the file. An item that fails is recovered from (the next line starts the next
 /// item), so one fault does not hide the next item and the list always ends.
-pub fn item_list<'source, 'sinks, P: StatementHost<'source, 'sinks>>(parser: &mut P) -> Items {
+pub(crate) fn item_list<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
+    parser: &mut P,
+) -> Items {
     let mut all = Items::default();
     let mut progress = Progress::new(parser.cursor());
     while !parser.cursor().at_endfile() {

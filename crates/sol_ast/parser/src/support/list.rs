@@ -15,8 +15,8 @@ use crate::{
 };
 
 /// Whatever the parser is, the list helper only needs its cursor.
-pub trait HasCursor<'src, 'a> {
-    fn cursor(&mut self) -> &mut Cursor<'src, 'a, Fault>;
+pub(crate) trait HasCursor<'source, 'sinks> {
+    fn cursor(&mut self) -> &mut Cursor<'source, 'sinks, Fault>;
 
     /// The recursion guard of this parse.
     fn depth(&mut self) -> &mut Depth;
@@ -54,14 +54,14 @@ pub trait HasCursor<'src, 'a> {
 ///
 /// Returns `Err(Abort)` only when the list itself is broken: the opener is missing, or the file / an
 /// enclosing closer ends it before `close`. In that case the closer is not consumed.
-pub fn list<'src, 'a, P, T>(
+pub(crate) fn list<'source, 'sinks, P, T>(
     parser: &mut P,
     open: Symbol,
     close: Symbol,
     mut item: impl FnMut(&mut P) -> AbortResult<T>,
 ) -> AbortResult<Vec<T>>
 where
-    P: HasCursor<'src, 'a>,
+    P: HasCursor<'source, 'sinks>,
 {
     if !parser.cursor().eat_symbol(open) {
         return Err(expected(parser.cursor(), open.as_str()));

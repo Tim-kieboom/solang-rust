@@ -15,7 +15,7 @@ use tokenizer::{
 
 /// What encloses the list being recovered, i.e. whether a stray `}` is the enclosing block's closer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Scope {
+pub(crate) enum Scope {
     /// Inside `{ ... }`: a `}` at depth 0 ends the recovery and is **not** consumed.
     Block,
     /// Top level of a file: there is no enclosing closer, a stray `}` is skipped like any other token.
@@ -27,7 +27,7 @@ pub enum Scope {
 /// Skips until the next token is at depth 0 and either has `nl_before` (the first token of the next
 /// statement; never swallowed), or the enclosing `}` ([`Scope::Block`], not consumed). A `;` at depth 0 ends
 /// the broken statement and is consumed.
-pub fn recover_statement<F: From<TokenFault>>(
+pub(crate) fn recover_statement<F: From<TokenFault>>(
     cursor: &mut Cursor<'_, '_, F>,
     scope: Scope,
     start: usize,
@@ -37,7 +37,7 @@ pub fn recover_statement<F: From<TokenFault>>(
 
 /// Recovery in an item list: like [`recover_statement`], but a line start only ends the recovery when
 /// `is_item_start` accepts that token (items may continue on a following line at depth 0).
-pub fn recover_item<F: From<TokenFault>>(
+pub(crate) fn recover_item<F: From<TokenFault>>(
     cursor: &mut Cursor<'_, '_, F>,
     scope: Scope,
     start: usize,
@@ -52,7 +52,7 @@ pub fn recover_item<F: From<TokenFault>>(
 /// Any closer (`)`, `]`, `}`) stops it, not only the list's own, so a missing closer cannot swallow the
 /// rest of the file; the list helper decides what a mismatched closer means. It may consume nothing (when
 /// already at `,` or a closer): the list helper consumes the `,` or ends the list, so the loop still moves on.
-pub fn recover_list<F: From<TokenFault>>(cursor: &mut Cursor<'_, '_, F>, close: Symbol) {
+pub(crate) fn recover_list<F: From<TokenFault>>(cursor: &mut Cursor<'_, '_, F>, close: Symbol) {
     let mut depth = 0usize;
     while !cursor.at_endfile() {
         let kind = cursor.kind();

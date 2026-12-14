@@ -1,7 +1,7 @@
-use ast::{Import, ImportRoot, ImportTarget};
 use crate::HasCursor;
 use crate::item::import::*;
 use crate::tests::{Run, run};
+use ast::{Import, ImportRoot, ImportTarget};
 
 /// `crate.a.b`, `.net.*`, `ext.a.{this, x as y}`, ` as alias`: one import in a compact form.
 fn show(import: &Import) -> String {

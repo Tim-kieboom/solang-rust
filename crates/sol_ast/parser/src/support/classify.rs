@@ -5,6 +5,8 @@
 //! starts, and then its errors are real errors, or it does not and a different production runs.
 
 use ast::Fault;
+
+use super::{cast_starts_at, is_super};
 use tokenizer::{
     Cursor,
     token::{Token, TokenKind, keyword::Keyword, symbol::Symbol},
@@ -13,12 +15,12 @@ use tokenizer::{
 /// Longest `<`..`>` scan, so a long run of identifiers can never make the scan expensive.
 const MAX_ANGLE_SCAN: usize = 64;
 
-type FaultCursor<'src, 'a> = Cursor<'src, 'a, Fault>;
+type FaultCursor<'source, 'sinks> = Cursor<'source, 'sinks, Fault>;
 
 /// What the statement at the current token is. Modifiers, visibility and attributes are skipped to decide;
 /// the production itself parses them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum StatementStart {
+pub(crate) enum StatementStart {
     /// A statement keyword decides: `if for match return break continue import struct union enum trait`.
     Keyword(Keyword),
     /// `[mod] pattern [type] ':=' expr`, including `a :=`, `a int :=`, `v (int, int) :=`, `(a, b) :=`.
@@ -37,7 +39,7 @@ pub enum StatementStart {
 }
 
 /// Decides what starts at the current token (GRAMMAR 6, rules 1-6). Consumes nothing.
-pub fn statement_start(cursor: &mut FaultCursor) -> StatementStart {
+pub(crate) fn statement_start(cursor: &mut FaultCursor) -> StatementStart {
     let Some(mut i) = skip_prefix(cursor) else {
         return StatementStart::Expression;
     };
@@ -118,9 +120,7 @@ fn method_kind(cursor: &mut FaultCursor, i: usize) -> StatementStart {
         return StatementStart::MethodBlock;
     }
 
-    let is_this_type =
-        matches!(&cursor.nth(i).kind, TokenKind::Ident(ident) if ident.as_str() == "This");
-    if is_this_type && is_symbol(cursor, i + 1, Symbol::Dot) {
+    if cast_starts_at(cursor, i) {
         return StatementStart::Cast;
     }
 
@@ -159,7 +159,7 @@ fn after_parens(cursor: &mut FaultCursor, open: usize) -> StatementStart {
 ///
 /// All of: the `<` touches the identifier, the balanced `>` is found with only type-like tokens between,
 /// and that `>` touches a following `(`, `{` or `.`. Otherwise `<` is the comparison operator.
-pub fn generic_args_follow(cursor: &mut FaultCursor) -> bool {
+pub(crate) fn generic_args_follow(cursor: &mut FaultCursor) -> bool {
     if !cursor.at_symbol(Symbol::Lesser) || !cursor.touches_prev() {
         return false;
     }
@@ -196,7 +196,7 @@ fn skip_prefix(cursor: &mut FaultCursor) -> Option<usize> {
                     && is_symbol(cursor, i + 2, Symbol::RoundClose)
                     && match &cursor.nth(i + 1).kind {
                         TokenKind::Keyword(Keyword::Crate) => true,
-                        TokenKind::Ident(ident) => &*ident.str == "super",
+                        TokenKind::Ident(ident) => is_super(ident),
                         _ => false,
                     };
 

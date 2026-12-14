@@ -13,7 +13,7 @@
 //! - `item`: what a file holds (imports, functions, methods, struct / union / enum / trait)
 //! - `file`: the concrete parser and the `parse_file` driver
 //!
-//! Everything public is re-exported flat from the crate root.
+//! Only [`parse_file`] and [`FileParser`] are public. The helpers are re-exported flat inside the crate.
 
 mod expression;
 mod file;
@@ -24,9 +24,10 @@ mod support;
 mod tests;
 mod ty;
 
-pub use expression::*;
 pub use file::{FileParser, parse_file};
-pub use item::*;
-pub use statement::*;
-pub use support::*;
-pub use ty::{starts_type, ty, type_arguments};
+
+pub(crate) use expression::*;
+pub(crate) use item::*;
+pub(crate) use statement::*;
+pub(crate) use support::*;
+pub(crate) use ty::{starts_type, ty, type_arguments};

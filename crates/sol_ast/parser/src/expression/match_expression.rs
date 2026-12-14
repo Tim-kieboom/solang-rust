@@ -19,22 +19,23 @@ use tokenizer::{
 use utils::{collections::array::Arr, span::Span};
 
 use crate::{
-    Abort, AbortResult, ExpressionHost, Progress, expect_symbol, expected, expression,
+    Abort, AbortResult, ExpressionHost, Progress, StructLiterals, expect_symbol, expected,
+    expression,
     expression::{fold_negative_literal, starts_expression},
-    fault_here, list,
+    fault_here, is_discard, list,
 };
 
 type SourceCursor<'source, 'sinks> = Cursor<'source, 'sinks, Fault>;
 
 /// `match subject { arms }`, at the `match` keyword. An arm that fails is skipped (its fault is recorded),
 /// so one bad arm does not hide the next one.
-pub fn match_expression<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
+pub(crate) fn match_expression<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
     parser: &mut P,
 ) -> AbortResult<Match> {
     parser.cursor().bump(); // `match`
-    let subject = parser.with_struct_literals(false, expression)?;
+    let subject = parser.with_struct_literals(StructLiterals::Forbidden, expression)?;
     expect_symbol(parser.cursor(), Symbol::CurlyOpen)?;
-    let arms = parser.with_struct_literals(true, match_arms);
+    let arms = parser.with_struct_literals(StructLiterals::Allowed, match_arms);
     expect_symbol(parser.cursor(), Symbol::CurlyClose)?;
 
     Ok(Match {
@@ -174,7 +175,7 @@ fn arm_body<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
 }
 
 /// `alternative ('|' alternative)*`
-pub fn match_pattern<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
+pub(crate) fn match_pattern<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
     parser: &mut P,
 ) -> AbortResult<MatchPattern> {
     parser.nested(|parser| {
@@ -206,7 +207,7 @@ fn alternative<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
     match cursor.kind().clone() {
         TokenKind::Ident(name) => {
             cursor.bump();
-            let kind = if name.as_str() == "_" {
+            let kind = if is_discard(&name) {
                 MatchPatternKind::Wildcard
             } else {
                 MatchPatternKind::Binding(name)
