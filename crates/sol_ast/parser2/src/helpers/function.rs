@@ -1,8 +1,8 @@
 //! Functions, methods and their pieces (GRAMMAR 2.2, 2.3): visibility, modifiers, generics, parameters.
 
 use ast::{
-    FaultKind, Function, FunctionKind, Generic, InnerFunctionSignature, Mutable, Parameter, Spanned,
-    StatementId, StatementKind, ThisType, TypeModifier, TypeNode, Visibility,
+    FaultKind, Function, FunctionKind, Generic, InnerFunctionSignature, Mutable, Parameter,
+    Spanned, StatementId, StatementKind, ThisType, TypeModifier, TypeNode, Visibility,
 };
 use tokenizer::{
     Cursor,
@@ -10,11 +10,11 @@ use tokenizer::{
 };
 use utils::{collections::array::Arr, span::Span};
 
+use super::statement::{arrow_body, block, finish_statement};
 use crate::{
     Abort, AbortResult, Progress, Report, Scope, StatementHost, expect_ident, expect_symbol,
     expression, fault_here, list, modifier, recover_item, starts_type, ty,
 };
-use super::statement::{arrow_body, block, finish_statement};
 
 type SourceCursor<'source, 'sinks> = Cursor<'source, 'sinks, ast::Fault>;
 
@@ -56,7 +56,7 @@ pub fn function_modifier(cursor: &mut SourceCursor) -> TypeModifier {
     let span = cursor.span();
     match modifier(cursor) {
         TypeModifier::Mut => {
-            let kind = FaultKind::Custom("`mut` is already the default for a function".into());
+            let kind = FaultKind::ExplicitMutInFunction;
             cursor.faults_mut().warning(kind, span);
             TypeModifier::Mut
         }
@@ -88,7 +88,10 @@ pub fn generics_definition<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     })?;
 
     if generics.is_empty() {
-        return Err(fault_here(parser.cursor(), "generic parameters cannot be empty"));
+        return Err(fault_here(
+            parser.cursor(),
+            FaultKind::EmptyGenericParameters,
+        ));
     }
 
     Ok(generics)
@@ -118,9 +121,11 @@ pub fn where_clause<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
         expect_symbol(parser.cursor(), Symbol::Colon)?;
         let added = bounds(parser)?;
 
-        let Some(generic) = generics.iter_mut().find(|generic| generic.name.as_str() == name.as_str())
+        let Some(generic) = generics
+            .iter_mut()
+            .find(|generic| generic.name.as_str() == name.as_str())
         else {
-            let kind = FaultKind::Custom(format!("`{}` is not a generic parameter", name.as_str()).into());
+            let kind = FaultKind::UnknownGenericParameter(name.as_str().into());
             return Err(parser.cursor().faults_mut().error(kind, name_span));
         };
 
@@ -161,7 +166,7 @@ pub fn parameters<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
             if !allow_this || position != 0 {
                 return Err(fault_here(
                     parser.cursor(),
-                    "`this` is only allowed as the first parameter of a method",
+                    FaultKind::ThisNotFirstParameter,
                 ));
             }
             return Ok(ParameterItem::This(this));
@@ -171,7 +176,7 @@ pub fn parameters<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
         if parameter.default.is_some() {
             seen_optional = true;
         } else if seen_optional {
-            let kind = FaultKind::Custom("a required parameter cannot follow an optional one".into());
+            let kind = FaultKind::RequiredAfterOptionalParameter;
             let span = parameter.name.span;
             return Err(parser.cursor().faults_mut().error(kind, span));
         }
@@ -214,7 +219,11 @@ fn this_parameter(cursor: &mut SourceCursor) -> Option<ThisType> {
         cursor.bump();
         cursor.bump();
         cursor.bump();
-        return Some(ThisType::HAS_THIS.add(ThisType::HAS_REF).add(ThisType::HAS_MUT));
+        return Some(
+            ThisType::HAS_THIS
+                .add(ThisType::HAS_REF)
+                .add(ThisType::HAS_MUT),
+        );
     }
 
     None
@@ -250,7 +259,10 @@ pub fn function<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     let visibility = visibility(parser.cursor())?;
     if has_visibility && scope == FunctionScope::Nested {
         // a fault, but the rest still parses (GRAMMAR 4.5)
-        let _ = fault_here(parser.cursor(), "visibility is not allowed on a nested function");
+        let _ = fault_here(
+            parser.cursor(),
+            FaultKind::VisibilityNotAllowed("a nested function".into()),
+        );
     }
 
     let modifier = function_modifier(parser.cursor());
@@ -312,11 +324,21 @@ fn method_block_member<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     let is_cast = matches!(&parser.cursor().kind(), TokenKind::Ident(ident) if ident.as_str() == "This")
         && matches!(parser.cursor().nth(1).kind, TokenKind::Symbol(Symbol::Dot));
     if is_cast {
-        return Err(fault_here(parser.cursor(), "type casts are not supported yet"));
+        return Err(fault_here(
+            parser.cursor(),
+            FaultKind::Unsupported("a type cast".into()),
+        ));
     }
 
     let name = expect_ident(parser.cursor())?;
-    function_rest(parser, start, visibility, modifier, name, Some(receiver.clone()))
+    function_rest(
+        parser,
+        start,
+        visibility,
+        modifier,
+        name,
+        Some(receiver.clone()),
+    )
 }
 
 /// Everything after the name. `receiver` is the type of a method.
@@ -348,7 +370,7 @@ fn function_rest<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     } else if parser.cursor().at_symbol(Symbol::Arrow) {
         arrow_body(parser)?
     } else {
-        return Err(fault_here(parser.cursor(), "expected a function body: `{` or `=>`"));
+        return Err(fault_here(parser.cursor(), FaultKind::ExpectedFunctionBody));
     };
 
     finish_statement(parser.cursor())?;
@@ -388,7 +410,10 @@ mod tests {
         left: String,
     }
 
-    fn outcome(source: &str, parse: impl FnOnce(&mut crate::helpers::testing::Host) -> AbortResult<Vec<StatementId>>) -> Outcome {
+    fn outcome(
+        source: &str,
+        parse: impl FnOnce(&mut crate::helpers::testing::Host) -> AbortResult<Vec<StatementId>>,
+    ) -> Outcome {
         let Run {
             result,
             faults,
@@ -412,7 +437,9 @@ mod tests {
     }
 
     fn parse_function(source: &str) -> Outcome {
-        outcome(source, |parser| function(parser, FunctionScope::File).map(|id| vec![id]))
+        outcome(source, |parser| {
+            function(parser, FunctionScope::File).map(|id| vec![id])
+        })
     }
 
     fn parse_method(source: &str) -> Outcome {
@@ -437,7 +464,11 @@ mod tests {
         let result = parse_function(source);
         assert_eq!(result.shown, "<abort>", "{source}");
         assert_eq!(result.faults.len(), 1, "{source}: {:?}", result.faults);
-        assert!(result.faults[0].1.contains(needle), "{source}: {:?}", result.faults);
+        assert!(
+            result.faults[0].1.contains(needle),
+            "{source}: {:?}",
+            result.faults
+        );
     }
 
     #[test]
@@ -452,7 +483,10 @@ mod tests {
         );
         assert_eq!(ok_function("add() {}"), "(fn mut add() none {})");
         assert_eq!(ok_function("add() => 1"), "(fn mut add() none {(expr 1)})");
-        assert_eq!(ok_function("add(a int,) => 1"), "(fn mut add(a:int) none {(expr 1)})");
+        assert_eq!(
+            ok_function("add(a int,) => 1"),
+            "(fn mut add(a:int) none {(expr 1)})"
+        );
         assert_eq!(
             ok_function("add(\n a int,\n b &mut int,\n) int => a"),
             "(fn mut add(a:int, b:&mut int) int {(expr a)})"
@@ -461,10 +495,19 @@ mod tests {
 
     #[test]
     fn visibility_and_modifiers() {
-        assert_eq!(ok_function("const add(a int) int => a"), "(fn const add(a:int) int {(expr a)})");
+        assert_eq!(
+            ok_function("const add(a int) int => a"),
+            "(fn const add(a:int) int {(expr a)})"
+        );
         assert_eq!(ok_function("pub add() {}"), "(fn pub mut add() none {})");
-        assert_eq!(ok_function("pub(crate) add() {}"), "(fn pub(crate) mut add() none {})");
-        assert_eq!(ok_function("pub(super) add() {}"), "(fn pub(super) mut add() none {})");
+        assert_eq!(
+            ok_function("pub(crate) add() {}"),
+            "(fn pub(crate) mut add() none {})"
+        );
+        assert_eq!(
+            ok_function("pub(super) add() {}"),
+            "(fn pub(super) mut add() none {})"
+        );
         assert_eq!(
             ok_function("pub(crate) const add(a int, b int) int => a + b"),
             "(fn pub(crate) const add(a:int, b:int) int {(expr (+ a b))})"
@@ -477,13 +520,16 @@ mod tests {
         assert_eq!(result.shown, "(fn mut add(a:int) int {(expr a)})");
         assert_eq!(result.faults.len(), 1);
         assert_eq!(result.faults[0].0, FaultMode::Warning);
-        assert!(result.faults[0].1.contains("already the default"));
+        assert!(result.faults[0].1.contains("not needed"));
         assert_eq!(result.left, "");
     }
 
     #[test]
     fn generics_and_bounds() {
-        assert_eq!(ok_function("add<T>(a T) T => a"), "(fn mut add<T>(a:T) T {(expr a)})");
+        assert_eq!(
+            ok_function("add<T>(a T) T => a"),
+            "(fn mut add<T>(a:T) T {(expr a)})"
+        );
         assert_eq!(
             ok_function("add<T, U>(a T, b U) => a"),
             "(fn mut add<T,U>(a:T, b:U) none {(expr a)})"
@@ -516,8 +562,14 @@ mod tests {
             ok_function("add<T>(a T) where T: A, { }"),
             "(fn mut add<T:A>(a:T) none {})"
         );
-        fails_function("add<T>(a T) where U: Display => a", "not a generic parameter");
-        fails_function("add(a int) where T: Display => a", "not a generic parameter");
+        fails_function(
+            "add<T>(a T) where U: Display => a",
+            "not a generic parameter",
+        );
+        fails_function(
+            "add(a int) where T: Display => a",
+            "not a generic parameter",
+        );
     }
 
     #[test]
@@ -552,13 +604,22 @@ mod tests {
         let result = parse_function("add(a, b) int => a");
         assert_eq!(result.shown, "(fn mut add() int {(expr a)})");
         assert_eq!(result.faults.len(), 2);
-        assert!(result.faults.iter().all(|(_, message)| message.contains("expected type")));
+        assert!(
+            result
+                .faults
+                .iter()
+                .all(|(_, message)| message.contains("expected type"))
+        );
 
         // `this` outside a method
         let result = parse_function("add(this, a int) => 1");
         assert_eq!(result.shown, "(fn mut add(a:int) none {(expr 1)})");
         assert_eq!(result.faults.len(), 1);
-        assert!(result.faults[0].1.contains("only allowed as the first parameter of a method"));
+        assert!(
+            result.faults[0]
+                .1
+                .contains("only allowed as the first parameter of a method")
+        );
 
         let result = parse_function("add(a int, &this) => 1");
         assert_eq!(result.shown, "(fn mut add(a:int) none {(expr 1)})");
@@ -573,7 +634,10 @@ mod tests {
 
     #[test]
     fn methods() {
-        assert_eq!(ok_method("u8::max() u8 => 255"), "(fn mut u8::max() u8 {(expr 255)})");
+        assert_eq!(
+            ok_method("u8::max() u8 => 255"),
+            "(fn mut u8::max() u8 {(expr 255)})"
+        );
         assert_eq!(
             ok_method("Data::value(&this) int => 1"),
             "(fn mut Data::value(&this) int {(expr 1)})"
@@ -619,29 +683,41 @@ mod tests {
 
         let result = outcome("Data::{ a() {}; b() {} }", |parser| method_block(parser));
         assert!(result.faults.is_empty(), "{:?}", result.faults);
-        assert_eq!(result.shown, "(fn mut Data::a() none {}) | (fn mut Data::b() none {})");
+        assert_eq!(
+            result.shown,
+            "(fn mut Data::a() none {}) | (fn mut Data::b() none {})"
+        );
 
         let result = outcome("Data::{ }", |parser| method_block(parser));
         assert!(result.faults.is_empty());
         assert_eq!(result.shown, "");
 
-        let result = outcome("Data::{ pub const a() => 1 }", |parser| method_block(parser));
+        let result = outcome("Data::{ pub const a() => 1 }", |parser| {
+            method_block(parser)
+        });
         assert_eq!(result.shown, "(fn pub const Data::a() none {(expr 1)})");
     }
 
     #[test]
     fn a_bad_member_does_not_lose_the_others() {
-        let result = outcome("Data::{ a() {}\n 1\n b() {} }", |parser| method_block(parser));
+        let result = outcome("Data::{ a() {}\n 1\n b() {} }", |parser| {
+            method_block(parser)
+        });
         assert_eq!(result.faults.len(), 1, "{:?}", result.faults);
-        assert_eq!(result.shown, "(fn mut Data::a() none {}) | (fn mut Data::b() none {})");
+        assert_eq!(
+            result.shown,
+            "(fn mut Data::a() none {}) | (fn mut Data::b() none {})"
+        );
         assert_eq!(result.left, "");
     }
 
     #[test]
     fn a_cast_in_a_method_block_is_unsupported_for_now() {
-        let result = outcome("Data::{ This.(x int) => 1\n a() {} }", |parser| method_block(parser));
+        let result = outcome("Data::{ This.(x int) => 1\n a() {} }", |parser| {
+            method_block(parser)
+        });
         assert_eq!(result.faults.len(), 1);
-        assert!(result.faults[0].1.contains("casts"));
+        assert!(result.faults[0].1.contains("cast"));
         assert_eq!(result.shown, "(fn mut Data::a() none {})");
     }
 
@@ -655,31 +731,52 @@ mod tests {
     #[test]
     fn visibility_forms() {
         let parse = |source: &str| {
-            let Run { result, left, faults } = run(source, |parser| visibility(parser.cursor()));
+            let Run {
+                result,
+                left,
+                faults,
+            } = run(source, |parser| visibility(parser.cursor()));
             (result, left, faults.len())
         };
 
         assert_eq!(parse("a"), (Ok(Visibility::Private), "a".to_string(), 0));
         assert_eq!(parse("pub a"), (Ok(Visibility::Pub), "a".to_string(), 0));
-        assert_eq!(parse("pub(crate) a"), (Ok(Visibility::PubCrate), "a".to_string(), 0));
-        assert_eq!(parse("pub(super) a"), (Ok(Visibility::PubSuper), "a".to_string(), 0));
-        assert_eq!(parse("pub ( crate ) a"), (Ok(Visibility::PubCrate), "a".to_string(), 0));
+        assert_eq!(
+            parse("pub(crate) a"),
+            (Ok(Visibility::PubCrate), "a".to_string(), 0)
+        );
+        assert_eq!(
+            parse("pub(super) a"),
+            (Ok(Visibility::PubSuper), "a".to_string(), 0)
+        );
+        assert_eq!(
+            parse("pub ( crate ) a"),
+            (Ok(Visibility::PubCrate), "a".to_string(), 0)
+        );
         // a `(` that is not a restriction belongs to what follows
-        assert_eq!(parse("pub (int, int) a"), (Ok(Visibility::Pub), "( int , int ) a".to_string(), 0));
+        assert_eq!(
+            parse("pub (int, int) a"),
+            (Ok(Visibility::Pub), "( int , int ) a".to_string(), 0)
+        );
         assert!(parse("pub(crate a").0.is_err());
     }
 
     #[test]
     fn this_parameter_forms() {
-        let parse = |source: &str| {
-            run(source, |parser| this_parameter(parser.cursor())).result
-        };
+        let parse = |source: &str| run(source, |parser| this_parameter(parser.cursor())).result;
 
         assert_eq!(parse("this"), Some(ThisType::HAS_THIS));
-        assert_eq!(parse("&this"), Some(ThisType::HAS_THIS.add(ThisType::HAS_REF)));
+        assert_eq!(
+            parse("&this"),
+            Some(ThisType::HAS_THIS.add(ThisType::HAS_REF))
+        );
         assert_eq!(
             parse("&mut this"),
-            Some(ThisType::HAS_THIS.add(ThisType::HAS_REF).add(ThisType::HAS_MUT))
+            Some(
+                ThisType::HAS_THIS
+                    .add(ThisType::HAS_REF)
+                    .add(ThisType::HAS_MUT)
+            )
         );
         assert_eq!(parse("a"), None);
         assert_eq!(parse("&a"), None);
@@ -694,7 +791,9 @@ mod tests {
     fn every_prefix_of_a_function_terminates() {
         let source = "pub(crate) const add<T: A + B, U>(a T, b &mut U = 1) List<int> where T: C { x := 1\n return a }";
         for end in 0..=source.len() {
-            let _ = run(&source[..end], |parser| function(parser, FunctionScope::File).is_ok());
+            let _ = run(&source[..end], |parser| {
+                function(parser, FunctionScope::File).is_ok()
+            });
             let _ = run(&source[..end], |parser| method_block(parser).is_ok());
         }
     }

@@ -129,12 +129,12 @@ fn range<'src, 'a, P: ExpressionHost<'src, 'a>>(
     if inclusive && end.is_none() {
         return Err(fault_here(
             parser.cursor(),
-            "an inclusive range `..=` needs an end",
+            FaultKind::InclusiveRangeWithoutEnd,
         ));
     }
 
     if is_range_operator(parser.cursor().kind()) {
-        return Err(fault_here(parser.cursor(), "ranges cannot be chained"));
+        return Err(fault_here(parser.cursor(), FaultKind::ChainedRange));
     }
 
     let mut span = operator.span;
@@ -201,10 +201,7 @@ pub fn binary<'src, 'a, P: ExpressionHost<'src, 'a>>(
                     next.precedence() == precedence && next.assoc() == Assoc::None
                 });
             if chained {
-                return Err(fault_here(
-                    parser.cursor(),
-                    "this operator cannot be chained",
-                ));
+                return Err(fault_here(parser.cursor(), FaultKind::ChainedOperator));
             }
         }
     }
@@ -342,7 +339,7 @@ fn negative_literal<'src, 'a, P: ExpressionHost<'src, 'a>>(
                 cursor.bump();
                 cursor.bump();
                 let span = minus.span.combine(number.span);
-                let kind = FaultKind::Custom("integer literal out of range".into());
+                let kind = FaultKind::IntegerOutOfRange;
                 return Err(cursor.faults_mut().error(kind, span));
             }
         },
@@ -415,10 +412,7 @@ fn member<'src, 'a, P: ExpressionHost<'src, 'a>>(
         }
         TokenKind::Ident(name) => name,
         _ => {
-            return Err(fault_here(
-                parser.cursor(),
-                "expected a member name after `.`",
-            ));
+            return Err(fault_here(parser.cursor(), FaultKind::ExpectedMemberName));
         }
     };
 
@@ -450,7 +444,7 @@ fn index<'src, 'a, P: ExpressionHost<'src, 'a>>(
 ) -> AbortResult<ExpressionId> {
     parser.cursor().bump(); // `[`
     if parser.cursor().at_symbol(Symbol::SquareClose) {
-        return Err(fault_here(parser.cursor(), "an index cannot be empty"));
+        return Err(fault_here(parser.cursor(), FaultKind::EmptyIndex));
     }
 
     let index = expression(parser)?;
@@ -500,7 +494,7 @@ fn argument<'src, 'a, P: ExpressionHost<'src, 'a>>(
     let start = parser.cursor().span();
     let value = expression(parser)?;
     if *seen_named {
-        let kind = FaultKind::Custom("a positional argument cannot follow a named argument".into());
+        let kind = FaultKind::PositionalAfterNamed;
         return Err(parser.cursor().faults_mut().error(kind, start));
     }
 
@@ -800,8 +794,8 @@ mod tests {
 
     #[test]
     fn missing_operands_are_one_fault() {
-        fails("", "expected an expression");
-        fails("+", "expected an expression");
+        fails("", "`an expression`");
+        fails("+", "`an expression`");
         let (_, _, faults) = parse("a +");
         assert_eq!(faults.len(), 1);
         let (_, _, faults) = parse("-");

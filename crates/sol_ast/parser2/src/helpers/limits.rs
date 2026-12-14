@@ -28,7 +28,7 @@ impl Depth {
     /// (without entering, so the caller must not call `leave`).
     pub fn enter(&mut self, diag: &mut Diagnostics, span: Span) -> AbortResult<()> {
         if self.level >= MAX_DEPTH {
-            let kind = FaultKind::Custom("nested too deeply".into());
+            let kind = FaultKind::NestedTooDeeply;
             return Err(diag.error(kind, span));
         }
 

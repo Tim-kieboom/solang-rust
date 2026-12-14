@@ -1,16 +1,16 @@
 //! Primary expressions (GRAMMAR 5): what a unary/binary/postfix chain is built from.
 
 use ast::{
-    DeclarePattern, ExpressionId, ExpressionKind, For, ForKind, If, IfBranch,
+    DeclarePattern, ExpressionId, ExpressionKind, FaultKind, For, ForKind, If, IfBranch,
     VariablePattern,
 };
 use tokenizer::token::{Ident, Literal, TokenKind, keyword::Keyword, symbol::Symbol};
 
-use crate::{
-    AbortResult, HasCursor, binding_pattern, block, call_args, expected,
-    expression, fault_here, generic_args_follow,
-};
 use crate::file::FileParser;
+use crate::{
+    AbortResult, HasCursor, binding_pattern, block, call_args, expected, expression, fault_here,
+    generic_args_follow,
+};
 
 impl<'source, 'sinks> FileParser<'source, 'sinks> {
     /// One primary expression. Constructs that have no AST yet (tuple/array literals, `match`) are one
@@ -35,12 +35,13 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
                 let body = block(self)?;
                 Ok(self.alloc_kind(ExpressionKind::Body(body), self.span_from(start)))
             }
-            TokenKind::Symbol(Symbol::SquareOpen) => {
-                Err(fault_here(&mut self.cursor, "array literals are not supported yet"))
-            }
+            TokenKind::Symbol(Symbol::SquareOpen) => Err(fault_here(
+                &mut self.cursor,
+                FaultKind::Unsupported("an array literal".into()),
+            )),
             TokenKind::Symbol(Symbol::Dot) => Err(fault_here(
                 &mut self.cursor,
-                "tuple literals are not supported yet",
+                FaultKind::Unsupported("a tuple literal".into()),
             )),
             _ => Err(expected(&mut self.cursor, "an expression")),
         }
@@ -68,7 +69,10 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
                 let looping = parser.for_expression()?;
                 Ok(parser.alloc_kind(ExpressionKind::For(looping), parser.span_from(span)))
             }),
-            Keyword::Match => Err(fault_here(&mut self.cursor, "`match` is not supported yet")),
+            Keyword::Match => Err(fault_here(
+                &mut self.cursor,
+                FaultKind::Unsupported("`match`".into()),
+            )),
             _ => Err(expected(&mut self.cursor, "an expression")),
         }
     }
@@ -95,7 +99,7 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
             // `f<int>(x)`: there is no place for the arguments in `Call` yet
             return Err(fault_here(
                 cursor,
-                "generic arguments on a call are not supported yet",
+                FaultKind::Unsupported("a call with generic arguments".into()),
             ));
         }
 
@@ -121,10 +125,7 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
 
         let inner = expression(self)?;
         if self.cursor.at_symbol(Symbol::Comma) {
-            return Err(fault_here(
-                &mut self.cursor,
-                "a tuple is written `.(a, b)`, `(a, b)` is not an expression",
-            ));
+            return Err(fault_here(&mut self.cursor, FaultKind::ParenthesizedTuple));
         }
 
         crate::expect_symbol(&mut self.cursor, Symbol::RoundClose)?;
@@ -139,7 +140,9 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
 
         let branch = if self.cursor.eat(&TokenKind::Keyword(Keyword::Else)) {
             if self.cursor.at(&TokenKind::Keyword(Keyword::If)) {
-                Some(IfBranch::If(Box::new(self.nested(|parser| parser.if_expression())?)))
+                Some(IfBranch::If(Box::new(
+                    self.nested(|parser| parser.if_expression())?,
+                )))
             } else {
                 Some(IfBranch::Else(block(self)?))
             }
@@ -168,7 +171,7 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
 
         if self.cursor.at(&TokenKind::Keyword(Keyword::Limit)) {
             // a fault, but the rest of the loop still parses
-            let _ = fault_here(&mut self.cursor, "`limit` is not supported yet");
+            let _ = fault_here(&mut self.cursor, FaultKind::Unsupported("`limit`".into()));
             self.cursor.bump();
             expression(self)?;
         }

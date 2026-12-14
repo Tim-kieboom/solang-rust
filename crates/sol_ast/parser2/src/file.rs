@@ -137,13 +137,23 @@ mod tests {
         let mut context = GlobalContext::new();
         let crate_id = context.root();
         let mut factory = SharedStrFactory::new();
-        let file = parse_file(source.as_bytes(), FileId::ERROR, crate_id, &mut context, &mut factory)
-            .unwrap_or_else(|fault| panic!("{source:?}: {fault:?}"));
+        let file = parse_file(
+            source.as_bytes(),
+            FileId::ERROR,
+            crate_id,
+            &mut context,
+            &mut factory,
+        )
+        .unwrap_or_else(|fault| panic!("{source:?}: {fault:?}"));
 
         let krate = context.root_crate();
         Parsed {
             code: file_to_code(krate, &file),
-            faults: krate.faults.iter().map(|fault| fault.kind.to_string()).collect(),
+            faults: krate
+                .faults
+                .iter()
+                .map(|fault| fault.kind.to_string())
+                .collect(),
             items: file.items.len(),
         }
     }
@@ -176,7 +186,14 @@ mod tests {
         let mut context = GlobalContext::new();
         let crate_id = context.root();
         let mut factory = SharedStrFactory::new();
-        let file = parse_file(b"f() {}", FileId::ERROR, crate_id, &mut context, &mut factory).unwrap();
+        let file = parse_file(
+            b"f() {}",
+            FileId::ERROR,
+            crate_id,
+            &mut context,
+            &mut factory,
+        )
+        .unwrap();
         assert_eq!(file.id, FileId::ERROR);
         assert_eq!(file.items.len(), 1);
         assert_eq!(file.imports.len(), 0);
@@ -186,7 +203,13 @@ mod tests {
     fn an_unknown_crate_is_an_error() {
         let mut context = GlobalContext::new();
         let mut factory = SharedStrFactory::new();
-        let result = parse_file(b"", FileId::ERROR, CrateId::ERROR, &mut context, &mut factory);
+        let result = parse_file(
+            b"",
+            FileId::ERROR,
+            CrateId::ERROR,
+            &mut context,
+            &mut factory,
+        );
         assert!(result.is_err());
     }
 
@@ -207,7 +230,10 @@ mod tests {
         assert_eq!(body("g(1, x: 2)"), "f() none {\n    g(1, x: 2)\n}");
         assert_eq!(body("this"), "f() none {\n    this\n}");
         assert_eq!(body("_"), "f() none {\n    _\n}");
-        assert_eq!(body("{ a\n b }"), "f() none {\n    {\n        a\n        b\n    }\n}");
+        assert_eq!(
+            body("{ a\n b }"),
+            "f() none {\n    {\n        a\n        b\n    }\n}"
+        );
     }
 
     #[test]
@@ -264,8 +290,8 @@ mod tests {
     #[test]
     fn unsupported_primaries_are_one_fault_each() {
         for (source, needle) in [
-            ("f() { x := [1, 2]\n }", "array literals"),
-            ("f() { x := .(1, 2)\n }", "tuple literals"),
+            ("f() { x := [1, 2]\n }", "array literal"),
+            ("f() { x := .(1, 2)\n }", "tuple literal"),
             ("f() { x := (1, 2)\n }", "`.(a, b)`"),
             ("f() { x := match a { }\n }", "`match`"),
             ("f() { x := g<int>(1)\n }", "generic arguments"),
@@ -294,9 +320,8 @@ mod tests {
 
     #[test]
     fn all_items_of_a_file_are_returned_in_order() {
-        let parsed = parse(
-            "const MAX u8 := 10\nData::{\n a(&this) => 1\n b(&this) => 2\n}\nmain() {}\n",
-        );
+        let parsed =
+            parse("const MAX u8 := 10\nData::{\n a(&this) => 1\n b(&this) => 2\n}\nmain() {}\n");
         assert!(parsed.faults.is_empty(), "{:?}", parsed.faults);
         assert_eq!(parsed.items, 4);
     }
@@ -305,7 +330,12 @@ mod tests {
     fn deep_nesting_is_a_fault_not_a_stack_overflow() {
         let source = format!("f() => {}1{}", "(".repeat(5000), ")".repeat(5000));
         let faults = faults_of(&source);
-        assert!(faults.iter().any(|fault| fault.contains("nested too deeply")), "{faults:?}");
+        assert!(
+            faults
+                .iter()
+                .any(|fault| fault.contains("nested too deeply")),
+            "{faults:?}"
+        );
 
         let source = format!("f() {}{}", "{ if a ".repeat(2000), "}".repeat(2000));
         let faults = faults_of(&source);
@@ -326,7 +356,21 @@ mod tests {
 
     #[test]
     fn garbage_terminates() {
-        for source in ["} ) ] ( {", "{{{{", "))))", "f(", "f() {", "if", "for", "a b c d", "::", "<>", "f<", ".. ..", "@@@"] {
+        for source in [
+            "} ) ] ( {",
+            "{{{{",
+            "))))",
+            "f(",
+            "f() {",
+            "if",
+            "for",
+            "a b c d",
+            "::",
+            "<>",
+            "f<",
+            ".. ..",
+            "@@@",
+        ] {
             let _ = parse(source);
         }
     }

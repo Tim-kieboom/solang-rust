@@ -45,8 +45,9 @@ impl Report for Vec<Fault> {
 mod tests {
     use super::*;
 
-    fn custom(msg: &str) -> FaultKind {
-        FaultKind::Custom(msg.into())
+    /// A fault whose message is easy to recognise: "`<name>` is not supported yet".
+    fn custom(name: &str) -> FaultKind {
+        FaultKind::Unsupported(name.into())
     }
 
     #[test]
@@ -74,7 +75,10 @@ mod tests {
         diag.warning(custom("first"), Span::new_error());
         let _ = diag.error(custom("second"), Span::new_error());
         let msgs: Vec<_> = diag.iter().map(|f| f.kind.to_string()).collect();
-        assert_eq!(msgs, ["first", "second"]);
+        assert_eq!(
+            msgs,
+            ["first is not supported yet", "second is not supported yet"]
+        );
     }
 
     #[test]

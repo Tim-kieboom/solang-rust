@@ -99,7 +99,7 @@ fn named<'src, 'a, P: HasCursor<'src, 'a>>(parser: &mut P, name: Ident) -> Abort
     let args_span = parser.cursor().span();
     let args = list(parser, Symbol::Lesser, Symbol::Greater, ty)?;
     if args.is_empty() {
-        let kind = FaultKind::Custom("type arguments cannot be empty".into());
+        let kind = FaultKind::EmptyTypeArguments;
         return Err(parser.cursor().faults_mut().error(kind, args_span));
     }
 
@@ -120,7 +120,7 @@ fn tuple<'src, 'a, P: HasCursor<'src, 'a>>(parser: &mut P) -> AbortResult<TypeNo
     let items = list(parser, Symbol::RoundOpen, Symbol::RoundClose, tuple_item)?;
     if items.is_empty() {
         // there is no spelling `()`, the unit type is `none`
-        let kind = FaultKind::Custom("`()` is not a type, use `none`".into());
+        let kind = FaultKind::UnitIsNotAType;
         return Err(parser.cursor().faults_mut().error(kind, open_span));
     }
 
@@ -129,7 +129,7 @@ fn tuple<'src, 'a, P: HasCursor<'src, 'a>>(parser: &mut P) -> AbortResult<TypeNo
         .filter(|item| matches!(item, TupleItem::Named(_)))
         .count();
     if named_count != 0 && named_count != items.len() {
-        let kind = FaultKind::Custom("a tuple type is either all named or none named".into());
+        let kind = FaultKind::MixedTupleTypeNames;
         return Err(parser.cursor().faults_mut().error(kind, open_span));
     }
 
@@ -189,10 +189,7 @@ fn array<'src, 'a, P: HasCursor<'src, 'a>>(parser: &mut P) -> AbortResult<TypeNo
             }
         }
         _ => {
-            return Err(fault_here(
-                parser.cursor(),
-                "expected an array length, `_`, `&`, `dyn` or `]`",
-            ));
+            return Err(fault_here(parser.cursor(), FaultKind::ExpectedArrayLength));
         }
     };
 

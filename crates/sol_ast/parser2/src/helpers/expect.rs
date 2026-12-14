@@ -31,12 +31,10 @@ pub fn expected_one_of(cursor: &mut Cur, close: &str) -> Abort {
     cursor.faults_mut().error(kind, span)
 }
 
-/// Records a fault with a free-form message at the current token.
-pub fn fault_here(cursor: &mut Cur, message: &str) -> Abort {
+/// Records `kind` as a fault at the current token and returns the `Abort`.
+pub fn fault_here(cursor: &mut Cur, kind: FaultKind) -> Abort {
     let span = cursor.span();
-    cursor
-        .faults_mut()
-        .error(FaultKind::Custom(message.into()), span)
+    cursor.faults_mut().error(kind, span)
 }
 
 /// Consumes `symbol`, or records a fault and returns `Abort` (nothing consumed).

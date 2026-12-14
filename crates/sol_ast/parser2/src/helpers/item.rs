@@ -1,20 +1,20 @@
 //! Items at the top level of a file (GRAMMAR 2): the dispatch, the item list, and what is not supported yet.
 
-use ast::StatementId;
+use ast::{FaultKind, StatementId};
 use tokenizer::token::keyword::Keyword;
 
+use super::function::{FunctionScope, function, method, method_block};
+use super::statement::{DeclareScope, declare};
 use crate::{
     Abort, AbortResult, Progress, Scope, StatementHost, StatementStart, fault_here, recover_item,
     statement_start,
 };
-use super::function::{FunctionScope, function, method, method_block};
-use super::statement::{DeclareScope, declare};
 use tokenizer::Cursor;
 
 /// Records "`what` is not supported yet" at the current token and returns the `Abort`. Nothing is consumed;
 /// the recovery of the caller skips the construct.
 pub fn unsupported(cursor: &mut Cursor<'_, '_, ast::Fault>, what: &str) -> Abort {
-    fault_here(cursor, &format!("{what} is not supported yet"))
+    fault_here(cursor, ast::FaultKind::Unsupported(what.into()))
 }
 
 /// One item. A method block gives several statements, everything else one.
@@ -26,16 +26,15 @@ pub fn item<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
         StatementStart::Method => Ok(vec![method(parser)?]),
         StatementStart::MethodBlock => method_block(parser),
         StatementStart::Declare => Ok(vec![declare(parser, DeclareScope::Global)?]),
-        StatementStart::Cast => Err(unsupported(parser.cursor(), "type casts")),
+        StatementStart::Cast => Err(unsupported(parser.cursor(), "a type cast")),
         StatementStart::Keyword(Keyword::Import) => Err(unsupported(parser.cursor(), "`import`")),
         StatementStart::Keyword(Keyword::Struct) => Err(unsupported(parser.cursor(), "`struct`")),
         StatementStart::Keyword(Keyword::Union) => Err(unsupported(parser.cursor(), "`union`")),
         StatementStart::Keyword(Keyword::Enum) => Err(unsupported(parser.cursor(), "`enum`")),
         StatementStart::Keyword(Keyword::Trait) => Err(unsupported(parser.cursor(), "`trait`")),
-        StatementStart::Keyword(_) | StatementStart::Expression => Err(fault_here(
-            parser.cursor(),
-            "expected an item (a function, method, global, ...) at the top level of a file",
-        )),
+        StatementStart::Keyword(_) | StatementStart::Expression => {
+            Err(fault_here(parser.cursor(), FaultKind::ExpectedItem))
+        }
     }
 }
 
@@ -80,7 +79,9 @@ mod tests {
             left,
         } = run(source, |parser| {
             let ids = item_list(parser);
-            ids.iter().map(|id| parser.show_statement(*id)).collect::<Vec<_>>()
+            ids.iter()
+                .map(|id| parser.show_statement(*id))
+                .collect::<Vec<_>>()
         });
         Outcome {
             shown: result,
@@ -114,7 +115,10 @@ mod tests {
         assert_eq!(items[3], "(fn mut Data::value(&this) int {(expr 1)})");
         assert_eq!(items[4], "(fn mut Data::set(&mut this, v:int) none {})");
         assert_eq!(items[5], "(fn mut Data::reset(&mut this) none {})");
-        assert_eq!(items[6], "(fn mut main() none {(declare x (call add 1 2))})");
+        assert_eq!(
+            items[6],
+            "(fn mut main() none {(declare x (call add 1 2))})"
+        );
     }
 
     #[test]
@@ -153,11 +157,15 @@ mod tests {
             ("enum E(A, B)", "`enum`"),
             ("trait T { }", "`trait`"),
             ("import crate.a", "`import`"),
-            ("Data::This.(x int) => 1", "casts"),
+            ("Data::This.(x int) => 1", "cast"),
         ] {
             let outcome = parse_file(&format!("{source}\nf() {{}}"));
             assert_eq!(outcome.faults.len(), 1, "{source}: {:?}", outcome.faults);
-            assert!(outcome.faults[0].contains(what), "{source}: {:?}", outcome.faults);
+            assert!(
+                outcome.faults[0].contains(what),
+                "{source}: {:?}",
+                outcome.faults
+            );
             assert!(outcome.faults[0].contains("not supported yet"), "{source}");
             assert_eq!(outcome.shown, ["(fn mut f() none {})"], "{source}");
             assert_eq!(outcome.left, "");
@@ -169,19 +177,28 @@ mod tests {
         for source in ["a + b", "return 1", "x = 1", "if x { }"] {
             let outcome = parse_file(&format!("{source}\nf() {{}}"));
             assert_eq!(outcome.faults.len(), 1, "{source}: {:?}", outcome.faults);
-            assert!(outcome.faults[0].contains("expected an item"), "{source}: {:?}", outcome.faults);
+            assert!(
+                outcome.faults[0].contains("expected an item"),
+                "{source}: {:?}",
+                outcome.faults
+            );
             assert_eq!(outcome.shown, ["(fn mut f() none {})"], "{source}");
         }
     }
 
     #[test]
     fn a_fault_inside_an_item_does_not_hide_the_next_item() {
-        let outcome = parse_file("add(a int) int => a b\nsub() {}\nmul(a int,, b int) {}\ndiv() {}");
+        let outcome =
+            parse_file("add(a int) int => a b\nsub() {}\nmul(a int,, b int) {}\ndiv() {}");
         // `add`: junk after the body. `mul`: an empty parameter slot, `mul` itself is kept
         assert_eq!(outcome.faults.len(), 2, "{:?}", outcome.faults);
         assert_eq!(
             outcome.shown,
-            ["(fn mut sub() none {})", "(fn mut mul(a:int, b:int) none {})", "(fn mut div() none {})"]
+            [
+                "(fn mut sub() none {})",
+                "(fn mut mul(a:int, b:int) none {})",
+                "(fn mut div() none {})"
+            ]
         );
         assert_eq!(outcome.left, "");
     }
@@ -190,7 +207,11 @@ mod tests {
     fn faults_in_a_body_do_not_hide_the_following_items() {
         let outcome = parse_file("f() {\n a := \n b := 1 2\n}\ng() {}");
         assert!(outcome.faults.len() >= 1);
-        assert!(outcome.shown.contains(&"(fn mut g() none {})".to_string()), "{:?}", outcome.shown);
+        assert!(
+            outcome.shown.contains(&"(fn mut g() none {})".to_string()),
+            "{:?}",
+            outcome.shown
+        );
     }
 
     #[test]

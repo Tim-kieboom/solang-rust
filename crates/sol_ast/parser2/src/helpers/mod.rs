@@ -23,17 +23,17 @@ pub use expression::{
     ExpressionHost, assign_operator, binary, binary_operator, call_args, expression, postfix,
     starts_expression, unary,
 };
+pub use function::{
+    FunctionScope, function, function_modifier, generics_definition, method, method_block,
+    parameters, visibility, where_clause,
+};
+pub use item::{item, item_list, unsupported};
 pub use limits::{Depth, MAX_DEPTH, Progress};
 pub use list::{HasCursor, list};
 pub use pattern::{binding_pattern, declare_pattern, modifier};
 pub use recover::{Scope, recover_item, recover_list, recover_statement};
-pub use ty::{starts_type, ty};
-pub use function::{
-    FunctionScope, function, function_modifier, generics_definition, method, method_block, parameters,
-    visibility, where_clause,
-};
-pub use item::{item, item_list, unsupported};
 pub use statement::{
-    DeclareScope, StatementHost, arrow_body, at_statement_end, block, declare, finish_statement, statement,
-    statement_list,
+    DeclareScope, StatementHost, arrow_body, at_statement_end, block, declare, finish_statement,
+    statement, statement_list,
 };
+pub use ty::{starts_type, ty};

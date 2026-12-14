@@ -2,8 +2,8 @@
 
 use ast::{
     ArrayKind, Body, BodyId, DeclareKind, DeclarePattern, Expression, ExpressionId, ExpressionKind,
-    Fault, FaultKind, Function, FunctionId, FunctionKind, Spanned, Statement, StatementId,
-    StatementKind, ThisType, TypeModifier, TypeNode, VariablePattern, Visibility,
+    Fault, Function, FunctionId, FunctionKind, Spanned, Statement, StatementId, StatementKind,
+    ThisType, TypeModifier, TypeNode, VariablePattern, Visibility,
 };
 use tokenizer::{
     Cursor,
@@ -14,9 +14,7 @@ use utils::{
     span::{FileId, Span},
 };
 
-use crate::{
-    AbortResult, Depth, ExpressionHost, HasCursor, Report, StatementHost, call_args, expression,
-};
+use crate::{AbortResult, Depth, ExpressionHost, HasCursor, StatementHost, call_args, expression};
 
 pub struct Host<'src, 'a> {
     pub cur: Cursor<'src, 'a, Fault>,
@@ -60,7 +58,11 @@ impl<'src, 'a> Host<'src, 'a> {
             StatementKind::Expression {
                 value,
                 ends_semicolon,
-            } => format!("(expr{} {})", if *ends_semicolon { ";" } else { "" }, expression(*value)),
+            } => format!(
+                "(expr{} {})",
+                if *ends_semicolon { ";" } else { "" },
+                expression(*value)
+            ),
             StatementKind::Assign { left, right } => {
                 format!("(assign {} {})", expression(*left), expression(*right))
             }
@@ -83,7 +85,11 @@ impl<'src, 'a> Host<'src, 'a> {
 
     pub fn show_body(&self, id: BodyId) -> String {
         let body = self.bodies.force_get(id);
-        let statements: Vec<_> = body.statements.iter().map(|id| self.show_statement(*id)).collect();
+        let statements: Vec<_> = body
+            .statements
+            .iter()
+            .map(|id| self.show_statement(*id))
+            .collect();
         format!("{{{}}}", statements.join(" "))
     }
 
@@ -123,8 +129,16 @@ impl<'src, 'a> Host<'src, 'a> {
         let mut parameters = vec![];
         if let FunctionKind::Method { this, .. } = &signature.kind {
             if this.contains(ThisType::HAS_THIS) {
-                let reference = if this.contains(ThisType::HAS_REF) { "&" } else { "" };
-                let mutable = if this.contains(ThisType::HAS_MUT) { "mut " } else { "" };
+                let reference = if this.contains(ThisType::HAS_REF) {
+                    "&"
+                } else {
+                    ""
+                };
+                let mutable = if this.contains(ThisType::HAS_MUT) {
+                    "mut "
+                } else {
+                    ""
+                };
                 parameters.push(format!("{reference}{mutable}this"));
             }
         }
@@ -133,10 +147,19 @@ impl<'src, 'a> Host<'src, 'a> {
                 Some(default) => format!("={}", self.show_expression(default)),
                 None => String::new(),
             };
-            parameters.push(format!("{}:{}{default}", parameter.name.as_str(), show_type(&parameter.ty)));
+            parameters.push(format!(
+                "{}:{}{default}",
+                parameter.name.as_str(),
+                show_type(&parameter.ty)
+            ));
         }
 
-        out += &format!("({}) {} {})", parameters.join(", "), show_type(&signature.return_type), self.show_body(function.body));
+        out += &format!(
+            "({}) {} {})",
+            parameters.join(", "),
+            show_type(&signature.return_type),
+            self.show_body(function.body)
+        );
         out
     }
 }
@@ -182,7 +205,11 @@ pub fn show_type(ty: &TypeNode) -> String {
             format!("{}<{}>", &**name, args.join(","))
         }
         TypeNode::Ref { mutable, inner } => {
-            format!("&{}{}", if *mutable { "mut " } else { "" }, show_type(inner))
+            format!(
+                "&{}{}",
+                if *mutable { "mut " } else { "" },
+                show_type(inner)
+            )
         }
         TypeNode::Pointer(inner) => format!("*{}", show_type(inner)),
         TypeNode::Tuple(items) => {
@@ -260,8 +287,7 @@ impl<'src, 'a> ExpressionHost<'src, 'a> for Host<'src, 'a> {
                 }
             }
             _ => {
-                let kind = FaultKind::Custom("expected an expression".into());
-                return Err(self.cur.faults_mut().error(kind, token.span));
+                return Err(crate::expected(&mut self.cur, "an expression"));
             }
         };
 

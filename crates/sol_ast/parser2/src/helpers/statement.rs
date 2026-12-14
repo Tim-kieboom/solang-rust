@@ -13,12 +13,12 @@ use tokenizer::{
 };
 use utils::span::Span;
 
+use super::function::{FunctionScope, function, visibility};
 use crate::{
     Abort, AbortResult, ExpressionHost, Progress, Report, Scope, StatementStart, assign_operator,
     declare_pattern, expect_symbol, expression, fault_here, recover_statement, starts_expression,
     statement_start,
 };
-use super::function::{FunctionScope, function, visibility};
 
 type SourceCursor<'source, 'sinks> = Cursor<'source, 'sinks, ast::Fault>;
 
@@ -54,10 +54,7 @@ pub fn finish_statement(cursor: &mut SourceCursor) -> AbortResult<bool> {
         return Ok(false);
     }
 
-    Err(fault_here(
-        cursor,
-        "expected a newline or `;` after the statement",
-    ))
+    Err(fault_here(cursor, FaultKind::ExpectedStatementEnd))
 }
 
 /// Statements up to the `}` of the block ([`Scope::Block`]) or the end of the file ([`Scope::File`]); the
@@ -78,7 +75,7 @@ pub fn statement_list<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
 
         if cursor.at_symbol(Symbol::SemiColon) {
             // `;` only separates statements on one line, or turns a tail expression into a statement
-            let _ = fault_here(cursor, "an empty statement: `;` needs a statement in front of it");
+            let _ = fault_here(cursor, FaultKind::EmptyStatement);
             cursor.bump();
             progress.ensure(cursor);
             continue;
@@ -111,14 +108,13 @@ fn statement_inner<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
         | StatementStart::Expression => expression_statement(parser),
         StatementStart::Keyword(_) => Err(fault_here(
             parser.cursor(),
-            "this is only allowed at the top level of a file, or is not supported yet",
+            FaultKind::TopLevelKeywordInBody,
         )),
         StatementStart::Declare => declare(parser, DeclareScope::Local),
         StatementStart::Function => function(parser, FunctionScope::Nested),
-        StatementStart::Method | StatementStart::MethodBlock | StatementStart::Cast => Err(fault_here(
-            parser.cursor(),
-            "methods and casts can only be declared at the top level of a file",
-        )),
+        StatementStart::Method | StatementStart::MethodBlock | StatementStart::Cast => {
+            Err(fault_here(parser.cursor(), FaultKind::MethodNotAtTopLevel))
+        }
     }
 }
 
@@ -141,17 +137,19 @@ pub fn declare<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     let visibility = visibility(parser.cursor())?;
     if has_visibility && scope == DeclareScope::Local {
         // a fault, but the rest still parses (GRAMMAR 4.5)
-        let _ = fault_here(parser.cursor(), "visibility is not allowed on a local variable");
+        let _ = fault_here(
+            parser.cursor(),
+            FaultKind::VisibilityNotAllowed("a local variable".into()),
+        );
     }
 
     let modifier_span = parser.cursor().span();
     let pattern = declare_pattern(parser)?;
     if scope == DeclareScope::Global && pattern.modifier != TypeModifier::Comptime {
-        let message = match pattern.modifier {
-            TypeModifier::Mut => "a global cannot be `mut`",
-            _ => "a global must be `const`",
+        let kind = match pattern.modifier {
+            TypeModifier::Mut => FaultKind::GlobalMutable,
+            _ => FaultKind::GlobalNotConst,
         };
-        let kind = FaultKind::Custom(message.into());
         return Err(parser.cursor().faults_mut().error(kind, modifier_span));
     }
 
@@ -191,13 +189,13 @@ fn expression_statement<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
 
     let operator_span = parser.cursor().span();
     if operator == ast::AssignType::Declaration {
-        let kind = FaultKind::Custom("the left side of `:=` must be a name or a tuple pattern".into());
+        let kind = FaultKind::DeclareTargetNotPattern;
         return Err(parser.cursor().faults_mut().error(kind, operator_span));
     }
 
     if !is_place(&parser.expression_kind(left)) {
         let span = parser.span_of(left);
-        let kind = FaultKind::Custom("the left side of an assignment must be a variable, field, index or deref".into());
+        let kind = FaultKind::InvalidAssignTarget;
         return Err(parser.cursor().faults_mut().error(kind, span));
     }
 
@@ -206,7 +204,7 @@ fn expression_statement<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     if operator != ast::AssignType::Assign {
         let name = operator.as_str().trim_end_matches('=');
         let Some(kind) = name.parse::<BinaryOperatorKind>().ok() else {
-            let kind = FaultKind::Custom(format!("`{}` is not supported", operator.as_str()).into());
+            let kind = FaultKind::Unsupported(format!("`{}`", operator.as_str()).into());
             return Err(parser.cursor().faults_mut().error(kind, operator_span));
         };
 
@@ -244,7 +242,11 @@ fn return_statement<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     let keyword = parser.cursor().bump().span;
     let cursor = parser.cursor();
     let has_value = !at_statement_end(cursor) && starts_expression(cursor.kind());
-    let value = if has_value { Some(expression(parser)?) } else { None };
+    let value = if has_value {
+        Some(expression(parser)?)
+    } else {
+        None
+    };
 
     finish_statement(parser.cursor())?;
     let span = match value {
@@ -266,7 +268,7 @@ fn jump_statement<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
 
     let cursor = parser.cursor();
     if !at_statement_end(cursor) && starts_expression(cursor.kind()) {
-        return Err(fault_here(cursor, "`break` and `continue` cannot carry a value yet"));
+        return Err(fault_here(cursor, FaultKind::JumpWithValue));
     }
 
     let ends_semicolon = finish_statement(parser.cursor())?;
@@ -343,7 +345,9 @@ mod tests {
             result,
             faults,
             left,
-        } = run(source, |parser| block(parser).map(|id| parser.show_body(id)));
+        } = run(source, |parser| {
+            block(parser).map(|id| parser.show_body(id))
+        });
         Outcome {
             shown: result.unwrap_or_else(|_| "<abort>".to_string()),
             faults: faults.iter().map(|fault| fault.kind.to_string()).collect(),
@@ -371,7 +375,11 @@ mod tests {
         let outcome = parse_statement(source);
         assert_eq!(outcome.shown, "<abort>", "{source}");
         assert_eq!(outcome.faults.len(), 1, "{source}: {:?}", outcome.faults);
-        assert!(outcome.faults[0].contains(needle), "{source}: {:?}", outcome.faults);
+        assert!(
+            outcome.faults[0].contains(needle),
+            "{source}: {:?}",
+            outcome.faults
+        );
     }
 
     #[test]
@@ -380,7 +388,10 @@ mod tests {
         assert_eq!(ok_statement("mut a := 1"), "(declare mut a 1)");
         assert_eq!(ok_statement("const a := 1"), "(declare const a 1)");
         assert_eq!(ok_statement("a int := 1"), "(declare a:int 1)");
-        assert_eq!(ok_statement("mut a char := 'f'"), "(declare mut a:char lit)");
+        assert_eq!(
+            ok_statement("mut a char := 'f'"),
+            "(declare mut a:char lit)"
+        );
         assert_eq!(ok_statement("_ := f()"), "(declare _ (call f))");
         assert_eq!(ok_statement("(a, mut b) := x"), "(declare (a,mut b) x)");
         assert_eq!(ok_statement("a := b + 1"), "(declare a (+ b 1))");
@@ -389,7 +400,7 @@ mod tests {
 
     #[test]
     fn declaration_errors() {
-        fails_statement("a :=", "expected an expression");
+        fails_statement("a :=", "`an expression`");
         fails_statement("a := 1 2", "newline or `;`");
         fails_statement("a int = 1", "expected");
     }
@@ -433,7 +444,10 @@ mod tests {
         assert_eq!(ok_statement("a.b = 1"), "(assign (. a b) 1)");
         assert_eq!(ok_statement("a[0] = 1"), "(assign (idx a 0) 1)");
         assert_eq!(ok_statement("*p = 3"), "(assign (deref p) 3)");
-        assert_eq!(ok_statement("a.b[i].c = x + 1"), "(assign (. (idx (. a b) i) c) (+ x 1))");
+        assert_eq!(
+            ok_statement("a.b[i].c = x + 1"),
+            "(assign (. (idx (. a b) i) c) (+ x 1))"
+        );
     }
 
     #[test]
@@ -455,7 +469,7 @@ mod tests {
         fails_statement("f(x) = 1", "must be a variable");
         fails_statement("a + b = 1", "must be a variable");
         fails_statement("a.b := 1", "`:=`");
-        fails_statement("a =", "expected an expression");
+        fails_statement("a =", "`an expression`");
     }
 
     #[test]
@@ -507,9 +521,18 @@ mod tests {
     fn blocks() {
         assert_eq!(ok_block("{ }"), "{}");
         assert_eq!(ok_block("{}"), "{}");
-        assert_eq!(ok_block("{ a := 1\n b := 2 }"), "{(declare a 1) (declare b 2)}");
-        assert_eq!(ok_block("{ a := 1; b := 2 }"), "{(declare a 1) (declare b 2)}");
-        assert_eq!(ok_block("{\n a := 1\n\n b = a\n}"), "{(declare a 1) (assign b a)}");
+        assert_eq!(
+            ok_block("{ a := 1\n b := 2 }"),
+            "{(declare a 1) (declare b 2)}"
+        );
+        assert_eq!(
+            ok_block("{ a := 1; b := 2 }"),
+            "{(declare a 1) (declare b 2)}"
+        );
+        assert_eq!(
+            ok_block("{\n a := 1\n\n b = a\n}"),
+            "{(declare a 1) (assign b a)}"
+        );
         // the last expression without `;` is the tail, with `;` it is a statement
         assert_eq!(ok_block("{ a + b }"), "{(expr (+ a b))}");
         assert_eq!(ok_block("{ print(a); }"), "{(expr; (call print a))}");
@@ -579,7 +602,12 @@ mod tests {
 
     #[test]
     fn items_that_belong_at_the_top_level_are_faults_in_a_body() {
-        for source in ["{ struct S(a int) }", "{ Data::f() {} }", "{ Data::{ f() {} } }", "{ import crate.a }"] {
+        for source in [
+            "{ struct S(a int) }",
+            "{ Data::f() {} }",
+            "{ Data::{ f() {} } }",
+            "{ import crate.a }",
+        ] {
             let outcome = parse_block(source);
             assert_eq!(outcome.faults.len(), 1, "{source}: {:?}", outcome.faults);
             assert_eq!(outcome.shown, "{}", "{source}");

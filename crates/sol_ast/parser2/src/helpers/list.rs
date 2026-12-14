@@ -30,7 +30,7 @@ pub trait HasCursor<'src, 'a> {
     {
         if !self.depth().try_enter() {
             let span = self.cursor().span();
-            let kind = FaultKind::Custom("nested too deeply".into());
+            let kind = FaultKind::NestedTooDeeply;
             return Err(self.cursor().faults_mut().error(kind, span));
         }
 
@@ -79,10 +79,8 @@ where
             // the newline rule is for brackets; a `>` may sit anywhere
             if cursor.endline_before() && !after_separator && close != Symbol::Greater {
                 let span = cursor.span();
-                let kind = format!("newline before `{}` needs a trailing `,`", close.as_str());
-                let _ = cursor
-                    .faults_mut()
-                    .error(FaultKind::Custom(kind.into()), span);
+                let kind = FaultKind::NewlineBeforeCloser(close.as_str().into());
+                let _ = cursor.faults_mut().error(kind, span);
             }
 
             eat_close(cursor, close);

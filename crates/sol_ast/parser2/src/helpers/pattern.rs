@@ -97,7 +97,7 @@ fn tuple<'src, 'a, P: HasCursor<'src, 'a>>(parser: &mut P) -> AbortResult<Declar
     let open_span = parser.cursor().span();
     let items = list(parser, Symbol::RoundOpen, Symbol::RoundClose, tuple_element)?;
     if items.is_empty() {
-        let kind = FaultKind::Custom("a tuple pattern needs at least one element".into());
+        let kind = FaultKind::EmptyTuplePattern;
         return Err(parser.cursor().faults_mut().error(kind, open_span));
     }
 
@@ -115,10 +115,9 @@ fn tuple_element<'src, 'a, P: HasCursor<'src, 'a>>(parser: &mut P) -> AbortResul
                 modifier,
             })
         }
-        TokenKind::Symbol(Symbol::RoundOpen) => Err(fault_here(
-            parser.cursor(),
-            "nested tuple patterns are not supported",
-        )),
+        TokenKind::Symbol(Symbol::RoundOpen) => {
+            Err(fault_here(parser.cursor(), FaultKind::NestedTuplePattern))
+        }
         other => {
             let span = parser.cursor().span();
             let kind = FaultKind::ExpectedPatternStart(other.to_string().into());

@@ -127,6 +127,106 @@ pub enum FaultKind {
     #[error("expected type")]
     ExpectedType,
 
+    // parser faults
+    #[error("nested too deeply")]
+    NestedTooDeeply,
+
+    #[error("{0} is not supported yet")]
+    Unsupported(Box<str>),
+
+    #[error("newline before `{0}` needs a trailing `,`")]
+    NewlineBeforeCloser(Box<str>),
+
+    #[error("expected a newline or `;` after the statement")]
+    ExpectedStatementEnd,
+
+    #[error("an empty statement: `;` needs a statement in front of it")]
+    EmptyStatement,
+
+    #[error("this is only allowed at the top level of a file, or is not supported yet")]
+    TopLevelKeywordInBody,
+
+    #[error("methods and casts can only be declared at the top level of a file")]
+    MethodNotAtTopLevel,
+
+    #[error("expected an item (a function, method, global, ...) at the top level of a file")]
+    ExpectedItem,
+
+    #[error("visibility is not allowed on {0}")]
+    VisibilityNotAllowed(Box<str>),
+
+    #[error("a global cannot be `mut`")]
+    GlobalMutable,
+
+    #[error("a global must be `const`")]
+    GlobalNotConst,
+
+    #[error("`break` and `continue` cannot carry a value yet")]
+    JumpWithValue,
+
+    #[error("the left side of `:=` must be a name or a tuple pattern")]
+    DeclareTargetNotPattern,
+
+    #[error("the left side of an assignment must be a variable, field, index or deref")]
+    InvalidAssignTarget,
+
+    #[error("a tuple is written `.(a, b)`, `(a, b)` is not an expression")]
+    ParenthesizedTuple,
+
+    #[error("a tuple pattern needs at least one element")]
+    EmptyTuplePattern,
+
+    #[error("nested tuple patterns are not supported")]
+    NestedTuplePattern,
+
+    #[error("type arguments cannot be empty")]
+    EmptyTypeArguments,
+
+    #[error("`()` is not a type, use `none`")]
+    UnitIsNotAType,
+
+    #[error("a tuple type is either all named or none named")]
+    MixedTupleTypeNames,
+
+    #[error("expected an array length, `_`, `&`, `dyn` or `]`")]
+    ExpectedArrayLength,
+
+    #[error("`this` is only allowed as the first parameter of a method")]
+    ThisNotFirstParameter,
+
+    #[error("generic parameters cannot be empty")]
+    EmptyGenericParameters,
+
+    #[error("`{0}` is not a generic parameter")]
+    UnknownGenericParameter(Box<str>),
+
+    #[error("a required parameter cannot follow an optional one")]
+    RequiredAfterOptionalParameter,
+
+    #[error("expected a function body: `{{` or `=>`")]
+    ExpectedFunctionBody,
+
+    #[error("an inclusive range `..=` needs an end")]
+    InclusiveRangeWithoutEnd,
+
+    #[error("ranges cannot be chained")]
+    ChainedRange,
+
+    #[error("this operator cannot be chained")]
+    ChainedOperator,
+
+    #[error("expected a member name after `.`")]
+    ExpectedMemberName,
+
+    #[error("an index cannot be empty")]
+    EmptyIndex,
+
+    #[error("integer literal out of range")]
+    IntegerOutOfRange,
+
+    #[error("a positional argument cannot follow a named argument")]
+    PositionalAfterNamed,
+
     #[error("internal error mutex failed: {0}")]
     Mutex(Box<str>),
 }
