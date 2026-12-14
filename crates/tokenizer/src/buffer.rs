@@ -2,13 +2,13 @@ use std::collections::VecDeque;
 
 use utils::{
     collections::shared_str::SharedStrFactory,
-    span::{FileId, Span},
+    span::{FileId, Span, SpanLine},
 };
 
 use crate::{
     Lexer,
     error::TokenFault,
-    token::{Token, TokenKind},
+    token::{Token, TokenKind, symbol::Symbol},
 };
 
 /// Lazy, forward-only token buffer over the [`Lexer`] (see `docs/PARSER_DESIGN.md`, section 3).
@@ -92,6 +92,33 @@ impl<'src, 'a, F: From<TokenFault>> TokenBuffer<'src, 'a, F> {
             self.lex_one();
         }
         token
+    }
+
+    /// If the current token is `>>`, consumes its first `>` and leaves the second `>` as the current token
+    /// (nested generics: `Map<str, List<int>>`). Returns the consumed `>`; `None` (and nothing happens) for any
+    /// other current token. Counts as one consumed token, and the remaining `>` touches whatever follows.
+    pub fn split_shift_right(&mut self) -> Option<Token> {
+        let current = &self.buf[0];
+        if !matches!(current.kind, TokenKind::Symbol(Symbol::ShiftRight)) {
+            return None;
+        }
+
+        let mut first = current.clone();
+        let mut second = current.clone();
+        let middle = SpanLine {
+            line: first.span.start.line,
+            offset: first.span.start.offset + 1,
+        };
+        first.kind = TokenKind::Symbol(Symbol::Greater);
+        first.span.end = middle;
+        second.kind = TokenKind::Symbol(Symbol::Greater);
+        second.span.start = middle;
+        second.nl_before = false;
+
+        self.prev = Some(first.span);
+        self.consumed += 1;
+        self.buf[0] = second;
+        Some(first)
     }
 
     pub fn faults_mut(&mut self) -> &mut Vec<F> {

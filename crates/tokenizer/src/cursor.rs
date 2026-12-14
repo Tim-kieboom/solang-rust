@@ -104,6 +104,21 @@ impl<'src, 'a, F: From<TokenFault>> Cursor<'src, 'a, F> {
         found
     }
 
+    /// The current token closes one level of type arguments: `>` or `>>`.
+    pub fn at_closing_angle(&self) -> bool {
+        self.at_symbol(Symbol::Greater) || self.at_symbol(Symbol::ShiftRight)
+    }
+
+    /// Consumes one closing `>`: a `>` is bumped, a `>>` is split and only its first half is consumed.
+    pub fn eat_closing_angle(&mut self) -> bool {
+        if self.at_symbol(Symbol::Greater) {
+            self.bump();
+            true
+        } else {
+            self.buf.split_shift_right().is_some()
+        }
+    }
+
     // lookahead
 
     /// The token `n` places ahead (`0` is the current token). Clamps to `EndFile`.
@@ -372,6 +387,37 @@ mod tests {
             assert_eq!(c.matching_close_from(1), Some(7));
             assert_eq!(c.matching_close_from(4), Some(6));
             assert_eq!(c.matching_close_from(2), None);
+        });
+    }
+
+    #[test]
+    fn closing_angle_splits_a_shift_token() {
+        with("a<b<c>>(d) >", |c| {
+            c.bump(); // a
+            c.bump(); // <
+            c.bump(); // b
+            c.bump(); // <
+            c.bump(); // c, now `>>` is current
+            assert!(c.at_symbol(Symbol::ShiftRight));
+            assert!(c.at_closing_angle());
+            let pos = c.position();
+
+            assert!(c.eat_closing_angle()); // first half
+            assert_eq!(c.position(), pos + 1);
+            assert!(c.at_symbol(Symbol::Greater));
+            assert!(c.touches_prev()); // the halves touch each other
+            assert!(c.eat_closing_angle()); // second half
+            assert!(c.at_symbol(Symbol::RoundOpen));
+            assert!(c.touches_prev()); // and the second touches `(`
+        });
+    }
+
+    #[test]
+    fn closing_angle_on_a_plain_greater_and_on_other_tokens() {
+        with("> a", |c| {
+            assert!(c.eat_closing_angle());
+            assert!(!c.at_closing_angle());
+            assert!(!c.eat_closing_angle());
         });
     }
 

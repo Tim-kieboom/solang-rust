@@ -9,11 +9,35 @@ use tokenizer::{
     token::{TokenKind, symbol::Symbol},
 };
 
-use crate::{Abort, AbortResult, Progress, Report, recover_list};
+use crate::{
+    Abort, AbortResult, Depth, Progress, Report,
+    expect::{expected, expected_one_of},
+    recover_list,
+};
 
 /// Whatever the parser is, the list helper only needs its cursor.
 pub trait HasCursor<'src, 'a> {
     fn cursor(&mut self) -> &mut Cursor<'src, 'a, Fault>;
+
+    /// The recursion guard of this parse.
+    fn depth(&mut self) -> &mut Depth;
+
+    /// Runs `f` one nesting level deeper. Beyond `MAX_DEPTH` it records "nested too deeply" and returns
+    /// `Abort` without running `f`. Wrap every recursive production (`expr`, `ty`, `block`) in this.
+    fn nested<T>(&mut self, f: impl FnOnce(&mut Self) -> AbortResult<T>) -> AbortResult<T>
+    where
+        Self: Sized,
+    {
+        if !self.depth().try_enter() {
+            let span = self.cursor().span();
+            let kind = FaultKind::Custom("nested too deeply".into());
+            return Err(self.cursor().faults_mut().error(kind, span));
+        }
+
+        let result = f(self);
+        self.depth().leave();
+        result
+    }
 }
 
 /// Parses `open item (, item)* [,] close`, with `item` called once per element, positioned on its first token.
@@ -51,8 +75,9 @@ where
 
     loop {
         let cursor = parser.cursor();
-        if cursor.at_symbol(close) {
-            if cursor.endline_before() && !after_separator {
+        if at_close(cursor, close) {
+            // the newline rule is for brackets; a `>` may sit anywhere
+            if cursor.endline_before() && !after_separator && close != Symbol::Greater {
                 let span = cursor.span();
                 let kind = format!("newline before `{}` needs a trailing `,`", close.as_str());
                 let _ = cursor
@@ -60,7 +85,7 @@ where
                     .error(FaultKind::Custom(kind.into()), span);
             }
 
-            cursor.bump();
+            eat_close(cursor, close);
             return Ok(items);
         }
 
@@ -75,7 +100,7 @@ where
                 after_separator = false;
             }
             Err(Abort) => {
-                recover_list(parser.cursor());
+                recover_list(parser.cursor(), close);
                 after_separator = false;
             }
         }
@@ -83,16 +108,33 @@ where
         let cursor = parser.cursor();
         if cursor.eat_symbol(Symbol::Comma) {
             after_separator = true;
-        } else if !cursor.at_symbol(close) && !cursor.at_endfile() && !is_closer(cursor.kind()) {
+        } else if !at_close(cursor, close) && !cursor.at_endfile() && !is_closer(cursor.kind()) {
             // two items without a comma: `f(1 2)`
             let _ = expected_one_of(cursor, close.as_str());
-            recover_list(cursor);
+            recover_list(cursor, close);
             if cursor.eat_symbol(Symbol::Comma) {
                 after_separator = true;
             }
         }
 
         progress.ensure(parser.cursor());
+    }
+}
+
+/// `close` is next. For `>` that includes the first half of a `>>` (nested generics).
+fn at_close(cursor: &Cursor<'_, '_, Fault>, close: Symbol) -> bool {
+    if close == Symbol::Greater {
+        cursor.at_closing_angle()
+    } else {
+        cursor.at_symbol(close)
+    }
+}
+
+fn eat_close(cursor: &mut Cursor<'_, '_, Fault>, close: Symbol) {
+    if close == Symbol::Greater {
+        cursor.eat_closing_angle();
+    } else {
+        cursor.bump();
     }
 }
 
@@ -103,24 +145,6 @@ fn is_closer(kind: &TokenKind) -> bool {
     )
 }
 
-fn expected(c: &mut Cursor<'_, '_, Fault>, what: &str) -> Abort {
-    let kind = FaultKind::ExpectedExactToken {
-        expected: what.into(),
-        found: c.kind().to_string().into(),
-    };
-    let span = c.span();
-    c.faults_mut().error(kind, span)
-}
-
-fn expected_one_of(c: &mut Cursor<'_, '_, Fault>, close: &str) -> Abort {
-    let kind = FaultKind::ExpectedOneOfTokens {
-        expected: format!(",`, `{close}").into(),
-        found: c.kind().to_string().into(),
-    };
-    let span = c.span();
-    c.faults_mut().error(kind, span)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -129,10 +153,15 @@ mod tests {
 
     struct Host<'src, 'a> {
         cur: Cursor<'src, 'a, Fault>,
+        depth: Depth,
     }
     impl<'src, 'a> HasCursor<'src, 'a> for Host<'src, 'a> {
         fn cursor(&mut self) -> &mut Cursor<'src, 'a, Fault> {
             &mut self.cur
+        }
+
+        fn depth(&mut self) -> &mut Depth {
+            &mut self.depth
         }
     }
 
@@ -158,7 +187,10 @@ mod tests {
         let mut faults: Vec<Fault> = vec![];
         let (result, left) = {
             let cur = Cursor::new(src.as_bytes(), FileId::ERROR, &mut factory, &mut faults);
-            let mut host = Host { cur };
+            let mut host = Host {
+                cur,
+                depth: Depth::new(),
+            };
             let result = list(&mut host, Symbol::RoundOpen, Symbol::RoundClose, ident);
             let mut left = vec![];
             while !host.cur.at_endfile() {
@@ -284,7 +316,10 @@ mod tests {
         let mut factory = SharedStrFactory::new();
         let mut faults: Vec<Fault> = vec![];
         let cur = Cursor::new(b"((a, b), (c))", FileId::ERROR, &mut factory, &mut faults);
-        let mut host = Host { cur };
+        let mut host = Host {
+            cur,
+            depth: Depth::new(),
+        };
         let result = list(&mut host, Symbol::RoundOpen, Symbol::RoundClose, nested);
         assert_eq!(
             result.unwrap_or_default(),
@@ -298,7 +333,10 @@ mod tests {
         let mut factory = SharedStrFactory::new();
         let mut faults: Vec<Fault> = vec![];
         let cur = Cursor::new(b"[a, b]", FileId::ERROR, &mut factory, &mut faults);
-        let mut host = Host { cur };
+        let mut host = Host {
+            cur,
+            depth: Depth::new(),
+        };
         let result = list(&mut host, Symbol::SquareOpen, Symbol::SquareClose, ident);
         assert_eq!(result.unwrap_or_default(), items(&["a", "b"]));
     }

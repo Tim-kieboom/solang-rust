@@ -182,6 +182,7 @@ fn pat_shape(krate_pat: &ast::DeclarePattern) -> Pat {
         name: match &krate_pat.kind {
             ast::DeclareKind::Discard => None,
             ast::DeclareKind::Variable(ident) => Some(ident.str.to_string()),
+            ast::DeclareKind::Tuple(_) => unreachable!("the old parser has no tuple patterns"),
         },
         ty: krate_pat.ty.clone(),
         modifier: krate_pat.modifier,

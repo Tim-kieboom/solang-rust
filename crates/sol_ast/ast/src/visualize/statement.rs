@@ -65,6 +65,21 @@ impl Visualize for DeclarePattern {
         match &self.kind {
             DeclareKind::Discard => v.write("_"),
             DeclareKind::Variable(name) => v.write(name.as_str()),
+            DeclareKind::Tuple(items) => {
+                v.write("(");
+                for (i, item) in items.iter().enumerate() {
+                    if i > 0 {
+                        v.write(", ");
+                    }
+                    match item.modifier {
+                        TypeModifier::Mut => v.write("mut "),
+                        TypeModifier::Comptime => v.write("const "),
+                        TypeModifier::Immut => (),
+                    }
+                    item.visualize(v);
+                }
+                v.write(")");
+            }
         }
     }
 }

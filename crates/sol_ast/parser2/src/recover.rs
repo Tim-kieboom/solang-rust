@@ -47,15 +47,17 @@ pub fn recover_item<F: From<TokenFault>>(
 }
 
 /// Recovery in a delimited list: skips to the next `,` or closer at depth 0 and stops **in front of** it.
+/// `close` is the list's own closer; it only matters for `>` (angle brackets are not counted as nesting).
 ///
 /// Any closer (`)`, `]`, `}`) stops it, not only the list's own, so a missing closer cannot swallow the
 /// rest of the file; the list helper decides what a mismatched closer means. It may consume nothing (when
 /// already at `,` or a closer): the list helper consumes the `,` or ends the list, so the loop still moves on.
-pub fn recover_list<F: From<TokenFault>>(cursor: &mut Cursor<'_, '_, F>) {
+pub fn recover_list<F: From<TokenFault>>(cursor: &mut Cursor<'_, '_, F>, close: Symbol) {
     let mut depth = 0usize;
     while !cursor.at_endfile() {
         let kind = cursor.kind();
-        if depth == 0 && (is_symbol(kind, Symbol::Comma) || is_close(kind)) {
+        let at_angle_close = close == Symbol::Greater && cursor.at_closing_angle();
+        if depth == 0 && (is_symbol(kind, Symbol::Comma) || is_close(kind) || at_angle_close) {
             return;
         }
 
@@ -271,7 +273,7 @@ mod tests {
 
     fn list(src: &str) -> String {
         with(src, |c| {
-            recover_list(c);
+            recover_list(c, Symbol::RoundClose);
             rest(c)
         })
     }
@@ -308,5 +310,40 @@ mod tests {
     #[test]
     fn list_recovery_stops_at_the_end_of_the_file() {
         assert_eq!(list("a b c"), "");
+    }
+}
+
+#[cfg(test)]
+mod angle_tests {
+    use super::*;
+    use ast::Fault;
+    use utils::{collections::shared_str::SharedStrFactory, span::FileId};
+
+    fn rest(src: &str) -> String {
+        let mut factory = SharedStrFactory::new();
+        let mut faults: Vec<Fault> = vec![];
+        let mut c = Cursor::new(src.as_bytes(), FileId::ERROR, &mut factory, &mut faults);
+        recover_list(&mut c, Symbol::Greater);
+        let mut out = vec![];
+        while !c.at_endfile() {
+            out.push(c.bump().kind.to_string());
+        }
+        out.join(" ")
+    }
+
+    #[test]
+    fn angle_list_recovery_stops_at_the_closing_angle() {
+        assert_eq!(rest("1 2 > x"), "> x");
+        assert_eq!(rest("1 2 >> x"), ">> x");
+        assert_eq!(rest("1 2, x"), ", x");
+    }
+
+    #[test]
+    fn other_lists_do_not_stop_at_an_angle() {
+        let mut factory = SharedStrFactory::new();
+        let mut faults: Vec<Fault> = vec![];
+        let mut c = Cursor::new(b"a > b )", FileId::ERROR, &mut factory, &mut faults);
+        recover_list(&mut c, Symbol::RoundClose);
+        assert!(c.at_symbol(Symbol::RoundClose));
     }
 }

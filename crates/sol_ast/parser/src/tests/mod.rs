@@ -112,6 +112,7 @@ fn stmt(krate: &Crate, statement: &ast::Statement) -> Stmt {
             name: match &declare.pattern.kind {
                 DeclareKind::Discard => None,
                 DeclareKind::Variable(ident) => Some(ident.str.to_string()),
+                DeclareKind::Tuple(_) => unreachable!("the old parser has no tuple patterns"),
             },
             ty: declare.pattern.ty.clone(),
             modifier: declare.pattern.modifier,

@@ -91,7 +91,8 @@ pub enum DeclareKind {
     Discard,
     /// example `ident := 1`
     Variable(Ident),
-    // todo tuple de/contructor `(a, b)` or `(a, ...)`
+    /// example `(a, mut b) := ...`; every element is a `Variable` or `Discard` with its own modifier
+    Tuple(Arr<DeclarePattern>),
     // todo typed de/contructor `Foo{a, b}` or `Foo{a, b, ...}` or `Some(a)`
     // todo array de/contructor `[a, b]` or `[a, ...]` or `List.[a, ...]`
 }

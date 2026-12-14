@@ -36,6 +36,16 @@ impl Depth {
         Ok(())
     }
 
+    /// Like [`Depth::enter`] without recording a fault: `false` when the limit is reached (nothing entered).
+    pub fn try_enter(&mut self) -> bool {
+        if self.level >= MAX_DEPTH {
+            return false;
+        }
+
+        self.level += 1;
+        true
+    }
+
     pub fn leave(&mut self) {
         debug_assert!(self.level > 0, "Depth::leave without enter");
         self.level = self.level.saturating_sub(1);
