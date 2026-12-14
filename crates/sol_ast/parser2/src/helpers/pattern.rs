@@ -18,8 +18,8 @@ use utils::collections::array::Arr;
 use crate::{
     AbortResult, HasCursor, Report,
     helpers::expect::fault_here,
-    list,
     helpers::ty::{starts_type, ty},
+    list,
 };
 
 /// Consumes an optional `mut` or `const`. Immutable is the default.

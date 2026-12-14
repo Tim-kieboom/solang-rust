@@ -108,7 +108,12 @@ mod tests {
     }
 
     fn path(segments: &[&str]) -> PackagePath {
-        PackagePath::new(segments.iter().map(|s| crate::collections::shared_str::SharedStr::new(s)).collect())
+        PackagePath::new(
+            segments
+                .iter()
+                .map(|s| crate::collections::shared_str::SharedStr::new(s))
+                .collect(),
+        )
     }
 
     fn names(files: &Arr<RawFile>) -> Vec<&str> {

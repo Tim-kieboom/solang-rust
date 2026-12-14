@@ -22,7 +22,8 @@ impl<'ctx, 'src> FileParser<'ctx, 'src> {
         loop {
             // only `name = Type` entries make a generic list, anything else (`a < b`)
             // is a comparison and must fall back to the expression parser
-            let is_named = matches!(self.token().kind, TokenKind::Ident(_)) && self.peek_is(&ASSIGN);
+            let is_named =
+                matches!(self.token().kind, TokenKind::Ident(_)) && self.peek_is(&ASSIGN);
             if !is_named {
                 return TryNotValue(self.get_expect_error(&ASSIGN));
             }

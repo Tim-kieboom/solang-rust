@@ -49,7 +49,10 @@ fn call_with_several_arguments() {
 
 #[test]
 fn call_with_identifier_arguments() {
-    assert_stmt("add(a, b)", expression(call("add", vec![var("a"), var("b")])));
+    assert_stmt(
+        "add(a, b)",
+        expression(call("add", vec![var("a"), var("b")])),
+    );
 }
 
 #[test]
@@ -58,17 +61,17 @@ fn call_arguments_are_full_expressions() {
         "add(1 + 2, b * 3)",
         expression(call(
             "add",
-            vec![
-                bin(B::Add, int(1), int(2)),
-                bin(B::Mul, var("b"), int(3)),
-            ],
+            vec![bin(B::Add, int(1), int(2)), bin(B::Mul, var("b"), int(3))],
         )),
     );
 }
 
 #[test]
 fn call_name_keeps_its_exact_text() {
-    assert_stmt("snake_case9(1)", expression(call("snake_case9", vec![int(1)])));
+    assert_stmt(
+        "snake_case9(1)",
+        expression(call("snake_case9", vec![int(1)])),
+    );
 }
 
 #[test]
@@ -198,7 +201,10 @@ fn call_as_an_assign_value() {
 
 #[test]
 fn call_as_a_return_value() {
-    assert_stmt("return add(1)", Stmt::Return(Some(call("add", vec![int(1)]))));
+    assert_stmt(
+        "return add(1)",
+        Stmt::Return(Some(call("add", vec![int(1)]))),
+    );
 }
 
 #[test]
@@ -244,7 +250,10 @@ fn call_between_declares() {
 
     assert!(parsed.faults.is_empty(), "{:?}", parsed.faults);
     assert_eq!(parsed.statements.len(), 3);
-    assert_eq!(parsed.statements[1], expression(call("add", vec![var("a")])));
+    assert_eq!(
+        parsed.statements[1],
+        expression(call("add", vec![var("a")]))
+    );
 }
 
 // ---------- faults ----------
@@ -296,7 +305,11 @@ fn parsed_in_time(src: &str) -> Vec<Stmt> {
     let parsed = parse_source_within(src, Duration::from_secs(2))
         .unwrap_or_else(|| panic!("parser did not finish within 2 seconds for {src:?}"));
 
-    assert!(parsed.faults.is_empty(), "faults for {src:?}: {:?}", parsed.faults);
+    assert!(
+        parsed.faults.is_empty(),
+        "faults for {src:?}: {:?}",
+        parsed.faults
+    );
     parsed.statements
 }
 
@@ -341,11 +354,19 @@ fn comparison_without_spaces() {
 fn comparison_binds_looser_than_arithmetic_on_both_sides() {
     assert_eq!(
         parsed_in_time("a < b + 1"),
-        vec![expression(bin(B::Lesser, var("a"), bin(B::Add, var("b"), int(1))))]
+        vec![expression(bin(
+            B::Lesser,
+            var("a"),
+            bin(B::Add, var("b"), int(1))
+        ))]
     );
     assert_eq!(
         parsed_in_time("1 + a < b"),
-        vec![expression(bin(B::Lesser, bin(B::Add, int(1), var("a")), var("b")))]
+        vec![expression(bin(
+            B::Lesser,
+            bin(B::Add, int(1), var("a")),
+            var("b")
+        ))]
     );
 }
 
@@ -373,7 +394,10 @@ fn chained_comparisons_group_left() {
 fn comparison_as_a_call_argument() {
     assert_eq!(
         parsed_in_time("f(a < b)"),
-        vec![expression(call("f", vec![bin(B::Lesser, var("a"), var("b"))]))]
+        vec![expression(call(
+            "f",
+            vec![bin(B::Lesser, var("a"), var("b"))]
+        ))]
     );
 }
 
@@ -383,7 +407,10 @@ fn comparison_with_nothing_after_it_is_a_fault_not_a_hang() {
         .expect("parser did not finish within 2 seconds");
 
     assert!(
-        parsed.faults.iter().any(|f| matches!(f, FaultKind::InvalidExpressionStart(_))),
+        parsed
+            .faults
+            .iter()
+            .any(|f| matches!(f, FaultKind::InvalidExpressionStart(_))),
         "{:?}",
         parsed.faults
     );

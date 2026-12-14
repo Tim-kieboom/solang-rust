@@ -99,7 +99,9 @@ mod tests {
     #[test]
     fn expect_ident_returns_the_ident() {
         let (name, faults) = with("name :=", |c| {
-            expect_ident(c).map(|i| i.str.to_string()).unwrap_or_default()
+            expect_ident(c)
+                .map(|i| i.str.to_string())
+                .unwrap_or_default()
         });
         assert_eq!(name, "name");
         assert_eq!(faults, 0);
@@ -108,7 +110,10 @@ mod tests {
     #[test]
     fn expect_ident_fails_on_anything_else_without_consuming() {
         let (result, faults) = with("1 a", |c| {
-            (expect_ident(c).is_err(), matches!(c.kind(), TokenKind::Literal(_)))
+            (
+                expect_ident(c).is_err(),
+                matches!(c.kind(), TokenKind::Literal(_)),
+            )
         });
         assert_eq!(result, (true, true));
         assert_eq!(faults, 1);

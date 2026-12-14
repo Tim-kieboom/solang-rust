@@ -79,7 +79,12 @@ fn parse_source(src: &str) -> Parsed {
     let import_statements = file
         .items
         .iter()
-        .filter(|id| matches!(krate.statements.get(**id).unwrap().kind, StatementKind::Import))
+        .filter(|id| {
+            matches!(
+                krate.statements.get(**id).unwrap().kind,
+                StatementKind::Import
+            )
+        })
         .count();
 
     let imports = file
@@ -124,7 +129,11 @@ fn parse_source(src: &str) -> Parsed {
 fn assert_imports(src: &str, expected: Vec<Imp>) {
     let parsed = parse_source(src);
 
-    assert!(parsed.faults.is_empty(), "unexpected faults for {src:?}: {:?}", parsed.faults);
+    assert!(
+        parsed.faults.is_empty(),
+        "unexpected faults for {src:?}: {:?}",
+        parsed.faults
+    );
     let expected: Vec<OwnedImp> = expected
         .into_iter()
         .map(|imp| OwnedImp {
@@ -152,7 +161,12 @@ fn assert_imports(src: &str, expected: Vec<Imp>) {
 }
 
 fn package(root: Root, segments: &[&'static str], name: &'static str) -> Imp {
-    Imp { root, segments: segments.to_vec(), target: Target::Package(name), alias: None }
+    Imp {
+        root,
+        segments: segments.to_vec(),
+        target: Target::Package(name),
+        alias: None,
+    }
 }
 
 // ---------- empty / trivial files ----------
@@ -178,7 +192,10 @@ fn only_blank_lines_and_comments_has_no_items() {
 
 #[test]
 fn import_crate_package() {
-    assert_imports("import crate.net", vec![package(Root::Crate, &["net"], "net")]);
+    assert_imports(
+        "import crate.net",
+        vec![package(Root::Crate, &["net"], "net")],
+    );
 }
 
 #[test]
@@ -191,17 +208,26 @@ fn import_nested_package_keeps_every_segment() {
 
 #[test]
 fn import_with_trailing_newline() {
-    assert_imports("import crate.net\n", vec![package(Root::Crate, &["net"], "net")]);
+    assert_imports(
+        "import crate.net\n",
+        vec![package(Root::Crate, &["net"], "net")],
+    );
 }
 
 #[test]
 fn import_external_crate_package() {
-    assert_imports("import ext.net", vec![package(Root::External("ext"), &["net"], "net")]);
+    assert_imports(
+        "import ext.net",
+        vec![package(Root::External("ext"), &["net"], "net")],
+    );
 }
 
 #[test]
 fn import_local_child_package() {
-    assert_imports("import .net", vec![package(Root::Local(0), &["net"], "net")]);
+    assert_imports(
+        "import .net",
+        vec![package(Root::Local(0), &["net"], "net")],
+    );
 }
 
 #[test]
@@ -239,7 +265,10 @@ fn import_items_in_braces() {
         vec![Imp {
             root: Root::Crate,
             segments: vec!["net"],
-            target: Target::Items { this: false, items: vec![("a", None), ("b", None)] },
+            target: Target::Items {
+                this: false,
+                items: vec![("a", None), ("b", None)],
+            },
             alias: None,
         }],
     );
@@ -252,7 +281,10 @@ fn import_item_with_alias() {
         vec![Imp {
             root: Root::Crate,
             segments: vec!["net"],
-            target: Target::Items { this: false, items: vec![("a", Some("x")), ("b", None)] },
+            target: Target::Items {
+                this: false,
+                items: vec![("a", Some("x")), ("b", None)],
+            },
             alias: None,
         }],
     );
@@ -265,7 +297,10 @@ fn import_items_with_this_marks_the_package_itself() {
         vec![Imp {
             root: Root::Crate,
             segments: vec!["net"],
-            target: Target::Items { this: true, items: vec![("a", None)] },
+            target: Target::Items {
+                this: true,
+                items: vec![("a", None)],
+            },
             alias: None,
         }],
     );
@@ -278,7 +313,10 @@ fn import_items_allows_trailing_comma() {
         vec![Imp {
             root: Root::Crate,
             segments: vec!["net"],
-            target: Target::Items { this: false, items: vec![("a", None), ("b", None)] },
+            target: Target::Items {
+                this: false,
+                items: vec![("a", None), ("b", None)],
+            },
             alias: None,
         }],
     );
@@ -291,7 +329,10 @@ fn import_single_item() {
         vec![Imp {
             root: Root::Crate,
             segments: vec!["net"],
-            target: Target::Items { this: false, items: vec![("a", None)] },
+            target: Target::Items {
+                this: false,
+                items: vec![("a", None)],
+            },
             alias: None,
         }],
     );
@@ -303,7 +344,10 @@ fn import_single_item() {
 fn multi_import_block_yields_one_import_per_line() {
     assert_imports(
         "import (\n    crate.a\n    crate.b\n)",
-        vec![package(Root::Crate, &["a"], "a"), package(Root::Crate, &["b"], "b")],
+        vec![
+            package(Root::Crate, &["a"], "a"),
+            package(Root::Crate, &["b"], "b"),
+        ],
     );
 }
 
@@ -316,7 +360,10 @@ fn multi_import_block_may_contain_item_lists() {
             Imp {
                 root: Root::Crate,
                 segments: vec!["b"],
-                target: Target::Items { this: true, items: vec![("f", None), ("g", Some("h"))] },
+                target: Target::Items {
+                    this: true,
+                    items: vec![("f", None), ("g", Some("h"))],
+                },
                 alias: None,
             },
         ],
@@ -335,7 +382,10 @@ fn multi_import_block_on_one_line_is_not_supported_without_newlines() {
 fn multi_import_block_accepts_blank_lines_between_entries() {
     assert_imports(
         "import (\n\n    crate.a\n\n    crate.b\n\n)",
-        vec![package(Root::Crate, &["a"], "a"), package(Root::Crate, &["b"], "b")],
+        vec![
+            package(Root::Crate, &["a"], "a"),
+            package(Root::Crate, &["b"], "b"),
+        ],
     );
 }
 
@@ -364,7 +414,10 @@ fn each_import_statement_becomes_an_import_item_in_the_file() {
 fn comments_between_imports_are_ignored() {
     assert_imports(
         "import crate.a // first\n/* second */\nimport crate.b",
-        vec![package(Root::Crate, &["a"], "a"), package(Root::Crate, &["b"], "b")],
+        vec![
+            package(Root::Crate, &["a"], "a"),
+            package(Root::Crate, &["b"], "b"),
+        ],
     );
 }
 
@@ -382,14 +435,28 @@ fn bare_import_keyword_is_a_fault() {
 fn import_crate_without_a_path_is_a_fault() {
     let parsed = parse_source("import crate");
 
-    assert!(parsed.faults.iter().any(|f| f.contains("invalid import path")), "{:?}", parsed.faults);
+    assert!(
+        parsed
+            .faults
+            .iter()
+            .any(|f| f.contains("invalid import path")),
+        "{:?}",
+        parsed.faults
+    );
 }
 
 #[test]
 fn import_starting_with_a_literal_is_a_fault() {
     let parsed = parse_source("import 1");
 
-    assert!(parsed.faults.iter().any(|f| f.contains("invalid in import")), "{:?}", parsed.faults);
+    assert!(
+        parsed
+            .faults
+            .iter()
+            .any(|f| f.contains("invalid in import")),
+        "{:?}",
+        parsed.faults
+    );
     assert!(parsed.imports.is_empty());
 }
 

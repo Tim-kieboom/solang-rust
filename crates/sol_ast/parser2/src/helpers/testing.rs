@@ -1,6 +1,10 @@
 //! Shared test harness: a minimal "parser" that is only a cursor and a depth guard.
 
-use ast::{Expression, ExpressionId, ExpressionKind, Fault, FaultKind, Spanned, VariablePattern};
+use ast::{
+    ArrayKind, Body, BodyId, DeclareKind, DeclarePattern, Expression, ExpressionId, ExpressionKind,
+    Fault, FaultKind, Function, FunctionId, FunctionKind, Spanned, Statement, StatementId,
+    StatementKind, ThisType, TypeModifier, TypeNode, VariablePattern, Visibility,
+};
 use tokenizer::{
     Cursor,
     token::{Literal, TokenKind, keyword::Keyword, symbol::Symbol},
@@ -10,12 +14,200 @@ use utils::{
     span::{FileId, Span},
 };
 
-use crate::{AbortResult, Depth, ExpressionHost, HasCursor, Report, call_args, expression};
+use crate::{
+    AbortResult, Depth, ExpressionHost, HasCursor, Report, StatementHost, call_args, expression,
+};
 
 pub struct Host<'src, 'a> {
     pub cur: Cursor<'src, 'a, Fault>,
     pub depth: Depth,
     pub exprs: IdArena<ExpressionId, Expression>,
+    pub statements: IdArena<StatementId, Statement>,
+    pub bodies: IdArena<BodyId, Body>,
+    pub functions: IdArena<FunctionId, Function>,
+}
+
+impl<'src, 'a> StatementHost<'src, 'a> for Host<'src, 'a> {
+    fn alloc_statement(&mut self, statement: Statement) -> StatementId {
+        self.statements.alloc(statement)
+    }
+
+    fn alloc_body(&mut self, statements: Vec<StatementId>, span: Span) -> BodyId {
+        self.bodies.alloc_new(|id| Body {
+            id,
+            span,
+            statements: utils::collections::array::Arr::from_vec(statements),
+        })
+    }
+
+    fn alloc_function(&mut self, function: Function) -> FunctionId {
+        self.functions.alloc(function)
+    }
+
+    fn expression_kind(&mut self, id: ExpressionId) -> ExpressionKind {
+        self.exprs.force_get(id).kind.clone()
+    }
+}
+
+impl<'src, 'a> Host<'src, 'a> {
+    pub fn show_expression(&self, id: ExpressionId) -> String {
+        show(&self.exprs, id)
+    }
+
+    pub fn show_statement(&self, id: StatementId) -> String {
+        let expression = |id| self.show_expression(id);
+        match &self.statements.force_get(id).kind {
+            StatementKind::Expression {
+                value,
+                ends_semicolon,
+            } => format!("(expr{} {})", if *ends_semicolon { ";" } else { "" }, expression(*value)),
+            StatementKind::Assign { left, right } => {
+                format!("(assign {} {})", expression(*left), expression(*right))
+            }
+            StatementKind::Return { value } => match value {
+                Some(value) => format!("(return {})", expression(*value)),
+                None => "(return)".to_string(),
+            },
+            StatementKind::Declare(declare) => {
+                let visibility = show_visibility(declare.visibility);
+                format!(
+                    "(declare {visibility}{} {})",
+                    show_pattern(&declare.pattern),
+                    expression(declare.right)
+                )
+            }
+            StatementKind::Function(id) => self.show_function(*id),
+            StatementKind::Import => "(import)".to_string(),
+        }
+    }
+
+    pub fn show_body(&self, id: BodyId) -> String {
+        let body = self.bodies.force_get(id);
+        let statements: Vec<_> = body.statements.iter().map(|id| self.show_statement(*id)).collect();
+        format!("{{{}}}", statements.join(" "))
+    }
+
+    /// `(fn [vis] [const] [Type::]name<T:A+B>(a:int, b:int=1, this) -> ret {body})`
+    pub fn show_function(&self, id: FunctionId) -> String {
+        let function = self.functions.force_get(id);
+        let signature = &function.signature;
+        let mut out = String::from("(fn ");
+        out += &show_visibility(signature.visibility);
+        match signature.modifier {
+            TypeModifier::Comptime => out += "const ",
+            TypeModifier::Mut => out += "mut ",
+            TypeModifier::Immut => out += "immut ",
+        }
+
+        if let FunctionKind::Method { ty, .. } = &signature.kind {
+            out += &format!("{}::", show_type(ty));
+        }
+        out += signature.name.as_str();
+
+        if signature.generics.len() > 0 {
+            let generics: Vec<_> = signature
+                .generics
+                .iter()
+                .map(|generic| {
+                    let bounds: Vec<_> = generic.bounds.iter().map(show_type).collect();
+                    if bounds.is_empty() {
+                        generic.name.as_str().to_string()
+                    } else {
+                        format!("{}:{}", generic.name.as_str(), bounds.join("+"))
+                    }
+                })
+                .collect();
+            out += &format!("<{}>", generics.join(","));
+        }
+
+        let mut parameters = vec![];
+        if let FunctionKind::Method { this, .. } = &signature.kind {
+            if this.contains(ThisType::HAS_THIS) {
+                let reference = if this.contains(ThisType::HAS_REF) { "&" } else { "" };
+                let mutable = if this.contains(ThisType::HAS_MUT) { "mut " } else { "" };
+                parameters.push(format!("{reference}{mutable}this"));
+            }
+        }
+        for parameter in signature.parameters.iter() {
+            let default = match parameter.default {
+                Some(default) => format!("={}", self.show_expression(default)),
+                None => String::new(),
+            };
+            parameters.push(format!("{}:{}{default}", parameter.name.as_str(), show_type(&parameter.ty)));
+        }
+
+        out += &format!("({}) {} {})", parameters.join(", "), show_type(&signature.return_type), self.show_body(function.body));
+        out
+    }
+}
+
+fn show_visibility(visibility: Visibility) -> String {
+    match visibility {
+        Visibility::Private => String::new(),
+        Visibility::Pub => "pub ".to_string(),
+        Visibility::PubCrate => "pub(crate) ".to_string(),
+        Visibility::PubSuper => "pub(super) ".to_string(),
+        Visibility::PubThis => "pub(this) ".to_string(),
+    }
+}
+
+pub fn show_pattern(pattern: &DeclarePattern) -> String {
+    let modifier = match pattern.modifier {
+        TypeModifier::Mut => "mut ",
+        TypeModifier::Comptime => "const ",
+        TypeModifier::Immut => "",
+    };
+    let kind = match &pattern.kind {
+        DeclareKind::Discard => "_".to_string(),
+        DeclareKind::Variable(name) => name.as_str().to_string(),
+        DeclareKind::Tuple(items) => {
+            let items: Vec<_> = items.iter().map(show_pattern).collect();
+            format!("({})", items.join(","))
+        }
+    };
+    let ty = pattern
+        .ty
+        .as_ref()
+        .map(|ty| format!(":{}", show_type(ty)))
+        .unwrap_or_default();
+    format!("{modifier}{kind}{ty}")
+}
+
+pub fn show_type(ty: &TypeNode) -> String {
+    match ty {
+        TypeNode::Custom(name) => name.to_string(),
+        TypeNode::Internal(internal) => internal.as_str().to_string(),
+        TypeNode::Generic { name, args } => {
+            let args: Vec<_> = args.iter().map(show_type).collect();
+            format!("{}<{}>", &**name, args.join(","))
+        }
+        TypeNode::Ref { mutable, inner } => {
+            format!("&{}{}", if *mutable { "mut " } else { "" }, show_type(inner))
+        }
+        TypeNode::Pointer(inner) => format!("*{}", show_type(inner)),
+        TypeNode::Tuple(items) => {
+            let items: Vec<_> = items.iter().map(show_type).collect();
+            format!("({})", items.join(","))
+        }
+        TypeNode::NamedTuple(fields) => {
+            let fields: Vec<_> = fields
+                .iter()
+                .map(|field| format!("{}:{}", field.name.as_str(), show_type(&field.ty)))
+                .collect();
+            format!("({})", fields.join(","))
+        }
+        TypeNode::Array { kind, element } => {
+            let kind = match kind {
+                ArrayKind::Fixed(length) => length.to_string(),
+                ArrayKind::Inferred => "_".to_string(),
+                ArrayKind::NoLen => String::new(),
+                ArrayKind::RefSlice => "&".to_string(),
+                ArrayKind::MutRefSlice => "&mut".to_string(),
+                ArrayKind::Dynamic => "dyn".to_string(),
+            };
+            format!("[{kind}]{}", show_type(element))
+        }
+    }
 }
 
 impl<'src, 'a> ExpressionHost<'src, 'a> for Host<'src, 'a> {
@@ -165,6 +357,9 @@ pub fn run<R>(src: &str, f: impl FnOnce(&mut Host) -> R) -> Run<R> {
             cur,
             depth: Depth::new(),
             exprs: IdArena::new(),
+            statements: IdArena::new(),
+            bodies: IdArena::new(),
+            functions: IdArena::new(),
         };
         let result = f(&mut host);
         let mut left = vec![];

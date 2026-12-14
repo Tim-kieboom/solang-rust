@@ -71,7 +71,9 @@ pub struct Progress {
 
 impl Progress {
     pub fn new<F: From<TokenFault>>(cursor: &Cursor<'_, '_, F>) -> Self {
-        Self { last: cursor.position() }
+        Self {
+            last: cursor.position(),
+        }
     }
 
     /// Returns `true` when the cursor advanced since the last call (or since `new`).

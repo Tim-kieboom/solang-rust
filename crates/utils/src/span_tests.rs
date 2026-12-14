@@ -14,8 +14,14 @@ fn file() -> (IdArena<FileId, Arc<Path>>, FileId) {
 fn span(path: FileId, start: (usize, usize), end: (usize, usize)) -> Span {
     Span {
         path,
-        start: SpanLine { line: start.0, offset: start.1 },
-        end: SpanLine { line: end.0, offset: end.1 },
+        start: SpanLine {
+            line: start.0,
+            offset: start.1,
+        },
+        end: SpanLine {
+            line: end.0,
+            offset: end.1,
+        },
     }
 }
 
@@ -78,7 +84,13 @@ fn combine_start_offset_comes_from_the_earlier_line_not_the_smaller_offset() {
     // line 1 offset 20 starts before line 2 offset 0
     let combined = span(id, (1, 20), (1, 22)).combine(span(id, (2, 0), (2, 3)));
 
-    assert_eq!(combined.start, SpanLine { line: 1, offset: 20 });
+    assert_eq!(
+        combined.start,
+        SpanLine {
+            line: 1,
+            offset: 20
+        }
+    );
     assert_eq!(combined.end, SpanLine { line: 2, offset: 3 });
 }
 
@@ -141,7 +153,9 @@ fn display_range_over_several_lines() {
 fn display_with_span_prefixes_the_file_path() {
     let (files, id) = file();
 
-    let shown = span(id, (3, 7), (3, 12)).display_with_span(&files).to_string();
+    let shown = span(id, (3, 7), (3, 12))
+        .display_with_span(&files)
+        .to_string();
 
     assert_eq!(shown, "src/main.mol:3:7 - 12");
 }
@@ -150,7 +164,9 @@ fn display_with_span_prefixes_the_file_path() {
 fn display_with_span_falls_back_to_the_span_for_an_unknown_file() {
     let (files, _) = file();
 
-    let shown = span(FileId::ERROR, (3, 7), (3, 7)).display_with_span(&files).to_string();
+    let shown = span(FileId::ERROR, (3, 7), (3, 7))
+        .display_with_span(&files)
+        .to_string();
 
     // the error file is not in the arena, and the error span prints nothing
     assert_eq!(shown, "");

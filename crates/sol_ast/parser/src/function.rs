@@ -410,7 +410,10 @@ impl<'ctx, 'src> FileParser<'ctx, 'src> {
                 None
             };
 
-            generics.push(ast::Generic { name, bound });
+            generics.push(ast::Generic {
+                name,
+                bounds: bound.into_iter().collect::<Vec<_>>().into(),
+            });
             if self.current_is(&ARROW_RIGHT) {
                 self.bump();
                 break;

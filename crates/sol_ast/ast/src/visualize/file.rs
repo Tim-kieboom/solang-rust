@@ -1,4 +1,7 @@
-use crate::{File, StatementKind, visualize::{Visualize, Visualizer}};
+use crate::{
+    File, StatementKind,
+    visualize::{Visualize, Visualizer},
+};
 
 impl Visualize for File {
     fn visualize(&self, v: &mut Visualizer<'_>) {

@@ -1,7 +1,7 @@
 use utils::{collections::shared_str::SharedStrFactory, span::FileId};
 
 use crate::{
-    error::{TokenFault, ParseError, TokenFaultKind},
+    error::{ParseError, TokenFault, TokenFaultKind},
     lexer::Lexer,
     token::{Literal, Token, TokenKind},
 };

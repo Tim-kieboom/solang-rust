@@ -41,7 +41,11 @@ fn insert_of_an_existing_value_does_not_burn_an_id() {
     let next = map.insert(&mut ids, "b");
 
     // `a` took the first id, so `b` is the very next one
-    assert_eq!(next, { let mut id = Key::begin(); id.alloc(); id });
+    assert_eq!(next, {
+        let mut id = Key::begin();
+        id.alloc();
+        id
+    });
 }
 
 #[test]

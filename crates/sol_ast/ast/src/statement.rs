@@ -60,7 +60,8 @@ pub struct InnerFunctionSignature {
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Generic {
     pub name: Ident,
-    pub bound: Option<TypeNode>,
+    /// `<T: A + B>` and `where T: A + B` both end up here.
+    pub bounds: Arr<TypeNode>,
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -76,13 +77,14 @@ pub struct DeclarePattern {
     pub modifier: TypeModifier,
 }
 
-#[derive(Debug, Clone, Copy, Default, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Visibility {
     #[default]
     Private,
     Pub,
     PubThis,
     PubCrate,
+    PubSuper,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]

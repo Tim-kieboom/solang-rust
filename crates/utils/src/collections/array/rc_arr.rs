@@ -1,6 +1,6 @@
 use core::slice;
 use std::{
-    ops::{Deref, Index, RangeFull, RangeTo, Range, RangeFrom, RangeInclusive, RangeToInclusive},
+    ops::{Deref, Index, Range, RangeFrom, RangeFull, RangeInclusive, RangeTo, RangeToInclusive},
     rc::Rc,
 };
 

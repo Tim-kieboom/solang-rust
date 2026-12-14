@@ -78,19 +78,33 @@ fn if_(condition: Shape, then: Vec<Shape>, branch: Option<Branch>) -> Shape {
     }
 }
 fn loop_(body: Vec<Shape>) -> Shape {
-    Shape::For { kind: ForShape::Loop, body }
+    Shape::For {
+        kind: ForShape::Loop,
+        body,
+    }
 }
 fn while_(condition: Shape, body: Vec<Shape>) -> Shape {
-    Shape::For { kind: ForShape::While(Box::new(condition)), body }
+    Shape::For {
+        kind: ForShape::While(Box::new(condition)),
+        body,
+    }
 }
 fn foreach(index: Option<Pat>, element: Pat, collection: Shape, body: Vec<Shape>) -> Shape {
     Shape::For {
-        kind: ForShape::Foreach { index, element, collection: Box::new(collection) },
+        kind: ForShape::Foreach {
+            index,
+            element,
+            collection: Box::new(collection),
+        },
         body,
     }
 }
 fn pat(name: &str) -> Pat {
-    Pat { name: Some(name.to_string()), ty: None, modifier: ast::TypeModifier::Immut }
+    Pat {
+        name: Some(name.to_string()),
+        ty: None,
+        modifier: ast::TypeModifier::Immut,
+    }
 }
 fn else_(body: Vec<Shape>) -> Option<Branch> {
     Some(Branch::Else(body))
@@ -193,14 +207,21 @@ fn for_shape(krate: &Crate, node: &ast::For) -> Shape {
     let kind = match &node.kind {
         ast::ForKind::Loop => ForShape::Loop,
         ast::ForKind::While(condition) => ForShape::While(Box::new(shape(krate, *condition))),
-        ast::ForKind::Foreach { index, element, collection } => ForShape::Foreach {
+        ast::ForKind::Foreach {
+            index,
+            element,
+            collection,
+        } => ForShape::Foreach {
             index: index.as_ref().map(pat_shape),
             element: pat_shape(element),
             collection: Box::new(shape(krate, *collection)),
         },
     };
 
-    Shape::For { kind, body: body_shapes(krate, node.body) }
+    Shape::For {
+        kind,
+        body: body_shapes(krate, node.body),
+    }
 }
 
 fn shape(krate: &Crate, id: ExpressionId) -> Shape {
@@ -563,7 +584,9 @@ fn unclosed_body_is_an_expected_token_fault() {
     let faults = faults("if true { 1");
 
     assert!(
-        faults.iter().any(|f| matches!(f, FaultKind::ExpectedExactToken { .. })),
+        faults
+            .iter()
+            .any(|f| matches!(f, FaultKind::ExpectedExactToken { .. })),
         "{faults:?}"
     );
 }
@@ -602,7 +625,11 @@ fn if_with_empty_body() {
 fn if_condition_is_a_full_expression() {
     assert_parses(
         "if 1 + 2 < 4 { 1 }",
-        if_(bin(B::Lesser, bin(B::Add, int(1), int(2)), int(4)), vec![int(1)], None),
+        if_(
+            bin(B::Lesser, bin(B::Add, int(1), int(2)), int(4)),
+            vec![int(1)],
+            None,
+        ),
     );
 }
 
@@ -630,7 +657,11 @@ fn if_else_if_else_chain() {
 fn if_else_if_without_final_else() {
     assert_parses(
         "if true { 1 } else if false { 2 }",
-        if_(tru(), vec![int(1)], else_if(if_(fals(), vec![int(2)], None))),
+        if_(
+            tru(),
+            vec![int(1)],
+            else_if(if_(fals(), vec![int(2)], None)),
+        ),
     );
 }
 
@@ -702,7 +733,9 @@ fn if_without_a_body_is_a_fault() {
     let faults = faults("if true");
 
     assert!(
-        faults.iter().any(|f| matches!(f, FaultKind::ExpectedExactToken { .. })),
+        faults
+            .iter()
+            .any(|f| matches!(f, FaultKind::ExpectedExactToken { .. })),
         "{faults:?}"
     );
 }
@@ -731,7 +764,10 @@ fn second_else_is_a_fault() {
 // ---------- for ----------
 
 fn pat_ty(name: &str, ty: ast::TypeNode) -> Pat {
-    Pat { ty: Some(ty), ..pat(name) }
+    Pat {
+        ty: Some(ty),
+        ..pat(name)
+    }
 }
 
 #[test]
@@ -759,7 +795,10 @@ fn while_condition_is_a_full_expression() {
 
 #[test]
 fn foreach_with_one_variable() {
-    assert_parses("for x in 1 { 2 }", foreach(None, pat("x"), int(1), vec![int(2)]));
+    assert_parses(
+        "for x in 1 { 2 }",
+        foreach(None, pat("x"), int(1), vec![int(2)]),
+    );
 }
 
 #[test]
@@ -784,15 +823,15 @@ fn foreach_collection_is_a_full_expression() {
 
 #[test]
 fn foreach_collection_can_be_an_identifier() {
-    assert_parses("for x in items { }", foreach(None, pat("x"), var("items"), vec![]));
+    assert_parses(
+        "for x in items { }",
+        foreach(None, pat("x"), var("items"), vec![]),
+    );
 }
 
 #[test]
 fn for_body_has_several_statements() {
-    assert_parses(
-        "for {\n1\n2\n}",
-        loop_(vec![int(1), int(2)]),
-    );
+    assert_parses("for {\n1\n2\n}", loop_(vec![int(1), int(2)]));
 }
 
 #[test]
@@ -844,7 +883,9 @@ fn unclosed_for_body_is_an_expected_token_fault() {
     let faults = faults("for { 1");
 
     assert!(
-        faults.iter().any(|f| matches!(f, FaultKind::ExpectedExactToken { .. })),
+        faults
+            .iter()
+            .any(|f| matches!(f, FaultKind::ExpectedExactToken { .. })),
         "{faults:?}"
     );
 }
@@ -867,7 +908,10 @@ fn bad_statement_in_a_for_body_does_not_hide_the_next_one() {
 #[test]
 #[ignore = "`_` is lexed as an identifier, so foreach gives Variable(\"_\") instead of Discard"]
 fn foreach_underscore_is_the_discard_pattern() {
-    let Shape::For { kind: ForShape::Foreach { element, .. }, .. } = single("for _ in 1 { }")
+    let Shape::For {
+        kind: ForShape::Foreach { element, .. },
+        ..
+    } = single("for _ in 1 { }")
     else {
         panic!("expected a foreach");
     };
@@ -882,7 +926,10 @@ fn foreach_element_can_be_mut() {
         "for mut x in 1 { }",
         foreach(
             None,
-            Pat { modifier: ast::TypeModifier::Mut, ..pat("x") },
+            Pat {
+                modifier: ast::TypeModifier::Mut,
+                ..pat("x")
+            },
             int(1),
             vec![],
         ),
@@ -895,7 +942,10 @@ fn foreach_element_can_have_a_type() {
         "for x i32 in 1 { }",
         foreach(
             None,
-            pat_ty("x", ast::TypeNode::Internal(tokenizer::token::internal_type::InternalType::I32)),
+            pat_ty(
+                "x",
+                ast::TypeNode::Internal(tokenizer::token::internal_type::InternalType::I32),
+            ),
             int(1),
             vec![],
         ),

@@ -1,5 +1,5 @@
 use crate::{
-    error::{TokenResult, ParseError},
+    error::{ParseError, TokenResult},
     lexer::{Lexer, is_digit},
     token::{Literal, Token, TokenKind},
 };

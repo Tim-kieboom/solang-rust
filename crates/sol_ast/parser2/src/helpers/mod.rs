@@ -5,10 +5,13 @@ mod classify;
 mod diagnositics;
 mod expect;
 mod expression;
+mod function;
+mod item;
 mod limits;
 mod list;
 mod pattern;
 mod recover;
+mod statement;
 #[cfg(test)]
 mod testing;
 mod ty;
@@ -25,3 +28,12 @@ pub use list::{HasCursor, list};
 pub use pattern::{binding_pattern, declare_pattern, modifier};
 pub use recover::{Scope, recover_item, recover_list, recover_statement};
 pub use ty::{starts_type, ty};
+pub use function::{
+    FunctionScope, function, function_modifier, generics_definition, method, method_block, parameters,
+    visibility, where_clause,
+};
+pub use item::{item, item_list, unsupported};
+pub use statement::{
+    DeclareScope, StatementHost, arrow_body, at_statement_end, block, declare, finish_statement, statement,
+    statement_list,
+};

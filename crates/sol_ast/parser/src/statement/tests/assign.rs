@@ -16,10 +16,7 @@ fn assign_literal() {
 
 #[test]
 fn assign_expression() {
-    assert_stmt(
-        "a = b + 1",
-        assign("a", bin(B::Add, var("b"), int(1))),
-    );
+    assert_stmt("a = b + 1", assign("a", bin(B::Add, var("b"), int(1))));
 }
 
 #[test]
@@ -64,7 +61,11 @@ fn several_assigns_on_separate_lines() {
     assert!(parsed.faults.is_empty(), "{:?}", parsed.faults);
     assert_eq!(
         parsed.statements,
-        vec![assign("a", int(1)), assign("b", int(2)), assign("a", var("b"))]
+        vec![
+            assign("a", int(1)),
+            assign("b", int(2)),
+            assign("a", var("b"))
+        ]
     );
 }
 
@@ -72,7 +73,10 @@ fn several_assigns_on_separate_lines() {
 fn assign_without_a_value_is_a_fault() {
     let faults = faults("a = ");
 
-    assert!(matches!(faults[0], FaultKind::InvalidExpressionStart(_)), "{faults:?}");
+    assert!(
+        matches!(faults[0], FaultKind::InvalidExpressionStart(_)),
+        "{faults:?}"
+    );
 }
 
 #[test]

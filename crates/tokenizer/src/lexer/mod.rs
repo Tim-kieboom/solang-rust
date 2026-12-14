@@ -11,7 +11,7 @@ use utils::{
 };
 
 use crate::{
-    error::{TokenResult, TokenFault, TokenFaultKind},
+    error::{TokenFault, TokenFaultKind, TokenResult},
     token::{Ident, Token, TokenKind, internal_type::InternalType, keyword::Keyword},
 };
 

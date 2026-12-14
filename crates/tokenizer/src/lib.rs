@@ -7,9 +7,9 @@ use utils::{
     collections::shared_str::SharedStrFactory,
     span::{FileId, Span},
 };
-pub mod error;
 mod buffer;
 mod cursor;
+pub mod error;
 mod lexer;
 pub use buffer::TokenBuffer;
 pub use cursor::Cursor;
