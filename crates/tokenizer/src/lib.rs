@@ -8,7 +8,11 @@ use utils::{
     span::{FileId, Span},
 };
 pub mod error;
+mod buffer;
+mod cursor;
 mod lexer;
+pub use buffer::TokenBuffer;
+pub use cursor::Cursor;
 pub use lexer::Lexer;
 pub mod token;
 

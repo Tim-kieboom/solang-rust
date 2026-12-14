@@ -1,0 +1,104 @@
+use std::collections::VecDeque;
+
+use utils::{
+    collections::shared_str::SharedStrFactory,
+    span::{FileId, Span},
+};
+
+use crate::{
+    Lexer,
+    error::TokenFault,
+    token::{Token, TokenKind},
+};
+
+/// Lazy, forward-only token buffer over the [`Lexer`] (see `docs/PARSER_DESIGN.md`, section 3).
+///
+/// Invariant: `buf[0]` always exists (the current token), so reading it never lexes. Lookahead beyond the
+/// current token lexes on demand and keeps the tokens in the buffer, so every token is lexed exactly once.
+/// There is no snapshot/restore: tokens only leave the buffer by being consumed.
+///
+/// Lexical errors never stop lexing: the fault is pushed to `faults` and an `Invalid` token takes its place.
+pub struct TokenBuffer<'src, 'a, F: From<TokenFault>> {
+    lexer: Lexer<'src>,
+    factory: &'a mut SharedStrFactory,
+    faults: &'a mut Vec<F>,
+    buf: VecDeque<Token>,
+    /// Span of the last consumed token (`None` before the first `bump`).
+    prev: Option<Span>,
+}
+
+impl<'src, 'a, F: From<TokenFault>> TokenBuffer<'src, 'a, F> {
+    pub fn new(
+        source: &'src [u8],
+        file: FileId,
+        factory: &'a mut SharedStrFactory,
+        faults: &'a mut Vec<F>,
+    ) -> Self {
+        let mut this = Self {
+            lexer: Lexer::new(source, file),
+            factory,
+            faults,
+            buf: VecDeque::with_capacity(4),
+            prev: None,
+        };
+        this.lex_one();
+        this
+    }
+
+    pub fn current(&self) -> &Token {
+        // invariant: never empty
+        &self.buf[0]
+    }
+
+    pub fn prev_span(&self) -> Option<Span> {
+        self.prev
+    }
+
+    /// The token `n` places ahead (`0` is the current token), lexing as needed.
+    /// Clamps to the `EndFile` token when the file ends sooner.
+    pub fn nth(&mut self, n: usize) -> &Token {
+        while self.buf.len() <= n && !self.ends_with_eof() {
+            self.lex_one();
+        }
+
+        let index = n.min(self.buf.len() - 1);
+        &self.buf[index]
+    }
+
+    /// Consumes and returns the current token. Never moves past `EndFile`: at the end it returns a copy of
+    /// the `EndFile` token and stays there.
+    pub fn bump(&mut self) -> Token {
+        if self.buf.len() == 1 && self.ends_with_eof() {
+            return self.buf[0].clone();
+        }
+
+        // `buf` is not empty (invariant), and holds a token after `EndFile` never
+        let token = match self.buf.pop_front() {
+            Some(token) => token,
+            None => return self.buf[0].clone(),
+        };
+
+        self.prev = Some(token.span);
+        if self.buf.is_empty() {
+            self.lex_one();
+        }
+        token
+    }
+
+    pub fn faults_mut(&mut self) -> &mut Vec<F> {
+        self.faults
+    }
+
+    pub fn factory_mut(&mut self) -> &mut SharedStrFactory {
+        self.factory
+    }
+
+    fn ends_with_eof(&self) -> bool {
+        matches!(self.buf.back().map(|t| &t.kind), Some(TokenKind::EndFile))
+    }
+
+    fn lex_one(&mut self) {
+        let token = self.lexer.next(self.factory, self.faults);
+        self.buf.push_back(token);
+    }
+}
