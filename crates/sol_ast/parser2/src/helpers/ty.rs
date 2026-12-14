@@ -6,7 +6,7 @@ use utils::collections::array::Arr;
 
 use crate::{
     Abort, AbortResult, HasCursor, Report,
-    expect::{expect_symbol, fault_here},
+    helpers::expect::{expect_symbol, fault_here},
     list,
 };
 
@@ -204,7 +204,7 @@ fn array<'src, 'a, P: HasCursor<'src, 'a>>(parser: &mut P) -> AbortResult<TypeNo
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{Run, run};
+    use crate::helpers::testing::{Run, run};
 
     /// Compact text for a type, so a test can assert the whole tree in one line.
     fn show(ty: &TypeNode) -> String {
@@ -424,7 +424,7 @@ mod tests {
         assert!(deep.faults[0].kind.to_string().contains("too deeply"));
 
         let src = format!("{}int{}", "List<".repeat(10_000), ">".repeat(10_000));
-        let deep = crate::testing::run(&src, |p| ty(p));
+        let deep = crate::helpers::testing::run(&src, |p| ty(p));
         assert!(deep.result.is_err());
         assert!(
             deep.faults

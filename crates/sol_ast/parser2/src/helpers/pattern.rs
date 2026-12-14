@@ -17,9 +17,9 @@ use utils::collections::array::Arr;
 
 use crate::{
     AbortResult, HasCursor, Report,
-    expect::fault_here,
+    helpers::expect::fault_here,
     list,
-    ty::{starts_type, ty},
+    helpers::ty::{starts_type, ty},
 };
 
 /// Consumes an optional `mut` or `const`. Immutable is the default.
@@ -130,7 +130,7 @@ fn tuple_element<'src, 'a, P: HasCursor<'src, 'a>>(parser: &mut P) -> AbortResul
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{Run, run};
+    use crate::helpers::testing::{Run, run};
     use ast::TypeNode;
 
     /// Compact text for a pattern: `mut a`, `_`, `const a u8`, `(a, mut b)`.

@@ -14,7 +14,7 @@ use utils::{Precedence, collections::array::Arr, span::Span};
 
 use crate::{
     AbortResult, HasCursor, Report,
-    expect::{expect_symbol, fault_here},
+    helpers::expect::{expect_symbol, fault_here},
     list,
 };
 
@@ -510,7 +510,7 @@ fn argument<'src, 'a, P: ExpressionHost<'src, 'a>>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{Run, run, show};
+    use crate::helpers::testing::{Run, run, show};
     use ast::Fault;
 
     /// Parses `src` as an expression: the s-expression, what is left, and the fault messages.
