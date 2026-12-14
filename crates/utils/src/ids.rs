@@ -19,6 +19,7 @@ macro_rules! impl_sol_ids {
                 #[allow(unused)]
                 pub const ERROR: $ty = $ty(0);
 
+                #[allow(unused)]
                 pub fn is_error(&self) -> bool {
                     *self == Self::ERROR
                 }

@@ -14,10 +14,24 @@ use crate::token::{internal_type::InternalType, keyword::Keyword, symbol::Symbol
 pub struct Token {
     pub kind: TokenKind,
     pub span: Span,
+    /// `true` when at least one newline sits between the previous token and this one.
+    ///
+    /// Newlines are not tokens: the lexer folds them into this flag (see `docs/GRAMMAR.md`, 1.0).
+    #[serde(default)]
+    pub nl_before: bool,
 }
 impl Token {
     pub fn new(kind: TokenKind, span: Span) -> Self {
-        Self { kind, span }
+        Self {
+            kind,
+            span,
+            nl_before: false,
+        }
+    }
+
+    /// `true` when `self` starts exactly where `prev` ends (no whitespace, comment or newline between).
+    pub fn touches(&self, prev: &Token) -> bool {
+        prev.span.end == self.span.start
     }
 }
 
@@ -25,6 +39,8 @@ impl Token {
 pub enum TokenKind {
     Invalid(char),
     EndFile,
+    /// Legacy. The lexer never produces this; only the legacy `TokenStream` adapter synthesizes it from
+    /// [`Token::nl_before`] for the old parser. Delete together with the old parser.
     EndLine,
     Ident(Ident),
     Symbol(Symbol),

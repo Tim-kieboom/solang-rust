@@ -1,5 +1,3 @@
-use std::fmt::Display;
-
 use thiserror::Error;
 #[cfg(debug_assertions)]
 use utils::fault::Backtrace;
@@ -13,12 +11,12 @@ pub type MolResult<T = ()> = Result<T, MolFault>;
 pub struct MolFault {
     span: Span,
     mode: FaultMode,
-    kind: MolErrorKind,
+    kind: MolFaultKind,
     #[cfg(debug_assertions)]
     backtrace: Backtrace,
 }
-impl Faultable<MolErrorKind> for MolFault {
-    fn kind(&self) -> &MolErrorKind {
+impl Faultable<MolFaultKind> for MolFault {
+    fn kind(&self) -> &MolFaultKind {
         &self.kind
     }
 
@@ -35,7 +33,7 @@ impl Faultable<MolErrorKind> for MolFault {
         &self.backtrace
     }
 
-    fn new_fault(kind: MolErrorKind, span: Span, mode: FaultMode) -> Self {
+    fn new_fault(kind: MolFaultKind, span: Span, mode: FaultMode) -> Self {
         Self {
             span,
             mode,
@@ -47,7 +45,7 @@ impl Faultable<MolErrorKind> for MolFault {
 }
 
 #[derive(Debug, Clone, Error)]
-pub enum MolErrorKind {
+pub enum MolFaultKind {
     #[error("{0}")]
     Reader(#[from] ast::PathError),
 

@@ -1,19 +1,18 @@
 use crate::{
-    error::{ParseError, TokenResult},
+    error::{TokenResult, ParseError},
     lexer::{Lexer, is_digit},
     token::{Literal, Token, TokenKind},
 };
 
 impl<'src> Lexer<'src> {
+    /// Lexes an unsigned number. A `-` is never part of a number: negative literals are built by the parser.
+    ///
+    /// A `.` belongs to the number only when a digit follows it, so `1..3` is `1` `..` `3`.
     pub(super) fn parse_number(&mut self) -> TokenResult<Token> {
-        const NOT_DIGIT: char = '.';
-
         let start_postion = self.current_start();
         let start = self.offset.saturating_sub(1);
-        let is_negative = self.current == '-';
-        let starts_with_dot = self.current == '.';
 
-        let mut is_float = starts_with_dot;
+        let mut is_float = self.current == '.';
         loop {
             let Some(peek) = self.peek_char() else {
                 break;
@@ -28,20 +27,19 @@ impl<'src> Lexer<'src> {
                 break;
             }
 
-            self.next_char();
+            // `peek` is the dot; only a digit after it makes it part of this number
+            if !self.peek_multiple_char(2).is_some_and(is_digit) {
+                break;
+            }
+
+            self.next_char(); // `.`
             if is_float {
                 let kind = ParseError::MoreThenOneDot;
                 return Err(self.new_error(kind, start_postion));
             }
 
             is_float = true;
-            let next = self.peek_char().unwrap_or(NOT_DIGIT);
-            if !is_digit(next) {
-                let kind = ParseError::NoDigitAfterDot;
-                return Err(self.new_error(kind, start_postion));
-            }
-
-            self.next_char();
+            self.next_char(); // first digit of the fraction
         }
 
         let end = if start == self.offset {
@@ -54,23 +52,12 @@ impl<'src> Lexer<'src> {
             .map_err(|err| self.new_error(err, start_postion))?;
 
         let value = if is_float {
-            let mut float = raw_number
+            let float = raw_number
                 .parse::<f64>()
                 .map_err(|err| ParseError::from(err))
                 .map_err(|err| self.new_error(err, start_postion))?;
 
-            if is_negative && starts_with_dot {
-                float *= -1.0
-            }
-
             Literal::Float(float)
-        } else if is_negative {
-            let int = raw_number
-                .parse::<i64>()
-                .map_err(|err| ParseError::from(err))
-                .map_err(|err| self.new_error(err, start_postion))?;
-
-            Literal::Int(int)
         } else {
             let uint = raw_number
                 .parse::<u64>()

@@ -1,10 +1,29 @@
 use utils::{collections::shared_str::SharedStrFactory, span::FileId};
 
 use crate::{
-    error::{ParseError, TokenFaultKind},
+    error::{TokenFault, ParseError, TokenFaultKind},
     lexer::Lexer,
-    token::{Literal, TokenKind},
+    token::{Literal, Token, TokenKind},
 };
+
+struct TestLexer<'src> {
+    factory: SharedStrFactory,
+    faults: Vec<TokenFault>,
+    lexer: Lexer<'src>,
+}
+impl<'src> TestLexer<'src> {
+    fn new(source: &'src [u8]) -> Self {
+        Self {
+            factory: SharedStrFactory::new(),
+            faults: vec![],
+            lexer: Lexer::new(source, FileId::ERROR),
+        }
+    }
+
+    fn next(&mut self) -> Token {
+        self.lexer.next(&mut self.factory, &mut self.faults)
+    }
+}
 
 /// Compact, comparable view of a token.
 #[derive(Debug, PartialEq)]
@@ -18,7 +37,6 @@ enum T {
     Float(f64),
     Char(char),
     Str(String),
-    EndLine,
 }
 
 fn id(name: &str) -> T {
@@ -35,7 +53,6 @@ fn simplify(kind: &TokenKind) -> T {
         TokenKind::Keyword(k) => T::Keyword(k.as_str()),
         TokenKind::InternalType(ty) => T::InternalType(ty.as_str()),
         TokenKind::Ident(i) => T::Ident(i.str.to_string()),
-        TokenKind::EndLine => T::EndLine,
         TokenKind::Literal(Literal::Int(v)) => T::Int(*v),
         TokenKind::Literal(Literal::Uint(v)) => T::Uint(*v),
         TokenKind::Literal(Literal::Float(v)) => T::Float(*v),
@@ -45,21 +62,30 @@ fn simplify(kind: &TokenKind) -> T {
     }
 }
 
-/// Lex everything, returning tokens up to (excluding) EndFile, or the first error.
-fn try_lex(src: &str) -> Result<Vec<T>, TokenFaultKind> {
-    let mut lexer = Lexer::new(src.as_bytes(), FileId::ERROR);
+/// Lex everything, returning each token (up to, excluding, EndFile) with its `nl_before` flag,
+/// or the first lexical error.
+fn try_lex_flags(src: &str) -> Result<Vec<(T, bool)>, TokenFaultKind> {
+    let mut lexer = TestLexer::new(src.as_bytes());
+    let mut factory = SharedStrFactory::new();
     let mut out = Vec::new();
     // guard against infinite loops in a broken lexer
     for _ in 0..10_000 {
-        match lexer.next(&mut SharedStrFactory::new()) {
-            Ok(token) => match token.kind {
-                TokenKind::EndFile => return Ok(out),
-                ref kind => out.push(simplify(kind)),
-            },
-            Err(err) => return Err(err.kind),
+        let token = lexer.next();
+        if let Some(fault) = lexer.faults.pop() {
+            return Err(fault.kind);
+        }
+
+        match token.kind {
+            TokenKind::EndFile => return Ok(out),
+            ref kind => out.push((simplify(kind), token.nl_before)),
         }
     }
     panic!("lexer did not terminate for {src:?}");
+}
+
+/// Lex everything, returning tokens up to (excluding) EndFile, or the first error.
+fn try_lex(src: &str) -> Result<Vec<T>, TokenFaultKind> {
+    Ok(try_lex_flags(src)?.into_iter().map(|(t, _)| t).collect())
 }
 
 fn lex(src: &str) -> Vec<T> {
@@ -67,6 +93,15 @@ fn lex(src: &str) -> Vec<T> {
         Ok(tokens) => tokens,
         Err(err) => panic!("lexing {src:?} failed: {err}"),
     }
+}
+
+/// Which tokens of `src` have a newline before them (by token index).
+fn nl_flags(src: &str) -> Vec<bool> {
+    try_lex_flags(src)
+        .unwrap_or_else(|err| panic!("lexing {src:?} failed: {err}"))
+        .into_iter()
+        .map(|(_, nl)| nl)
+        .collect()
 }
 
 fn lex_err(src: &str) -> TokenFaultKind {
@@ -234,8 +269,8 @@ fn zero() {
 }
 
 #[test]
-fn negative_integer_is_signed() {
-    assert_eq!(lex("-7"), vec![T::Int(-7)]);
+fn minus_before_number_is_a_symbol_and_an_unsigned_literal() {
+    assert_eq!(lex("-7"), vec![T::Symbol("-"), T::Uint(7)]);
 }
 
 #[test]
@@ -244,8 +279,8 @@ fn float_with_fraction() {
 }
 
 #[test]
-fn negative_float() {
-    assert_eq!(lex("-1.5"), vec![T::Float(-1.5)]);
+fn minus_before_float_is_a_symbol_and_a_float() {
+    assert_eq!(lex("-1.5"), vec![T::Symbol("-"), T::Float(1.5)]);
 }
 
 #[test]
@@ -254,8 +289,8 @@ fn float_starting_with_dot() {
 }
 
 #[test]
-fn negative_float_starting_with_dot() {
-    assert_eq!(lex("-.5"), vec![T::Float(-0.5)]);
+fn minus_before_dot_float_is_a_symbol_and_a_float() {
+    assert_eq!(lex("-.5"), vec![T::Symbol("-"), T::Float(0.5)]);
 }
 
 #[test]
@@ -274,8 +309,12 @@ fn u64_overflow_is_an_error() {
 }
 
 #[test]
-fn i64_min_is_accepted() {
-    assert_eq!(lex("-9223372036854775808"), vec![T::Int(i64::MIN)]);
+fn magnitude_of_i64_min_is_an_unsigned_literal() {
+    // the parser folds the `-` into the literal, so the lexer only has to accept the magnitude
+    assert_eq!(
+        lex("-9223372036854775808"),
+        vec![T::Symbol("-"), T::Uint(9223372036854775808)]
+    );
 }
 
 #[test]
@@ -287,11 +326,37 @@ fn two_dots_in_number_is_an_error() {
 }
 
 #[test]
-fn trailing_dot_in_number_is_an_error() {
-    assert!(matches!(
-        lex_err("1."),
-        TokenFaultKind::ParseNumber(ParseError::NoDigitAfterDot)
-    ));
+fn trailing_dot_is_not_part_of_the_number() {
+    assert_eq!(lex("1."), vec![T::Uint(1), T::Symbol(".")]);
+}
+
+#[test]
+fn integer_range_is_number_range_number() {
+    assert_eq!(lex("1..3"), vec![T::Uint(1), T::Symbol(".."), T::Uint(3)]);
+}
+
+#[test]
+fn inclusive_integer_range() {
+    assert_eq!(lex("0..=9"), vec![T::Uint(0), T::Symbol("..="), T::Uint(9)]);
+}
+
+#[test]
+fn float_range() {
+    assert_eq!(
+        lex("1.5..2.5"),
+        vec![T::Float(1.5), T::Symbol(".."), T::Float(2.5)]
+    );
+}
+
+#[test]
+fn open_ranges() {
+    assert_eq!(lex("..5"), vec![T::Symbol(".."), T::Uint(5)]);
+    assert_eq!(lex("5.."), vec![T::Uint(5), T::Symbol("..")]);
+}
+
+#[test]
+fn method_call_on_integer_literal() {
+    assert_eq!(lex("1.max"), vec![T::Uint(1), T::Symbol("."), id("max")]);
 }
 
 #[test]
@@ -305,9 +370,16 @@ fn minus_with_space_before_number_is_a_symbol() {
 }
 
 #[test]
-fn subtraction_without_spaces_lexes_as_negative_literal() {
-    // documents current behavior: `a-1` is `a` followed by the literal `-1`
-    assert_eq!(lex("a-1"), vec![id("a"), T::Int(-1)]);
+fn subtraction_without_spaces_is_three_tokens() {
+    assert_eq!(lex("a-1"), vec![id("a"), T::Symbol("-"), T::Uint(1)]);
+}
+
+#[test]
+fn plus_minus_literal_is_three_tokens() {
+    assert_eq!(
+        lex("a+-1"),
+        vec![id("a"), T::Symbol("+"), T::Symbol("-"), T::Uint(1)]
+    );
 }
 
 #[test]
@@ -476,28 +548,78 @@ fn whitespace_only_input_yields_no_tokens() {
 }
 
 #[test]
-fn newline_produces_single_endline_token() {
-    assert_eq!(lex("a\nb"), vec![id("a"), T::EndLine, id("b")]);
+fn newline_sets_nl_before_on_the_next_token() {
+    assert_eq!(lex("a\nb"), vec![id("a"), id("b")]);
+    assert_eq!(nl_flags("a\nb"), vec![false, true]);
 }
 
 #[test]
-fn consecutive_newlines_collapse_into_one_endline() {
-    assert_eq!(lex("a\n\n\nb"), vec![id("a"), T::EndLine, id("b")]);
+fn first_token_has_no_nl_before() {
+    assert_eq!(nl_flags("a b"), vec![false, false]);
 }
 
 #[test]
-fn crlf_is_a_single_endline() {
-    assert_eq!(lex("a\r\nb"), vec![id("a"), T::EndLine, id("b")]);
+fn leading_newlines_set_nl_before_on_the_first_token() {
+    assert_eq!(nl_flags("\n\na"), vec![true]);
+}
+
+#[test]
+fn consecutive_newlines_are_one_flag() {
+    assert_eq!(nl_flags("a\n\n\nb"), vec![false, true]);
+}
+
+#[test]
+fn crlf_sets_nl_before() {
+    assert_eq!(nl_flags("a\r\nb"), vec![false, true]);
+}
+
+#[test]
+fn lone_cr_sets_nl_before() {
+    assert_eq!(nl_flags("a\rb"), vec![false, true]);
 }
 
 #[test]
 fn indentation_after_newline_is_skipped() {
-    assert_eq!(lex("a\n    b"), vec![id("a"), T::EndLine, id("b")]);
+    assert_eq!(lex("a\n    b"), vec![id("a"), id("b")]);
+    assert_eq!(nl_flags("a\n    b"), vec![false, true]);
+}
+
+#[test]
+fn only_the_token_after_the_newline_is_flagged() {
+    assert_eq!(nl_flags("a b\nc d"), vec![false, false, true, false]);
 }
 
 #[test]
 fn line_comment_is_skipped() {
-    assert_eq!(lex("a // comment\nb"), vec![id("a"), T::EndLine, id("b")]);
+    assert_eq!(lex("a // comment\nb"), vec![id("a"), id("b")]);
+    assert_eq!(nl_flags("a // comment\nb"), vec![false, true]);
+}
+
+#[test]
+fn line_comment_without_newline_does_not_flag() {
+    assert_eq!(nl_flags("a // c"), vec![false]);
+}
+
+#[test]
+fn comment_only_lines_between_tokens_are_one_flag() {
+    assert_eq!(nl_flags("a\n// one\n// two\nb"), vec![false, true]);
+}
+
+#[test]
+fn newline_at_end_of_file_flags_nothing_but_endfile() {
+    let mut lexer = TestLexer::new(b"a\n");
+    let a = lexer.next();
+    let end = lexer.next();
+    assert!(matches!(a.kind, TokenKind::Ident(_)));
+    assert!(matches!(end.kind, TokenKind::EndFile));
+    assert!(end.nl_before, "EndFile after a newline has nl_before");
+}
+
+#[test]
+fn endfile_without_trailing_newline_has_no_nl_before() {
+    let mut lexer = TestLexer::new(b"a");
+    lexer.next();
+    assert!(!lexer.next().nl_before);
 }
 
 #[test]
@@ -511,8 +633,35 @@ fn block_comment_is_skipped() {
 }
 
 #[test]
-fn block_comment_spanning_lines() {
+fn block_comment_on_one_line_does_not_flag() {
+    assert_eq!(nl_flags("a /* hi */ b"), vec![false, false]);
+}
+
+#[test]
+fn block_comment_spanning_lines_counts_as_a_newline() {
     assert_eq!(lex("a /* x\ny */ b"), vec![id("a"), id("b")]);
+    assert_eq!(nl_flags("a /* x\ny */ b"), vec![false, true]);
+}
+
+#[test]
+fn block_comment_containing_slash_star_slash_is_not_closed_by_the_opener() {
+    // `/*/` opens a comment, it does not close itself
+    assert_eq!(lex("a /*/ b */ c"), vec![id("a"), id("c")]);
+}
+
+#[test]
+fn lines_are_counted_inside_block_comments() {
+    let mut lexer = TestLexer::new(b"/* a\nb\nc */ x");
+    let token = lexer.next();
+    assert!(matches!(token.kind, TokenKind::Ident(_)));
+    assert_eq!(token.span.start.line, 3);
+}
+
+#[test]
+fn crlf_counts_one_line() {
+    let mut lexer = TestLexer::new(b"a\r\nb");
+    lexer.next();
+    assert_eq!(lexer.next().span.start.line, 2);
 }
 
 #[test]
@@ -567,12 +716,9 @@ fn function_call_with_string_argument() {
 
 #[test]
 fn token_span_covers_the_symbol() {
-    let mut lexer = Lexer::new(b"  <<=", FileId::ERROR);
+    let mut lexer = TestLexer::new(b"  <<=");
 
-    let token = lexer
-        .next(&mut SharedStrFactory::new())
-        .ok()
-        .expect("token");
+    let token = lexer.next();
 
     assert_eq!(token.span.start.line, 1);
     assert_eq!(
@@ -586,14 +732,11 @@ fn token_span_covers_the_symbol() {
 
 #[test]
 fn token_after_newline_is_on_next_line() {
-    let mut lexer = Lexer::new(b"a\nb", FileId::ERROR);
+    let mut lexer = TestLexer::new(b"a\nb");
     let mut last = None;
 
     for _ in 0..4 {
-        let token = lexer
-            .next(&mut SharedStrFactory::new())
-            .ok()
-            .expect("token");
+        let token = lexer.next();
         if matches!(token.kind, TokenKind::EndFile) {
             break;
         }
@@ -607,16 +750,102 @@ fn token_after_newline_is_on_next_line() {
 
 #[test]
 fn identical_identifiers_share_one_allocation() {
-    let mut factory = SharedStrFactory::new();
-    let mut lexer = Lexer::new(b"foo foo", FileId::ERROR);
+    let mut lexer = TestLexer::new(b"foo foo");
 
-    let first = lexer.next(&mut factory).ok().expect("token");
-    let second = lexer.next(&mut factory).ok().expect("token");
+    let first = lexer.next();
+    let second = lexer.next();
 
     match (first.kind, second.kind) {
         (TokenKind::Ident(a), TokenKind::Ident(b)) => {
             assert!(std::ptr::eq(&*a.str, &*b.str))
         }
         other => panic!("expected idents, got {other:?}"),
+    }
+}
+
+// ---------- adjacency, faults as tokens ----------
+
+#[test]
+fn tokens_without_whitespace_touch() {
+    let mut lexer = TestLexer::new(b"a<b");
+    let a = lexer.next();
+    let lt = lexer.next();
+    let b = lexer.next();
+    assert!(lt.touches(&a));
+    assert!(b.touches(&lt));
+}
+
+#[test]
+fn tokens_separated_by_whitespace_do_not_touch() {
+    let mut lexer = TestLexer::new(b"a < b");
+    let a = lexer.next();
+    let lt = lexer.next();
+    let b = lexer.next();
+    assert!(!lt.touches(&a));
+    assert!(!b.touches(&lt));
+}
+
+#[test]
+fn tokens_separated_by_a_comment_do_not_touch() {
+    let mut lexer = TestLexer::new(b"a/**/b");
+    let a = lexer.next();
+    let b = lexer.next();
+    assert!(!b.touches(&a));
+}
+
+#[test]
+fn a_lexical_error_becomes_an_invalid_token_and_lexing_continues() {
+    let mut lexer = TestLexer::new(b"a $ b");
+    let kinds: Vec<_> = (0..4).map(|_| lexer.next().kind).collect();
+
+    assert!(matches!(kinds[0], TokenKind::Ident(_)));
+    assert!(
+        matches!(kinds[1], TokenKind::Invalid('$')),
+        "{:?}",
+        kinds[1]
+    );
+    assert!(matches!(kinds[2], TokenKind::Ident(_)));
+    assert!(matches!(kinds[3], TokenKind::EndFile));
+    assert_eq!(lexer.faults.len(), 1);
+}
+
+#[test]
+fn an_unterminated_string_is_one_fault_and_the_lexer_still_ends() {
+    let mut lexer = TestLexer::new(b"a \"never closed");
+    let mut count = 0;
+    loop {
+        let token = lexer.next();
+        count += 1;
+        assert!(count < 100, "lexer does not terminate");
+        if matches!(token.kind, TokenKind::EndFile) {
+            break;
+        }
+    }
+    assert_eq!(lexer.faults.len(), 1);
+}
+
+#[test]
+fn lexer_always_terminates_on_garbage() {
+    for src in [
+        "\"",
+        "'",
+        "'ab",
+        "1.2.3",
+        "\\",
+        "$$$",
+        "\u{0}",
+        "/*",
+        "a\"\\x",
+        "\"\\u{110000}\"",
+    ] {
+        let mut lexer = TestLexer::new(src.as_bytes());
+        let mut done = false;
+        for _ in 0..1000 {
+            if matches!(lexer.next().kind, TokenKind::EndFile) {
+                done = true;
+                break;
+            }
+        }
+        assert!(done, "lexer did not terminate for {src:?}");
     }
 }

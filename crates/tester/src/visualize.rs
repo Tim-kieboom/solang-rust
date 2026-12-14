@@ -3,7 +3,7 @@ use utils::{collections::shared_str::SharedStrFactory, fault::Faultable, span::F
 
 use crate::{
     MOL_PROJECT_PATH,
-    error::{MolFault, MolResult},
+    error::{MolFault, MolFaultKind, MolResult},
 };
 
 const AST_OUTPUT: &str = "output/visualize/ast.solc";
@@ -20,12 +20,13 @@ pub fn tokens(
     source: &[u8],
     file_id: FileId,
     factory: &mut SharedStrFactory,
-    krate: &ast::Crate,
+    krate: &mut ast::Crate,
 ) -> MolResult {
-    let mut tokens = tokenizer::tokens(source, file_id, factory)?;
+    let faults = &mut krate.faults;
+    let mut tokens = tokenizer::tokens(source, file_id, factory, faults)?;
     let mut token_dump = "".to_string();
 
-    let list = tokens.to_list(factory)?;
+    let list = tokens.to_list(factory, faults)?;
     let mut tokens = list.iter();
     let Some(token) = tokens.next() else {
         write_output(TOKENS_OUTPUT, &token_dump)?;
@@ -52,11 +53,12 @@ fn write_output(path: &str, content: &str) -> MolResult {
     pathbuf.push(path);
     if let Some(folder) = pathbuf.parent() {
         if let Err(err) = std::fs::create_dir_all(folder) {
-            return Err(MolFault::new_empty_span(
-                ast::PathError::new(err, pathbuf).into(),
-            ));
+            return Err(MolFault::new_empty_span(MolFaultKind::Reader(
+                ast::PathError::new(err, pathbuf),
+            )));
         }
     }
-    std::fs::write(&pathbuf, content)
-        .map_err(|err| MolFault::new_empty_span(ast::PathError::new(err, pathbuf).into()))
+    std::fs::write(&pathbuf, content).map_err(|err| {
+        MolFault::new_empty_span(MolFaultKind::Reader(ast::PathError::new(err, pathbuf)))
+    })
 }

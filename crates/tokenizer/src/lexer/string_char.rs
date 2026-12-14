@@ -1,7 +1,7 @@
 use utils::{collections::shared_str::SharedStrFactory, span::SpanLine};
 
 use crate::{
-    error::{ParseError, TokenResult},
+    error::{TokenResult, ParseError},
     lexer::{Lexer, is_digit},
     token::{Literal, LiteralString, Token, TokenKind},
 };

@@ -11,7 +11,7 @@ use utils::{
 };
 
 use crate::{
-    error::{TokenFault, TokenFaultKind, TokenResult},
+    error::{TokenResult, TokenFault, TokenFaultKind},
     token::{Ident, Token, TokenKind, internal_type::InternalType, keyword::Keyword},
 };
 
@@ -54,15 +54,43 @@ impl<'src> Lexer<'src> {
         self.span_line = snapshot.span_line;
     }
 
-    pub fn next(&mut self, str_factory: &mut SharedStrFactory) -> TokenResult<Token> {
+    /// Returns the next token. Never fails and always consumes at least one character (until the end).
+    ///
+    /// Whitespace and comments produce no tokens. When they contain a newline, the returned token has
+    /// `nl_before` set. A lexical error is recorded (see [`Lexer::take_faults`]) and an
+    /// [`TokenKind::Invalid`] token is returned in its place, so the stream stays continuous.
+    pub fn next<F: From<TokenFault>>(
+        &mut self,
+        str_factory: &mut SharedStrFactory,
+        faults: &mut Vec<F>,
+    ) -> Token {
         if self.next_char().is_none() {
-            return Ok(self.new_endfile());
+            return self.new_endfile();
         }
 
-        if let Some(token) = self.skip_whitespace_and_comment() {
-            return Ok(token);
+        let (newline, end_of_file) = self.skip_trivia();
+        if end_of_file {
+            let mut token = self.new_endfile();
+            token.nl_before = newline;
+            return token;
         }
 
+        let start = self.current_start();
+        let first = self.current;
+        let mut token = match self.lex_token(str_factory) {
+            Ok(token) => token,
+            Err(fault) => {
+                faults.push(fault.into());
+                self.new_token(TokenKind::Invalid(first), start)
+            }
+        };
+
+        token.nl_before = newline;
+        token
+    }
+
+    /// Lexes one token starting at `self.current` (never whitespace or a comment).
+    fn lex_token(&mut self, str_factory: &mut SharedStrFactory) -> TokenResult<Token> {
         let start_position = self.current_start();
         let start_offset = self.offset - self.current.len_utf8();
 
@@ -132,109 +160,70 @@ impl<'src> Lexer<'src> {
         self.get_sub_str(&self.source[start..end], start_position)
     }
 
-    fn skip_whitespace_and_comment(&mut self) -> Option<Token> {
-        if let Some(token) = self.skip_whitespace() {
-            return Some(token);
-        }
+    /// Skips whitespace and comments, starting at `self.current`.
+    ///
+    /// Returns `(saw_newline, reached_end_of_file)`. When the end of the file was not reached, `self.current`
+    /// is the first character of the next token. A `/* */` comment that contains a newline counts as a newline;
+    /// an unterminated block comment ends the file.
+    fn skip_trivia(&mut self) -> (bool, bool) {
+        let mut newline = false;
+        loop {
+            if self.track_newline() {
+                newline = true;
+            } else if self.current == '/' && self.peek_char() == Some('/') {
+                // stop in front of the newline so the next iteration records it
+                while self.peek_char().is_some_and(|ch| !is_end_line(ch)) {
+                    self.next_char();
+                }
+            } else if self.current == '/' && self.peek_char() == Some('*') {
+                self.next_char(); // `*`
+                loop {
+                    let Some(ch) = self.next_char() else {
+                        return (newline, true);
+                    };
 
-        self.skip_comment()
-    }
+                    if self.track_newline() {
+                        newline = true;
+                    }
 
-    fn skip_whitespace(&mut self) -> Option<Token> {
-        while self.current.is_whitespace() {
-            if let Some(token) = self.try_get_endline() {
-                return Some(token);
+                    if ch == '*' && self.peek_char() == Some('/') {
+                        self.next_char(); // `/`
+                        break;
+                    }
+                }
+            } else if !self.current.is_whitespace() {
+                return (newline, false);
             }
 
             if self.next_char().is_none() {
-                return Some(self.new_endfile());
+                return (newline, true);
             }
         }
-
-        None
     }
 
-    fn try_get_endline(&mut self) -> Option<Token> {
-        const NOT_END_LINE: char = 'd';
-
-        if !is_end_line(self.current) {
-            return None;
-        }
-
-        let peek_is_endln = |this: &Self| {
-            let peek = this.peek_char().unwrap_or(NOT_END_LINE);
-            is_end_line(peek)
-        };
-
-        let start = self.current_start();
-        while peek_is_endln(self) {
-            self.span_line.line += 1;
-            self.span_line.offset = 0;
-
-            let peek = self.peek_char();
-            if self.current == '\r' && peek == Some('\n') {
-                self.next_char();
-                if !peek_is_endln(self) {
-                    break;
+    /// If `self.current` is a line break, advances the line counter and returns `true`.
+    ///
+    /// `\r\n` counts as one line: the `\r` is a break but only the `\n` advances the line.
+    fn track_newline(&mut self) -> bool {
+        match self.current {
+            '\n' => {
+                self.span_line.line += 1;
+                self.span_line.offset = 0;
+                true
+            }
+            '\r' => {
+                if self.peek_char() != Some('\n') {
+                    self.span_line.line += 1;
+                    self.span_line.offset = 0;
                 }
+                true
             }
-
-            if self.next_char().is_none() {
-                return Some(self.new_endfile());
-            }
+            _ => false,
         }
-
-        self.span_line.line += 1;
-        self.span_line.offset = 0;
-        Some(self.new_token(TokenKind::EndLine, start))
-    }
-
-    fn skip_comment(&mut self) -> Option<Token> {
-        let is_end_comment = |this: &Self| this.current == '*' && this.peek_char() == Some('/');
-        let is_line_comment = |this: &Self| this.current == '/' && this.peek_char() == Some('/');
-        let is_start_comment = |this: &Self| this.current == '/' && this.peek_char() == Some('*');
-
-        if is_line_comment(self) {
-            _ = self.next_char();
-
-            while !is_end_line(self.current) {
-                if self.next_char().is_none() {
-                    return Some(self.new_endfile());
-                }
-            }
-
-            return self.try_get_endline();
-        }
-
-        if is_start_comment(self) {
-            _ = self.next_char();
-
-            while !is_end_comment(self) {
-                if self.next_char().is_none() {
-                    return Some(self.new_endfile());
-                }
-            }
-
-            self.next_char();
-            self.next_char();
-            if let Some(endln) = self.try_get_endline() {
-                return Some(endln);
-            }
-
-            return self.skip_whitespace();
-        }
-
-        None
     }
 
     fn is_number(&self) -> bool {
-        let Some(peek) = self.peek_char() else {
-            return is_digit(self.current);
-        };
-
-        let is_number_char = |ch, peek| is_digit(ch) || self.is_dot_float(ch, peek);
-
-        is_number_char(self.current, 1) || (self.current == '-' && is_number_char(peek, 2))
+        is_digit(self.current) || self.is_dot_float(self.current, 1)
     }
 
     fn peek_multiple_char(&self, n: usize) -> Option<char> {
@@ -290,6 +279,7 @@ impl<'src> Lexer<'src> {
         Token {
             kind,
             span: self.new_span(start),
+            nl_before: false,
         }
     }
 

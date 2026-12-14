@@ -8,6 +8,7 @@ use utils::{
 
 pub type TokenResult<T = ()> = Result<T, TokenFault>;
 
+#[derive(Debug, Clone)]
 pub struct TokenFault {
     pub span: Span,
     pub mode: FaultMode,

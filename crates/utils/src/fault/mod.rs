@@ -51,7 +51,7 @@ pub trait Faultable<T: Display>: Sized {
 }
 
 define_str_enum! {
-    #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
     pub enum FaultMode {
         Warning => "Warning",
         Error => "Error",
