@@ -31,14 +31,7 @@ fn run(source: &[u8], context: &mut GlobalContext) -> MolResult {
     let file_id = krate.insert_file(&main_path)?;
     let mut factory = SharedStrFactory::new();
 
-    let ast = parser::parse(
-        source,
-        file_id,
-        krate.root,
-        context.root(),
-        context,
-        &mut factory,
-    )?;
+    let ast = parser::parse_file(source, file_id, context.root(), context, &mut factory)?;
 
     let krate = context.root_crate_mut();
     visualize::tokens(source, file_id, &mut factory, krate)?;

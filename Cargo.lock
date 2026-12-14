@@ -95,17 +95,6 @@ name = "parser"
 version = "0.0.1"
 dependencies = [
  "ast",
- "serde",
- "thiserror",
- "tokenizer",
- "utils",
-]
-
-[[package]]
-name = "parser2"
-version = "0.0.1"
-dependencies = [
- "ast",
  "tokenizer",
  "utils",
 ]
