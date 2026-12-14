@@ -461,6 +461,43 @@ mod tests {
     }
 
     #[test]
+    fn casts_work_on_generic_types() {
+        let code = ok("f() { a := List<int>.(x)\n b := Map<str, int>.()\n }");
+        assert!(code.contains("a := List<int>.(x)"), "{code}");
+        assert!(code.contains("b := Map<str, int>.()"), "{code}");
+    }
+
+    #[test]
+    fn shift_assignments_desugar_like_the_others() {
+        let code = ok("f() { mut a := 1\n a <<= 2\n a >>= 1\n }");
+        assert!(code.contains("a = a << 2"), "{code}");
+        assert!(code.contains("a = a >> 1"), "{code}");
+    }
+
+    #[test]
+    fn tuple_fields_are_named_by_position() {
+        let code = ok("f() { a := t.0\n b := t.1.name\n c := pairs[0].0\n d := g().2\n }");
+        for line in ["a := t.0", "b := t.1.name", "c := pairs[0].0", "d := g().2"] {
+            assert!(code.contains(line), "{line}\n{code}");
+        }
+        let faults = faults_of("f() { a := t.0.1 }");
+        assert_eq!(faults.len(), 1, "{faults:?}");
+        assert!(faults[0].contains("(t.0).1"), "{faults:?}");
+        ok("f() { a := (t.0).1 }");
+    }
+
+    #[test]
+    fn number_literals_in_every_base() {
+        let code = ok("f() { a := 0xFF\n b := 0b1010\n c := 0o17\n d := 1_000\n e := 2e3\n g := 1.5e-2 }");
+        assert!(code.contains("a := 255"), "{code}");
+        assert!(code.contains("b := 10"), "{code}");
+        assert!(code.contains("c := 15"), "{code}");
+        assert!(code.contains("d := 1000"), "{code}");
+        assert!(code.contains("e := 2000"), "{code}");
+        assert!(code.contains("g := 0.015"), "{code}");
+    }
+
+    #[test]
     fn match_arms_can_jump() {
         let code = ok("f() {\n for el in items {\n match el {\n 0 => break,\n 1 => continue,\n 2 => return,\n 3 => return 1 + 2,\n _ => g(el),\n }\n }\n}");
         for line in ["0 => break,", "1 => continue,", "2 => return,", "3 => return 1 + 2,"] {

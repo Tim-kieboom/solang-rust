@@ -244,6 +244,9 @@ pub enum FaultKind {
     #[error("`..` must be the last entry of a struct literal")]
     RestNotLast,
 
+    #[error("`t.0.1` reads as a number: write `(t.0).1`")]
+    ChainedTupleIndex,
+
     #[error("a named tuple field needs a value: `name: value`")]
     ExpectedFieldValue,
 

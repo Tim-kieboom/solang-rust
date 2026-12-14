@@ -11,7 +11,7 @@ use ast::{
 };
 use tokenizer::{
     Cursor,
-    token::{Literal, TokenKind, keyword::Keyword, symbol::Symbol},
+    token::{Ident, Literal, TokenKind, keyword::Keyword, symbol::Symbol},
 };
 use utils::{Precedence, collections::array::Arr, span::Span};
 
@@ -405,7 +405,9 @@ pub fn postfix<'src, 'a, P: ExpressionHost<'src, 'a>>(
                 let follows = &cursor.nth(1).kind;
                 let is_member = matches!(
                     follows,
-                    TokenKind::Ident(_) | TokenKind::Keyword(Keyword::Copy)
+                    TokenKind::Ident(_)
+                        | TokenKind::Keyword(Keyword::Copy)
+                        | TokenKind::Literal(Literal::Uint(_) | Literal::Float(_))
                 );
                 if !is_member {
                     return Ok(base);
@@ -439,6 +441,16 @@ fn member<'src, 'a, P: ExpressionHost<'src, 'a>>(
             return Ok(parser.alloc_expression(Spanned::new(ExpressionKind::Copy(base), span)));
         }
         TokenKind::Ident(name) => name,
+        // `t.0`: the field of a tuple, named by its position
+        TokenKind::Literal(Literal::Uint(position)) => {
+            let text = position.to_string();
+            Ident::new(parser.cursor().factory_mut(), &text, token.span)
+        }
+        // `t.0.1` lexes as `t` `.` `0.1`
+        TokenKind::Literal(Literal::Float(_)) => {
+            let span = token.span;
+            return Err(parser.cursor().faults_mut().error(FaultKind::ChainedTupleIndex, span));
+        }
         _ => {
             return Err(fault_here(parser.cursor(), FaultKind::ExpectedMemberName));
         }

@@ -866,3 +866,57 @@ fn item_words_are_keywords() {
         assert_eq!(lex(word), vec![T::Keyword(word)], "{word}");
     }
 }
+
+#[test]
+fn hex_binary_and_octal_numbers() {
+    assert_eq!(lex("0xFF"), vec![T::Uint(255)]);
+    assert_eq!(lex("0x1f_ff"), vec![T::Uint(0x1fff)]);
+    assert_eq!(lex("0b1010"), vec![T::Uint(10)]);
+    assert_eq!(lex("0o17"), vec![T::Uint(15)]);
+    assert_eq!(lex("0"), vec![T::Uint(0)]);
+    assert_eq!(lex("0x1..0x3"), vec![T::Uint(1), T::Symbol(".."), T::Uint(3)]);
+}
+
+#[test]
+fn bad_prefixed_numbers_are_errors() {
+    assert!(matches!(
+        lex_err("0x"),
+        TokenFaultKind::ParseNumber(ParseError::NoDigitsAfterPrefix)
+    ));
+    assert!(matches!(
+        lex_err("0b12"),
+        TokenFaultKind::ParseNumber(ParseError::Int(_))
+    ));
+    assert!(matches!(
+        lex_err("0xZZ"),
+        TokenFaultKind::ParseNumber(ParseError::Int(_))
+    ));
+}
+
+#[test]
+fn underscores_separate_digits() {
+    assert_eq!(lex("1_000_000"), vec![T::Uint(1_000_000)]);
+    assert_eq!(lex("1_0.5"), vec![T::Float(10.5)]);
+    // a trailing `_` is not part of the number
+    assert_eq!(lex("1_"), vec![T::Uint(1), id("_")]);
+}
+
+#[test]
+fn exponents_make_floats() {
+    assert_eq!(lex("1e3"), vec![T::Float(1000.0)]);
+    assert_eq!(lex("2.5E-2"), vec![T::Float(0.025)]);
+    assert_eq!(lex("1e+2"), vec![T::Float(100.0)]);
+    // no digit after the `e`: it belongs to the next token
+    assert_eq!(lex("1e"), vec![T::Uint(1), id("e")]);
+    assert_eq!(lex("1else"), vec![T::Uint(1), T::Keyword("else")]);
+}
+
+#[test]
+fn a_dot_after_an_operand_is_a_member_access_not_a_float() {
+    assert_eq!(lex("t.0"), vec![id("t"), T::Symbol("."), T::Uint(0)]);
+    assert_eq!(lex("a[0].1"), vec![id("a"), T::Symbol("["), T::Uint(0), T::Symbol("]"), T::Symbol("."), T::Uint(1)]);
+    assert_eq!(lex("f().2"), vec![id("f"), T::Symbol("("), T::Symbol(")"), T::Symbol("."), T::Uint(2)]);
+    // a leading-dot float elsewhere is still a float
+    assert_eq!(lex("x = .5"), vec![id("x"), T::Symbol("="), T::Float(0.5)]);
+    assert_eq!(lex("(.5)"), vec![T::Symbol("("), T::Float(0.5), T::Symbol(")")]);
+}

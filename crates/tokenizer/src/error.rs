@@ -33,6 +33,8 @@ pub enum ParseError {
     MoreThenOneDot,
     #[error("expected digit after decimal point")]
     NoDigitAfterDot,
+    #[error("expected digits after `0x`, `0b` or `0o`")]
+    NoDigitsAfterPrefix,
     #[error("unterminated string literal")]
     UnterminatedString,
     #[error("unterminated char literal")]

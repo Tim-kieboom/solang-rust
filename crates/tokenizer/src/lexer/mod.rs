@@ -223,7 +223,21 @@ impl<'src> Lexer<'src> {
     }
 
     fn is_number(&self) -> bool {
-        is_digit(self.current) || self.is_dot_float(self.current, 1)
+        is_digit(self.current)
+            || (self.is_dot_float(self.current, 1) && !self.follows_operand())
+    }
+
+    /// Whether the token before the current char ends an operand: then `.5` is a member access (`t.0`),
+    /// not a number.
+    fn follows_operand(&self) -> bool {
+        let Some(index) = self.offset.checked_sub(2) else {
+            return false;
+        };
+
+        match self.source.get(index) {
+            Some(byte) => byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b')' | b']'),
+            None => false,
+        }
     }
 
     fn peek_multiple_char(&self, n: usize) -> Option<char> {

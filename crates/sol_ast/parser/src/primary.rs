@@ -100,6 +100,14 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
         let mut generics = Arr::new();
         if cursor.at_symbol(Symbol::Lesser) && generic_args_follow(cursor) {
             generics = type_arguments(self)?;
+            if self.at_cast_use() {
+                let ty = TypeNode::Generic {
+                    name: name.str,
+                    args: generics,
+                };
+                return self.cast_use(ty, start);
+            }
+
             let cursor = &mut self.cursor;
             if cursor.at_symbol(Symbol::Dot) {
                 let what = "a static member of a generic type";

@@ -167,6 +167,8 @@ define_symbols!(
         BitAndAssign => "&=", Symbol::AndAssign,
         BitOrAssign => "|=", Symbol::OrAssign,
         BitXorAssign => "^=", Symbol::XorAssign,
+        ShiftLeftAssign => "<<=", Symbol::ShiftLeftAssign,
+        ShiftRightAssign => ">>=", Symbol::ShiftRightAssign,
     }
 );
 

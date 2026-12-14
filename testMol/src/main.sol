@@ -100,6 +100,18 @@ main() {
     length := [1, 2, 3].len()
     got := Data{text}.value()
 
+    // number literals, tuple fields and casts on generic types
+    hex := 0xFF
+    binary := 0b1010
+    octal := 0o17
+    million := 1_000_000
+    small := 1.5e-3
+    first_field := pair2.0
+    second_field := pair2.1
+    list_cast := List<int>.(numbers)
+    count <<= 2
+    count >>= 1
+
     // calls and methods
     parsed := parse<int>("1")
     paired := pair<int, str>(1, "a")
