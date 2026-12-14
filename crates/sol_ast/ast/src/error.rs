@@ -229,6 +229,12 @@ pub enum FaultKind {
     #[error("a positional argument cannot follow a named argument")]
     PositionalAfterNamed,
 
+    #[error("expected `,` or a newline after a match arm")]
+    ExpectedMatchArmEnd,
+
+    #[error("a match arm cannot be empty")]
+    EmptyMatchArm,
+
     #[error("internal error mutex failed: {0}")]
     Mutex(Box<str>),
 }

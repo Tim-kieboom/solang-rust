@@ -91,8 +91,42 @@ pub enum ForKind {
     },
 }
 
+/// `match subject { pattern [if guard] => body, ... }`
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct Match {}
+pub struct Match {
+    pub subject: ExpressionId,
+    pub arms: Arr<MatchArm>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct MatchArm {
+    pub pattern: MatchPattern,
+    pub guard: Option<ExpressionId>,
+    pub body: ExpressionId,
+    pub span: Span,
+}
+
+pub type MatchPattern = Spanned<MatchPatternKind>;
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub enum MatchPatternKind {
+    /// `_`
+    Wildcard,
+    /// `name`: matches anything and binds it
+    Binding(Ident),
+    /// `1`, `-1`, `'a'`, `"text"`, `true`
+    Literal(Literal),
+    /// `1..5`, `1..=5`, `..5`, `5..`
+    Range {
+        start: Option<Literal>,
+        end: Option<Literal>,
+        inclusive: bool,
+    },
+    /// `(a, 1)`, `()`
+    Tuple(Arr<MatchPattern>),
+    /// `a | b | c`
+    Or(Arr<MatchPattern>),
+}
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Body {

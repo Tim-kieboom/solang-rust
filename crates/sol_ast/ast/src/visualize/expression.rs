@@ -1,5 +1,6 @@
 use crate::{
-    Body, Expression, ExpressionId, ExpressionKind, ForKind, If, IfBranch, VariablePattern,
+    Body, Expression, ExpressionId, ExpressionKind, ForKind, If, IfBranch, Match, MatchPattern,
+    MatchPatternKind, VariablePattern,
     visualize::{Visualize, Visualizer},
 };
 
@@ -44,6 +45,7 @@ impl Visualize for Expression {
             }
             ExpressionKind::For(node) => node.visualize(v),
             ExpressionKind::If(node) => node.visualize(v),
+            ExpressionKind::Match(node) => node.visualize(v),
             ExpressionKind::Break => v.write("break"),
             ExpressionKind::Continue => v.write("continue"),
             ExpressionKind::Return(value) => {
@@ -148,6 +150,77 @@ impl Visualize for If {
             Some(IfBranch::Else(body)) => {
                 v.write(" else ");
                 v.body(*body);
+            }
+        }
+    }
+}
+
+impl Visualize for Match {
+    fn visualize(&self, v: &mut Visualizer<'_>) {
+        v.write("match ");
+        v.expression(self.subject);
+        if self.arms.is_empty() {
+            v.write(" {}");
+            return;
+        }
+
+        v.write(" ");
+        v.braces(|v| {
+            for (index, arm) in self.arms.iter().enumerate() {
+                if index != 0 {
+                    v.newline();
+                }
+
+                arm.pattern.visualize(v);
+                if let Some(guard) = arm.guard {
+                    v.write(" if ");
+                    v.expression(guard);
+                }
+
+                v.write(" => ");
+                v.expression(arm.body);
+                v.write(",");
+            }
+        });
+    }
+}
+
+impl Visualize for MatchPattern {
+    fn visualize(&self, v: &mut Visualizer<'_>) {
+        match &self.kind {
+            MatchPatternKind::Wildcard => v.write("_"),
+            MatchPatternKind::Binding(name) => v.write(name.as_str()),
+            MatchPatternKind::Literal(literal) => literal.visualize(v),
+            MatchPatternKind::Range {
+                start,
+                end,
+                inclusive,
+            } => {
+                if let Some(start) = start {
+                    start.visualize(v);
+                }
+                v.write(if *inclusive { "..=" } else { ".." });
+                if let Some(end) = end {
+                    end.visualize(v);
+                }
+            }
+            MatchPatternKind::Tuple(items) => {
+                v.write("(");
+                for (index, item) in items.iter().enumerate() {
+                    if index != 0 {
+                        v.write(", ");
+                    }
+                    item.visualize(v);
+                }
+                v.write(")");
+            }
+            MatchPatternKind::Or(items) => {
+                for (index, item) in items.iter().enumerate() {
+                    if index != 0 {
+                        v.write(" | ");
+                    }
+                    item.visualize(v);
+                }
             }
         }
     }

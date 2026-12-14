@@ -353,7 +353,60 @@ pub fn show(exprs: &IdArena<ExpressionId, Expression>, id: ExpressionId) -> Stri
             }
             format!("({})", parts.join(" "))
         }
+        ExpressionKind::Match(node) => {
+            let mut parts = vec!["match".to_string(), s(node.subject)];
+            for arm in node.arms.iter() {
+                let guard = match arm.guard {
+                    Some(guard) => format!(" if {}", s(guard)),
+                    None => String::new(),
+                };
+                parts.push(format!(
+                    "[{}{guard} => {}]",
+                    show_match_pattern(&arm.pattern),
+                    s(arm.body)
+                ));
+            }
+            format!("({})", parts.join(" "))
+        }
         other => format!("{other:?}"),
+    }
+}
+
+fn show_literal(literal: &Literal) -> String {
+    match literal {
+        Literal::Uint(v) => v.to_string(),
+        Literal::Int(v) => v.to_string(),
+        Literal::Float(v) => format!("{v:?}"),
+        Literal::Bool(v) => v.to_string(),
+        Literal::Char(v) => format!("{v:?}"),
+        Literal::String(_) => "str".to_string(),
+    }
+}
+
+pub fn show_match_pattern(pattern: &ast::MatchPattern) -> String {
+    use ast::MatchPatternKind;
+    match &pattern.kind {
+        MatchPatternKind::Wildcard => "_".to_string(),
+        MatchPatternKind::Binding(name) => name.as_str().to_string(),
+        MatchPatternKind::Literal(literal) => show_literal(literal),
+        MatchPatternKind::Range {
+            start,
+            end,
+            inclusive,
+        } => format!(
+            "{}{}{}",
+            start.as_ref().map(show_literal).unwrap_or_default(),
+            if *inclusive { "..=" } else { ".." },
+            end.as_ref().map(show_literal).unwrap_or_default()
+        ),
+        MatchPatternKind::Tuple(items) => {
+            let items: Vec<_> = items.iter().map(show_match_pattern).collect();
+            format!("({})", items.join(", "))
+        }
+        MatchPatternKind::Or(items) => {
+            let items: Vec<_> = items.iter().map(show_match_pattern).collect();
+            items.join(" | ")
+        }
     }
 }
 

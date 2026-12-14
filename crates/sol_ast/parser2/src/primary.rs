@@ -9,7 +9,7 @@ use tokenizer::token::{Ident, Literal, TokenKind, keyword::Keyword, symbol::Symb
 use crate::file::FileParser;
 use crate::{
     AbortResult, HasCursor, binding_pattern, block, call_args, expected, expression, fault_here,
-    generic_args_follow,
+    generic_args_follow, match_expression,
 };
 
 impl<'source, 'sinks> FileParser<'source, 'sinks> {
@@ -69,10 +69,10 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
                 let looping = parser.for_expression()?;
                 Ok(parser.alloc_kind(ExpressionKind::For(looping), parser.span_from(span)))
             }),
-            Keyword::Match => Err(fault_here(
-                &mut self.cursor,
-                FaultKind::Unsupported("`match`".into()),
-            )),
+            Keyword::Match => self.nested(|parser| {
+                let node = match_expression(parser)?;
+                Ok(parser.alloc_kind(ExpressionKind::Match(node), parser.span_from(span)))
+            }),
             _ => Err(expected(&mut self.cursor, "an expression")),
         }
     }

@@ -10,6 +10,7 @@ mod import;
 mod item;
 mod limits;
 mod list;
+mod match_expression;
 mod pattern;
 mod recover;
 mod statement;
@@ -32,6 +33,7 @@ pub use import::import;
 pub use item::{Items, item, item_list, unsupported};
 pub use limits::{Depth, MAX_DEPTH, Progress};
 pub use list::{HasCursor, list};
+pub use match_expression::{match_expression, match_pattern};
 pub use pattern::{binding_pattern, declare_pattern, modifier};
 pub use recover::{Scope, recover_item, recover_list, recover_statement};
 pub use statement::{

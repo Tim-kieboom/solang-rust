@@ -304,13 +304,37 @@ mod tests {
             ("f() { x := [1, 2]\n }", "array literal"),
             ("f() { x := .(1, 2)\n }", "tuple literal"),
             ("f() { x := (1, 2)\n }", "`.(a, b)`"),
-            ("f() { x := match a { }\n }", "`match`"),
             ("f() { x := g<int>(1)\n }", "generic arguments"),
         ] {
             let faults = faults_of(source);
             assert_eq!(faults.len(), 1, "{source}: {faults:?}");
             assert!(faults[0].contains(needle), "{source}: {faults:?}");
         }
+    }
+
+    #[test]
+    fn match_expressions() {
+        let code = ok(
+            "f() {\n x := match a {\n 1 | 2 => 10,\n n if n > 5 => { n * 2 }\n 5..=9 => 0\n _ => -1,\n }\n }",
+        );
+        assert!(code.contains("match a {"), "{code}");
+        assert!(code.contains("1 | 2 => 10,"), "{code}");
+        assert!(code.contains("n if n > 5 =>"), "{code}");
+        assert!(code.contains("5..=9 => 0,"), "{code}");
+        assert!(code.contains("_ => -1,"), "{code}");
+
+        // a match is an expression statement, and a tail expression
+        ok("f() => match a { _ => 1 }");
+        ok("f() {\n match a { 1 => b(), _ => c() }\n }");
+        ok("f() { match a { } }");
+    }
+
+    #[test]
+    fn a_bad_match_arm_does_not_hide_later_statements() {
+        let parsed = parse("f() {\n x := match a {\n 1 => 1\n ) => 2\n _ => 3\n }\n y := 1\n }");
+        assert_eq!(parsed.faults.len(), 1, "{:?}", parsed.faults);
+        assert!(parsed.code.contains("y := 1"), "{}", parsed.code);
+        assert!(parsed.code.contains("_ => 3"), "{}", parsed.code);
     }
 
     #[test]

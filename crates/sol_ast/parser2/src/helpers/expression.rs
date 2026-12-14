@@ -7,9 +7,12 @@
 
 use ast::{
     Argument, AssignType, Assoc, BinaryOperatorKind, Expression, ExpressionId, ExpressionKind,
-    FaultKind, Spanned, UnaryOperatorKind,
+    Fault, FaultKind, Spanned, UnaryOperatorKind,
 };
-use tokenizer::token::{Literal, TokenKind, keyword::Keyword, symbol::Symbol};
+use tokenizer::{
+    Cursor,
+    token::{Literal, TokenKind, keyword::Keyword, symbol::Symbol},
+};
 use utils::{Precedence, collections::array::Arr, span::Span};
 
 use crate::{
@@ -321,11 +324,15 @@ fn operand<'src, 'a, P: ExpressionHost<'src, 'a>>(p: &mut P) -> AbortResult<Expr
     postfix(p, base)
 }
 
-/// `-` directly followed (no space) by a number: one negative literal. `None` when it is a plain unary minus.
-fn negative_literal<'src, 'a, P: ExpressionHost<'src, 'a>>(
-    parser: &mut P,
-) -> AbortResult<Option<ExpressionId>> {
-    let cursor = parser.cursor();
+/// `-` directly followed (no space) by a number: consumes both tokens and returns the negative literal.
+/// `None` (nothing consumed) when it is not that. A number that does not fit is a fault (both tokens consumed).
+pub(crate) fn fold_negative_literal(
+    cursor: &mut Cursor<'_, '_, Fault>,
+) -> AbortResult<Option<(Literal, Span)>> {
+    if !cursor.at_symbol(Symbol::Sub) {
+        return Ok(None);
+    }
+
     let minus = cursor.token().clone();
     let number = cursor.nth(1).clone();
     if !number.touches(&minus) {
@@ -349,7 +356,17 @@ fn negative_literal<'src, 'a, P: ExpressionHost<'src, 'a>>(
 
     cursor.bump();
     cursor.bump();
-    let span = minus.span.combine(number.span);
+    Ok(Some((literal, minus.span.combine(number.span))))
+}
+
+/// `-` directly followed (no space) by a number: one negative literal. `None` when it is a plain unary minus.
+fn negative_literal<'src, 'a, P: ExpressionHost<'src, 'a>>(
+    parser: &mut P,
+) -> AbortResult<Option<ExpressionId>> {
+    let Some((literal, span)) = fold_negative_literal(parser.cursor())? else {
+        return Ok(None);
+    };
+
     Ok(Some(parser.alloc_expression(Spanned::new(
         ExpressionKind::Literal(literal),
         span,
