@@ -39,6 +39,26 @@ pub enum ExpressionKind {
         mutable: bool,
     },
     Deref(ExpressionId),
+    /// `a..b`, `a..`, `..b`, `a..=b`, `..`
+    Range {
+        start: Option<ExpressionId>,
+        end: Option<ExpressionId>,
+        inclusive: bool,
+    },
+    /// `target[index]`; the index may be a `Range`
+    Index {
+        target: ExpressionId,
+        index: ExpressionId,
+    },
+    /// `target.name` (a call is `Call` with a callee)
+    Field {
+        target: ExpressionId,
+        name: Ident,
+    },
+    /// `value?`
+    Try(ExpressionId),
+    /// `value.copy`
+    Copy(ExpressionId),
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -115,10 +135,10 @@ define_str_enum! {
         Add => "+",                 Precedence::new(8),
         Sub => "-",                 Precedence::new(8),
         Mul => "*",                 Precedence::new(9),
-        Pow => "**",                Precedence::new(9),
+        Pow => "**",                Precedence::new(10),
         Div => "/",                 Precedence::new(9),
         Rem => "%",                 Precedence::new(9),
-        Root => "</",               Precedence::new(9),
+        Root => "</",               Precedence::new(11),
 
         And => "&",                 Precedence::new(6),
         Or => "|",                  Precedence::new(4),
@@ -151,7 +171,34 @@ impl UnaryOperatorKind {
     }
 }
 
+/// How operators of the same precedence group (GRAMMAR 5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Assoc {
+    Left,
+    Right,
+    /// Not chainable: `a < b < c` and `a..b..c` are errors.
+    None,
+}
+
 impl BinaryOperatorKind {
+    pub fn assoc(self) -> Assoc {
+        match self {
+            Self::Pow => Assoc::Right,
+            Self::Range | Self::RangeInclusive => Assoc::None,
+            _ if self.is_relational() => Assoc::None,
+            _ => Assoc::Left,
+        }
+    }
+
+    pub fn is_range(self) -> bool {
+        matches!(self, Self::Range | Self::RangeInclusive)
+    }
+
+    /// The operator spelled by `symbol`, if it is one (the single token -> operator table).
+    pub fn from_symbol(symbol: tokenizer::token::symbol::Symbol) -> Option<Self> {
+        symbol.as_str().parse().ok()
+    }
+
     /// keeps its numaric type so `u8 + u8 -> u8`
     pub fn is_numaric(self) -> bool {
         self.is_arithmetic() || self.is_bitwise()

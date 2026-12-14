@@ -54,6 +54,39 @@ impl Visualize for Expression {
                 }
             }
 
+            ExpressionKind::Range {
+                start,
+                end,
+                inclusive,
+            } => {
+                if let Some(start) = start {
+                    v.operand(*start);
+                }
+                v.write(if *inclusive { "..=" } else { ".." });
+                if let Some(end) = end {
+                    v.operand(*end);
+                }
+            }
+            ExpressionKind::Index { target, index } => {
+                v.operand(*target);
+                v.write("[");
+                v.expression(*index);
+                v.write("]");
+            }
+            ExpressionKind::Field { target, name } => {
+                v.operand(*target);
+                v.write(".");
+                v.write(name.as_str());
+            }
+            ExpressionKind::Try(value) => {
+                v.operand(*value);
+                v.write("?");
+            }
+            ExpressionKind::Copy(value) => {
+                v.operand(*value);
+                v.write(".copy");
+            }
+
             // fallback on purpose: a kind without a printer (like `For` today) must not
             // block the build, it shows up as a visible marker in the output
             other => v.unprinted(&kind_name(other)),
