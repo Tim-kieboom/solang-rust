@@ -6,6 +6,7 @@ mod diagnositics;
 mod expect;
 mod expression;
 mod function;
+mod import;
 mod item;
 mod limits;
 mod list;
@@ -27,7 +28,8 @@ pub use function::{
     FunctionScope, function, function_modifier, generics_definition, method, method_block,
     parameters, visibility, where_clause,
 };
-pub use item::{item, item_list, unsupported};
+pub use import::import;
+pub use item::{Items, item, item_list, unsupported};
 pub use limits::{Depth, MAX_DEPTH, Progress};
 pub use list::{HasCursor, list};
 pub use pattern::{binding_pattern, declare_pattern, modifier};

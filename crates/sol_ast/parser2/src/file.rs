@@ -46,9 +46,8 @@ pub fn parse_file(
     let items = item_list(&mut parser);
     Ok(File {
         id: file,
-        // `import` is not parsed yet (see `item`), so there is nothing to put here
-        imports: Arr::from_vec(vec![]),
-        items: Arr::from_vec(items),
+        imports: Arr::from_vec(items.imports),
+        items: Arr::from_vec(items.statements),
     })
 }
 
@@ -179,6 +178,18 @@ mod tests {
              main() none {\n    x := if a > 1 {\n        2\n    } else {\n        3\n    }\n    \
              for i, el in list {\n        x = x + el\n    }\n}"
         );
+    }
+
+    #[test]
+    fn imports_go_to_the_file_not_to_the_items() {
+        let mut context = GlobalContext::new();
+        let crate_id = context.root();
+        let mut factory = SharedStrFactory::new();
+        let source = b"import crate.a\nimport (\n .net\n crate.b.{c, d}\n)\nf() {}";
+        let file = parse_file(source, FileId::ERROR, crate_id, &mut context, &mut factory).unwrap();
+        assert_eq!(file.imports.len(), 3);
+        assert_eq!(file.items.len(), 1);
+        assert!(context.root_crate().faults.is_empty());
     }
 
     #[test]

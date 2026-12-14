@@ -78,6 +78,8 @@ pub enum FaultKind {
     InvalidInImport(TokenKind),
     #[error("invalid import path")]
     InvalidImportPath,
+    #[error("an import group cannot be empty")]
+    EmptyImportGroup,
 
     #[error("'{0}' should be ':='")]
     InvalidAssignSymbol(TokenKind),

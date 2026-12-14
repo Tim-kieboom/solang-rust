@@ -1,9 +1,10 @@
 //! Items at the top level of a file (GRAMMAR 2): the dispatch, the item list, and what is not supported yet.
 
-use ast::{FaultKind, StatementId};
+use ast::{FaultKind, Import, StatementId};
 use tokenizer::token::keyword::Keyword;
 
 use super::function::{FunctionScope, function, method, method_block};
+use super::import::import;
 use super::statement::{DeclareScope, declare};
 use crate::{
     Abort, AbortResult, Progress, Scope, StatementHost, StatementStart, fault_here, recover_item,
@@ -17,17 +18,32 @@ pub fn unsupported(cursor: &mut Cursor<'_, '_, ast::Fault>, what: &str) -> Abort
     fault_here(cursor, ast::FaultKind::Unsupported(what.into()))
 }
 
-/// One item. A method block gives several statements, everything else one.
+/// What an item adds to the file: statements (functions, globals), or imports (which are not statements).
+#[derive(Debug, Clone, Default)]
+pub struct Items {
+    pub statements: Vec<StatementId>,
+    pub imports: Vec<Import>,
+}
+
+/// One item. A method block gives several statements, an `import` gives one import per path.
 pub fn item<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     parser: &mut P,
-) -> AbortResult<Vec<StatementId>> {
+) -> AbortResult<Items> {
+    let statements = |statements: Vec<StatementId>| Items {
+        statements,
+        imports: vec![],
+    };
+
     match statement_start(parser.cursor()) {
-        StatementStart::Function => Ok(vec![function(parser, FunctionScope::File)?]),
-        StatementStart::Method => Ok(vec![method(parser)?]),
-        StatementStart::MethodBlock => method_block(parser),
-        StatementStart::Declare => Ok(vec![declare(parser, DeclareScope::Global)?]),
+        StatementStart::Function => Ok(statements(vec![function(parser, FunctionScope::File)?])),
+        StatementStart::Method => Ok(statements(vec![method(parser)?])),
+        StatementStart::MethodBlock => Ok(statements(method_block(parser)?)),
+        StatementStart::Declare => Ok(statements(vec![declare(parser, DeclareScope::Global)?])),
+        StatementStart::Keyword(Keyword::Import) => Ok(Items {
+            statements: vec![],
+            imports: import(parser)?,
+        }),
         StatementStart::Cast => Err(unsupported(parser.cursor(), "a type cast")),
-        StatementStart::Keyword(Keyword::Import) => Err(unsupported(parser.cursor(), "`import`")),
         StatementStart::Keyword(Keyword::Struct) => Err(unsupported(parser.cursor(), "`struct`")),
         StatementStart::Keyword(Keyword::Union) => Err(unsupported(parser.cursor(), "`union`")),
         StatementStart::Keyword(Keyword::Enum) => Err(unsupported(parser.cursor(), "`enum`")),
@@ -40,15 +56,16 @@ pub fn item<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
 
 /// Items up to the end of the file. An item that fails is recovered from (the next line starts the next
 /// item), so one fault does not hide the next item and the list always ends.
-pub fn item_list<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
-    parser: &mut P,
-) -> Vec<StatementId> {
-    let mut statements = vec![];
+pub fn item_list<'source, 'sinks, P: StatementHost<'source, 'sinks>>(parser: &mut P) -> Items {
+    let mut all = Items::default();
     let mut progress = Progress::new(parser.cursor());
     while !parser.cursor().at_endfile() {
         let start = parser.cursor().position();
         match item(parser) {
-            Ok(items) => statements.extend(items),
+            Ok(items) => {
+                all.statements.extend(items.statements);
+                all.imports.extend(items.imports);
+            }
             // every line start at the top level begins an item
             Err(Abort) => recover_item(parser.cursor(), Scope::File, start, |_| true),
         }
@@ -56,7 +73,7 @@ pub fn item_list<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
         progress.ensure(parser.cursor());
     }
 
-    statements
+    all
 }
 
 #[cfg(test)]
@@ -78,7 +95,7 @@ mod tests {
             faults,
             left,
         } = run(source, |parser| {
-            let ids = item_list(parser);
+            let ids = item_list(parser).statements;
             ids.iter()
                 .map(|id| parser.show_statement(*id))
                 .collect::<Vec<_>>()
@@ -156,7 +173,6 @@ mod tests {
             ("union U(A, B)", "`union`"),
             ("enum E(A, B)", "`enum`"),
             ("trait T { }", "`trait`"),
-            ("import crate.a", "`import`"),
             ("Data::This.(x int) => 1", "cast"),
         ] {
             let outcome = parse_file(&format!("{source}\nf() {{}}"));
