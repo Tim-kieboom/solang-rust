@@ -4,15 +4,20 @@
 
 use ast::{
     EnumDeclaration, EnumVariant, FaultKind, Spanned, StatementId, StatementKind,
-    StructDeclaration, StructField, TupleField, TypeNode, UnionDeclaration, UnionVariant,
-    VariantKind, Visibility,
+    StructDeclaration, StructField, TraitDeclaration, TraitMethod, TupleField, TypeNode,
+    UnionDeclaration, UnionVariant, VariantKind, Visibility,
 };
+use std::sync::Arc;
+
 use tokenizer::token::{Ident, TokenKind, keyword::Keyword, symbol::Symbol};
 use utils::{collections::array::Arr, span::Span};
 
 use crate::{
-    AbortResult, StatementHost, expect_ident, expression, fault_here, finish_statement,
-    generics_definition, list, method_block_body, ty, visibility, visibility_restriction,
+    Abort, AbortResult, Progress, Scope, StatementHost, expect_ident, expect_symbol, expression,
+    fault_here, finish_statement, function_modifier, generics_definition,
+    helpers::function::{signature_rest, span_since},
+    helpers::statement::{arrow_body, block},
+    list, method_block_body, recover_item, ty, visibility, visibility_restriction,
 };
 
 /// `[vis] struct Name [<generics>] ( fields ) [:: { methods }]`, at `pub` or `struct`.
@@ -190,6 +195,78 @@ fn finish_declaration<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     Ok(statements)
 }
 
+/// `[vis] trait Name { methods }`, at `pub` or `trait`. A method is a signature, optionally with a default
+/// body; each one ends at a newline or `;`. A method that fails is skipped, the others are kept.
+pub fn trait_declaration<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
+    parser: &mut P,
+) -> AbortResult<Vec<StatementId>> {
+    let start = parser.cursor().span();
+    let visibility = visibility(parser.cursor())?;
+    parser.cursor().bump(); // `trait`
+    let name = expect_ident(parser.cursor())?;
+    let receiver = TypeNode::Custom(name.str.clone());
+    expect_symbol(parser.cursor(), Symbol::CurlyOpen)?;
+
+    let mut methods = vec![];
+    let mut progress = Progress::new(parser.cursor());
+    loop {
+        let cursor = parser.cursor();
+        if cursor.at_endfile() || cursor.at_symbol(Symbol::CurlyClose) {
+            break;
+        }
+
+        let position = cursor.position();
+        match trait_method(parser, &receiver) {
+            Ok(method) => methods.push(method),
+            Err(Abort) => recover_item(parser.cursor(), Scope::Block, position, |_| true),
+        }
+
+        progress.ensure(parser.cursor());
+    }
+
+    expect_symbol(parser.cursor(), Symbol::CurlyClose)?;
+    finish_statement(parser.cursor())?;
+
+    let span = span_since(parser, start);
+    let declaration = TraitDeclaration {
+        visibility,
+        name,
+        methods: Arr::from_vec(methods),
+    };
+    Ok(vec![parser.alloc_statement(Spanned::new(
+        StatementKind::Trait(declaration),
+        span,
+    ))])
+}
+
+/// `[vis] [mod] name [<generics>] ( [this,] params ) [type] [where ..] [body]`
+fn trait_method<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
+    parser: &mut P,
+    receiver: &TypeNode,
+) -> AbortResult<TraitMethod> {
+    let start = parser.cursor().span();
+    let visibility = visibility(parser.cursor())?;
+    let modifier = function_modifier(parser.cursor());
+    let name = expect_ident(parser.cursor())?;
+    let mut signature = signature_rest(parser, visibility, modifier, name, Some(receiver.clone()))?;
+
+    let cursor = parser.cursor();
+    let body = if cursor.at_symbol(Symbol::CurlyOpen) {
+        Some(block(parser)?)
+    } else if cursor.at_symbol(Symbol::Arrow) {
+        Some(arrow_body(parser)?)
+    } else {
+        None
+    };
+
+    finish_statement(parser.cursor())?;
+    signature.span = span_since(parser, start);
+    Ok(TraitMethod {
+        signature: Arc::new(signature),
+        body,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -213,6 +290,8 @@ mod tests {
                 struct_declaration(parser)
             } else if source.contains("union ") {
                 union_declaration(parser)
+            } else if source.contains("trait ") {
+                trait_declaration(parser)
             } else {
                 enum_declaration(parser)
             };
@@ -458,11 +537,73 @@ mod tests {
     }
 
     #[test]
+    fn traits() {
+        assert_eq!(ok("trait T {}"), ["(trait T [])"]);
+        assert_eq!(ok("trait T { }"), ["(trait T [])"]);
+        assert_eq!(ok("pub trait T { }"), ["(trait pub T [])"]);
+        assert_eq!(
+            ok("trait Shape {\n area(&this) int\n name(&this) str\n}"),
+            ["(trait Shape [area(&this) int; name(&this) str])"]
+        );
+        assert_eq!(
+            ok("trait T { make() T; clone(&this) T }"),
+            ["(trait T [make() T; clone(&this) T])"]
+        );
+        assert_eq!(
+            ok("trait T { scale(&this, by int, other int = 2) int }"),
+            ["(trait T [scale(&this, by:int, other:int) int])"]
+        );
+    }
+
+    #[test]
+    fn trait_methods_can_have_default_bodies() {
+        assert_eq!(
+            ok("trait T {\n area(&this) int => 0\n name(&this) str { 1 }\n kind(&this) int\n}"),
+            ["(trait T [area(&this) int {(expr 0)}; name(&this) str {(expr 1)}; kind(&this) int])"]
+        );
+    }
+
+    #[test]
+    fn trait_methods_can_be_generic() {
+        assert_eq!(
+            ok("trait T { map<U>(&this, f U) U }"),
+            ["(trait T [map(&this, f:U) U])"]
+        );
+        assert_eq!(
+            ok("trait T { map<U>(&this, f U) U where U: Clone }"),
+            ["(trait T [map(&this, f:U) U])"]
+        );
+    }
+
+    #[test]
+    fn trait_errors() {
+        fails("trait", "expected ident");
+        fails("trait T", "expected");
+        fails("trait T {", "expected");
+        fails("trait T { a(&this) int", "expected");
+        fails("trait T { } x", "newline or `;`");
+        fails("trait { }", "expected ident");
+    }
+
+    #[test]
+    fn a_bad_trait_method_is_skipped_and_the_rest_kept() {
+        let outcome = parse("trait T {\n a(&this) int\n 1 + 2\n b(&this) int\n}");
+        assert_eq!(outcome.shown, ["(trait T [a(&this) int; b(&this) int])"]);
+        assert_eq!(outcome.faults.len(), 1, "{:?}", outcome.faults);
+        assert_eq!(outcome.left, "");
+
+        // two signatures on one line need a `;`
+        let outcome = parse("trait T { a(&this) int b(&this) int }");
+        assert_eq!(outcome.faults.len(), 1, "{:?}", outcome.faults);
+    }
+
+    #[test]
     fn every_prefix_terminates() {
         let sources = [
             "pub(crate) struct Data<T: A>(\n text str,\n pub mut(crate) value int = 1,\n)::{ value(&this) int => 1 }\n",
             "pub union Shape(Empty, Circle(int,), Rect{w int, h int,})::{ area(&this) => 1 }\n",
             "pub enum Color as u8 (Red = 1, Green)::{ name(&this) => 1 }\n",
+            "pub trait Shape {\n area(&this) int => 0\n name<T>(&this, a T) str where T: A\n}\n",
         ];
         for source in sources {
             for end in 0..=source.len() {

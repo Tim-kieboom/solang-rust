@@ -4,7 +4,7 @@
 use tokenizer::token::Ident;
 use utils::collections::array::Arr;
 
-use crate::{ExpressionId, Generic, TupleField, TypeNode, Visibility};
+use crate::{BodyId, ExpressionId, FunctionSignature, Generic, TupleField, TypeNode, Visibility};
 
 /// `struct Data<T>(text str, mut(crate) value int = 1)`
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -64,4 +64,20 @@ pub struct EnumDeclaration {
 pub struct EnumVariant {
     pub name: Ident,
     pub value: Option<ExpressionId>,
+}
+
+/// `trait Name { method signatures, with or without a default body }`
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct TraitDeclaration {
+    pub visibility: Visibility,
+    pub name: Ident,
+    pub methods: Arr<TraitMethod>,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct TraitMethod {
+    /// A method whose receiver type is the trait.
+    pub signature: FunctionSignature,
+    /// The default implementation, if there is one.
+    pub body: Option<BodyId>,
 }

@@ -340,6 +340,16 @@ mod tests {
     }
 
     #[test]
+    fn traits_print_back() {
+        let code = ok("pub trait Shape {\n area(&this) int\n name(&this) str => 1\n}");
+        assert_eq!(
+            code,
+            "pub trait Shape {\n    area(&this) int\n    name(&this) str {\n        1\n    }\n}"
+        );
+        assert_eq!(ok("trait T {}"), "trait T {}");
+    }
+
+    #[test]
     fn match_expressions() {
         let code = ok(
             "f() {\n x := match a {\n 1 | 2 => 10,\n n if n > 5 => { n * 2 }\n 5..=9 => 0\n _ => -1,\n }\n }",

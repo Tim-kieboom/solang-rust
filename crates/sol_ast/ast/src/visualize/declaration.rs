@@ -1,5 +1,6 @@
 use crate::{
-    EnumDeclaration, Generic, StructDeclaration, UnionDeclaration, VariantKind, Visibility,
+    EnumDeclaration, Generic, StructDeclaration, TraitDeclaration, UnionDeclaration, VariantKind,
+    Visibility,
     visualize::{Visualize, Visualizer},
 };
 
@@ -139,5 +140,32 @@ impl Visualize for EnumDeclaration {
             v.newline();
         }
         v.write(")");
+    }
+}
+
+impl Visualize for TraitDeclaration {
+    fn visualize(&self, v: &mut Visualizer<'_>) {
+        visibility(v, self.visibility);
+        v.write("trait ");
+        v.write(self.name.as_str());
+        if self.methods.is_empty() {
+            v.write(" {}");
+            return;
+        }
+
+        v.write(" ");
+        v.braces(|v| {
+            for (index, method) in self.methods.iter().enumerate() {
+                if index != 0 {
+                    v.newline();
+                }
+
+                v.signature(&method.signature, false);
+                if let Some(body) = method.body {
+                    v.write(" ");
+                    v.body(body);
+                }
+            }
+        });
     }
 }

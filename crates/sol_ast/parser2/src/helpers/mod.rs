@@ -20,7 +20,7 @@ mod testing;
 mod ty;
 
 pub use classify::{StatementStart, generic_args_follow, statement_start};
-pub use declaration::{enum_declaration, struct_declaration, union_declaration};
+pub use declaration::{enum_declaration, struct_declaration, trait_declaration, union_declaration};
 pub use diagnositics::{Abort, AbortResult, Diagnostics, Report};
 pub use expect::{expect_ident, expect_symbol, expected, fault_here};
 pub use expression::{

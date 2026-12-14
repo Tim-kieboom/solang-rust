@@ -156,6 +156,54 @@ impl<'src, 'a> Host<'src, 'a> {
                     variants.join(" ")
                 )
             }
+            StatementKind::Trait(node) => {
+                let methods: Vec<_> = node
+                    .methods
+                    .iter()
+                    .map(|method| {
+                        let signature = &method.signature;
+                        let mut parameters = vec![];
+                        if let FunctionKind::Method { this, .. } = &signature.kind {
+                            if this.contains(ThisType::HAS_THIS) {
+                                let reference = if this.contains(ThisType::HAS_REF) {
+                                    "&"
+                                } else {
+                                    ""
+                                };
+                                let mutable = if this.contains(ThisType::HAS_MUT) {
+                                    "mut "
+                                } else {
+                                    ""
+                                };
+                                parameters.push(format!("{reference}{mutable}this"));
+                            }
+                        }
+                        for parameter in signature.parameters.iter() {
+                            parameters.push(format!(
+                                "{}:{}",
+                                parameter.name.as_str(),
+                                show_type(&parameter.ty)
+                            ));
+                        }
+                        let body = match method.body {
+                            Some(body) => format!(" {}", self.show_body(body)),
+                            None => String::new(),
+                        };
+                        format!(
+                            "{}({}) {}{body}",
+                            signature.name.as_str(),
+                            parameters.join(", "),
+                            show_type(&signature.return_type)
+                        )
+                    })
+                    .collect();
+                format!(
+                    "(trait {}{} [{}])",
+                    show_visibility(node.visibility),
+                    node.name.as_str(),
+                    methods.join("; ")
+                )
+            }
             StatementKind::Enum(node) => {
                 let variants: Vec<_> = node
                     .variants

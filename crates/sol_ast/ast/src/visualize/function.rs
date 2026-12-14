@@ -1,16 +1,23 @@
 use crate::{
-    Function, FunctionKind, Parameter, ThisType,
+    Function, FunctionKind, InnerFunctionSignature, Parameter, ThisType,
     visualize::{Visualize, Visualizer},
 };
 
 impl Visualize for Function {
     fn visualize(&self, v: &mut Visualizer<'_>) {
-        let signature = &self.signature;
+        v.signature(&self.signature, true);
+        v.write(" ");
+        v.body(self.body);
+    }
+}
 
-        match self.signature.modifier {
+impl<'a> Visualizer<'a> {
+    /// `name(a int) ret`, with `Type.` in front for a method when `with_receiver`.
+    pub(super) fn signature(&mut self, signature: &InnerFunctionSignature, with_receiver: bool) {
+        match signature.modifier {
             crate::TypeModifier::Mut => (),
-            crate::TypeModifier::Immut => v.write("immut "),
-            crate::TypeModifier::Comptime => v.write("const "),
+            crate::TypeModifier::Immut => self.write("immut "),
+            crate::TypeModifier::Comptime => self.write("const "),
         }
 
         // `int.name(this, a int)` for methods, `name(a int)` otherwise
@@ -18,39 +25,38 @@ impl Visualize for Function {
         match &signature.kind {
             FunctionKind::Normal => (),
             FunctionKind::Method { ty, this: flags } => {
-                v.ty(ty);
-                v.write(".");
+                if with_receiver {
+                    self.ty(ty);
+                    self.write(".");
+                }
                 this = flags.clone();
             }
         }
 
-        v.write(signature.name.as_str());
-        v.write("(");
+        self.write(signature.name.as_str());
+        self.write("(");
 
         let mut first = true;
         if this.contains(ThisType::HAS_THIS) {
             if this.contains(ThisType::HAS_REF) {
-                v.write("&");
+                self.write("&");
             }
             if this.contains(ThisType::HAS_MUT) {
-                v.write("mut ");
+                self.write("mut ");
             }
-            v.write("this");
+            self.write("this");
             first = false;
         }
 
         for parameter in signature.parameters.iter() {
             if !first {
-                v.write(", ");
+                self.write(", ");
             }
             first = false;
-            parameter.visualize(v);
+            parameter.visualize(self);
         }
-        v.write(") ");
-        v.ty(&signature.return_type);
-
-        v.write(" ");
-        v.body(self.body);
+        self.write(") ");
+        self.ty(&signature.return_type);
     }
 }
 

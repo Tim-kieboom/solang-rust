@@ -6,8 +6,8 @@ use utils::{
 };
 
 use crate::{
-    BodyId, EnumDeclaration, ExpressionId, Mutable, Spanned, StructDeclaration, TypeModifier,
-    TypeNode, UnionDeclaration,
+    BodyId, EnumDeclaration, ExpressionId, Mutable, Spanned, StructDeclaration, TraitDeclaration,
+    TypeModifier, TypeNode, UnionDeclaration,
 };
 
 impl_sol_ids!(StatementId, FunctionId);
@@ -34,6 +34,7 @@ pub enum StatementKind {
     Struct(StructDeclaration),
     Union(UnionDeclaration),
     Enum(EnumDeclaration),
+    Trait(TraitDeclaration),
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -217,6 +218,7 @@ define_str_enum! {
         Struct => "Struct",
         Union => "Union",
         Enum => "Enum",
+        Trait => "Trait",
     }
 }
 
@@ -232,6 +234,7 @@ impl StatementKind {
             StatementKind::Struct(_) => StatementTag::Struct,
             StatementKind::Union(_) => StatementTag::Union,
             StatementKind::Enum(_) => StatementTag::Enum,
+            StatementKind::Trait(_) => StatementTag::Trait,
         }
     }
 }

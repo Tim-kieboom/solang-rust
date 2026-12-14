@@ -12,8 +12,8 @@ use utils::{collections::array::Arr, span::Span};
 
 use super::statement::{arrow_body, block, finish_statement};
 use crate::{
-    Abort, AbortResult, Progress, Report, Scope, StatementHost, expect_ident, expect_symbol,
-    expression, fault_here, list, modifier, recover_item, starts_type, ty,
+    Abort, AbortResult, HasCursor, Progress, Report, Scope, StatementHost, expect_ident,
+    expect_symbol, expression, fault_here, list, modifier, recover_item, starts_type, ty,
 };
 
 type SourceCursor<'source, 'sinks> = Cursor<'source, 'sinks, ast::Fault>;
@@ -364,6 +364,34 @@ fn function_rest<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     name: Ident,
     receiver: Option<TypeNode>,
 ) -> AbortResult<StatementId> {
+    let mut signature = signature_rest(parser, visibility, modifier, name, receiver)?;
+
+    let body = if parser.cursor().at_symbol(Symbol::CurlyOpen) {
+        block(parser)?
+    } else if parser.cursor().at_symbol(Symbol::Arrow) {
+        arrow_body(parser)?
+    } else {
+        return Err(fault_here(parser.cursor(), FaultKind::ExpectedFunctionBody));
+    };
+
+    finish_statement(parser.cursor())?;
+
+    let span = span_since(parser, start);
+    signature.span = span;
+    let function = parser.alloc_function(Function::new(signature, body));
+    Ok(parser.alloc_statement(Spanned::new(StatementKind::Function(function), span)))
+}
+
+/// `[<generics>] ( parameters ) [return type] [where ...]`, after the name. The span is not set yet (it
+/// ends after the body, which the caller parses).
+pub(crate) fn signature_rest<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
+    parser: &mut P,
+    visibility: Visibility,
+    modifier: TypeModifier,
+    name: Ident,
+    receiver: Option<TypeNode>,
+) -> AbortResult<InnerFunctionSignature> {
+    let start = name.span;
     let mut generics = generics_definition(parser)?;
     let (this, parameters) = parameters(parser, receiver.is_some())?;
 
@@ -379,25 +407,13 @@ fn function_rest<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
         where_clause(parser, &mut generics)?;
     }
 
-    let body = if parser.cursor().at_symbol(Symbol::CurlyOpen) {
-        block(parser)?
-    } else if parser.cursor().at_symbol(Symbol::Arrow) {
-        arrow_body(parser)?
-    } else {
-        return Err(fault_here(parser.cursor(), FaultKind::ExpectedFunctionBody));
-    };
-
-    finish_statement(parser.cursor())?;
-
-    let end = parser.cursor().prev_span().unwrap_or(start);
-    let span = start.combine(end);
     let kind = match receiver {
         Some(ty) => FunctionKind::Method { ty, this },
         None => FunctionKind::Normal,
     };
 
-    let signature = InnerFunctionSignature {
-        span,
+    Ok(InnerFunctionSignature {
+        span: start,
         name,
         kind,
         modifier,
@@ -405,10 +421,18 @@ fn function_rest<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
         parameters: Arr::from_vec(parameters),
         return_type,
         visibility,
-    };
+    })
+}
 
-    let function = parser.alloc_function(Function::new(signature, body));
-    Ok(parser.alloc_statement(Spanned::new(StatementKind::Function(function), span)))
+/// The span from `start` to the end of the last consumed token.
+pub(crate) fn span_since<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
+    parser: &mut P,
+    start: Span,
+) -> Span {
+    match parser.cursor().prev_span() {
+        Some(end) => start.combine(end),
+        None => start,
+    }
 }
 
 #[cfg(test)]
