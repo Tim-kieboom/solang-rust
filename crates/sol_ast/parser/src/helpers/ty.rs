@@ -96,6 +96,14 @@ fn named<'src, 'a, P: HasCursor<'src, 'a>>(parser: &mut P, name: Ident) -> Abort
         return Ok(TypeNode::Custom(name.str));
     }
 
+    let args = type_arguments(parser)?;
+    Ok(TypeNode::Generic { name: name.str, args })
+}
+
+/// `<type, type, ...>`, at the `<`. At least one type.
+pub fn type_arguments<'src, 'a, P: HasCursor<'src, 'a>>(
+    parser: &mut P,
+) -> AbortResult<Arr<TypeNode>> {
     let args_span = parser.cursor().span();
     let args = list(parser, Symbol::Lesser, Symbol::Greater, ty)?;
     if args.is_empty() {
@@ -103,10 +111,7 @@ fn named<'src, 'a, P: HasCursor<'src, 'a>>(parser: &mut P, name: Ident) -> Abort
         return Err(parser.cursor().faults_mut().error(kind, args_span));
     }
 
-    Ok(TypeNode::Generic {
-        name: name.str,
-        args: Arr::from_vec(args),
-    })
+    Ok(Arr::from_vec(args))
 }
 
 enum TupleItem {

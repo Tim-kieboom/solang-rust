@@ -25,6 +25,8 @@ pub enum ExpressionKind {
     },
     Call {
         name: Ident,
+        /// `f<int>(x)`: the type arguments, empty when none are written
+        generics: Arr<TypeNode>,
         args: Arr<Argument>,
         callee: Option<ExpressionId>,
     },
@@ -85,6 +87,8 @@ pub struct FieldValue {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct StructLiteral {
     pub name: Ident,
+    /// `Point<int>{..}`: the type arguments, empty when none are written
+    pub generics: Arr<TypeNode>,
     pub fields: Arr<FieldValue>,
     /// the trailing `..`: the fields not listed take their default value
     pub rest: bool,

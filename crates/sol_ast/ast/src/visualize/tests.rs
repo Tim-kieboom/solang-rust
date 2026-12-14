@@ -200,11 +200,13 @@ fn call_prints_arguments_and_optional_callee() {
     let name = b.ident("add");
     let plain = b.expr(ExpressionKind::Call {
         name: name.clone(),
+        generics: Arr::new(),
         args: Arr::from_vec(vec![one, two]),
         callee: None,
     });
     let method = b.expr(ExpressionKind::Call {
         name,
+        generics: Arr::new(),
         args: Arr::new(),
         callee: Some(recv.value),
     });

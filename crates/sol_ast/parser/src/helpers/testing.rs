@@ -413,6 +413,7 @@ impl<'src, 'a> ExpressionHost<'src, 'a> for Host<'src, 'a> {
                     let args = call_args(self)?;
                     ExpressionKind::Call {
                         name: name.clone(),
+                        generics: utils::collections::array::Arr::new(),
                         args,
                         callee: None,
                     }
@@ -483,7 +484,9 @@ pub fn show(exprs: &IdArena<ExpressionId, Expression>, id: ExpressionId) -> Stri
         ExpressionKind::Field { target, name } => format!("(. {} {})", s(*target), name.as_str()),
         ExpressionKind::Try(inner) => format!("(? {})", s(*inner)),
         ExpressionKind::Copy(inner) => format!("(copy {})", s(*inner)),
-        ExpressionKind::Call { name, args, callee } => {
+        ExpressionKind::Call {
+            name, args, callee, ..
+        } => {
             let mut parts = vec!["call".to_string(), name.as_str().to_string()];
             if let Some(callee) = callee {
                 parts.push(s(*callee));

@@ -25,12 +25,18 @@ impl Visualize for Expression {
                 v.write(" ");
                 v.operand(*right);
             }
-            ExpressionKind::Call { name, args, callee } => {
+            ExpressionKind::Call {
+                name,
+                generics,
+                args,
+                callee,
+            } => {
                 if let Some(callee) = callee {
                     v.operand(*callee);
                     v.write(".");
                 }
                 v.write(name.as_str());
+                v.type_arguments(generics);
                 v.write("(");
                 for (index, arg) in args.iter().enumerate() {
                     if index != 0 {
@@ -126,6 +132,7 @@ impl Visualize for Expression {
             }
             ExpressionKind::Struct(literal) => {
                 v.write(literal.name.as_str());
+                v.type_arguments(&literal.generics);
                 v.write("{");
                 v.field_values(&literal.fields, literal.rest);
                 v.write("}");
@@ -138,6 +145,22 @@ impl Visualize for Expression {
 }
 
 impl Visualizer<'_> {
+    /// `<int, str>`, nothing when there are none
+    fn type_arguments(&mut self, generics: &[crate::TypeNode]) {
+        if generics.is_empty() {
+            return;
+        }
+
+        self.write("<");
+        for (index, ty) in generics.iter().enumerate() {
+            if index != 0 {
+                self.write(", ");
+            }
+            self.ty(ty);
+        }
+        self.write(">");
+    }
+
     /// `a, b, c`
     fn expression_list(&mut self, items: &[ExpressionId]) {
         for (index, item) in items.iter().enumerate() {

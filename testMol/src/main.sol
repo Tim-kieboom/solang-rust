@@ -101,6 +101,10 @@ main() {
     got := Data{text}.value()
 
     // calls and methods
+    parsed := parse<int>("1")
+    paired := pair<int, str>(1, "a")
+    boxed := Wrapper<int>{value: 1}
+    mapped := obj.map<str>(helper)
     add(1, 2)
     add(b: 2, a: 1)
     data.set(5)
@@ -159,6 +163,15 @@ main() {
         n if n > 100 => 40,
         -1 => 50,
         _ => 60,
+    }
+
+    for el in array {
+        match el {
+            0 => continue,
+            1 => break,
+            2 => return,
+            _ => add(el, 1),
+        }
     }
 
     match pair {

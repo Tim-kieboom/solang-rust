@@ -8,7 +8,10 @@
 //! range      = literal ( '..' | '..=' ) [ literal ]  |  ( '..' | '..=' ) literal
 //! ```
 
-use ast::{Fault, FaultKind, Match, MatchArm, MatchPattern, MatchPatternKind, Spanned};
+use ast::{
+    ExpressionId, ExpressionKind, Fault, FaultKind, Match, MatchArm, MatchPattern, MatchPatternKind,
+    Spanned,
+};
 use tokenizer::{
     Cursor,
     token::{Literal, TokenKind, keyword::Keyword, symbol::Symbol},
@@ -17,7 +20,7 @@ use utils::{collections::array::Arr, span::Span};
 
 use crate::{
     Abort, AbortResult, ExpressionHost, Progress, expect_symbol, expected, expression, fault_here,
-    helpers::expression::fold_negative_literal, list,
+    helpers::expression::{fold_negative_literal, starts_expression}, list,
 };
 
 type SourceCursor<'source, 'sinks> = Cursor<'source, 'sinks, Fault>;
@@ -122,7 +125,7 @@ fn match_arm<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
     };
 
     expect_symbol(parser.cursor(), Symbol::Arrow)?;
-    let body = expression(parser)?;
+    let body = arm_body(parser)?;
     let span = start.combine(parser.span_of(body));
     Ok(MatchArm {
         pattern,
@@ -130,6 +133,43 @@ fn match_arm<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
         body,
         span,
     })
+}
+
+/// An expression, or a jump: `return [value]`, `break`, `continue`. A jump is not an operand, so it is only
+/// allowed here, as the whole body of an arm.
+fn arm_body<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
+    parser: &mut P,
+) -> AbortResult<ExpressionId> {
+    let start = parser.cursor().span();
+    let kind = match parser.cursor().kind() {
+        TokenKind::Keyword(Keyword::Return) => {
+            parser.cursor().bump();
+            let cursor = parser.cursor();
+            let has_value = !cursor.endline_before() && starts_expression(cursor.kind());
+            let value = if has_value {
+                Some(expression(parser)?)
+            } else {
+                None
+            };
+            ExpressionKind::Return(value)
+        }
+        TokenKind::Keyword(Keyword::Break | Keyword::Continue) => {
+            let jump = parser.cursor().bump();
+            let cursor = parser.cursor();
+            if !cursor.endline_before() && starts_expression(cursor.kind()) {
+                return Err(fault_here(cursor, FaultKind::JumpWithValue));
+            }
+
+            match jump.kind {
+                TokenKind::Keyword(Keyword::Break) => ExpressionKind::Break,
+                _ => ExpressionKind::Continue,
+            }
+        }
+        _ => return expression(parser),
+    };
+
+    let span = span_since(parser.cursor(), start);
+    Ok(parser.alloc_expression(Spanned::new(kind, span)))
 }
 
 /// `alternative ('|' alternative)*`

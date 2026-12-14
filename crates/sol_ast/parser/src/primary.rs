@@ -10,7 +10,7 @@ use tokenizer::token::{Ident, Literal, TokenKind, keyword::Keyword, symbol::Symb
 use crate::file::FileParser;
 use crate::{
     AbortResult, ExpressionHost, HasCursor, binding_pattern, block, call_args, expect_ident, expected,
-    expression, fault_here, generic_args_follow, list, match_expression,
+    expression, fault_here, generic_args_follow, list, match_expression, type_arguments,
 };
 
 impl<'source, 'sinks> FileParser<'source, 'sinks> {
@@ -97,16 +97,23 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
             return Ok(self.alloc_kind(binding(name), start));
         }
 
+        let mut generics = Arr::new();
         if cursor.at_symbol(Symbol::Lesser) && generic_args_follow(cursor) {
-            // `f<int>(x)`: there is no place for the arguments in `Call` yet
-            return Err(fault_here(
-                cursor,
-                FaultKind::Unsupported("a call with generic arguments".into()),
-            ));
+            generics = type_arguments(self)?;
+            let cursor = &mut self.cursor;
+            if cursor.at_symbol(Symbol::Dot) {
+                let what = "a static member of a generic type";
+                return Err(fault_here(cursor, FaultKind::Unsupported(what.into())));
+            }
+
+            if !cursor.at_symbol(Symbol::RoundOpen) && !cursor.at_symbol(Symbol::CurlyOpen) {
+                return Err(expected(cursor, "`(` or `{`"));
+            }
         }
 
-        if cursor.at_symbol(Symbol::CurlyOpen) && self.struct_literals {
-            return self.struct_literal(name, start);
+        let cursor = &mut self.cursor;
+        if cursor.at_symbol(Symbol::CurlyOpen) && (self.struct_literals || !generics.is_empty()) {
+            return self.struct_literal(name, generics, start);
         }
 
         let cursor = &mut self.cursor;
@@ -117,6 +124,7 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
         let args = call_args(self)?;
         let kind = ExpressionKind::Call {
             name,
+            generics,
             args,
             callee: None,
         };
@@ -188,11 +196,13 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
     fn struct_literal(
         &mut self,
         name: Ident,
+        generics: Arr<TypeNode>,
         start: utils::span::Span,
     ) -> AbortResult<ExpressionId> {
         let fields = self.field_values(false)?;
         let literal = StructLiteral {
             name,
+            generics,
             fields: Arr::from_vec(fields.values),
             rest: fields.rest,
         };

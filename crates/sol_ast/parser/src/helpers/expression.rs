@@ -17,8 +17,9 @@ use utils::{Precedence, collections::array::Arr, span::Span};
 
 use crate::{
     AbortResult, HasCursor, Report,
-    helpers::expect::{expect_symbol, fault_here},
-    list,
+    generic_args_follow,
+    helpers::expect::{expect_symbol, expected, fault_here},
+    list, type_arguments,
 };
 
 /// What the expression helpers need from the parser.
@@ -444,12 +445,22 @@ fn member<'src, 'a, P: ExpressionHost<'src, 'a>>(
     };
 
     let cursor = parser.cursor();
+    let mut generics = Arr::new();
+    if cursor.at_symbol(Symbol::Lesser) && generic_args_follow(cursor) {
+        generics = type_arguments(parser)?;
+        if !parser.cursor().at_symbol(Symbol::RoundOpen) {
+            return Err(expected(parser.cursor(), "`(` after the type arguments"));
+        }
+    }
+
+    let cursor = parser.cursor();
     if cursor.at_symbol(Symbol::RoundOpen) && !cursor.endline_before() {
         let args = call_args(parser)?;
         let span = base_span.combine(parser.cursor().prev_span().unwrap_or(token.span));
         return Ok(parser.alloc_expression(Spanned::new(
             ExpressionKind::Call {
                 name,
+                generics,
                 args,
                 callee: Some(base),
             },

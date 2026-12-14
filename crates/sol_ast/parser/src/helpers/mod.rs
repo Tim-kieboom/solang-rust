@@ -42,4 +42,4 @@ pub use statement::{
     DeclareScope, StatementHost, arrow_body, at_statement_end, block, declare, finish_statement,
     statement, statement_list,
 };
-pub use ty::{starts_type, ty};
+pub use ty::{starts_type, ty, type_arguments};

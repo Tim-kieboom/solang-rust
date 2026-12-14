@@ -312,7 +312,7 @@ mod tests {
     fn unsupported_primaries_are_one_fault_each() {
         for (source, needle) in [
             ("f() { x := (1, 2)\n }", "`.(a, b)`"),
-            ("f() { x := g<int>(1)\n }", "generic arguments"),
+            ("f() { x := List<int>.new()\n }", "static member of a generic type"),
         ] {
             let faults = faults_of(source);
             assert_eq!(faults.len(), 1, "{source}: {faults:?}");
@@ -422,10 +422,62 @@ mod tests {
     }
 
     #[test]
-    fn a_struct_literal_with_generics_is_still_unsupported() {
-        let faults = faults_of("f() { a := Data<int>{x} }");
+    fn generic_arguments_print_back() {
+        let code = ok("f() {\n a := parse<int>(\"1\")\n b := pair<int, str>(1, \"a\")\n c := Point<int>{x: 1, y: 2}\n d := map<str, List<int>>(x)\n e := obj.convert<u8>(1)\n f := Wrapper<int>{..}\n}");
+        for line in [
+            "a := parse<int>(\"1\")",
+            "b := pair<int, str>(1, \"a\")",
+            "c := Point<int>{x: 1, y: 2}",
+            "d := map<str, List<int>>(x)",
+            "e := obj.convert<u8>(1)",
+            "f := Wrapper<int>{..}",
+        ] {
+            assert!(code.contains(line), "{line}\n{code}");
+        }
+    }
+
+    #[test]
+    fn spaced_angle_brackets_stay_comparisons() {
+        let code = ok("f() { a := x < y\n b := x < y && y > (z)\n c := f(a < b, c > (d)) }");
+        assert!(code.contains("a := x < y"), "{code}");
+        assert!(code.contains("c := f(a < b, c > d)"), "{code}");
+        assert!(!code.contains("c := f<"), "{code}");
+    }
+
+    #[test]
+    fn generic_arguments_need_a_call_or_a_literal_after_them() {
+        // `f<int>.x` reads as a generic type, whose static members are not supported yet
+        let faults = faults_of("f() { a := List<int>.new() }");
         assert_eq!(faults.len(), 1, "{faults:?}");
-        assert!(faults[0].contains("generic arguments"), "{faults:?}");
+        // `<>` is never empty
+        assert!(!faults_of("f() { a := f<>(1) }").is_empty());
+        let faults = faults_of("f() { a := obj.f<int>\n }");
+        assert!(faults.iter().all(|f| !f.is_empty()));
+    }
+
+    #[test]
+    fn a_generic_struct_literal_works_in_a_head_only_in_brackets() {
+        ok("f() { for el in [Wrapper<int>{x}] { a := el } }");
+    }
+
+    #[test]
+    fn match_arms_can_jump() {
+        let code = ok("f() {\n for el in items {\n match el {\n 0 => break,\n 1 => continue,\n 2 => return,\n 3 => return 1 + 2,\n _ => g(el),\n }\n }\n}");
+        for line in ["0 => break,", "1 => continue,", "2 => return,", "3 => return 1 + 2,"] {
+            assert!(code.contains(line), "{line}\n{code}");
+        }
+    }
+
+    #[test]
+    fn a_jump_arm_ends_at_the_line_and_cannot_take_a_value() {
+        // a bare `return` does not swallow the next arm
+        let code = ok("f() { match x {\n 0 => return\n 1 => 2\n } }");
+        assert!(code.contains("0 => return"), "{code}");
+        assert!(code.contains("1 => 2"), "{code}");
+        let faults = faults_of("f() { match x { 0 => break 1, _ => 2 } }");
+        assert!(faults[0].contains("cannot take a value") || faults[0].contains("value"), "{faults:?}");
+        // a jump is not an operand
+        assert!(!faults_of("f() { x := 1 + return }").is_empty());
     }
 
     #[test]
@@ -538,7 +590,7 @@ mod tests {
 
     #[test]
     fn faults_do_not_hide_later_items() {
-        let parsed = parse("a() { x := g<int>(1) }\nb() {}\nc(q) {}\nd() {}");
+        let parsed = parse("a() { x := List<int>.new() }\nb() {}\nc(q) {}\nd() {}");
         assert!(parsed.faults.len() >= 2, "{:?}", parsed.faults);
         assert!(parsed.code.contains("b() none"));
         assert!(parsed.code.contains("d() none"));
