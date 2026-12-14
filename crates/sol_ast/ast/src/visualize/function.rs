@@ -100,5 +100,9 @@ impl Visualize for Parameter {
         v.write(self.name.as_str());
         v.write(" ");
         v.ty(&self.ty);
+        if let Some(default) = self.default {
+            v.write(" = ");
+            v.expression(default);
+        }
     }
 }

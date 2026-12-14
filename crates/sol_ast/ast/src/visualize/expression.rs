@@ -197,6 +197,7 @@ impl Visualize for crate::For {
             ForKind::Loop => (),
             ForKind::While(value) => {
                 v.expression(*value);
+                v.write(" ");
             }
             ForKind::Foreach {
                 index,
@@ -204,10 +205,12 @@ impl Visualize for crate::For {
                 collection,
             } => {
                 if let Some(index) = index {
+                    v.write(modifier_prefix(index.modifier));
                     index.visualize(v);
                     v.write(", ");
                 }
 
+                v.write(modifier_prefix(element.modifier));
                 element.visualize(v);
                 v.write(" in ");
                 v.expression(*collection);
@@ -216,6 +219,15 @@ impl Visualize for crate::For {
         }
 
         v.body(self.body);
+    }
+}
+
+/// `mut ` / `const ` in front of a binding, nothing for the default.
+fn modifier_prefix(modifier: crate::TypeModifier) -> &'static str {
+    match modifier {
+        crate::TypeModifier::Mut => "mut ",
+        crate::TypeModifier::Comptime => "const ",
+        crate::TypeModifier::Immut => "",
     }
 }
 

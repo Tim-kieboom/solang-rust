@@ -498,6 +498,15 @@ mod tests {
     }
 
     #[test]
+    fn the_printer_keeps_loop_modifiers_and_parameter_defaults() {
+        let code = ok("f(a int, b int = 2) {\n for running { x := 1 }\n for mut el in items { x := el }\n for i, mut el in items { x := el }\n}");
+        assert!(code.contains("f(a int, b int = 2)"), "{code}");
+        assert!(code.contains("for running {"), "{code}");
+        assert!(code.contains("for mut el in items {"), "{code}");
+        assert!(code.contains("for i, mut el in items {"), "{code}");
+    }
+
+    #[test]
     fn match_arms_can_jump() {
         let code = ok("f() {\n for el in items {\n match el {\n 0 => break,\n 1 => continue,\n 2 => return,\n 3 => return 1 + 2,\n _ => g(el),\n }\n }\n}");
         for line in ["0 => break,", "1 => continue,", "2 => return,", "3 => return 1 + 2,"] {
