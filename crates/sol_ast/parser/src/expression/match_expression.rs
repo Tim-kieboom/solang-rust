@@ -216,41 +216,48 @@ fn alternative<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
         }
         TokenKind::Symbol(Symbol::RoundOpen) => tuple(parser),
         TokenKind::Symbol(Symbol::Range | Symbol::RangeInclusive) => {
-            // `..5`, `..=5`
-            let inclusive = cursor.bump().kind == TokenKind::Symbol(Symbol::RangeInclusive);
-            let end = pattern_literal(cursor)?;
-            let kind = MatchPatternKind::Range {
-                start: None,
-                end: Some(end),
-                inclusive,
-            };
-            Ok(Spanned::new(kind, span_since(cursor, start)))
+            open_start_range(cursor, start)
         }
-        _ if at_pattern_literal(cursor) => {
-            let literal = pattern_literal(cursor)?;
-            if !(cursor.at_symbol(Symbol::Range) || cursor.at_symbol(Symbol::RangeInclusive)) {
-                let kind = MatchPatternKind::Literal(literal);
-                return Ok(Spanned::new(kind, span_since(cursor, start)));
-            }
-
-            let inclusive = cursor.bump().kind == TokenKind::Symbol(Symbol::RangeInclusive);
-            let end = if at_pattern_literal(cursor) {
-                Some(pattern_literal(cursor)?)
-            } else if inclusive {
-                return Err(fault_here(cursor, FaultKind::InclusiveRangeWithoutEnd));
-            } else {
-                None
-            };
-
-            let kind = MatchPatternKind::Range {
-                start: Some(literal),
-                end,
-                inclusive,
-            };
-            Ok(Spanned::new(kind, span_since(cursor, start)))
-        }
+        _ if at_pattern_literal(cursor) => literal_or_range(cursor, start),
         _ => Err(expected(cursor, "a pattern")),
     }
+}
+
+/// `..5` or `..=5`, at the range operator.
+fn open_start_range(cursor: &mut SourceCursor, start: Span) -> AbortResult<MatchPattern> {
+    let inclusive = cursor.bump().kind == TokenKind::Symbol(Symbol::RangeInclusive);
+    let end = pattern_literal(cursor)?;
+    let kind = MatchPatternKind::Range {
+        start: None,
+        end: Some(end),
+        inclusive,
+    };
+    Ok(Spanned::new(kind, span_since(cursor, start)))
+}
+
+/// A literal, or a range that starts with one: `5`, `1..5`, `1..=5`, `1..`.
+fn literal_or_range(cursor: &mut SourceCursor, start: Span) -> AbortResult<MatchPattern> {
+    let literal = pattern_literal(cursor)?;
+    if !(cursor.at_symbol(Symbol::Range) || cursor.at_symbol(Symbol::RangeInclusive)) {
+        let kind = MatchPatternKind::Literal(literal);
+        return Ok(Spanned::new(kind, span_since(cursor, start)));
+    }
+
+    let inclusive = cursor.bump().kind == TokenKind::Symbol(Symbol::RangeInclusive);
+    let end = if at_pattern_literal(cursor) {
+        Some(pattern_literal(cursor)?)
+    } else if inclusive {
+        return Err(fault_here(cursor, FaultKind::InclusiveRangeWithoutEnd));
+    } else {
+        None
+    };
+
+    let kind = MatchPatternKind::Range {
+        start: Some(literal),
+        end,
+        inclusive,
+    };
+    Ok(Spanned::new(kind, span_since(cursor, start)))
 }
 
 /// `(a, b)`, `()`; a single pattern in parentheses is just that pattern (grouping, as in `(1 | 2)`).

@@ -40,25 +40,12 @@ pub(crate) enum StatementStart {
 
 /// Decides what starts at the current token (GRAMMAR 6, rules 1-6). Consumes nothing.
 pub(crate) fn statement_start(cursor: &mut FaultCursor) -> StatementStart {
-    let Some(mut i) = skip_prefix(cursor) else {
+    let Some(i) = skip_prefix(cursor) else {
         return StatementStart::Expression;
     };
 
     if let TokenKind::Keyword(keyword) = cursor.nth(i).kind {
-        return match keyword {
-            Keyword::If
-            | Keyword::For
-            | Keyword::Match
-            | Keyword::Return
-            | Keyword::Break
-            | Keyword::Continue
-            | Keyword::Import
-            | Keyword::Struct
-            | Keyword::Union
-            | Keyword::Enum
-            | Keyword::Trait => StatementStart::Keyword(keyword),
-            _ => StatementStart::Expression,
-        };
+        return keyword_start(keyword);
     }
 
     // rule 4: `type :: ...`
@@ -68,20 +55,46 @@ pub(crate) fn statement_start(cursor: &mut FaultCursor) -> StatementStart {
         return method_kind(cursor, after + 1);
     }
 
-    // `(a, b) := ...`
     if is_symbol(cursor, i, Symbol::RoundOpen) {
-        return match cursor.matching_close_from(i) {
-            Some(close) if is_symbol(cursor, close + 1, Symbol::Declare) => StatementStart::Declare,
-            _ => StatementStart::Expression,
-        };
+        return tuple_start(cursor, i);
     }
 
     if !matches!(cursor.nth(i).kind, TokenKind::Ident(_)) {
         return StatementStart::Expression;
     }
 
+    name_start(cursor, i + 1)
+}
+
+/// A statement keyword starts its own statement; any other keyword starts an expression.
+fn keyword_start(keyword: Keyword) -> StatementStart {
+    match keyword {
+        Keyword::If
+        | Keyword::For
+        | Keyword::Match
+        | Keyword::Return
+        | Keyword::Break
+        | Keyword::Continue
+        | Keyword::Import
+        | Keyword::Struct
+        | Keyword::Union
+        | Keyword::Enum
+        | Keyword::Trait => StatementStart::Keyword(keyword),
+        _ => StatementStart::Expression,
+    }
+}
+
+/// `(a, b) := ...` is a declaration; any other `(` starts an expression. `open` is the index of the `(`.
+fn tuple_start(cursor: &mut FaultCursor, open: usize) -> StatementStart {
+    match cursor.matching_close_from(open) {
+        Some(close) if is_symbol(cursor, close + 1, Symbol::Declare) => StatementStart::Declare,
+        _ => StatementStart::Expression,
+    }
+}
+
+/// After a leading identifier; `i` is the token after it (rules 2, 3 and 5).
+fn name_start(cursor: &mut FaultCursor, i: usize) -> StatementStart {
     // rule 3: `IDENT :=`
-    i += 1;
     if is_symbol(cursor, i, Symbol::Declare) {
         return StatementStart::Declare;
     }

@@ -109,15 +109,7 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
                 return self.cast_use(ty, start);
             }
 
-            let cursor = &mut self.cursor;
-            if cursor.at_symbol(Symbol::Dot) {
-                let what = "a static member of a generic type";
-                return Err(fault_here(cursor, FaultKind::Unsupported(what.into())));
-            }
-
-            if !cursor.at_symbol(Symbol::RoundOpen) && !cursor.at_symbol(Symbol::CurlyOpen) {
-                return Err(expected(cursor, "`(` or `{`"));
-            }
+            self.expect_call_or_literal()?;
         }
 
         let literals_allowed = self.struct_literals_allowed() || !generics.is_empty();
@@ -146,6 +138,21 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
             callee: None,
         };
         Ok(self.alloc_kind(kind, self.span_from(start)))
+    }
+
+    /// After type arguments in expression position: only `(` (a call) or `{` (a struct literal) may follow.
+    fn expect_call_or_literal(&mut self) -> AbortResult<()> {
+        let cursor = &mut self.cursor;
+        if cursor.at_symbol(Symbol::Dot) {
+            let what = "a static member of a generic type";
+            return Err(fault_here(cursor, FaultKind::Unsupported(what.into())));
+        }
+
+        if !cursor.at_symbol(Symbol::RoundOpen) && !cursor.at_symbol(Symbol::CurlyOpen) {
+            return Err(expected(cursor, "`(` or `{`"));
+        }
+
+        Ok(())
     }
 
     /// In a head, where `name {` is normally the body: whether this `{ ... }` is directly followed by another

@@ -274,43 +274,18 @@ fn unary_inner<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
             operator: Spanned::new(UnaryOperatorKind::Not, span),
         }),
         Symbol::And => {
-            parser.cursor().bump();
-            let mutable = parser.cursor().eat(&TokenKind::Keyword(Keyword::Mut));
-            let start = parser.cursor().prev_span();
-            let inner = unary(parser)?;
-            Ok(wrap(
-                parser,
-                start,
-                ExpressionKind::Ref {
-                    left: inner,
-                    mutable,
-                },
-                inner,
-            ))
+            let start = parser.cursor().bump().span;
+            reference(parser, start)
         }
         // `&&x` is one token: a reference to a reference
         Symbol::LogicalAnd => {
-            let start = Some(parser.cursor().bump().span);
-            let mutable = parser.cursor().eat(&TokenKind::Keyword(Keyword::Mut));
-            let inner = unary(parser)?;
-            let middle = wrap(
-                parser,
-                start,
-                ExpressionKind::Ref {
-                    left: inner,
-                    mutable,
-                },
-                inner,
-            );
-            Ok(wrap(
-                parser,
-                start,
-                ExpressionKind::Ref {
-                    left: middle,
-                    mutable: false,
-                },
-                middle,
-            ))
+            let start = parser.cursor().bump().span;
+            let middle = reference(parser, start)?;
+            let kind = ExpressionKind::Ref {
+                left: middle,
+                mutable: false,
+            };
+            Ok(wrap(parser, Some(start), kind, middle))
         }
         Symbol::Mul => prefix(parser, |inner, _| ExpressionKind::Deref(inner)),
         // `**x` is one token: a deref of a deref
@@ -322,6 +297,20 @@ fn unary_inner<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
         }
         _ => operand(parser),
     }
+}
+
+/// After the `&` at `start`: `[mut] operand`.
+fn reference<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
+    parser: &mut P,
+    start: Span,
+) -> AbortResult<ExpressionId> {
+    let mutable = parser.cursor().eat(&TokenKind::Keyword(Keyword::Mut));
+    let inner = unary(parser)?;
+    let kind = ExpressionKind::Ref {
+        left: inner,
+        mutable,
+    };
+    Ok(wrap(parser, Some(start), kind, inner))
 }
 
 /// One prefix operator token, then its operand.

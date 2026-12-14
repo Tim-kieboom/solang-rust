@@ -116,6 +116,50 @@ fn import_path<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
     import_chain(parser, root, vec![], start, imports)
 }
 
+/// The dotted path after the root: names, then `.*`, `.this`, a `{ group }` or nothing (a package).
+/// Nested packages of a group go to `nested`.
+fn import_target<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
+    parser: &mut P,
+    root: &ImportRoot,
+    segments: &mut Vec<Ident>,
+    start: Span,
+    nested: &mut Vec<Import>,
+) -> AbortResult<ImportTarget> {
+    loop {
+        let cursor = parser.cursor();
+        // the root `.` of `.net` may start a line (`import (` newline `.net`), a later `.` must not
+        let leading = segments.is_empty() && matches!(root, ImportRoot::Local { .. });
+        let dotted = cursor.at_symbol(Symbol::Dot) && (leading || !cursor.endline_before());
+        if !dotted {
+            let group_follows = !segments.is_empty()
+                && !cursor.endline_before()
+                && cursor.at_symbol(Symbol::CurlyOpen);
+            if group_follows {
+                return import_items(parser, root, segments, nested);
+            }
+
+            return package_target(parser, segments, start);
+        }
+
+        cursor.bump();
+        match cursor.kind().clone() {
+            TokenKind::Symbol(Symbol::Mul) => {
+                cursor.bump();
+                return Ok(ImportTarget::Glob);
+            }
+            TokenKind::Symbol(Symbol::CurlyOpen) => {
+                return import_items(parser, root, segments, nested);
+            }
+            TokenKind::Keyword(Keyword::This) => {
+                cursor.bump();
+                return package_target(parser, segments, start);
+            }
+            // a name, or the fault "expected an identifier" for a dangling dot
+            _ => segments.push(expect_ident(cursor)?),
+        }
+    }
+}
+
 /// The rest of a path after `segments`: `.name`, `.*`, `.this`, `.{group}`, `{group}`, `as alias`.
 fn import_chain<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
     parser: &mut P,
@@ -125,38 +169,7 @@ fn import_chain<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
     imports: &mut Vec<Import>,
 ) -> AbortResult<()> {
     let mut nested = vec![];
-    let target = loop {
-        let cursor = parser.cursor();
-        // the root `.` of `.net` may start a line (`import (` newline `.net`), a later `.` must not
-        let leading = segments.is_empty() && matches!(root, ImportRoot::Local { .. });
-        let dotted = cursor.at_symbol(Symbol::Dot) && (leading || !cursor.endline_before());
-
-        if dotted {
-            cursor.bump();
-            match cursor.kind().clone() {
-                TokenKind::Symbol(Symbol::Mul) => {
-                    cursor.bump();
-                    break ImportTarget::Glob;
-                }
-                TokenKind::Symbol(Symbol::CurlyOpen) => {
-                    break import_items(parser, &root, &segments, &mut nested)?;
-                }
-                TokenKind::Keyword(Keyword::This) => {
-                    cursor.bump();
-                    break package_target(parser, &segments, start)?;
-                }
-                // a name, or the fault "expected an identifier" for a dangling dot
-                _ => segments.push(expect_ident(cursor)?),
-            }
-        } else if !segments.is_empty()
-            && !cursor.endline_before()
-            && cursor.at_symbol(Symbol::CurlyOpen)
-        {
-            break import_items(parser, &root, &segments, &mut nested)?;
-        } else {
-            break package_target(parser, &segments, start)?;
-        }
-    };
+    let target = import_target(parser, &root, &mut segments, start, &mut nested)?;
 
     let cursor = parser.cursor();
     let alias = match target {
