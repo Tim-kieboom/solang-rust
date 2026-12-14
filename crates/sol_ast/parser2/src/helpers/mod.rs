@@ -2,6 +2,7 @@
 //! Everything public is re-exported from the crate root.
 
 mod classify;
+mod declaration;
 mod diagnositics;
 mod expect;
 mod expression;
@@ -19,6 +20,7 @@ mod testing;
 mod ty;
 
 pub use classify::{StatementStart, generic_args_follow, statement_start};
+pub use declaration::{enum_declaration, struct_declaration, union_declaration};
 pub use diagnositics::{Abort, AbortResult, Diagnostics, Report};
 pub use expect::{expect_ident, expect_symbol, expected, fault_here};
 pub use expression::{
@@ -27,7 +29,7 @@ pub use expression::{
 };
 pub use function::{
     FunctionScope, function, function_modifier, generics_definition, method, method_block,
-    parameters, visibility, where_clause,
+    method_block_body, parameters, visibility, visibility_restriction, where_clause,
 };
 pub use import::import;
 pub use item::{Items, item, item_list, unsupported};

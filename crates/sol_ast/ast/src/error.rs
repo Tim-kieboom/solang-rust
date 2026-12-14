@@ -229,6 +229,9 @@ pub enum FaultKind {
     #[error("a positional argument cannot follow a named argument")]
     PositionalAfterNamed,
 
+    #[error("expected `(crate)` or `(super)` after `mut` on a field")]
+    ExpectedWriteVisibility,
+
     #[error("expected `,` or a newline after a match arm")]
     ExpectedMatchArmEnd,
 

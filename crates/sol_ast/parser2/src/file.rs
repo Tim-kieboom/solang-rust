@@ -313,6 +313,33 @@ mod tests {
     }
 
     #[test]
+    fn type_declarations_are_items_followed_by_their_methods() {
+        let mut context = GlobalContext::new();
+        let crate_id = context.root();
+        let mut factory = SharedStrFactory::new();
+        let source = b"struct S(a int)::{ f(&this) => 1 }\nunion U(A, B(int))\nenum E as u8 (X = 1, Y)\ng() {}";
+        let file = parse_file(source, FileId::ERROR, crate_id, &mut context, &mut factory).unwrap();
+        assert!(
+            context.root_crate().faults.is_empty(),
+            "{:?}",
+            context.root_crate().faults
+        );
+        // struct, its method, union, enum, g
+        assert_eq!(file.items.len(), 5);
+    }
+
+    #[test]
+    fn type_declarations_print_back() {
+        let code = ok(
+            "pub struct Data(\n text str,\n mut(crate) value int = 1,\n)\nunion U(\n A,\n B(int),\n C{x int},\n)\nenum E as u8 (\n X = 1,\n Y,\n)",
+        );
+        assert_eq!(
+            code,
+            "pub struct Data(\n    text str,\n    mut(crate) value int = 1,\n)\nunion U(\n    A,\n    B(int),\n    C{x int},\n)\nenum E as u8 (\n    X = 1,\n    Y,\n)"
+        );
+    }
+
+    #[test]
     fn match_expressions() {
         let code = ok(
             "f() {\n x := match a {\n 1 | 2 => 10,\n n if n > 5 => { n * 2 }\n 5..=9 => 0\n _ => -1,\n }\n }",

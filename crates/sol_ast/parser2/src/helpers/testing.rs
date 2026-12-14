@@ -3,7 +3,7 @@
 use ast::{
     ArrayKind, Body, BodyId, DeclareKind, DeclarePattern, Expression, ExpressionId, ExpressionKind,
     Fault, Function, FunctionId, FunctionKind, Spanned, Statement, StatementId, StatementKind,
-    ThisType, TypeModifier, TypeNode, VariablePattern, Visibility,
+    ThisType, TypeModifier, TypeNode, VariablePattern, VariantKind, Visibility,
 };
 use tokenizer::{
     Cursor,
@@ -80,6 +80,102 @@ impl<'src, 'a> Host<'src, 'a> {
             }
             StatementKind::Function(id) => self.show_function(*id),
             StatementKind::Import => "(import)".to_string(),
+            StatementKind::Struct(node) => {
+                let generics: Vec<_> = node
+                    .generics
+                    .iter()
+                    .map(|generic| {
+                        let bounds: Vec<_> = generic.bounds.iter().map(show_type).collect();
+                        if bounds.is_empty() {
+                            generic.name.as_str().to_string()
+                        } else {
+                            format!("{}:{}", generic.name.as_str(), bounds.join("+"))
+                        }
+                    })
+                    .collect();
+                let generics = if generics.is_empty() {
+                    String::new()
+                } else {
+                    format!("<{}>", generics.join(","))
+                };
+                let fields: Vec<_> = node
+                    .fields
+                    .iter()
+                    .map(|field| {
+                        let write = match field.write_visibility {
+                            Visibility::Private => String::new(),
+                            other => format!(
+                                "mut{} ",
+                                show_visibility(other).trim_end().trim_start_matches("pub")
+                            ),
+                        };
+                        let default = match field.default {
+                            Some(default) => format!("={}", expression(default)),
+                            None => String::new(),
+                        };
+                        format!(
+                            "{}{write}{}:{}{default}",
+                            show_visibility(field.visibility),
+                            field.name.as_str(),
+                            show_type(&field.ty)
+                        )
+                    })
+                    .collect();
+                format!(
+                    "(struct {}{}{generics} {})",
+                    show_visibility(node.visibility),
+                    node.name.as_str(),
+                    fields.join(" ")
+                )
+            }
+            StatementKind::Union(node) => {
+                let variants: Vec<_> = node
+                    .variants
+                    .iter()
+                    .map(|variant| match &variant.kind {
+                        VariantKind::Unit => variant.name.as_str().to_string(),
+                        VariantKind::Tuple(types) => {
+                            let types: Vec<_> = types.iter().map(show_type).collect();
+                            format!("{}({})", variant.name.as_str(), types.join(","))
+                        }
+                        VariantKind::Named(fields) => {
+                            let fields: Vec<_> = fields
+                                .iter()
+                                .map(|field| {
+                                    format!("{}:{}", field.name.as_str(), show_type(&field.ty))
+                                })
+                                .collect();
+                            format!("{}{{{}}}", variant.name.as_str(), fields.join(","))
+                        }
+                    })
+                    .collect();
+                format!(
+                    "(union {}{} {})",
+                    show_visibility(node.visibility),
+                    node.name.as_str(),
+                    variants.join(" ")
+                )
+            }
+            StatementKind::Enum(node) => {
+                let variants: Vec<_> = node
+                    .variants
+                    .iter()
+                    .map(|variant| match variant.value {
+                        Some(value) => format!("{}={}", variant.name.as_str(), expression(value)),
+                        None => variant.name.as_str().to_string(),
+                    })
+                    .collect();
+                let representation = match &node.representation {
+                    Some(ty) => format!(" as {}", show_type(ty)),
+                    None => String::new(),
+                };
+                format!(
+                    "(enum {}{}{representation} {})",
+                    show_visibility(node.visibility),
+                    node.name.as_str(),
+                    variants.join(" ")
+                )
+            }
         }
     }
 

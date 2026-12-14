@@ -3,6 +3,7 @@
 use ast::{FaultKind, Import, StatementId};
 use tokenizer::token::keyword::Keyword;
 
+use super::declaration::{enum_declaration, struct_declaration, union_declaration};
 use super::function::{FunctionScope, function, method, method_block};
 use super::import::import;
 use super::statement::{DeclareScope, declare};
@@ -44,9 +45,9 @@ pub fn item<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
             imports: import(parser)?,
         }),
         StatementStart::Cast => Err(unsupported(parser.cursor(), "a type cast")),
-        StatementStart::Keyword(Keyword::Struct) => Err(unsupported(parser.cursor(), "`struct`")),
-        StatementStart::Keyword(Keyword::Union) => Err(unsupported(parser.cursor(), "`union`")),
-        StatementStart::Keyword(Keyword::Enum) => Err(unsupported(parser.cursor(), "`enum`")),
+        StatementStart::Keyword(Keyword::Struct) => Ok(statements(struct_declaration(parser)?)),
+        StatementStart::Keyword(Keyword::Union) => Ok(statements(union_declaration(parser)?)),
+        StatementStart::Keyword(Keyword::Enum) => Ok(statements(enum_declaration(parser)?)),
         StatementStart::Keyword(Keyword::Trait) => Err(unsupported(parser.cursor(), "`trait`")),
         StatementStart::Keyword(_) | StatementStart::Expression => {
             Err(fault_here(parser.cursor(), FaultKind::ExpectedItem))
@@ -168,10 +169,6 @@ mod tests {
     #[test]
     fn unsupported_items_are_one_fault_and_the_next_item_still_parses() {
         for (source, what) in [
-            ("struct S(a int)", "`struct`"),
-            ("pub struct S(a int)", "`struct`"),
-            ("union U(A, B)", "`union`"),
-            ("enum E(A, B)", "`enum`"),
             ("trait T { }", "`trait`"),
             ("Data::This.(x int) => 1", "cast"),
         ] {
@@ -240,6 +237,14 @@ mod tests {
             ";;;;",
             "pub pub pub",
             "struct struct",
+            "struct S(",
+            "struct S(a int",
+            "struct S<",
+            "union U(A(",
+            "union U(R{a",
+            "enum E as (",
+            "enum E(A =",
+            "struct S(a int)::{",
             "f(",
             "f() {",
             "Data::{",

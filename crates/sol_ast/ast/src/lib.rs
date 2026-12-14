@@ -1,3 +1,4 @@
+mod declaration;
 mod error;
 mod expression;
 mod import;
@@ -6,6 +7,7 @@ mod statement;
 pub mod visualize;
 use std::{path::Path, sync::Arc};
 
+pub use crate::declaration::*;
 pub use crate::error::*;
 pub use crate::expression::*;
 pub use crate::import::*;

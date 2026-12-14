@@ -31,7 +31,12 @@ pub fn visibility(cursor: &mut SourceCursor) -> AbortResult<Visibility> {
         return Ok(Visibility::Private);
     }
 
-    // `pub (` only restricts when `crate` or `super` follows; otherwise the `(` belongs to what comes next
+    Ok(visibility_restriction(cursor)?.unwrap_or(Visibility::Pub))
+}
+
+/// `(crate)` or `(super)`, after `pub` or `mut`. `None` (nothing consumed) when the `(` is not one of those:
+/// it belongs to what comes next (`pub (int, int) a`).
+pub fn visibility_restriction(cursor: &mut SourceCursor) -> AbortResult<Option<Visibility>> {
     let restricted = cursor.at_symbol(Symbol::RoundOpen)
         && match &cursor.nth(1).kind {
             TokenKind::Keyword(Keyword::Crate) => true,
@@ -39,7 +44,7 @@ pub fn visibility(cursor: &mut SourceCursor) -> AbortResult<Visibility> {
             _ => false,
         };
     if !restricted {
-        return Ok(Visibility::Pub);
+        return Ok(None);
     }
 
     cursor.bump(); // `(`
@@ -48,7 +53,7 @@ pub fn visibility(cursor: &mut SourceCursor) -> AbortResult<Visibility> {
         _ => Visibility::PubSuper,
     };
     expect_symbol(cursor, Symbol::RoundClose)?;
-    Ok(visibility)
+    Ok(Some(visibility))
 }
 
 /// `[mut | const]`. `mut` is the default for a function and is redundant: it is a warning, not a fault.
@@ -290,6 +295,15 @@ pub fn method_block<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
 ) -> AbortResult<Vec<StatementId>> {
     let receiver = ty(parser)?;
     expect_symbol(parser.cursor(), Symbol::ColonColon)?;
+    method_block_body(parser, &receiver)
+}
+
+/// `{ members }` of a method block, at the `{`; every member is a method of `receiver`. Also the tail of a
+/// `struct`, `union` or `enum` (`)::{ ... }`).
+pub fn method_block_body<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
+    parser: &mut P,
+    receiver: &TypeNode,
+) -> AbortResult<Vec<StatementId>> {
     expect_symbol(parser.cursor(), Symbol::CurlyOpen)?;
 
     let mut members = vec![];
@@ -301,7 +315,7 @@ pub fn method_block<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
         }
 
         let start_position = cursor.position();
-        match method_block_member(parser, &receiver) {
+        match method_block_member(parser, receiver) {
             Ok(statement) => members.push(statement),
             Err(Abort) => recover_item(parser.cursor(), Scope::Block, start_position, |_| true),
         }

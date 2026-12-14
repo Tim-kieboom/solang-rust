@@ -5,7 +5,10 @@ use utils::{
     bitflags, collections::array::Arr, define_str_enum, define_symbols, impl_sol_ids, span::Span,
 };
 
-use crate::{BodyId, ExpressionId, Mutable, Spanned, TypeModifier, TypeNode};
+use crate::{
+    BodyId, EnumDeclaration, ExpressionId, Mutable, Spanned, StructDeclaration, TypeModifier,
+    TypeNode, UnionDeclaration,
+};
 
 impl_sol_ids!(StatementId, FunctionId);
 
@@ -28,6 +31,9 @@ pub enum StatementKind {
     Return {
         value: Option<ExpressionId>,
     },
+    Struct(StructDeclaration),
+    Union(UnionDeclaration),
+    Enum(EnumDeclaration),
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -208,6 +214,9 @@ define_str_enum! {
         Assign => "Assignment",
         Return => "Return",
         Expression => "Expression",
+        Struct => "Struct",
+        Union => "Union",
+        Enum => "Enum",
     }
 }
 
@@ -220,6 +229,9 @@ impl StatementKind {
             StatementKind::Assign { .. } => StatementTag::Assign,
             StatementKind::Return { .. } => StatementTag::Return,
             StatementKind::Expression { .. } => StatementTag::Expression,
+            StatementKind::Struct(_) => StatementTag::Struct,
+            StatementKind::Union(_) => StatementTag::Union,
+            StatementKind::Enum(_) => StatementTag::Enum,
         }
     }
 }

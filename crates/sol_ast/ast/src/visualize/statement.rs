@@ -31,6 +31,9 @@ impl Visualize for Statement {
                     v.expression(*value);
                 }
             }
+            StatementKind::Struct(node) => node.visualize(v),
+            StatementKind::Union(node) => node.visualize(v),
+            StatementKind::Enum(node) => node.visualize(v),
         }
     }
 }
