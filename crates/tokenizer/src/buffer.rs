@@ -25,6 +25,8 @@ pub struct TokenBuffer<'src, 'a, F: From<TokenFault>> {
     buf: VecDeque<Token>,
     /// Span of the last consumed token (`None` before the first `bump`).
     prev: Option<Span>,
+    /// Number of tokens consumed so far (`EndFile` is never consumed, so this stops there).
+    consumed: usize,
 }
 
 impl<'src, 'a, F: From<TokenFault>> TokenBuffer<'src, 'a, F> {
@@ -40,6 +42,7 @@ impl<'src, 'a, F: From<TokenFault>> TokenBuffer<'src, 'a, F> {
             faults,
             buf: VecDeque::with_capacity(4),
             prev: None,
+            consumed: 0,
         };
         this.lex_one();
         this
@@ -48,6 +51,11 @@ impl<'src, 'a, F: From<TokenFault>> TokenBuffer<'src, 'a, F> {
     pub fn current(&self) -> &Token {
         // invariant: never empty
         &self.buf[0]
+    }
+
+    /// Number of tokens consumed so far. Strictly grows on every real `bump`, so it measures progress.
+    pub fn consumed(&self) -> usize {
+        self.consumed
     }
 
     pub fn prev_span(&self) -> Option<Span> {
@@ -79,6 +87,7 @@ impl<'src, 'a, F: From<TokenFault>> TokenBuffer<'src, 'a, F> {
         };
 
         self.prev = Some(token.span);
+        self.consumed += 1;
         if self.buf.is_empty() {
             self.lex_one();
         }

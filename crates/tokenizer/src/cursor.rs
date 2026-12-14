@@ -56,6 +56,11 @@ impl<'src, 'a, F: From<TokenFault>> Cursor<'src, 'a, F> {
         matches!(self.kind(), TokenKind::EndFile)
     }
 
+    /// Number of tokens consumed so far; unchanged by lookahead and by `bump` at `EndFile`.
+    pub fn pos(&self) -> usize {
+        self.buf.consumed()
+    }
+
     /// Span of the last consumed token (`None` before the first `bump`).
     pub fn prev_span(&self) -> Option<Span> {
         self.buf.prev_span()
