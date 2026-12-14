@@ -6,6 +6,8 @@
 
 mod diagnositics;
 mod limits;
+mod recover;
 
 pub use diagnositics::{Abort, Diagnostics, PResult, Report};
 pub use limits::{Depth, MAX_DEPTH, Progress};
+pub use recover::{Scope, recover_item, recover_list, recover_statement};
