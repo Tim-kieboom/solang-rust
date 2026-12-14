@@ -449,19 +449,19 @@ fn function_without_return_type_or_params() {
 #[test]
 fn method_prints_receiver_type_and_this_flags() {
     let cases = [
-        (ThisType::NONE, "i32.add(a u8) none {}"),
-        (ThisType::HAS_THIS, "i32.add(this, a u8) none {}"),
+        (ThisType::NONE, "i32::add(a u8) none {}"),
+        (ThisType::HAS_THIS, "i32::add(this, a u8) none {}"),
         (
             ThisType::HAS_THIS | ThisType::HAS_MUT,
-            "i32.add(mut this, a u8) none {}",
+            "i32::add(mut this, a u8) none {}",
         ),
         (
             ThisType::HAS_THIS | ThisType::HAS_REF,
-            "i32.add(&this, a u8) none {}",
+            "i32::add(&this, a u8) none {}",
         ),
         (
             ThisType::HAS_THIS | ThisType::HAS_REF | ThisType::HAS_MUT,
-            "i32.add(&mut this, a u8) none {}",
+            "i32::add(&mut this, a u8) none {}",
         ),
     ];
 

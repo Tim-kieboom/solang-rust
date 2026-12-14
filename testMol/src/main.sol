@@ -27,6 +27,11 @@ union Shape(
     area(&this) int => 0
 }
 
+Data::{
+    This.(text str) => This{text, ..}
+    This.() => This{text: "", ..}
+}
+
 enum Color as u8 (Red = 1, Green, Blue = 4)
 
 trait Describe {
@@ -83,6 +88,17 @@ main() {
     ref := &data
     refmut := &mut data
     value := *ref
+
+    // literals
+    numbers := [1, 2, 3]
+    nested := [[1, 2], [3]]
+    pair2 := .(1, "a")
+    named := .{id: 1, name: "a"}
+    data := Data{text, value: 2, ..}
+    defaults := Data{..}
+    point := Point{x: 1, y: 2}
+    length := [1, 2, 3].len()
+    got := Data{text}.value()
 
     // calls and methods
     add(1, 2)

@@ -1,20 +1,21 @@
 //! Primary expressions (GRAMMAR 5): what a unary/binary/postfix chain is built from.
 
 use ast::{
-    DeclarePattern, ExpressionId, ExpressionKind, FaultKind, For, ForKind, If, IfBranch, TypeNode,
-    VariablePattern,
+    DeclarePattern, ExpressionId, ExpressionKind, FaultKind, FieldValue, For, ForKind, If, IfBranch,
+    StructLiteral, TypeNode, VariablePattern,
 };
+use utils::collections::array::Arr;
 use tokenizer::token::{Ident, Literal, TokenKind, keyword::Keyword, symbol::Symbol};
 
 use crate::file::FileParser;
 use crate::{
-    AbortResult, HasCursor, binding_pattern, block, call_args, expected, expression, fault_here,
-    generic_args_follow, match_expression,
+    AbortResult, ExpressionHost, HasCursor, binding_pattern, block, call_args, expect_ident, expected,
+    expression, fault_here, generic_args_follow, list, match_expression,
 };
 
 impl<'source, 'sinks> FileParser<'source, 'sinks> {
-    /// One primary expression. Constructs that have no AST yet (tuple/array literals, `match`) are one
-    /// fault, "... is not supported yet", and nothing is consumed (the recovery of the statement skips them).
+    /// One primary expression. A construct that is not supported yet is one fault, "... is not supported
+    /// yet", and nothing is consumed (the recovery of the statement skips it).
     pub(crate) fn primary_expression(&mut self) -> AbortResult<ExpressionId> {
         let start = self.cursor.span();
         match self.cursor.kind().clone() {
@@ -38,14 +39,8 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
                 let body = block(self)?;
                 Ok(self.alloc_kind(ExpressionKind::Body(body), self.span_from(start)))
             }
-            TokenKind::Symbol(Symbol::SquareOpen) => Err(fault_here(
-                &mut self.cursor,
-                FaultKind::Unsupported("an array literal".into()),
-            )),
-            TokenKind::Symbol(Symbol::Dot) => Err(fault_here(
-                &mut self.cursor,
-                FaultKind::Unsupported("a tuple literal".into()),
-            )),
+            TokenKind::Symbol(Symbol::SquareOpen) => self.array_literal(),
+            TokenKind::Symbol(Symbol::Dot) => self.dot_literal(),
             _ => Err(expected(&mut self.cursor, "an expression")),
         }
     }
@@ -110,6 +105,11 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
             ));
         }
 
+        if cursor.at_symbol(Symbol::CurlyOpen) && self.struct_literals {
+            return self.struct_literal(name, start);
+        }
+
+        let cursor = &mut self.cursor;
         if !cursor.at_symbol(Symbol::RoundOpen) {
             return Ok(self.alloc_kind(binding(name), start));
         }
@@ -143,7 +143,7 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
         let value = if self.cursor.eat_symbol(Symbol::RoundClose) {
             None
         } else {
-            let value = expression(self)?;
+            let value = self.with_struct_literals(true, expression)?;
             if self.cursor.at_symbol(Symbol::Comma) {
                 return Err(fault_here(&mut self.cursor, FaultKind::CastValueCount));
             }
@@ -156,6 +156,88 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
         Ok(self.alloc_kind(kind, self.span_from(start)))
     }
 
+    /// `[a, b, c]`, at the `[`.
+    fn array_literal(&mut self) -> AbortResult<ExpressionId> {
+        let start = self.cursor.span();
+        let items = self.expression_list(Symbol::SquareOpen, Symbol::SquareClose)?;
+        Ok(self.alloc_kind(ExpressionKind::Array(Arr::from_vec(items)), self.span_from(start)))
+    }
+
+    /// `.(a, b)` or `.{name: a, other: b}`, at the `.`. A `.` that starts an expression can only be one of
+    /// these two.
+    fn dot_literal(&mut self) -> AbortResult<ExpressionId> {
+        let start = self.cursor.bump().span;
+        let kind = if self.cursor.at_symbol(Symbol::RoundOpen) {
+            if self.cursor.nth(1).kind == TokenKind::Symbol(Symbol::RoundClose) {
+                return Err(fault_here(&mut self.cursor, FaultKind::EmptyTupleLiteral));
+            }
+
+            let items = self.expression_list(Symbol::RoundOpen, Symbol::RoundClose)?;
+            ExpressionKind::Tuple(Arr::from_vec(items))
+        } else if self.cursor.at_symbol(Symbol::CurlyOpen) {
+            let fields = self.field_values(true)?;
+            ExpressionKind::NamedTuple(Arr::from_vec(fields.values))
+        } else {
+            return Err(expected(&mut self.cursor, "`(` or `{` after `.`"));
+        };
+
+        Ok(self.alloc_kind(kind, self.span_from(start)))
+    }
+
+    /// `Name{field, field: value, ..}`, at the `{` after the name.
+    fn struct_literal(
+        &mut self,
+        name: Ident,
+        start: utils::span::Span,
+    ) -> AbortResult<ExpressionId> {
+        let fields = self.field_values(false)?;
+        let literal = StructLiteral {
+            name,
+            fields: Arr::from_vec(fields.values),
+            rest: fields.rest,
+        };
+        Ok(self.alloc_kind(ExpressionKind::Struct(literal), self.span_from(start)))
+    }
+
+    /// `open expression, expression, ... close`
+    fn expression_list(&mut self, open: Symbol, close: Symbol) -> AbortResult<Vec<ExpressionId>> {
+        self.with_struct_literals(true, |parser| list(parser, open, close, |p| expression(p)))
+    }
+
+    /// The `{ ... }` of a struct literal (`named` is false: `name` alone is allowed, `..` ends the list) or of
+    /// a named tuple (`named` is true: every entry is `name: value`).
+    fn field_values(&mut self, named: bool) -> AbortResult<FieldValues> {
+        let mut rest = false;
+        let values = self.with_struct_literals(true, |parser| {
+            list(parser, Symbol::CurlyOpen, Symbol::CurlyClose, |parser| {
+                if rest {
+                    return Err(fault_here(&mut parser.cursor, FaultKind::RestNotLast));
+                }
+
+                if !named && parser.cursor.eat_symbol(Symbol::Range) {
+                    rest = true;
+                    return Ok(None);
+                }
+
+                let name = expect_ident(&mut parser.cursor)?;
+                let value = if parser.cursor.eat_symbol(Symbol::Colon) {
+                    Some(expression(parser)?)
+                } else if named {
+                    return Err(fault_here(&mut parser.cursor, FaultKind::ExpectedFieldValue));
+                } else {
+                    None
+                };
+
+                Ok(Some(FieldValue { name, value }))
+            })
+        })?;
+
+        Ok(FieldValues {
+            values: values.into_iter().flatten().collect(),
+            rest,
+        })
+    }
+
     /// `()`, or `(expression)`. `(a, b)` is not a tuple: tuples are written `.(a, b)`.
     fn parenthesized(&mut self) -> AbortResult<ExpressionId> {
         let start = self.cursor.bump().span;
@@ -163,7 +245,7 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
             return Ok(self.alloc_kind(ExpressionKind::None, self.span_from(start)));
         }
 
-        let inner = expression(self)?;
+        let inner = self.with_struct_literals(true, expression)?;
         if self.cursor.at_symbol(Symbol::Comma) {
             return Err(fault_here(&mut self.cursor, FaultKind::ParenthesizedTuple));
         }
@@ -175,7 +257,7 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
     /// `if condition block [else (if | block)]`, at the `if`.
     fn if_expression(&mut self) -> AbortResult<If> {
         self.cursor.bump(); // `if`
-        let condition = expression(self)?;
+        let condition = self.with_struct_literals(false, expression)?;
         let then = block(self)?;
 
         let branch = if self.cursor.eat(&TokenKind::Keyword(Keyword::Else)) {
@@ -206,14 +288,14 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
         } else if self.foreach_head_follows() {
             self.foreach_head()?
         } else {
-            ForKind::While(expression(self)?)
+            ForKind::While(self.with_struct_literals(false, expression)?)
         };
 
         if self.cursor.at(&TokenKind::Keyword(Keyword::Limit)) {
             // a fault, but the rest of the loop still parses
             let _ = fault_here(&mut self.cursor, FaultKind::Unsupported("`limit`".into()));
             self.cursor.bump();
-            expression(self)?;
+            self.with_struct_literals(false, expression)?;
         }
 
         let body = block(self)?;
@@ -282,13 +364,18 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
             return Err(expected(&mut self.cursor, "`in`"));
         }
 
-        let collection = expression(self)?;
+        let collection = self.with_struct_literals(false, expression)?;
         Ok(ForKind::Foreach {
             index,
             element,
             collection,
         })
     }
+}
+
+struct FieldValues {
+    values: Vec<FieldValue>,
+    rest: bool,
 }
 
 fn binding(name: Ident) -> ExpressionKind {

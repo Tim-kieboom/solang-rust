@@ -28,9 +28,9 @@ pub fn match_expression<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
     parser: &mut P,
 ) -> AbortResult<Match> {
     parser.cursor().bump(); // `match`
-    let subject = expression(parser)?;
+    let subject = parser.with_struct_literals(false, expression)?;
     expect_symbol(parser.cursor(), Symbol::CurlyOpen)?;
-    let arms = match_arms(parser);
+    let arms = parser.with_struct_literals(true, match_arms);
     expect_symbol(parser.cursor(), Symbol::CurlyClose)?;
 
     Ok(Match {

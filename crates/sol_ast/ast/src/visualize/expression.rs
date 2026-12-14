@@ -109,9 +109,60 @@ impl Visualize for Expression {
                 v.write("*");
                 v.expression(*left);
             }
+            ExpressionKind::Array(items) => {
+                v.write("[");
+                v.expression_list(items);
+                v.write("]");
+            }
+            ExpressionKind::Tuple(items) => {
+                v.write(".(");
+                v.expression_list(items);
+                v.write(")");
+            }
+            ExpressionKind::NamedTuple(fields) => {
+                v.write(".{");
+                v.field_values(fields, false);
+                v.write("}");
+            }
+            ExpressionKind::Struct(literal) => {
+                v.write(literal.name.as_str());
+                v.write("{");
+                v.field_values(&literal.fields, literal.rest);
+                v.write("}");
+            }
             // fallback on purpose: a kind without a printer (like `For` today) must not
             // block the build, it shows up as a visible marker in the output
             other => v.unprinted(&kind_name(other)),
+        }
+    }
+}
+
+impl Visualizer<'_> {
+    /// `a, b, c`
+    fn expression_list(&mut self, items: &[ExpressionId]) {
+        for (index, item) in items.iter().enumerate() {
+            if index != 0 {
+                self.write(", ");
+            }
+            self.expression(*item);
+        }
+    }
+
+    /// `a, b: 1, ..`
+    fn field_values(&mut self, fields: &[crate::FieldValue], rest: bool) {
+        for (index, field) in fields.iter().enumerate() {
+            if index != 0 {
+                self.write(", ");
+            }
+            self.write(field.name.as_str());
+            if let Some(value) = field.value {
+                self.write(": ");
+                self.expression(value);
+            }
+        }
+
+        if rest {
+            self.write(if fields.is_empty() { ".." } else { ", .." });
         }
     }
 }

@@ -288,7 +288,7 @@ pub fn block<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
 ) -> AbortResult<BodyId> {
     parser.nested(|parser| {
         let open = expect_symbol(parser.cursor(), Symbol::CurlyOpen)?;
-        let statements = statement_list(parser, Scope::Block);
+        let statements = parser.with_struct_literals(true, |parser| statement_list(parser, Scope::Block));
         let close = expect_symbol(parser.cursor(), Symbol::CurlyClose)?;
         Ok(parser.alloc_body(statements, open.span.combine(close.span)))
     })

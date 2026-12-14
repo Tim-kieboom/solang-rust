@@ -238,6 +238,15 @@ pub enum FaultKind {
     #[error("a cast takes one value, or none for the default value")]
     CastValueCount,
 
+    #[error("a tuple literal needs at least one value; `()` is the none value")]
+    EmptyTupleLiteral,
+
+    #[error("`..` must be the last entry of a struct literal")]
+    RestNotLast,
+
+    #[error("a named tuple field needs a value: `name: value`")]
+    ExpectedFieldValue,
+
     #[error("expected `,` or a newline after a match arm")]
     ExpectedMatchArmEnd,
 

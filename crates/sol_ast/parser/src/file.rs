@@ -37,6 +37,7 @@ pub fn parse_file(
     let mut parser = FileParser {
         cursor: Cursor::new(source, file, factory, faults),
         depth: Depth::new(),
+        struct_literals: true,
         expressions,
         statements,
         functions,
@@ -55,6 +56,8 @@ pub fn parse_file(
 pub struct FileParser<'source, 'sinks> {
     pub(crate) cursor: Cursor<'source, 'sinks, Fault>,
     pub(crate) depth: Depth,
+    /// false in the head of an `if` / `for` / `match`, where `name {` starts the body
+    pub(crate) struct_literals: bool,
     pub(crate) expressions: &'sinks mut IdArena<ExpressionId, Expression>,
     pub(crate) statements: &'sinks mut IdArena<StatementId, Statement>,
     pub(crate) functions: &'sinks mut IdArena<FunctionId, Function>,
@@ -96,6 +99,13 @@ impl<'source, 'sinks> ExpressionHost<'source, 'sinks> for FileParser<'source, 's
 
     fn primary(&mut self) -> AbortResult<ExpressionId> {
         self.primary_expression()
+    }
+
+    fn with_struct_literals<T>(&mut self, allowed: bool, f: impl FnOnce(&mut Self) -> T) -> T {
+        let before = std::mem::replace(&mut self.struct_literals, allowed);
+        let result = f(self);
+        self.struct_literals = before;
+        result
     }
 }
 
@@ -301,8 +311,6 @@ mod tests {
     #[test]
     fn unsupported_primaries_are_one_fault_each() {
         for (source, needle) in [
-            ("f() { x := [1, 2]\n }", "array literal"),
-            ("f() { x := .(1, 2)\n }", "tuple literal"),
             ("f() { x := (1, 2)\n }", "`.(a, b)`"),
             ("f() { x := g<int>(1)\n }", "generic arguments"),
         ] {
@@ -310,6 +318,121 @@ mod tests {
             assert_eq!(faults.len(), 1, "{source}: {faults:?}");
             assert!(faults[0].contains(needle), "{source}: {faults:?}");
         }
+    }
+
+    #[test]
+    fn array_and_tuple_literals_print_back() {
+        let code = ok("f() {\n a := [1, 2, 3]\n b := .(1, \"a\")\n c := .{id: 1, name: n}\n d := [[1], []]\n e := []\n}");
+        for line in [
+            "a := [1, 2, 3]",
+            "b := .(1, \"a\")",
+            "c := .{id: 1, name: n}",
+            "d := [[1], []]",
+            "e := []",
+        ] {
+            assert!(code.contains(line), "{line}\n{code}");
+        }
+    }
+
+    #[test]
+    fn literals_take_any_expression_and_continue_as_operands() {
+        let code = ok("f() {\n a := [1 + 2, g(x)][0]\n b := .(1, 2).len()\n c := [1, 2].copy\n}");
+        assert!(code.contains("a := [1 + 2, g(x)][0]"), "{code}");
+        assert!(code.contains(".(1, 2).len()"), "{code}");
+        assert!(code.contains("c := [1, 2].copy"), "{code}");
+    }
+
+    #[test]
+    fn list_literals_follow_the_newline_and_comma_rules() {
+        ok("f() { a := [\n 1,\n 2,\n]\n }");
+        ok("f() { a := .(\n 1,\n 2\n,)\n }");
+        let faults = faults_of("f() { a := [1,\n 2\n]\n }");
+        assert_eq!(faults.len(), 1, "{faults:?}");
+        assert!(faults_of("f() { a := [1 2] }")[0].contains("`,`"));
+        assert!(!faults_of("f() { a := [1, 2 }").is_empty());
+    }
+
+    #[test]
+    fn empty_and_odd_tuples_are_faults() {
+        let faults = faults_of("f() { a := .() }");
+        assert!(faults[0].contains("at least one value"), "{faults:?}");
+        let faults = faults_of("f() { a := .x }");
+        assert!(faults[0].contains("after `.`"), "{faults:?}");
+        let faults = faults_of("f() { a := .{id} }");
+        assert!(faults[0].contains("needs a value"), "{faults:?}");
+        // a single value is fine
+        ok("f() { a := .(1) }");
+    }
+
+    #[test]
+    fn struct_literals_print_back() {
+        let code = ok("f() {\n a := Data{text, value: 2, ..}\n b := Data{}\n c := Data{..}\n d := Data{x: 1}\n e := Data{\n x,\n y: g(1),\n }\n}");
+        for line in [
+            "a := Data{text, value: 2, ..}",
+            "b := Data{}",
+            "c := Data{..}",
+            "d := Data{x: 1}",
+            "e := Data{x, y: g(1)}",
+        ] {
+            assert!(code.contains(line), "{line}\n{code}");
+        }
+    }
+
+    #[test]
+    fn struct_literals_nest_and_are_operands() {
+        let code = ok("f() {\n a := Outer{inner: Inner{x: 1}, list: [Item{n}]}\n b := Data{x}.value\n c := Data{x}.get(1)\n}");
+        assert!(code.contains("Outer{inner: Inner{x: 1}, list: [Item{n}]}"), "{code}");
+        assert!(code.contains("Data{x}.value"), "{code}");
+        assert!(code.contains("Data{x}.get(1)"), "{code}");
+    }
+
+    #[test]
+    fn rest_must_be_last_and_only_once() {
+        let faults = faults_of("f() { a := Data{.., x} }");
+        assert_eq!(faults.len(), 1, "{faults:?}");
+        assert!(faults[0].contains("last entry"), "{faults:?}");
+        assert!(!faults_of("f() { a := Data{.., ..} }").is_empty());
+    }
+
+    #[test]
+    fn struct_literals_are_not_read_in_the_head_of_if_for_and_match() {
+        ok("f() { if ready { a := 1 } }");
+        ok("f() { if a == b { c := 1 } else if d { e := 1 } }");
+        ok("f() { for running { a := 1 } }");
+        ok("f() { for el in items { a := el } }");
+        ok("f() { for i, el in items { a := el } }");
+        ok("f() { match value { _ => 1 } }");
+        ok("f() { for x in a..b { c := x } }");
+        // wrapped in brackets they are allowed again
+        let code = ok("f() { if (Data{x}).ok { a := 1 }\n for el in [Data{x}] { a := el }\n match g(Data{x}) { _ => 1 } }");
+        assert!(code.contains("Data{x}"), "{code}");
+        // and a body that starts after such a head is free again
+        let code = ok("f() { if ready { a := Data{x} } }");
+        assert!(code.contains("a := Data{x}"), "{code}");
+        let code = ok("f() { match v { _ => Data{x} } }");
+        assert!(code.contains("_ => Data{x}"), "{code}");
+    }
+
+    #[test]
+    fn a_struct_literal_must_open_on_the_same_line() {
+        // `Data` is a value and the block is the next statement
+        let code = ok("f() {\n a := Data\n {\n b := 1\n }\n }");
+        assert!(code.contains("a := Data"), "{code}");
+        assert!(!code.contains("Data{"), "{code}");
+    }
+
+    #[test]
+    fn a_struct_literal_with_generics_is_still_unsupported() {
+        let faults = faults_of("f() { a := Data<int>{x} }");
+        assert_eq!(faults.len(), 1, "{faults:?}");
+        assert!(faults[0].contains("generic arguments"), "{faults:?}");
+    }
+
+    #[test]
+    fn a_cast_definition_can_build_a_struct() {
+        let code = ok("Data::{\n This.(text str) => This{text, ..}\n This.() => This{text: str.EMPTY, ..}\n}");
+        assert!(code.contains("This{text, ..}"), "{code}");
+        assert!(code.contains("This{text: str.EMPTY, ..}"), "{code}");
     }
 
     #[test]
@@ -415,7 +538,7 @@ mod tests {
 
     #[test]
     fn faults_do_not_hide_later_items() {
-        let parsed = parse("a() { x := [1] }\nb() {}\nc(q) {}\nd() {}");
+        let parsed = parse("a() { x := g<int>(1) }\nb() {}\nc(q) {}\nd() {}");
         assert!(parsed.faults.len() >= 2, "{:?}", parsed.faults);
         assert!(parsed.code.contains("b() none"));
         assert!(parsed.code.contains("d() none"));

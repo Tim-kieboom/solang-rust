@@ -30,6 +30,16 @@ pub trait ExpressionHost<'src, 'a>: HasCursor<'src, 'a> {
     /// One expression leaf: literal, name (with its call), `this`, `(expr)`, block, `if` / `for` / `match`,
     /// array / tuple / struct literal. Must consume at least one token or record a fault.
     fn primary(&mut self) -> AbortResult<ExpressionId>;
+
+    /// Runs `f` with struct literals allowed or not. They are not allowed in the head of an `if`, `for` or
+    /// `match` (`if x {` is not a struct literal), and allowed again inside any bracket. A host without
+    /// struct literals can ignore this.
+    fn with_struct_literals<T>(&mut self, _allowed: bool, f: impl FnOnce(&mut Self) -> T) -> T
+    where
+        Self: Sized,
+    {
+        f(self)
+    }
 }
 
 /// The lowest precedence a binary operator can have (ranges sit below it, at 0).
@@ -464,7 +474,7 @@ fn index<'src, 'a, P: ExpressionHost<'src, 'a>>(
         return Err(fault_here(parser.cursor(), FaultKind::EmptyIndex));
     }
 
-    let index = expression(parser)?;
+    let index = parser.with_struct_literals(true, expression)?;
     let close = expect_symbol(parser.cursor(), Symbol::SquareClose)?;
     let span = parser.span_of(base).combine(close.span);
     Ok(parser.alloc_expression(Spanned::new(
@@ -481,8 +491,10 @@ pub fn call_args<'src, 'a, P: ExpressionHost<'src, 'a>>(
     parser: &mut P,
 ) -> AbortResult<Arr<Argument>> {
     let mut seen_named = false;
-    let args = list(parser, Symbol::RoundOpen, Symbol::RoundClose, |parser| {
-        argument(parser, &mut seen_named)
+    let args = parser.with_struct_literals(true, |parser| {
+        list(parser, Symbol::RoundOpen, Symbol::RoundClose, |parser| {
+            argument(parser, &mut seen_named)
+        })
     })?;
     Ok(Arr::from_vec(args))
 }

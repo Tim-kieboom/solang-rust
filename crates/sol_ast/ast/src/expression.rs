@@ -64,6 +64,30 @@ pub enum ExpressionKind {
         ty: TypeNode,
         value: Option<ExpressionId>,
     },
+    /// `[1, 2, 3]`
+    Array(Arr<ExpressionId>),
+    /// `.(1, "a")`
+    Tuple(Arr<ExpressionId>),
+    /// `.{id: 1, name: "a"}`
+    NamedTuple(Arr<FieldValue>),
+    /// `Data{text, value: 2, ..}`
+    Struct(StructLiteral),
+}
+
+/// One `name: value` entry of a struct or named tuple literal. `value` is `None` for the shorthand `name`,
+/// which takes the value of the variable with that name.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct FieldValue {
+    pub name: Ident,
+    pub value: Option<ExpressionId>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct StructLiteral {
+    pub name: Ident,
+    pub fields: Arr<FieldValue>,
+    /// the trailing `..`: the fields not listed take their default value
+    pub rest: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
