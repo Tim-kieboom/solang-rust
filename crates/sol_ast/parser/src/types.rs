@@ -1,5 +1,6 @@
 use ast::{TryNotValue, TryOk, TypeNode};
 use tokenizer::token::TokenKind;
+use utils::fault::Faultable;
 
 use crate::parser::FileParser;
 

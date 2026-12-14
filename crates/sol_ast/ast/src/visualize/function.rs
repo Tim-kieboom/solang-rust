@@ -7,6 +7,12 @@ impl Visualize for Function {
     fn visualize(&self, v: &mut Visualizer<'_>) {
         let signature = &self.signature;
 
+        match self.signature.modifier {
+            crate::TypeModifier::Mut => (),
+            crate::TypeModifier::Immut => v.write("immut "),
+            crate::TypeModifier::Comptime => v.write("const "),
+        }
+
         // `int.name(this, a int)` for methods, `name(a int)` otherwise
         let mut this = ThisType::NONE;
         match &signature.kind {

@@ -12,6 +12,8 @@ pub use crate::import::*;
 pub use crate::mol_type::*;
 pub use crate::statement::*;
 
+use utils::define_str_enum;
+use utils::fault::Faultable;
 use utils::ids::IdAlloc;
 use utils::{
     collections::{array::Arr, id_arena::IdArena, shared_str::SharedStr},
@@ -63,14 +65,16 @@ pub struct File {
     pub items: Arr<StatementId>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub enum TypeModifier {
-    /// is mutable
-    Mut,
-    /// is immutable
-    Immut,
-    /// is compiletime
-    Comptime,
+define_str_enum! {
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+    pub enum TypeModifier {
+        /// is mutable
+        Mut => "mut",
+        /// is immutable
+        Immut => "immut",
+        /// is compiletime
+        Comptime => "const",
+    }
 }
 impl TypeModifier {
     pub fn to_mutable(&self) -> Mutable {
@@ -117,7 +121,7 @@ impl Crate {
         let path = path.as_ref();
         let full_path = path
             .canonicalize()
-            .map_err(|err| PathError::new(err, path).into())
+            .map_err(|err| FaultKind::from(PathError::new(err, path)))
             .map_err(|err| Fault::new_error(err, Span::new_error()))?;
 
         Ok(self.files.alloc(full_path.into()))

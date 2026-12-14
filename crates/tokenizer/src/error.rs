@@ -1,7 +1,10 @@
 use std::num::{ParseFloatError, ParseIntError};
 
 use thiserror::Error;
-use utils::{fault::FaultMode, span::Span};
+use utils::{
+    fault::{FaultMode, Faultable},
+    span::Span,
+};
 
 pub type TokenResult<T = ()> = Result<T, TokenFault>;
 
@@ -9,6 +12,8 @@ pub struct TokenFault {
     pub span: Span,
     pub mode: FaultMode,
     pub kind: TokenFaultKind,
+    #[cfg(debug_assertions)]
+    pub backtrace: utils::fault::Backtrace,
 }
 
 #[derive(Debug, Clone, Error, serde::Serialize, serde::Deserialize)]
@@ -59,5 +64,34 @@ impl From<ParseFloatError> for ParseError {
 impl From<ParseIntError> for ParseError {
     fn from(value: ParseIntError) -> Self {
         Self::Int(value.to_string().into_boxed_str())
+    }
+}
+
+impl Faultable<TokenFaultKind> for TokenFault {
+    fn kind(&self) -> &TokenFaultKind {
+        &self.kind
+    }
+
+    fn span(&self) -> &Span {
+        &self.span
+    }
+
+    fn mode(&self) -> &FaultMode {
+        &self.mode
+    }
+
+    #[cfg(debug_assertions)]
+    fn backtrace(&self) -> &utils::fault::Backtrace {
+        &self.backtrace
+    }
+
+    fn new_fault(kind: TokenFaultKind, span: Span, mode: FaultMode) -> Self {
+        Self {
+            span,
+            mode,
+            kind,
+            #[cfg(debug_assertions)]
+            backtrace: utils::fault::Backtrace::capture_or_empty(),
+        }
     }
 }

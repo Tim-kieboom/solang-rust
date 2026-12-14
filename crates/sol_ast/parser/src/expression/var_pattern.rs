@@ -1,5 +1,6 @@
 use ast::{TypeModifier, VariablePattern};
 use tokenizer::token::TokenKind;
+use utils::fault::Faultable;
 
 use crate::{
     parser::FileParser,

@@ -93,7 +93,7 @@ macro_rules! define_str_enum {
         impl std::str::FromStr for $enum_name {
             type Err = ();
 
-            fn from_str(s: &str) -> Result<Self, Self::Err> {
+            fn from_str(s: &str) -> std::result::Result<Self, Self::Err> {
                 match s {
                     $( $symbol => Ok($enum_name::$name), )*
                     _ => Err(()),

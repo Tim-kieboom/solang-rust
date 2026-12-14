@@ -1,7 +1,9 @@
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 
 use tokenizer::token::{Ident, symbol::Symbol};
-use utils::{bitflags, collections::array::Arr, define_symbols, impl_sol_ids, span::Span};
+use utils::{
+    bitflags, collections::array::Arr, define_str_enum, define_symbols, impl_sol_ids, span::Span,
+};
 
 use crate::{BodyId, ExpressionId, Mutable, Spanned, TypeModifier, TypeNode};
 
@@ -33,6 +35,7 @@ pub struct Declare {
     pub is_public: bool,
     pub right: ExpressionId,
     pub pattern: DeclarePattern,
+    pub visibility: Visibility,
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -47,9 +50,11 @@ pub struct InnerFunctionSignature {
     pub span: Span,
     pub name: Ident,
     pub kind: FunctionKind,
+    pub modifier: TypeModifier,
     pub generics: Arr<Generic>,
     pub parameters: Arr<Parameter>,
     pub return_type: TypeNode,
+    pub visibility: Visibility,
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -69,6 +74,15 @@ pub struct DeclarePattern {
     pub kind: DeclareKind,
     pub ty: Option<TypeNode>,
     pub modifier: TypeModifier,
+}
+
+#[derive(Debug, Clone, Copy, Default, serde::Serialize, serde::Deserialize)]
+pub enum Visibility {
+    #[default]
+    Private,
+    Pub,
+    PubThis,
+    PubCrate,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -157,7 +171,13 @@ impl Declare {
                 ty: None,
                 modifier: TypeModifier::Immut,
             },
+            visibility: Visibility::Private,
         }
+    }
+
+    pub fn apply_visibility(mut self, visibility: Visibility) -> Self {
+        self.visibility = visibility;
+        self
     }
 
     pub fn apply_type(mut self, value: Option<TypeNode>) -> Self {
@@ -173,5 +193,30 @@ impl Declare {
     pub fn apply_ispublic(mut self, value: bool) -> Self {
         self.is_public = value;
         self
+    }
+}
+
+define_str_enum! {
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+    pub enum StatementTag {
+        Import => "Import",
+        Declare => "Variable Declaration",
+        Function => "Function",
+        Assign => "Assignment",
+        Return => "Return",
+        Expression => "Expression",
+    }
+}
+
+impl StatementKind {
+    pub fn to_tag(&self) -> StatementTag {
+        match self {
+            StatementKind::Import => StatementTag::Import,
+            StatementKind::Declare(_) => StatementTag::Declare,
+            StatementKind::Function(_) => StatementTag::Function,
+            StatementKind::Assign { .. } => StatementTag::Assign,
+            StatementKind::Return { .. } => StatementTag::Return,
+            StatementKind::Expression { .. } => StatementTag::Expression,
+        }
     }
 }

@@ -2,6 +2,7 @@ use ast::{
     DeclarePattern, Expression, ExpressionId, For, IfBranch, ResultTryErr, ResultTryNotValue,
     ResultTryOk, TryOk,
 };
+use utils::fault::Faultable;
 
 use crate::{
     parser::FileParser,

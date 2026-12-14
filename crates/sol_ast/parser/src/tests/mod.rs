@@ -85,10 +85,13 @@ pub(crate) fn parse_source(src: &str) -> Parsed {
 }
 
 /// Parse `src`, require no faults and exactly one statement.
-#[allow(dead_code)]
 pub(crate) fn single(src: &str) -> Stmt {
     let mut parsed = parse_source(src);
-    assert!(parsed.faults.is_empty(), "unexpected faults for {src:?}: {:?}", parsed.faults);
+    assert!(
+        parsed.faults.is_empty(),
+        "unexpected faults for {src:?}: {:?}",
+        parsed.faults
+    );
     assert_eq!(parsed.statements.len(), 1, "statement count for {src:?}");
     parsed.statements.remove(0)
 }
@@ -130,16 +133,29 @@ fn expr(krate: &Crate, id: ExpressionId) -> Expr {
         ExpressionKind::Binding(ast::VariablePattern::Variable(name)) => {
             Expr::Var(name.str.to_string())
         }
-        ExpressionKind::Binary { left, operator, right } => Expr::Bin(
+        ExpressionKind::Binary {
+            left,
+            operator,
+            right,
+        } => Expr::Bin(
             operator.kind,
             Box::new(expr(krate, *left)),
             Box::new(expr(krate, *right)),
         ),
-        ExpressionKind::Call { name, args, callee: None } => Expr::Call {
+        ExpressionKind::Call {
+            name,
+            args,
+            callee: None,
+        } => Expr::Call {
             name: name.str.to_string(),
             args: args
                 .iter()
-                .map(|arg| (arg.name.as_ref().map(|n| n.str.to_string()), expr(krate, arg.value)))
+                .map(|arg| {
+                    (
+                        arg.name.as_ref().map(|n| n.str.to_string()),
+                        expr(krate, arg.value),
+                    )
+                })
                 .collect(),
         },
         other => Expr::Other(format!("{other:?}")),
@@ -148,7 +164,6 @@ fn expr(krate: &Crate, id: ExpressionId) -> Expr {
 
 /// Like [`parse_source`] but gives up after `limit`, for inputs that may loop forever.
 /// A timed out parse leaves its thread running until the test process exits.
-#[allow(dead_code)]
 pub(crate) fn parse_source_within(src: &str, limit: std::time::Duration) -> Option<Parsed> {
     let (tx, rx) = std::sync::mpsc::channel();
     let src = src.to_string();

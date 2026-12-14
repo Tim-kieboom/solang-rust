@@ -2,13 +2,13 @@ use ast::{
     Argument, Body, Expression, ExpressionKind, Fault, Function, FunctionId, FunctionKind, Generic,
     InnerFunctionSignature, Parameter, ResultTryErr, ResultTryMapNotValue, ResultTryNotValue,
     Spanned, Statement, ThisType, ToResult, TryErr, TryError, TryNotValue, TryOk, TypeModifier,
-    TypeNode,
+    TypeNode, Visibility,
 };
 use tokenizer::{
     Snapshot,
     token::{Ident, TokenKind, internal_type::InternalType, keyword::Keyword},
 };
-use utils::{LoopState, collections::array::Arr, span::Span};
+use utils::{LoopState, collections::array::Arr, fault::Faultable, span::Span};
 
 use crate::{
     parser::FileParser,
@@ -92,7 +92,7 @@ impl<'ctx, 'src> FileParser<'ctx, 'src> {
         modifier: TypeModifier,
         name: Ident,
     ) -> ast::TryResult<Spanned<FunctionId>, (ast::Fault, Ident)> {
-        let function = self.parse_function_declare(start_span, modifier, name)?;
+        let function = self.try_parse_function_declare(start_span, modifier, name)?;
         let kind = self.krate_mut().functions.alloc(function.kind);
         TryOk(Spanned {
             kind,
@@ -100,7 +100,7 @@ impl<'ctx, 'src> FileParser<'ctx, 'src> {
         })
     }
 
-    pub(super) fn parse_function_declare(
+    pub(super) fn try_parse_function_declare(
         &mut self,
         start_span: Span,
         modifier: TypeModifier,
@@ -197,7 +197,7 @@ impl<'ctx, 'src> FileParser<'ctx, 'src> {
     fn inner_parse_signature(
         &mut self,
         start_span: Span,
-        _modifier: TypeModifier,
+        modifier: TypeModifier,
         name: Ident,
     ) -> ast::TryResult<InnerFunctionSignature, (ast::Fault, Ident)> {
         if !self.current_is_any(&[ROUND_OPEN, ARROW_LEFT]) {
@@ -225,9 +225,11 @@ impl<'ctx, 'src> FileParser<'ctx, 'src> {
         Ok(InnerFunctionSignature {
             name,
             kind,
+            modifier,
             return_type,
             generics: generics.into(),
             parameters: parameters.into(),
+            visibility: Visibility::default(),
             span: self.span_combine(start_span),
         })
     }

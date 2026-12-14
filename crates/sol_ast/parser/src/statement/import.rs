@@ -3,7 +3,7 @@ use tokenizer::token::{
     Ident,
     TokenKind::{self, EndFile},
 };
-use utils::collections::array::Arr;
+use utils::{collections::array::Arr, fault::Faultable};
 
 use crate::{
     parser::FileParser,

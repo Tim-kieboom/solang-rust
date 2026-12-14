@@ -1,6 +1,8 @@
 use std::fmt::Display;
 
 use thiserror::Error;
+#[cfg(debug_assertions)]
+use utils::fault::Backtrace;
 use utils::{
     fault::{FaultMode, Faultable},
     span::Span,
@@ -12,6 +14,8 @@ pub struct MolFault {
     span: Span,
     mode: FaultMode,
     kind: MolErrorKind,
+    #[cfg(debug_assertions)]
+    backtrace: Backtrace,
 }
 impl Faultable<MolErrorKind> for MolFault {
     fn kind(&self) -> &MolErrorKind {
@@ -26,8 +30,19 @@ impl Faultable<MolErrorKind> for MolFault {
         &self.mode
     }
 
+    #[cfg(debug_assertions)]
+    fn backtrace(&self) -> &utils::fault::Backtrace {
+        &self.backtrace
+    }
+
     fn new_fault(kind: MolErrorKind, span: Span, mode: FaultMode) -> Self {
-        Self { span, mode, kind }
+        Self {
+            span,
+            mode,
+            kind,
+            #[cfg(debug_assertions)]
+            backtrace: Backtrace::capture_or_empty(),
+        }
     }
 }
 
@@ -48,6 +63,8 @@ impl From<ast::Fault> for MolFault {
             kind: value.kind.into(),
             mode: value.mode,
             span: value.span,
+            #[cfg(debug_assertions)]
+            backtrace: value.backtrace,
         }
     }
 }
@@ -57,6 +74,8 @@ impl From<tokenizer::error::TokenFault> for MolFault {
             kind: value.kind.into(),
             mode: value.mode,
             span: value.span,
+            #[cfg(debug_assertions)]
+            backtrace: value.backtrace,
         }
     }
 }

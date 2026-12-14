@@ -7,9 +7,11 @@ use tokenizer::{
 };
 use utils::{
     collections::id_arena::{ArenaId, IdArenaError},
-    fault::FaultMode,
+    fault::{Backtrace, FaultMode, Faultable},
     span::Span,
 };
+
+use crate::{StatementTag, TypeModifier};
 
 pub enum TryError<E, N> {
     Error(E),
@@ -39,6 +41,8 @@ pub struct Fault {
     pub span: Span,
     pub kind: FaultKind,
     pub mode: FaultMode,
+    #[cfg(debug_assertions)]
+    pub backtrace: utils::fault::Backtrace,
 }
 
 #[derive(Debug, Clone, Error, serde::Serialize, serde::Deserialize)]
@@ -102,8 +106,17 @@ pub enum FaultKind {
     #[error("can not have 'this' in function without method type")]
     ThisParameterWithoutMethod,
 
-    #[error("'mut' cannot be applied to constructor patterns; use per-field 'mut' instead")]
+    #[error("'{modifier}' cannot be applied to `{tag}` statement")]
+    ModifierInvalidInStatement {
+        modifier: TypeModifier,
+        tag: StatementTag,
+    },
+
+    #[error("'mut' cannot be applied to constructor patterns. use per-field 'mut' instead")]
     MutOnConstructorPattern,
+
+    #[error("explicit 'mut' in function is not needed (functions are always 'mut' by default)")]
+    ExplicitMutInFunction,
 
     #[error("expected variable name, `_`, `(`, or `{{` but found `{0}`")]
     ExpectedPatternStart(Box<str>),
@@ -113,12 +126,21 @@ pub enum FaultKind {
 
     #[error("expected type")]
     ExpectedType,
+
+    #[error("internal error mutex failed: {0}")]
+    Mutex(Box<str>),
 }
 
 #[derive(Debug, Clone, Error, serde::Serialize, serde::Deserialize)]
 pub struct PathError {
     pub path: PathBuf,
     pub io_error: Box<str>,
+}
+
+impl<T> From<std::sync::PoisonError<T>> for FaultKind {
+    fn from(value: std::sync::PoisonError<T>) -> Self {
+        Self::Mutex(value.to_string().into())
+    }
 }
 
 impl<Id: ArenaId> From<IdArenaError<Id>> for FaultKind {
@@ -133,25 +155,44 @@ impl From<TokenFault> for Fault {
             mode: value.mode,
             span: value.span,
             kind: value.kind.into(),
+            #[cfg(debug_assertions)]
+            backtrace: Backtrace::capture_or_empty(),
+        }
+    }
+}
+
+impl Faultable<FaultKind> for Fault {
+    fn kind(&self) -> &FaultKind {
+        &self.kind
+    }
+
+    fn span(&self) -> &Span {
+        &self.span
+    }
+
+    fn mode(&self) -> &FaultMode {
+        &self.mode
+    }
+
+    #[cfg(debug_assertions)]
+    fn backtrace(&self) -> &utils::fault::Backtrace {
+        &self.backtrace
+    }
+
+    fn new_fault(kind: FaultKind, span: Span, mode: FaultMode) -> Self {
+        Self {
+            span,
+            kind,
+            mode,
+            #[cfg(debug_assertions)]
+            backtrace: utils::fault::Backtrace::capture_or_empty(),
         }
     }
 }
 
 impl Fault {
     pub fn empty() -> Self {
-        Self {
-            span: Span::new_error(),
-            mode: FaultMode::Error,
-            kind: FaultKind::Custom("".to_string().into_boxed_str()),
-        }
-    }
-
-    pub fn new_error(kind: FaultKind, span: Span) -> Self {
-        Self {
-            span,
-            mode: FaultMode::Error,
-            kind,
-        }
+        Self::new_empty_span(FaultKind::Custom("".to_string().into_boxed_str()))
     }
 }
 

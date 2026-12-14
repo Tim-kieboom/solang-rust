@@ -5,6 +5,7 @@ use tokenizer::{
 };
 use utils::{
     collections::shared_str::SharedStrFactory,
+    fault::Faultable,
     span::{FileId, Span},
 };
 
@@ -255,6 +256,20 @@ impl<'ctx, 'src> FileParser<'ctx, 'src> {
         self.context
             .get_crate_mut(self.crate_id)
             .expect("should have crate")
+    }
+
+    #[inline]
+    pub(super) fn log_warning(&mut self, kind: ast::FaultKind, span: Span) {
+        self.krate_mut()
+            .faults
+            .push(ast::Fault::new_warning(kind, span));
+    }
+
+    #[inline]
+    pub(super) fn log_error(&mut self, kind: ast::FaultKind, span: Span) {
+        self.krate_mut()
+            .faults
+            .push(ast::Fault::new_error(kind, span));
     }
 
     #[inline]

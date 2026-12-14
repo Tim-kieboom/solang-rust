@@ -1,3 +1,6 @@
+mod backtace;
+pub use crate::fault::backtace::*;
+
 use std::{fmt::Display, marker::PhantomData, path::Path, sync::Arc};
 
 use serde::ser::Error;
@@ -13,10 +16,26 @@ pub trait Faultable<T: Display>: Sized {
     fn kind(&self) -> &T;
     fn span(&self) -> &Span;
     fn mode(&self) -> &FaultMode;
+    #[cfg(debug_assertions)]
+    fn backtrace(&self) -> &crate::fault::Backtrace;
+
     fn new_fault(kind: T, span: Span, mode: FaultMode) -> Self;
-    fn new_empty_span(kind: T) -> Self {
-        Self::new_fault(kind, Span::new_error(), FaultMode::Error)
+    fn new_error(kind: impl Into<T>, span: Span) -> Self {
+        Self::new_fault(kind.into(), span, FaultMode::Error)
     }
+
+    fn new_warning(kind: impl Into<T>, span: Span) -> Self {
+        Self::new_fault(kind.into(), span, FaultMode::Warning)
+    }
+
+    fn new_note(kind: impl Into<T>, span: Span) -> Self {
+        Self::new_fault(kind.into(), span, FaultMode::Note)
+    }
+
+    fn new_empty_span(kind: impl Into<T>) -> Self {
+        Self::new_fault(kind.into(), Span::new_error(), FaultMode::Error)
+    }
+
     fn to_display<'a>(
         &'a self,
         files: &'a IdArena<FileId, Arc<Path>>,
@@ -59,6 +78,10 @@ pub struct DisplayFault<'a, T: std::fmt::Display, F: Faultable<T>> {
 impl<'a, T: Display, F: Faultable<T>> Display for DisplayFault<'a, T, F> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let path = self.files.get(self.error.span().path).ok();
+
+        #[cfg(debug_assertions)]
+        display_backtrace(f, self.error.backtrace(), self.mode)?;
+
         display_message(f, self.error, path.map(|a| a.as_ref()), self.mode)?;
 
         if let Some(path) = path
@@ -79,6 +102,35 @@ impl<'a, T: Display, F: Faultable<T>> Display for DisplayFault<'a, T, F> {
 
         Ok(())
     }
+}
+
+fn display_backtrace(
+    f: &mut std::fmt::Formatter<'_>,
+    backtrace: &Backtrace,
+    mode: DisplayErrorMode,
+) -> std::fmt::Result {
+    const MAX: usize = 10;
+
+    let with_color = mode.contains(DisplayErrorMode::WITH_COLOR);
+    if with_color {
+        colors::BRIGHT_RED.fmt(f)?;
+    }
+
+    if !backtrace.symbols.is_empty() {
+        "Backtrace:\n".fmt(f)?;
+    }
+
+    let last = MAX.min(backtrace.symbols.len());
+    for symbol in &backtrace.symbols[..last] {
+        ' '.fmt(f)?;
+        symbol.fmt(f)?;
+        '\n'.fmt(f)?;
+    }
+
+    if with_color {
+        colors::DEFAULT.fmt(f)?;
+    }
+    Ok(())
 }
 
 fn display_message<T: Display>(

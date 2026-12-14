@@ -8,7 +8,7 @@ use crate::{
     Argument, Body, BodyId, Crate, Declare, DeclareKind, Expression, ExpressionId, ExpressionKind,
     File, Function, FunctionKind, If, IfBranch, Import, ImportItem, ImportRoot, ImportTarget,
     InnerFunctionSignature, Mutable, Parameter, Spanned, Statement, StatementId, StatementKind,
-    ThisType, TypeModifier, TypeNode,
+    ThisType, TypeModifier, TypeNode, Visibility,
     visualize::{crate_to_code, file_to_code},
 };
 
@@ -402,9 +402,11 @@ fn function(
             span: Span::new_error(),
             name,
             kind,
-            parameters: Arr::from_vec(parameter),
             return_type,
             generics: Arr::new(),
+            modifier: TypeModifier::Mut,
+            parameters: Arr::from_vec(parameter),
+            visibility: Visibility::default(),
         }
         .into(),
         body,

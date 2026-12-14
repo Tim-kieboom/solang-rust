@@ -1,6 +1,6 @@
 use ast::{Expression, ResultTryOk, VariablePattern};
 use tokenizer::token::{Ident, Literal, TokenKind, keyword::Keyword};
-use utils::span::Span;
+use utils::{fault::Faultable, span::Span};
 
 use crate::{
     parser::FileParser,

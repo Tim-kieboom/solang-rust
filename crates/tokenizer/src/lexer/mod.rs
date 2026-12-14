@@ -6,6 +6,7 @@ use std::str::FromStr;
 
 use utils::{
     collections::shared_str::SharedStrFactory,
+    fault::Faultable,
     span::{FileId, Span, SpanLine},
 };
 
@@ -294,11 +295,7 @@ impl<'src> Lexer<'src> {
 
     #[inline]
     fn new_error(&self, kind: impl Into<TokenFaultKind>, start: SpanLine) -> TokenFault {
-        TokenFault {
-            kind: kind.into(),
-            span: self.new_span(start),
-            mode: utils::fault::FaultMode::Error,
-        }
+        TokenFault::new_error(kind.into(), self.new_span(start))
     }
 
     #[inline]

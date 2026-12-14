@@ -12,7 +12,7 @@ use ast::{
     UnaryOperatorKind,
 };
 use tokenizer::token::{Token, TokenKind, keyword::Keyword, symbol::Symbol};
-use utils::{LoopState, Precedence, define_symbols, span::Span};
+use utils::{LoopState, Precedence, define_symbols, fault::Faultable, span::Span};
 
 use crate::{
     parser::FileParser,

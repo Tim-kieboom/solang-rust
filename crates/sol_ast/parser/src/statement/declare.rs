@@ -9,7 +9,7 @@ use ast::{
     Statement,
 };
 use tokenizer::token::{Ident, TokenKind};
-use utils::span::Span;
+use utils::{fault::Faultable, span::Span};
 
 pub fn create_assignment_tokens() -> Vec<tokenizer::token::TokenKind> {
     AssignType::SYMBOL_VALUES
