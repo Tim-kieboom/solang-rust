@@ -1,0 +1,253 @@
+//! Primary expressions (GRAMMAR 5): what a unary/binary/postfix chain is built from.
+
+use ast::{
+    DeclarePattern, ExpressionId, ExpressionKind, For, ForKind, If, IfBranch,
+    VariablePattern,
+};
+use tokenizer::token::{Ident, Literal, TokenKind, keyword::Keyword, symbol::Symbol};
+
+use crate::{
+    AbortResult, HasCursor, binding_pattern, block, call_args, expected,
+    expression, fault_here, generic_args_follow,
+};
+use crate::file::FileParser;
+
+impl<'source, 'sinks> FileParser<'source, 'sinks> {
+    /// One primary expression. Constructs that have no AST yet (tuple/array literals, `match`) are one
+    /// fault, "... is not supported yet", and nothing is consumed (the recovery of the statement skips them).
+    pub(crate) fn primary_expression(&mut self) -> AbortResult<ExpressionId> {
+        let start = self.cursor.span();
+        match self.cursor.kind().clone() {
+            TokenKind::Literal(literal) => {
+                self.cursor.bump();
+                Ok(self.alloc_kind(ExpressionKind::Literal(literal), start))
+            }
+            TokenKind::Keyword(keyword) => self.keyword_primary(keyword),
+            TokenKind::Ident(name) => self.name_primary(name),
+            TokenKind::InternalType(internal) => {
+                // `int` used as a value, e.g. `int(x)`: a name like any other for now
+                let name = Ident::new(self.cursor.factory_mut(), internal.as_str(), start);
+                self.cursor.bump();
+                self.name_or_call(name, start)
+            }
+            TokenKind::Symbol(Symbol::RoundOpen) => self.parenthesized(),
+            TokenKind::Symbol(Symbol::CurlyOpen) => {
+                let body = block(self)?;
+                Ok(self.alloc_kind(ExpressionKind::Body(body), self.span_from(start)))
+            }
+            TokenKind::Symbol(Symbol::SquareOpen) => {
+                Err(fault_here(&mut self.cursor, "array literals are not supported yet"))
+            }
+            TokenKind::Symbol(Symbol::Dot) => Err(fault_here(
+                &mut self.cursor,
+                "tuple literals are not supported yet",
+            )),
+            _ => Err(expected(&mut self.cursor, "an expression")),
+        }
+    }
+
+    fn keyword_primary(&mut self, keyword: Keyword) -> AbortResult<ExpressionId> {
+        let span = self.cursor.span();
+        match keyword {
+            Keyword::True | Keyword::False => {
+                self.cursor.bump();
+                let literal = Literal::Bool(keyword == Keyword::True);
+                Ok(self.alloc_kind(ExpressionKind::Literal(literal), span))
+            }
+            Keyword::This => {
+                let name = Ident::new(self.cursor.factory_mut(), "this", span);
+                self.cursor.bump();
+                let binding = ExpressionKind::Binding(VariablePattern::Variable(name));
+                Ok(self.alloc_kind(binding, span))
+            }
+            Keyword::If => self.nested(|parser| {
+                let condition = parser.if_expression()?;
+                Ok(parser.alloc_kind(ExpressionKind::If(condition), parser.span_from(span)))
+            }),
+            Keyword::For => self.nested(|parser| {
+                let looping = parser.for_expression()?;
+                Ok(parser.alloc_kind(ExpressionKind::For(looping), parser.span_from(span)))
+            }),
+            Keyword::Match => Err(fault_here(&mut self.cursor, "`match` is not supported yet")),
+            _ => Err(expected(&mut self.cursor, "an expression")),
+        }
+    }
+
+    /// `name`, `_`, or a call `name(args)`.
+    fn name_primary(&mut self, name: Ident) -> AbortResult<ExpressionId> {
+        let start = self.cursor.span();
+        self.cursor.bump();
+        if name.as_str() == "_" {
+            return Ok(self.alloc_kind(ExpressionKind::Binding(VariablePattern::Discard), start));
+        }
+
+        self.name_or_call(name, start)
+    }
+
+    /// The name was just consumed.
+    fn name_or_call(&mut self, name: Ident, start: utils::span::Span) -> AbortResult<ExpressionId> {
+        let cursor = &mut self.cursor;
+        if cursor.endline_before() {
+            return Ok(self.alloc_kind(binding(name), start));
+        }
+
+        if cursor.at_symbol(Symbol::Lesser) && generic_args_follow(cursor) {
+            // `f<int>(x)`: there is no place for the arguments in `Call` yet
+            return Err(fault_here(
+                cursor,
+                "generic arguments on a call are not supported yet",
+            ));
+        }
+
+        if !cursor.at_symbol(Symbol::RoundOpen) {
+            return Ok(self.alloc_kind(binding(name), start));
+        }
+
+        let args = call_args(self)?;
+        let kind = ExpressionKind::Call {
+            name,
+            args,
+            callee: None,
+        };
+        Ok(self.alloc_kind(kind, self.span_from(start)))
+    }
+
+    /// `()`, or `(expression)`. `(a, b)` is not a tuple: tuples are written `.(a, b)`.
+    fn parenthesized(&mut self) -> AbortResult<ExpressionId> {
+        let start = self.cursor.bump().span;
+        if self.cursor.eat_symbol(Symbol::RoundClose) {
+            return Ok(self.alloc_kind(ExpressionKind::None, self.span_from(start)));
+        }
+
+        let inner = expression(self)?;
+        if self.cursor.at_symbol(Symbol::Comma) {
+            return Err(fault_here(
+                &mut self.cursor,
+                "a tuple is written `.(a, b)`, `(a, b)` is not an expression",
+            ));
+        }
+
+        crate::expect_symbol(&mut self.cursor, Symbol::RoundClose)?;
+        Ok(inner)
+    }
+
+    /// `if condition block [else (if | block)]`, at the `if`.
+    fn if_expression(&mut self) -> AbortResult<If> {
+        self.cursor.bump(); // `if`
+        let condition = expression(self)?;
+        let then = block(self)?;
+
+        let branch = if self.cursor.eat(&TokenKind::Keyword(Keyword::Else)) {
+            if self.cursor.at(&TokenKind::Keyword(Keyword::If)) {
+                Some(IfBranch::If(Box::new(self.nested(|parser| parser.if_expression())?)))
+            } else {
+                Some(IfBranch::Else(block(self)?))
+            }
+        } else {
+            None
+        };
+
+        Ok(If {
+            condition,
+            then,
+            branch,
+        })
+    }
+
+    /// `for [head] [limit expression] block`, at the `for`.
+    fn for_expression(&mut self) -> AbortResult<For> {
+        self.cursor.bump(); // `for`
+
+        let kind = if self.at_endless_loop_head() {
+            ForKind::Loop
+        } else if self.foreach_head_follows() {
+            self.foreach_head()?
+        } else {
+            ForKind::While(expression(self)?)
+        };
+
+        if self.cursor.at(&TokenKind::Keyword(Keyword::Limit)) {
+            // a fault, but the rest of the loop still parses
+            let _ = fault_here(&mut self.cursor, "`limit` is not supported yet");
+            self.cursor.bump();
+            expression(self)?;
+        }
+
+        let body = block(self)?;
+        Ok(For { kind, body })
+    }
+
+    /// `for {` and `for limit` have no head, unless that `{ ... }` is itself the head: `for { x } limit 5 { }`
+    /// (a block followed by `limit` or by the body).
+    fn at_endless_loop_head(&mut self) -> bool {
+        let cursor = &mut self.cursor;
+        if cursor.at(&TokenKind::Keyword(Keyword::Limit)) {
+            return true;
+        }
+
+        if !cursor.at_symbol(Symbol::CurlyOpen) {
+            return false;
+        }
+
+        let Some(close) = cursor.matching_close() else {
+            return true;
+        };
+
+        let after = cursor.nth(close + 1);
+        !(matches!(after.kind, TokenKind::Keyword(Keyword::Limit))
+            || matches!(after.kind, TokenKind::Symbol(Symbol::CurlyOpen)))
+    }
+
+    /// `pattern in`, `pattern, pattern in`: decided by lookahead, so a `while` condition is never half parsed
+    /// as a pattern.
+    fn foreach_head_follows(&mut self) -> bool {
+        let cursor = &mut self.cursor;
+        let mut index = 0;
+        if matches!(
+            cursor.nth(index).kind,
+            TokenKind::Keyword(Keyword::Mut | Keyword::Const)
+        ) {
+            index += 1;
+        }
+
+        let after = match cursor.nth(index).kind {
+            TokenKind::Ident(_) => index + 1,
+            TokenKind::Symbol(Symbol::RoundOpen) => match cursor.matching_close_from(index) {
+                Some(close) => close + 1,
+                None => return false,
+            },
+            _ => return false,
+        };
+
+        match cursor.nth(after).kind {
+            TokenKind::Keyword(Keyword::In) => true,
+            // `i, el in`: the comma form
+            TokenKind::Symbol(Symbol::Comma) => true,
+            _ => false,
+        }
+    }
+
+    fn foreach_head(&mut self) -> AbortResult<ForKind> {
+        let first: DeclarePattern = binding_pattern(self)?;
+        let (index, element) = if self.cursor.eat_symbol(Symbol::Comma) {
+            (Some(first), binding_pattern(self)?)
+        } else {
+            (None, first)
+        };
+
+        if !self.cursor.eat(&TokenKind::Keyword(Keyword::In)) {
+            return Err(expected(&mut self.cursor, "`in`"));
+        }
+
+        let collection = expression(self)?;
+        Ok(ForKind::Foreach {
+            index,
+            element,
+            collection,
+        })
+    }
+}
+
+fn binding(name: Ident) -> ExpressionKind {
+    ExpressionKind::Binding(VariablePattern::Variable(name))
+}
