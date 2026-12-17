@@ -13,8 +13,9 @@ const SOURCE: &[u8] = include_bytes!("../../../testMol/src/main.sol");
 const MOL_PROJECT_PATH: LazyLock<PathBuf> =
     LazyLock::new(|| PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../testMol")));
 
-const ERROR_MODE: DisplayErrorMode =
-    DisplayErrorMode::WITH_PREVIEW.add(DisplayErrorMode::WITH_COLOR);
+const ERROR_MODE: DisplayErrorMode = DisplayErrorMode::NONE
+    .add(DisplayErrorMode::WITH_PREVIEW)
+    .add(DisplayErrorMode::WITH_COLOR);
 
 fn main() {
     let mut context = GlobalContext::new();
