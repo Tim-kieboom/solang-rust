@@ -45,8 +45,12 @@ pub enum ParseError {
     UnterminatedChar,
     #[error("unknown escape sequence: \\{0}")]
     UnknownEscapeInString(char),
-    #[error("invalid escape sequence: {0}")]
-    InvalidEscapeInString(u32),
+    #[error("`\\u{{..}}` needs 1 to 6 hex digits in braces that form a Unicode scalar value")]
+    BadUnicodeEscape,
+    #[error("`\\x{0:X}` is above `\\x7F`: only byte strings allow it")]
+    HexEscapeOutOfRange(u32),
+    #[error("`{0}` is not ASCII: a byte string holds ASCII or `\\xHH` escapes")]
+    NonAsciiInByteString(char),
     #[error("unexpected end escape sequence")]
     UnexpectedEndEscapeInString,
 

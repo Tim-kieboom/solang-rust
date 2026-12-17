@@ -1,4 +1,4 @@
-use tokenizer::token::{Literal, NumberValue, SuffixedNumber};
+use tokenizer::token::{Literal, NumberValue, StringKind, SuffixedNumber};
 
 use crate::visualize::{Visualize, Visualizer};
 
@@ -16,6 +16,18 @@ impl Visualize for Literal {
                 }
                 v.write(suffix.as_str());
             }
+            Literal::Bytes(value) => {
+                v.write("b\"");
+                for byte in value.iter() {
+                    match byte {
+                        b'"' => v.write("\\\""),
+                        b'\\' => v.write("\\\\"),
+                        0x20..=0x7E => v.write(&char::from(*byte).to_string()),
+                        _ => v.write(&format!("\\x{byte:02X}")),
+                    }
+                }
+                v.write("\"");
+            }
             Literal::Bool(value) => v.write(if *value { "true" } else { "false" }),
             Literal::Char(value) => {
                 v.write("'");
@@ -23,8 +35,10 @@ impl Visualize for Literal {
                 v.write("'");
             }
             Literal::String(value) => {
-                if value.fstr {
-                    v.write("f");
+                match value.kind {
+                    StringKind::Plain => (),
+                    StringKind::Format => v.write("f"),
+                    StringKind::FormatArgs => v.write("fstr"),
                 }
                 v.write("\"");
                 for ch in value.str.chars() {

@@ -12,7 +12,7 @@ use utils::{
 
 use crate::{
     error::{TokenFault, TokenFaultKind, TokenResult},
-    token::{Ident, Token, TokenKind, internal_type::InternalType, keyword::Keyword},
+    token::{DocComment, Ident, Token, TokenKind, internal_type::InternalType, keyword::Keyword},
 };
 
 pub struct LexerSnapshot {
@@ -94,9 +94,13 @@ impl<'src> Lexer<'src> {
         let start_position = self.current_start();
         let start_offset = self.offset - self.current.len_utf8();
 
+        if let Some(string) = self.string_start() {
+            return self.parse_string(string, str_factory);
+        }
+
         match self.current {
-            '\'' => return self.parse_char(),
-            '"' => return self.parse_string(str_factory),
+            '\'' => return self.parse_quote(str_factory),
+            '/' if self.at_doc_comment() => return self.parse_doc_comment(str_factory),
             ch if is_ident_letter(ch) => return self.parse_raw_ident(str_factory),
             _ if self.is_number() => return self.parse_number(),
             ch if ch.is_alphabetic() => return Err(self.non_ascii_identifier(ch, start_position)),
@@ -126,6 +130,37 @@ impl<'src> Lexer<'src> {
         }
 
         self.new_error(TokenFaultKind::NonAsciiIdentifier(first), start)
+    }
+
+    /// `///` (not `////`) or `//!` at `self.current`.
+    fn at_doc_comment(&self) -> bool {
+        if self.current != '/' || self.peek_char() != Some('/') {
+            return false;
+        }
+
+        match self.peek_multiple_char(2) {
+            Some('!') => true,
+            Some('/') => self.peek_multiple_char(3) != Some('/'),
+            _ => false,
+        }
+    }
+
+    /// Lexes a doc comment line; the text is what follows the marker.
+    fn parse_doc_comment(&mut self, str_factory: &mut SharedStrFactory) -> TokenResult<Token> {
+        let start_position = self.current_start();
+        self.next_char(); // second `/`
+        let inner = self.next_char() == Some('!');
+        let text_start = self.offset;
+        while self.peek_char().is_some_and(|ch| !is_end_line(ch)) {
+            self.next_char();
+        }
+
+        let text = self.get_sub_str(&self.source[text_start..self.offset], start_position)?;
+        let doc = DocComment {
+            inner,
+            text: str_factory.get_shared_str(text),
+        };
+        Ok(self.new_token(TokenKind::DocComment(doc), start_position))
     }
 
     pub fn is_end(&self) -> bool {
@@ -180,7 +215,7 @@ impl<'src> Lexer<'src> {
         loop {
             if self.track_newline() {
                 newline = true;
-            } else if self.current == '/' && self.peek_char() == Some('/') {
+            } else if self.current == '/' && self.peek_char() == Some('/') && !self.at_doc_comment() {
                 // stop in front of the newline so the next iteration records it
                 while self.peek_char().is_some_and(|ch| !is_end_line(ch)) {
                     self.next_char();

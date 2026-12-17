@@ -1,44 +1,329 @@
 use utils::{collections::shared_str::SharedStrFactory, span::SpanLine};
 
 use crate::{
-    error::{ParseError, TokenResult},
-    lexer::{Lexer, is_digit},
-    token::{Literal, LiteralString, Token, TokenKind},
+    error::{ParseError, TokenFault, TokenResult},
+    lexer::{Lexer, LexerSnapshot, is_digit, is_ident_letter},
+    token::{Ident, Literal, LiteralString, StringKind, Token, TokenKind},
 };
 
+/// How a string literal starts: `"`, `b"`, `r#"`, `br"`, `f"` or `fstr"`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum StringPrefix {
+    Plain,
+    Bytes,
+    Raw,
+    RawBytes,
+    Format,
+    FormatArgs,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(super) struct StringStart {
+    prefix: StringPrefix,
+    /// Characters between the first one and the opening quote (prefix letters and `#`s).
+    skip: usize,
+    hashes: usize,
+}
+
+/// What an escape sequence produced.
+enum Escape {
+    Char(char),
+    Byte(u8),
+    /// `\` + newline: the line break and the leading whitespace of the next line are dropped.
+    Skip,
+}
+
 impl<'src> Lexer<'src> {
+    /// Recognizes the start of a string literal at `self.current`, without consuming anything.
+    pub(super) fn string_start(&self) -> Option<StringStart> {
+        let start = self.offset.checked_sub(1)?;
+        let rest = self.source.get(start..)?;
+
+        let (prefix, letters) = if rest.starts_with(b"\"") {
+            (StringPrefix::Plain, 0)
+        } else if rest.starts_with(b"b\"") {
+            (StringPrefix::Bytes, 1)
+        } else if rest.starts_with(b"fstr\"") {
+            (StringPrefix::FormatArgs, 4)
+        } else if rest.starts_with(b"f\"") {
+            (StringPrefix::Format, 1)
+        } else if rest.starts_with(b"br") {
+            (StringPrefix::RawBytes, 2)
+        } else if rest.starts_with(b"r") {
+            (StringPrefix::Raw, 1)
+        } else {
+            return None;
+        };
+
+        let raw = matches!(prefix, StringPrefix::Raw | StringPrefix::RawBytes);
+        if !raw {
+            return Some(StringStart {
+                prefix,
+                skip: letters,
+                hashes: 0,
+            });
+        }
+
+        let hashes = rest[letters..]
+            .iter()
+            .take_while(|byte| **byte == b'#')
+            .count();
+        if rest.get(letters + hashes) != Some(&b'"') {
+            return None;
+        }
+
+        Some(StringStart {
+            prefix,
+            skip: letters + hashes,
+            hashes,
+        })
+    }
+
     pub(super) fn parse_string(
         &mut self,
+        start: StringStart,
         str_factory: &mut SharedStrFactory,
     ) -> TokenResult<Token> {
         let start_position = self.current_start();
-        let mut first_error = None;
-        let mut string_builder = String::new();
+        for _ in 0..start.skip {
+            self.next_char();
+        }
 
+        // now `self.current` is the opening quote
+        let mut recovery = None;
+        let literal = match start.prefix {
+            StringPrefix::Plain => {
+                let text = self.scan_escaped(false, start_position, &mut recovery)?;
+                let text = self.utf8_text(text, start_position)?;
+                Literal::String(LiteralString::new(str_factory.get_shared_str(&text)))
+            }
+            StringPrefix::Bytes => {
+                let bytes = self.scan_escaped(true, start_position, &mut recovery)?;
+                Literal::Bytes(bytes.into_boxed_slice())
+            }
+            StringPrefix::Raw => {
+                let bytes = self.scan_raw(start.hashes, start_position, &mut recovery)?;
+                let text = self.utf8_text(bytes, start_position)?;
+                Literal::String(LiteralString::new(str_factory.get_shared_str(&text)))
+            }
+            StringPrefix::RawBytes => {
+                let bytes = self.scan_raw(start.hashes, start_position, &mut recovery)?;
+                if let Some(ch) = bytes.iter().find(|byte| !byte.is_ascii()) {
+                    let kind = ParseError::NonAsciiInByteString(char::from(*ch));
+                    return Err(self.new_error(kind, start_position));
+                }
+                Literal::Bytes(bytes.into_boxed_slice())
+            }
+            StringPrefix::Format | StringPrefix::FormatArgs => {
+                let bytes = self.scan_format(start_position, &mut recovery)?;
+                let text = self.utf8_text(bytes, start_position)?;
+                let kind = match start.prefix {
+                    StringPrefix::FormatArgs => StringKind::FormatArgs,
+                    _ => StringKind::Format,
+                };
+                Literal::String(LiteralString {
+                    kind,
+                    str: str_factory.get_shared_str(&text),
+                })
+            }
+        };
+
+        Ok(self.new_token(TokenKind::Literal(literal), start_position))
+    }
+
+    fn utf8_text(&self, bytes: Vec<u8>, start: SpanLine) -> TokenResult<String> {
+        String::from_utf8(bytes).map_err(|err| self.new_error(err.utf8_error(), start))
+    }
+
+    /// Reads the body of `"..."` (the opening quote is `self.current`), resolving escapes.
+    ///
+    /// The first bad escape is reported after the closing quote was found, so one bad escape costs one token.
+    fn scan_escaped(
+        &mut self,
+        bytes: bool,
+        start: SpanLine,
+        recovery: &mut Option<LexerSnapshot>,
+    ) -> TokenResult<Vec<u8>> {
+        let mut out = Vec::new();
+        let mut first_error = None;
         loop {
-            match self.next_char() {
-                Some('"') => break,
-                Some('\\') => match self.parse_escape() {
-                    Ok(ch) => string_builder.push(ch),
-                    Err(err) => {
-                        if first_error.is_none() {
-                            first_error = Some(err)
-                        }
-                        continue;
-                    }
-                },
-                Some(ch) => string_builder.push(ch),
-                None => return Err(self.new_error(ParseError::UnterminatedString, start_position)),
+            let Some(ch) = self.next_in_string(recovery) else {
+                return Err(self.unterminated(start, recovery));
+            };
+
+            let result = match ch {
+                '"' => break,
+                '\\' => self.parse_escape(bytes).map(|escape| match escape {
+                    Escape::Char(ch) => push_char(&mut out, ch),
+                    Escape::Byte(byte) => out.push(byte),
+                    Escape::Skip => (),
+                }),
+                _ if bytes && !ch.is_ascii() => {
+                    Err(self.new_error(ParseError::NonAsciiInByteString(ch), start))
+                }
+                _ => {
+                    push_char(&mut out, ch);
+                    Ok(())
+                }
+            };
+
+            if let Err(err) = result {
+                first_error.get_or_insert(err);
             }
         }
 
-        if let Some(err) = first_error {
-            Err(err)
-        } else {
-            let shared = str_factory.get_shared_str(&string_builder);
-            let value = Literal::String(LiteralString::new(shared));
-            Ok(self.new_token(TokenKind::Literal(value), start_position))
+        match first_error {
+            Some(err) => Err(err),
+            None => Ok(out),
         }
+    }
+
+    /// Reads `r#"..."#` (the opening quote is `self.current`): no escapes, ends at `"` plus `hashes` `#`s.
+    fn scan_raw(
+        &mut self,
+        hashes: usize,
+        start: SpanLine,
+        recovery: &mut Option<LexerSnapshot>,
+    ) -> TokenResult<Vec<u8>> {
+        let body_start = self.offset;
+        loop {
+            let Some(ch) = self.next_in_string(recovery) else {
+                return Err(self.unterminated(start, recovery));
+            };
+
+            if ch == '"' && (1..=hashes).all(|ahead| self.peek_multiple_char(ahead) == Some('#')) {
+                let body_end = self.offset - 1;
+                for _ in 0..hashes {
+                    self.next_char();
+                }
+                return Ok(self.source[body_start..body_end].to_vec());
+            }
+        }
+    }
+
+    /// Reads `f".."` / `fstr".."` (the opening quote is `self.current`) and returns the raw body.
+    ///
+    /// Inside `{..}` a `"` opens a nested string literal, so the end quote is the first `"` outside braces.
+    fn scan_format(
+        &mut self,
+        start: SpanLine,
+        recovery: &mut Option<LexerSnapshot>,
+    ) -> TokenResult<Vec<u8>> {
+        let body_start = self.offset;
+        let mut depth = 0_usize;
+        loop {
+            let Some(ch) = self.next_in_string(recovery) else {
+                return Err(self.unterminated(start, recovery));
+            };
+
+            match ch {
+                '"' if depth == 0 => break,
+                '"' => self.skip_nested_string(start, recovery)?,
+                '\\' => {
+                    self.next_in_string(recovery);
+                }
+                '{' if depth == 0 && self.peek_char() == Some('{') => {
+                    self.next_in_string(recovery);
+                }
+                '{' => depth += 1,
+                '}' if depth > 0 => depth -= 1,
+                '}' if self.peek_char() == Some('}') => {
+                    self.next_in_string(recovery);
+                }
+                _ => (),
+            }
+        }
+
+        Ok(self.source[body_start..self.offset - 1].to_vec())
+    }
+
+    /// Skips a string literal that sits inside a `{..}` placeholder, after its opening quote.
+    fn skip_nested_string(
+        &mut self,
+        start: SpanLine,
+        recovery: &mut Option<LexerSnapshot>,
+    ) -> TokenResult<()> {
+        loop {
+            match self.next_in_string(recovery) {
+                Some('"') => return Ok(()),
+                Some('\\') => {
+                    self.next_in_string(recovery);
+                }
+                Some(_) => (),
+                None => return Err(self.unterminated(start, recovery)),
+            }
+        }
+    }
+
+    /// Consumes one character of a string body and keeps the line counter right.
+    ///
+    /// The first line break followed by a non-blank line is remembered: an unterminated string rewinds
+    /// there (see [`Lexer::unterminated`]).
+    fn next_in_string(&mut self, recovery: &mut Option<LexerSnapshot>) -> Option<char> {
+        let ch = self.next_char()?;
+        if self.track_newline()
+            && recovery.is_none()
+            && self.peek_char().is_some_and(|next| !next.is_whitespace())
+        {
+            *recovery = Some(self.save_snapshot());
+        }
+
+        Some(ch)
+    }
+
+    /// The fault for a string that reached the end of the file.
+    ///
+    /// Lexing resumes at the first later line that starts in column 0, so one missing quote does not
+    /// swallow the rest of the file.
+    fn unterminated(
+        &mut self,
+        start: SpanLine,
+        recovery: &mut Option<LexerSnapshot>,
+    ) -> TokenFault {
+        if let Some(snapshot) = recovery.take() {
+            self.load_snapshot(snapshot);
+        }
+
+        self.new_error(ParseError::UnterminatedString, start)
+    }
+
+    /// `'a'` is a char, `'a` and `'static` are lifetimes (an identifier not closed by a second `'`).
+    pub(super) fn parse_quote(&mut self, str_factory: &mut SharedStrFactory) -> TokenResult<Token> {
+        let length = self.identifier_length_after_quote();
+        let closed = self.peek_multiple_char(length + 1) == Some('\'');
+        if length == 0 || closed {
+            return self.parse_char();
+        }
+
+        let start_position = self.current_start();
+        let name_start = self.offset;
+        for _ in 0..length {
+            self.next_char();
+        }
+
+        let name = str::from_utf8(&self.source[name_start..self.offset])
+            .map_err(|err| self.new_error(err, start_position))?;
+        let span = self.new_span(start_position);
+        let ident = Ident::new(str_factory, name, span);
+        Ok(self.new_token(TokenKind::Lifetime(ident), start_position))
+    }
+
+    /// Number of identifier characters right after the `'` at `self.current`.
+    fn identifier_length_after_quote(&self) -> usize {
+        let mut length = 0;
+        while let Some(ch) = self.peek_multiple_char(length + 1) {
+            let allowed = if length == 0 {
+                is_ident_letter(ch)
+            } else {
+                is_ident_letter(ch) || is_digit(ch)
+            };
+            if !allowed {
+                break;
+            }
+            length += 1;
+        }
+
+        length
     }
 
     pub(super) fn parse_char(&mut self) -> TokenResult<Token> {
@@ -48,64 +333,124 @@ impl<'src> Lexer<'src> {
             return Err(self.new_error(ParseError::UnterminatedChar, start_position));
         };
 
-        let value = if ch == '\\' { self.parse_escape()? } else { ch };
+        let value = if ch == '\\' {
+            match self.parse_escape(false)? {
+                Escape::Char(value) => value,
+                Escape::Byte(_) | Escape::Skip => {
+                    return Err(self.new_error(ParseError::UnterminatedChar, start_position));
+                }
+            }
+        } else {
+            ch
+        };
+
         if self.next_char() != Some('\'') {
             return Err(self.new_error(ParseError::UnterminatedChar, start_position));
         }
 
         let kind = TokenKind::Literal(Literal::Char(value));
-        return Ok(self.new_token(kind, start_position));
+        Ok(self.new_token(kind, start_position))
     }
 
-    fn parse_escape(&mut self) -> TokenResult<char> {
+    /// After a `\`. `\xHH` above `\x7F` is only a byte in a byte string (`bytes`).
+    fn parse_escape(&mut self, bytes: bool) -> TokenResult<Escape> {
         let start_position = self.current_start();
         let Some(ch) = self.next_char() else {
             return Err(self.new_error(ParseError::UnterminatedString, start_position));
         };
 
-        Ok(match ch {
-            'a' => '\x07',
-            'b' => '\x08',
-            'f' => '\x0C',
+        let simple = match ch {
             'n' => '\n',
             'r' => '\r',
             't' => '\t',
-            'v' => '\x0B',
+            '0' => '\0',
             '\\' => '\\',
             '\'' => '\'',
             '"' => '"',
-            'x' => self.parse_hex_escape(2, start_position)?,
-            'u' => self.parse_hex_escape(4, start_position)?,
-            'U' => self.parse_hex_escape(8, start_position)?,
+            'x' => return self.parse_hex_escape(bytes, start_position),
+            'u' => return self.parse_unicode_escape(start_position),
+            '\n' | '\r' => return Ok(self.skip_line_continuation(ch)),
             _ => return Err(self.new_error(ParseError::UnknownEscapeInString(ch), start_position)),
-        })
+        };
+
+        Ok(Escape::Char(simple))
     }
 
-    fn parse_hex_escape(&mut self, digits: usize, start_position: SpanLine) -> TokenResult<char> {
-        let mut hex = 0_u32;
-        for _ in 0..digits {
+    /// `\` at the end of a line: drops the line break and the indentation of the next line.
+    fn skip_line_continuation(&mut self, first: char) -> Escape {
+        self.track_newline();
+        if first == '\r' && self.peek_char() == Some('\n') {
+            self.next_char();
+            self.track_newline();
+        }
+
+        while self.peek_char().is_some_and(char::is_whitespace) {
+            self.next_char();
+            self.track_newline();
+        }
+
+        Escape::Skip
+    }
+
+    fn parse_hex_escape(&mut self, bytes: bool, start_position: SpanLine) -> TokenResult<Escape> {
+        let mut value = 0_u32;
+        for _ in 0..2 {
             let Some(ch) = self.next_char() else {
                 return Err(self.new_error(ParseError::UnexpectedEndEscapeInString, start_position));
             };
 
-            let d: u8;
-            if is_digit(ch) {
-                d = ch as u8 - '0' as u8;
-            } else if ch >= 'a' && ch <= 'f' {
-                d = ch as u8 - 'a' as u8 + 10;
-            } else if ch >= 'A' && ch <= 'F' {
-                d = ch as u8 - 'A' as u8 + 10;
-            } else {
+            let Some(digit) = ch.to_digit(16) else {
                 return Err(self.new_error(ParseError::UnknownEscapeInString(ch), start_position));
-            }
+            };
 
-            hex = hex << 4 | d as u32;
+            value = value << 4 | digit;
         }
 
-        let Some(escape) = char::from_u32(hex) else {
-            return Err(self.new_error(ParseError::InvalidEscapeInString(hex), start_position));
-        };
-
-        Ok(escape)
+        match (bytes, u8::try_from(value)) {
+            (true, Ok(byte)) => Ok(Escape::Byte(byte)),
+            (false, Ok(byte)) if byte.is_ascii() => Ok(Escape::Char(char::from(byte))),
+            _ => Err(self.new_error(ParseError::HexEscapeOutOfRange(value), start_position)),
+        }
     }
+
+    /// `\u{1F600}`: 1 to 6 hex digits in braces.
+    fn parse_unicode_escape(&mut self, start_position: SpanLine) -> TokenResult<Escape> {
+        let bad = |lexer: &Self| lexer.new_error(ParseError::BadUnicodeEscape, start_position);
+        if self.peek_char() != Some('{') {
+            return Err(bad(self));
+        }
+        self.next_char();
+
+        let mut value = 0_u32;
+        let mut digits = 0;
+        loop {
+            let Some(ch) = self.next_char() else {
+                return Err(bad(self));
+            };
+
+            if ch == '}' {
+                break;
+            }
+
+            let Some(digit) = ch.to_digit(16) else {
+                return Err(bad(self));
+            };
+
+            digits += 1;
+            if digits > 6 {
+                return Err(bad(self));
+            }
+            value = value << 4 | digit;
+        }
+
+        match (digits, char::from_u32(value)) {
+            (1..=6, Some(ch)) => Ok(Escape::Char(ch)),
+            _ => Err(bad(self)),
+        }
+    }
+}
+
+fn push_char(out: &mut Vec<u8>, ch: char) {
+    let mut buffer = [0_u8; 4];
+    out.extend_from_slice(ch.encode_utf8(&mut buffer).as_bytes());
 }

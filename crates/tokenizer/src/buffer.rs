@@ -133,8 +133,21 @@ impl<'src, 'a, F: From<TokenFault>> TokenBuffer<'src, 'a, F> {
         matches!(self.buf.back().map(|t| &t.kind), Some(TokenKind::EndFile))
     }
 
+    /// Lexes the next token for the parser.
+    ///
+    /// Doc comments are skipped for now (the parser has no use for them yet); a line break in front of one
+    /// still counts for the token after it.
     fn lex_one(&mut self) {
-        let token = self.lexer.next(self.factory, self.faults);
+        let mut newline = false;
+        let mut token = loop {
+            let token = self.lexer.next(self.factory, self.faults);
+            newline |= token.nl_before;
+            if !matches!(token.kind, TokenKind::DocComment(_)) {
+                break token;
+            }
+        };
+
+        token.nl_before = newline;
         self.buf.push_back(token);
     }
 }

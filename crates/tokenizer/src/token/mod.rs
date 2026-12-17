@@ -47,6 +47,18 @@ pub enum TokenKind {
     Keyword(Keyword),
     InternalType(InternalType),
     Literal(Literal),
+    /// `'a`, `'_`, `'static`: the name without the quote.
+    Lifetime(Ident),
+    /// `/// text` or `//! text`, kept as a token.
+    DocComment(DocComment),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct DocComment {
+    /// `//!` documents the enclosing item, `///` the next one.
+    pub inner: bool,
+    /// The text after the marker, without the line break.
+    pub text: SharedStr,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -59,6 +71,8 @@ pub enum Literal {
     Char(char),
     Bool(bool),
     String(LiteralString),
+    /// `b".."` and `br".."`.
+    Bytes(Box<[u8]>),
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -75,12 +89,26 @@ pub enum NumberValue {
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct LiteralString {
-    pub fstr: bool,
+    pub kind: StringKind,
+    /// The text with escapes resolved. For [`StringKind::Format`] and [`StringKind::FormatArgs`] it is the raw
+    /// body (escapes and `{..}` placeholders unparsed): the parser reads the pieces later.
     pub str: SharedStr,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum StringKind {
+    Plain,
+    /// `f".."`: builds a `String`.
+    Format,
+    /// `fstr".."`: builds formatting arguments without allocating.
+    FormatArgs,
 }
 impl LiteralString {
     pub fn new(str: SharedStr) -> Self {
-        Self { fstr: false, str }
+        Self {
+            kind: StringKind::Plain,
+            str,
+        }
     }
 }
 
@@ -118,6 +146,11 @@ impl Display for TokenKind {
             TokenKind::Keyword(keyword) => format_args!("{}", keyword).fmt(f),
             TokenKind::InternalType(ty) => format_args!("{}", ty).fmt(f),
             TokenKind::Literal(literal) => format_args!("{}", literal).fmt(f),
+            TokenKind::Lifetime(name) => format_args!("'{}", name).fmt(f),
+            TokenKind::DocComment(doc) => {
+                let marker = if doc.inner { "//!" } else { "///" };
+                format_args!("{marker}{}", &*doc.text).fmt(f)
+            }
         }
     }
 }
@@ -133,9 +166,14 @@ impl Display for Literal {
                 NumberValue::Float(num) => format_args!("{num}{suffix}").fmt(f),
             },
             Literal::Char(ch) => format_args!("{ch:?}").fmt(f),
+            Literal::Bytes(bytes) => format_args!("b{:?}", String::from_utf8_lossy(bytes)).fmt(f),
             Literal::Bool(con) => format_args!("{con}").fmt(f),
             Literal::String(literal_string) => {
-                let tag = if literal_string.fstr { "f" } else { "" };
+                let tag = match literal_string.kind {
+                    StringKind::Plain => "",
+                    StringKind::Format => "f",
+                    StringKind::FormatArgs => "fstr",
+                };
                 format_args!("{tag}{:?}", literal_string.str).fmt(f)
             }
         }
