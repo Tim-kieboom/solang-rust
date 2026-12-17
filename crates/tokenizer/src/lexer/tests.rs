@@ -580,8 +580,11 @@ fn crlf_sets_nl_before() {
 }
 
 #[test]
-fn lone_cr_sets_nl_before() {
-    assert_eq!(nl_flags("a\rb"), vec![false, true]);
+fn lone_cr_still_ends_the_line_but_is_a_fault() {
+    let mut lexer = TestLexer::new(b"a\rb");
+    lexer.next();
+    assert!(lexer.next().nl_before);
+    assert!(matches!(lexer.faults.as_slice(), [fault] if matches!(fault.kind, TokenFaultKind::BareCarriageReturn)));
 }
 
 #[test]
@@ -1128,4 +1131,62 @@ fn doc_comments_are_tokens_and_four_slashes_are_not() {
     assert_eq!(docs("//! module"), vec![(true, " module".to_string())]);
     assert!(docs("//// not a doc\n// plain\n/** block */").is_empty());
     assert_eq!(lex("/// doc\nx"), vec![T::Doc(false, " doc".to_string()), id("x")]);
+}
+
+/// Lexes `src` completely and returns every fault with its mode.
+fn all_faults(src: &[u8]) -> Vec<(TokenFaultKind, utils::fault::FaultMode)> {
+    let mut lexer = TestLexer::new(src);
+    for _ in 0..1000 {
+        if matches!(lexer.next().kind, crate::token::TokenKind::EndFile) {
+            break;
+        }
+    }
+
+    lexer.faults.into_iter().map(|fault| (fault.kind, fault.mode)).collect()
+}
+
+#[test]
+fn a_byte_order_mark_at_the_start_is_skipped() {
+    assert_eq!(lex("\u{FEFF}x"), vec![id("x")]);
+    assert!(all_faults("\u{FEFF}x".as_bytes()).is_empty());
+}
+
+#[test]
+fn invalid_utf8_is_one_fault() {
+    let faults = all_faults(b"ab\n\xFF\xFEcd");
+    let invalid = faults.iter().filter(|(kind, _)| matches!(kind, TokenFaultKind::InvalidUtf8)).count();
+    assert_eq!(invalid, 1);
+}
+
+#[test]
+fn a_lone_carriage_return_is_a_fault_but_crlf_is_not() {
+    assert!(all_faults(b"a\r\nb").is_empty());
+    let faults = all_faults(b"a\rb");
+    assert!(matches!(faults.as_slice(), [(TokenFaultKind::BareCarriageReturn, _)]));
+}
+
+#[test]
+fn a_nul_character_is_a_fault() {
+    let faults = all_faults(b"a \0 b");
+    assert!(faults.iter().any(|(kind, _)| matches!(kind, TokenFaultKind::NulInSource)));
+}
+
+#[test]
+fn bidi_controls_are_a_warning_in_text_and_a_fault_outside() {
+    use utils::fault::FaultMode;
+    let in_comment = all_faults("// a \u{202E} b\nx".as_bytes());
+    assert!(matches!(in_comment.as_slice(), [(TokenFaultKind::BidiControl(0x202E), FaultMode::Warning)]));
+
+    let in_string = all_faults("\"a\u{2067}b\"".as_bytes());
+    assert!(matches!(in_string.as_slice(), [(TokenFaultKind::BidiControl(0x2067), FaultMode::Warning)]));
+
+    let outside = all_faults("a \u{202E} b".as_bytes());
+    assert!(outside.iter().any(|(kind, mode)| matches!(kind, TokenFaultKind::BidiControl(_)) && matches!(mode, FaultMode::Error)));
+}
+
+#[test]
+fn a_fault_is_not_reported_twice_after_an_unterminated_string_rewinds() {
+    let faults = all_faults(b"\"oops\n\0\nnext");
+    let nul = faults.iter().filter(|(kind, _)| matches!(kind, TokenFaultKind::NulInSource)).count();
+    assert_eq!(nul, 1);
 }

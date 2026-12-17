@@ -1,6 +1,7 @@
 use std::{str::FromStr, sync::LazyLock};
 
 use crate::{
+    error::TokenFault,
     lexer::Lexer,
     token::{Token, TokenKind, symbol::Symbol},
 };
@@ -19,7 +20,10 @@ impl<'src> Lexer<'src> {
     ///
     /// On success the lexer is advanced to the last char of the symbol.
     /// On failure (`None`) the lexer position is left untouched.
-    pub(super) fn parse_symbol(&mut self) -> Option<Token> {
+    pub(super) fn parse_symbol(
+        &mut self,
+        faults: &mut Vec<impl From<TokenFault>>,
+    ) -> Option<Token> {
         if !self.current.is_ascii() {
             return None;
         }
@@ -39,7 +43,7 @@ impl<'src> Lexer<'src> {
 
             // `current` is already the first char of the symbol
             for _ in 1..len {
-                self.next_char();
+                self.next_char(faults);
             }
 
             return Some(self.new_token(TokenKind::Symbol(symbol), start_position));

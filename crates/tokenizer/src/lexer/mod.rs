@@ -6,7 +6,7 @@ use std::str::FromStr;
 
 use utils::{
     collections::shared_str::SharedStrFactory,
-    fault::Faultable,
+    fault::{FaultMode, Faultable},
     span::{FileId, Span, SpanLine},
 };
 
@@ -28,13 +28,27 @@ pub struct Lexer<'src> {
     current: char,
     source: &'src [u8],
     span_line: SpanLine,
+    /// Source bytes before this offset were already checked, so re-lexing after a rewind reports nothing twice.
+    reported_until: usize,
+    /// `true` while inside a string, char or comment: a bidi control is only a warning there.
+    in_text: bool,
+    checked_utf8: bool,
 }
 impl<'src> Lexer<'src> {
     pub fn new(source: &'src [u8], file: FileId) -> Self {
+        // a byte order mark at the very start is skipped
+        let bom = if source.starts_with(&[0xEF, 0xBB, 0xBF]) {
+            3
+        } else {
+            0
+        };
         Self {
             span_line: SpanLine { line: 1, offset: 0 },
             current: 0 as char,
-            offset: 0,
+            offset: bom,
+            reported_until: 0,
+            in_text: false,
+            checked_utf8: false,
             source,
             file,
         }
@@ -64,11 +78,55 @@ impl<'src> Lexer<'src> {
         str_factory: &mut SharedStrFactory,
         faults: &mut Vec<F>,
     ) -> Token {
-        if self.next_char().is_none() {
+        if !self.checked_utf8 {
+            self.checked_utf8 = true;
+            if let Some(fault) = self.check_utf8() {
+                faults.push(fault.into());
+            }
+        }
+
+        let token = self.next_token(str_factory, faults);
+        token
+    }
+
+    /// The whole file must be UTF-8; the fault points at the first bad byte.
+    fn check_utf8(&self) -> Option<TokenFault> {
+        let error = str::from_utf8(self.source).err()?;
+        let valid = &self.source[..error.valid_up_to()];
+        let line = valid.iter().filter(|byte| **byte == b'\n').count() + 1;
+        let line_start = valid
+            .iter()
+            .rposition(|byte| *byte == b'\n')
+            .map_or(0, |at| at + 1);
+        let offset = String::from_utf8_lossy(&valid[line_start..])
+            .chars()
+            .count();
+        let start = SpanLine {
+            line: line as _,
+            offset: offset as _,
+        };
+        let span = Span {
+            start,
+            path: self.file,
+            end: SpanLine {
+                line: start.line,
+                offset: start.offset + 1,
+            },
+        };
+        Some(TokenFault::new_error(TokenFaultKind::InvalidUtf8, span))
+    }
+
+    fn next_token(
+        &mut self,
+        str_factory: &mut SharedStrFactory,
+        faults: &mut Vec<impl From<TokenFault>>,
+    ) -> Token {
+        if self.next_char(faults).is_none() {
             return self.new_endfile();
         }
 
-        let (newline, end_of_file) = self.skip_trivia();
+        let (newline, end_of_file) = self.skip_trivia(faults);
+        self.in_text = false;
         if end_of_file {
             let mut token = self.new_endfile();
             token.nl_before = newline;
@@ -77,7 +135,8 @@ impl<'src> Lexer<'src> {
 
         let start = self.current_start();
         let first = self.current;
-        let mut token = match self.lex_token(str_factory) {
+        self.in_text = self.current == '\'' || self.current == '/' || self.string_start().is_some();
+        let mut token = match self.lex_token(str_factory, faults) {
             Ok(token) => token,
             Err(fault) => {
                 faults.push(fault.into());
@@ -85,29 +144,36 @@ impl<'src> Lexer<'src> {
             }
         };
 
+        self.in_text = false;
         token.nl_before = newline;
         token
     }
 
     /// Lexes one token starting at `self.current` (never whitespace or a comment).
-    fn lex_token(&mut self, str_factory: &mut SharedStrFactory) -> TokenResult<Token> {
+    fn lex_token(
+        &mut self,
+        str_factory: &mut SharedStrFactory,
+        faults: &mut Vec<impl From<TokenFault>>,
+    ) -> TokenResult<Token> {
         let start_position = self.current_start();
         let start_offset = self.offset - self.current.len_utf8();
 
         if let Some(string) = self.string_start() {
-            return self.parse_string(string, str_factory);
+            return self.parse_string(string, str_factory, faults);
         }
 
         match self.current {
-            '\'' => return self.parse_quote(str_factory),
-            '/' if self.at_doc_comment() => return self.parse_doc_comment(str_factory),
-            ch if is_ident_letter(ch) => return self.parse_raw_ident(str_factory),
-            _ if self.is_number() => return self.parse_number(),
-            ch if ch.is_alphabetic() => return Err(self.non_ascii_identifier(ch, start_position)),
+            '\'' => return self.parse_quote(str_factory, faults),
+            '/' if self.at_doc_comment() => return self.parse_doc_comment(str_factory, faults),
+            ch if is_ident_letter(ch) => return self.parse_raw_ident(str_factory, faults),
+            _ if self.is_number() => return self.parse_number(faults),
+            ch if ch.is_alphabetic() => {
+                return Err(self.non_ascii_identifier(ch, start_position, faults));
+            }
             _ => (),
         }
 
-        if let Some(symbol) = self.parse_symbol() {
+        if let Some(symbol) = self.parse_symbol(faults) {
             return Ok(symbol);
         }
 
@@ -124,9 +190,17 @@ impl<'src> Lexer<'src> {
     }
 
     /// Consumes the rest of an identifier that starts with a non-ASCII letter and reports it.
-    fn non_ascii_identifier(&mut self, first: char, start: SpanLine) -> TokenFault {
-        while self.peek_char().is_some_and(|ch| ch.is_alphanumeric() || ch == '_') {
-            self.next_char();
+    fn non_ascii_identifier(
+        &mut self,
+        first: char,
+        start: SpanLine,
+        faults: &mut Vec<impl From<TokenFault>>,
+    ) -> TokenFault {
+        while self
+            .peek_char()
+            .is_some_and(|ch| ch.is_alphanumeric() || ch == '_')
+        {
+            self.next_char(faults);
         }
 
         self.new_error(TokenFaultKind::NonAsciiIdentifier(first), start)
@@ -146,13 +220,17 @@ impl<'src> Lexer<'src> {
     }
 
     /// Lexes a doc comment line; the text is what follows the marker.
-    fn parse_doc_comment(&mut self, str_factory: &mut SharedStrFactory) -> TokenResult<Token> {
+    fn parse_doc_comment(
+        &mut self,
+        str_factory: &mut SharedStrFactory,
+        faults: &mut Vec<impl From<TokenFault>>,
+    ) -> TokenResult<Token> {
         let start_position = self.current_start();
-        self.next_char(); // second `/`
-        let inner = self.next_char() == Some('!');
+        self.next_char(faults); // second `/`
+        let inner = self.next_char(faults) == Some('!');
         let text_start = self.offset;
         while self.peek_char().is_some_and(|ch| !is_end_line(ch)) {
-            self.next_char();
+            self.next_char(faults);
         }
 
         let text = self.get_sub_str(&self.source[text_start..self.offset], start_position)?;
@@ -171,9 +249,13 @@ impl<'src> Lexer<'src> {
         str::from_utf8(sub).map_err(|err| self.new_error(TokenFaultKind::from(err), span))
     }
 
-    fn parse_raw_ident(&mut self, str_factory: &mut SharedStrFactory) -> TokenResult<Token> {
+    fn parse_raw_ident(
+        &mut self,
+        str_factory: &mut SharedStrFactory,
+        faults: &mut Vec<impl From<TokenFault>>,
+    ) -> TokenResult<Token> {
         let start_position = self.current_start();
-        let raw_token = self.raw_token()?;
+        let raw_token = self.raw_token(faults)?;
         if let Ok(keyword) = Keyword::from_str(raw_token) {
             return Ok(self.new_token(TokenKind::Keyword(keyword), start_position));
         }
@@ -188,7 +270,7 @@ impl<'src> Lexer<'src> {
         Ok(self.new_token(TokenKind::Ident(ident), start_position))
     }
 
-    fn raw_token(&mut self) -> TokenResult<&'src str> {
+    fn raw_token(&mut self, faults: &mut Vec<impl From<TokenFault>>) -> TokenResult<&'src str> {
         let start_position = self.current_start();
         let start = self.offset - self.current.len_utf8();
         while !self.is_end() {
@@ -197,7 +279,7 @@ impl<'src> Lexer<'src> {
                 break;
             }
 
-            self.next_char();
+            self.next_char(faults);
         }
 
         let end = self.offset;
@@ -210,36 +292,39 @@ impl<'src> Lexer<'src> {
     /// Returns `(saw_newline, reached_end_of_file)`. When the end of the file was not reached, `self.current`
     /// is the first character of the next token. A `/* */` comment that contains a newline counts as a newline;
     /// an unterminated block comment ends the file.
-    fn skip_trivia(&mut self) -> (bool, bool) {
+    fn skip_trivia(&mut self, faults: &mut Vec<impl From<TokenFault>>) -> (bool, bool) {
         let mut newline = false;
         loop {
-            if self.track_newline() {
+            if self.track_newline(faults) {
                 newline = true;
-            } else if self.current == '/' && self.peek_char() == Some('/') && !self.at_doc_comment() {
+            } else if self.current == '/' && self.peek_char() == Some('/') && !self.at_doc_comment()
+            {
+                self.in_text = true;
                 // stop in front of the newline so the next iteration records it
                 while self.peek_char().is_some_and(|ch| !is_end_line(ch)) {
-                    self.next_char();
+                    self.next_char(faults);
                 }
             } else if self.current == '/' && self.peek_char() == Some('*') {
                 // block comments nest: `/* a /* b */ c */`
-                self.next_char(); // `*`
+                self.in_text = true;
+                self.next_char(faults); // `*`
                 let mut depth = 1;
                 while depth > 0 {
-                    let Some(ch) = self.next_char() else {
+                    let Some(ch) = self.next_char(faults) else {
                         return (newline, true);
                     };
 
-                    if self.track_newline() {
+                    if self.track_newline(faults) {
                         newline = true;
                     }
 
                     match (ch, self.peek_char()) {
                         ('*', Some('/')) => {
-                            self.next_char();
+                            self.next_char(faults);
                             depth -= 1;
                         }
                         ('/', Some('*')) => {
-                            self.next_char();
+                            self.next_char(faults);
                             depth += 1;
                         }
                         _ => (),
@@ -249,7 +334,9 @@ impl<'src> Lexer<'src> {
                 return (newline, false);
             }
 
-            if self.next_char().is_none() {
+            self.in_text = false;
+
+            if self.next_char(faults).is_none() {
                 return (newline, true);
             }
         }
@@ -258,7 +345,7 @@ impl<'src> Lexer<'src> {
     /// If `self.current` is a line break, advances the line counter and returns `true`.
     ///
     /// `\r\n` counts as one line: the `\r` is a break but only the `\n` advances the line.
-    fn track_newline(&mut self) -> bool {
+    fn track_newline(&mut self, faults: &mut Vec<impl From<TokenFault>>) -> bool {
         match self.current {
             '\n' => {
                 self.span_line.line += 1;
@@ -267,6 +354,7 @@ impl<'src> Lexer<'src> {
             }
             '\r' => {
                 if self.peek_char() != Some('\n') {
+                    self.report(TokenFaultKind::BareCarriageReturn, FaultMode::Error, faults);
                     self.span_line.line += 1;
                     self.span_line.offset = 0;
                 }
@@ -306,12 +394,43 @@ impl<'src> Lexer<'src> {
     }
 
     #[inline]
-    fn next_char(&mut self) -> Option<char> {
+    fn next_char(&mut self, faults: &mut Vec<impl From<TokenFault>>) -> Option<char> {
         let (ch, size) = char_at(self.source, self.offset)?;
         self.current = ch;
         self.offset += size;
         self.span_line.offset += 1;
+        self.check_character(ch, faults);
         Some(ch)
+    }
+
+    /// Records NUL and bidirectional control characters (once per source position).
+    fn check_character(&mut self, ch: char, faults: &mut Vec<impl From<TokenFault>>) {
+        if ch == '\0' {
+            self.report(TokenFaultKind::NulInSource, FaultMode::Error, faults);
+        } else if is_bidi_control(ch) {
+            let mode = if self.in_text {
+                FaultMode::Warning
+            } else {
+                FaultMode::Error
+            };
+            self.report(TokenFaultKind::BidiControl(u32::from(ch)), mode, faults);
+        }
+    }
+
+    /// Queues a fault at `self.current`, unless that position was already reported before a rewind.
+    fn report(
+        &mut self,
+        kind: TokenFaultKind,
+        mode: FaultMode,
+        faults: &mut Vec<impl From<TokenFault>>,
+    ) {
+        if self.offset <= self.reported_until {
+            return;
+        }
+
+        self.reported_until = self.offset;
+        let span = self.new_span(self.current_start());
+        faults.push(TokenFault::new_fault(kind, span, mode).into());
     }
 
     #[inline]
@@ -351,6 +470,10 @@ pub(super) fn is_digit(ch: char) -> bool {
 #[inline]
 fn is_ident_letter(ch: char) -> bool {
     ch.is_ascii_alphabetic() || ch == '_'
+}
+
+fn is_bidi_control(ch: char) -> bool {
+    matches!(ch, '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
 }
 
 #[inline]

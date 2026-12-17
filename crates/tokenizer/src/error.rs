@@ -25,6 +25,14 @@ pub enum TokenFaultKind {
     ParseNumber(#[from] ParseError),
     #[error("`{0}` is invalid token")]
     InvalidToken(Box<str>),
+    #[error("the source is not valid UTF-8")]
+    InvalidUtf8,
+    #[error("a lone carriage return: lines end with `\\n` or `\\r\\n`")]
+    BareCarriageReturn,
+    #[error("NUL character in the source")]
+    NulInSource,
+    #[error("bidirectional control character U+{0:04X} can make code read differently from how it parses")]
+    BidiControl(u32),
     #[error("identifiers are ASCII only, found `{0}`")]
     NonAsciiIdentifier(char),
 }

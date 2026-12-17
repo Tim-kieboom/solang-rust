@@ -3,20 +3,19 @@ use std::str::FromStr;
 use utils::span::SpanLine;
 
 use crate::{
-    error::{ParseError, TokenResult},
+    error::{ParseError, TokenFault, TokenResult},
     lexer::{Lexer, is_digit},
-
-    token::{
-        Literal, NumberValue, SuffixedNumber, Token, TokenKind,
-        internal_type::InternalType,
-    },
+    token::{Literal, NumberValue, SuffixedNumber, Token, TokenKind, internal_type::InternalType},
 };
 
 impl<'src> Lexer<'src> {
     /// Lexes an unsigned number. A `-` is never part of a number: negative literals are built by the parser.
     ///
     /// A `.` belongs to the number only when a digit follows it, so `1..3` is `1` `..` `3`.
-    pub(super) fn parse_number(&mut self) -> TokenResult<Token> {
+    pub(super) fn parse_number(
+        &mut self,
+        faults: &mut Vec<impl From<TokenFault>>,
+    ) -> TokenResult<Token> {
         let start_postion = self.current_start();
         let start = self.offset.saturating_sub(1);
 
@@ -29,7 +28,7 @@ impl<'src> Lexer<'src> {
             };
 
             if radix != 0 {
-                return self.parse_radix_number(radix, start_postion);
+                return self.parse_radix_number(radix, start_postion, faults);
             }
         }
 
@@ -40,13 +39,17 @@ impl<'src> Lexer<'src> {
             };
 
             if is_digit(peek) {
-                self.next_char();
+                self.next_char(faults);
                 continue;
             }
 
             // `1_000`: a separator only between digits
-            if peek == '_' && self.peek_multiple_char(2).is_some_and(|ch| is_digit(ch) || ch == '_') {
-                self.next_char();
+            if peek == '_'
+                && self
+                    .peek_multiple_char(2)
+                    .is_some_and(|ch| is_digit(ch) || ch == '_')
+            {
+                self.next_char(faults);
                 continue;
             }
 
@@ -59,14 +62,14 @@ impl<'src> Lexer<'src> {
                 break;
             }
 
-            self.next_char(); // `.`
+            self.next_char(faults); // `.`
             if is_float {
                 let kind = ParseError::MoreThenOneDot;
                 return Err(self.new_error(kind, start_postion));
             }
 
             is_float = true;
-            self.next_char(); // first digit of the fraction
+            self.next_char(faults); // first digit of the fraction
         }
 
         // `1e5`, `1.5E-3`: an exponent needs a digit (after an optional sign), else the `e` is not ours
@@ -76,19 +79,19 @@ impl<'src> Lexer<'src> {
             let digit_at = if signed { 3 } else { 2 };
             if self.peek_multiple_char(digit_at).is_some_and(is_digit) {
                 is_float = true;
-                self.next_char(); // `e`
+                self.next_char(faults); // `e`
                 if signed {
-                    self.next_char();
+                    self.next_char(faults);
                 }
 
                 while self.peek_char().is_some_and(|ch| is_digit(ch) || ch == '_') {
-                    self.next_char();
+                    self.next_char(faults);
                 }
             }
         }
 
         let digits_end = self.offset;
-        let suffix = self.parse_suffix(start_postion)?;
+        let suffix = self.parse_suffix(start_postion, faults)?;
 
         let raw_number = str::from_utf8(&self.source[start..digits_end])
             .map_err(|err| self.new_error(err, start_postion))?
@@ -115,7 +118,11 @@ impl<'src> Lexer<'src> {
     }
 
     /// Reads an optional type suffix (`u8`, `f32`, ..) right after the digits, with optional `_` in front.
-    fn parse_suffix(&mut self, start_position: SpanLine) -> TokenResult<Option<InternalType>> {
+    fn parse_suffix(
+        &mut self,
+        start_position: SpanLine,
+        faults: &mut Vec<impl From<TokenFault>>,
+    ) -> TokenResult<Option<InternalType>> {
         let mut ahead = 1;
         while self.peek_multiple_char(ahead) == Some('_') {
             ahead += 1;
@@ -130,7 +137,7 @@ impl<'src> Lexer<'src> {
         }
 
         for _ in 0..ahead {
-            self.next_char();
+            self.next_char(faults);
         }
 
         let word_start = self.offset - 1;
@@ -138,7 +145,7 @@ impl<'src> Lexer<'src> {
             .peek_char()
             .is_some_and(|ch| ch.is_ascii_alphanumeric() || ch == '_')
         {
-            self.next_char();
+            self.next_char(faults);
         }
 
         let word = str::from_utf8(&self.source[word_start..self.offset])
@@ -184,14 +191,15 @@ impl<'src> Lexer<'src> {
         &mut self,
         radix: u32,
         start_postion: SpanLine,
+        faults: &mut Vec<impl From<TokenFault>>,
     ) -> TokenResult<Token> {
-        self.next_char(); // the prefix letter
+        self.next_char(faults); // the prefix letter
         let digits_start = self.offset;
         while self
             .peek_char()
             .is_some_and(|ch| ch.is_digit(radix.max(10)) || ch == '_')
         {
-            self.next_char();
+            self.next_char(faults);
         }
 
         let digits_end = self.offset;
@@ -205,7 +213,7 @@ impl<'src> Lexer<'src> {
         let uint = u128::from_str_radix(&digits, radix)
             .map_err(|err| self.new_error(ParseError::from(err), start_postion))?;
 
-        let suffix = self.parse_suffix(start_postion)?;
+        let suffix = self.parse_suffix(start_postion, faults)?;
         if suffix.is_some_and(is_float_type) {
             let word = suffix.map(|suffix| suffix.as_str()).unwrap_or_default();
             return Err(self.new_error(ParseError::BadSuffix(word.into()), start_postion));
@@ -220,5 +228,8 @@ fn is_float_type(ty: InternalType) -> bool {
 }
 
 fn is_numeric(ty: InternalType) -> bool {
-    !matches!(ty, InternalType::None | InternalType::Bool | InternalType::Char | InternalType::Never)
+    !matches!(
+        ty,
+        InternalType::None | InternalType::Bool | InternalType::Char | InternalType::Never
+    )
 }

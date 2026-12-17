@@ -83,31 +83,32 @@ impl<'src> Lexer<'src> {
         &mut self,
         start: StringStart,
         str_factory: &mut SharedStrFactory,
+        faults: &mut Vec<impl From<TokenFault>>,
     ) -> TokenResult<Token> {
         let start_position = self.current_start();
         for _ in 0..start.skip {
-            self.next_char();
+            self.next_char(faults);
         }
 
         // now `self.current` is the opening quote
         let mut recovery = None;
         let literal = match start.prefix {
             StringPrefix::Plain => {
-                let text = self.scan_escaped(false, start_position, &mut recovery)?;
+                let text = self.scan_escaped(false, start_position, &mut recovery, faults)?;
                 let text = self.utf8_text(text, start_position)?;
                 Literal::String(LiteralString::new(str_factory.get_shared_str(&text)))
             }
             StringPrefix::Bytes => {
-                let bytes = self.scan_escaped(true, start_position, &mut recovery)?;
+                let bytes = self.scan_escaped(true, start_position, &mut recovery, faults)?;
                 Literal::Bytes(bytes.into_boxed_slice())
             }
             StringPrefix::Raw => {
-                let bytes = self.scan_raw(start.hashes, start_position, &mut recovery)?;
+                let bytes = self.scan_raw(start.hashes, start_position, &mut recovery, faults)?;
                 let text = self.utf8_text(bytes, start_position)?;
                 Literal::String(LiteralString::new(str_factory.get_shared_str(&text)))
             }
             StringPrefix::RawBytes => {
-                let bytes = self.scan_raw(start.hashes, start_position, &mut recovery)?;
+                let bytes = self.scan_raw(start.hashes, start_position, &mut recovery, faults)?;
                 if let Some(ch) = bytes.iter().find(|byte| !byte.is_ascii()) {
                     let kind = ParseError::NonAsciiInByteString(char::from(*ch));
                     return Err(self.new_error(kind, start_position));
@@ -115,7 +116,7 @@ impl<'src> Lexer<'src> {
                 Literal::Bytes(bytes.into_boxed_slice())
             }
             StringPrefix::Format | StringPrefix::FormatArgs => {
-                let bytes = self.scan_format(start_position, &mut recovery)?;
+                let bytes = self.scan_format(start_position, &mut recovery, faults)?;
                 let text = self.utf8_text(bytes, start_position)?;
                 let kind = match start.prefix {
                     StringPrefix::FormatArgs => StringKind::FormatArgs,
@@ -143,17 +144,18 @@ impl<'src> Lexer<'src> {
         bytes: bool,
         start: SpanLine,
         recovery: &mut Option<LexerSnapshot>,
+        faults: &mut Vec<impl From<TokenFault>>,
     ) -> TokenResult<Vec<u8>> {
         let mut out = Vec::new();
         let mut first_error = None;
         loop {
-            let Some(ch) = self.next_in_string(recovery) else {
+            let Some(ch) = self.next_in_string(recovery, faults) else {
                 return Err(self.unterminated(start, recovery));
             };
 
             let result = match ch {
                 '"' => break,
-                '\\' => self.parse_escape(bytes).map(|escape| match escape {
+                '\\' => self.parse_escape(bytes, faults).map(|escape| match escape {
                     Escape::Char(ch) => push_char(&mut out, ch),
                     Escape::Byte(byte) => out.push(byte),
                     Escape::Skip => (),
@@ -184,17 +186,18 @@ impl<'src> Lexer<'src> {
         hashes: usize,
         start: SpanLine,
         recovery: &mut Option<LexerSnapshot>,
+        faults: &mut Vec<impl From<TokenFault>>,
     ) -> TokenResult<Vec<u8>> {
         let body_start = self.offset;
         loop {
-            let Some(ch) = self.next_in_string(recovery) else {
+            let Some(ch) = self.next_in_string(recovery, faults) else {
                 return Err(self.unterminated(start, recovery));
             };
 
             if ch == '"' && (1..=hashes).all(|ahead| self.peek_multiple_char(ahead) == Some('#')) {
                 let body_end = self.offset - 1;
                 for _ in 0..hashes {
-                    self.next_char();
+                    self.next_char(faults);
                 }
                 return Ok(self.source[body_start..body_end].to_vec());
             }
@@ -208,27 +211,28 @@ impl<'src> Lexer<'src> {
         &mut self,
         start: SpanLine,
         recovery: &mut Option<LexerSnapshot>,
+        faults: &mut Vec<impl From<TokenFault>>,
     ) -> TokenResult<Vec<u8>> {
         let body_start = self.offset;
         let mut depth = 0_usize;
         loop {
-            let Some(ch) = self.next_in_string(recovery) else {
+            let Some(ch) = self.next_in_string(recovery, faults) else {
                 return Err(self.unterminated(start, recovery));
             };
 
             match ch {
                 '"' if depth == 0 => break,
-                '"' => self.skip_nested_string(start, recovery)?,
+                '"' => self.skip_nested_string(start, recovery, faults)?,
                 '\\' => {
-                    self.next_in_string(recovery);
+                    self.next_in_string(recovery, faults);
                 }
                 '{' if depth == 0 && self.peek_char() == Some('{') => {
-                    self.next_in_string(recovery);
+                    self.next_in_string(recovery, faults);
                 }
                 '{' => depth += 1,
                 '}' if depth > 0 => depth -= 1,
                 '}' if self.peek_char() == Some('}') => {
-                    self.next_in_string(recovery);
+                    self.next_in_string(recovery, faults);
                 }
                 _ => (),
             }
@@ -242,12 +246,13 @@ impl<'src> Lexer<'src> {
         &mut self,
         start: SpanLine,
         recovery: &mut Option<LexerSnapshot>,
+        faults: &mut Vec<impl From<TokenFault>>,
     ) -> TokenResult<()> {
         loop {
-            match self.next_in_string(recovery) {
+            match self.next_in_string(recovery, faults) {
                 Some('"') => return Ok(()),
                 Some('\\') => {
-                    self.next_in_string(recovery);
+                    self.next_in_string(recovery, faults);
                 }
                 Some(_) => (),
                 None => return Err(self.unterminated(start, recovery)),
@@ -259,9 +264,13 @@ impl<'src> Lexer<'src> {
     ///
     /// The first line break followed by a non-blank line is remembered: an unterminated string rewinds
     /// there (see [`Lexer::unterminated`]).
-    fn next_in_string(&mut self, recovery: &mut Option<LexerSnapshot>) -> Option<char> {
-        let ch = self.next_char()?;
-        if self.track_newline()
+    fn next_in_string(
+        &mut self,
+        recovery: &mut Option<LexerSnapshot>,
+        faults: &mut Vec<impl From<TokenFault>>,
+    ) -> Option<char> {
+        let ch = self.next_char(faults)?;
+        if self.track_newline(faults)
             && recovery.is_none()
             && self.peek_char().is_some_and(|next| !next.is_whitespace())
         {
@@ -288,17 +297,21 @@ impl<'src> Lexer<'src> {
     }
 
     /// `'a'` is a char, `'a` and `'static` are lifetimes (an identifier not closed by a second `'`).
-    pub(super) fn parse_quote(&mut self, str_factory: &mut SharedStrFactory) -> TokenResult<Token> {
+    pub(super) fn parse_quote(
+        &mut self,
+        str_factory: &mut SharedStrFactory,
+        faults: &mut Vec<impl From<TokenFault>>,
+    ) -> TokenResult<Token> {
         let length = self.identifier_length_after_quote();
         let closed = self.peek_multiple_char(length + 1) == Some('\'');
         if length == 0 || closed {
-            return self.parse_char();
+            return self.parse_char(faults);
         }
 
         let start_position = self.current_start();
         let name_start = self.offset;
         for _ in 0..length {
-            self.next_char();
+            self.next_char(faults);
         }
 
         let name = str::from_utf8(&self.source[name_start..self.offset])
@@ -326,15 +339,18 @@ impl<'src> Lexer<'src> {
         length
     }
 
-    pub(super) fn parse_char(&mut self) -> TokenResult<Token> {
+    pub(super) fn parse_char(
+        &mut self,
+        faults: &mut Vec<impl From<TokenFault>>,
+    ) -> TokenResult<Token> {
         let start_position = self.current_start();
 
-        let Some(ch) = self.next_char() else {
+        let Some(ch) = self.next_char(faults) else {
             return Err(self.new_error(ParseError::UnterminatedChar, start_position));
         };
 
         let value = if ch == '\\' {
-            match self.parse_escape(false)? {
+            match self.parse_escape(false, faults)? {
                 Escape::Char(value) => value,
                 Escape::Byte(_) | Escape::Skip => {
                     return Err(self.new_error(ParseError::UnterminatedChar, start_position));
@@ -344,7 +360,7 @@ impl<'src> Lexer<'src> {
             ch
         };
 
-        if self.next_char() != Some('\'') {
+        if self.next_char(faults) != Some('\'') {
             return Err(self.new_error(ParseError::UnterminatedChar, start_position));
         }
 
@@ -353,9 +369,13 @@ impl<'src> Lexer<'src> {
     }
 
     /// After a `\`. `\xHH` above `\x7F` is only a byte in a byte string (`bytes`).
-    fn parse_escape(&mut self, bytes: bool) -> TokenResult<Escape> {
+    fn parse_escape(
+        &mut self,
+        bytes: bool,
+        faults: &mut Vec<impl From<TokenFault>>,
+    ) -> TokenResult<Escape> {
         let start_position = self.current_start();
-        let Some(ch) = self.next_char() else {
+        let Some(ch) = self.next_char(faults) else {
             return Err(self.new_error(ParseError::UnterminatedString, start_position));
         };
 
@@ -367,9 +387,9 @@ impl<'src> Lexer<'src> {
             '\\' => '\\',
             '\'' => '\'',
             '"' => '"',
-            'x' => return self.parse_hex_escape(bytes, start_position),
-            'u' => return self.parse_unicode_escape(start_position),
-            '\n' | '\r' => return Ok(self.skip_line_continuation(ch)),
+            'x' => return self.parse_hex_escape(bytes, start_position, faults),
+            'u' => return self.parse_unicode_escape(start_position, faults),
+            '\n' | '\r' => return Ok(self.skip_line_continuation(ch, faults)),
             _ => return Err(self.new_error(ParseError::UnknownEscapeInString(ch), start_position)),
         };
 
@@ -377,25 +397,34 @@ impl<'src> Lexer<'src> {
     }
 
     /// `\` at the end of a line: drops the line break and the indentation of the next line.
-    fn skip_line_continuation(&mut self, first: char) -> Escape {
-        self.track_newline();
+    fn skip_line_continuation(
+        &mut self,
+        first: char,
+        faults: &mut Vec<impl From<TokenFault>>,
+    ) -> Escape {
+        self.track_newline(faults);
         if first == '\r' && self.peek_char() == Some('\n') {
-            self.next_char();
-            self.track_newline();
+            self.next_char(faults);
+            self.track_newline(faults);
         }
 
         while self.peek_char().is_some_and(char::is_whitespace) {
-            self.next_char();
-            self.track_newline();
+            self.next_char(faults);
+            self.track_newline(faults);
         }
 
         Escape::Skip
     }
 
-    fn parse_hex_escape(&mut self, bytes: bool, start_position: SpanLine) -> TokenResult<Escape> {
+    fn parse_hex_escape(
+        &mut self,
+        bytes: bool,
+        start_position: SpanLine,
+        faults: &mut Vec<impl From<TokenFault>>,
+    ) -> TokenResult<Escape> {
         let mut value = 0_u32;
         for _ in 0..2 {
-            let Some(ch) = self.next_char() else {
+            let Some(ch) = self.next_char(faults) else {
                 return Err(self.new_error(ParseError::UnexpectedEndEscapeInString, start_position));
             };
 
@@ -414,17 +443,21 @@ impl<'src> Lexer<'src> {
     }
 
     /// `\u{1F600}`: 1 to 6 hex digits in braces.
-    fn parse_unicode_escape(&mut self, start_position: SpanLine) -> TokenResult<Escape> {
+    fn parse_unicode_escape(
+        &mut self,
+        start_position: SpanLine,
+        faults: &mut Vec<impl From<TokenFault>>,
+    ) -> TokenResult<Escape> {
         let bad = |lexer: &Self| lexer.new_error(ParseError::BadUnicodeEscape, start_position);
         if self.peek_char() != Some('{') {
             return Err(bad(self));
         }
-        self.next_char();
+        self.next_char(faults);
 
         let mut value = 0_u32;
         let mut digits = 0;
         loop {
-            let Some(ch) = self.next_char() else {
+            let Some(ch) = self.next_char(faults) else {
                 return Err(bad(self));
             };
 
