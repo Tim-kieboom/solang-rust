@@ -1,9 +1,15 @@
+use std::str::FromStr;
+
 use utils::span::SpanLine;
+
 use crate::{
     error::{ParseError, TokenResult},
     lexer::{Lexer, is_digit},
 
-    token::{Literal, Token, TokenKind},
+    token::{
+        Literal, NumberValue, SuffixedNumber, Token, TokenKind,
+        internal_type::InternalType,
+    },
 };
 
 impl<'src> Lexer<'src> {
@@ -27,7 +33,7 @@ impl<'src> Lexer<'src> {
             }
         }
 
-        let mut is_float = self.current == '.';
+        let mut is_float = false;
         loop {
             let Some(peek) = self.peek_char() else {
                 break;
@@ -81,13 +87,10 @@ impl<'src> Lexer<'src> {
             }
         }
 
-        let end = if start == self.offset {
-            self.offset + 1
-        } else {
-            self.offset
-        };
+        let digits_end = self.offset;
+        let suffix = self.parse_suffix(start_postion)?;
 
-        let raw_number = str::from_utf8(&self.source[start..end])
+        let raw_number = str::from_utf8(&self.source[start..digits_end])
             .map_err(|err| self.new_error(err, start_postion))?
             .replace('_', "");
         let raw_number = raw_number.as_str();
@@ -98,20 +101,85 @@ impl<'src> Lexer<'src> {
                 .map_err(|err| ParseError::from(err))
                 .map_err(|err| self.new_error(err, start_postion))?;
 
-            Literal::Float(float)
+            NumberValue::Float(float)
         } else {
             let uint = raw_number
-                .parse::<u64>()
+                .parse::<u128>()
                 .map_err(|err| ParseError::from(err))
                 .map_err(|err| self.new_error(err, start_postion))?;
 
-            Literal::Uint(uint)
+            NumberValue::Uint(uint)
         };
 
-        Ok(self.new_token(TokenKind::Literal(value), start_postion))
+        self.finish_number(value, suffix, start_postion)
     }
 
-    /// `0x1F`, `0b101`, `0o17`, with `_` separators, at the `0` (the prefix letter is next).
+    /// Reads an optional type suffix (`u8`, `f32`, ..) right after the digits, with optional `_` in front.
+    fn parse_suffix(&mut self, start_position: SpanLine) -> TokenResult<Option<InternalType>> {
+        let mut ahead = 1;
+        while self.peek_multiple_char(ahead) == Some('_') {
+            ahead += 1;
+        }
+
+        let Some(first) = self.peek_multiple_char(ahead) else {
+            return Ok(None);
+        };
+
+        if !first.is_ascii_alphabetic() {
+            return Ok(None);
+        }
+
+        for _ in 0..ahead {
+            self.next_char();
+        }
+
+        let word_start = self.offset - 1;
+        while self
+            .peek_char()
+            .is_some_and(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+        {
+            self.next_char();
+        }
+
+        let word = str::from_utf8(&self.source[word_start..self.offset])
+            .map_err(|err| self.new_error(err, start_position))?;
+
+        match InternalType::from_str(word) {
+            Ok(suffix) if is_numeric(suffix) => Ok(Some(suffix)),
+            _ => Err(self.new_error(ParseError::BadSuffix(word.into()), start_position)),
+        }
+    }
+
+    fn finish_number(
+        &mut self,
+        value: NumberValue,
+        suffix: Option<InternalType>,
+        start_position: SpanLine,
+    ) -> TokenResult<Token> {
+        let literal = match (value, suffix) {
+            (NumberValue::Uint(uint), None) => Literal::Uint(uint),
+            (NumberValue::Float(float), None) => Literal::Float(float),
+            (NumberValue::Float(_), Some(suffix)) if !is_float_type(suffix) => {
+                return Err(self.new_error(
+                    ParseError::BadSuffix(suffix.as_str().into()),
+                    start_position,
+                ));
+            }
+            (value, Some(suffix)) => {
+                let value = match (value, is_float_type(suffix)) {
+                    (NumberValue::Uint(uint), true) => NumberValue::Float(uint as f64),
+                    (value, _) => value,
+                };
+                Literal::Suffixed(SuffixedNumber { value, suffix })
+            }
+        };
+
+        Ok(self.new_token(TokenKind::Literal(literal), start_position))
+    }
+
+    /// `0x1F`, `0b101`, `0o17`, with `_` separators and an integer suffix (`0xFF_u8`), at the `0`.
+    ///
+    /// Hex digits win over suffix letters: `0x1f32` is a number, `0x1f_i32` has a suffix.
     fn parse_radix_number(
         &mut self,
         radix: u32,
@@ -121,20 +189,36 @@ impl<'src> Lexer<'src> {
         let digits_start = self.offset;
         while self
             .peek_char()
-            .is_some_and(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+            .is_some_and(|ch| ch.is_digit(radix.max(10)) || ch == '_')
         {
             self.next_char();
         }
 
-        let digits = str::from_utf8(&self.source[digits_start..self.offset])
+        let digits_end = self.offset;
+        let digits = str::from_utf8(&self.source[digits_start..digits_end])
             .map_err(|err| self.new_error(err, start_postion))?
             .replace('_', "");
         if digits.is_empty() {
             return Err(self.new_error(ParseError::NoDigitsAfterPrefix, start_postion));
         }
 
-        let uint = u64::from_str_radix(&digits, radix)
+        let uint = u128::from_str_radix(&digits, radix)
             .map_err(|err| self.new_error(ParseError::from(err), start_postion))?;
-        Ok(self.new_token(TokenKind::Literal(Literal::Uint(uint)), start_postion))
+
+        let suffix = self.parse_suffix(start_postion)?;
+        if suffix.is_some_and(is_float_type) {
+            let word = suffix.map(|suffix| suffix.as_str()).unwrap_or_default();
+            return Err(self.new_error(ParseError::BadSuffix(word.into()), start_postion));
+        }
+
+        self.finish_number(NumberValue::Uint(uint), suffix, start_postion)
     }
+}
+
+fn is_float_type(ty: InternalType) -> bool {
+    matches!(ty, InternalType::F32 | InternalType::F64)
+}
+
+fn is_numeric(ty: InternalType) -> bool {
+    !matches!(ty, InternalType::None | InternalType::Bool | InternalType::Char | InternalType::Never)
 }

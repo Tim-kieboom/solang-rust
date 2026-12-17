@@ -181,6 +181,9 @@ fn array<'source, 'sinks, P: HasCursor<'source, 'sinks>>(parser: &mut P) -> Abor
     let kind = match parser.cursor().kind().clone() {
         TokenKind::Symbol(Symbol::SquareClose) => ArrayKind::NoLen,
         TokenKind::Literal(Literal::Uint(len)) => {
+            let Ok(len) = u64::try_from(len) else {
+                return Err(fault_here(parser.cursor(), FaultKind::IntegerOutOfRange));
+            };
             parser.cursor().bump();
             ArrayKind::Fixed(len)
         }
@@ -188,7 +191,7 @@ fn array<'source, 'sinks, P: HasCursor<'source, 'sinks>>(parser: &mut P) -> Abor
             parser.cursor().bump();
             ArrayKind::Inferred
         }
-        TokenKind::Ident(ident) if &*ident.str == "dyn" => {
+        TokenKind::Keyword(Keyword::Dyn) => {
             parser.cursor().bump();
             ArrayKind::Dynamic
         }

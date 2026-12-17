@@ -504,6 +504,7 @@ fn show_literal(literal: &Literal) -> String {
         Literal::Uint(v) => v.to_string(),
         Literal::Int(v) => v.to_string(),
         Literal::Float(v) => format!("{v:?}"),
+        Literal::Suffixed(v) => format!("{v:?}"),
         Literal::Bool(v) => v.to_string(),
         Literal::Char(v) => format!("{v:?}"),
         Literal::String(_) => "str".to_string(),

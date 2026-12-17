@@ -25,6 +25,8 @@ pub enum TokenFaultKind {
     ParseNumber(#[from] ParseError),
     #[error("`{0}` is invalid token")]
     InvalidToken(Box<str>),
+    #[error("identifiers are ASCII only, found `{0}`")]
+    NonAsciiIdentifier(char),
 }
 
 #[derive(Debug, Clone, Error, serde::Serialize, serde::Deserialize)]
@@ -35,6 +37,8 @@ pub enum ParseError {
     NoDigitAfterDot,
     #[error("expected digits after `0x`, `0b` or `0o`")]
     NoDigitsAfterPrefix,
+    #[error("`{0}` is not a valid number suffix here")]
+    BadSuffix(Box<str>),
     #[error("unterminated string literal")]
     UnterminatedString,
     #[error("unterminated char literal")]

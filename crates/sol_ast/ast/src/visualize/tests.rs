@@ -41,7 +41,7 @@ impl Builder {
     }
 
     fn uint(&mut self, value: u64) -> ExpressionId {
-        self.lit(Literal::Uint(value))
+        self.lit(Literal::Uint(u128::from(value)))
     }
 
     fn var(&mut self, name: &str) -> ExpressionId {

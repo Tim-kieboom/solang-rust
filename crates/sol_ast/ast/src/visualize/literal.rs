@@ -1,4 +1,4 @@
-use tokenizer::token::Literal;
+use tokenizer::token::{Literal, NumberValue, SuffixedNumber};
 
 use crate::visualize::{Visualize, Visualizer};
 
@@ -9,6 +9,13 @@ impl Visualize for Literal {
             Literal::Uint(value) => v.write(&value.to_string()),
             // `{:?}` keeps the `.0` so a float does not read back as an integer
             Literal::Float(value) => v.write(&format!("{value:?}")),
+            Literal::Suffixed(SuffixedNumber { value, suffix }) => {
+                match value {
+                    NumberValue::Uint(value) => v.write(&value.to_string()),
+                    NumberValue::Float(value) => v.write(&format!("{value:?}")),
+                }
+                v.write(suffix.as_str());
+            }
             Literal::Bool(value) => v.write(if *value { "true" } else { "false" }),
             Literal::Char(value) => {
                 v.write("'");

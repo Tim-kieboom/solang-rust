@@ -33,10 +33,11 @@ enum T {
     InternalType(&'static str),
     Ident(String),
     Int(i64),
-    Uint(u64),
+    Uint(u128),
     Float(f64),
     Char(char),
     Str(String),
+    Suffixed(String),
 }
 
 fn id(name: &str) -> T {
@@ -57,6 +58,7 @@ fn simplify(kind: &TokenKind) -> T {
         TokenKind::Literal(Literal::Uint(v)) => T::Uint(*v),
         TokenKind::Literal(Literal::Float(v)) => T::Float(*v),
         TokenKind::Literal(Literal::Char(v)) => T::Char(*v),
+        TokenKind::Literal(literal @ Literal::Suffixed(_)) => T::Suffixed(literal.to_string()),
         TokenKind::Literal(Literal::String(s)) => T::Str(s.str.to_string()),
         other => panic!("unexpected token kind in test: {other:?}"),
     }
@@ -168,8 +170,8 @@ fn declare_and_assign_are_distinct() {
 
 #[test]
 fn unknown_ascii_char_is_invalid_token() {
-    match lex_err("@") {
-        TokenFaultKind::InvalidToken(raw) => assert_eq!(&*raw, "@"),
+    match lex_err("$") {
+        TokenFaultKind::InvalidToken(raw) => assert_eq!(&*raw, "$"),
         other => panic!("wrong error: {other}"),
     }
 }
@@ -192,8 +194,8 @@ fn identifier_may_contain_digits_and_underscores() {
 }
 
 #[test]
-fn identifier_may_be_unicode() {
-    assert_eq!(lex("héllo"), vec![id("héllo")]);
+fn a_non_ascii_letter_inside_an_identifier_is_a_fault() {
+    assert!(matches!(lex_err("héllo"), TokenFaultKind::NonAsciiIdentifier('é')));
 }
 
 #[test]
@@ -283,23 +285,23 @@ fn minus_before_float_is_a_symbol_and_a_float() {
 }
 
 #[test]
-fn float_starting_with_dot() {
-    assert_eq!(lex(".5"), vec![T::Float(0.5)]);
+fn a_leading_dot_is_never_part_of_a_number() {
+    assert_eq!(lex(".5"), vec![T::Symbol("."), T::Uint(5)]);
 }
 
 #[test]
-fn minus_before_dot_float_is_a_symbol_and_a_float() {
-    assert_eq!(lex("-.5"), vec![T::Symbol("-"), T::Float(0.5)]);
+fn minus_before_a_leading_dot_is_two_symbols_and_a_number() {
+    assert_eq!(lex("-.5"), vec![T::Symbol("-"), T::Symbol("."), T::Uint(5)]);
 }
 
 #[test]
 fn max_u64_is_accepted() {
-    assert_eq!(lex("18446744073709551615"), vec![T::Uint(u64::MAX)]);
+    assert_eq!(lex("18446744073709551615"), vec![T::Uint(u128::from(u64::MAX))]);
 }
 
 #[test]
-fn u64_overflow_is_an_error() {
-    let result = lex_err("18446744073709551616");
+fn u128_overflow_is_an_error() {
+    let result = lex_err("340282366920938463463374607431768211456");
     assert!(
         matches!(result, TokenFaultKind::ParseNumber(ParseError::Int(_))),
         "{:?}",
@@ -852,8 +854,8 @@ fn lexer_always_terminates_on_garbage() {
 #[test]
 fn double_colon_is_one_symbol() {
     assert_eq!(
-        lex("Data::new"),
-        vec![id("Data"), T::Symbol("::"), id("new")]
+        lex("Data::create"),
+        vec![id("Data"), T::Symbol("::"), id("create")]
     );
     assert_eq!(lex("a: b"), vec![id("a"), T::Symbol(":"), id("b")]);
     assert_eq!(lex("a :: b"), vec![id("a"), T::Symbol("::"), id("b")]);
@@ -891,7 +893,7 @@ fn bad_prefixed_numbers_are_errors() {
     ));
     assert!(matches!(
         lex_err("0xZZ"),
-        TokenFaultKind::ParseNumber(ParseError::Int(_))
+        TokenFaultKind::ParseNumber(ParseError::NoDigitsAfterPrefix)
     ));
 }
 
@@ -908,9 +910,9 @@ fn exponents_make_floats() {
     assert_eq!(lex("1e3"), vec![T::Float(1000.0)]);
     assert_eq!(lex("2.5E-2"), vec![T::Float(0.025)]);
     assert_eq!(lex("1e+2"), vec![T::Float(100.0)]);
-    // no digit after the `e`: it belongs to the next token
-    assert_eq!(lex("1e"), vec![T::Uint(1), id("e")]);
-    assert_eq!(lex("1else"), vec![T::Uint(1), T::Keyword("else")]);
+    // no digit after the `e`: the letters are a suffix, and `e` is not one
+    assert!(matches!(lex_err("1e"), TokenFaultKind::ParseNumber(ParseError::BadSuffix(_))));
+    assert!(matches!(lex_err("1else"), TokenFaultKind::ParseNumber(ParseError::BadSuffix(_))));
 }
 
 #[test]
@@ -938,20 +940,61 @@ fn a_dot_after_an_operand_is_a_member_access_not_a_float() {
         ]
     );
     // a leading-dot float elsewhere is still a float
-    assert_eq!(lex("x = .5"), vec![id("x"), T::Symbol("="), T::Float(0.5)]);
+    assert_eq!(lex("x = .5"), vec![id("x"), T::Symbol("="), T::Symbol("."), T::Uint(5)]);
     assert_eq!(
         lex("(.5)"),
-        vec![T::Symbol("("), T::Float(0.5), T::Symbol(")")]
+        vec![T::Symbol("("), T::Symbol("."), T::Uint(5), T::Symbol(")")]
     );
 }
 
 #[test]
-fn a_dot_after_a_non_ascii_identifier_is_a_member_access() {
-    assert_eq!(lex("é.0"), vec![id("é"), T::Symbol("."), T::Uint(0)]);
+fn a_non_ascii_identifier_is_a_fault() {
+    assert!(matches!(lex_err("é.0"), TokenFaultKind::NonAsciiIdentifier('é')));
 }
 
 #[test]
 fn a_tuple_field_must_stay_on_the_line_of_its_operand() {
-    // the `.0` on the next line is a float of its own
-    assert_eq!(lex("b\n.0"), vec![id("b"), T::Float(0.0)]);
+    // `.` is always a symbol; the parser decides what a leading `.` on a new line means
+    assert_eq!(lex("b\n.0"), vec![id("b"), T::Symbol("."), T::Uint(0)]);
+}
+
+#[test]
+fn new_keywords_primitives_and_symbols_are_recognized() {
+    assert_eq!(lex("is type new"), vec![T::Keyword("is"), T::Keyword("type"), T::Keyword("new")]);
+    assert_eq!(lex("a -> b"), vec![id("a"), T::Symbol("->"), id("b")]);
+    assert_eq!(lex("x @ y"), vec![id("x"), T::Symbol("@"), id("y")]);
+    assert_eq!(lex("a - > b").len(), 4);
+    assert_eq!(lex("=>"), vec![T::Symbol("=>")]);
+}
+
+#[test]
+fn numbers_take_a_type_suffix() {
+    let suffixed = |text: &str| T::Suffixed(text.to_string());
+
+    assert_eq!(lex("1u8"), vec![suffixed("1u8")]);
+    assert_eq!(lex("1_000_u32"), vec![suffixed("1000u32")]);
+    assert_eq!(lex("2.5f32"), vec![suffixed("2.5f32")]);
+    assert_eq!(lex("0xFF_u8"), vec![suffixed("255u8")]);
+    assert_eq!(lex("0xFFi64"), vec![suffixed("255i64")]);
+    assert_eq!(lex("7u128"), vec![suffixed("7u128")]);
+}
+
+#[test]
+fn hex_digits_win_over_a_suffix_that_looks_like_digits() {
+    assert_eq!(lex("0x1f32"), vec![T::Uint(0x1f32)]);
+}
+
+#[test]
+fn bad_suffixes_are_errors() {
+    for src in ["1bool", "2.5u8", "0b1f32", "1_none", "5in"] {
+        assert!(
+            matches!(lex_err(src), TokenFaultKind::ParseNumber(ParseError::BadSuffix(_))),
+            "{src}"
+        );
+    }
+}
+
+#[test]
+fn block_comments_nest() {
+    assert_eq!(lex("a /* x /* y */ z */ b"), vec![id("a"), id("b")]);
 }

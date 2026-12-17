@@ -99,6 +99,7 @@ impl<'src> Lexer<'src> {
             '"' => return self.parse_string(str_factory),
             ch if is_ident_letter(ch) => return self.parse_raw_ident(str_factory),
             _ if self.is_number() => return self.parse_number(),
+            ch if ch.is_alphabetic() => return Err(self.non_ascii_identifier(ch, start_position)),
             _ => (),
         }
 
@@ -116,6 +117,15 @@ impl<'src> Lexer<'src> {
         };
 
         Err(self.new_error(TokenFaultKind::InvalidToken(raw_token), start_position))
+    }
+
+    /// Consumes the rest of an identifier that starts with a non-ASCII letter and reports it.
+    fn non_ascii_identifier(&mut self, first: char, start: SpanLine) -> TokenFault {
+        while self.peek_char().is_some_and(|ch| ch.is_alphanumeric() || ch == '_') {
+            self.next_char();
+        }
+
+        self.new_error(TokenFaultKind::NonAsciiIdentifier(first), start)
     }
 
     pub fn is_end(&self) -> bool {
@@ -176,8 +186,10 @@ impl<'src> Lexer<'src> {
                     self.next_char();
                 }
             } else if self.current == '/' && self.peek_char() == Some('*') {
+                // block comments nest: `/* a /* b */ c */`
                 self.next_char(); // `*`
-                loop {
+                let mut depth = 1;
+                while depth > 0 {
                     let Some(ch) = self.next_char() else {
                         return (newline, true);
                     };
@@ -186,9 +198,16 @@ impl<'src> Lexer<'src> {
                         newline = true;
                     }
 
-                    if ch == '*' && self.peek_char() == Some('/') {
-                        self.next_char(); // `/`
-                        break;
+                    match (ch, self.peek_char()) {
+                        ('*', Some('/')) => {
+                            self.next_char();
+                            depth -= 1;
+                        }
+                        ('/', Some('*')) => {
+                            self.next_char();
+                            depth += 1;
+                        }
+                        _ => (),
                     }
                 }
             } else if !self.current.is_whitespace() {
@@ -224,31 +243,6 @@ impl<'src> Lexer<'src> {
 
     fn is_number(&self) -> bool {
         is_digit(self.current)
-            || (self.is_dot_float(self.current, 1) && !self.follows_operand())
-    }
-
-    /// Whether the char right before the current `.` ends an operand: then `.5` is a member access (`t.0`),
-    /// not a number. Only the directly adjacent char counts, so a tuple field must stay on the line of its
-    /// operand: `b\n.0` is the expression `b` followed by the float `.0`, so write `b.0` on one line.
-    fn follows_operand(&self) -> bool {
-        // the previous char: step back over UTF-8 continuation bytes to its first byte
-        let Some(mut start) = self.offset.checked_sub(2) else {
-            return false;
-        };
-
-        while start > 0 && self.source.get(start).is_some_and(|byte| byte & 0xC0 == 0x80) {
-            start -= 1;
-        }
-
-        let end = self.offset - 1;
-        let Some(text) = self.source.get(start..end).and_then(|bytes| str::from_utf8(bytes).ok())
-        else {
-            return false;
-        };
-
-        text.chars()
-            .next_back()
-            .is_some_and(|ch| ch.is_alphanumeric() || matches!(ch, '_' | ')' | ']'))
     }
 
     fn peek_multiple_char(&self, n: usize) -> Option<char> {
@@ -283,15 +277,6 @@ impl<'src> Lexer<'src> {
         self.offset += size;
         self.span_line.offset += 1;
         Some(ch)
-    }
-
-    #[inline]
-    fn is_dot_float(&self, ch: char, peek: usize) -> bool {
-        let Some(peek) = self.peek_multiple_char(peek) else {
-            return false;
-        };
-
-        ch == '.' && is_digit(peek)
     }
 
     #[inline]
@@ -330,7 +315,7 @@ pub(super) fn is_digit(ch: char) -> bool {
 
 #[inline]
 fn is_ident_letter(ch: char) -> bool {
-    ch.is_alphabetic() || ch == '_'
+    ch.is_ascii_alphabetic() || ch == '_'
 }
 
 #[inline]

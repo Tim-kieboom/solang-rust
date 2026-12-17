@@ -36,6 +36,7 @@ define_str_enum! {
         LogicalAnd => "&&",
         LogicalOr => "||",
         Arrow => "=>",
+        ThinArrow => "->",
 
         Eq => "==",
         Assign => "=",
@@ -62,5 +63,6 @@ define_str_enum! {
         SquareClose => "]",
 
         Hash => "#",
+        At => "@",
     }
 }

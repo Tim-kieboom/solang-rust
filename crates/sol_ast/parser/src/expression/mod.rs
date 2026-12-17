@@ -375,9 +375,9 @@ pub(crate) fn fold_negative_literal(
     }
 
     let literal = match &number.kind {
-        TokenKind::Literal(Literal::Uint(value)) => match i64::try_from(-i128::from(*value)) {
-            Ok(value) => Literal::Int(value),
-            Err(_) => {
+        TokenKind::Literal(Literal::Uint(value)) => match negate(*value) {
+            Some(value) => Literal::Int(value),
+            None => {
                 cursor.bump();
                 cursor.bump();
                 let span = minus.span.combine(number.span);
@@ -603,4 +603,10 @@ fn argument<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
     }
 
     Ok(Argument { name: None, value })
+}
+
+/// `-value` as an `i64`, `None` when it does not fit.
+fn negate(value: u128) -> Option<i64> {
+    let signed = i128::try_from(value).ok()?;
+    i64::try_from(-signed).ok()
 }

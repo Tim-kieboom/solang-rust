@@ -52,11 +52,25 @@ pub enum TokenKind {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Literal {
     Int(i64),
-    Uint(u64),
+    Uint(u128),
     Float(f64),
+    /// A number with a type suffix: `1u8`, `2.5f32`.
+    Suffixed(SuffixedNumber),
     Char(char),
     Bool(bool),
     String(LiteralString),
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct SuffixedNumber {
+    pub value: NumberValue,
+    pub suffix: InternalType,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+pub enum NumberValue {
+    Uint(u128),
+    Float(f64),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -114,6 +128,10 @@ impl Display for Literal {
             Literal::Int(num) => format_args!("{num}").fmt(f),
             Literal::Uint(num) => format_args!("{num}").fmt(f),
             Literal::Float(num) => format_args!("{num}").fmt(f),
+            Literal::Suffixed(SuffixedNumber { value, suffix }) => match value {
+                NumberValue::Uint(num) => format_args!("{num}{suffix}").fmt(f),
+                NumberValue::Float(num) => format_args!("{num}{suffix}").fmt(f),
+            },
             Literal::Char(ch) => format_args!("{ch:?}").fmt(f),
             Literal::Bool(con) => format_args!("{con}").fmt(f),
             Literal::String(literal_string) => {
