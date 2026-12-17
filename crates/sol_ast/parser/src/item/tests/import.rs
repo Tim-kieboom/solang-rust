@@ -91,7 +91,6 @@ fn single_paths() {
     assert_eq!(ok("import crate.a as b"), ["crate.a as b"]);
     assert_eq!(ok("import crate.a.this"), ["crate.a"]);
     assert_eq!(ok("import crate.a.*"), ["crate.a.*"]);
-    assert_eq!(ok("import crate.a;"), ["crate.a"]);
 }
 
 #[test]

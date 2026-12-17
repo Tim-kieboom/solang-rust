@@ -164,7 +164,7 @@ fn return_statements() {
     assert_eq!(ok_statement("return"), "(return)");
     assert_eq!(ok_statement("return 1"), "(return 1)");
     assert_eq!(ok_statement("return a + 1"), "(return (+ a 1))");
-    assert_eq!(ok_statement("return;"), "(return)");
+    assert_eq!(ok_block("{ return; }"), "{(return)}");
     // the value must be on the same line
     let outcome = parse_statement("return\nx");
     assert_eq!(outcome.shown, "(return)");
@@ -176,7 +176,7 @@ fn return_statements() {
 fn expression_statements() {
     assert_eq!(ok_statement("f(1)"), "(expr (call f 1))");
     assert_eq!(ok_statement("x"), "(expr x)");
-    assert_eq!(ok_statement("x;"), "(expr; x)");
+    assert_eq!(ok_block("{ x; }"), "{(expr; x)}");
     assert_eq!(ok_statement("a.m(1)"), "(expr (call m a 1))");
     fails_statement("a b", "newline or `;`");
 }
@@ -185,7 +185,7 @@ fn expression_statements() {
 fn break_and_continue() {
     assert_eq!(ok_statement("break"), "(expr Break)");
     assert_eq!(ok_statement("continue"), "(expr Continue)");
-    assert_eq!(ok_statement("break;"), "(expr; Break)");
+    assert_eq!(ok_block("{ break; }"), "{(expr; Break)}");
     fails_statement("break 1", "cannot carry a value");
 }
 
@@ -225,6 +225,40 @@ fn blocks() {
     assert_eq!(ok_block("{ print(a); }"), "{(expr; (call print a))}");
     assert_eq!(ok_block("{ a := 1\n a }"), "{(declare a 1) (expr a)}");
     assert_eq!(ok_block("{ return a + b }"), "{(return (+ a b))}");
+}
+
+#[test]
+fn a_semicolon_between_statements_on_one_line_is_valid() {
+    assert_eq!(ok_block("{ a(); b() }"), "{(expr; (call a)) (expr (call b))}");
+    assert_eq!(ok_block("{ a := 1; b := 2 }"), "{(declare a 1) (declare b 2)}");
+}
+
+#[test]
+fn a_semicolon_after_the_last_expression_of_a_block_is_valid() {
+    assert_eq!(ok_block("{ a() }"), "{(expr (call a))}");
+    assert_eq!(ok_block("{\n a();\n}"), "{(expr; (call a))}");
+}
+
+#[test]
+fn a_semicolon_at_the_end_of_a_line_is_a_fault() {
+    let outcome = parse_block("{\n a();\n b()\n}");
+    assert_eq!(outcome.faults.len(), 1, "{:?}", outcome.faults);
+    assert!(outcome.faults[0].contains("only allowed between"));
+    // the statements are kept
+    assert_eq!(outcome.shown, "{(expr; (call a)) (expr (call b))}");
+
+    let outcome = parse_block("{\n a := 1;\n}");
+    assert_eq!(outcome.faults.len(), 1, "{:?}", outcome.faults);
+}
+
+#[test]
+fn a_semicolon_that_is_not_followed_by_a_statement_is_a_fault() {
+    let outcome = parse_statement("a();");
+    assert_eq!(outcome.faults.len(), 1, "{:?}", outcome.faults);
+
+    // a declaration is not a block tail, so its `;` before `}` is a fault too
+    let outcome = parse_block("{ a := 1; }");
+    assert_eq!(outcome.faults.len(), 1, "{:?}", outcome.faults);
 }
 
 #[test]

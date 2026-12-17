@@ -51,8 +51,33 @@ pub(crate) fn at_statement_end(cursor: &SourceCursor) -> bool {
 
 /// Ends the statement that was just parsed. Consumes a `;` (and returns `true`); a newline, `}` or the end of the
 /// file also end it (`false`). Anything else is a fault: two statements on one line need a `;`.
+///
+/// A `;` is only valid between two statements on one line (`a(); b()`). Anything else, like a `;` at the end
+/// of a line, is a [`FaultKind::MisplacedSemicolon`] (recorded; the statement is kept).
 pub(crate) fn finish_statement(cursor: &mut SourceCursor) -> AbortResult<bool> {
-    if cursor.eat_symbol(Symbol::SemiColon) {
+    finish(cursor, TailSemicolon::Forbidden)
+}
+
+/// Like [`finish_statement`] for a statement that can be the last expression of a block: a `;` in front of the
+/// closing `}` is valid there (`{ call(); }` is a block with value none).
+pub(crate) fn finish_tail_statement(cursor: &mut SourceCursor) -> AbortResult<bool> {
+    finish(cursor, TailSemicolon::Allowed)
+}
+
+/// Whether a `;` directly in front of the `}` of the block is valid.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TailSemicolon {
+    Allowed,
+    Forbidden,
+}
+
+fn finish(cursor: &mut SourceCursor, tail: TailSemicolon) -> AbortResult<bool> {
+    if cursor.at_symbol(Symbol::SemiColon) {
+        if !semicolon_is_valid(cursor, tail) {
+            let _ = fault_here(cursor, FaultKind::MisplacedSemicolon);
+        }
+
+        cursor.bump();
         return Ok(true);
     }
 
@@ -61,6 +86,20 @@ pub(crate) fn finish_statement(cursor: &mut SourceCursor) -> AbortResult<bool> {
     }
 
     Err(fault_here(cursor, FaultKind::ExpectedStatementEnd))
+}
+
+/// At a `;`: it separates two statements on one line, or closes a block tail.
+fn semicolon_is_valid(cursor: &mut SourceCursor, tail: TailSemicolon) -> bool {
+    let next = cursor.nth(1);
+    let before_closer = matches!(next.kind, TokenKind::Symbol(Symbol::CurlyClose));
+    if before_closer {
+        return tail == TailSemicolon::Allowed;
+    }
+
+    // `;;` is reported once, as an empty statement
+    let next_is_semicolon = matches!(next.kind, TokenKind::Symbol(Symbol::SemiColon));
+    let starts_statement = !matches!(next.kind, TokenKind::EndFile);
+    (starts_statement && !next.nl_before) || next_is_semicolon
 }
 
 /// Statements up to the `}` of the block ([`Scope::Block`]) or the end of the file ([`Scope::File`]); the
@@ -182,7 +221,7 @@ fn expression_statement<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
 ) -> AbortResult<StatementId> {
     let left = expression(parser)?;
     let Some(operator) = assign_operator(parser.cursor().kind()) else {
-        let ends_semicolon = finish_statement(parser.cursor())?;
+        let ends_semicolon = finish_tail_statement(parser.cursor())?;
         let span = parser.span_of(left);
         return Ok(parser.alloc_statement(Spanned::new(
             StatementKind::Expression {
@@ -263,7 +302,7 @@ fn return_statement<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
         None
     };
 
-    finish_statement(parser.cursor())?;
+    finish_tail_statement(parser.cursor())?;
     let span = match value {
         Some(value) => keyword.combine(parser.span_of(value)),
         None => keyword,
@@ -286,7 +325,7 @@ fn jump_statement<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
         return Err(fault_here(cursor, FaultKind::JumpWithValue));
     }
 
-    let ends_semicolon = finish_statement(parser.cursor())?;
+    let ends_semicolon = finish_tail_statement(parser.cursor())?;
     let value = parser.alloc_expression(Spanned::new(kind, token.span));
     Ok(parser.alloc_statement(Spanned::new(
         StatementKind::Expression {

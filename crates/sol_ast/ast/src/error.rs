@@ -142,6 +142,9 @@ pub enum FaultKind {
     #[error("expected a newline or `;` after the statement")]
     ExpectedStatementEnd,
 
+    #[error("a `;` is only allowed between two statements on one line, or after the last expression of a block")]
+    MisplacedSemicolon,
+
     #[error("an empty statement: `;` needs a statement in front of it")]
     EmptyStatement,
 
