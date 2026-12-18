@@ -8,19 +8,37 @@ impl Visualize for TypeNode {
         match self {
             TypeNode::Custom(name) => v.write(name),
             TypeNode::Internal(ty) => v.write(ty.as_str()),
-            TypeNode::Generic { name, args } => {
+            TypeNode::Generic {
+                name,
+                lifetimes,
+                args,
+            } => {
                 v.write(name);
                 v.write("<");
-                for (i, arg) in args.iter().enumerate() {
+                for (i, lifetime) in lifetimes.iter().enumerate() {
                     if i > 0 {
+                        v.write(", ");
+                    }
+                    lifetime.visualize(v);
+                }
+                for (i, arg) in args.iter().enumerate() {
+                    if i > 0 || !lifetimes.is_empty() {
                         v.write(", ");
                     }
                     v.ty(arg);
                 }
                 v.write(">");
             }
-            TypeNode::Ref { mutable, inner } => {
-                v.write(if *mutable { "&mut " } else { "&" });
+            TypeNode::Ref {
+                lifetime,
+                mutable,
+                inner,
+            } => {
+                v.write("&");
+                v.lifetime_prefix(lifetime);
+                if *mutable {
+                    v.write("mut ");
+                }
                 v.ty(inner);
             }
             TypeNode::Pointer(inner) => {
@@ -49,13 +67,25 @@ impl Visualize for TypeNode {
                 }
                 v.write(")");
             }
-            TypeNode::Array { kind, element } => {
+            TypeNode::Array {
+                kind,
+                lifetime,
+                element,
+            } => {
                 match kind {
                     ArrayKind::Fixed(len) => v.write(&format!("[{len}]")),
                     ArrayKind::Inferred => v.write("[_]"),
                     ArrayKind::NoLen => v.write("[]"),
-                    ArrayKind::RefSlice => v.write("[&]"),
-                    ArrayKind::MutRefSlice => v.write("[&mut]"),
+                    ArrayKind::RefSlice | ArrayKind::MutRefSlice => {
+                        v.write("[&");
+                        if let Some(lifetime) = lifetime {
+                            lifetime.visualize(v);
+                        }
+                        if matches!(kind, ArrayKind::MutRefSlice) {
+                            v.write(if lifetime.is_some() { " mut" } else { "mut" });
+                        }
+                        v.write("]");
+                    }
                     ArrayKind::Dynamic => v.write("[dyn]"),
                 }
                 v.ty(element);

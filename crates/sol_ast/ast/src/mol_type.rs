@@ -1,4 +1,6 @@
 use tokenizer::token::{Ident, internal_type::InternalType};
+
+use crate::Lifetime;
 use utils::{
     collections::{array::Arr, shared_str::SharedStr},
     impl_sol_ids,
@@ -12,12 +14,16 @@ pub enum TypeNode {
     Custom(SharedStr),
     Internal(InternalType),
     /// A named type with arguments: `List<int>`, `Map<str, List<int>>`.
+    ///
+    /// Lifetime arguments come first: `Entry<'a, int>`.
     Generic {
         name: SharedStr,
+        lifetimes: Arr<Lifetime>,
         args: Arr<TypeNode>,
     },
-    /// `&T` / `&mut T`
+    /// `&T` / `&mut T`, with an optional lifetime: `&'a T`, `&'a mut T`
     Ref {
+        lifetime: Option<Lifetime>,
         mutable: bool,
         inner: Box<TypeNode>,
     },
@@ -30,6 +36,8 @@ pub enum TypeNode {
     /// `[3]int`, `[_]int`, `[]int`, `[&]int`, `[&mut]int`, `[dyn]int`
     Array {
         kind: ArrayKind,
+        /// `[&'a]int` and `[&'a mut]int`: only for `RefSlice` and `MutRefSlice`
+        lifetime: Option<Lifetime>,
         element: Box<TypeNode>,
     },
 }

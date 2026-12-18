@@ -57,6 +57,7 @@ fn parse_type<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
             parser.cursor().bump();
             let inner = reference(parser)?;
             Ok(TypeNode::Ref {
+                lifetime: None,
                 mutable: false,
                 inner: Box::new(inner),
             })
@@ -86,7 +87,11 @@ fn reference<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
 ) -> AbortResult<TypeNode> {
     let mutable = parser.cursor().eat(&TokenKind::Keyword(Keyword::Mut));
     let inner = Box::new(ty(parser)?);
-    Ok(TypeNode::Ref { mutable, inner })
+    Ok(TypeNode::Ref {
+        lifetime: None,
+        mutable,
+        inner,
+    })
 }
 
 /// After the name: `Name` or `Name<args>`.
@@ -101,6 +106,7 @@ fn named<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
     let args = type_arguments(parser)?;
     Ok(TypeNode::Generic {
         name: name.str,
+        lifetimes: Arr::new(),
         args,
     })
 }
@@ -210,5 +216,9 @@ fn array<'source, 'sinks, P: HasCursor<'source, 'sinks>>(parser: &mut P) -> Abor
 
     expect_symbol(parser.cursor(), Symbol::SquareClose)?;
     let element = Box::new(ty(parser)?);
-    Ok(TypeNode::Array { kind, element })
+    Ok(TypeNode::Array {
+        kind,
+        lifetime: None,
+        element,
+    })
 }

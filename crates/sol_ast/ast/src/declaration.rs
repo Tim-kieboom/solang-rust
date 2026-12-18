@@ -4,19 +4,25 @@
 use tokenizer::token::Ident;
 use utils::collections::array::Arr;
 
-use crate::{BodyId, ExpressionId, FunctionSignature, Generic, TupleField, TypeNode, Visibility};
+use crate::{
+    Attribute, BodyId, ExpressionId, FunctionSignature, Generic, LifetimeParameter, TupleField,
+    TypeNode, Visibility,
+};
 
 /// `struct Data<T>(text str, mut(crate) value int = 1)`
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct StructDeclaration {
+    pub attributes: Arr<Attribute>,
     pub visibility: Visibility,
     pub name: Ident,
+    pub lifetimes: Arr<LifetimeParameter>,
     pub generics: Arr<Generic>,
     pub fields: Arr<StructField>,
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct StructField {
+    pub attributes: Arr<Attribute>,
     /// Who can read the field (`pub`, `pub(crate)`, ...).
     pub visibility: Visibility,
     /// Who can write the field: `mut(crate)` is `PubCrate`, `mut(super)` is `PubSuper`; `Private` without `mut`.
@@ -29,6 +35,7 @@ pub struct StructField {
 /// `union Shape(Empty, Circle(int), Rect{w int, h int})`
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct UnionDeclaration {
+    pub attributes: Arr<Attribute>,
     pub visibility: Visibility,
     pub name: Ident,
     pub variants: Arr<UnionVariant>,
@@ -36,6 +43,7 @@ pub struct UnionDeclaration {
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct UnionVariant {
+    pub attributes: Arr<Attribute>,
     pub name: Ident,
     pub kind: VariantKind,
 }
@@ -53,6 +61,7 @@ pub enum VariantKind {
 /// `enum Color as u8 (Red = 1, Green)`
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct EnumDeclaration {
+    pub attributes: Arr<Attribute>,
     pub visibility: Visibility,
     pub name: Ident,
     /// The type of the values (`as u8`).
@@ -62,6 +71,7 @@ pub struct EnumDeclaration {
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct EnumVariant {
+    pub attributes: Arr<Attribute>,
     pub name: Ident,
     pub value: Option<ExpressionId>,
 }
@@ -69,6 +79,7 @@ pub struct EnumVariant {
 /// `trait Name { method signatures, with or without a default body }`
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct TraitDeclaration {
+    pub attributes: Arr<Attribute>,
     pub visibility: Visibility,
     pub name: Ident,
     pub methods: Arr<TraitMethod>,

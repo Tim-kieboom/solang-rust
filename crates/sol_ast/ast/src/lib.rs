@@ -1,16 +1,20 @@
+mod attribute;
 mod declaration;
 mod error;
 mod expression;
 mod import;
+mod lifetime;
 mod mol_type;
 mod statement;
 pub mod visualize;
 use std::{path::Path, sync::Arc};
 
+pub use crate::attribute::*;
 pub use crate::declaration::*;
 pub use crate::error::*;
 pub use crate::expression::*;
 pub use crate::import::*;
+pub use crate::lifetime::*;
 pub use crate::mol_type::*;
 pub use crate::statement::*;
 
@@ -63,6 +67,8 @@ pub struct Package {
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct File {
     pub id: FileId,
+    /// `#![..]` and `//!` at the top of the file.
+    pub attributes: Arr<Attribute>,
     pub imports: Arr<Import>,
     pub items: Arr<StatementId>,
 }

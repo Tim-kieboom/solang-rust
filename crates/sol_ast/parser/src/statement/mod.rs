@@ -10,9 +10,10 @@ mod tests;
 pub(crate) use pattern::{binding_pattern, declare_pattern, modifier};
 
 use ast::{
-    BinaryOperatorKind, BodyId, Declare, Expression, ExpressionId, ExpressionKind, FaultKind,
+    AssignOp, BinaryOperatorKind, BodyId, Declare, Expression, ExpressionId, ExpressionKind, FaultKind,
     Function, FunctionId, Spanned, Statement, StatementId, StatementKind, TypeModifier, Visibility,
 };
+use utils::collections::array::Arr;
 use tokenizer::{
     Cursor,
     token::{TokenKind, keyword::Keyword, symbol::Symbol},
@@ -204,6 +205,7 @@ pub(crate) fn declare<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
 
     let span = start.combine(parser.span_of(right));
     let declare = Declare {
+        attributes: Arr::new(),
         is_public: visibility != Visibility::Private,
         right,
         pattern,
@@ -275,7 +277,11 @@ fn assignment<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
 
     finish_statement(parser.cursor())?;
     let span = parser.span_of(left).combine(parser.span_of(right));
-    Ok(parser.alloc_statement(Spanned::new(StatementKind::Assign { left, right }, span)))
+    Ok(parser.alloc_statement(Spanned::new(StatementKind::Assign {
+                left,
+                op: AssignOp::Assign,
+                right,
+            }, span)))
 }
 
 /// A variable, a field, an index or a dereference can be assigned to.
@@ -316,8 +322,11 @@ fn jump_statement<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
 ) -> AbortResult<StatementId> {
     let token = parser.cursor().bump();
     let kind = match token.kind {
-        TokenKind::Keyword(Keyword::Break) => ExpressionKind::Break,
-        _ => ExpressionKind::Continue,
+        TokenKind::Keyword(Keyword::Break) => ExpressionKind::Break {
+            label: None,
+            value: None,
+        },
+        _ => ExpressionKind::Continue { label: None },
     };
 
     let cursor = parser.cursor();

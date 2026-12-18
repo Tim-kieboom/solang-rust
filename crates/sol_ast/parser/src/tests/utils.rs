@@ -63,8 +63,12 @@ impl<'src, 'a> Host<'src, 'a> {
                 if *ends_semicolon { ";" } else { "" },
                 expression(*value)
             ),
-            StatementKind::Assign { left, right } => {
-                format!("(assign {} {})", expression(*left), expression(*right))
+            StatementKind::Assign { left, op, right } => {
+                let op = match op {
+                    ast::AssignOp::Assign => String::new(),
+                    other => format!("{} ", other.as_str()),
+                };
+                format!("(assign {op}{} {})", expression(*left), expression(*right))
             }
             StatementKind::Return { value } => match value {
                 Some(value) => format!("(return {})", expression(*value)),
@@ -320,13 +324,25 @@ pub fn show_type(ty: &TypeNode) -> String {
     match ty {
         TypeNode::Custom(name) => name.to_string(),
         TypeNode::Internal(internal) => internal.as_str().to_string(),
-        TypeNode::Generic { name, args } => {
-            let args: Vec<_> = args.iter().map(show_type).collect();
+        TypeNode::Generic {
+            name,
+            lifetimes,
+            args,
+        } => {
+            let lifetimes = lifetimes.iter().map(|lifetime| format!("'{}", lifetime.name.as_str()));
+            let args: Vec<_> = lifetimes.chain(args.iter().map(show_type)).collect();
             format!("{}<{}>", &**name, args.join(","))
         }
-        TypeNode::Ref { mutable, inner } => {
+        TypeNode::Ref {
+            lifetime,
+            mutable,
+            inner,
+        } => {
+            let lifetime = lifetime
+                .as_ref()
+                .map_or(String::new(), |lifetime| format!("'{} ", lifetime.name.as_str()));
             format!(
-                "&{}{}",
+                "&{lifetime}{}{}",
                 if *mutable { "mut " } else { "" },
                 show_type(inner)
             )
@@ -343,13 +359,20 @@ pub fn show_type(ty: &TypeNode) -> String {
                 .collect();
             format!("({})", fields.join(","))
         }
-        TypeNode::Array { kind, element } => {
+        TypeNode::Array {
+            kind,
+            lifetime,
+            element,
+        } => {
+            let lifetime = lifetime
+                .as_ref()
+                .map_or(String::new(), |lifetime| format!("'{}", lifetime.name.as_str()));
             let kind = match kind {
                 ArrayKind::Fixed(length) => length.to_string(),
                 ArrayKind::Inferred => "_".to_string(),
                 ArrayKind::NoLen => String::new(),
-                ArrayKind::RefSlice => "&".to_string(),
-                ArrayKind::MutRefSlice => "&mut".to_string(),
+                ArrayKind::RefSlice => format!("&{lifetime}"),
+                ArrayKind::MutRefSlice => format!("&{lifetime}{}", if lifetime.is_empty() { "mut" } else { " mut" }),
                 ArrayKind::Dynamic => "dyn".to_string(),
             };
             format!("[{kind}]{}", show_type(element))
@@ -495,6 +518,16 @@ pub fn show(exprs: &IdArena<ExpressionId, Expression>, id: ExpressionId) -> Stri
             }
             format!("({})", parts.join(" "))
         }
+        ExpressionKind::Break { label, value } => {
+            let mut parts = vec!["Break".to_string()];
+            parts.extend(label.iter().map(|label| format!("'{}", label.name.as_str())));
+            parts.extend(value.map(s));
+            if parts.len() == 1 { parts.remove(0) } else { format!("({})", parts.join(" ")) }
+        }
+        ExpressionKind::Continue { label } => match label {
+            Some(label) => format!("(Continue '{})", label.name.as_str()),
+            None => "Continue".to_string(),
+        },
         other => format!("{other:?}"),
     }
 }

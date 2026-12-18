@@ -163,8 +163,11 @@ fn arm_body<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
             }
 
             match jump.kind {
-                TokenKind::Keyword(Keyword::Break) => ExpressionKind::Break,
-                _ => ExpressionKind::Continue,
+                TokenKind::Keyword(Keyword::Break) => ExpressionKind::Break {
+                    label: None,
+                    value: None,
+                },
+                _ => ExpressionKind::Continue { label: None },
             }
         }
         _ => return expression(parser),

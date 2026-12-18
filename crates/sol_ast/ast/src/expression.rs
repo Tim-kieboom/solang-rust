@@ -1,7 +1,7 @@
 use tokenizer::token::{Ident, Literal};
 use utils::{Precedence, collections::array::Arr, define_str_enum, impl_sol_ids, span::Span};
 
-use crate::{DeclarePattern, Spanned, StatementId, TypeNode};
+use crate::{DeclarePattern, Lifetime, Spanned, StatementId, TypeNode};
 
 impl_sol_ids!(ExpressionId, BodyId);
 
@@ -33,8 +33,20 @@ pub enum ExpressionKind {
     If(If),
     For(For),
     Match(Match),
-    Break,
-    Continue,
+    /// `break`, `break 'outer`, `break value`, `break 'outer value`
+    Break {
+        label: Option<Lifetime>,
+        value: Option<ExpressionId>,
+    },
+    /// `continue`, `continue 'outer`
+    Continue {
+        label: Option<Lifetime>,
+    },
+    /// `'name: { .. }`: a block that `break 'name value` leaves early (5.37)
+    Labeled {
+        label: Lifetime,
+        body: BodyId,
+    },
     /// `return [value]` as the whole body of a match arm. Anywhere else `return` is a statement
     /// (`StatementKind::Return`), so a pass that looks for returns must handle both.
     Return(Option<ExpressionId>),
@@ -111,6 +123,8 @@ pub enum IfBranch {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct For {
+    /// `'outer: for ..`
+    pub label: Option<Lifetime>,
     pub kind: ForKind,
     pub body: BodyId,
 }

@@ -90,6 +90,7 @@ pub(crate) fn generics_definition<'source, 'sinks, P: StatementHost<'source, 'si
         Ok(Generic {
             name,
             bounds: Arr::from_vec(bounds),
+            lifetime_bounds: Arr::new(),
         })
     })?;
 
@@ -265,6 +266,7 @@ fn parameter<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     };
 
     Ok(Parameter {
+        attributes: Arr::new(),
         mutable: Mutable::Immut,
         name,
         ty,
@@ -442,6 +444,8 @@ fn cast_rest<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     let span = span_since(parser, start);
     let signature = InnerFunctionSignature {
         span,
+        attributes: Arr::new(),
+        lifetimes: Arr::new(),
         name,
         kind: FunctionKind::Cast {
             ty: receiver.clone(),
@@ -483,12 +487,18 @@ pub(crate) fn signature_rest<'source, 'sinks, P: StatementHost<'source, 'sinks>>
     }
 
     let kind = match receiver {
-        Some(ty) => FunctionKind::Method { ty, this },
+        Some(ty) => FunctionKind::Method {
+            ty,
+            this,
+            this_lifetime: None,
+        },
         None => FunctionKind::Normal,
     };
 
     Ok(InnerFunctionSignature {
         span: start,
+        attributes: Arr::new(),
+        lifetimes: Arr::new(),
         name,
         kind,
         modifier,

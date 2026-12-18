@@ -10,6 +10,7 @@
 //! 2. statements/patterns are matched exhaustively, so the build tells you where to add it.
 //! 3. expressions have a fallback arm, an unhandled kind prints `/* unprinted: Kind */`.
 
+mod attribute;
 mod declaration;
 mod expression;
 mod file;

@@ -14,6 +14,7 @@ impl Visualize for Function {
 impl<'a> Visualizer<'a> {
     /// `name(a int) ret`, with `Type.` in front for a method when `with_receiver`.
     pub(super) fn signature(&mut self, signature: &InnerFunctionSignature, with_receiver: bool) {
+        self.attributes(&signature.attributes);
         match signature.modifier {
             crate::TypeModifier::Mut => (),
             crate::TypeModifier::Immut => self.write("immut "),
@@ -22,6 +23,7 @@ impl<'a> Visualizer<'a> {
 
         // `int.name(this, a int)` for methods, `name(a int)` otherwise
         let mut this = ThisType::NONE;
+        let mut this_lifetime = None;
         match &signature.kind {
             FunctionKind::Normal => (),
             // `Data.(name str)`: the return type is the type itself
@@ -37,23 +39,32 @@ impl<'a> Visualizer<'a> {
                 self.write(")");
                 return;
             }
-            FunctionKind::Method { ty, this: flags } => {
+            FunctionKind::Method {
+                ty,
+                this: flags,
+                this_lifetime: lifetime,
+            } => {
                 if with_receiver {
                     self.ty(ty);
                     self.write("::");
                 }
                 this = flags.clone();
+                this_lifetime = lifetime.clone();
             }
         }
 
         self.write(signature.name.as_str());
-        generics(self, &signature.generics);
+        generics(self, &signature.lifetimes, &signature.generics);
         self.write("(");
 
         let mut first = true;
         if this.contains(ThisType::HAS_THIS) {
             if this.contains(ThisType::HAS_REF) {
                 self.write("&");
+                if let Some(lifetime) = &this_lifetime {
+                    lifetime.visualize(self);
+                    self.write(" ");
+                }
             }
             if this.contains(ThisType::HAS_MUT) {
                 self.write("mut ");
@@ -77,23 +88,13 @@ impl<'a> Visualizer<'a> {
 impl Visualize for Generic {
     fn visualize(&self, v: &mut Visualizer<'_>) {
         v.write(self.name.as_str());
-        if self.bounds.is_empty() {
-            return;
-        }
-
-        v.write(": ");
-        let last_index = self.bounds.len().saturating_sub(1);
-        for (i, bound) in self.bounds.iter().enumerate() {
-            v.ty(bound);
-            if i != last_index {
-                v.write(" + ");
-            }
-        }
+        v.bounds(&self.bounds, &self.lifetime_bounds);
     }
 }
 
 impl Visualize for Parameter {
     fn visualize(&self, v: &mut Visualizer<'_>) {
+        v.attributes(&self.attributes);
         if self.mutable.is_mut() {
             v.write("mut ");
         }

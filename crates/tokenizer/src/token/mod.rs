@@ -10,7 +10,7 @@ use utils::{
 
 use crate::token::{internal_type::InternalType, keyword::Keyword, symbol::Symbol};
 
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Token {
     pub kind: TokenKind,
     pub span: Span,
@@ -174,7 +174,7 @@ impl Display for Literal {
                     StringKind::Format => "f",
                     StringKind::FormatArgs => "fstr",
                 };
-                format_args!("{tag}{:?}", literal_string.str).fmt(f)
+                format_args!("{tag}{:?}", &*literal_string.str).fmt(f)
             }
         }
     }

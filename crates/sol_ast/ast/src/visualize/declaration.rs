@@ -1,6 +1,6 @@
 use crate::{
-    EnumDeclaration, Generic, StructDeclaration, TraitDeclaration, UnionDeclaration, VariantKind,
-    Visibility,
+    EnumDeclaration, Generic, Lifetime, LifetimeParameter, StructDeclaration, TraitDeclaration,
+    TypeNode, UnionDeclaration, VariantKind, Visibility,
     visualize::{Visualize, Visualizer},
 };
 
@@ -14,36 +14,70 @@ fn visibility(v: &mut Visualizer<'_>, visibility: Visibility) {
     }
 }
 
-pub(super) fn generics(v: &mut Visualizer<'_>, generics: &[Generic]) {
-    if generics.is_empty() {
+/// `<'a, 'b: 'a, T: A + 'a>`: lifetimes first, nothing when both lists are empty.
+pub(super) fn generics(
+    v: &mut Visualizer<'_>,
+    lifetimes: &[LifetimeParameter],
+    generics: &[Generic],
+) {
+    if lifetimes.is_empty() && generics.is_empty() {
         return;
     }
 
     v.write("<");
-    for (index, generic) in generics.iter().enumerate() {
+    for (index, parameter) in lifetimes.iter().enumerate() {
         if index != 0 {
             v.write(", ");
         }
 
-        v.write(generic.name.as_str());
-        for (position, bound) in generic.bounds.iter().enumerate() {
+        parameter.lifetime.visualize(v);
+        for (position, outlived) in parameter.outlives.iter().enumerate() {
             v.write(if position == 0 { ": " } else { " + " });
-            v.ty(bound);
+            outlived.visualize(v);
         }
+    }
+
+    for (index, generic) in generics.iter().enumerate() {
+        if index != 0 || !lifetimes.is_empty() {
+            v.write(", ");
+        }
+
+        v.write(generic.name.as_str());
+        v.bounds(&generic.bounds, &generic.lifetime_bounds);
     }
     v.write(">");
 }
 
+impl Visualizer<'_> {
+    /// `: A + B + 'a` after a generic name, nothing without bounds.
+    pub(super) fn bounds(&mut self, types: &[TypeNode], lifetimes: &[Lifetime]) {
+        let mut first = true;
+        for bound in types {
+            self.write(if first { ": " } else { " + " });
+            first = false;
+            self.ty(bound);
+        }
+
+        for lifetime in lifetimes {
+            self.write(if first { ": " } else { " + " });
+            first = false;
+            lifetime.visualize(self);
+        }
+    }
+}
+
 impl Visualize for StructDeclaration {
     fn visualize(&self, v: &mut Visualizer<'_>) {
+        v.attributes(&self.attributes);
         visibility(v, self.visibility);
         v.write("struct ");
         v.write(self.name.as_str());
-        generics(v, &self.generics);
+        generics(v, &self.lifetimes, &self.generics);
         v.write("(");
         v.indented(|v| {
             for field in self.fields.iter() {
                 v.newline();
+                v.attributes(&field.attributes);
                 visibility(v, field.visibility);
                 match field.write_visibility {
                     Visibility::Private => (),
@@ -71,6 +105,7 @@ impl Visualize for StructDeclaration {
 
 impl Visualize for UnionDeclaration {
     fn visualize(&self, v: &mut Visualizer<'_>) {
+        v.attributes(&self.attributes);
         visibility(v, self.visibility);
         v.write("union ");
         v.write(self.name.as_str());
@@ -78,6 +113,7 @@ impl Visualize for UnionDeclaration {
         v.indented(|v| {
             for variant in self.variants.iter() {
                 v.newline();
+                v.attributes(&variant.attributes);
                 v.write(variant.name.as_str());
                 match &variant.kind {
                     VariantKind::Unit => (),
@@ -116,6 +152,7 @@ impl Visualize for UnionDeclaration {
 
 impl Visualize for EnumDeclaration {
     fn visualize(&self, v: &mut Visualizer<'_>) {
+        v.attributes(&self.attributes);
         visibility(v, self.visibility);
         v.write("enum ");
         v.write(self.name.as_str());
@@ -128,6 +165,7 @@ impl Visualize for EnumDeclaration {
         v.indented(|v| {
             for variant in self.variants.iter() {
                 v.newline();
+                v.attributes(&variant.attributes);
                 v.write(variant.name.as_str());
                 if let Some(value) = variant.value {
                     v.write(" = ");
@@ -145,6 +183,7 @@ impl Visualize for EnumDeclaration {
 
 impl Visualize for TraitDeclaration {
     fn visualize(&self, v: &mut Visualizer<'_>) {
+        v.attributes(&self.attributes);
         visibility(v, self.visibility);
         v.write("trait ");
         v.write(self.name.as_str());

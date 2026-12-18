@@ -20,9 +20,11 @@ impl Visualize for Statement {
             }
             StatementKind::Function(id) => v.function(*id),
             StatementKind::Declare(declare) => declare.visualize(v),
-            StatementKind::Assign { left, right } => {
+            StatementKind::Assign { left, op, right } => {
                 v.expression(*left);
-                v.write(" = ");
+                v.write(" ");
+                v.write(op.as_str());
+                v.write(" ");
                 v.expression(*right);
             }
             StatementKind::Return { value } => {
@@ -41,6 +43,7 @@ impl Visualize for Statement {
 
 impl Visualize for Declare {
     fn visualize(&self, v: &mut Visualizer<'_>) {
+        v.attributes(&self.attributes);
         if self.is_public {
             v.write("pub ");
         }

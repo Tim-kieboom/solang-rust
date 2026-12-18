@@ -38,6 +38,7 @@ pub(crate) fn struct_declaration<'source, 'sinks, P: StatementHost<'source, 'sin
     } else {
         TypeNode::Generic {
             name: name.str.clone(),
+            lifetimes: Arr::new(),
             args: Arr::from_vec(
                 generics
                     .iter()
@@ -48,8 +49,10 @@ pub(crate) fn struct_declaration<'source, 'sinks, P: StatementHost<'source, 'sin
     };
 
     let kind = StatementKind::Struct(StructDeclaration {
+        attributes: Arr::new(),
         visibility,
         name,
+        lifetimes: Arr::new(),
         generics: Arr::from_vec(generics),
         fields: Arr::from_vec(fields),
     });
@@ -84,6 +87,7 @@ fn struct_field<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     };
 
     Ok(StructField {
+        attributes: Arr::new(),
         visibility,
         write_visibility,
         name,
@@ -104,6 +108,7 @@ pub(crate) fn union_declaration<'source, 'sinks, P: StatementHost<'source, 'sink
 
     let receiver = TypeNode::Custom(name.str.clone());
     let kind = StatementKind::Union(UnionDeclaration {
+        attributes: Arr::new(),
         visibility,
         name,
         variants: Arr::from_vec(variants),
@@ -133,7 +138,11 @@ fn union_variant<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
         VariantKind::Unit
     };
 
-    Ok(UnionVariant { name, kind })
+    Ok(UnionVariant {
+        attributes: Arr::new(),
+        name,
+        kind,
+    })
 }
 
 /// `[vis] enum Name [as type] ( Variant [= value], ... ) [:: { methods }]`, at `pub` or `enum`.
@@ -157,11 +166,16 @@ pub(crate) fn enum_declaration<'source, 'sinks, P: StatementHost<'source, 'sinks
         } else {
             None
         };
-        Ok(EnumVariant { name, value })
+        Ok(EnumVariant {
+            attributes: Arr::new(),
+            name,
+            value,
+        })
     })?;
 
     let receiver = TypeNode::Custom(name.str.clone());
     let kind = StatementKind::Enum(EnumDeclaration {
+        attributes: Arr::new(),
         visibility,
         name,
         representation,
@@ -230,6 +244,7 @@ pub(crate) fn trait_declaration<'source, 'sinks, P: StatementHost<'source, 'sink
 
     let span = span_since(parser, start);
     let declaration = TraitDeclaration {
+        attributes: Arr::new(),
         visibility,
         name,
         methods: Arr::from_vec(methods),

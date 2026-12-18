@@ -6,7 +6,7 @@ use utils::{
 };
 
 use crate::{
-    BodyId, EnumDeclaration, ExpressionId, Mutable, Spanned, StructDeclaration, TraitDeclaration,
+    Attribute, BinaryOperatorKind, BodyId, EnumDeclaration, ExpressionId, Lifetime, LifetimeParameter, Mutable, Spanned, StructDeclaration, TraitDeclaration,
     TypeModifier, TypeNode, UnionDeclaration,
 };
 
@@ -24,8 +24,10 @@ pub enum StatementKind {
     },
     Function(FunctionId),
     Declare(Declare),
+    /// `left = right`, or a compound assignment `left += right` (`op` says which)
     Assign {
         left: ExpressionId,
+        op: AssignOp,
         right: ExpressionId,
     },
     Return {
@@ -39,6 +41,7 @@ pub enum StatementKind {
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Declare {
+    pub attributes: Arr<Attribute>,
     pub is_public: bool,
     pub right: ExpressionId,
     pub pattern: DeclarePattern,
@@ -55,9 +58,12 @@ pub type FunctionSignature = Arc<InnerFunctionSignature>;
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct InnerFunctionSignature {
     pub span: Span,
+    pub attributes: Arr<Attribute>,
     pub name: Ident,
     pub kind: FunctionKind,
     pub modifier: TypeModifier,
+    /// `<'a, 'b: 'a, T>`: the lifetimes come first
+    pub lifetimes: Arr<LifetimeParameter>,
     pub generics: Arr<Generic>,
     pub parameters: Arr<Parameter>,
     pub return_type: TypeNode,
@@ -69,6 +75,8 @@ pub struct Generic {
     pub name: Ident,
     /// `<T: A + B>` and `where T: A + B` both end up here.
     pub bounds: Arr<TypeNode>,
+    /// `T: 'a`: every reference inside `T` outlives `'a`
+    pub lifetime_bounds: Arr<Lifetime>,
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -77,6 +85,8 @@ pub enum FunctionKind {
     Method {
         ty: TypeNode,
         this: ThisType,
+        /// `&'a this`
+        this_lifetime: Option<Lifetime>,
     },
     /// `Type::This.(name str) body`: converts a value into `ty`. The signature has zero parameters (the
     /// default value) or one (the value to convert); the return type is `ty`.
@@ -140,6 +150,7 @@ impl ThisType {
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Parameter {
+    pub attributes: Arr<Attribute>,
     pub mutable: Mutable,
     pub name: Ident,
     pub ty: TypeNode,
@@ -172,6 +183,43 @@ define_symbols!(
     }
 );
 
+define_str_enum! {
+    /// `=` and the compound assignments. The parser keeps the operator instead of desugaring `a += b`.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+    pub enum AssignOp {
+        Assign => "=",
+        Add => "+=",
+        Sub => "-=",
+        Mul => "*=",
+        Div => "/=",
+        Rem => "%=",
+        And => "&=",
+        Or => "|=",
+        Xor => "^=",
+        ShiftLeft => "<<=",
+        ShiftRight => ">>=",
+    }
+}
+
+impl AssignOp {
+    /// The binary operator a compound assignment applies, `None` for `=`.
+    pub fn binary_operator(self) -> Option<BinaryOperatorKind> {
+        match self {
+            Self::Assign => None,
+            Self::Add => Some(BinaryOperatorKind::Add),
+            Self::Sub => Some(BinaryOperatorKind::Sub),
+            Self::Mul => Some(BinaryOperatorKind::Mul),
+            Self::Div => Some(BinaryOperatorKind::Div),
+            Self::Rem => Some(BinaryOperatorKind::Rem),
+            Self::And => Some(BinaryOperatorKind::And),
+            Self::Or => Some(BinaryOperatorKind::Or),
+            Self::Xor => Some(BinaryOperatorKind::Xor),
+            Self::ShiftLeft => Some(BinaryOperatorKind::ShiftLeft),
+            Self::ShiftRight => Some(BinaryOperatorKind::ShiftRight),
+        }
+    }
+}
+
 impl Function {
     pub fn new(signature: InnerFunctionSignature, body: BodyId) -> Self {
         Self {
@@ -182,8 +230,9 @@ impl Function {
 }
 
 impl Declare {
-    pub const fn new(kind: DeclareKind, right: ExpressionId) -> Self {
+    pub fn new(kind: DeclareKind, right: ExpressionId) -> Self {
         Self {
+            attributes: Arr::new(),
             is_public: false,
             right,
             pattern: DeclarePattern {

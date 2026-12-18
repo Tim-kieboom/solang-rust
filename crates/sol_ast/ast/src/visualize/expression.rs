@@ -52,8 +52,29 @@ impl Visualize for Expression {
             ExpressionKind::For(node) => node.visualize(v),
             ExpressionKind::If(node) => node.visualize(v),
             ExpressionKind::Match(node) => node.visualize(v),
-            ExpressionKind::Break => v.write("break"),
-            ExpressionKind::Continue => v.write("continue"),
+            ExpressionKind::Break { label, value } => {
+                v.write("break");
+                if let Some(label) = label {
+                    v.write(" ");
+                    label.visualize(v);
+                }
+                if let Some(value) = value {
+                    v.write(" ");
+                    v.expression(*value);
+                }
+            }
+            ExpressionKind::Continue { label } => {
+                v.write("continue");
+                if let Some(label) = label {
+                    v.write(" ");
+                    label.visualize(v);
+                }
+            }
+            ExpressionKind::Labeled { label, body } => {
+                label.visualize(v);
+                v.write(": ");
+                v.body(*body);
+            }
             ExpressionKind::Return(value) => {
                 v.write("return");
                 if let Some(value) = value {
@@ -192,6 +213,11 @@ impl Visualizer<'_> {
 
 impl Visualize for crate::For {
     fn visualize(&self, v: &mut Visualizer<'_>) {
+        if let Some(label) = &self.label {
+            label.visualize(v);
+            v.write(": ");
+        }
+
         v.write("for ");
         match &self.kind {
             ForKind::Loop => (),

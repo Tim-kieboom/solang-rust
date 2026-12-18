@@ -104,6 +104,7 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
             if self.at_cast_use() {
                 let ty = TypeNode::Generic {
                     name: name.str,
+                    lifetimes: Arr::new(),
                     args: generics,
                 };
                 return self.cast_use(ty, start);
@@ -357,7 +358,11 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
         }
 
         let body = block(self)?;
-        Ok(For { kind, body })
+        Ok(For {
+            label: None,
+            kind,
+            body,
+        })
     }
 
     /// `for {` and `for limit` have no head, unless that `{ ... }` is itself the head: `for { x } limit 5 { }`

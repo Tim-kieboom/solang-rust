@@ -49,6 +49,7 @@ pub fn parse_file(
     let items = item_list(&mut parser);
     Ok(File {
         id: file,
+        attributes: Arr::new(),
         imports: Arr::from_vec(items.imports),
         items: Arr::from_vec(items.statements),
     })

@@ -5,6 +5,11 @@ use crate::{
 
 impl Visualize for File {
     fn visualize(&self, v: &mut Visualizer<'_>) {
+        for attribute in self.attributes.iter() {
+            attribute.visualize(v);
+            v.newline();
+        }
+
         for import in self.imports.iter() {
             import.visualize(v);
             v.newline();

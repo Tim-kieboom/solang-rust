@@ -8,12 +8,24 @@ fn show(ty: &TypeNode) -> String {
     match ty {
         TypeNode::Custom(name) => name.to_string(),
         TypeNode::Internal(internal) => internal.as_str().to_string(),
-        TypeNode::Generic { name, args } => {
-            let args: Vec<_> = args.iter().map(show).collect();
+        TypeNode::Generic {
+            name,
+            lifetimes,
+            args,
+        } => {
+            let lifetimes = lifetimes.iter().map(|lifetime| format!("'{}", lifetime.name.as_str()));
+            let args: Vec<_> = lifetimes.chain(args.iter().map(show)).collect();
             format!("{}<{}>", &**name, args.join(","))
         }
-        TypeNode::Ref { mutable, inner } => {
-            format!("&{}{}", if *mutable { "mut " } else { "" }, show(inner))
+        TypeNode::Ref {
+            lifetime,
+            mutable,
+            inner,
+        } => {
+            let lifetime = lifetime
+                .as_ref()
+                .map_or(String::new(), |lifetime| format!("'{} ", lifetime.name.as_str()));
+            format!("&{lifetime}{}{}", if *mutable { "mut " } else { "" }, show(inner))
         }
         TypeNode::Pointer(inner) => format!("*{}", show(inner)),
         TypeNode::Tuple(items) => {
@@ -27,13 +39,20 @@ fn show(ty: &TypeNode) -> String {
                 .collect();
             format!("({})", fields.join(","))
         }
-        TypeNode::Array { kind, element } => {
+        TypeNode::Array {
+            kind,
+            lifetime,
+            element,
+        } => {
+            let lifetime = lifetime
+                .as_ref()
+                .map_or(String::new(), |lifetime| format!("'{}", lifetime.name.as_str()));
             let kind = match kind {
                 ArrayKind::Fixed(n) => n.to_string(),
                 ArrayKind::Inferred => "_".into(),
                 ArrayKind::NoLen => "".into(),
-                ArrayKind::RefSlice => "&".into(),
-                ArrayKind::MutRefSlice => "&mut".into(),
+                ArrayKind::RefSlice => format!("&{lifetime}"),
+                ArrayKind::MutRefSlice => format!("&{lifetime}{}", if lifetime.is_empty() { "mut" } else { " mut" }),
                 ArrayKind::Dynamic => "dyn".into(),
             };
             format!("[{kind}]{}", show(element))
