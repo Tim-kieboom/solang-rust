@@ -198,6 +198,9 @@ fn finish_declaration<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     receiver: &TypeNode,
     statements: &mut Vec<StatementId>,
 ) -> AbortResult {
+    // `statements` is shared with the earlier items of the file: the declaration goes in front of its own
+    // methods, which are added after this index
+    let declaration_index = statements.len();
     let cursor = parser.cursor();
     if !cursor.endline_before() && cursor.eat_symbol(Symbol::ColonColon) {
         method_block_body(parser, receiver, statements)?
@@ -210,9 +213,7 @@ fn finish_declaration<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     };
 
     let declaration = parser.alloc_statement(Spanned::new(kind, span));
-    let mut old_statements = vec![declaration];
-    std::mem::swap(&mut old_statements, statements);
-    statements.extend(old_statements);
+    statements.insert(declaration_index, declaration);
     Ok(())
 }
 
