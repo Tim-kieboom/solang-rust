@@ -1,4 +1,4 @@
-use crate::support::recover::*;
+use crate::{FaultCursor, support::recover::*};
 use ast::Fault;
 use tokenizer::{
     Cursor,
@@ -6,7 +6,7 @@ use tokenizer::{
 };
 use utils::{collections::shared_str::SharedStrFactory, span::FileId};
 
-fn with<R>(src: &str, f: impl FnOnce(&mut Cursor<Fault>) -> R) -> R {
+fn with<R>(src: &str, f: impl FnOnce(&mut FaultCursor) -> R) -> R {
     let mut factory = SharedStrFactory::new();
     let mut faults: Vec<Fault> = vec![];
     let mut cursor = Cursor::new(src.as_bytes(), FileId::ERROR, &mut factory, &mut faults);
@@ -14,7 +14,7 @@ fn with<R>(src: &str, f: impl FnOnce(&mut Cursor<Fault>) -> R) -> R {
 }
 
 /// Tokens left after recovery, as source-like text (identifiers as their text).
-fn rest(c: &mut Cursor<Fault>) -> String {
+fn rest(c: &mut FaultCursor) -> String {
     let mut out = vec![];
     while !c.at_endfile() {
         out.push(c.bump().kind.to_string());

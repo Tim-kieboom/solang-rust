@@ -8,18 +8,16 @@ use tokenizer::{
 };
 use utils::span::Span;
 
-use crate::{Abort, AbortResult, Report};
-
-type Cur<'source, 'sinks> = Cursor<'source, 'sinks, Fault>;
+use crate::{Abort, AbortResult, FaultCursor, Report};
 
 /// An `Invalid` token is the lexer's way of saying it already recorded a fault for these characters; the
 /// parser must not add a second, less helpful one ("expected an expression but found Invalid(0)").
-fn at_invalid(cursor: &mut Cur) -> bool {
+fn at_invalid(cursor: &mut FaultCursor) -> bool {
     matches!(cursor.kind(), TokenKind::Invalid(_))
 }
 
 /// Records "expected `what` but found `<current token>`" and returns the `Abort`.
-pub(crate) fn expected(cursor: &mut Cur, what: &str) -> Abort {
+pub(crate) fn expected(cursor: &mut FaultCursor, what: &str) -> Abort {
     if at_invalid(cursor) {
         return Abort;
     }
@@ -33,7 +31,7 @@ pub(crate) fn expected(cursor: &mut Cur, what: &str) -> Abort {
 }
 
 /// Records "expected one of `,`, `close`".
-pub(crate) fn expected_one_of(cursor: &mut Cur, close: &str) -> Abort {
+pub(crate) fn expected_one_of(cursor: &mut FaultCursor, close: &str) -> Abort {
     if at_invalid(cursor) {
         return Abort;
     }
@@ -47,18 +45,18 @@ pub(crate) fn expected_one_of(cursor: &mut Cur, close: &str) -> Abort {
 }
 
 /// Records `kind` as a fault at the current token and returns the `Abort`.
-pub(crate) fn fault_here(cursor: &mut Cur, kind: FaultKind) -> Abort {
+pub(crate) fn fault_here(cursor: &mut FaultCursor, kind: FaultKind) -> Abort {
     let span = cursor.span();
     cursor.faults_mut().error(kind, span)
 }
 
 /// Records `kind` as a fault at `span` and returns the `Abort`.
-pub(crate) fn fault_at(cursor: &mut Cur, kind: impl Into<FaultKind>, span: Span) -> Abort {
+pub(crate) fn fault_at(cursor: &mut FaultCursor, kind: impl Into<FaultKind>, span: Span) -> Abort {
     cursor.faults_mut().error(kind, span)
 }
 
 /// Consumes `symbol`, or records a fault and returns `Abort` (nothing consumed).
-pub(crate) fn expect_symbol(cursor: &mut Cur, symbol: Symbol) -> AbortResult<Token> {
+pub(crate) fn expect_symbol(cursor: &mut FaultCursor, symbol: Symbol) -> AbortResult<Token> {
     if cursor.at_symbol(symbol) {
         return Ok(cursor.bump());
     }
@@ -67,7 +65,7 @@ pub(crate) fn expect_symbol(cursor: &mut Cur, symbol: Symbol) -> AbortResult<Tok
 }
 
 /// Consumes an identifier, or records a fault and returns `Abort` (nothing consumed).
-pub(crate) fn expect_ident(cursor: &mut Cur) -> AbortResult<Ident> {
+pub(crate) fn expect_ident(cursor: &mut FaultCursor) -> AbortResult<Ident> {
     if matches!(cursor.kind(), TokenKind::Ident(_))
         && let TokenKind::Ident(ident) = cursor.bump().kind
     {

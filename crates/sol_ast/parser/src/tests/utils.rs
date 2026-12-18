@@ -14,10 +14,13 @@ use utils::{
     span::{FileId, Span},
 };
 
-use crate::{AbortResult, Depth, ExpressionHost, HasCursor, StatementHost, call_args, expression};
+use crate::{
+    AbortResult, Depth, ExpressionHost, FaultCursor, HasCursor, StatementHost, call_args,
+    expression,
+};
 
-pub struct Host<'src, 'a> {
-    pub cur: Cursor<'src, 'a, Fault>,
+pub struct Host<'source, 'sinks> {
+    pub cur: FaultCursor<'source, 'sinks>,
     pub depth: Depth,
     pub exprs: IdArena<ExpressionId, Expression>,
     pub statements: IdArena<StatementId, Statement>,
@@ -25,7 +28,7 @@ pub struct Host<'src, 'a> {
     pub functions: IdArena<FunctionId, Function>,
 }
 
-impl<'src, 'a> StatementHost<'src, 'a> for Host<'src, 'a> {
+impl<'source, 'sinks> StatementHost<'source, 'sinks> for Host<'source, 'sinks> {
     fn alloc_statement(&mut self, statement: Statement) -> StatementId {
         self.statements.alloc(statement)
     }
@@ -47,7 +50,7 @@ impl<'src, 'a> StatementHost<'src, 'a> for Host<'src, 'a> {
     }
 }
 
-impl<'src, 'a> Host<'src, 'a> {
+impl<'source, 'sinks> Host<'source, 'sinks> {
     pub fn show_expression(&self, id: ExpressionId) -> String {
         show(&self.exprs, id)
     }
@@ -329,7 +332,9 @@ pub fn show_type(ty: &TypeNode) -> String {
             lifetimes,
             args,
         } => {
-            let lifetimes = lifetimes.iter().map(|lifetime| format!("'{}", lifetime.name.as_str()));
+            let lifetimes = lifetimes
+                .iter()
+                .map(|lifetime| format!("'{}", lifetime.name.as_str()));
             let args: Vec<_> = lifetimes.chain(args.iter().map(show_type)).collect();
             format!("{}<{}>", &**name, args.join(","))
         }
@@ -338,9 +343,9 @@ pub fn show_type(ty: &TypeNode) -> String {
             mutable,
             inner,
         } => {
-            let lifetime = lifetime
-                .as_ref()
-                .map_or(String::new(), |lifetime| format!("'{} ", lifetime.name.as_str()));
+            let lifetime = lifetime.as_ref().map_or(String::new(), |lifetime| {
+                format!("'{} ", lifetime.name.as_str())
+            });
             format!(
                 "&{lifetime}{}{}",
                 if *mutable { "mut " } else { "" },
@@ -364,15 +369,18 @@ pub fn show_type(ty: &TypeNode) -> String {
             lifetime,
             element,
         } => {
-            let lifetime = lifetime
-                .as_ref()
-                .map_or(String::new(), |lifetime| format!("'{}", lifetime.name.as_str()));
+            let lifetime = lifetime.as_ref().map_or(String::new(), |lifetime| {
+                format!("'{}", lifetime.name.as_str())
+            });
             let kind = match kind {
                 ArrayKind::Fixed(length) => length.to_string(),
                 ArrayKind::Inferred => "_".to_string(),
                 ArrayKind::NoLen => String::new(),
                 ArrayKind::RefSlice => format!("&{lifetime}"),
-                ArrayKind::MutRefSlice => format!("&{lifetime}{}", if lifetime.is_empty() { "mut" } else { " mut" }),
+                ArrayKind::MutRefSlice => format!(
+                    "&{lifetime}{}",
+                    if lifetime.is_empty() { "mut" } else { " mut" }
+                ),
                 ArrayKind::Dynamic => "dyn".to_string(),
             };
             format!("[{kind}]{}", show_type(element))
@@ -520,9 +528,17 @@ pub fn show(exprs: &IdArena<ExpressionId, Expression>, id: ExpressionId) -> Stri
         }
         ExpressionKind::Break { label, value } => {
             let mut parts = vec!["Break".to_string()];
-            parts.extend(label.iter().map(|label| format!("'{}", label.name.as_str())));
+            parts.extend(
+                label
+                    .iter()
+                    .map(|label| format!("'{}", label.name.as_str())),
+            );
             parts.extend(value.map(s));
-            if parts.len() == 1 { parts.remove(0) } else { format!("({})", parts.join(" ")) }
+            if parts.len() == 1 {
+                parts.remove(0)
+            } else {
+                format!("({})", parts.join(" "))
+            }
         }
         ExpressionKind::Continue { label } => match label {
             Some(label) => format!("(Continue '{})", label.name.as_str()),

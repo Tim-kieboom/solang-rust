@@ -12,7 +12,8 @@ use utils::{
 };
 
 use crate::{
-    AbortResult, Depth, ExpressionHost, HasCursor, StatementHost, StructLiterals, item_list,
+    AbortResult, Depth, ExpressionHost, FaultCursor, HasCursor, StatementHost, StructLiterals,
+    item_list,
 };
 
 /// Parses one file into the arenas of crate `crate_id` and returns its items.
@@ -57,7 +58,7 @@ pub fn parse_file(
 
 /// The parser of one file. Its own productions are in `expression/primary.rs`; the rest are free functions in the modules.
 pub struct FileParser<'source, 'sinks> {
-    pub(crate) cursor: Cursor<'source, 'sinks, Fault>,
+    pub(crate) cursor: FaultCursor<'source, 'sinks>,
     pub(crate) depth: Depth,
     struct_literals: StructLiterals,
     pub(crate) expressions: &'sinks mut IdArena<ExpressionId, Expression>,
@@ -86,7 +87,7 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
 }
 
 impl<'source, 'sinks> HasCursor<'source, 'sinks> for FileParser<'source, 'sinks> {
-    fn cursor(&mut self) -> &mut Cursor<'source, 'sinks, Fault> {
+    fn cursor(&mut self) -> &mut FaultCursor<'source, 'sinks> {
         &mut self.cursor
     }
 

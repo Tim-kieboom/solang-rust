@@ -1,8 +1,7 @@
-use crate::support::classify::*;
+use crate::{FaultCursor, support::classify::*};
 use ast::Fault;
 use tokenizer::Cursor;
 use utils::{collections::shared_str::SharedStrFactory, span::FileId};
-type FaultCursor<'src, 'a> = Cursor<'src, 'a, Fault>;
 
 fn with<R>(src: &str, f: impl FnOnce(&mut FaultCursor) -> R) -> R {
     let mut factory = SharedStrFactory::new();

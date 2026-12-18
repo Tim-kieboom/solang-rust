@@ -1,9 +1,9 @@
-use crate::support::limits::*;
+use crate::{FaultCursor, support::limits::*};
 use ast::Fault;
 use tokenizer::Cursor;
 use utils::{collections::shared_str::SharedStrFactory, span::FileId};
 
-fn with<R>(src: &str, f: impl FnOnce(&mut Cursor<Fault>) -> R) -> R {
+fn with<R>(src: &str, f: impl FnOnce(&mut FaultCursor) -> R) -> R {
     let mut factory = SharedStrFactory::new();
     let mut faults: Vec<Fault> = vec![];
     let mut cursor = Cursor::new(src.as_bytes(), FileId::ERROR, &mut factory, &mut faults);

@@ -10,13 +10,13 @@ use tokenizer::{
 };
 
 use crate::{
-    Abort, AbortResult, Depth, Progress, Report, recover_list,
+    Abort, AbortResult, Depth, FaultCursor, Progress, Report, recover_list,
     support::expect::{expected, expected_one_of},
 };
 
 /// Whatever the parser is, the list helper only needs its cursor.
 pub(crate) trait HasCursor<'source, 'sinks> {
-    fn cursor(&mut self) -> &mut Cursor<'source, 'sinks, Fault>;
+    fn cursor(&mut self) -> &mut FaultCursor<'source, 'sinks>;
 
     /// The recursion guard of this parse.
     fn depth(&mut self) -> &mut Depth;
@@ -103,7 +103,7 @@ where
 
 /// After an item: eats the `,` and returns whether one was found. Two items without a comma (`f(1 2)`) are
 /// a fault, and the list skips to the next `,` or the closer.
-fn separator(cursor: &mut Cursor<'_, '_, Fault>, close: Symbol) -> bool {
+fn separator(cursor: &mut FaultCursor, close: Symbol) -> bool {
     if cursor.eat_symbol(Symbol::Comma) {
         return true;
     }
@@ -126,7 +126,7 @@ fn at_close(cursor: &Cursor<'_, '_, Fault>, close: Symbol) -> bool {
     }
 }
 
-fn eat_close(cursor: &mut Cursor<'_, '_, Fault>, close: Symbol) {
+fn eat_close(cursor: &mut FaultCursor, close: Symbol) {
     if close == Symbol::Greater {
         cursor.eat_closing_angle();
     } else {

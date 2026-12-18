@@ -4,20 +4,20 @@ use ast::{
     BodyId, FaultKind, Function, FunctionKind, Generic, InnerFunctionSignature, Mutable, Parameter,
     Spanned, StatementId, StatementKind, ThisType, TypeModifier, TypeNode, Visibility,
 };
-use tokenizer::{
-    Cursor,
-    token::{Ident, TokenKind, internal_type::InternalType, keyword::Keyword, symbol::Symbol},
+use tokenizer::token::{
+    Ident, TokenKind, internal_type::InternalType, keyword::Keyword, symbol::Symbol,
 };
 use utils::{collections::array::Arr, span::Span};
 
-use crate::statement::{arrow_body, block, finish_statement};
 use crate::{
     Abort, AbortResult, HasCursor, Progress, Report, Scope, StatementHost, cast_starts_at,
     expect_ident, expect_symbol, expected, expression, fault_at, fault_here, is_super,
     is_this_type, list, modifier, recover_item, starts_type, ty,
 };
-
-type SourceCursor<'source, 'sinks> = Cursor<'source, 'sinks, ast::Fault>;
+use crate::{
+    FaultCursor,
+    statement::{arrow_body, block, finish_statement},
+};
 
 /// Where a free function sits. A nested function (inside a body) cannot have a visibility.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -27,7 +27,7 @@ pub(crate) enum FunctionScope {
 }
 
 /// `pub`, `pub(crate)`, `pub(super)`, or nothing (private).
-pub(crate) fn visibility(cursor: &mut SourceCursor) -> AbortResult<Visibility> {
+pub(crate) fn visibility(cursor: &mut FaultCursor) -> AbortResult<Visibility> {
     if !cursor.eat(&TokenKind::Keyword(Keyword::Pub)) {
         return Ok(Visibility::Private);
     }
@@ -37,7 +37,7 @@ pub(crate) fn visibility(cursor: &mut SourceCursor) -> AbortResult<Visibility> {
 
 /// `(crate)` or `(super)`, after `pub` or `mut`. `None` (nothing consumed) when the `(` is not one of those:
 /// it belongs to what comes next (`pub (int, int) a`).
-pub(crate) fn visibility_restriction(cursor: &mut SourceCursor) -> AbortResult<Option<Visibility>> {
+pub(crate) fn visibility_restriction(cursor: &mut FaultCursor) -> AbortResult<Option<Visibility>> {
     let restricted = cursor.at_symbol(Symbol::RoundOpen)
         && match &cursor.nth(1).kind {
             TokenKind::Keyword(Keyword::Crate) => true,
@@ -58,7 +58,7 @@ pub(crate) fn visibility_restriction(cursor: &mut SourceCursor) -> AbortResult<O
 }
 
 /// `[mut | const]`. `mut` is the default for a function and is redundant: it is a warning, not a fault.
-pub(crate) fn function_modifier(cursor: &mut SourceCursor) -> TypeModifier {
+pub(crate) fn function_modifier(cursor: &mut FaultCursor) -> TypeModifier {
     let span = cursor.span();
     match modifier(cursor) {
         TypeModifier::Mut => {
@@ -221,7 +221,7 @@ fn parameters<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
 }
 
 /// `this`, `&this` or `&mut this`; consumes them and returns the flags, or `None` (nothing consumed).
-pub(super) fn this_parameter(cursor: &mut SourceCursor) -> Option<ThisType> {
+pub(super) fn this_parameter(cursor: &mut FaultCursor) -> Option<ThisType> {
     let is_this = |kind: &TokenKind| matches!(kind, TokenKind::Keyword(Keyword::This));
     if is_this(cursor.kind()) {
         cursor.bump();

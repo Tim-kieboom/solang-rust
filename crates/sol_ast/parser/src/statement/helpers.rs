@@ -1,0 +1,92 @@
+use ast::{
+    BodyId, ExpressionId, ExpressionKind, FaultKind, Function, FunctionId, Statement, StatementId,
+};
+use tokenizer::token::{TokenKind, keyword::Keyword, symbol::Symbol};
+use utils::span::Span;
+
+use crate::{AbortResult, ExpressionHost, FaultCursor, fault_here};
+
+pub(super) const PUB: TokenKind = TokenKind::Keyword(Keyword::Pub);
+
+/// What the statement helpers need from the parser, on top of the expression helpers.
+pub(crate) trait StatementHost<'source, 'sinks>: ExpressionHost<'source, 'sinks> {
+    fn alloc_statement(&mut self, statement: Statement) -> StatementId;
+
+    fn alloc_body(&mut self, statements: Vec<StatementId>, span: Span) -> BodyId;
+
+    fn alloc_function(&mut self, function: Function) -> FunctionId;
+
+    /// A copy of the expression, to look at its shape (is it a place?).
+    fn expression_kind(&mut self, id: ExpressionId) -> ExpressionKind;
+}
+
+/// A statement ends at `;`, at the `}` of the enclosing block, at the end of the file, or in front of a token
+/// that starts a new line (GRAMMAR 1.2).
+pub(crate) fn at_statement_end(cursor: &FaultCursor) -> bool {
+    cursor.at_symbol(Symbol::SemiColon)
+        || cursor.at_symbol(Symbol::CurlyClose)
+        || cursor.at_endfile()
+        || cursor.endline_before()
+}
+
+/// Ends the statement that was just parsed. Consumes a `;` (and returns `true`); a newline, `}` or the end of the
+/// file also end it (`false`). Anything else is a fault: two statements on one line need a `;`.
+///
+/// A `;` is only valid between two statements on one line (`a(); b()`). Anything else, like a `;` at the end
+/// of a line, is a [`FaultKind::MisplacedSemicolon`] (recorded; the statement is kept).
+pub(crate) fn finish_statement(cursor: &mut FaultCursor) -> AbortResult<bool> {
+    finish(cursor, TailSemicolon::Forbidden)
+}
+
+/// Like [`finish_statement`] for a statement that can be the last expression of a block: a `;` in front of the
+/// closing `}` is valid there (`{ call(); }` is a block with value none).
+pub(crate) fn finish_tail_statement(cursor: &mut FaultCursor) -> AbortResult<bool> {
+    finish(cursor, TailSemicolon::Allowed)
+}
+
+/// Where a declaration sits: a local variable, or a global at the top level of a file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DeclareScope {
+    /// Visibility is not allowed.
+    Local,
+    /// Must be `const` (GRAMMAR 2.5); visibility is allowed.
+    Global,
+}
+
+/// Whether a `;` directly in front of the `}` of the block is valid.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum TailSemicolon {
+    Allowed,
+    Forbidden,
+}
+
+pub(super) fn finish(cursor: &mut FaultCursor, tail: TailSemicolon) -> AbortResult<bool> {
+    if cursor.at_symbol(Symbol::SemiColon) {
+        if !semicolon_is_valid(cursor, tail) {
+            let _ = fault_here(cursor, FaultKind::MisplacedSemicolon);
+        }
+
+        cursor.bump();
+        return Ok(true);
+    }
+
+    if at_statement_end(cursor) {
+        return Ok(false);
+    }
+
+    Err(fault_here(cursor, FaultKind::ExpectedStatementEnd))
+}
+
+/// At a `;`: it separates two statements on one line, or closes a block tail.
+pub(super) fn semicolon_is_valid(cursor: &mut FaultCursor, tail: TailSemicolon) -> bool {
+    let next = cursor.nth(1);
+    let before_closer = matches!(next.kind, TokenKind::Symbol(Symbol::CurlyClose));
+    if before_closer {
+        return tail == TailSemicolon::Allowed;
+    }
+
+    // `;;` is reported once, as an empty statement
+    let next_is_semicolon = matches!(next.kind, TokenKind::Symbol(Symbol::SemiColon));
+    let starts_statement = !matches!(next.kind, TokenKind::EndFile);
+    (starts_statement && !next.nl_before) || next_is_semicolon
+}

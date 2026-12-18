@@ -1,0 +1,79 @@
+use ast::{AssignType, BinaryOperatorKind, Expression, ExpressionId};
+use tokenizer::token::{TokenKind, symbol::Symbol};
+use utils::span::Span;
+
+use crate::{AbortResult, HasCursor};
+
+/// Whether `Name { .. }` may be read as a struct literal at this point.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum StructLiterals {
+    Allowed,
+    /// In the head of an `if`, `for` or `match`, where `name {` starts the body.
+    Forbidden,
+}
+
+/// What the expression helpers need from the parser.
+pub(crate) trait ExpressionHost<'source, 'sinks>: HasCursor<'source, 'sinks> {
+    fn alloc_expression(&mut self, expression: Expression) -> ExpressionId;
+
+    fn span_of(&mut self, id: ExpressionId) -> Span;
+
+    /// One expression leaf: literal, name (with its call), `this`, `(expr)`, block, `if` / `for` / `match`,
+    /// array / tuple / struct literal. Must consume at least one token or record a fault.
+    fn primary(&mut self) -> AbortResult<ExpressionId>;
+
+    /// Runs `f` with struct literals allowed or not. They are not allowed in the head of an `if`, `for` or
+    /// `match` (`if x {` is not a struct literal), and allowed again inside any bracket. A host without
+    /// struct literals can ignore this.
+    fn with_struct_literals<T>(
+        &mut self,
+        _literals: StructLiterals,
+        f: impl FnOnce(&mut Self) -> T,
+    ) -> T
+    where
+        Self: Sized,
+    {
+        f(self)
+    }
+}
+
+/// The assignment operator at `kind`, if any (`=`, `+=`, ...). Assignment is a statement, so the statement
+/// parser calls this after parsing a place expression.
+pub(crate) fn assign_operator(kind: &TokenKind) -> Option<AssignType> {
+    match kind {
+        TokenKind::Symbol(symbol) => AssignType::from_symbool(*symbol),
+        _ => None,
+    }
+}
+
+/// The binary operator at `kind`, if any. Ranges are not binary operators here (they have optional
+/// operands and no chaining, see [`expression`]).
+pub(crate) fn binary_operator(kind: &TokenKind) -> Option<BinaryOperatorKind> {
+    let TokenKind::Symbol(symbol) = kind else {
+        return None;
+    };
+
+    BinaryOperatorKind::from_symbol(*symbol).filter(|op| !op.is_range())
+}
+
+/// Where a call's argument list is: named arguments must follow all positional ones.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ArgumentOrder {
+    /// No named argument yet.
+    Positional,
+    /// A named argument was seen, so a positional one is a fault.
+    Named,
+}
+
+pub(super) fn is_range_operator(kind: &TokenKind) -> bool {
+    matches!(
+        kind,
+        TokenKind::Symbol(Symbol::Range | Symbol::RangeInclusive)
+    )
+}
+
+/// `-value` as an `i64`, `None` when it does not fit.
+pub(super) fn negate(value: u128) -> Option<i64> {
+    let signed = i128::try_from(value).ok()?;
+    i64::try_from(-signed).ok()
+}

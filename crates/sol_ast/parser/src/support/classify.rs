@@ -4,18 +4,13 @@
 //! allocates (the cursor position never moves; lookahead only fills its buffer), so a construct either
 //! starts, and then its errors are real errors, or it does not and a different production runs.
 
-use ast::Fault;
+use crate::FaultCursor;
 
 use super::{cast_starts_at, is_super};
-use tokenizer::{
-    Cursor,
-    token::{Token, TokenKind, keyword::Keyword, symbol::Symbol},
-};
+use tokenizer::token::{Token, TokenKind, keyword::Keyword, symbol::Symbol};
 
 /// Longest `<`..`>` scan, so a long run of identifiers can never make the scan expensive.
 const MAX_ANGLE_SCAN: usize = 64;
-
-type FaultCursor<'source, 'sinks> = Cursor<'source, 'sinks, Fault>;
 
 /// What the statement at the current token is. Modifiers, visibility and attributes are skipped to decide;
 /// the production itself parses them.

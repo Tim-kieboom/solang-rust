@@ -17,13 +17,21 @@ pub(crate) use function::{
 pub(crate) use import::import;
 
 use ast::{FaultKind, Import, StatementId};
+use tokenizer::Cursor;
 use tokenizer::token::keyword::Keyword;
 
 use crate::statement::{DeclareScope, declare};
 use crate::{
-    Abort, AbortResult, Progress, Scope, StatementHost, StatementStart, fault_here, recover_item,
-    statement_start,
+    Abort, AbortResult, FaultCursor, Progress, Scope, StatementHost, StatementStart, fault_here,
+    recover_item, statement_start,
 };
+
+#[inline]
+pub(crate) fn item_start<'source, 'sinks>(
+    cursor: &mut FaultCursor<'source, 'sinks>,
+) -> StatementStart {
+    statement_start(cursor)
+}
 
 /// What an item adds to the file: statements (functions, globals), or imports (which are not statements).
 #[derive(Debug, Clone, Default)]
@@ -41,24 +49,28 @@ pub(crate) fn item<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
         imports: vec![],
     };
 
-    match statement_start(parser.cursor()) {
-        StatementStart::Function => Ok(statements(vec![function(parser, FunctionScope::File)?])),
-        StatementStart::Method => Ok(statements(vec![method(parser)?])),
-        StatementStart::MethodBlock => Ok(statements(method_block(parser)?)),
-        StatementStart::Declare => Ok(statements(vec![declare(parser, DeclareScope::Global)?])),
-        StatementStart::Keyword(Keyword::Import) => Ok(Items {
-            statements: vec![],
-            imports: import(parser)?,
-        }),
-        StatementStart::Cast => Ok(statements(vec![cast_definition(parser)?])),
-        StatementStart::Keyword(Keyword::Struct) => Ok(statements(struct_declaration(parser)?)),
-        StatementStart::Keyword(Keyword::Union) => Ok(statements(union_declaration(parser)?)),
-        StatementStart::Keyword(Keyword::Enum) => Ok(statements(enum_declaration(parser)?)),
-        StatementStart::Keyword(Keyword::Trait) => Ok(statements(trait_declaration(parser)?)),
-        StatementStart::Keyword(_) | StatementStart::Expression => {
-            Err(fault_here(parser.cursor(), FaultKind::ExpectedItem))
+    let nodes = match item_start(parser.cursor()) {
+        StatementStart::Method => vec![method(parser)?],
+        StatementStart::MethodBlock => method_block(parser)?,
+        StatementStart::Cast => vec![cast_definition(parser)?],
+        StatementStart::Keyword(Keyword::Enum) => enum_declaration(parser)?,
+        StatementStart::Keyword(Keyword::Union) => union_declaration(parser)?,
+        StatementStart::Keyword(Keyword::Trait) => trait_declaration(parser)?,
+        StatementStart::Declare => vec![declare(parser, DeclareScope::Global)?],
+        StatementStart::Keyword(Keyword::Struct) => struct_declaration(parser)?,
+        StatementStart::Function => vec![function(parser, FunctionScope::File)?],
+        StatementStart::Keyword(Keyword::Import) => {
+            return Ok(Items {
+                statements: vec![],
+                imports: import(parser)?,
+            });
         }
-    }
+        StatementStart::Keyword(_) | StatementStart::Expression => {
+            return Err(fault_here(parser.cursor(), FaultKind::ExpectedItem));
+        }
+    };
+
+    Ok(statements(nodes))
 }
 
 /// Items up to the end of the file. An item that fails is recovered from (the next line starts the next

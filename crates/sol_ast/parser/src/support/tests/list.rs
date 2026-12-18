@@ -1,4 +1,4 @@
-use crate::{Abort, AbortResult, Depth, Report, support::list::*};
+use crate::{Abort, AbortResult, Depth, FaultCursor, Report, support::list::*};
 use ast::{Fault, FaultKind};
 use tokenizer::{
     Cursor,
@@ -6,12 +6,12 @@ use tokenizer::{
 };
 use utils::{collections::shared_str::SharedStrFactory, span::FileId};
 
-struct Host<'src, 'a> {
-    cur: Cursor<'src, 'a, Fault>,
+struct Host<'source, 'sinks> {
+    cur: FaultCursor<'source, 'sinks>,
     depth: Depth,
 }
-impl<'src, 'a> HasCursor<'src, 'a> for Host<'src, 'a> {
-    fn cursor(&mut self) -> &mut Cursor<'src, 'a, Fault> {
+impl<'source, 'sinks> HasCursor<'source, 'sinks> for Host<'source, 'sinks> {
+    fn cursor(&mut self) -> &mut FaultCursor<'source, 'sinks> {
         &mut self.cur
     }
 

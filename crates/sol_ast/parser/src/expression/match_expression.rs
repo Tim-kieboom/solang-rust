@@ -9,23 +9,20 @@
 //! ```
 
 use ast::{
-    ExpressionId, ExpressionKind, Fault, FaultKind, Match, MatchArm, MatchPattern,
-    MatchPatternKind, Spanned,
+    ExpressionId, ExpressionKind, FaultKind, Match, MatchArm, MatchPattern, MatchPatternKind,
+    Spanned,
 };
-use tokenizer::{
-    Cursor,
-    token::{Literal, TokenKind, keyword::Keyword, symbol::Symbol},
-};
+use tokenizer::token::{Literal, TokenKind, keyword::Keyword, symbol::Symbol};
 use utils::{collections::array::Arr, span::Span};
 
 use crate::{
-    Abort, AbortResult, ExpressionHost, Progress, StructLiterals, expect_symbol, expected,
-    expression,
+    Abort, AbortResult, ExpressionHost, FaultCursor, Progress, StructLiterals, expect_symbol,
+    expected,
     expression::{fold_negative_literal, starts_expression},
     fault_here, is_discard, list,
 };
 
-type SourceCursor<'source, 'sinks> = Cursor<'source, 'sinks, Fault>;
+use super::expression;
 
 /// `match subject { arms }`, at the `match` keyword. An arm that fails is skipped (its fault is recorded),
 /// so one bad arm does not hide the next one.
@@ -41,6 +38,30 @@ pub(crate) fn match_expression<'source, 'sinks, P: ExpressionHost<'source, 'sink
     Ok(Match {
         subject,
         arms: Arr::from_vec(arms),
+    })
+}
+
+/// `alternative ('|' alternative)*`
+pub(crate) fn match_pattern<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
+    parser: &mut P,
+) -> AbortResult<MatchPattern> {
+    parser.nested(|parser| {
+        let start = parser.cursor().span();
+        let first = alternative(parser)?;
+        if !parser.cursor().at_symbol(Symbol::Or) {
+            return Ok(first);
+        }
+
+        let mut alternatives = vec![first];
+        while parser.cursor().eat_symbol(Symbol::Or) {
+            alternatives.push(alternative(parser)?);
+        }
+
+        let span = span_since(parser.cursor(), start);
+        Ok(Spanned::new(
+            MatchPatternKind::Or(Arr::from_vec(alternatives)),
+            span,
+        ))
     })
 }
 
@@ -87,7 +108,7 @@ fn match_arms<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
 /// Recovery after a broken arm: skips to the `,` that ends it (consumed), or to the start of the next line, or
 /// to the `}` of the match (not consumed). Brackets are skipped as a whole. Consumes a token when the broken arm
 /// consumed nothing, so the arm loop always moves on.
-fn skip_arm(cursor: &mut SourceCursor, start: usize) {
+fn skip_arm(cursor: &mut FaultCursor, start: usize) {
     if cursor.position() == start && !cursor.at_endfile() && !cursor.at_symbol(Symbol::CurlyClose) {
         cursor.bump();
     }
@@ -177,30 +198,6 @@ fn arm_body<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
     Ok(parser.alloc_expression(Spanned::new(kind, span)))
 }
 
-/// `alternative ('|' alternative)*`
-pub(crate) fn match_pattern<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
-    parser: &mut P,
-) -> AbortResult<MatchPattern> {
-    parser.nested(|parser| {
-        let start = parser.cursor().span();
-        let first = alternative(parser)?;
-        if !parser.cursor().at_symbol(Symbol::Or) {
-            return Ok(first);
-        }
-
-        let mut alternatives = vec![first];
-        while parser.cursor().eat_symbol(Symbol::Or) {
-            alternatives.push(alternative(parser)?);
-        }
-
-        let span = span_since(parser.cursor(), start);
-        Ok(Spanned::new(
-            MatchPatternKind::Or(Arr::from_vec(alternatives)),
-            span,
-        ))
-    })
-}
-
 fn alternative<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
     parser: &mut P,
 ) -> AbortResult<MatchPattern> {
@@ -227,7 +224,7 @@ fn alternative<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
 }
 
 /// `..5` or `..=5`, at the range operator.
-fn open_start_range(cursor: &mut SourceCursor, start: Span) -> AbortResult<MatchPattern> {
+fn open_start_range(cursor: &mut FaultCursor, start: Span) -> AbortResult<MatchPattern> {
     let inclusive = cursor.bump().kind == TokenKind::Symbol(Symbol::RangeInclusive);
     let end = pattern_literal(cursor)?;
     let kind = MatchPatternKind::Range {
@@ -239,7 +236,7 @@ fn open_start_range(cursor: &mut SourceCursor, start: Span) -> AbortResult<Match
 }
 
 /// A literal, or a range that starts with one: `5`, `1..5`, `1..=5`, `1..`.
-fn literal_or_range(cursor: &mut SourceCursor, start: Span) -> AbortResult<MatchPattern> {
+fn literal_or_range(cursor: &mut FaultCursor, start: Span) -> AbortResult<MatchPattern> {
     let literal = pattern_literal(cursor)?;
     if !(cursor.at_symbol(Symbol::Range) || cursor.at_symbol(Symbol::RangeInclusive)) {
         let kind = MatchPatternKind::Literal(literal);
@@ -283,7 +280,7 @@ fn tuple<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
 }
 
 /// A literal, `true`/`false`, or a negative number (`-1`, `-1.5`, the `-` touching the number).
-fn at_pattern_literal(cursor: &mut SourceCursor) -> bool {
+fn at_pattern_literal(cursor: &mut FaultCursor) -> bool {
     match cursor.kind() {
         TokenKind::Literal(_) | TokenKind::Keyword(Keyword::True | Keyword::False) => true,
         TokenKind::Symbol(Symbol::Sub) => {
@@ -299,7 +296,7 @@ fn at_pattern_literal(cursor: &mut SourceCursor) -> bool {
     }
 }
 
-fn pattern_literal(cursor: &mut SourceCursor) -> AbortResult<Literal> {
+fn pattern_literal(cursor: &mut FaultCursor) -> AbortResult<Literal> {
     if let Some((literal, _)) = fold_negative_literal(cursor)? {
         return Ok(literal);
     }
@@ -317,7 +314,7 @@ fn pattern_literal(cursor: &mut SourceCursor) -> AbortResult<Literal> {
     }
 }
 
-fn span_since(cursor: &SourceCursor, start: Span) -> Span {
+fn span_since(cursor: &FaultCursor, start: Span) -> Span {
     match cursor.prev_span() {
         Some(end) => start.combine(end),
         None => start,

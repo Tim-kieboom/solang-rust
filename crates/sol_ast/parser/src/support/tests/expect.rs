@@ -5,10 +5,9 @@ use tokenizer::{
 };
 use utils::{collections::shared_str::SharedStrFactory, span::FileId};
 
-use crate::{expect_ident, expect_symbol};
-type Cur<'src, 'a> = Cursor<'src, 'a, Fault>;
+use crate::{FaultCursor, expect_ident, expect_symbol};
 
-fn with<R>(src: &str, f: impl FnOnce(&mut Cur) -> R) -> (R, usize) {
+fn with<R>(src: &str, f: impl FnOnce(&mut FaultCursor) -> R) -> (R, usize) {
     let mut factory = SharedStrFactory::new();
     let mut faults: Vec<Fault> = vec![];
     let result = {

@@ -6,6 +6,8 @@ use tokenizer::{
     token::{Ident, TokenKind, symbol::Symbol},
 };
 
+use crate::FaultCursor;
+
 const DISCARD: &str = "_";
 const SUPER: &str = "super";
 const THIS_TYPE: &str = "This";
@@ -26,7 +28,7 @@ pub(crate) fn is_this_type(kind: &TokenKind) -> bool {
 }
 
 /// Whether the token `offset` places ahead starts `This .`, the head of a cast definition.
-pub(crate) fn cast_starts_at(cursor: &mut Cursor<'_, '_, Fault>, offset: usize) -> bool {
+pub(crate) fn cast_starts_at(cursor: &mut FaultCursor, offset: usize) -> bool {
     is_this_type(&cursor.nth(offset).kind)
         && matches!(cursor.nth(offset + 1).kind, TokenKind::Symbol(Symbol::Dot))
 }
