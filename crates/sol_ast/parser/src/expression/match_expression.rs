@@ -19,7 +19,7 @@ use crate::{
     Abort, AbortResult, ExpressionHost, FaultCursor, Progress, StructLiterals, expect_symbol,
     expected,
     expression::{fold_negative_literal, starts_expression},
-    fault_here, is_discard, list,
+    fault_here, is_discard, jump_expression, list,
 };
 
 use super::expression;
@@ -176,21 +176,7 @@ fn arm_body<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
             };
             ExpressionKind::Return(value)
         }
-        TokenKind::Keyword(Keyword::Break | Keyword::Continue) => {
-            let jump = parser.cursor().bump();
-            let cursor = parser.cursor();
-            if !cursor.endline_before() && starts_expression(cursor.kind()) {
-                return Err(fault_here(cursor, FaultKind::JumpWithValue));
-            }
-
-            match jump.kind {
-                TokenKind::Keyword(Keyword::Break) => ExpressionKind::Break {
-                    label: None,
-                    value: None,
-                },
-                _ => ExpressionKind::Continue { label: None },
-            }
-        }
+        TokenKind::Keyword(Keyword::Break | Keyword::Continue) => jump_expression(parser)?.kind,
         _ => return expression(parser),
     };
 

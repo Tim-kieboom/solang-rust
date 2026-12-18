@@ -13,14 +13,17 @@ mod tests;
 pub(crate) use super::expression::helpers::*;
 pub(crate) use match_expression::match_expression;
 
-use ast::{Argument, Assoc, ExpressionId, ExpressionKind, FaultKind, Spanned, UnaryOperatorKind};
+use ast::{
+    Argument, Assoc, Expression, ExpressionId, ExpressionKind, FaultKind, Spanned,
+    UnaryOperatorKind,
+};
 use tokenizer::token::{Ident, Literal, TokenKind, keyword::Keyword, symbol::Symbol};
 use utils::{Precedence, collections::array::Arr, span::Span};
 
 use crate::{
-    AbortResult, FaultCursor, Report, fault_at, generic_args_follow, list,
+    AbortResult, FaultCursor, Report, at_statement_end, fault_at, generic_args_follow, list,
     support::{expect_symbol, expected, fault_here},
-    type_arguments,
+    try_lifetime, type_arguments,
 };
 
 /// The lowest precedence a binary operator can have (ranges sit below it, at 0).
@@ -209,6 +212,35 @@ pub(crate) fn call_args<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
         })
     })?;
     Ok(Arr::from_vec(args))
+}
+
+/// `break` and `continue`.
+pub(crate) fn jump_expression<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
+    parser: &mut P,
+) -> AbortResult<Expression> {
+    const BREAK: TokenKind = TokenKind::Keyword(Keyword::Break);
+    const CONTINUE: TokenKind = TokenKind::Keyword(Keyword::Continue);
+
+    let cursor = parser.cursor();
+    let token = cursor.bump();
+
+    let label = try_lifetime(cursor);
+    let value = if !at_statement_end(cursor) && starts_expression(cursor.kind()) {
+        if token.kind == CONTINUE {
+            return Err(fault_here(cursor, FaultKind::ConinueWithValue));
+        }
+
+        Some(expression(parser)?)
+    } else {
+        None
+    };
+
+    let kind = match token.kind {
+        BREAK => ExpressionKind::Break { label, value },
+        _ => ExpressionKind::Continue { label },
+    };
+
+    Ok(Expression::new(kind, token.span))
 }
 
 /// `-` directly followed (no space) by a number: one negative literal. `None` when it is a plain unary minus.

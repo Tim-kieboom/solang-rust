@@ -91,10 +91,7 @@ fn static_cannot_be_declared() {
 }
 
 #[test]
-fn a_named_lifetime_must_be_declared() {
-    assert_fault("pick(a &'a int) &'a int => a", "UndeclaredLifetime");
-    assert_fault("struct View(data &'a int)", "UndeclaredLifetime");
-    // `'static` and `'_` need no declaration
+fn static_and_anonymous_lifetimes_parse_without_a_declaration() {
     assert!(faults_of("f(a &'static int, b &'_ int) {}").is_empty());
 }
 

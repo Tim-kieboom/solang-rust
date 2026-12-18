@@ -2,16 +2,16 @@
 
 use ast::{
     DeclarePattern, ExpressionId, ExpressionKind, FaultKind, FieldValue, For, ForKind, If,
-    IfBranch, StructLiteral, TypeNode, VariablePattern,
+    IfBranch, Lifetime, StructLiteral, TypeNode, VariablePattern,
 };
 use tokenizer::token::{DocKind, Ident, Literal, TokenKind, keyword::Keyword, symbol::Symbol};
 use utils::collections::array::Arr;
 
 use crate::file::FileParser;
 use crate::{
-    AbortResult, ExpressionHost, attribute, fault_at, HasCursor, StructLiterals, binding_pattern, block, call_args,
-    expect_ident, expected, expression, fault_here, generic_args_follow, is_discard, list,
-    match_expression, type_arguments,
+    AbortResult, ExpressionHost, HasCursor, StructLiterals, attribute, binding_pattern, block,
+    call_args, expect_ident, expect_symbol, expected, expression, fault_at, fault_here,
+    generic_args_follow, is_discard, list, match_expression, type_arguments,
 };
 
 impl<'source, 'sinks> FileParser<'source, 'sinks> {
@@ -20,6 +20,7 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
     pub(crate) fn primary_expression(&mut self) -> AbortResult<ExpressionId> {
         let start = self.cursor.span();
         match self.cursor.kind().clone() {
+            TokenKind::Lifetime(label) => self.labeled_expression(Lifetime::new(label)),
             TokenKind::Literal(literal) => {
                 self.cursor.bump();
                 Ok(self.alloc_kind(ExpressionKind::Literal(literal), start))
@@ -164,6 +165,34 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
         }
 
         Ok(())
+    }
+
+    /// `'name: for ...` or `'name: { ... }`
+    fn labeled_expression(&mut self, label: Lifetime) -> AbortResult<ExpressionId> {
+        self.cursor.bump();
+        const FOR: TokenKind = TokenKind::Keyword(Keyword::For);
+
+        let start = self.cursor.span();
+        expect_symbol(&mut self.cursor, Symbol::Colon)?;
+
+        if self.cursor.at(&FOR) {
+            let mut looper = self.for_expression()?;
+            looper.label = Some(label);
+            return Ok(self.alloc_kind(ExpressionKind::For(looper), self.span_from(start)));
+        }
+
+        if self.cursor.at_symbol(Symbol::CurlyOpen) {
+            let body = block(self)?;
+            return Ok(self.alloc_kind(
+                ExpressionKind::Labeled { label, body },
+                self.span_from(start),
+            ));
+        }
+
+        Err(fault_here(
+            &mut self.cursor,
+            FaultKind::LabelInInvalidContext,
+        ))
     }
 
     /// In a head, where `name {` is normally the body: whether this `{ ... }` is directly followed by another

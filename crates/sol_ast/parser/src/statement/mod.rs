@@ -11,8 +11,8 @@ pub(crate) use super::statement::helpers::*;
 pub(crate) use pattern::{binding_pattern, declare_pattern, modifier};
 
 use ast::{
-    BodyId, Declare, ExpressionId, ExpressionKind, FaultKind, Spanned, StatementId, StatementKind,
-    TypeModifier, Visibility,
+    BodyId, Declare, ExpressionId, FaultKind, Spanned, StatementId, StatementKind, TypeModifier,
+    Visibility,
 };
 use tokenizer::token::{TokenKind, keyword::Keyword, symbol::Symbol};
 use utils::collections::array::Arr;
@@ -20,7 +20,7 @@ use utils::collections::array::Arr;
 use crate::item::{FunctionScope, function, leading_attributes, visibility};
 use crate::{
     Abort, AbortResult, Progress, Scope, StatementStart, StructLiterals, assign_operator,
-    expect_symbol, expression, fault_at, fault_here, recover_statement,
+    expect_symbol, expression, fault_at, fault_here, jump_expression, recover_statement,
     starts_expression, statement_start,
 };
 
@@ -246,31 +246,20 @@ fn return_statement<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     Ok(parser.alloc_statement(Spanned::new(StatementKind::Return { value }, span)))
 }
 
-/// `break` and `continue`. They have no value yet.
+/// `break` and `continue`.
 fn jump_statement<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     parser: &mut P,
 ) -> AbortResult<StatementId> {
-    let token = parser.cursor().bump();
-    let kind = match token.kind {
-        TokenKind::Keyword(Keyword::Break) => ExpressionKind::Break {
-            label: None,
-            value: None,
-        },
-        _ => ExpressionKind::Continue { label: None },
-    };
-
-    let cursor = parser.cursor();
-    if !at_statement_end(cursor) && starts_expression(cursor.kind()) {
-        return Err(fault_here(cursor, FaultKind::JumpWithValue));
-    }
+    let value = jump_expression(parser)?;
 
     let ends_semicolon = finish_tail_statement(parser.cursor())?;
-    let value = parser.alloc_expression(Spanned::new(kind, token.span));
+    let span = value.span;
+    let value = parser.alloc_expression(value);
     Ok(parser.alloc_statement(Spanned::new(
         StatementKind::Expression {
             value,
             ends_semicolon,
         },
-        token.span,
+        span,
     )))
 }

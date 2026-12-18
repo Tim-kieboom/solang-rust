@@ -22,7 +22,7 @@ pub struct TokenBuffer<'src, 'a, F: From<TokenFault>> {
     lexer: Lexer<'src>,
     factory: &'a mut SharedStrFactory,
     faults: &'a mut Vec<F>,
-    buf: VecDeque<Token>,
+    buffer: VecDeque<Token>,
     /// Span of the last consumed token (`None` before the first `bump`).
     prev: Option<Span>,
     /// Number of tokens consumed so far (`EndFile` is never consumed, so this stops there).
@@ -45,7 +45,7 @@ impl<'src, 'a, F: From<TokenFault>> TokenBuffer<'src, 'a, F> {
             lexer: Lexer::new(source, file),
             factory,
             faults,
-            buf: VecDeque::with_capacity(4),
+            buffer: VecDeque::with_capacity(4),
             prev: None,
             consumed: 0,
             lexed: 0,
@@ -57,7 +57,7 @@ impl<'src, 'a, F: From<TokenFault>> TokenBuffer<'src, 'a, F> {
 
     pub fn current(&self) -> &Token {
         // invariant: never empty
-        &self.buf[0]
+        &self.buffer[0]
     }
 
     /// Number of tokens consumed so far. Strictly grows on every real `bump`, so it measures progress.
@@ -66,7 +66,7 @@ impl<'src, 'a, F: From<TokenFault>> TokenBuffer<'src, 'a, F> {
     }
 
     pub fn docs_position(&self) -> usize {
-        self.lexed - self.buf.len()
+        self.lexed - self.buffer.len()
     }
 
     /// Removes and returns the doc comments in front of the current token (`EndFile` included, so docs that
@@ -91,7 +91,7 @@ impl<'src, 'a, F: From<TokenFault>> TokenBuffer<'src, 'a, F> {
     /// Removes and returns the doc comments in front of the current token (`EndFile` included, so docs that
     /// dangle at the end of the file are found), in source order.
     pub fn take_docs(&mut self) -> Vec<Doc> {
-        let current = self.lexed - self.buf.len();
+        let current = self.lexed - self.buffer.len();
         let mut taken = Vec::new();
         while let Some((target, _)) = self.docs.front() {
             if *target > current {
@@ -111,30 +111,30 @@ impl<'src, 'a, F: From<TokenFault>> TokenBuffer<'src, 'a, F> {
     /// The token `n` places ahead (`0` is the current token), lexing as needed.
     /// Clamps to the `EndFile` token when the file ends sooner.
     pub fn nth(&mut self, n: usize) -> &Token {
-        while self.buf.len() <= n && !self.ends_with_eof() {
+        while self.buffer.len() <= n && !self.ends_with_eof() {
             self.lex_one();
         }
 
-        let index = n.min(self.buf.len() - 1);
-        &self.buf[index]
+        let index = n.min(self.buffer.len() - 1);
+        &self.buffer[index]
     }
 
     /// Consumes and returns the current token. Never moves past `EndFile`: at the end it returns a copy of
     /// the `EndFile` token and stays there.
     pub fn bump(&mut self) -> Token {
-        if self.buf.len() == 1 && self.ends_with_eof() {
-            return self.buf[0].clone();
+        if self.buffer.len() == 1 && self.ends_with_eof() {
+            return self.buffer[0].clone();
         }
 
         // `buf` is not empty (invariant), and holds a token after `EndFile` never
-        let token = match self.buf.pop_front() {
+        let token = match self.buffer.pop_front() {
             Some(token) => token,
-            None => return self.buf[0].clone(),
+            None => return self.buffer[0].clone(),
         };
 
         self.prev = Some(token.span);
         self.consumed += 1;
-        if self.buf.is_empty() {
+        if self.buffer.is_empty() {
             self.lex_one();
         }
         token
@@ -144,7 +144,7 @@ impl<'src, 'a, F: From<TokenFault>> TokenBuffer<'src, 'a, F> {
     /// (nested generics: `Map<str, List<int>>`). Returns the consumed `>`; `None` (and nothing happens) for any
     /// other current token. Counts as one consumed token, and the remaining `>` touches whatever follows.
     pub fn split_shift_right(&mut self) -> Option<Token> {
-        let current = &self.buf[0];
+        let current = &self.buffer[0];
         if !matches!(current.kind, TokenKind::Symbol(Symbol::ShiftRight)) {
             return None;
         }
@@ -163,7 +163,7 @@ impl<'src, 'a, F: From<TokenFault>> TokenBuffer<'src, 'a, F> {
 
         self.prev = Some(first.span);
         self.consumed += 1;
-        self.buf[0] = second;
+        self.buffer[0] = second;
         Some(first)
     }
 
@@ -176,7 +176,10 @@ impl<'src, 'a, F: From<TokenFault>> TokenBuffer<'src, 'a, F> {
     }
 
     fn ends_with_eof(&self) -> bool {
-        matches!(self.buf.back().map(|t| &t.kind), Some(TokenKind::EndFile))
+        matches!(
+            self.buffer.back().map(|t| &t.kind),
+            Some(TokenKind::EndFile)
+        )
     }
 
     /// Lexes the next token for the parser.
@@ -203,6 +206,6 @@ impl<'src, 'a, F: From<TokenFault>> TokenBuffer<'src, 'a, F> {
 
         token.nl_before = newline;
         self.lexed += 1;
-        self.buf.push_back(token);
+        self.buffer.push_back(token);
     }
 }

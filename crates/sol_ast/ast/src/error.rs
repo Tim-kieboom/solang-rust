@@ -162,9 +162,6 @@ pub enum FaultKind {
     #[error("an inner attribute `#![..]` must come before everything else in the file")]
     MisplacedInnerAttribute,
 
-    #[error("the lifetime `'{0}` is not declared")]
-    UndeclaredLifetime(Box<str>),
-
     #[error("the lifetime `'{0}` is declared twice")]
     DuplicateLifetime(Box<str>),
 
@@ -174,14 +171,8 @@ pub enum FaultKind {
     #[error("lifetime parameters go before type parameters")]
     LifetimeAfterTypeParameter,
 
-    #[error("the label `'{0}` is already used by an enclosing loop or block")]
-    ShadowedLabel(Box<str>),
-
-    #[error("there is no loop or block labeled `'{0}`")]
-    UnknownLabel(Box<str>),
-
     #[error("a label goes before a `for` loop or a block")]
-    LabelOnNonLoop,
+    LabelInInvalidContext,
 
     #[error("an empty statement: `;` needs a statement in front of it")]
     EmptyStatement,
@@ -204,8 +195,8 @@ pub enum FaultKind {
     #[error("a global must be `const`")]
     GlobalNotConst,
 
-    #[error("`break` and `continue` cannot carry a value yet")]
-    JumpWithValue,
+    #[error("`continue` cannot carry a value")]
+    ConinueWithValue,
 
     #[error("the left side of `:=` must be a name or a tuple pattern")]
     DeclareTargetNotPattern,

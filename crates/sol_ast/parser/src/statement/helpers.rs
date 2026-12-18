@@ -107,7 +107,7 @@ pub(super) enum TailSemicolon {
 pub(super) fn finish(cursor: &mut FaultCursor, tail: TailSemicolon) -> AbortResult<bool> {
     if cursor.at_symbol(Symbol::SemiColon) {
         if !semicolon_is_valid(cursor, tail) {
-            let _ = fault_here(cursor, FaultKind::MisplacedSemicolon);
+            _ = fault_here(cursor, FaultKind::MisplacedSemicolon);
         }
 
         cursor.bump();

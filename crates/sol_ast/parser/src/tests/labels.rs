@@ -21,7 +21,9 @@ fn a_loop_can_be_labeled() {
 #[test]
 fn break_and_continue_name_a_label() {
     assert_eq!(
-        ok("f() { 'outer: for row in rows { for cell in row { if cell == 0 { continue 'outer } } } }"),
+        ok(
+            "f() { 'outer: for row in rows { for cell in row { if cell == 0 { continue 'outer } } } }"
+        ),
         "f() none {\n    'outer: for row in rows {\n        for cell in row {\n            if cell == 0 {\n                continue 'outer\n            }\n        }\n    }\n}"
     );
 }
@@ -40,8 +42,14 @@ fn break_carries_an_optional_value_after_the_label() {
 
 #[test]
 fn break_and_continue_without_a_label_stay_as_before() {
-    assert_eq!(ok("f() { for { break } }"), "f() none {\n    for {\n        break\n    }\n}");
-    assert_eq!(ok("f() { for { continue } }"), "f() none {\n    for {\n        continue\n    }\n}");
+    assert_eq!(
+        ok("f() { for { break } }"),
+        "f() none {\n    for {\n        break\n    }\n}"
+    );
+    assert_eq!(
+        ok("f() { for { continue } }"),
+        "f() none {\n    for {\n        continue\n    }\n}"
+    );
 }
 
 #[test]
@@ -76,9 +84,9 @@ fn a_label_needs_a_colon_and_a_target() {
 
 #[test]
 fn a_label_only_goes_before_a_loop_or_a_block() {
-    assert_fault("f() { 'a: x := 1 }", "LabelOnNonLoop");
-    assert_fault("f() { 'a: 5 }", "LabelOnNonLoop");
-    assert_fault("f() { 'a: if x { } }", "LabelOnNonLoop");
+    assert_fault("f() { 'a: x := 1 }", "LabelInInvalidContext");
+    assert_fault("f() { 'a: 5 }", "LabelInInvalidContext");
+    assert_fault("f() { 'a: if x { } }", "LabelInInvalidContext");
 }
 
 #[test]
@@ -87,15 +95,4 @@ fn break_takes_a_label_but_not_a_char_that_looks_like_one() {
         ok("f() { for { break 'a' } }"),
         "f() none {\n    for {\n        break 'a'\n    }\n}"
     );
-}
-
-#[test]
-fn a_label_cannot_be_reused_by_a_nested_loop() {
-    assert_fault("f() { 'a: for x in xs { 'a: for y in ys { } } }", "ShadowedLabel");
-}
-
-#[test]
-fn a_break_must_name_a_label_that_exists() {
-    assert_fault("f() { for x in xs { break 'missing } }", "UnknownLabel");
-    assert_fault("f() { 'a: for { } \n for { continue 'a } }", "UnknownLabel");
 }

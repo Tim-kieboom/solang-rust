@@ -20,7 +20,7 @@ fn parse_statement(source: &str) -> Outcome {
         statement(parser).map(|id| parser.show_statement(id))
     });
     Outcome {
-        shown: result.unwrap_or_else(|_| "<abort>".to_string()),
+        shown: result.unwrap_or_else(|Abort| format!("<abort>")),
         faults: faults.iter().map(|fault| fault.kind.to_string()).collect(),
         left,
     }
@@ -186,7 +186,6 @@ fn break_and_continue() {
     assert_eq!(ok_statement("break"), "(expr Break)");
     assert_eq!(ok_statement("continue"), "(expr Continue)");
     assert_eq!(ok_block("{ break; }"), "{(expr; Break)}");
-    fails_statement("break 1", "cannot carry a value");
 }
 
 #[test]

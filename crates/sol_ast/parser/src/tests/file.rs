@@ -86,7 +86,7 @@ fn a_small_program_round_trips() {
         code,
         "add(a int, b int) int {\n    a + b\n}\n\
              main() none {\n    x := if a > 1 {\n        2\n    } else {\n        3\n    }\n    \
-             for i, el in list {\n        x = x + el\n    }\n}"
+             for i, el in list {\n        x += el\n    }\n}"
     );
 }
 
@@ -386,8 +386,8 @@ fn casts_work_on_generic_types() {
 #[test]
 fn shift_assignments_desugar_like_the_others() {
     let code = ok("f() { mut a := 1\n a <<= 2\n a >>= 1\n }");
-    assert!(code.contains("a = a << 2"), "{code}");
-    assert!(code.contains("a = a >> 1"), "{code}");
+    assert!(code.contains("a <<= 2"), "{code}");
+    assert!(code.contains("a >>= 1"), "{code}");
 }
 
 #[test]
