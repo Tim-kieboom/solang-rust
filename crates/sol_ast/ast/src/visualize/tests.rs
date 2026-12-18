@@ -1,4 +1,4 @@
-use tokenizer::token::{Ident, Literal, LiteralString, internal_type::InternalType};
+use tokenizer::token::{DocKind, Ident, Literal, LiteralString, internal_type::InternalType};
 use utils::{
     collections::{
         array::Arr,
@@ -8,11 +8,11 @@ use utils::{
 };
 
 use crate::{
-    Argument, AssignOp, Attribute, Generic, Lifetime, LifetimeParameter, StructDeclaration,
-    StructField, Body, BodyId, Crate, Declare, DeclareKind, Expression, ExpressionId, ExpressionKind,
-    File, Function, FunctionKind, If, IfBranch, Import, ImportItem, ImportRoot, ImportTarget,
-    InnerFunctionSignature, Mutable, Parameter, Spanned, Statement, StatementId, StatementKind,
-    ThisType, TypeModifier, TypeNode, Visibility,
+    Argument, AssignOperator, Attribute, Body, BodyId, Crate, Declare, DeclareKind, Expression,
+    ExpressionId, ExpressionKind, File, Function, FunctionKind, Generic, If, IfBranch, Import,
+    ImportItem, ImportRoot, ImportTarget, InnerFunctionSignature, Lifetime, LifetimeParameter,
+    Mutable, Parameter, Spanned, Statement, StatementId, StatementKind, StructDeclaration,
+    StructField, ThisType, TypeModifier, TypeNode, Visibility,
     visualize::{crate_to_code, file_to_code},
 };
 
@@ -274,7 +274,7 @@ fn assign_statement() {
     let (x, one) = (b.var("x"), b.uint(1));
     let stmt = b.stmt(StatementKind::Assign {
         left: x,
-        op: AssignOp::Assign,
+        operator: AssignOperator::Assign,
         right: one,
     });
 
@@ -289,7 +289,7 @@ fn compound_assign_prints_as_the_desugared_binary() {
     let sum = b.binary(a2, Add, one);
     let stmt = b.stmt(StatementKind::Assign {
         left: a1,
-        op: AssignOp::Assign,
+        operator: AssignOperator::Assign,
         right: sum,
     });
 
@@ -602,7 +602,8 @@ impl Builder {
         statement: StatementId,
         edit: impl FnOnce(&mut Builder, &mut InnerFunctionSignature),
     ) {
-        let Ok(StatementKind::Function(id)) = self.krate.statements.get(statement).map(|s| s.kind.clone())
+        let Ok(StatementKind::Function(id)) =
+            self.krate.statements.get(statement).map(|s| s.kind.clone())
         else {
             panic!("not a function statement");
         };
@@ -659,9 +660,15 @@ fn generic_type_prints_lifetime_arguments_first() {
     };
     let int = TypeNode::Internal(InternalType::Int);
 
-    assert_eq!(b.type_text(&generic(vec![], vec![int.clone()])), "Entry<int>");
+    assert_eq!(
+        b.type_text(&generic(vec![], vec![int.clone()])),
+        "Entry<int>"
+    );
     assert_eq!(b.type_text(&generic(vec![a.clone()], vec![])), "Entry<'a>");
-    assert_eq!(b.type_text(&generic(vec![a, anonymous], vec![int])), "Entry<'a, '_, int>");
+    assert_eq!(
+        b.type_text(&generic(vec![a, anonymous], vec![int])),
+        "Entry<'a, '_, int>"
+    );
 }
 
 #[test]
@@ -685,7 +692,10 @@ fn function_generics_print_lifetimes_before_type_parameters() {
         }]);
     });
 
-    assert_eq!(b.print(vec![stmt]), "add<'a, 'b: 'a, T: Display + 'a>() none {}");
+    assert_eq!(
+        b.print(vec![stmt]),
+        "add<'a, 'b: 'a, T: Display + 'a>() none {}"
+    );
 }
 
 #[test]
@@ -706,7 +716,10 @@ fn a_type_parameter_with_only_a_lifetime_bound_prints_it() {
 #[test]
 fn this_parameter_prints_its_lifetime() {
     let cases = [
-        (ThisType::HAS_THIS | ThisType::HAS_REF, "i32::add(&'a this) none {}"),
+        (
+            ThisType::HAS_THIS | ThisType::HAS_REF,
+            "i32::add(&'a this) none {}",
+        ),
         (
             ThisType::HAS_THIS | ThisType::HAS_REF | ThisType::HAS_MUT,
             "i32::add(&'a mut this) none {}",
@@ -756,9 +769,7 @@ fn break_and_continue_print_their_label_and_value() {
             label: Some(outer.clone()),
             value: Some(one),
         },
-        ExpressionKind::Continue {
-            label: Some(outer),
-        },
+        ExpressionKind::Continue { label: Some(outer) },
     ];
     let stmts: Vec<_> = nodes
         .into_iter()
@@ -805,16 +816,20 @@ fn a_labeled_block_prints_label_and_body() {
 #[test]
 fn compound_assignment_keeps_its_operator() {
     let cases = [
-        (AssignOp::Assign, "x = 1"),
-        (AssignOp::Add, "x += 1"),
-        (AssignOp::ShiftLeft, "x <<= 1"),
-        (AssignOp::Xor, "x ^= 1"),
+        (AssignOperator::Assign, "x = 1"),
+        (AssignOperator::Add, "x += 1"),
+        (AssignOperator::ShiftLeft, "x <<= 1"),
+        (AssignOperator::Xor, "x ^= 1"),
     ];
 
-    for (op, expected) in cases {
+    for (operator, expected) in cases {
         let mut b = Builder::new();
         let (x, one) = (b.var("x"), b.uint(1));
-        let stmt = b.stmt(StatementKind::Assign { left: x, op, right: one });
+        let stmt = b.stmt(StatementKind::Assign {
+            left: x,
+            operator,
+            right: one,
+        });
 
         assert_eq!(b.print(vec![stmt]), expected);
     }
@@ -823,11 +838,21 @@ fn compound_assignment_keeps_its_operator() {
 #[test]
 fn assign_operators_map_to_their_binary_operator() {
     use crate::BinaryOperatorKind as Binary;
-    assert_eq!(AssignOp::Assign.binary_operator(), None);
-    assert_eq!(AssignOp::Add.binary_operator(), Some(Binary::Add));
-    assert_eq!(AssignOp::Rem.binary_operator(), Some(Binary::Rem));
-    assert_eq!(AssignOp::ShiftRight.binary_operator(), Some(Binary::ShiftRight));
-    for op in [AssignOp::Add, AssignOp::Sub, AssignOp::Mul, AssignOp::Div, AssignOp::And, AssignOp::Or] {
+    assert_eq!(AssignOperator::Assign.binary_operator(), None);
+    assert_eq!(AssignOperator::Add.binary_operator(), Some(Binary::Add));
+    assert_eq!(AssignOperator::Rem.binary_operator(), Some(Binary::Rem));
+    assert_eq!(
+        AssignOperator::ShiftRight.binary_operator(),
+        Some(Binary::ShiftRight)
+    );
+    for op in [
+        AssignOperator::Add,
+        AssignOperator::Sub,
+        AssignOperator::Mul,
+        AssignOperator::Div,
+        AssignOperator::And,
+        AssignOperator::Or,
+    ] {
         // `+=` is the binary operator's symbol followed by `=`
         let binary = op.binary_operator().expect("compound");
         assert_eq!(op.as_str(), format!("{}=", binary.as_str()));
@@ -841,7 +866,10 @@ fn plain_attribute(b: &mut Builder, name: &str, arguments: Option<Vec<&str>>) ->
             .into_iter()
             .map(|argument| {
                 let ident = b.ident(argument);
-                tokenizer::token::Token::new(tokenizer::token::TokenKind::Ident(ident), Span::new_error())
+                tokenizer::token::Token::new(
+                    tokenizer::token::TokenKind::Ident(ident),
+                    Span::new_error(),
+                )
             })
             .collect();
         Arr::from_vec(tokens)
@@ -855,7 +883,7 @@ fn attributes_print_in_front_of_a_function_on_their_own_lines() {
     let stmt = function(&mut b, FunctionKind::Normal, vec![], None, vec![]);
     let inline = plain_attribute(&mut b, "inline", None);
     let conditional = plain_attribute(&mut b, "if", Some(vec!["test"]));
-    let doc = Attribute::doc(SharedStr::new("adds"), false, Span::new_error());
+    let doc = Attribute::doc(SharedStr::new("adds"), DocKind::Node, Span::new_error());
     b.edit_signature(stmt, |_, signature| {
         signature.attributes = Arr::from_vec(vec![inline, conditional, doc]);
     });
@@ -873,13 +901,16 @@ fn a_file_prints_its_inner_attributes_first() {
     let stmt = b.expr_stmt(one, false);
     let mut file = b.file(vec![], vec![stmt]);
     let conditional = plain_attribute(&mut b, "if", Some(vec!["test"]));
-    let mut inner = Attribute::doc(SharedStr::new("module"), true, Span::new_error());
-    inner.inner = true;
+    let mut inner = Attribute::doc(SharedStr::new("module"), DocKind::Inner, Span::new_error());
+    inner.kind = DocKind::Inner;
     let mut gated = conditional;
-    gated.inner = true;
+    gated.kind = DocKind::Inner;
     file.attributes = Arr::from_vec(vec![gated, inner]);
 
-    assert_eq!(file_to_code(&b.krate, &file), "#![if(test)]\n#![doc(\"module\")]\n1");
+    assert_eq!(
+        file_to_code(&b.krate, &file),
+        "#![if(test)]\n#![doc(\"module\")]\n1"
+    );
 }
 
 #[test]
@@ -904,7 +935,10 @@ fn struct_fields_print_their_attributes() {
     };
     let stmt = b.stmt(StatementKind::Struct(declaration));
 
-    assert_eq!(b.print(vec![stmt]), "struct S(\n    #[display]\n    a int,\n)");
+    assert_eq!(
+        b.print(vec![stmt]),
+        "struct S(\n    #[display]\n    a int,\n)"
+    );
 }
 
 #[test]
@@ -933,18 +967,21 @@ fn a_struct_prints_lifetime_parameters_and_reference_fields() {
     };
     let stmt = b.stmt(StatementKind::Struct(declaration));
 
-    assert_eq!(b.print(vec![stmt]), "struct View<'a>(\n    data [&'a]u8,\n)");
+    assert_eq!(
+        b.print(vec![stmt]),
+        "struct View<'a>(\n    data [&'a]u8,\n)"
+    );
 }
 
 #[test]
 fn a_doc_attribute_is_a_doc_attribute_with_one_string_argument() {
-    let doc = Attribute::doc(SharedStr::new("hello"), false, Span::new_error());
+    let doc = Attribute::doc(SharedStr::new("hello"), DocKind::Inner, Span::new_error());
     assert!(doc.is_doc());
     assert_eq!(doc.doc_text(), Some("hello"));
-    assert!(!doc.inner);
+    assert!(!doc.kind.is_node());
 
-    let inner = Attribute::doc(SharedStr::new("top"), true, Span::new_error());
-    assert!(inner.inner);
+    let inner = Attribute::doc(SharedStr::new("top"), DocKind::Node, Span::new_error());
+    assert!(inner.kind.is_node());
     assert_eq!(inner.doc_text(), Some("top"));
 
     let mut b = Builder::new();
@@ -963,7 +1000,9 @@ fn the_question_mark_attribute_has_no_arguments() {
     let mut b = Builder::new();
     let attribute = plain_attribute(&mut b, "?", None);
     let stmt = function(&mut b, FunctionKind::Normal, vec![], None, vec![]);
-    b.edit_signature(stmt, |_, signature| signature.attributes = Arr::from_vec(vec![attribute]));
+    b.edit_signature(stmt, |_, signature| {
+        signature.attributes = Arr::from_vec(vec![attribute])
+    });
 
     assert_eq!(b.print(vec![stmt]), "#[?]\nadd() none {}");
 }

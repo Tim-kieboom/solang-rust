@@ -1,0 +1,93 @@
+//! Literals the lexer now produces (GRAMMAR 5.1 and 5.24): suffixes, byte strings, raw strings, format strings.
+
+use super::file::{assert_fault, faults_of, ok};
+
+fn value(source: &str) -> String {
+    ok(&format!("f() => {source}"))
+}
+
+fn printed(literal: &str) -> String {
+    format!("f() none {{\n    {literal}\n}}")
+}
+
+#[test]
+fn numbers_keep_their_type_suffix() {
+    assert_eq!(value("1u8"), printed("1u8"));
+    assert_eq!(value("1_000_u32"), printed("1000u32"));
+    assert_eq!(value("2.5f32"), printed("2.5f32"));
+    assert_eq!(value("0xFF_u8"), printed("255u8"));
+    assert_eq!(value("7u128"), printed("7u128"));
+}
+
+#[test]
+fn a_negated_suffixed_number_prints_as_written() {
+    assert_eq!(value("-5i8"), printed("-5i8"));
+    assert_eq!(value("-2.5f64"), printed("-2.5f64"));
+}
+
+#[test]
+fn a_suffixed_number_may_start_a_member_access_or_a_range() {
+    assert_eq!(value("1u8..3u8"), printed("1u8..3u8"));
+}
+
+#[test]
+fn a_bad_suffix_is_a_fault() {
+    assert!(!faults_of("f() => 1bool").is_empty());
+    assert!(!faults_of("f() => 2.5u8").is_empty());
+    assert!(!faults_of("f() => 1else").is_empty());
+}
+
+#[test]
+fn a_negative_unsigned_suffix_is_a_fault() {
+    assert_fault("f() => -1u8", "IntegerOutOfRange");
+}
+
+#[test]
+fn a_literal_too_big_for_its_suffix_is_a_fault() {
+    assert_fault("f() => 256u8", "IntegerOutOfRange");
+    assert_fault("f() => 128i8", "IntegerOutOfRange");
+    assert!(faults_of("f() => -128i8").is_empty());
+}
+
+#[test]
+fn a_byte_string_is_bytes() {
+    assert_eq!(value("b\"hi\""), printed("b\"hi\""));
+    assert_eq!(value("b\"\\xFF\\x00\""), printed("b\"\\xFF\\x00\""));
+}
+
+#[test]
+fn a_raw_string_is_a_plain_string_with_its_text_unchanged() {
+    assert_eq!(value("r\"a\\nb\""), printed("\"a\\\\nb\""));
+    assert_eq!(value("r#\"say \"hi\"\"#"), printed("\"say \\\"hi\\\"\""));
+}
+
+#[test]
+fn escapes_are_resolved() {
+    assert_eq!(value("\"a\\x41\\n\""), printed("\"aA\\n\""));
+}
+
+#[test]
+fn a_string_may_span_lines() {
+    assert_eq!(value("\"a\nb\""), printed("\"a\\nb\""));
+    assert_eq!(value("\"ab\\\n    cd\""), printed("\"abcd\""));
+}
+
+#[test]
+fn a_format_string_is_a_literal_of_its_own_kind() {
+    assert_eq!(value("f\"a {x} b\""), printed("f\"a {x} b\""));
+    assert_eq!(value("fstr\"{x:?}\""), printed("fstr\"{x:?}\""));
+    assert_eq!(value("f\"{{literal}}\""), printed("f\"{{literal}}\""));
+}
+
+#[test]
+fn a_lexical_fault_reaches_the_file_faults() {
+    assert!(!faults_of("f() => \"\\q\"").is_empty());
+    assert!(!faults_of("f() => \"\\u{110000}\"").is_empty());
+    assert!(!faults_of("f() => b\"é\"").is_empty());
+}
+
+#[test]
+fn an_unterminated_string_does_not_hide_the_next_line() {
+    let faults = faults_of("f() => \"oops\ng() => 1");
+    assert_eq!(faults.len(), 1, "{faults:?}");
+}

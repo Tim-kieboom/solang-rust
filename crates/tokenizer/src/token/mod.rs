@@ -66,9 +66,9 @@ pub struct Doc {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum DocKind {
     /// `//!`: code doc is owned by, documents of the enclosing item
-    Document,
-    /// `///`: code doc is owned by, the next ast node
     Inner,
+    /// `///`: code doc is owned by, the next ast node
+    Node,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -168,7 +168,7 @@ impl Display for TokenKind {
             TokenKind::Literal(literal) => format_args!("{}", literal).fmt(f),
             TokenKind::Lifetime(name) => format_args!("'{}", name).fmt(f),
             TokenKind::DocComment(doc) => {
-                let marker = if doc.kind.is_inner() { "///" } else { "//!" };
+                let marker = if doc.kind.is_node() { "///" } else { "//!" };
                 format_args!("{marker}{}", &*doc.text).fmt(f)
             }
         }
@@ -200,9 +200,19 @@ impl Display for Literal {
         }
     }
 }
-
+impl Doc {
+    pub fn is_inner(&self) -> bool {
+        self.kind == DocKind::Inner
+    }
+    pub fn is_node(&self) -> bool {
+        self.kind == DocKind::Node
+    }
+}
 impl DocKind {
     pub fn is_inner(self) -> bool {
         self == DocKind::Inner
+    }
+    pub fn is_node(self) -> bool {
+        self == DocKind::Node
     }
 }

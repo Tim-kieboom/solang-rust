@@ -16,7 +16,7 @@ use crate::{
     Abort, AbortResult, Progress, Scope, StatementHost, expect_ident, expect_symbol, expression,
     fault_here, finish_statement, function_modifier, generics_definition,
     item::function::{signature_rest, span_since},
-    list, method_block_body, recover_item,
+    leading_attributes, list, method_block_body, recover_item,
     statement::{arrow_body, block},
     ty, visibility, visibility_restriction,
 };
@@ -24,7 +24,8 @@ use crate::{
 /// `[vis] struct Name [<generics>] ( fields ) [:: { methods }]`, at `pub` or `struct`.
 pub(crate) fn struct_declaration<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     parser: &mut P,
-) -> AbortResult<Vec<StatementId>> {
+    statements: &mut Vec<StatementId>,
+) -> AbortResult {
     let start = parser.cursor().span();
     let visibility = visibility(parser.cursor())?;
     parser.cursor().bump(); // `struct`
@@ -56,13 +57,14 @@ pub(crate) fn struct_declaration<'source, 'sinks, P: StatementHost<'source, 'sin
         generics: Arr::from_vec(generics),
         fields: Arr::from_vec(fields),
     });
-    finish_declaration(parser, start, kind, &receiver)
+    finish_declaration(parser, start, kind, &receiver, statements)
 }
 
 /// `[vis] [mut(crate) | mut(super)] name type [= default]`
 fn struct_field<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     parser: &mut P,
 ) -> AbortResult<StructField> {
+    let attributes = Arr::from_vec(leading_attributes(parser)?);
     let visibility = visibility(parser.cursor())?;
     let write_visibility = if parser.cursor().eat(&TokenKind::Keyword(Keyword::Mut)) {
         match visibility_restriction(parser.cursor())? {
@@ -87,7 +89,7 @@ fn struct_field<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     };
 
     Ok(StructField {
-        attributes: Arr::new(),
+        attributes,
         visibility,
         write_visibility,
         name,
@@ -99,7 +101,8 @@ fn struct_field<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
 /// `[vis] union Name ( variants ) [:: { methods }]`, at `pub` or `union`.
 pub(crate) fn union_declaration<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     parser: &mut P,
-) -> AbortResult<Vec<StatementId>> {
+    statements: &mut Vec<StatementId>,
+) -> AbortResult {
     let start = parser.cursor().span();
     let visibility = visibility(parser.cursor())?;
     parser.cursor().bump(); // `union`
@@ -113,13 +116,14 @@ pub(crate) fn union_declaration<'source, 'sinks, P: StatementHost<'source, 'sink
         name,
         variants: Arr::from_vec(variants),
     });
-    finish_declaration(parser, start, kind, &receiver)
+    finish_declaration(parser, start, kind, &receiver, statements)
 }
 
 /// `Name`, `Name(types)` or `Name{field type, ...}`
 fn union_variant<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     parser: &mut P,
 ) -> AbortResult<UnionVariant> {
+    let attributes = Arr::from_vec(leading_attributes(parser)?);
     let name = expect_ident(parser.cursor())?;
     let cursor = parser.cursor();
     let kind = if cursor.endline_before() {
@@ -139,7 +143,7 @@ fn union_variant<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     };
 
     Ok(UnionVariant {
-        attributes: Arr::new(),
+        attributes,
         name,
         kind,
     })
@@ -148,7 +152,8 @@ fn union_variant<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
 /// `[vis] enum Name [as type] ( Variant [= value], ... ) [:: { methods }]`, at `pub` or `enum`.
 pub(crate) fn enum_declaration<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     parser: &mut P,
-) -> AbortResult<Vec<StatementId>> {
+    statements: &mut Vec<StatementId>,
+) -> AbortResult {
     let start = parser.cursor().span();
     let visibility = visibility(parser.cursor())?;
     parser.cursor().bump(); // `enum`
@@ -160,6 +165,7 @@ pub(crate) fn enum_declaration<'source, 'sinks, P: StatementHost<'source, 'sinks
     };
 
     let variants = list(parser, Symbol::RoundOpen, Symbol::RoundClose, |parser| {
+        let attributes = Arr::from_vec(leading_attributes(parser)?);
         let name = expect_ident(parser.cursor())?;
         let value = if parser.cursor().eat_symbol(Symbol::Assign) {
             Some(expression(parser)?)
@@ -167,7 +173,7 @@ pub(crate) fn enum_declaration<'source, 'sinks, P: StatementHost<'source, 'sinks
             None
         };
         Ok(EnumVariant {
-            attributes: Arr::new(),
+            attributes,
             name,
             value,
         })
@@ -181,7 +187,7 @@ pub(crate) fn enum_declaration<'source, 'sinks, P: StatementHost<'source, 'sinks
         representation,
         variants: Arr::from_vec(variants),
     });
-    finish_declaration(parser, start, kind, &receiver)
+    finish_declaration(parser, start, kind, &receiver, statements)
 }
 
 /// The optional `::{ methods }`, the end of the item, and the statements: the declaration first.
@@ -190,12 +196,11 @@ fn finish_declaration<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     start: Span,
     kind: StatementKind,
     receiver: &TypeNode,
-) -> AbortResult<Vec<StatementId>> {
+    statements: &mut Vec<StatementId>,
+) -> AbortResult {
     let cursor = parser.cursor();
-    let methods = if !cursor.endline_before() && cursor.eat_symbol(Symbol::ColonColon) {
-        method_block_body(parser, receiver)?
-    } else {
-        vec![]
+    if !cursor.endline_before() && cursor.eat_symbol(Symbol::ColonColon) {
+        method_block_body(parser, receiver, statements)?
     };
 
     finish_statement(parser.cursor())?;
@@ -205,16 +210,18 @@ fn finish_declaration<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     };
 
     let declaration = parser.alloc_statement(Spanned::new(kind, span));
-    let mut statements = vec![declaration];
-    statements.extend(methods);
-    Ok(statements)
+    let mut old_statements = vec![declaration];
+    std::mem::swap(&mut old_statements, statements);
+    statements.extend(old_statements);
+    Ok(())
 }
 
 /// `[vis] trait Name { methods }`, at `pub` or `trait`. A method is a signature, optionally with a default
 /// body; each one ends at a newline or `;`. A method that fails is skipped, the others are kept.
 pub(crate) fn trait_declaration<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     parser: &mut P,
-) -> AbortResult<Vec<StatementId>> {
+    statements: &mut Vec<StatementId>,
+) -> AbortResult {
     let start = parser.cursor().span();
     let visibility = visibility(parser.cursor())?;
     parser.cursor().bump(); // `trait`
@@ -249,10 +256,10 @@ pub(crate) fn trait_declaration<'source, 'sinks, P: StatementHost<'source, 'sink
         name,
         methods: Arr::from_vec(methods),
     };
-    Ok(vec![parser.alloc_statement(Spanned::new(
-        StatementKind::Trait(declaration),
-        span,
-    ))])
+
+    let trait_ = Spanned::new(StatementKind::Trait(declaration), span);
+    statements.push(parser.alloc_statement(trait_));
+    Ok(())
 }
 
 /// `[vis] [mod] name [<generics>] ( [this,] params ) [type] [where ..] [body]`

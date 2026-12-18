@@ -139,15 +139,15 @@ fn assignments() {
 
 #[test]
 fn compound_assignments_share_the_place() {
-    assert_eq!(ok_statement("a += 1"), "(assign a (+ a 1))");
-    assert_eq!(ok_statement("a -= 1"), "(assign a (- a 1))");
-    assert_eq!(ok_statement("a *= b + 1"), "(assign a (* a (+ b 1)))");
-    assert_eq!(ok_statement("a /= 2"), "(assign a (/ a 2))");
-    assert_eq!(ok_statement("a %= 2"), "(assign a (% a 2))");
-    assert_eq!(ok_statement("a &= b"), "(assign a (& a b))");
-    assert_eq!(ok_statement("a |= b"), "(assign a (| a b))");
-    assert_eq!(ok_statement("a ^= b"), "(assign a (^ a b))");
-    assert_eq!(ok_statement("a.b += 1"), "(assign (. a b) (+ (. a b) 1))");
+    assert_eq!(ok_statement("a += 1"), "(assign += a 1)");
+    assert_eq!(ok_statement("a -= 1"), "(assign -= a 1)");
+    assert_eq!(ok_statement("a *= b + 1"), "(assign *= a (+ b 1))");
+    assert_eq!(ok_statement("a /= 2"), "(assign /= a 2)");
+    assert_eq!(ok_statement("a %= 2"), "(assign %= a 2)");
+    assert_eq!(ok_statement("a &= b"), "(assign &= a b)");
+    assert_eq!(ok_statement("a |= b"), "(assign |= a b)");
+    assert_eq!(ok_statement("a ^= b"), "(assign ^= a b)");
+    assert_eq!(ok_statement("a.b += 1"), "(assign += (. a b) 1)");
 }
 
 #[test]
@@ -229,8 +229,14 @@ fn blocks() {
 
 #[test]
 fn a_semicolon_between_statements_on_one_line_is_valid() {
-    assert_eq!(ok_block("{ a(); b() }"), "{(expr; (call a)) (expr (call b))}");
-    assert_eq!(ok_block("{ a := 1; b := 2 }"), "{(declare a 1) (declare b 2)}");
+    assert_eq!(
+        ok_block("{ a(); b() }"),
+        "{(expr; (call a)) (expr (call b))}"
+    );
+    assert_eq!(
+        ok_block("{ a := 1; b := 2 }"),
+        "{(declare a 1) (declare b 2)}"
+    );
 }
 
 #[test]

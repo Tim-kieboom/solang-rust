@@ -230,9 +230,9 @@ impl<'src> Lexer<'src> {
         let start_position = self.current_start();
         self.next_char(faults); // second `/`
         let kind = if self.next_char(faults) == Some('!') {
-            DocKind::Document
-        } else {
             DocKind::Inner
+        } else {
+            DocKind::Node
         };
 
         let text_start = self.offset;

@@ -15,17 +15,19 @@ fn parse(source: &str) -> Outcome {
         faults,
         left,
     } = run(source, |parser| {
-        let declare = if source.contains("struct ") {
-            struct_declaration(parser)
+        let mut declare = vec![];
+        if source.contains("struct ") {
+            struct_declaration(parser, &mut declare)
         } else if source.contains("union ") {
-            union_declaration(parser)
+            union_declaration(parser, &mut declare)
         } else if source.contains("trait ") {
-            trait_declaration(parser)
+            trait_declaration(parser, &mut declare)
         } else {
-            enum_declaration(parser)
-        };
-        declare.map(|ids| {
-            ids.iter()
+            enum_declaration(parser, &mut declare)
+        }
+        .map(|_| {
+            declare
+                .iter()
                 .map(|id| parser.show_statement(*id))
                 .collect::<Vec<_>>()
         })

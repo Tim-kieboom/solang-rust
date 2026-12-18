@@ -13,7 +13,7 @@ impl Visualize for Lifetime {
 impl Visualize for Attribute {
     /// `#[name]`, `#[name(args)]` or `#![name(args)]`; the arguments are printed token by token.
     fn visualize(&self, v: &mut Visualizer<'_>) {
-        v.write(if self.inner { "#![" } else { "#[" });
+        v.write(if self.kind.is_node() { "#[" } else { "#![" });
         v.write(&self.name);
         if let Some(arguments) = &self.arguments {
             v.write("(");

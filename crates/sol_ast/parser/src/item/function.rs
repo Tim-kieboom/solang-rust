@@ -312,10 +312,11 @@ pub(crate) fn method<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
 /// (recovery per member), the others are kept.
 pub(crate) fn method_block<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     parser: &mut P,
-) -> AbortResult<Vec<StatementId>> {
+    statements: &mut Vec<StatementId>,
+) -> AbortResult {
     let receiver = ty(parser)?;
     expect_symbol(parser.cursor(), Symbol::ColonColon)?;
-    method_block_body(parser, &receiver)
+    method_block_body(parser, &receiver, statements)
 }
 
 /// `{ members }` of a method block, at the `{`; every member is a method of `receiver`. Also the tail of a
@@ -323,10 +324,10 @@ pub(crate) fn method_block<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
 pub(crate) fn method_block_body<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     parser: &mut P,
     receiver: &TypeNode,
-) -> AbortResult<Vec<StatementId>> {
+    statements: &mut Vec<StatementId>,
+) -> AbortResult {
     expect_symbol(parser.cursor(), Symbol::CurlyOpen)?;
 
-    let mut members = vec![];
     let mut progress = Progress::new(parser.cursor());
     loop {
         let cursor = parser.cursor();
@@ -336,7 +337,7 @@ pub(crate) fn method_block_body<'source, 'sinks, P: StatementHost<'source, 'sink
 
         let start_position = cursor.position();
         match method_block_member(parser, receiver) {
-            Ok(statement) => members.push(statement),
+            Ok(statement) => statements.push(statement),
             Err(Abort) => recover_item(parser.cursor(), Scope::Block, start_position, |_| true),
         }
 
@@ -344,7 +345,7 @@ pub(crate) fn method_block_body<'source, 'sinks, P: StatementHost<'source, 'sink
     }
 
     expect_symbol(parser.cursor(), Symbol::CurlyClose)?;
-    Ok(members)
+    Ok(())
 }
 
 fn method_block_member<'source, 'sinks, P: StatementHost<'source, 'sinks>>(

@@ -6,8 +6,9 @@ use utils::{
 };
 
 use crate::{
-    Attribute, BinaryOperatorKind, BodyId, EnumDeclaration, ExpressionId, Lifetime, LifetimeParameter, Mutable, Spanned, StructDeclaration, TraitDeclaration,
-    TypeModifier, TypeNode, UnionDeclaration,
+    Attribute, BinaryOperatorKind, BodyId, EnumDeclaration, ExpressionId, Lifetime,
+    LifetimeParameter, Mutable, Spanned, StructDeclaration, TraitDeclaration, TypeModifier,
+    TypeNode, UnionDeclaration,
 };
 
 impl_sol_ids!(StatementId, FunctionId);
@@ -27,7 +28,7 @@ pub enum StatementKind {
     /// `left = right`, or a compound assignment `left += right` (`op` says which)
     Assign {
         left: ExpressionId,
-        op: AssignOp,
+        operator: AssignOperator,
         right: ExpressionId,
     },
     Return {
@@ -183,25 +184,25 @@ define_symbols!(
     }
 );
 
-define_str_enum! {
+define_symbols! {
     /// `=` and the compound assignments. The parser keeps the operator instead of desugaring `a += b`.
     #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-    pub enum AssignOp {
-        Assign => "=",
-        Add => "+=",
-        Sub => "-=",
-        Mul => "*=",
-        Div => "/=",
-        Rem => "%=",
-        And => "&=",
-        Or => "|=",
-        Xor => "^=",
-        ShiftLeft => "<<=",
-        ShiftRight => ">>=",
+    pub enum AssignOperator {
+        Assign => "=", Symbol::Assign,
+        Add => "+=", Symbol::AddAssign,
+        Sub => "-=", Symbol::SubAssign,
+        Mul => "*=", Symbol::MulAssign,
+        Div => "/=", Symbol::DivAssign,
+        Rem => "%=", Symbol::RemAssign,
+        And => "&=", Symbol::AndAssign,
+        Or => "|=", Symbol::OrAssign,
+        Xor => "^=", Symbol::XorAssign,
+        ShiftLeft => "<<=", Symbol::ShiftLeftAssign,
+        ShiftRight => ">>=", Symbol::ShiftRightAssign,
     }
 }
 
-impl AssignOp {
+impl AssignOperator {
     /// The binary operator a compound assignment applies, `None` for `=`.
     pub fn binary_operator(self) -> Option<BinaryOperatorKind> {
         match self {

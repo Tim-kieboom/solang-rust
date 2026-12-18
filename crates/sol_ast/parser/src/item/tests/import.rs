@@ -51,7 +51,10 @@ fn parse(source: &str) -> Outcome {
         result,
         faults,
         left,
-    } = run(source, |parser| import(parser));
+    } = run(source, |parser| {
+        let mut imports = vec![];
+        import(parser, &mut imports).map(|_| imports)
+    });
     Outcome {
         failed: result.is_err(),
         imports: result.unwrap_or_default().iter().map(show).collect(),
@@ -200,7 +203,10 @@ fn import_stops_before_the_next_line() {
 
 #[test]
 fn spans_cover_the_path() {
-    let Run { result, .. } = run("import crate.a.b as c", |parser| import(parser));
+    let Run { result, .. } = run("import crate.a.b as c", |parser| {
+        let mut imports = vec![];
+        import(parser, &mut imports).map(|_| imports)
+    });
     let imports = result.unwrap_or_default();
     assert_eq!(imports.len(), 1);
     let span = imports[0].span;

@@ -1,4 +1,10 @@
+mod assignment;
+mod attributes;
 mod file;
+mod labels;
+mod lifetimes;
+mod literals;
+mod reserved;
 mod ty;
 mod utils;
 pub use crate::tests::utils::*;

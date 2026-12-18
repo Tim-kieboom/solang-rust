@@ -1,11 +1,8 @@
 //! Small "this token must be here" helpers shared by the productions. Each records one fault and returns
 //! `Abort` on failure (the rule of `docs/PARSER_DESIGN.md`, section 6).
 
-use ast::{Fault, FaultKind};
-use tokenizer::{
-    Cursor,
-    token::{Ident, Token, TokenKind, symbol::Symbol},
-};
+use ast::FaultKind;
+use tokenizer::token::{Ident, Token, TokenKind, symbol::Symbol};
 use utils::span::Span;
 
 use crate::{Abort, AbortResult, FaultCursor, Report};

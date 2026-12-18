@@ -20,10 +20,14 @@ impl Visualize for Statement {
             }
             StatementKind::Function(id) => v.function(*id),
             StatementKind::Declare(declare) => declare.visualize(v),
-            StatementKind::Assign { left, op, right } => {
+            StatementKind::Assign {
+                left,
+                operator,
+                right,
+            } => {
                 v.expression(*left);
                 v.write(" ");
-                v.write(op.as_str());
+                v.write(operator.as_str());
                 v.write(" ");
                 v.expression(*right);
             }

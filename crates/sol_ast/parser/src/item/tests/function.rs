@@ -279,7 +279,10 @@ fn this_must_be_the_first_parameter_of_a_method() {
 fn method_blocks() {
     let result = outcome(
         "Data::{\n value(&this) int => 1\n set(&mut this, v int) { }\n}",
-        |parser| method_block(parser),
+        |parser| {
+            let mut statements = vec![];
+            method_block(parser, &mut statements).map(|_| statements)
+        },
     );
     assert!(result.faults.is_empty(), "{:?}", result.faults);
     assert_eq!(
@@ -288,19 +291,26 @@ fn method_blocks() {
     );
     assert_eq!(result.left, "");
 
-    let result = outcome("Data::{ a() {}; b() {} }", |parser| method_block(parser));
+    let result = outcome("Data::{ a() {}; b() {} }", |parser| {
+        let mut statements = vec![];
+        method_block(parser, &mut statements).map(|_| statements)
+    });
     assert!(result.faults.is_empty(), "{:?}", result.faults);
     assert_eq!(
         result.shown,
         "(fn mut Data::a() none {}) | (fn mut Data::b() none {})"
     );
 
-    let result = outcome("Data::{ }", |parser| method_block(parser));
+    let result = outcome("Data::{ }", |parser| {
+        let mut statements = vec![];
+        method_block(parser, &mut statements).map(|_| statements)
+    });
     assert!(result.faults.is_empty());
     assert_eq!(result.shown, "");
 
     let result = outcome("Data::{ pub const a() => 1 }", |parser| {
-        method_block(parser)
+        let mut statements = vec![];
+        method_block(parser, &mut statements).map(|_| statements)
     });
     assert_eq!(result.shown, "(fn pub const Data::a() none {(expr 1)})");
 }
@@ -308,7 +318,8 @@ fn method_blocks() {
 #[test]
 fn a_bad_member_does_not_lose_the_others() {
     let result = outcome("Data::{ a() {}\n 1\n b() {} }", |parser| {
-        method_block(parser)
+        let mut statements = vec![];
+        method_block(parser, &mut statements).map(|_| statements)
     });
     assert_eq!(result.faults.len(), 1, "{:?}", result.faults);
     assert_eq!(
@@ -378,7 +389,10 @@ fn a_bad_cast_parameter_is_skipped_like_any_other() {
 fn a_cast_in_a_method_block_has_the_block_type_as_receiver() {
     let result = outcome(
         "Data::{\n This.(name str) => 1\n This.() => 2\n value(&this) int => 3\n}",
-        |parser| method_block(parser),
+        |parser| {
+            let mut statements = vec![];
+            method_block(parser, &mut statements).map(|_| statements)
+        },
     );
     assert!(result.faults.is_empty(), "{:?}", result.faults);
     assert_eq!(
@@ -387,7 +401,8 @@ fn a_cast_in_a_method_block_has_the_block_type_as_receiver() {
     );
 
     let result = outcome("Data::{ This.(a int, b int) => 1\n a() {} }", |parser| {
-        method_block(parser)
+        let mut statements = vec![];
+        method_block(parser, &mut statements).map(|_| statements)
     });
     assert_eq!(result.faults.len(), 1, "{:?}", result.faults);
     assert_eq!(result.shown, "(fn mut Data::a() none {})");
@@ -395,7 +410,10 @@ fn a_cast_in_a_method_block_has_the_block_type_as_receiver() {
 
 #[test]
 fn an_unclosed_method_block_is_one_fault() {
-    let result = outcome("Data::{ a() {}", |parser| method_block(parser));
+    let result = outcome("Data::{ a() {}", |parser| {
+        let mut statements = vec![];
+        method_block(parser, &mut statements).map(|_| statements)
+    });
     assert_eq!(result.shown, "<abort>");
     assert_eq!(result.faults.len(), 1);
 }
@@ -466,6 +484,9 @@ fn every_prefix_of_a_function_terminates() {
         let _ = run(&source[..end], |parser| {
             function(parser, FunctionScope::File).is_ok()
         });
-        let _ = run(&source[..end], |parser| method_block(parser).is_ok());
+        let _ = run(&source[..end], |parser| {
+            let mut statements = vec![];
+            method_block(parser, &mut statements).is_ok()
+        });
     }
 }

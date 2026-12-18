@@ -1,7 +1,7 @@
 //! Attributes and doc comments (GRAMMAR 5.11). The parser does not interpret them: the arguments are the
 //! tokens between the parentheses.
 
-use tokenizer::token::{Literal, LiteralString, Token, TokenKind};
+use tokenizer::token::{Doc, DocKind, Literal, LiteralString, Token, TokenKind};
 use utils::{
     collections::{array::Arr, shared_str::SharedStr},
     span::Span,
@@ -13,32 +13,36 @@ use utils::{
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Attribute {
     /// `#![..]` and `//!` apply to the enclosing file, `#[..]` and `///` to what follows.
-    pub inner: bool,
+    pub kind: DocKind,
     /// An identifier, or `?` for `#[?]` (5.15).
     pub name: SharedStr,
     /// The tokens between the parentheses (balanced brackets inside), `None` without parentheses.
     pub arguments: Option<Arr<Token>>,
     pub span: Span,
 }
-
+impl From<Doc> for Attribute {
+    fn from(value: Doc) -> Self {
+        Self::doc(value.text, value.kind, value.span)
+    }
+}
 impl Attribute {
     pub const DOC: &'static str = "doc";
 
     pub fn new(name: SharedStr, span: Span) -> Self {
         Self {
-            inner: false,
             name,
-            arguments: None,
             span,
+            arguments: None,
+            kind: DocKind::Node,
         }
     }
 
     /// `/// text` is `#[doc("text")]`, `//! text` is `#![doc("text")]`.
-    pub fn doc(text: SharedStr, inner: bool, span: Span) -> Self {
+    pub fn doc(text: SharedStr, kind: DocKind, span: Span) -> Self {
         let literal = Literal::String(LiteralString::new(text));
         let argument = Token::new(TokenKind::Literal(literal), span);
         Self {
-            inner,
+            kind,
             name: SharedStr::new(Self::DOC),
             arguments: Some(Arr::from_vec(vec![argument])),
             span,
@@ -56,10 +60,12 @@ impl Attribute {
         }
 
         match self.arguments.as_deref()? {
-            [Token {
-                kind: TokenKind::Literal(Literal::String(text)),
-                ..
-            }] => Some(&text.str),
+            [
+                Token {
+                    kind: TokenKind::Literal(Literal::String(text)),
+                    ..
+                },
+            ] => Some(&text.str),
             _ => None,
         }
     }

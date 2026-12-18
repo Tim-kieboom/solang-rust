@@ -19,18 +19,18 @@ const AS: TokenKind = TokenKind::Keyword(Keyword::As);
 /// separated by newlines or `,`; a path that fails is skipped (its fault is recorded) and the others are kept.
 pub(crate) fn import<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
     parser: &mut P,
-) -> AbortResult<Vec<Import>> {
+    imports: &mut Vec<Import>,
+) -> AbortResult {
     parser.cursor().bump(); // `import`
 
-    let mut imports = vec![];
     if parser.cursor().at_symbol(Symbol::RoundOpen) {
-        import_many(parser, &mut imports)?;
+        import_many(parser, imports)?;
     } else {
-        import_path(parser, &mut imports)?;
+        import_path(parser, imports)?;
     }
 
     finish_statement(parser.cursor())?;
-    Ok(imports)
+    Ok(())
 }
 
 fn import_many<'source, 'sinks, P: HasCursor<'source, 'sinks>>(

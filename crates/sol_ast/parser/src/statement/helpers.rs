@@ -1,8 +1,13 @@
 use ast::{
-    BodyId, ExpressionId, ExpressionKind, FaultKind, Function, FunctionId, Statement, StatementId,
+    Attribute, BodyId, ExpressionId, ExpressionKind, FaultKind, Function, FunctionId, Statement,
+    StatementId, StatementKind,
 };
+use std::sync::Arc;
 use tokenizer::token::{TokenKind, keyword::Keyword, symbol::Symbol};
-use utils::span::Span;
+use utils::{
+    collections::{array::Arr, id_arena::IdArena},
+    span::Span,
+};
 
 use crate::{AbortResult, ExpressionHost, FaultCursor, fault_here};
 
@@ -18,6 +23,45 @@ pub(crate) trait StatementHost<'source, 'sinks>: ExpressionHost<'source, 'sinks>
 
     /// A copy of the expression, to look at its shape (is it a place?).
     fn expression_kind(&mut self, id: ExpressionId) -> ExpressionKind;
+
+    /// Puts `attributes` in front of the attributes the node of `id` already has. Returns `false`, and keeps
+    /// nothing, for a statement that cannot carry attributes (an expression, an assignment, a `return`).
+    fn add_attributes(&mut self, id: StatementId, attributes: Vec<Attribute>) -> bool;
+}
+
+/// The shared body of [`StatementHost::add_attributes`], for the hosts that own the two arenas.
+pub(crate) fn add_attributes_to(
+    statements: &mut IdArena<StatementId, Statement>,
+    functions: &mut IdArena<FunctionId, Function>,
+    id: StatementId,
+    attributes: Vec<Attribute>,
+) -> bool {
+    fn prepend(target: &mut Arr<Attribute>, mut attributes: Vec<Attribute>) {
+        attributes.extend(target.iter().cloned());
+        *target = Arr::from_vec(attributes);
+    }
+
+    if attributes.is_empty() {
+        return true;
+    }
+
+    match &mut statements.force_get_mut(id).kind {
+        StatementKind::Declare(declare) => prepend(&mut declare.attributes, attributes),
+        StatementKind::Struct(declaration) => prepend(&mut declaration.attributes, attributes),
+        StatementKind::Union(declaration) => prepend(&mut declaration.attributes, attributes),
+        StatementKind::Enum(declaration) => prepend(&mut declaration.attributes, attributes),
+        StatementKind::Trait(declaration) => prepend(&mut declaration.attributes, attributes),
+        StatementKind::Function(function) => {
+            let function = functions.force_get_mut(*function);
+            prepend(
+                &mut Arc::make_mut(&mut function.signature).attributes,
+                attributes,
+            );
+        }
+        _ => return false,
+    }
+
+    true
 }
 
 /// A statement ends at `;`, at the `}` of the enclosing block, at the end of the file, or in front of a token
@@ -89,4 +133,15 @@ pub(super) fn semicolon_is_valid(cursor: &mut FaultCursor, tail: TailSemicolon) 
     let next_is_semicolon = matches!(next.kind, TokenKind::Symbol(Symbol::SemiColon));
     let starts_statement = !matches!(next.kind, TokenKind::EndFile);
     (starts_statement && !next.nl_before) || next_is_semicolon
+}
+
+/// A variable, a field, an index or a dereference can be assigned to.
+pub(super) fn is_place(kind: &ExpressionKind) -> bool {
+    matches!(
+        kind,
+        ExpressionKind::Binding(ast::VariablePattern::Variable(_))
+            | ExpressionKind::Field { .. }
+            | ExpressionKind::Index { .. }
+            | ExpressionKind::Deref(_)
+    )
 }

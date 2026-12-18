@@ -1,4 +1,4 @@
-use ast::{AssignType, BinaryOperatorKind, Expression, ExpressionId};
+use ast::{AssignOperator, BinaryOperatorKind, Expression, ExpressionId};
 use tokenizer::token::{TokenKind, symbol::Symbol};
 use utils::span::Span;
 
@@ -39,9 +39,9 @@ pub(crate) trait ExpressionHost<'source, 'sinks>: HasCursor<'source, 'sinks> {
 
 /// The assignment operator at `kind`, if any (`=`, `+=`, ...). Assignment is a statement, so the statement
 /// parser calls this after parsing a place expression.
-pub(crate) fn assign_operator(kind: &TokenKind) -> Option<AssignType> {
+pub(crate) fn assign_operator(kind: &TokenKind) -> Option<AssignOperator> {
     match kind {
-        TokenKind::Symbol(symbol) => AssignType::from_symbool(*symbol),
+        TokenKind::Symbol(symbol) => AssignOperator::from_symbool(*symbol),
         _ => None,
     }
 }

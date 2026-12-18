@@ -1203,16 +1203,16 @@ fn doc_comments_are_tokens_and_four_slashes_are_not() {
 
     assert_eq!(
         docs("/// hello\nx"),
-        vec![(DocKind::Inner, " hello".to_string())]
+        vec![(DocKind::Node, " hello".to_string())]
     );
     assert_eq!(
         docs("//! module"),
-        vec![(DocKind::Document, " module".to_string())]
+        vec![(DocKind::Inner, " module".to_string())]
     );
     assert!(docs("//// not a doc\n// plain\n/** block */").is_empty());
     assert_eq!(
         lex("/// doc\nx"),
-        vec![T::Doc(DocKind::Inner, " doc".to_string()), id("x")]
+        vec![T::Doc(DocKind::Node, " doc".to_string()), id("x")]
     );
 }
 

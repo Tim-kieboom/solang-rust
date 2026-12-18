@@ -4,12 +4,12 @@ use ast::{
     DeclarePattern, ExpressionId, ExpressionKind, FaultKind, FieldValue, For, ForKind, If,
     IfBranch, StructLiteral, TypeNode, VariablePattern,
 };
-use tokenizer::token::{Ident, Literal, TokenKind, keyword::Keyword, symbol::Symbol};
+use tokenizer::token::{DocKind, Ident, Literal, TokenKind, keyword::Keyword, symbol::Symbol};
 use utils::collections::array::Arr;
 
 use crate::file::FileParser;
 use crate::{
-    AbortResult, ExpressionHost, HasCursor, StructLiterals, binding_pattern, block, call_args,
+    AbortResult, ExpressionHost, attribute, fault_at, HasCursor, StructLiterals, binding_pattern, block, call_args,
     expect_ident, expected, expression, fault_here, generic_args_follow, is_discard, list,
     match_expression, type_arguments,
 };
@@ -42,6 +42,16 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
             }
             TokenKind::Symbol(Symbol::SquareOpen) => self.array_literal(),
             TokenKind::Symbol(Symbol::Dot) => self.dot_literal(),
+            // an attribute cannot start an expression: report it, then parse the expression after it
+            TokenKind::Symbol(Symbol::Hash) => {
+                let attribute = attribute(&mut self.cursor)?;
+                let kind = match attribute.kind {
+                    DocKind::Node => FaultKind::MisplacedAttribute,
+                    DocKind::Inner => FaultKind::MisplacedInnerAttribute,
+                };
+                _ = fault_at(&mut self.cursor, kind, attribute.span);
+                self.primary_expression()
+            }
             _ => Err(expected(&mut self.cursor, "an expression")),
         }
     }

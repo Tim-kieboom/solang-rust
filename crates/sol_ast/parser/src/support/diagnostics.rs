@@ -5,7 +5,7 @@ use utils::{fault::Faultable, span::Span};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Abort;
 
-pub(crate) type AbortResult<T> = Result<T, Abort>;
+pub(crate) type AbortResult<T = ()> = Result<T, Abort>;
 
 /// Recording faults. The cursor pushes lexical faults into the same vector, so there is one channel and one
 /// order (source order of detection).

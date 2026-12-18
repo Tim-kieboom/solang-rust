@@ -142,8 +142,46 @@ pub enum FaultKind {
     #[error("expected a newline or `;` after the statement")]
     ExpectedStatementEnd,
 
-    #[error("a `;` is only allowed between two statements on one line, or after the last expression of a block")]
+    #[error(
+        "a `;` is only allowed between two statements on one line, or after the last expression of a block"
+    )]
     MisplacedSemicolon,
+
+    #[error("`{0}` is a reserved word and cannot be used as a name")]
+    ReservedKeyword(Box<str>),
+
+    #[error("`{0}` is a primitive type and cannot be used as a name")]
+    ReservedTypeName(Box<str>),
+
+    #[error("a doc comment must be followed by an item, field, variant, method or parameter")]
+    MisplacedDoc,
+
+    #[error("an attribute is not allowed before an expression")]
+    MisplacedAttribute,
+
+    #[error("an inner attribute `#![..]` must come before everything else in the file")]
+    MisplacedInnerAttribute,
+
+    #[error("the lifetime `'{0}` is not declared")]
+    UndeclaredLifetime(Box<str>),
+
+    #[error("the lifetime `'{0}` is declared twice")]
+    DuplicateLifetime(Box<str>),
+
+    #[error("`'static` needs no declaration and cannot be declared")]
+    StaticLifetimeDeclared,
+
+    #[error("lifetime parameters go before type parameters")]
+    LifetimeAfterTypeParameter,
+
+    #[error("the label `'{0}` is already used by an enclosing loop or block")]
+    ShadowedLabel(Box<str>),
+
+    #[error("there is no loop or block labeled `'{0}`")]
+    UnknownLabel(Box<str>),
+
+    #[error("a label goes before a `for` loop or a block")]
+    LabelOnNonLoop,
 
     #[error("an empty statement: `;` needs a statement in front of it")]
     EmptyStatement,

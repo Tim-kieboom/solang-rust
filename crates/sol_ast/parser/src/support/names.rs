@@ -1,10 +1,6 @@
 //! The identifiers that the grammar gives a meaning without making them keywords.
 
-use ast::Fault;
-use tokenizer::{
-    Cursor,
-    token::{Ident, TokenKind, symbol::Symbol},
-};
+use tokenizer::token::{Ident, TokenKind, symbol::Symbol};
 
 use crate::FaultCursor;
 

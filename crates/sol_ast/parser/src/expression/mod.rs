@@ -13,13 +13,8 @@ mod tests;
 pub(crate) use super::expression::helpers::*;
 pub(crate) use match_expression::match_expression;
 
-use ast::{
-    Argument, Assoc, ExpressionId, ExpressionKind, Fault, FaultKind, Spanned, UnaryOperatorKind,
-};
-use tokenizer::{
-    Cursor,
-    token::{Ident, Literal, TokenKind, keyword::Keyword, symbol::Symbol},
-};
+use ast::{Argument, Assoc, ExpressionId, ExpressionKind, FaultKind, Spanned, UnaryOperatorKind};
+use tokenizer::token::{Ident, Literal, TokenKind, keyword::Keyword, symbol::Symbol};
 use utils::{Precedence, collections::array::Arr, span::Span};
 
 use crate::{

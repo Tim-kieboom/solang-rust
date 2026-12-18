@@ -2,7 +2,7 @@ mod match_expression;
 
 use crate::tests::{Run, run, show};
 use crate::{HasCursor, expression::*};
-use ast::{AssignType, BinaryOperatorKind, Fault};
+use ast::{AssignOperator, BinaryOperatorKind, Fault};
 
 /// Parses `src` as an expression: the s-expression, what is left, and the fault messages.
 fn parse(src: &str) -> (String, String, Vec<String>) {
@@ -332,11 +332,11 @@ fn operator_tables() {
     assert_eq!(binary_operator(&S(Symbol::Comma)), None);
     assert_eq!(
         assign_operator(&S(Symbol::Assign)),
-        Some(AssignType::Assign)
+        Some(AssignOperator::Assign)
     );
     assert_eq!(
         assign_operator(&S(Symbol::AddAssign)),
-        Some(AssignType::AddAssign)
+        Some(AssignOperator::Add)
     );
     assert_eq!(assign_operator(&S(Symbol::Add)), None);
 

@@ -9,6 +9,8 @@ use crate::{
     token::{Doc, Token, TokenKind, symbol::Symbol},
 };
 
+pub struct DocsPosition(usize);
+
 /// Pure token access for the parser: no AST, no diagnostics policy (see `docs/PARSER_DESIGN.md`, 4.1).
 ///
 /// Reading the current token is `&self` and never lexes. Lookahead (`nth`, `matching_close`) takes `&mut self`
@@ -82,7 +84,22 @@ impl<'src, 'a, F: From<TokenFault>> Cursor<'src, 'a, F> {
 
     // consuming
 
-    /// Removes and returns the doc comments in front of the current token (source order). At the end of the file these are the docs that have nothing to document.
+    pub fn pop_doc_inner_only(&mut self) -> Option<Doc> {
+        if self.buf.front_doc()?.is_inner() {
+            self.buf.pop_front_doc()
+        } else {
+            None
+        }
+    }
+
+    pub fn docs_position(&self) -> DocsPosition {
+        DocsPosition(self.buf.docs_position())
+    }
+
+    pub fn pop_doc_at(&mut self, position: &DocsPosition) -> Option<Doc> {
+        self.buf.pop_front_doc_at(position.0)
+    }
+
     pub fn take_docs(&mut self) -> Vec<Doc> {
         self.buf.take_docs()
     }
@@ -252,9 +269,9 @@ mod tests {
             assert_eq!(
                 docs,
                 vec![
-                    (DocKind::Document, "top".to_string()),
-                    (DocKind::Inner, "one".to_string()),
-                    (DocKind::Inner, "two".to_string()),
+                    (DocKind::Inner, "top".to_string()),
+                    (DocKind::Node, "one".to_string()),
+                    (DocKind::Node, "two".to_string()),
                 ]
             );
         });

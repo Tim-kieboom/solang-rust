@@ -1,14 +1,20 @@
 use crate::file::*;
 use ast::{CrateId, GlobalContext, visualize::file_to_code};
-use utils::{collections::shared_str::SharedStrFactory, span::FileId};
+use utils::{
+    collections::shared_str::SharedStrFactory,
+    fault::{DisplayErrorMode, Faultable},
+    span::FileId,
+};
 
-struct Parsed {
-    code: String,
-    faults: Vec<String>,
-    items: usize,
+pub(super) struct Parsed {
+    pub(super) code: String,
+    pub(super) faults: Vec<String>,
+    /// The variant names of the faults (`ReservedKeyword`, `MisplacedDoc`, ..).
+    pub(super) kinds: Vec<String>,
+    pub(super) items: usize,
 }
 
-fn parse(source: &str) -> Parsed {
+pub(super) fn parse(source: &str) -> Parsed {
     let mut context = GlobalContext::new();
     let crate_id = context.root();
     let mut factory = SharedStrFactory::new();
@@ -27,20 +33,48 @@ fn parse(source: &str) -> Parsed {
         faults: krate
             .faults
             .iter()
-            .map(|fault| fault.kind.to_string())
+            .map(|fault| {
+                fault
+                    .to_display(&krate.files, DisplayErrorMode::NONE)
+                    .to_string()
+            })
+            .collect(),
+
+        kinds: krate
+            .faults
+            .iter()
+            .map(|fault| variant_name(&fault.kind))
             .collect(),
         items: file.items.len(),
     }
 }
 
+fn variant_name(kind: &ast::FaultKind) -> String {
+    let debug = format!("{kind:?}");
+    let end = debug
+        .find(|ch: char| !ch.is_alphanumeric())
+        .unwrap_or(debug.len());
+    debug[..end].to_string()
+}
+
+/// Asserts that the file has a fault of the variant `kind`.
+pub(super) fn assert_fault(source: &str, kind: &str) {
+    let parsed = parse(source);
+    assert!(
+        parsed.kinds.iter().any(|found| found == kind),
+        "{source:?}: expected {kind}, got {:?}",
+        parsed.kinds
+    );
+}
+
 /// No faults; the printed code of the file.
-fn ok(source: &str) -> String {
+pub(super) fn ok(source: &str) -> String {
     let parsed = parse(source);
     assert!(parsed.faults.is_empty(), "{source:?}: {:?}", parsed.faults);
     parsed.code
 }
 
-fn faults_of(source: &str) -> Vec<String> {
+pub(super) fn faults_of(source: &str) -> Vec<String> {
     parse(source).faults
 }
 

@@ -48,6 +48,10 @@ impl<'source, 'sinks> StatementHost<'source, 'sinks> for Host<'source, 'sinks> {
     fn expression_kind(&mut self, id: ExpressionId) -> ExpressionKind {
         self.exprs.force_get(id).kind.clone()
     }
+
+    fn add_attributes(&mut self, id: StatementId, attributes: Vec<ast::Attribute>) -> bool {
+        crate::add_attributes_to(&mut self.statements, &mut self.functions, id, attributes)
+    }
 }
 
 impl<'source, 'sinks> Host<'source, 'sinks> {
@@ -66,12 +70,20 @@ impl<'source, 'sinks> Host<'source, 'sinks> {
                 if *ends_semicolon { ";" } else { "" },
                 expression(*value)
             ),
-            StatementKind::Assign { left, op, right } => {
-                let op = match op {
-                    ast::AssignOp::Assign => String::new(),
+            StatementKind::Assign {
+                left,
+                operator,
+                right,
+            } => {
+                let operator = match operator {
+                    ast::AssignOperator::Assign => String::new(),
                     other => format!("{} ", other.as_str()),
                 };
-                format!("(assign {op}{} {})", expression(*left), expression(*right))
+                format!(
+                    "(assign {operator}{} {})",
+                    expression(*left),
+                    expression(*right)
+                )
             }
             StatementKind::Return { value } => match value {
                 Some(value) => format!("(return {})", expression(*value)),

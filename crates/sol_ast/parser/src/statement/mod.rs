@@ -11,18 +11,59 @@ pub(crate) use super::statement::helpers::*;
 pub(crate) use pattern::{binding_pattern, declare_pattern, modifier};
 
 use ast::{
-    AssignOp, BinaryOperatorKind, BodyId, Declare, Expression, ExpressionId, ExpressionKind,
-    FaultKind, Spanned, StatementId, StatementKind, TypeModifier, Visibility,
+    BodyId, Declare, ExpressionId, ExpressionKind, FaultKind, Spanned, StatementId, StatementKind,
+    TypeModifier, Visibility,
 };
 use tokenizer::token::{TokenKind, keyword::Keyword, symbol::Symbol};
 use utils::collections::array::Arr;
 
-use crate::item::{FunctionScope, function, visibility};
+use crate::item::{FunctionScope, function, leading_attributes, visibility};
 use crate::{
     Abort, AbortResult, Progress, Scope, StatementStart, StructLiterals, assign_operator,
-    expect_symbol, expression, fault_at, fault_here, recover_statement, starts_expression,
-    statement_start,
+    expect_symbol, expression, fault_at, fault_here, recover_statement,
+    starts_expression, statement_start,
 };
+
+/// One statement, decided by [`statement_start`] without backtracking.
+pub(crate) fn statement<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
+    parser: &mut P,
+) -> AbortResult<StatementId> {
+    fn parse<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
+        parser: &mut P,
+    ) -> AbortResult<StatementId> {
+        match statement_start(parser.cursor()) {
+            StatementStart::Keyword(Keyword::Return) => return_statement(parser),
+            StatementStart::Keyword(Keyword::Break | Keyword::Continue) => jump_statement(parser),
+            StatementStart::Keyword(Keyword::If | Keyword::For | Keyword::Match)
+            | StatementStart::Expression => expression_statement(parser),
+            StatementStart::Keyword(_) => Err(fault_here(
+                parser.cursor(),
+                FaultKind::TopLevelKeywordInBody,
+            )),
+            StatementStart::Declare => declare(parser, DeclareScope::Local),
+            StatementStart::Function => function(parser, FunctionScope::Nested),
+            StatementStart::Method | StatementStart::MethodBlock | StatementStart::Cast => {
+                Err(fault_here(parser.cursor(), FaultKind::MethodNotAtTopLevel))
+            }
+        }
+    }
+
+    let written = leading_attributes(parser)?;
+    let id = parser.nested(parse)?;
+    if let Some(first) = written.first() {
+        let kind = if first.is_doc() {
+            FaultKind::MisplacedDoc
+        } else {
+            FaultKind::MisplacedAttribute
+        };
+        let span = first.span;
+        if !parser.add_attributes(id, written) {
+            _ = fault_at(parser.cursor(), kind, span);
+        }
+    }
+
+    Ok(id)
+}
 
 /// Statements up to the `}` of the block ([`Scope::Block`]) or the end of the file ([`Scope::File`]); the
 /// closer is not consumed. A statement that fails is recovered from, so one fault does not hide the next
@@ -56,33 +97,6 @@ pub(crate) fn statement_list<'source, 'sinks, P: StatementHost<'source, 'sinks>>
 
         progress.ensure(parser.cursor());
     }
-}
-
-/// One statement, decided by [`statement_start`] without backtracking.
-pub(crate) fn statement<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
-    parser: &mut P,
-) -> AbortResult<StatementId> {
-    fn parse<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
-        parser: &mut P,
-    ) -> AbortResult<StatementId> {
-        match statement_start(parser.cursor()) {
-            StatementStart::Keyword(Keyword::Return) => return_statement(parser),
-            StatementStart::Keyword(Keyword::Break | Keyword::Continue) => jump_statement(parser),
-            StatementStart::Keyword(Keyword::If | Keyword::For | Keyword::Match)
-            | StatementStart::Expression => expression_statement(parser),
-            StatementStart::Keyword(_) => Err(fault_here(
-                parser.cursor(),
-                FaultKind::TopLevelKeywordInBody,
-            )),
-            StatementStart::Declare => declare(parser, DeclareScope::Local),
-            StatementStart::Function => function(parser, FunctionScope::Nested),
-            StatementStart::Method | StatementStart::MethodBlock | StatementStart::Cast => {
-                Err(fault_here(parser.cursor(), FaultKind::MethodNotAtTopLevel))
-            }
-        }
-    }
-
-    parser.nested(parse)
 }
 
 /// `[vis] [mod] pattern [type] ':=' expression`
@@ -158,13 +172,17 @@ pub(crate) fn arrow_body<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
 }
 
 /// `expression`, or `place assign_operator expression` (GRAMMAR 4.2, 4.4).
-///
-/// A compound assignment `a += b` is stored as `a = a + b` with `a` shared by both sides, like the tree
-/// printer expects.
 fn expression_statement<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     parser: &mut P,
 ) -> AbortResult<StatementId> {
     let left = expression(parser)?;
+
+    if matches!(parser.cursor().kind(), TokenKind::Symbol(Symbol::Declare)) {
+        let span = parser.cursor().span();
+        let kind = FaultKind::DeclareTargetNotPattern;
+        return Err(fault_at(parser.cursor(), kind, span));
+    }
+
     let Some(operator) = assign_operator(parser.cursor().kind()) else {
         let ends_semicolon = finish_tail_statement(parser.cursor())?;
         let span = parser.span_of(left);
@@ -184,14 +202,8 @@ fn expression_statement<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
 fn assignment<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     parser: &mut P,
     left: ExpressionId,
-    operator: ast::AssignType,
+    operator: ast::AssignOperator,
 ) -> AbortResult<StatementId> {
-    let operator_span = parser.cursor().span();
-    if operator == ast::AssignType::Declaration {
-        let kind = FaultKind::DeclareTargetNotPattern;
-        return Err(fault_at(parser.cursor(), kind, operator_span));
-    }
-
     if !is_place(&parser.expression_kind(left)) {
         let span = parser.span_of(left);
         let kind = FaultKind::InvalidAssignTarget;
@@ -199,46 +211,18 @@ fn assignment<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     }
 
     parser.cursor().bump(); // the assign operator
-    let mut right = expression(parser)?;
-    if operator != ast::AssignType::Assign {
-        let name = operator.as_str().trim_end_matches('=');
-        let Some(kind) = name.parse::<BinaryOperatorKind>().ok() else {
-            let kind = FaultKind::Unsupported(format!("`{}`", operator.as_str()).into());
-            return Err(fault_at(parser.cursor(), kind, operator_span));
-        };
-
-        let span = parser.span_of(left).combine(parser.span_of(right));
-        right = parser.alloc_expression(Expression::new(
-            ExpressionKind::Binary {
-                left,
-                operator: Spanned::new(kind, operator_span),
-                right,
-            },
-            span,
-        ));
-    }
+    let right = expression(parser)?;
 
     finish_statement(parser.cursor())?;
     let span = parser.span_of(left).combine(parser.span_of(right));
     Ok(parser.alloc_statement(Spanned::new(
         StatementKind::Assign {
             left,
-            op: AssignOp::Assign,
+            operator,
             right,
         },
         span,
     )))
-}
-
-/// A variable, a field, an index or a dereference can be assigned to.
-fn is_place(kind: &ExpressionKind) -> bool {
-    matches!(
-        kind,
-        ExpressionKind::Binding(ast::VariablePattern::Variable(_))
-            | ExpressionKind::Field { .. }
-            | ExpressionKind::Index { .. }
-            | ExpressionKind::Deref(_)
-    )
 }
 
 /// `return [expression]`

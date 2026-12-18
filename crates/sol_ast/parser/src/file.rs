@@ -2,8 +2,8 @@
 //! they (expressions, statements, items) run on it unchanged. `parse_file` is the driver.
 
 use ast::{
-    Body, BodyId, CrateId, Expression, ExpressionId, ExpressionKind, Fault, File, Function,
-    FunctionId, GlobalContext, Statement, StatementId,
+    Body, BodyId, CrateId, Expression, ExpressionId, ExpressionKind, File, Function, FunctionId,
+    GlobalContext, Statement, StatementId,
 };
 use tokenizer::Cursor;
 use utils::{
@@ -50,7 +50,7 @@ pub fn parse_file(
     let items = item_list(&mut parser);
     Ok(File {
         id: file,
-        attributes: Arr::new(),
+        attributes: Arr::from_vec(items.attributes),
         imports: Arr::from_vec(items.imports),
         items: Arr::from_vec(items.statements),
     })
@@ -140,5 +140,9 @@ impl<'source, 'sinks> StatementHost<'source, 'sinks> for FileParser<'source, 'si
 
     fn expression_kind(&mut self, id: ExpressionId) -> ExpressionKind {
         self.expressions.force_get(id).kind.clone()
+    }
+
+    fn add_attributes(&mut self, id: StatementId, attributes: Vec<ast::Attribute>) -> bool {
+        crate::add_attributes_to(self.statements, self.functions, id, attributes)
     }
 }
