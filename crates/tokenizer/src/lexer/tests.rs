@@ -3,7 +3,7 @@ use utils::{collections::shared_str::SharedStrFactory, span::FileId};
 use crate::{
     error::{ParseError, TokenFault, TokenFaultKind},
     lexer::Lexer,
-    token::{Literal, Token, TokenKind},
+    token::{DocKind, Literal, Token, TokenKind},
 };
 
 struct TestLexer<'src> {
@@ -39,7 +39,7 @@ enum T {
     Str(String),
     Suffixed(String),
     Lifetime(String),
-    Doc(bool, String),
+    Doc(DocKind, String),
 }
 
 fn id(name: &str) -> T {
@@ -63,7 +63,7 @@ fn simplify(kind: &TokenKind) -> T {
         TokenKind::Literal(literal @ Literal::Suffixed(_)) => T::Suffixed(literal.to_string()),
         TokenKind::Literal(Literal::String(s)) => T::Str(s.str.to_string()),
         TokenKind::Lifetime(name) => T::Lifetime(name.as_str().to_string()),
-        TokenKind::DocComment(doc) => T::Doc(doc.inner, doc.text.to_string()),
+        TokenKind::DocComment(doc) => T::Doc(doc.kind, doc.text.to_string()),
         other => panic!("unexpected token kind in test: {other:?}"),
     }
 }
@@ -199,7 +199,10 @@ fn identifier_may_contain_digits_and_underscores() {
 
 #[test]
 fn a_non_ascii_letter_inside_an_identifier_is_a_fault() {
-    assert!(matches!(lex_err("héllo"), TokenFaultKind::NonAsciiIdentifier('é')));
+    assert!(matches!(
+        lex_err("héllo"),
+        TokenFaultKind::NonAsciiIdentifier('é')
+    ));
 }
 
 #[test]
@@ -300,7 +303,10 @@ fn minus_before_a_leading_dot_is_two_symbols_and_a_number() {
 
 #[test]
 fn max_u64_is_accepted() {
-    assert_eq!(lex("18446744073709551615"), vec![T::Uint(u128::from(u64::MAX))]);
+    assert_eq!(
+        lex("18446744073709551615"),
+        vec![T::Uint(u128::from(u64::MAX))]
+    );
 }
 
 #[test]
@@ -584,7 +590,9 @@ fn lone_cr_still_ends_the_line_but_is_a_fault() {
     let mut lexer = TestLexer::new(b"a\rb");
     lexer.next();
     assert!(lexer.next().nl_before);
-    assert!(matches!(lexer.faults.as_slice(), [fault] if matches!(fault.kind, TokenFaultKind::BareCarriageReturn)));
+    assert!(
+        matches!(lexer.faults.as_slice(), [fault] if matches!(fault.kind, TokenFaultKind::BareCarriageReturn))
+    );
 }
 
 #[test]
@@ -919,8 +927,14 @@ fn exponents_make_floats() {
     assert_eq!(lex("2.5E-2"), vec![T::Float(0.025)]);
     assert_eq!(lex("1e+2"), vec![T::Float(100.0)]);
     // no digit after the `e`: the letters are a suffix, and `e` is not one
-    assert!(matches!(lex_err("1e"), TokenFaultKind::ParseNumber(ParseError::BadSuffix(_))));
-    assert!(matches!(lex_err("1else"), TokenFaultKind::ParseNumber(ParseError::BadSuffix(_))));
+    assert!(matches!(
+        lex_err("1e"),
+        TokenFaultKind::ParseNumber(ParseError::BadSuffix(_))
+    ));
+    assert!(matches!(
+        lex_err("1else"),
+        TokenFaultKind::ParseNumber(ParseError::BadSuffix(_))
+    ));
 }
 
 #[test]
@@ -948,7 +962,10 @@ fn a_dot_after_an_operand_is_a_member_access_not_a_float() {
         ]
     );
     // a leading-dot float elsewhere is still a float
-    assert_eq!(lex("x = .5"), vec![id("x"), T::Symbol("="), T::Symbol("."), T::Uint(5)]);
+    assert_eq!(
+        lex("x = .5"),
+        vec![id("x"), T::Symbol("="), T::Symbol("."), T::Uint(5)]
+    );
     assert_eq!(
         lex("(.5)"),
         vec![T::Symbol("("), T::Symbol("."), T::Uint(5), T::Symbol(")")]
@@ -957,7 +974,10 @@ fn a_dot_after_an_operand_is_a_member_access_not_a_float() {
 
 #[test]
 fn a_non_ascii_identifier_is_a_fault() {
-    assert!(matches!(lex_err("é.0"), TokenFaultKind::NonAsciiIdentifier('é')));
+    assert!(matches!(
+        lex_err("é.0"),
+        TokenFaultKind::NonAsciiIdentifier('é')
+    ));
 }
 
 #[test]
@@ -968,7 +988,10 @@ fn a_tuple_field_must_stay_on_the_line_of_its_operand() {
 
 #[test]
 fn new_keywords_primitives_and_symbols_are_recognized() {
-    assert_eq!(lex("is type new"), vec![T::Keyword("is"), T::Keyword("type"), T::Keyword("new")]);
+    assert_eq!(
+        lex("is type new"),
+        vec![T::Keyword("is"), T::Keyword("type"), T::Keyword("new")]
+    );
     assert_eq!(lex("a -> b"), vec![id("a"), T::Symbol("->"), id("b")]);
     assert_eq!(lex("x @ y"), vec![id("x"), T::Symbol("@"), id("y")]);
     assert_eq!(lex("a - > b").len(), 4);
@@ -996,7 +1019,10 @@ fn hex_digits_win_over_a_suffix_that_looks_like_digits() {
 fn bad_suffixes_are_errors() {
     for src in ["1bool", "2.5u8", "0b1f32", "1_none", "5in"] {
         assert!(
-            matches!(lex_err(src), TokenFaultKind::ParseNumber(ParseError::BadSuffix(_))),
+            matches!(
+                lex_err(src),
+                TokenFaultKind::ParseNumber(ParseError::BadSuffix(_))
+            ),
             "{src}"
         );
     }
@@ -1027,28 +1053,54 @@ fn first_literal(src: &str) -> crate::token::Literal {
 fn removed_escapes_are_unknown() {
     for escape in ['a', 'b', 'f', 'v', 'U'] {
         let src = format!("\"\\{escape}\"");
-        assert!(matches!(parse_error(&src), ParseError::UnknownEscapeInString(found) if found == escape), "{src}");
+        assert!(
+            matches!(parse_error(&src), ParseError::UnknownEscapeInString(found) if found == escape),
+            "{src}"
+        );
     }
 }
 
 #[test]
 fn hex_escape_above_7f_needs_a_byte_string() {
-    assert!(matches!(parse_error(r#""\x80""#), ParseError::HexEscapeOutOfRange(0x80)));
-    assert!(matches!(parse_error(r"'\xFF'"), ParseError::HexEscapeOutOfRange(0xFF)));
-    assert_eq!(first_literal(r#"b"\xFF\x00A""#), crate::token::Literal::Bytes(vec![0xFF, 0, b'A'].into()));
+    assert!(matches!(
+        parse_error(r#""\x80""#),
+        ParseError::HexEscapeOutOfRange(0x80)
+    ));
+    assert!(matches!(
+        parse_error(r"'\xFF'"),
+        ParseError::HexEscapeOutOfRange(0xFF)
+    ));
+    assert_eq!(
+        first_literal(r#"b"\xFF\x00A""#),
+        crate::token::Literal::Bytes(vec![0xFF, 0, b'A'].into())
+    );
 }
 
 #[test]
 fn malformed_unicode_escapes_are_faults() {
-    for src in [r#""\u0041""#, r#""\u{}""#, r#""\u{1234567}""#, r#""\u{110000}""#] {
-        assert!(matches!(parse_error(src), ParseError::BadUnicodeEscape), "{src}");
+    for src in [
+        r#""\u0041""#,
+        r#""\u{}""#,
+        r#""\u{1234567}""#,
+        r#""\u{110000}""#,
+    ] {
+        assert!(
+            matches!(parse_error(src), ParseError::BadUnicodeEscape),
+            "{src}"
+        );
     }
 }
 
 #[test]
 fn byte_strings_are_ascii_only() {
-    assert_eq!(first_literal(r#"b"hi""#), crate::token::Literal::Bytes(b"hi".to_vec().into()));
-    assert!(matches!(parse_error(r#"b"é""#), ParseError::NonAsciiInByteString('é')));
+    assert_eq!(
+        first_literal(r#"b"hi""#),
+        crate::token::Literal::Bytes(b"hi".to_vec().into())
+    );
+    assert!(matches!(
+        parse_error(r#"b"é""#),
+        ParseError::NonAsciiInByteString('é')
+    ));
 }
 
 #[test]
@@ -1056,7 +1108,10 @@ fn raw_strings_have_no_escapes_and_count_hashes() {
     assert_eq!(lex(r#"r"a\nb""#), vec![str_lit("a\\nb")]);
     assert_eq!(lex(r###"r#"say "hi""#"###), vec![str_lit("say \"hi\"")]);
     assert_eq!(lex(r###"r##"a"#b"##"###), vec![str_lit("a\"#b")]);
-    assert_eq!(first_literal(r#"br"\n""#), crate::token::Literal::Bytes(b"\\n".to_vec().into()));
+    assert_eq!(
+        first_literal(r#"br"\n""#),
+        crate::token::Literal::Bytes(b"\\n".to_vec().into())
+    );
     // `r` without a quote is an identifier
     assert_eq!(lex("r + b"), vec![id("r"), T::Symbol("+"), id("b")]);
     assert_eq!(lex("r#x"), vec![id("r"), T::Symbol("#"), id("x")]);
@@ -1070,14 +1125,26 @@ fn format_strings_keep_their_raw_body() {
         other => panic!("{src}: {other:?}"),
     };
 
-    assert_eq!(body(r#"f"a {x} b""#), (StringKind::Format, "a {x} b".to_string()));
-    assert_eq!(body(r#"fstr"{x:?}""#), (StringKind::FormatArgs, "{x:?}".to_string()));
-    assert_eq!(body(r#"f"{{ok}}""#), (StringKind::Format, "{{ok}}".to_string()));
+    assert_eq!(
+        body(r#"f"a {x} b""#),
+        (StringKind::Format, "a {x} b".to_string())
+    );
+    assert_eq!(
+        body(r#"fstr"{x:?}""#),
+        (StringKind::FormatArgs, "{x:?}".to_string())
+    );
+    assert_eq!(
+        body(r#"f"{{ok}}""#),
+        (StringKind::Format, "{{ok}}".to_string())
+    );
     // a string inside a placeholder may hold a quote and braces
     assert_eq!(body(r#"f"{pick("a}\"b")} end""#).0, StringKind::Format);
     assert_eq!(lex(r#"f"{a}" x"#).len(), 2);
     // `f` alone is an identifier
-    assert_eq!(lex("f(x)"), vec![id("f"), T::Symbol("("), id("x"), T::Symbol(")")]);
+    assert_eq!(
+        lex("f(x)"),
+        vec![id("f"), T::Symbol("("), id("x"), T::Symbol(")")]
+    );
 }
 
 #[test]
@@ -1108,7 +1175,14 @@ fn lifetimes_and_chars_are_told_apart() {
     assert_eq!(lex("'_'"), vec![T::Char('_')]);
     assert_eq!(lex("'\\n'"), vec![T::Char('\n')]);
     assert_eq!(lex("&'a mut").len(), 3);
-    assert_eq!(lex("'outer: for"), vec![T::Lifetime("outer".to_string()), T::Symbol(":"), T::Keyword("for")]);
+    assert_eq!(
+        lex("'outer: for"),
+        vec![
+            T::Lifetime("outer".to_string()),
+            T::Symbol(":"),
+            T::Keyword("for")
+        ]
+    );
 }
 
 #[test]
@@ -1121,16 +1195,25 @@ fn doc_comments_are_tokens_and_four_slashes_are_not() {
             let token = lexer.next();
             match token.kind {
                 TokenKind::EndFile => return found,
-                TokenKind::DocComment(doc) => found.push((doc.inner, doc.text.to_string())),
+                TokenKind::DocComment(doc) => found.push((doc.kind, doc.text.to_string())),
                 _ => (),
             }
         }
     };
 
-    assert_eq!(docs("/// hello\nx"), vec![(false, " hello".to_string())]);
-    assert_eq!(docs("//! module"), vec![(true, " module".to_string())]);
+    assert_eq!(
+        docs("/// hello\nx"),
+        vec![(DocKind::Inner, " hello".to_string())]
+    );
+    assert_eq!(
+        docs("//! module"),
+        vec![(DocKind::Document, " module".to_string())]
+    );
     assert!(docs("//// not a doc\n// plain\n/** block */").is_empty());
-    assert_eq!(lex("/// doc\nx"), vec![T::Doc(false, " doc".to_string()), id("x")]);
+    assert_eq!(
+        lex("/// doc\nx"),
+        vec![T::Doc(DocKind::Inner, " doc".to_string()), id("x")]
+    );
 }
 
 /// Lexes `src` completely and returns every fault with its mode.
@@ -1142,7 +1225,11 @@ fn all_faults(src: &[u8]) -> Vec<(TokenFaultKind, utils::fault::FaultMode)> {
         }
     }
 
-    lexer.faults.into_iter().map(|fault| (fault.kind, fault.mode)).collect()
+    lexer
+        .faults
+        .into_iter()
+        .map(|fault| (fault.kind, fault.mode))
+        .collect()
 }
 
 #[test]
@@ -1154,7 +1241,10 @@ fn a_byte_order_mark_at_the_start_is_skipped() {
 #[test]
 fn invalid_utf8_is_one_fault() {
     let faults = all_faults(b"ab\n\xFF\xFEcd");
-    let invalid = faults.iter().filter(|(kind, _)| matches!(kind, TokenFaultKind::InvalidUtf8)).count();
+    let invalid = faults
+        .iter()
+        .filter(|(kind, _)| matches!(kind, TokenFaultKind::InvalidUtf8))
+        .count();
     assert_eq!(invalid, 1);
 }
 
@@ -1162,31 +1252,50 @@ fn invalid_utf8_is_one_fault() {
 fn a_lone_carriage_return_is_a_fault_but_crlf_is_not() {
     assert!(all_faults(b"a\r\nb").is_empty());
     let faults = all_faults(b"a\rb");
-    assert!(matches!(faults.as_slice(), [(TokenFaultKind::BareCarriageReturn, _)]));
+    assert!(matches!(
+        faults.as_slice(),
+        [(TokenFaultKind::BareCarriageReturn, _)]
+    ));
 }
 
 #[test]
 fn a_nul_character_is_a_fault() {
     let faults = all_faults(b"a \0 b");
-    assert!(faults.iter().any(|(kind, _)| matches!(kind, TokenFaultKind::NulInSource)));
+    assert!(
+        faults
+            .iter()
+            .any(|(kind, _)| matches!(kind, TokenFaultKind::NulInSource))
+    );
 }
 
 #[test]
 fn bidi_controls_are_a_warning_in_text_and_a_fault_outside() {
     use utils::fault::FaultMode;
     let in_comment = all_faults("// a \u{202E} b\nx".as_bytes());
-    assert!(matches!(in_comment.as_slice(), [(TokenFaultKind::BidiControl(0x202E), FaultMode::Warning)]));
+    assert!(matches!(
+        in_comment.as_slice(),
+        [(TokenFaultKind::BidiControl(0x202E), FaultMode::Warning)]
+    ));
 
     let in_string = all_faults("\"a\u{2067}b\"".as_bytes());
-    assert!(matches!(in_string.as_slice(), [(TokenFaultKind::BidiControl(0x2067), FaultMode::Warning)]));
+    assert!(matches!(
+        in_string.as_slice(),
+        [(TokenFaultKind::BidiControl(0x2067), FaultMode::Warning)]
+    ));
 
     let outside = all_faults("a \u{202E} b".as_bytes());
-    assert!(outside.iter().any(|(kind, mode)| matches!(kind, TokenFaultKind::BidiControl(_)) && matches!(mode, FaultMode::Error)));
+    assert!(outside.iter().any(
+        |(kind, mode)| matches!(kind, TokenFaultKind::BidiControl(_))
+            && matches!(mode, FaultMode::Error)
+    ));
 }
 
 #[test]
 fn a_fault_is_not_reported_twice_after_an_unterminated_string_rewinds() {
     let faults = all_faults(b"\"oops\n\0\nnext");
-    let nul = faults.iter().filter(|(kind, _)| matches!(kind, TokenFaultKind::NulInSource)).count();
+    let nul = faults
+        .iter()
+        .filter(|(kind, _)| matches!(kind, TokenFaultKind::NulInSource))
+        .count();
     assert_eq!(nul, 1);
 }

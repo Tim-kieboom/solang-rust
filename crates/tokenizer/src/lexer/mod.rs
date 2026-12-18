@@ -12,7 +12,9 @@ use utils::{
 
 use crate::{
     error::{TokenFault, TokenFaultKind, TokenResult},
-    token::{DocComment, Ident, Token, TokenKind, internal_type::InternalType, keyword::Keyword},
+    token::{
+        DocComment, DocKind, Ident, Token, TokenKind, internal_type::InternalType, keyword::Keyword,
+    },
 };
 
 pub struct LexerSnapshot {
@@ -227,7 +229,12 @@ impl<'src> Lexer<'src> {
     ) -> TokenResult<Token> {
         let start_position = self.current_start();
         self.next_char(faults); // second `/`
-        let inner = self.next_char(faults) == Some('!');
+        let kind = if self.next_char(faults) == Some('!') {
+            DocKind::Document
+        } else {
+            DocKind::Inner
+        };
+
         let text_start = self.offset;
         while self.peek_char().is_some_and(|ch| !is_end_line(ch)) {
             self.next_char(faults);
@@ -235,7 +242,7 @@ impl<'src> Lexer<'src> {
 
         let text = self.get_sub_str(&self.source[text_start..self.offset], start_position)?;
         let doc = DocComment {
-            inner,
+            kind,
             text: str_factory.get_shared_str(text),
         };
         Ok(self.new_token(TokenKind::DocComment(doc), start_position))

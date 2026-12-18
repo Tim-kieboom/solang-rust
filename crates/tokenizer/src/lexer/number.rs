@@ -166,6 +166,14 @@ impl<'src> Lexer<'src> {
         let literal = match (value, suffix) {
             (NumberValue::Uint(uint), None) => Literal::Uint(uint),
             (NumberValue::Float(float), None) => Literal::Float(float),
+            // the lexer never negates; kept total so the match stays exhaustive
+            (NumberValue::Int(int), None) => match i64::try_from(int) {
+                Ok(int) => Literal::Int(int),
+                Err(err) => {
+                    let kind = ParseError::Int(err.to_string().into_boxed_str());
+                    return Err(self.new_error(kind, start_position));
+                }
+            },
             (NumberValue::Float(_), Some(suffix)) if !is_float_type(suffix) => {
                 return Err(self.new_error(
                     ParseError::BadSuffix(suffix.as_str().into()),

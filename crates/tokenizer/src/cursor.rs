@@ -6,7 +6,7 @@ use utils::{
 use crate::{
     buffer::TokenBuffer,
     error::TokenFault,
-    token::{Token, TokenKind, symbol::Symbol},
+    token::{Doc, Token, TokenKind, symbol::Symbol},
 };
 
 /// Pure token access for the parser: no AST, no diagnostics policy (see `docs/PARSER_DESIGN.md`, 4.1).
@@ -81,6 +81,11 @@ impl<'src, 'a, F: From<TokenFault>> Cursor<'src, 'a, F> {
     }
 
     // consuming
+
+    /// Removes and returns the doc comments in front of the current token (source order). At the end of the file these are the docs that have nothing to document.
+    pub fn take_docs(&mut self) -> Vec<Doc> {
+        self.buf.take_docs()
+    }
 
     /// Consumes the current token. Never moves past `EndFile`.
     pub fn bump(&mut self) -> Token {
@@ -186,6 +191,8 @@ fn is_close(kind: &TokenKind) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use crate::token::DocKind;
+
     use super::*;
 
     struct Fault(#[allow(unused)] TokenFault);
@@ -208,6 +215,115 @@ mod tests {
 
     fn sym(s: Symbol) -> TokenKind {
         TokenKind::Symbol(s)
+    }
+
+    #[test]
+    fn docs_belong_to_the_token_after_them() {
+        with("///a\n///b\nx\n///c\ny\n///dangling", |c| {
+            assert_eq!(c.take_docs().len(), 2);
+            assert!(c.take_docs().is_empty());
+            c.bump();
+            assert_eq!(c.take_docs().len(), 1);
+            c.bump();
+            assert!(c.at_endfile());
+            assert_eq!(c.take_docs().len(), 1);
+        });
+    }
+
+    #[test]
+    fn docs_survive_lookahead() {
+        with("x ///a\ny", |c| {
+            c.nth(1);
+            assert!(c.take_docs().is_empty());
+            c.bump();
+            assert_eq!(c.take_docs().len(), 1);
+        });
+    }
+
+    #[test]
+    fn docs_keep_their_kind_text_and_order() {
+        with("//!top\n///one\n///two\nx", |c| {
+            let docs: Vec<_> = c
+                .take_docs()
+                .into_iter()
+                .map(|doc| (doc.kind, doc.text.to_string()))
+                .collect();
+
+            assert_eq!(
+                docs,
+                vec![
+                    (DocKind::Document, "top".to_string()),
+                    (DocKind::Inner, "one".to_string()),
+                    (DocKind::Inner, "two".to_string()),
+                ]
+            );
+        });
+    }
+
+    #[test]
+    fn a_file_without_docs_has_none() {
+        with("a b c", |c| {
+            assert!(c.take_docs().is_empty());
+            c.bump();
+            assert!(c.take_docs().is_empty());
+        });
+    }
+
+    #[test]
+    fn a_file_of_only_docs_dangles_at_the_end() {
+        with("///a\n///b", |c| {
+            assert!(c.at_endfile());
+            assert_eq!(c.take_docs().len(), 2);
+            assert!(c.take_docs().is_empty());
+        });
+    }
+
+    #[test]
+    fn four_slashes_are_a_plain_comment_not_a_doc() {
+        with("//// plain\nx", |c| {
+            assert!(c.take_docs().is_empty());
+        });
+    }
+
+    #[test]
+    fn docs_found_by_deep_lookahead_wait_for_their_token() {
+        with("a b ///on_c\nc", |c| {
+            c.nth(2);
+            assert!(c.take_docs().is_empty());
+            c.bump();
+            assert!(c.take_docs().is_empty());
+            c.bump();
+            assert_eq!(c.take_docs().len(), 1);
+        });
+    }
+
+    #[test]
+    fn docs_stay_aligned_after_splitting_a_shift_right() {
+        with("a >> ///on_b\nb", |c| {
+            c.bump();
+            c.nth(2);
+            assert!(c.eat_closing_angle());
+            assert!(c.take_docs().is_empty());
+            c.bump();
+            assert_eq!(c.take_docs().len(), 1);
+        });
+    }
+
+    #[test]
+    fn a_doc_still_counts_as_a_line_break_for_the_next_token() {
+        with("a ///doc\nb", |c| {
+            c.bump();
+            assert!(c.endline_before());
+        });
+    }
+
+    #[test]
+    fn bumping_at_the_end_keeps_the_dangling_docs_available() {
+        with("x\n///d", |c| {
+            c.bump();
+            c.bump();
+            assert_eq!(c.take_docs().len(), 1);
+        });
     }
 
     #[test]

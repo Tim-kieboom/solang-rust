@@ -8,7 +8,7 @@ use utils::{
 use crate::{
     Lexer,
     error::TokenFault,
-    token::{Token, TokenKind, symbol::Symbol},
+    token::{Doc, Token, TokenKind, symbol::Symbol},
 };
 
 /// Lazy, forward-only token buffer over the [`Lexer`] (see `docs/PARSER_DESIGN.md`, section 3).
@@ -27,6 +27,11 @@ pub struct TokenBuffer<'src, 'a, F: From<TokenFault>> {
     prev: Option<Span>,
     /// Number of tokens consumed so far (`EndFile` is never consumed, so this stops there).
     consumed: usize,
+    /// Number of tokens lexed so far, doc comments excluded. `lexed - buf.len()` is the index of the current
+    /// token, and it does not change when `split_shift_right` splits a token.
+    lexed: usize,
+    /// Doc comments, each with the index of the token it precedes.
+    docs: VecDeque<(usize, Doc)>,
 }
 
 impl<'src, 'a, F: From<TokenFault>> TokenBuffer<'src, 'a, F> {
@@ -43,6 +48,8 @@ impl<'src, 'a, F: From<TokenFault>> TokenBuffer<'src, 'a, F> {
             buf: VecDeque::with_capacity(4),
             prev: None,
             consumed: 0,
+            lexed: 0,
+            docs: VecDeque::new(),
         };
         this.lex_one();
         this
@@ -56,6 +63,22 @@ impl<'src, 'a, F: From<TokenFault>> TokenBuffer<'src, 'a, F> {
     /// Number of tokens consumed so far. Strictly grows on every real `bump`, so it measures progress.
     pub fn consumed(&self) -> usize {
         self.consumed
+    }
+
+    /// Removes and returns the doc comments in front of the current token (`EndFile` included, so docs that
+    /// dangle at the end of the file are found), in source order.
+    pub fn take_docs(&mut self) -> Vec<Doc> {
+        let current = self.lexed - self.buf.len();
+        let mut taken = Vec::new();
+        while let Some((target, _)) = self.docs.front() {
+            if *target > current {
+                break;
+            }
+            if let Some((_, doc)) = self.docs.pop_front() {
+                taken.push(doc);
+            }
+        }
+        taken
     }
 
     pub fn prev_span(&self) -> Option<Span> {
@@ -135,19 +158,28 @@ impl<'src, 'a, F: From<TokenFault>> TokenBuffer<'src, 'a, F> {
 
     /// Lexes the next token for the parser.
     ///
-    /// Doc comments are skipped for now (the parser has no use for them yet); a line break in front of one
-    /// still counts for the token after it.
+    /// Doc comments do not enter the buffer: they are queued in `docs` (see [`Self::take_docs`]); a line
+    /// break in front of one still counts for the token after it.
     fn lex_one(&mut self) {
         let mut newline = false;
         let mut token = loop {
             let token = self.lexer.next(self.factory, self.faults);
             newline |= token.nl_before;
-            if !matches!(token.kind, TokenKind::DocComment(_)) {
-                break token;
+            match token.kind {
+                TokenKind::DocComment(doc) => self.docs.push_back((
+                    self.lexed,
+                    Doc {
+                        kind: doc.kind,
+                        text: doc.text,
+                        span: token.span,
+                    },
+                )),
+                _ => break token,
             }
         };
 
         token.nl_before = newline;
+        self.lexed += 1;
         self.buf.push_back(token);
     }
 }

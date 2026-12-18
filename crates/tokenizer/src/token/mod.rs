@@ -53,10 +53,28 @@ pub enum TokenKind {
     DocComment(DocComment),
 }
 
+/// A doc comment with its place in the source, as handed to the parser by `Cursor::take_docs`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Doc {
+    /// `//!` documents the enclosing item, `///` the next one.
+    pub kind: DocKind,
+    pub span: Span,
+    /// The text after the marker, without the line break.
+    pub text: SharedStr,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum DocKind {
+    /// `//!`: code doc is owned by, documents of the enclosing item
+    Document,
+    /// `///`: code doc is owned by, the next ast node
+    Inner,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct DocComment {
     /// `//!` documents the enclosing item, `///` the next one.
-    pub inner: bool,
+    pub kind: DocKind,
     /// The text after the marker, without the line break.
     pub text: SharedStr,
 }
@@ -84,6 +102,8 @@ pub struct SuffixedNumber {
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum NumberValue {
     Uint(u128),
+    /// A negated literal: `-5i8`.
+    Int(i128),
     Float(f64),
 }
 
@@ -148,7 +168,7 @@ impl Display for TokenKind {
             TokenKind::Literal(literal) => format_args!("{}", literal).fmt(f),
             TokenKind::Lifetime(name) => format_args!("'{}", name).fmt(f),
             TokenKind::DocComment(doc) => {
-                let marker = if doc.inner { "//!" } else { "///" };
+                let marker = if doc.kind.is_inner() { "///" } else { "//!" };
                 format_args!("{marker}{}", &*doc.text).fmt(f)
             }
         }
@@ -163,6 +183,7 @@ impl Display for Literal {
             Literal::Float(num) => format_args!("{num}").fmt(f),
             Literal::Suffixed(SuffixedNumber { value, suffix }) => match value {
                 NumberValue::Uint(num) => format_args!("{num}{suffix}").fmt(f),
+                NumberValue::Int(num) => format_args!("{num}{suffix}").fmt(f),
                 NumberValue::Float(num) => format_args!("{num}{suffix}").fmt(f),
             },
             Literal::Char(ch) => format_args!("{ch:?}").fmt(f),
@@ -177,5 +198,11 @@ impl Display for Literal {
                 format_args!("{tag}{:?}", &*literal_string.str).fmt(f)
             }
         }
+    }
+}
+
+impl DocKind {
+    pub fn is_inner(self) -> bool {
+        self == DocKind::Inner
     }
 }

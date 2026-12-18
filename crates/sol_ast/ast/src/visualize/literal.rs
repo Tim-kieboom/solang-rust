@@ -12,6 +12,7 @@ impl Visualize for Literal {
             Literal::Suffixed(SuffixedNumber { value, suffix }) => {
                 match value {
                     NumberValue::Uint(value) => v.write(&value.to_string()),
+                    NumberValue::Int(value) => v.write(&value.to_string()),
                     NumberValue::Float(value) => v.write(&format!("{value:?}")),
                 }
                 v.write(suffix.as_str());
