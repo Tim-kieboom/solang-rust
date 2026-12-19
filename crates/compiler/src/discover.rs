@@ -1,4 +1,4 @@
-//! Finds the source files of a crate on disk.
+//! Finds the source files of a crate in a [`FileSystem`].
 //!
 //! The walk is deterministic: the entries of a folder are sorted by name, files come before subfolders, and in
 //! the root package `main.sol` and `lib.sol` come first. Symlinks are never followed, folders that start with a
@@ -7,9 +7,11 @@
 use ast::PathError;
 use std::{
     ffi::OsStr,
-    fs, io,
+    io,
     path::{Path, PathBuf},
 };
+
+use crate::file_system::{EntryKind, FileSystem};
 
 const SOURCE_EXTENSION: &str = "sol";
 const SOURCE_FOLDER: &str = "src";
@@ -47,11 +49,16 @@ pub(crate) struct Discovery {
 }
 
 /// The files of the crate in `crate_folder`, in parse order: `src/` first, then `tests/` (only in test mode).
-pub(crate) fn discover(crate_folder: &Path, mode: Mode) -> Discovery {
+pub(crate) fn discover(
+    file_system: &impl FileSystem,
+    crate_folder: &Path,
+    mode: Mode,
+) -> Discovery {
     let mut discovery = Discovery::default();
 
     let source = crate_folder.join(SOURCE_FOLDER);
     walk(
+        file_system,
         &source,
         Path::new(SOURCE_FOLDER),
         mode,
@@ -64,8 +71,9 @@ pub(crate) fn discover(crate_folder: &Path, mode: Mode) -> Discovery {
 
     if mode == Mode::Test {
         let tests = crate_folder.join(TESTS_FOLDER);
-        if tests.is_dir() {
+        if file_system.is_folder(&tests) {
             walk(
+                file_system,
                 &tests,
                 Path::new(TESTS_FOLDER),
                 mode,
@@ -86,13 +94,14 @@ enum Root {
 }
 
 fn walk(
+    file_system: &impl FileSystem,
     folder: &Path,
     package: &Path,
     mode: Mode,
     root: Root,
     discovery: &mut Discovery,
 ) {
-    let (mut files, mut folders) = match read_sorted(folder) {
+    let (mut files, mut folders) = match read_sorted(file_system, folder) {
         Ok(entries) => entries,
         Err(error) => {
             discovery.unreadable.push(PathError::new(error, folder));
@@ -119,26 +128,23 @@ fn walk(
         let Some(name) = child.file_name() else {
             continue;
         };
-        walk(&child, &package.join(name), mode, root, discovery);
+        walk(file_system, &child, &package.join(name), mode, root, discovery);
     }
 }
 
 /// The files and the folders of `folder`, each sorted by name. Symlinks are in neither list.
-fn read_sorted(folder: &Path) -> io::Result<(Vec<PathBuf>, Vec<PathBuf>)> {
+fn read_sorted(
+    file_system: &impl FileSystem,
+    folder: &Path,
+) -> io::Result<(Vec<PathBuf>, Vec<PathBuf>)> {
     let mut files = vec![];
     let mut folders = vec![];
 
-    for entry in fs::read_dir(folder)? {
-        let entry = entry?;
-        let kind = entry.file_type()?;
-        if kind.is_symlink() {
-            continue;
-        }
-
-        if kind.is_dir() {
-            folders.push(entry.path());
-        } else if kind.is_file() {
-            files.push(entry.path());
+    for entry in file_system.list(folder)? {
+        match entry.kind {
+            EntryKind::File => files.push(entry.path),
+            EntryKind::Folder => folders.push(entry.path),
+            EntryKind::Link => {}
         }
     }
 

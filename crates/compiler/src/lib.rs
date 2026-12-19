@@ -6,10 +6,12 @@
 
 mod discover;
 mod fault;
+mod file_system;
 mod parse;
 #[cfg(test)]
 mod tests;
 
 pub use discover::{Mode, SourceFile};
+pub use file_system::{DiskFileSystem, Entry, EntryKind, FileSystem, MemoryFileSystem};
 pub use fault::{CompileFault, DriverFault, DriverFaultKind, compile_faults};
-pub use parse::{ParsedCrate, ParsedFile, parse_crate};
+pub use parse::{ParsedCrate, ParsedFile, parse_crate, parse_crate_with};

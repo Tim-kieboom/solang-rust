@@ -1,12 +1,12 @@
-use crate::{Mode, discover::discover, tests::TemporaryCrate};
+use crate::{DiskFileSystem, Mode, discover::discover, tests::TemporaryCrate};
 
 fn paths(krate: &TemporaryCrate, mode: Mode) -> Vec<String> {
-    let discovery = discover(krate.path(), mode);
+    let discovery = discover(&DiskFileSystem, krate.path(), mode);
     krate.relative(discovery.files.iter().map(|file| &file.path))
 }
 
 fn packages(krate: &TemporaryCrate, mode: Mode) -> Vec<String> {
-    let discovery = discover(krate.path(), mode);
+    let discovery = discover(&DiskFileSystem, krate.path(), mode);
     let mut packages: Vec<String> = vec![];
     for file in &discovery.files {
         let package = file.package.to_string_lossy().replace('\\', "/");
@@ -275,7 +275,7 @@ fn a_root_file_is_main_or_lib_in_the_root_package() {
             krate.file(file, "");
         }
         krate.folder("src");
-        discover(krate.path(), Mode::Normal).has_root_file
+        discover(&DiskFileSystem, krate.path(), Mode::Normal).has_root_file
     };
 
     assert!(has_root(&["src/main.sol"]));
@@ -292,13 +292,13 @@ fn a_root_file_in_tests_is_no_root_file() {
     let krate = TemporaryCrate::new();
     krate.file("tests/main.sol", "").folder("src");
 
-    assert!(!discover(krate.path(), Mode::Test).has_root_file);
+    assert!(!discover(&DiskFileSystem, krate.path(), Mode::Test).has_root_file);
 }
 
 #[test]
 fn a_missing_src_folder_is_reported_not_a_panic() {
     let krate = TemporaryCrate::new();
-    let discovery = discover(krate.path(), Mode::Normal);
+    let discovery = discover(&DiskFileSystem, krate.path(), Mode::Normal);
 
     assert!(discovery.files.is_empty());
     assert_eq!(discovery.unreadable.len(), 1);
@@ -310,7 +310,7 @@ fn a_missing_tests_folder_is_not_an_error_in_test_mode() {
     let krate = TemporaryCrate::new();
     krate.file("src/main.sol", "");
 
-    let discovery = discover(krate.path(), Mode::Test);
+    let discovery = discover(&DiskFileSystem, krate.path(), Mode::Test);
     assert!(discovery.unreadable.is_empty());
     assert_eq!(discovery.files.len(), 1);
 }

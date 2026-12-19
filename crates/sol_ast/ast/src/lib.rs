@@ -125,16 +125,10 @@ impl Crate {
         this
     }
 
-    pub fn insert_file(
-        &mut self,
-        path: impl AsRef<Path>,
-    ) -> std::result::Result<FileId, PathError> {
-        let path = path.as_ref();
-        let full_path = path
-            .canonicalize()
-            .map_err(|err| PathError::new(err, path))?;
-
-        Ok(self.files.alloc(full_path.into()))
+    /// Registers a file of the crate. `full_path` is the path the diagnostics show, already canonical (see
+    /// the compiler's `FileSystem`); the file is not touched.
+    pub fn insert_file(&mut self, full_path: impl Into<std::path::PathBuf>) -> FileId {
+        self.files.alloc(full_path.into().into())
     }
 }
 

@@ -1,10 +1,7 @@
 //! Parses every file of a crate. One bad file never stops the others: every problem becomes a fault of the
 //! crate and the walk goes on.
 
-use std::{
-    fs,
-    path::{Path, PathBuf},
-};
+use std::path::{Path, PathBuf};
 
 use ast::{GlobalContext, PathError};
 use utils::{
@@ -14,7 +11,7 @@ use utils::{
 };
 
 use crate::{
-    DriverFault, DriverFaultKind,
+    DiskFileSystem, DriverFault, DriverFaultKind, FileSystem,
     discover::{Mode, discover},
 };
 
@@ -38,17 +35,28 @@ pub struct ParsedCrate {
     pub faults: Vec<DriverFault>,
 }
 
-/// Finds and parses the crate in `crate_folder`: its `src/` and, in [`Mode::Test`], its `tests/`.
-///
-/// Nothing stops the walk. A folder or file that cannot be read, a file that fails to parse and a missing
-/// root file are all faults of the root crate of `context`, and every other file is still parsed.
+/// Finds and parses the crate in `crate_folder` on disk, see [`parse_crate_with`].
 pub fn parse_crate(
     crate_folder: &Path,
     mode: Mode,
     context: &mut GlobalContext,
     factory: &mut SharedStrFactory,
 ) -> ParsedCrate {
-    let discovery = discover(crate_folder, mode);
+    parse_crate_with(&DiskFileSystem, crate_folder, mode, context, factory)
+}
+
+/// Finds and parses the crate in `crate_folder` of `file_system`: its `src/` and, in [`Mode::Test`], its `tests/`.
+///
+/// Nothing stops the walk. A folder or file that cannot be read, a file that fails to parse and a missing
+/// root file are all faults of the root crate of `context`, and every other file is still parsed.
+pub fn parse_crate_with(
+    file_system: &impl FileSystem,
+    crate_folder: &Path,
+    mode: Mode,
+    context: &mut GlobalContext,
+    factory: &mut SharedStrFactory,
+) -> ParsedCrate {
+    let discovery = discover(file_system, crate_folder, mode);
     let crate_id = context.root();
     let mut parsed = ParsedCrate::default();
 
@@ -61,7 +69,7 @@ pub fn parse_crate(
     }
 
     for source_file in discovery.files {
-        let source = match fs::read(&source_file.path) {
+        let source = match file_system.read(&source_file.path) {
             Ok(source) => source,
             Err(error) => {
                 parsed.report(PathError::new(error, &source_file.path));
@@ -69,13 +77,14 @@ pub fn parse_crate(
             }
         };
 
-        let id = match context.root_crate_mut().insert_file(&source_file.path) {
-            Ok(id) => id,
+        let full_path = match file_system.canonicalize(&source_file.path) {
+            Ok(full_path) => full_path,
             Err(error) => {
-                parsed.report(error);
+                parsed.report(PathError::new(error, &source_file.path));
                 continue;
             }
         };
+        let id = context.root_crate_mut().insert_file(full_path);
 
         match parser::parse_file(&source, id, crate_id, context, factory) {
             Ok(file) => parsed.files.push(ParsedFile {
