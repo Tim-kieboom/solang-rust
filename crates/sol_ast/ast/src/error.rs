@@ -56,6 +56,9 @@ pub enum FaultKind {
     #[error("{0}")]
     Io(#[from] PathError),
 
+    #[error("a crate needs a `main.sol` or a `lib.sol` in its `src` folder")]
+    MissingCrateRoot,
+
     #[error("expected ident got `{0}`")]
     ExpectedIdent(TokenKind),
 

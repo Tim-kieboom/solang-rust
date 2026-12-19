@@ -9,34 +9,36 @@ use utils::{
     fault::{DisplayErrorMode, Faultable},
 };
 
-const SOURCE: &[u8] = include_bytes!("../../../testMol/src/main.sol");
 const MOL_PROJECT_PATH: LazyLock<PathBuf> =
     LazyLock::new(|| PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../testMol")));
 
 const ERROR_MODE: DisplayErrorMode = DisplayErrorMode::NONE
+    // .add(DisplayErrorMode::WITH_BACKTRACE)
     .add(DisplayErrorMode::WITH_PREVIEW)
     .add(DisplayErrorMode::WITH_COLOR);
 
 fn main() {
     let mut context = GlobalContext::new();
-    if let Err(err) = run(SOURCE, &mut context) {
+    if let Err(err) = run(&mut context) {
         let krate = context.root_crate_mut();
         eprintln!("{}", err.to_display(&krate.files, ERROR_MODE))
     }
 }
 
-fn run(source: &[u8], context: &mut GlobalContext) -> MolResult {
-    let krate = context.root_crate_mut();
-
-    let main_path = MOL_PROJECT_PATH.as_path().join("src/main.sol");
-    let file_id = krate.insert_file(&main_path)?;
+fn run(context: &mut GlobalContext) -> MolResult {
     let mut factory = SharedStrFactory::new();
 
-    let ast = parser::parse_file(source, file_id, context.root(), context, &mut factory)?;
+    // the whole crate: `src/` and, in test mode, `tests/`
+    let parsed = compiler::parse_crate(
+        MOL_PROJECT_PATH.as_path(),
+        compiler::Mode::Test,
+        context,
+        &mut factory,
+    );
 
     let krate = context.root_crate_mut();
-    visualize::tokens(source, file_id, &mut factory, krate)?;
-    visualize::ast(ast, context)?;
+    visualize::tokens(&parsed, &mut factory, krate)?;
+    visualize::ast(&parsed, context)?;
 
     let krate = context.root_crate_mut();
     for fault in &krate.faults {
@@ -45,5 +47,11 @@ fn run(source: &[u8], context: &mut GlobalContext) -> MolResult {
             MolFault::from(fault.clone()).to_display(&krate.files, ERROR_MODE)
         );
     }
+
+    println!(
+        "{} files parsed, {} faults",
+        parsed.files.len(),
+        krate.faults.len()
+    );
     Ok(())
 }

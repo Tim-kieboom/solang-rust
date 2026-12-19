@@ -1,5 +1,5 @@
 use ast::GlobalContext;
-use utils::{collections::shared_str::SharedStrFactory, fault::Faultable, span::FileId};
+use utils::{collections::shared_str::SharedStrFactory, fault::Faultable};
 
 use crate::{
     MOL_PROJECT_PATH,
@@ -9,43 +9,51 @@ use crate::{
 const AST_OUTPUT: &str = "output/visualize/ast.solc";
 const TOKENS_OUTPUT: &str = "output/visualize/tokens.solc";
 
-pub fn ast(ast: ast::File, context: &GlobalContext) -> MolResult {
-    let code = ast::visualize::file_to_code(context.root_crate(), &ast);
+/// Every file, one after the other, each behind a `// file` line with its package and path.
+pub fn ast(parsed: &compiler::ParsedCrate, context: &GlobalContext) -> MolResult {
+    let mut code = String::new();
+    for parsed_file in &parsed.files {
+        code.push_str(&file_header(parsed_file));
+        code.push_str(&ast::visualize::file_to_code(
+            context.root_crate(),
+            &parsed_file.file,
+        ));
+        code.push('\n');
+    }
+
     write_output(AST_OUTPUT, &code)?;
     println!("ast as code written to {AST_OUTPUT}");
     Ok(())
 }
 
 pub fn tokens(
-    source: &[u8],
-    file_id: FileId,
+    parsed: &compiler::ParsedCrate,
     factory: &mut SharedStrFactory,
     krate: &mut ast::Crate,
 ) -> MolResult {
-    let faults = &mut krate.faults;
-    let mut tokens = tokenizer::tokens(source, file_id, factory, faults)?;
-    let mut token_dump = "".to_string();
-
-    let list = tokens.to_list(factory, faults)?;
-    let mut tokens = list.iter();
-    let Some(token) = tokens.next() else {
-        write_output(TOKENS_OUTPUT, &token_dump)?;
-        println!("tokens written to {TOKENS_OUTPUT}");
-        return Ok(());
-    };
-
-    token_dump.push_str(&format!(
-        "{:<10} {}\n",
-        token.span.display_with_span(&krate.files),
-        token.kind
-    ));
-
-    for token in tokens {
-        token_dump.push_str(&format!("{:<10} {}\n", token.span, token.kind));
+    let mut token_dump = String::new();
+    for parsed_file in &parsed.files {
+        token_dump.push_str(&file_header(parsed_file));
+        let faults = &mut krate.faults;
+        let mut tokens = tokenizer::tokens(&parsed_file.source, parsed_file.id, factory, faults)?;
+        let list = tokens.to_list(factory, faults)?;
+        for token in list.iter() {
+            token_dump.push_str(&format!("{:<10} {}\n", token.span, token.kind));
+        }
+        token_dump.push('\n');
     }
+
     write_output(TOKENS_OUTPUT, &token_dump)?;
     println!("tokens written to {TOKENS_OUTPUT}");
     Ok(())
+}
+
+fn file_header(parsed_file: &compiler::ParsedFile) -> String {
+    format!(
+        "// file {} (package {})\n",
+        parsed_file.path.display(),
+        parsed_file.package.display()
+    )
 }
 
 fn write_output(path: &str, content: &str) -> MolResult {

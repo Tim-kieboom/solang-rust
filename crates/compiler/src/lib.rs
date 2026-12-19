@@ -1,0 +1,13 @@
+//! The front door of the compiler: it finds the source files of a crate and parses all of them.
+//!
+//! The layout of a crate is fixed (GRAMMAR 2.1): a crate folder holds `src/` and, next to it, `tests/`. Every
+//! folder under them is a package, and every `.sol` file in a folder belongs to that package. `src/` is the
+//! root package and needs a `main.sol` or a `lib.sol`.
+
+mod discover;
+mod parse;
+#[cfg(test)]
+mod tests;
+
+pub use discover::{Mode, SourceFile};
+pub use parse::{ParsedCrate, ParsedFile, parse_crate};

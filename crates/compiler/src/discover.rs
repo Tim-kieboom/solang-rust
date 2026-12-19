@@ -1,0 +1,185 @@
+//! Finds the source files of a crate on disk.
+//!
+//! The walk is deterministic: the entries of a folder are sorted by name, files come before subfolders, and in
+//! the root package `main.sol` and `lib.sol` come first. Symlinks are never followed, folders that start with a
+//! `.` are skipped, and a folder without `.sol` files is not a package.
+
+use ast::PathError;
+use std::{
+    ffi::OsStr,
+    fs, io,
+    path::{Path, PathBuf},
+};
+
+const SOURCE_EXTENSION: &str = "sol";
+const SOURCE_FOLDER: &str = "src";
+const TESTS_FOLDER: &str = "tests";
+const ROOT_FILES: [&str; 2] = ["main.sol", "lib.sol"];
+const TEST_PREFIX: &str = "test_";
+const BENCH_PREFIX: &str = "bench_";
+
+/// Which files a build reads (GRAMMAR 2.1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    /// `test_*` files, `bench_*` files and the `tests/` folder are not read, not even parsed.
+    Normal,
+    /// Everything is read, including `tests/` next to `src/`.
+    Test,
+}
+
+/// One `.sol` file and the package it belongs to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SourceFile {
+    pub path: PathBuf,
+    /// The folder of the file, relative to the crate folder: `src` for the root package, `src/net` and
+    /// `tests` for the others.
+    pub package: PathBuf,
+}
+
+/// What the walk found.
+#[derive(Debug, Default)]
+pub(crate) struct Discovery {
+    pub(crate) files: Vec<SourceFile>,
+    /// Folders that could not be read; the walk went on without them.
+    pub(crate) unreadable: Vec<PathError>,
+    /// The root package has a `main.sol` or a `lib.sol`.
+    pub(crate) has_root_file: bool,
+}
+
+/// The files of the crate in `crate_folder`, in parse order: `src/` first, then `tests/` (only in test mode).
+pub(crate) fn discover(crate_folder: &Path, mode: Mode) -> Discovery {
+    let mut discovery = Discovery::default();
+
+    let source = crate_folder.join(SOURCE_FOLDER);
+    walk(
+        &source,
+        Path::new(SOURCE_FOLDER),
+        mode,
+        Root::Source,
+        &mut discovery,
+    );
+    discovery.has_root_file = discovery.files.iter().any(|file| {
+        file.package == Path::new(SOURCE_FOLDER) && is_root_file(&file.path)
+    });
+
+    if mode == Mode::Test {
+        let tests = crate_folder.join(TESTS_FOLDER);
+        if tests.is_dir() {
+            walk(
+                &tests,
+                Path::new(TESTS_FOLDER),
+                mode,
+                Root::Tests,
+                &mut discovery,
+            );
+        }
+    }
+
+    discovery
+}
+
+/// Which of the two roots a walk started from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Root {
+    Source,
+    Tests,
+}
+
+fn walk(
+    folder: &Path,
+    package: &Path,
+    mode: Mode,
+    root: Root,
+    discovery: &mut Discovery,
+) {
+    let (mut files, mut folders) = match read_sorted(folder) {
+        Ok(entries) => entries,
+        Err(error) => {
+            discovery.unreadable.push(PathError::new(error, folder));
+            return;
+        }
+    };
+
+    files.retain(|path| is_source(path) && !is_skipped(path, mode));
+    let at_root = root == Root::Source && package == Path::new(SOURCE_FOLDER);
+    if at_root {
+        // `main.sol` and `lib.sol` first, in that order
+        files.sort_by_key(|path| root_rank(path));
+    }
+
+    for path in files {
+        discovery.files.push(SourceFile {
+            path,
+            package: package.to_path_buf(),
+        });
+    }
+
+    folders.retain(|path| !is_hidden(path));
+    for child in folders {
+        let Some(name) = child.file_name() else {
+            continue;
+        };
+        walk(&child, &package.join(name), mode, root, discovery);
+    }
+}
+
+/// The files and the folders of `folder`, each sorted by name. Symlinks are in neither list.
+fn read_sorted(folder: &Path) -> io::Result<(Vec<PathBuf>, Vec<PathBuf>)> {
+    let mut files = vec![];
+    let mut folders = vec![];
+
+    for entry in fs::read_dir(folder)? {
+        let entry = entry?;
+        let kind = entry.file_type()?;
+        if kind.is_symlink() {
+            continue;
+        }
+
+        if kind.is_dir() {
+            folders.push(entry.path());
+        } else if kind.is_file() {
+            files.push(entry.path());
+        }
+    }
+
+    files.sort_by(|left, right| left.file_name().cmp(&right.file_name()));
+    folders.sort_by(|left, right| left.file_name().cmp(&right.file_name()));
+    Ok((files, folders))
+}
+
+fn is_source(path: &Path) -> bool {
+    path.extension() == Some(OsStr::new(SOURCE_EXTENSION))
+}
+
+fn is_hidden(path: &Path) -> bool {
+    file_name(path).starts_with('.')
+}
+
+/// `test_*` and `bench_*` files are only read in test mode.
+fn is_skipped(path: &Path, mode: Mode) -> bool {
+    if mode == Mode::Test {
+        return false;
+    }
+
+    let name = file_name(path);
+    name.starts_with(TEST_PREFIX) || name.starts_with(BENCH_PREFIX)
+}
+
+fn is_root_file(path: &Path) -> bool {
+    ROOT_FILES.contains(&file_name(path).as_str())
+}
+
+/// `main.sol` is 0, `lib.sol` is 1 and every other file is 2, so a stable sort keeps the name order.
+fn root_rank(path: &Path) -> usize {
+    let name = file_name(path);
+    ROOT_FILES
+        .iter()
+        .position(|root| *root == name)
+        .unwrap_or(ROOT_FILES.len())
+}
+
+fn file_name(path: &Path) -> String {
+    path.file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}

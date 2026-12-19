@@ -1,7 +1,7 @@
 /target
 /docs
 /testMol/output
-/testMol/test
+/testMol/test_syntax
 .trcode
 .vscode
 /.direnv

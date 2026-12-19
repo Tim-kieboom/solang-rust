@@ -13,3 +13,4 @@ utils = { path = "../utils" }
 tokenizer = { path = "../tokenizer" }
 parser = { path = "../sol_ast/parser" }
 ast = { path = "../sol_ast/ast" }
+compiler = { path = "../compiler" }

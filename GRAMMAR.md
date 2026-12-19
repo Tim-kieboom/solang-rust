@@ -2112,5 +2112,5 @@ Open:
 
 **Open, to discuss later:**
 
-- Nothing. Everything raised so far is decided (O1 to O99). 5.15 to 5.21 are exercised in `testMol/test/tour` (never compiled); new questions go here.
+- Nothing. Everything raised so far is decided (O1 to O99). 5.15 to 5.21 are exercised in `testMol/test_syntax/tour` (never compiled); new questions go here.
 

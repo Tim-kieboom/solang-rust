@@ -49,6 +49,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 
 [[package]]
+name = "compiler"
+version = "0.0.1"
+dependencies = [
+ "ast",
+ "parser",
+ "utils",
+]
+
+[[package]]
 name = "gimli"
 version = "0.34.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -182,6 +191,7 @@ name = "tester"
 version = "0.0.1"
 dependencies = [
  "ast",
+ "compiler",
  "parser",
  "serde",
  "serde_json",

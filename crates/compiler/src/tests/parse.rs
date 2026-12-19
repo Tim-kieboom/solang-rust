@@ -1,0 +1,268 @@
+use ast::{FaultKind, GlobalContext};
+use utils::collections::shared_str::SharedStrFactory;
+
+use crate::{Mode, ParsedCrate, parse_crate, tests::TemporaryCrate};
+
+struct Outcome {
+    parsed: ParsedCrate,
+    context: GlobalContext,
+}
+
+impl Outcome {
+    fn faults(&self) -> &[ast::Fault] {
+        &self.context.root_crate().faults
+    }
+
+    fn has_fault(&self, check: impl Fn(&FaultKind) -> bool) -> bool {
+        self.faults().iter().any(|fault| check(&fault.kind))
+    }
+
+    fn names(&self, krate: &TemporaryCrate) -> Vec<String> {
+        krate.relative(self.parsed.files.iter().map(|file| &file.path))
+    }
+}
+
+fn run(krate: &TemporaryCrate, mode: Mode) -> Outcome {
+    let mut context = GlobalContext::new();
+    let mut factory = SharedStrFactory::new();
+    let parsed = parse_crate(krate.path(), mode, &mut context, &mut factory);
+    Outcome { parsed, context }
+}
+
+#[test]
+fn every_file_of_the_crate_is_parsed_in_walk_order() {
+    let krate = TemporaryCrate::new();
+    krate
+        .file("src/main.sol", "main() {}")
+        .file("src/helper.sol", "one() {}\ntwo() {}")
+        .file("src/net/client.sol", "connect() {}");
+
+    let outcome = run(&krate, Mode::Normal);
+    assert!(outcome.faults().is_empty(), "{:?}", outcome.faults());
+    assert_eq!(
+        outcome.names(&krate),
+        ["src/main.sol", "src/helper.sol", "src/net/client.sol"]
+    );
+
+    let items: Vec<usize> = outcome
+        .parsed
+        .files
+        .iter()
+        .map(|file| file.file.items.len())
+        .collect();
+    assert_eq!(items, [1, 2, 1]);
+}
+
+#[test]
+fn each_file_gets_its_own_id_and_its_path_is_registered() {
+    let krate = TemporaryCrate::new();
+    krate
+        .file("src/main.sol", "")
+        .file("src/a.sol", "")
+        .file("src/b.sol", "");
+
+    let outcome = run(&krate, Mode::Normal);
+    let files = &outcome.context.root_crate().files;
+    for parsed in &outcome.parsed.files {
+        assert_eq!(parsed.file.id, parsed.id);
+        let registered = files.get(parsed.id).expect("registered");
+        assert_eq!(
+            registered.file_name(),
+            parsed.path.file_name(),
+            "{:?}",
+            parsed.id
+        );
+    }
+
+    let ids: Vec<_> = outcome.parsed.files.iter().map(|file| file.id).collect();
+    assert_eq!(ids.len(), 3);
+    assert!(ids[0] != ids[1] && ids[1] != ids[2] && ids[0] != ids[2]);
+}
+
+#[test]
+fn the_source_and_package_of_a_file_are_kept() {
+    let krate = TemporaryCrate::new();
+    krate
+        .file("src/main.sol", "main() {}")
+        .file("src/net/client.sol", "connect() {}");
+
+    let outcome = run(&krate, Mode::Normal);
+    assert_eq!(outcome.parsed.files[0].source, b"main() {}");
+    assert_eq!(outcome.parsed.files[0].package, std::path::Path::new("src"));
+    assert_eq!(
+        outcome.parsed.files[1].package,
+        std::path::Path::new("src/net")
+    );
+}
+
+#[test]
+fn a_fault_in_one_file_does_not_stop_the_other_files() {
+    let krate = TemporaryCrate::new();
+    krate
+        .file("src/main.sol", "main() {}")
+        .file("src/a_broken.sol", "add(a int, b) int => a")
+        .file("src/z_fine.sol", "fine() {}");
+
+    let outcome = run(&krate, Mode::Normal);
+    assert!(!outcome.faults().is_empty());
+    assert_eq!(
+        outcome.names(&krate),
+        ["src/main.sol", "src/a_broken.sol", "src/z_fine.sol"]
+    );
+    assert_eq!(outcome.parsed.files[2].file.items.len(), 1);
+}
+
+#[test]
+fn the_faults_of_every_file_are_collected() {
+    let krate = TemporaryCrate::new();
+    krate
+        .file("src/main.sol", "main() {")
+        .file("src/other.sol", "also(a int, b) int => a");
+
+    let outcome = run(&krate, Mode::Normal);
+    let spans: std::collections::HashSet<_> = outcome
+        .faults()
+        .iter()
+        .map(|fault| fault.span.path)
+        .collect();
+    assert!(spans.len() >= 2, "faults of both files: {spans:?}");
+}
+
+#[test]
+fn a_crate_without_a_root_file_is_a_fault() {
+    let krate = TemporaryCrate::new();
+    krate.file("src/helper.sol", "one() {}");
+
+    let outcome = run(&krate, Mode::Normal);
+    assert!(outcome.has_fault(|kind| matches!(kind, FaultKind::MissingCrateRoot)));
+    // the files are still parsed
+    assert_eq!(outcome.names(&krate), ["src/helper.sol"]);
+}
+
+#[test]
+fn a_crate_with_only_a_lib_or_only_a_main_has_a_root() {
+    for root in ["src/main.sol", "src/lib.sol"] {
+        let krate = TemporaryCrate::new();
+        krate.file(root, "");
+
+        let outcome = run(&krate, Mode::Normal);
+        assert!(
+            !outcome.has_fault(|kind| matches!(kind, FaultKind::MissingCrateRoot)),
+            "{root}"
+        );
+    }
+}
+
+#[test]
+fn a_crate_with_both_main_and_lib_parses_both() {
+    let krate = TemporaryCrate::new();
+    krate
+        .file("src/lib.sol", "pub api() {}")
+        .file("src/main.sol", "main() {}");
+
+    let outcome = run(&krate, Mode::Normal);
+    assert!(outcome.faults().is_empty());
+    assert_eq!(outcome.names(&krate), ["src/main.sol", "src/lib.sol"]);
+}
+
+#[test]
+fn test_files_do_not_count_as_a_root_file() {
+    let krate = TemporaryCrate::new();
+    krate.file("src/test_main.sol", "").file("tests/main.sol", "");
+
+    let outcome = run(&krate, Mode::Test);
+    assert!(outcome.has_fault(|kind| matches!(kind, FaultKind::MissingCrateRoot)));
+}
+
+#[test]
+fn a_missing_src_folder_is_two_faults_and_no_files() {
+    let krate = TemporaryCrate::new();
+    let outcome = run(&krate, Mode::Normal);
+
+    assert!(outcome.parsed.files.is_empty());
+    assert!(outcome.has_fault(|kind| matches!(kind, FaultKind::Io(_))));
+    assert!(outcome.has_fault(|kind| matches!(kind, FaultKind::MissingCrateRoot)));
+}
+
+#[test]
+fn normal_mode_does_not_parse_test_files_and_test_mode_does() {
+    let krate = TemporaryCrate::new();
+    krate
+        .file("src/main.sol", "main() {}")
+        .file("src/test_a.sol", "#[test]\ncheck() {}")
+        .file("tests/api.sol", "#[test]\napi() {}");
+
+    let normal = run(&krate, Mode::Normal);
+    assert_eq!(normal.names(&krate), ["src/main.sol"]);
+
+    let test = run(&krate, Mode::Test);
+    assert_eq!(
+        test.names(&krate),
+        ["src/main.sol", "src/test_a.sol", "tests/api.sol"]
+    );
+    assert!(test.faults().is_empty(), "{:?}", test.faults());
+}
+
+#[test]
+fn imports_are_not_followed() {
+    let krate = TemporaryCrate::new();
+    krate
+        .file("src/main.sol", "import crate.missing\nmain() {}")
+        .file("src/unused/a.sol", "one() {}");
+
+    let outcome = run(&krate, Mode::Normal);
+    assert!(outcome.faults().is_empty(), "{:?}", outcome.faults());
+    // the package nothing imports is parsed too
+    assert_eq!(outcome.names(&krate), ["src/main.sol", "src/unused/a.sol"]);
+    assert_eq!(outcome.parsed.files[0].file.imports.len(), 1);
+}
+
+#[test]
+fn a_file_with_invalid_utf8_is_parsed_and_the_others_too() {
+    let krate = TemporaryCrate::new();
+    krate
+        .file("src/main.sol", "main() {}")
+        .bytes("src/broken.sol", &[0xFF, 0xFE, b'\n'])
+        .file("src/z.sol", "fine() {}");
+
+    let outcome = run(&krate, Mode::Normal);
+    assert!(!outcome.faults().is_empty());
+    assert_eq!(
+        outcome.names(&krate),
+        ["src/main.sol", "src/broken.sol", "src/z.sol"]
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_file_that_cannot_be_read_is_a_fault_and_the_others_are_parsed() {
+    use std::{fs, os::unix::fs::PermissionsExt};
+
+    let krate = TemporaryCrate::new();
+    krate
+        .file("src/main.sol", "main() {}")
+        .file("src/locked.sol", "one() {}")
+        .file("src/z.sol", "fine() {}");
+
+    let locked = krate.path().join("src/locked.sol");
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).expect("permissions");
+    if fs::read(&locked).is_ok() {
+        // running as a user that can read anything: nothing to test
+        return;
+    }
+
+    let outcome = run(&krate, Mode::Normal);
+    assert!(outcome.has_fault(|kind| matches!(kind, FaultKind::Io(_))));
+    assert_eq!(outcome.names(&krate), ["src/main.sol", "src/z.sol"]);
+}
+
+#[test]
+fn an_empty_crate_folder_with_an_empty_src_is_only_a_missing_root() {
+    let krate = TemporaryCrate::new();
+    krate.folder("src");
+
+    let outcome = run(&krate, Mode::Normal);
+    assert!(outcome.parsed.files.is_empty());
+    assert_eq!(outcome.faults().len(), 1);
+    assert!(outcome.has_fault(|kind| matches!(kind, FaultKind::MissingCrateRoot)));
+}

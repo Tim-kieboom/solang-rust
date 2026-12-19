@@ -65,6 +65,7 @@ bitflags! {
         NONE = 0,
         WITH_COLOR = 1 << 0,
         WITH_PREVIEW = 1 << 1,
+        WITH_BACKTRACE = 1 << 2,
     }
 }
 
@@ -80,7 +81,9 @@ impl<'a, T: Display, F: Faultable<T>> Display for DisplayFault<'a, T, F> {
         let path = self.files.get(self.error.span().path).ok();
 
         #[cfg(debug_assertions)]
-        display_backtrace(f, self.error.backtrace(), self.mode)?;
+        if self.mode.contains(DisplayErrorMode::WITH_BACKTRACE) {
+            display_backtrace(f, self.error.backtrace(), self.mode)?;
+        }
 
         display_message(f, self.error, path.map(|a| a.as_ref()), self.mode)?;
 
