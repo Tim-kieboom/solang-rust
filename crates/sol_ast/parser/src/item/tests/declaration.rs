@@ -94,12 +94,12 @@ fn struct_fields() {
         ["(struct S pub(crate) a:int)"]
     );
     assert_eq!(
-        ok("struct S(mut(super) a int)"),
-        ["(struct S mut(super) a:int)"]
+        ok("struct S(mut(this) a int)"),
+        ["(struct S mut(this) a:int)"]
     );
     assert_eq!(
-        ok("struct S(pub(crate) mut(super) a int)"),
-        ["(struct S pub(crate) mut(super) a:int)"]
+        ok("struct S(pub(crate) mut(this) a int)"),
+        ["(struct S pub(crate) mut(this) a:int)"]
     );
     assert_eq!(ok("struct S(a int = 1 + 2)"), ["(struct S a:int=(+ 1 2))"]);
 }
@@ -150,7 +150,7 @@ fn struct_field_errors_skip_the_field_only() {
     let outcome = parse("struct S(mut a int, b int)");
     assert_eq!(outcome.shown, ["(struct S b:int)"]);
     assert_eq!(outcome.faults.len(), 1);
-    assert!(outcome.faults[0].contains("`(crate)` or `(super)`"));
+    assert!(outcome.faults[0].contains("`(crate)` or `(this)`"));
 }
 
 #[test]

@@ -12,7 +12,7 @@ use utils::{collections::array::Arr, span::Span};
 
 use crate::{
     Abort, AbortResult, Progress, Report, Scope, StatementHost, cast_starts_at, expect_ident,
-    expect_symbol, expected, expression, fault_at, fault_here, is_super, is_this_type, list,
+    expect_symbol, expected, expression, fault_at, fault_here, is_this_type, list,
     modifier, recover_item, starts_type, try_lifetime, ty,
 };
 use crate::{
@@ -151,13 +151,12 @@ pub(crate) fn signature_rest<'source, 'sinks, P: StatementHost<'source, 'sinks>>
     })
 }
 
-/// `(crate)` or `(super)`, after `pub` or `mut`. `None` (nothing consumed) when the `(` is not one of those:
+/// `(crate)` or `(this)`, after `pub` or `mut`. `None` (nothing consumed) when the `(` is not one of those:
 /// it belongs to what comes next (`pub (int, int) a`).
 pub(crate) fn visibility_restriction(cursor: &mut FaultCursor) -> AbortResult<Option<Visibility>> {
     let restricted = cursor.at_symbol(Symbol::RoundOpen)
         && match &cursor.nth(1).kind {
-            TokenKind::Keyword(Keyword::Crate) => true,
-            TokenKind::Ident(ident) => is_super(ident),
+            TokenKind::Keyword(Keyword::Crate | Keyword::This) => true,
             _ => false,
         };
     if !restricted {
@@ -167,7 +166,8 @@ pub(crate) fn visibility_restriction(cursor: &mut FaultCursor) -> AbortResult<Op
     cursor.bump(); // `(`
     let visibility = match cursor.bump().kind {
         TokenKind::Keyword(Keyword::Crate) => Visibility::PubCrate,
-        _ => Visibility::PubSuper,
+        TokenKind::Keyword(Keyword::This) => Visibility::PubThis,
+        _ => Visibility::PubThis,
     };
     expect_symbol(cursor, Symbol::RoundClose)?;
     Ok(Some(visibility))

@@ -21,7 +21,7 @@ pub(crate) fn span_since<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
     }
 }
 
-/// `pub`, `pub(crate)`, `pub(super)`, or nothing (private).
+/// `pub`, `pub(crate)`, `pub(this)`, or nothing (private).
 pub(crate) fn visibility(cursor: &mut FaultCursor) -> AbortResult<Visibility> {
     if !cursor.eat(&TokenKind::Keyword(Keyword::Pub)) {
         return Ok(Visibility::Private);

@@ -1,8 +1,12 @@
 use tokenizer::token::Ident;
+
+use crate::Visibility;
 use utils::{collections::array::Arr, span::Span};
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Import {
+    /// `pub import ..` re-exports the path: who can see it through this package.
+    pub visibility: Visibility,
     pub root: ImportRoot,
     pub segments: Arr<Ident>,
     pub target: ImportTarget,

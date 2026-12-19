@@ -261,7 +261,7 @@ pub enum FaultKind {
     #[error("a positional argument cannot follow a named argument")]
     PositionalAfterNamed,
 
-    #[error("expected `(crate)` or `(super)` after `mut` on a field")]
+    #[error("expected `(crate)` or `(this)` after `mut` on a field")]
     ExpectedWriteVisibility,
 
     #[error("a cast takes one parameter, or none for the default value")]

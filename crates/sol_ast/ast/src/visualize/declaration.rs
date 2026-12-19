@@ -4,12 +4,11 @@ use crate::{
     visualize::{Visualize, Visualizer},
 };
 
-fn visibility(v: &mut Visualizer<'_>, visibility: Visibility) {
+pub(super) fn visibility(v: &mut Visualizer<'_>, visibility: Visibility) {
     match visibility {
         Visibility::Private => (),
         Visibility::Pub => v.write("pub "),
         Visibility::PubCrate => v.write("pub(crate) "),
-        Visibility::PubSuper => v.write("pub(super) "),
         Visibility::PubThis => v.write("pub(this) "),
     }
 }
@@ -81,8 +80,8 @@ impl Visualize for StructDeclaration {
                 match field.write_visibility {
                     Visibility::Private => (),
                     Visibility::PubCrate => v.write("mut(crate) "),
-                    Visibility::PubSuper => v.write("mut(super) "),
-                    Visibility::Pub | Visibility::PubThis => v.write("mut "),
+                    Visibility::PubThis => v.write("mut(this) "),
+                    Visibility::Pub => v.write("mut "),
                 }
 
                 v.write(field.name.as_str());

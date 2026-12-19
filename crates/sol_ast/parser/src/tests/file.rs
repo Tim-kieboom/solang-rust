@@ -663,3 +663,22 @@ fn garbage_terminates() {
         let _ = parse(source);
     }
 }
+
+#[test]
+fn an_import_may_be_public() {
+    assert_eq!(
+        ok("pub import .net\npub(crate) import crate.a.{b, c}\npub(this) import crate.x\nimport crate.y\nf() {}"),
+        "pub import .net\npub(crate) import crate.a.{b, c}\npub(this) import crate.x\nimport crate.y\nf() none {}"
+    );
+}
+
+#[test]
+fn a_public_group_import_makes_every_path_public() {
+    let code = ok("pub import (\n crate.a\n crate.b.{c, d.{e}}\n)\nf() {}");
+    assert_eq!(code.matches("pub import").count(), 3, "{code}");
+}
+
+#[test]
+fn a_visibility_on_an_import_must_be_followed_by_a_path() {
+    assert_fault("pub import", "InvalidInImport");
+}

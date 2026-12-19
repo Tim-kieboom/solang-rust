@@ -6,7 +6,7 @@
 
 use crate::FaultCursor;
 
-use super::{cast_starts_at, is_super};
+use super::cast_starts_at;
 use tokenizer::token::{Token, TokenKind, keyword::Keyword, symbol::Symbol};
 
 /// Longest `<`..`>` scan, so a long run of identifiers can never make the scan expensive.
@@ -199,12 +199,11 @@ fn skip_prefix(cursor: &mut FaultCursor) -> Option<usize> {
             }
             TokenKind::Keyword(Keyword::Pub) => {
                 i += 1;
-                // `pub(crate)` / `pub(super)`
+                // `pub(crate)` / `pub(this)`
                 let restricted = is_symbol(cursor, i, Symbol::RoundOpen)
                     && is_symbol(cursor, i + 2, Symbol::RoundClose)
                     && match &cursor.nth(i + 1).kind {
-                        TokenKind::Keyword(Keyword::Crate) => true,
-                        TokenKind::Ident(ident) => is_super(ident),
+                        TokenKind::Keyword(Keyword::Crate | Keyword::This) => true,
                         _ => false,
                     };
 

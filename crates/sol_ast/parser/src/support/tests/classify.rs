@@ -75,6 +75,7 @@ fn declares() {
         "(a, mut b) := x",
         "pub const MAX u8 := 10",
         "pub(crate) const MAX := 10",
+        "pub(this) const MAX := 10",
     ] {
         assert_eq!(start(src), Declare, "{src}");
     }
@@ -88,6 +89,8 @@ fn functions() {
         "const add(a int, b int) int => a + b",
         "mut add(a int) int => a",
         "pub(crate) const add(a int) int => a",
+        "pub(this) add() {}",
+        "pub(this) const add(a int) int => a",
         "add() {}",
         "add() => 1",
         "greet(name str, loud bool = false) { }",
@@ -278,4 +281,18 @@ fn classification_never_moves_the_cursor_on_any_prefix() {
         let _ = start(prefix);
     }
     assert!(tokens > 10);
+}
+
+#[test]
+fn an_import_is_a_keyword_start_after_any_visibility() {
+    for src in [
+        "import crate.a",
+        "pub import crate.a",
+        "pub(crate) import crate.a",
+        "pub(this) import crate.a",
+        "#[if(test)]\nimport crate.a",
+        "#[if(test)]\npub(this) import crate.a",
+    ] {
+        assert_eq!(start(src), StatementStart::Keyword(Keyword::Import), "{src}");
+    }
 }

@@ -1,10 +1,11 @@
 use crate::{
     Import, ImportRoot, ImportTarget,
-    visualize::{Visualize, Visualizer},
+    visualize::{Visualize, Visualizer, declaration::visibility},
 };
 
 impl Visualize for Import {
     fn visualize(&self, v: &mut Visualizer<'_>) {
+        visibility(v, self.visibility);
         v.write("import ");
 
         match &self.root {

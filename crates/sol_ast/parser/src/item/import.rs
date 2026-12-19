@@ -4,31 +4,40 @@
 //! `import crate.a{this, f, package.{name}}` gives `crate.a` with items `this, f` and `crate.a.package` with item
 //! `name`.
 
-use ast::{FaultKind, Import, ImportItem, ImportRoot, ImportTarget};
+use ast::{FaultKind, Import, ImportItem, ImportRoot, ImportTarget, Visibility};
 use tokenizer::token::{Ident, TokenKind, keyword::Keyword, symbol::Symbol};
 use utils::{collections::array::Arr, span::Span};
 
 use crate::{
     AbortResult, HasCursor, Progress, expect_ident, expected, fault_at, fault_here,
-    finish_statement, list,
+    finish_statement, list, visibility,
 };
 
 const AS: TokenKind = TokenKind::Keyword(Keyword::As);
 
-/// `import path` or `import ( path ... )`, at the `import` keyword. Paths in the parenthesized form are
+/// `[vis] import path` or `[vis] import ( path ... )`, at the visibility or the `import` keyword. The visibility
+/// is the one of every path of the statement. Paths in the parenthesized form are
 /// separated by newlines or `,`; a path that fails is skipped (its fault is recorded) and the others are kept.
 pub(crate) fn import<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
     parser: &mut P,
     imports: &mut Vec<Import>,
 ) -> AbortResult {
+    let visibility = visibility(parser.cursor())?;
+    let first_new = imports.len();
     parser.cursor().bump(); // `import`
 
-    if parser.cursor().at_symbol(Symbol::RoundOpen) {
-        import_many(parser, imports)?;
+    let result = if parser.cursor().at_symbol(Symbol::RoundOpen) {
+        import_many(parser, imports)
     } else {
-        import_path(parser, imports)?;
+        import_path(parser, imports)
+    };
+
+    // the paths that were read before a fault keep the visibility too
+    for import in &mut imports[first_new..] {
+        import.visibility = visibility;
     }
 
+    result?;
     finish_statement(parser.cursor())?;
     Ok(())
 }
@@ -189,6 +198,7 @@ fn import_chain<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
         && !nested.is_empty();
     if !only_nested {
         imports.push(Import {
+            visibility: Visibility::Private,
             root,
             segments: Arr::from_vec(segments),
             target,

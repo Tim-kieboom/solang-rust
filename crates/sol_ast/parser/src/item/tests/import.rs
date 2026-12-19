@@ -1,7 +1,7 @@
 use crate::HasCursor;
 use crate::item::import::*;
 use crate::tests::{Run, run};
-use ast::{Import, ImportRoot, ImportTarget};
+use ast::{Import, ImportRoot, ImportTarget, Visibility};
 
 /// `crate.a.b`, `.net.*`, `ext.a.{this, x as y}`, ` as alias`: one import in a compact form.
 fn show(import: &Import) -> String {
@@ -250,4 +250,137 @@ fn every_prefix_terminates() {
     ] {
         let _ = parse(source);
     }
+}
+
+/// The visibility of every import that `source` gives, with the compact form of its path.
+fn visibilities(source: &str) -> Vec<(Visibility, String)> {
+    let Run { result, .. } = run(source, |parser| {
+        let mut imports = vec![];
+        import(parser, &mut imports).map(|_| imports)
+    });
+    let imports = result.expect("the import parses");
+    imports
+        .iter()
+        .map(|import| (import.visibility, show(import)))
+        .collect()
+}
+
+#[test]
+fn an_import_is_private_without_a_visibility() {
+    assert_eq!(
+        visibilities("import crate.a"),
+        [(Visibility::Private, "crate.a".to_string())]
+    );
+}
+
+#[test]
+fn an_import_takes_every_visibility() {
+    let cases = [
+        ("pub import crate.a", Visibility::Pub),
+        ("pub(crate) import crate.a", Visibility::PubCrate),
+        ("pub(this) import crate.a", Visibility::PubThis),
+        ("pub ( crate ) import crate.a", Visibility::PubCrate),
+    ];
+
+    for (source, expected) in cases {
+        assert_eq!(
+            visibilities(source),
+            [(expected, "crate.a".to_string())],
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn a_public_import_keeps_its_path_and_alias() {
+    assert_eq!(
+        visibilities("pub import .net"),
+        [(Visibility::Pub, ".net".to_string())]
+    );
+    assert_eq!(
+        visibilities("pub import crate.a as b"),
+        [(Visibility::Pub, "crate.a as b".to_string())]
+    );
+    assert_eq!(
+        visibilities("pub(crate) import crate.a.*"),
+        [(Visibility::PubCrate, "crate.a.*".to_string())]
+    );
+}
+
+#[test]
+fn the_visibility_of_a_group_goes_to_every_flattened_path() {
+    assert_eq!(
+        visibilities("pub(this) import crate.a.{x, b.{c, d}}"),
+        [
+            (Visibility::PubThis, "crate.a.{x}".to_string()),
+            (Visibility::PubThis, "crate.a.b.{c, d}".to_string()),
+        ]
+    );
+}
+
+#[test]
+fn the_visibility_of_a_parenthesized_import_goes_to_every_path() {
+    assert_eq!(
+        visibilities("pub import (\n crate.a\n .net\n crate.b.{c}\n)"),
+        [
+            (Visibility::Pub, "crate.a".to_string()),
+            (Visibility::Pub, ".net".to_string()),
+            (Visibility::Pub, "crate.b.{c}".to_string()),
+        ]
+    );
+}
+
+#[test]
+fn the_visibility_does_not_leak_into_the_imports_before_it() {
+    let Run { result, .. } = run("pub import crate.b", |parser| {
+        let mut imports = vec![];
+        import(parser, &mut imports)?;
+        Ok::<_, crate::Abort>(imports)
+    });
+    assert_eq!(result.expect("parses")[0].visibility, Visibility::Pub);
+
+    let Run { result, .. } = run("import crate.b", |parser| {
+        let mut imports = vec![];
+        let before = ast::Import {
+            visibility: Visibility::Pub,
+            root: ImportRoot::Crate,
+            segments: utils::collections::array::Arr::new(),
+            target: ImportTarget::Glob,
+            alias: None,
+            span: utils::span::Span::new_error(),
+        };
+        imports.push(before);
+        import(parser, &mut imports)?;
+        Ok::<_, crate::Abort>(imports)
+    });
+    let imports = result.expect("parses");
+    assert_eq!(imports[0].visibility, Visibility::Pub, "untouched");
+    assert_eq!(imports[1].visibility, Visibility::Private);
+}
+
+#[test]
+fn a_visibility_without_a_path_is_a_fault() {
+    fails("pub import", "import");
+    fails("pub(crate) import crate.", "ident");
+    fails("pub(crate import crate.a", "`)`");
+}
+
+#[test]
+fn a_path_that_fails_in_a_public_group_keeps_the_good_ones_public() {
+    let Run { result, .. } = run("pub import (\n crate.a\n crate.\n crate.b\n)", |parser| {
+        let mut imports = vec![];
+        let outcome = import(parser, &mut imports);
+        (outcome.is_ok(), imports)
+    });
+    let (_, imports) = result;
+    assert_eq!(
+        imports
+            .iter()
+            .map(|import| (import.visibility, show(import)))
+            .collect::<Vec<_>>(),
+        [
+            (Visibility::Pub, "crate.a".to_string()),
+            (Visibility::Pub, "crate.b".to_string()),
+        ]
+    );
 }

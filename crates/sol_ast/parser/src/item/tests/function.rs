@@ -112,8 +112,12 @@ fn visibility_and_modifiers() {
         "(fn pub(crate) mut add() none {})"
     );
     assert_eq!(
-        ok_function("pub(super) add() {}"),
-        "(fn pub(super) mut add() none {})"
+        ok_function("pub(this) add() {}"),
+        "(fn pub(this) mut add() none {})"
+    );
+    assert_eq!(
+        ok_function("pub(this) const add(a int) int => a"),
+        "(fn pub(this) const add(a:int) int {(expr a)})"
     );
     assert_eq!(
         ok_function("pub(crate) const add(a int, b int) int => a + b"),
@@ -436,9 +440,14 @@ fn visibility_forms() {
         (Ok(Visibility::PubCrate), "a".to_string(), 0)
     );
     assert_eq!(
-        parse("pub(super) a"),
-        (Ok(Visibility::PubSuper), "a".to_string(), 0)
+        parse("pub(this) a"),
+        (Ok(Visibility::PubThis), "a".to_string(), 0)
     );
+    assert_eq!(
+        parse("pub ( this ) a"),
+        (Ok(Visibility::PubThis), "a".to_string(), 0)
+    );
+    assert!(parse("pub(this a").0.is_err());
     assert_eq!(
         parse("pub ( crate ) a"),
         (Ok(Visibility::PubCrate), "a".to_string(), 0)

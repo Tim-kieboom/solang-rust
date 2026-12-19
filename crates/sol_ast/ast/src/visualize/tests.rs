@@ -116,6 +116,7 @@ impl Builder {
     fn import(&mut self, root: ImportRoot, segments: &[&str], target: ImportTarget) -> Import {
         let segments: Vec<Ident> = segments.iter().map(|s| self.ident(s)).collect();
         Import {
+            visibility: Visibility::Private,
             root,
             segments: Arr::from_vec(segments),
             target,
@@ -547,6 +548,37 @@ fn import_items_glob_local_and_alias() {
     assert_eq!(
         file_to_code(&b.krate, &file),
         "import crate.net.{this, a, c as d}\nimport crate.net.*\nimport .net\nimport crate.net as n\n"
+    );
+}
+
+#[test]
+fn a_visibility_prints_in_front_of_the_import() {
+    let mut b = Builder::new();
+    let mut imports = vec![];
+    for visibility in [
+        Visibility::Private,
+        Visibility::Pub,
+        Visibility::PubCrate,
+        Visibility::PubThis,
+    ] {
+        let mut import = b.package_import(ImportRoot::Crate, &["net"]);
+        import.visibility = visibility;
+        imports.push(import);
+    }
+
+    let mut glob = b.import(ImportRoot::Crate, &["net"], ImportTarget::Glob);
+    glob.visibility = Visibility::Pub;
+    imports.push(glob);
+
+    let mut aliased = b.package_import(ImportRoot::Local { up: 0 }, &["net"]);
+    aliased.visibility = Visibility::PubCrate;
+    aliased.alias = Some(b.ident("n"));
+    imports.push(aliased);
+
+    let file = b.file(imports, vec![]);
+    assert_eq!(
+        file_to_code(&b.krate, &file),
+        "import crate.net\npub import crate.net\npub(crate) import crate.net\npub(this) import crate.net\npub import crate.net.*\npub(crate) import .net as n\n"
     );
 }
 

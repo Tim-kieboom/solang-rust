@@ -5,17 +5,11 @@ use tokenizer::token::{Ident, TokenKind, symbol::Symbol};
 use crate::FaultCursor;
 
 const DISCARD: &str = "_";
-const SUPER: &str = "super";
 const THIS_TYPE: &str = "This";
 
 /// `_`: the name that discards a value, matches anything, or leaves a length to be inferred.
 pub(crate) fn is_discard(ident: &Ident) -> bool {
     ident.as_str() == DISCARD
-}
-
-/// `super`, as in `pub(super)`.
-pub(crate) fn is_super(ident: &Ident) -> bool {
-    ident.as_str() == SUPER
 }
 
 /// `This`, the receiver type inside a method block and the name of a cast definition.

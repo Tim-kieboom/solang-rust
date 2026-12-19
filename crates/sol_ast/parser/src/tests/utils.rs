@@ -319,7 +319,6 @@ fn show_visibility(visibility: Visibility) -> String {
         Visibility::Private => String::new(),
         Visibility::Pub => "pub ".to_string(),
         Visibility::PubCrate => "pub(crate) ".to_string(),
-        Visibility::PubSuper => "pub(super) ".to_string(),
         Visibility::PubThis => "pub(this) ".to_string(),
     }
 }

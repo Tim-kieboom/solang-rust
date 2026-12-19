@@ -116,7 +116,6 @@ pub enum Visibility {
     Pub,
     PubThis,
     PubCrate,
-    PubSuper,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]

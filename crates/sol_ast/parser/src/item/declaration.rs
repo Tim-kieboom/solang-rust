@@ -172,7 +172,7 @@ pub(crate) fn trait_declaration<'source, 'sinks, P: StatementHost<'source, 'sink
     Ok(())
 }
 
-/// `[vis] [mut(crate) | mut(super)] name type [= default]`
+/// `[vis] [mut(crate) | mut(this)] name type [= default]`
 fn struct_field<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     parser: &mut P,
 ) -> AbortResult<StructField> {
