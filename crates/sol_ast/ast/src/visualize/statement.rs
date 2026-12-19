@@ -1,6 +1,6 @@
 use crate::{
-    Declare, DeclareKind, DeclarePattern, Statement, StatementKind, TypeModifier,
-    visualize::{Visualize, Visualizer},
+    Declare, DeclareKind, DeclarePattern, Statement, StatementKind, TypeModifier, Visibility,
+    visualize::{Visualize, Visualizer, declaration::visibility},
 };
 
 impl Visualize for Statement {
@@ -32,8 +32,9 @@ impl Visualize for Statement {
                 v.expression(*right);
             }
             StatementKind::Return { value } => {
-                v.write("return ");
+                v.write("return");
                 if let Some(value) = value {
+                    v.write(" ");
                     v.expression(*value);
                 }
             }
@@ -48,8 +49,10 @@ impl Visualize for Statement {
 impl Visualize for Declare {
     fn visualize(&self, v: &mut Visualizer<'_>) {
         v.attributes(&self.attributes);
-        if self.is_public {
-            v.write("pub ");
+        // `is_public` alone (a hand built tree) still prints as `pub`
+        match self.visibility {
+            Visibility::Private if self.is_public => v.write("pub "),
+            other => visibility(v, other),
         }
 
         // exhaustive on purpose
@@ -88,6 +91,10 @@ impl Visualize for DeclarePattern {
                         TypeModifier::Immut => (),
                     }
                     item.visualize(v);
+                    if let Some(ty) = &item.ty {
+                        v.write(" ");
+                        v.ty(ty);
+                    }
                 }
                 v.write(")");
             }

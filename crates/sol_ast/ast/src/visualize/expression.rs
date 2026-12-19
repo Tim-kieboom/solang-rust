@@ -7,6 +7,8 @@ use crate::{
 impl Visualize for Expression {
     fn visualize(&self, v: &mut Visualizer<'_>) {
         match &self.kind {
+            // `()`
+            ExpressionKind::None => v.write("()"),
             ExpressionKind::Literal(literal) => literal.visualize(v),
             ExpressionKind::Binding(pattern) => pattern.visualize(v),
             ExpressionKind::Body(id) => v.body(*id),
@@ -158,9 +160,6 @@ impl Visualize for Expression {
                 v.field_values(&literal.fields, literal.rest);
                 v.write("}");
             }
-            // fallback on purpose: a kind without a printer (like `For` today) must not
-            // block the build, it shows up as a visible marker in the output
-            other => v.unprinted(&kind_name(other)),
         }
     }
 }
@@ -388,13 +387,4 @@ impl<'a> Visualizer<'a> {
             self.expression(id);
         }
     }
-}
-
-/// Variant name for the marker, taken from the `Debug` output (`For(For {..})` -> `For`).
-fn kind_name(kind: &ExpressionKind) -> String {
-    let debug = format!("{kind:?}");
-    let end = debug
-        .find(|ch: char| !ch.is_alphanumeric() && ch != '_')
-        .unwrap_or(debug.len());
-    debug[..end].to_string()
 }

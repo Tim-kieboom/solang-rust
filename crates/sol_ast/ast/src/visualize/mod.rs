@@ -8,7 +8,7 @@
 //! 1. add a method that prints it next to the other nodes of its kind
 //!    (`statement.rs`, `expression.rs`, ...) as `impl Visualize for ..` or a `Visualizer` method.
 //! 2. statements/patterns are matched exhaustively, so the build tells you where to add it.
-//! 3. expressions have a fallback arm, an unhandled kind prints `/* unprinted: Kind */`.
+//! 3. expressions are matched exhaustively too. `unprinted` only marks an id missing from the arena.
 
 mod attribute;
 mod declaration;

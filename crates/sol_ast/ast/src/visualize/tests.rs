@@ -396,6 +396,17 @@ fn function(
     ret: Option<InternalType>,
     body: Vec<StatementId>,
 ) -> StatementId {
+    function_with_visibility(b, kind, params, ret, body, Visibility::default())
+}
+
+fn function_with_visibility(
+    b: &mut Builder,
+    kind: FunctionKind,
+    params: Vec<(bool, &str, InternalType)>,
+    ret: Option<InternalType>,
+    body: Vec<StatementId>,
+    visibility: Visibility,
+) -> StatementId {
     let parameter: Vec<Parameter> = params
         .into_iter()
         .map(|(is_mut, name, ty)| {
@@ -423,7 +434,7 @@ fn function(
             generics: Arr::new(),
             modifier: TypeModifier::Mut,
             parameters: Arr::from_vec(parameter),
-            visibility: Visibility::default(),
+            visibility,
         }
         .into(),
         body,
@@ -1037,4 +1048,148 @@ fn the_question_mark_attribute_has_no_arguments() {
     });
 
     assert_eq!(b.print(vec![stmt]), "#[?]\nadd() none {}");
+}
+
+// ---------- gaps found by the syntax audit ----------
+
+#[test]
+fn the_none_expression_prints_as_empty_parentheses() {
+    let mut b = Builder::new();
+    let none = b.expr(ExpressionKind::None);
+    let statement = b.expr_stmt(none, false);
+
+    let printed = b.print(vec![statement]);
+    assert_eq!(printed, "()");
+    assert!(!printed.contains("unprinted"));
+}
+
+#[test]
+fn a_declare_prints_its_visibility() {
+    let mut b = Builder::new();
+    let mut declares = vec![];
+    for visibility in [
+        Visibility::Private,
+        Visibility::Pub,
+        Visibility::PubCrate,
+        Visibility::PubThis,
+    ] {
+        let ident = b.ident("x");
+        let value = b.uint(1);
+        let declare = Declare::new(DeclareKind::Variable(ident), value).apply_visibility(visibility);
+        declares.push(b.stmt(StatementKind::Declare(declare)));
+    }
+
+    assert_eq!(
+        b.print(declares),
+        "x := 1\npub x := 1\npub(crate) x := 1\npub(this) x := 1"
+    );
+}
+
+#[test]
+fn a_declare_with_only_the_public_flag_still_prints_pub() {
+    let mut b = Builder::new();
+    let ident = b.ident("x");
+    let value = b.uint(1);
+    let declare = Declare::new(DeclareKind::Variable(ident), value).apply_ispublic(true);
+    let statement = b.stmt(StatementKind::Declare(declare));
+
+    assert_eq!(b.print(vec![statement]), "pub x := 1");
+}
+
+#[test]
+fn tuple_destructuring_keeps_the_type_of_every_item() {
+    let mut b = Builder::new();
+    let first = b.ident("a");
+    let second = b.ident("b");
+    let third = b.ident("c");
+    let int = b.internal(InternalType::I32);
+    let byte = b.internal(InternalType::U8);
+
+    let nested = crate::DeclarePattern {
+        kind: DeclareKind::Tuple(Arr::from_vec(vec![crate::DeclarePattern {
+            kind: DeclareKind::Variable(third),
+            ty: Some(byte),
+            modifier: TypeModifier::Immut,
+        }])),
+        ty: None,
+        modifier: TypeModifier::Immut,
+    };
+    let pattern = crate::DeclarePattern {
+        kind: DeclareKind::Tuple(Arr::from_vec(vec![
+            crate::DeclarePattern {
+                kind: DeclareKind::Variable(first),
+                ty: Some(int),
+                modifier: TypeModifier::Mut,
+            },
+            crate::DeclarePattern {
+                kind: DeclareKind::Variable(second),
+                ty: None,
+                modifier: TypeModifier::Immut,
+            },
+            nested,
+        ])),
+        ty: None,
+        modifier: TypeModifier::Immut,
+    };
+
+    let value = b.uint(1);
+    let mut declare = Declare::new(DeclareKind::Discard, value);
+    declare.pattern = pattern;
+    let statement = b.stmt(StatementKind::Declare(declare));
+
+    assert_eq!(b.print(vec![statement]), "(mut a i32, b, (c u8)) := 1");
+}
+
+#[test]
+fn a_return_statement_without_a_value_has_no_trailing_space() {
+    let mut b = Builder::new();
+    let bare = b.stmt(StatementKind::Return { value: None });
+    let one = b.uint(1);
+    let valued = b.stmt(StatementKind::Return { value: Some(one) });
+
+    assert_eq!(b.print(vec![bare, valued]), "return\nreturn 1");
+}
+
+#[test]
+fn a_function_prints_its_visibility() {
+    let cases = [
+        (Visibility::Private, "main() none {}"),
+        (Visibility::Pub, "pub main() none {}"),
+        (Visibility::PubCrate, "pub(crate) main() none {}"),
+        (Visibility::PubThis, "pub(this) main() none {}"),
+    ];
+
+    for (visibility, expected) in cases {
+        let mut b = Builder::new();
+        let stmt = function_with_visibility(&mut b, FunctionKind::Normal, vec![], None, vec![], visibility);
+        let printed = b.print(vec![stmt]).replace("add", "main");
+        assert_eq!(printed, expected);
+    }
+}
+
+#[test]
+fn a_public_method_and_cast_print_pub_in_front() {
+    let mut b = Builder::new();
+    let ty = b.internal(InternalType::I32);
+    let method = function_with_visibility(
+        &mut b,
+        FunctionKind::Method { ty, this: ThisType::HAS_THIS.to_parameter_this(None) },
+        vec![],
+        None,
+        vec![],
+        Visibility::Pub,
+    );
+    let ty = b.internal(InternalType::I32);
+    let cast = function_with_visibility(
+        &mut b,
+        FunctionKind::Cast { ty },
+        vec![(false, "a", InternalType::U8)],
+        None,
+        vec![],
+        Visibility::PubCrate,
+    );
+
+    let printed = b.print(vec![method, cast]);
+    assert!(printed.starts_with("pub i32::add(this) none {}"), "{printed}");
+    assert!(printed.contains("\npub(crate) i32.(a u8)"), "{printed}");
 }

@@ -1,7 +1,10 @@
 use crate::{
     Function, FunctionKind, Generic, GenericType, InnerFunctionSignature, Parameter, ParameterThis,
     ThisType,
-    visualize::{Visualize, Visualizer, declaration::generics},
+    visualize::{
+        Visualize, Visualizer,
+        declaration::{generics, visibility},
+    },
 };
 
 impl Visualize for Function {
@@ -16,6 +19,7 @@ impl<'a> Visualizer<'a> {
     /// `name(a int) ret`, with `Type.` in front for a method when `with_receiver`.
     pub(super) fn signature(&mut self, signature: &InnerFunctionSignature, with_receiver: bool) {
         self.attributes(&signature.attributes);
+        visibility(self, signature.visibility);
         match signature.modifier {
             crate::TypeModifier::Mut => (),
             crate::TypeModifier::Immut => self.write("immut "),
