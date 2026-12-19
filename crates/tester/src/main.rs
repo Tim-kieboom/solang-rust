@@ -28,9 +28,14 @@ fn main() {
 fn run(context: &mut GlobalContext) -> MolResult {
     let mut factory = SharedStrFactory::new();
 
+    // canonical, so the `// file` headers do not show `crates/tester/../../testMol`
+    let project = MOL_PROJECT_PATH
+        .canonicalize()
+        .unwrap_or_else(|_| MOL_PROJECT_PATH.clone());
+
     // the whole crate: `src/` and, in test mode, `tests/`
     let parsed = compiler::parse_crate(
-        MOL_PROJECT_PATH.as_path(),
+        project.as_path(),
         compiler::Mode::Test,
         context,
         &mut factory,
