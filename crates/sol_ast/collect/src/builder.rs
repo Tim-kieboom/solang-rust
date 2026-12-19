@@ -3,12 +3,13 @@ use std::{
     path::{Component, Path},
 };
 
-use ast::{CrateId, Import};
+use ast::{CrateId, Import, TypeNode};
 use utils::{collections::shared_str::SharedStr, fault::Faultable, span::FileId};
 
 use crate::{
     CollectFault, CollectFaultKind, DefId, DefKind, DefMap, DefPath, Definition, ImportRecord,
-    NewDefinition, Package, PackageIndex, SegmentKind, Viewer, map::NameKey,
+    NewDefinition, Namespace, Package, PackageIndex, SegmentKind, UnattachedMember, Viewer,
+    map::NameKey,
 };
 
 /// Builds a [`DefMap`]. The caller defines in the order the ids should have: files sorted, items in source order.
@@ -29,6 +30,7 @@ impl DefMapBuilder {
                 definitions: vec![],
                 imports: vec![],
                 impls: vec![],
+                unattached: vec![],
                 names: HashMap::new(),
                 members: HashMap::new(),
             },
@@ -94,6 +96,41 @@ impl DefMapBuilder {
             .child(SegmentKind::Member(new.kind), new.name.clone());
         let id = self.push(new, Some(parent), path);
         self.map.members.entry(parent).or_default().push(id);
+        id
+    }
+
+    /// The items called `name` in `package` that a viewer in `file` can see, in id order: what a method block
+    /// written in that file can mean by its receiver type.
+    pub fn lookup(
+        &self,
+        package: PackageIndex,
+        namespace: Namespace,
+        name: &str,
+        file: FileId,
+    ) -> Vec<DefId> {
+        let viewer = Viewer {
+            krate: self.map.krate,
+            package,
+            file,
+        };
+        self.map.lookup(package, namespace, name, &viewer)
+    }
+
+    /// A method or cast whose receiver is not a type of its own package. `receiver_text` is the receiver as it is
+    /// written; it makes the path (`app.int::abs`). See [`UnattachedMember`].
+    pub fn define_unattached_member(
+        &mut self,
+        receiver_text: SharedStr,
+        receiver: TypeNode,
+        new: NewDefinition,
+    ) -> DefId {
+        assert!(new.kind.is_member(), "{:?} is not a member", new.kind);
+        let path = self
+            .package_path(new.package)
+            .child(SegmentKind::Type, receiver_text)
+            .child(SegmentKind::Member(new.kind), new.name.clone());
+        let id = self.push(new, None, path);
+        self.map.unattached.push(UnattachedMember { id, receiver });
         id
     }
 

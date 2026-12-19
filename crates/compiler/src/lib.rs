@@ -4,6 +4,7 @@
 //! folder under them is a package, and every `.sol` file in a folder belongs to that package. `src/` is the
 //! root package and needs a `main.sol` or a `lib.sol`.
 
+mod collect;
 mod discover;
 mod fault;
 mod file_system;
@@ -11,6 +12,7 @@ mod parse;
 #[cfg(test)]
 mod tests;
 
+pub use collect::collect_parsed;
 pub use discover::{Mode, SourceFile};
 pub use file_system::{DiskFileSystem, Entry, EntryKind, FileSystem, MemoryFileSystem};
 pub use fault::{CompileFault, DriverFault, DriverFaultKind, compile_faults};

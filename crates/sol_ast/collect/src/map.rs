@@ -3,7 +3,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use ast::{CrateId, Import};
+use ast::{CrateId, Import, TypeNode};
 use utils::{collections::shared_str::SharedStr, span::FileId};
 
 use crate::{DefId, DefKind, DefPath, Definition, Namespace};
@@ -37,6 +37,15 @@ pub struct ImportRecord {
     pub import: Import,
 }
 
+/// A method or cast whose receiver type is not in its own package, or is no named type at all (`int::{ .. }`).
+/// Collect cannot say what it belongs to without reading the imports, so it keeps the receiver as written and
+/// the next stage attaches it.
+#[derive(Debug, Clone)]
+pub struct UnattachedMember {
+    pub id: DefId,
+    pub receiver: TypeNode,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct NameKey {
     pub(crate) package: PackageIndex,
@@ -52,6 +61,7 @@ pub struct DefMap {
     pub(crate) definitions: Vec<Definition>,
     pub(crate) imports: Vec<ImportRecord>,
     pub(crate) impls: Vec<DefId>,
+    pub(crate) unattached: Vec<UnattachedMember>,
     pub(crate) names: HashMap<NameKey, HashMap<SharedStr, Vec<DefId>>>,
     pub(crate) members: HashMap<DefId, Vec<DefId>>,
 }
@@ -104,6 +114,11 @@ impl DefMap {
     /// The impl blocks, in id order. They are in no namespace.
     pub fn impls(&self) -> &[DefId] {
         &self.impls
+    }
+
+    /// The methods and casts that no type of their own package claimed, in id order.
+    pub fn unattached(&self) -> &[UnattachedMember] {
+        &self.unattached
     }
 
     /// The members of `parent` (fields, variants, methods, ..) in the order they were defined.

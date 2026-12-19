@@ -239,7 +239,7 @@ fn the_kinds_know_their_namespace() {
         assert_eq!(kind.namespace(), Some(Namespace::Value), "{kind:?}");
         assert!(kind.is_item());
     }
-    for kind in [Method, TraitMethod, AssociatedType, Field, Variant] {
+    for kind in [Method, Cast, TraitMethod, AssociatedType, Field, Variant] {
         assert_eq!(kind.namespace(), None, "{kind:?}");
         assert!(kind.is_member() && !kind.is_item());
     }

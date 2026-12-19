@@ -53,7 +53,9 @@ name = "collect"
 version = "0.0.1"
 dependencies = [
  "ast",
+ "parser",
  "thiserror",
+ "tokenizer",
  "utils",
 ]
 
@@ -62,6 +64,7 @@ name = "compiler"
 version = "0.0.1"
 dependencies = [
  "ast",
+ "collect",
  "parser",
  "thiserror",
  "utils",

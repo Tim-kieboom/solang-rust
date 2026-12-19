@@ -2,6 +2,7 @@ mod builder;
 mod duplicates;
 mod lookup;
 mod path;
+mod walk;
 
 use std::path::Path;
 

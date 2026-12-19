@@ -269,3 +269,44 @@ fn an_empty_crate_folder_with_an_empty_src_is_only_a_missing_root() {
     assert_eq!(outcome.faults().len(), 1);
     assert!(outcome.has_driver_fault(|kind| matches!(kind, DriverFaultKind::MissingCrateRoot)));
 }
+
+#[test]
+fn a_parsed_crate_is_collected_with_its_packages_and_faults() {
+    use collect::Namespace;
+
+    let krate = TemporaryCrate::new();
+    krate
+        .file("src/main.sol", "main() {}\nstruct Point(x int)")
+        .file("src/net/client.sol", "pub struct Client(id int)")
+        .file("src/a.sol", "pub(this) helper() {}")
+        .file("src/b.sol", "pub(this) helper() {}");
+
+    let outcome = run(&krate, Mode::Normal);
+    assert!(outcome.faults().is_empty());
+
+    let (map, faults) = crate::collect_parsed(&outcome.parsed, &outcome.context, "app");
+    let paths: Vec<String> = map
+        .definitions()
+        .iter()
+        .map(|definition| definition.path.to_string())
+        .collect();
+    assert_eq!(
+        paths,
+        [
+            "app.main",
+            "app.Point",
+            "app.Point::x",
+            "app.helper",
+            "app.helper#1",
+            "app.net.Client",
+            "app.net.Client::id",
+        ]
+    );
+    assert_eq!(faults.len(), 1);
+
+    let root = map.package_of_folder(std::path::Path::new("src")).expect("root");
+    assert_eq!(map.named(root, Namespace::Value, "helper").len(), 2);
+
+    let wrapped = CompileFault::from(faults[0].clone());
+    assert!(wrapped.message().contains("helper"), "{wrapped}");
+}

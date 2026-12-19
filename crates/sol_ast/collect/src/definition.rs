@@ -48,6 +48,8 @@ pub enum DefKind {
     Global,
     // members: they belong to another definition and are in no namespace
     Method,
+    /// `Type::This.(x int)`: a cast of a type (GRAMMAR 2.4).
+    Cast,
     TraitMethod,
     AssociatedType,
     Field,
@@ -65,6 +67,7 @@ impl DefKind {
             }
             Self::Function | Self::Constant | Self::Global => Some(Namespace::Value),
             Self::Method
+            | Self::Cast
             | Self::TraitMethod
             | Self::AssociatedType
             | Self::Field

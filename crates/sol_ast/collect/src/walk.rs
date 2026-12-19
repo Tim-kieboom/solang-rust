@@ -1,0 +1,296 @@
+//! Fills a [`DefMapBuilder`] from the parsed files of a crate.
+//!
+//! The walk has two passes so that the order of the files does not matter. The first defines the items of every
+//! file (with their fields, variants and trait methods) and keeps the imports. The second gives the methods and
+//! casts to the types they are written for.
+
+use std::path::Path;
+
+use ast::{
+    Crate, DeclareKind, DeclarePattern, File, FunctionKind, FunctionSignature, StatementKind,
+    TypeModifier, TypeNode, Visibility, visualize::Visualizer,
+};
+use tokenizer::token::Ident;
+use utils::{
+    collections::shared_str::SharedStr,
+    span::{FileId, Span},
+};
+
+use crate::{
+    CollectFault, DefId, DefKind, DefMap, DefMapBuilder, Namespace, NewDefinition, PackageIndex,
+};
+
+/// A parsed file and the package folder it is in (relative to the crate folder: `src`, `src/net`, `tests`).
+#[derive(Debug, Clone, Copy)]
+pub struct SourceUnit<'a> {
+    pub package: &'a Path,
+    pub file: &'a File,
+}
+
+/// The [`DefMap`] of one crate. `units` must be in the order the ids should have: the order of
+/// `parse_crate`.
+pub fn collect_crate<'a>(
+    krate: &Crate,
+    crate_name: &str,
+    units: impl IntoIterator<Item = SourceUnit<'a>>,
+) -> (DefMap, Vec<CollectFault>) {
+    let mut walker = Walker {
+        krate,
+        builder: DefMapBuilder::new(krate.id, SharedStr::new(crate_name)),
+        methods: vec![],
+    };
+
+    for unit in units {
+        walker.unit(unit);
+    }
+    walker.attach_methods();
+    walker.builder.finish()
+}
+
+/// A method or a cast, waiting for the first pass to have defined every type.
+struct PendingMethod {
+    package: PackageIndex,
+    file: FileId,
+    signature: FunctionSignature,
+}
+
+struct Walker<'a> {
+    krate: &'a Crate,
+    builder: DefMapBuilder,
+    methods: Vec<PendingMethod>,
+}
+
+impl Walker<'_> {
+    fn unit(&mut self, unit: SourceUnit<'_>) {
+        let package = self.builder.package(unit.package);
+        let file = unit.file.id;
+
+        for import in unit.file.imports.iter() {
+            self.builder.add_import(package, file, import.clone());
+        }
+
+        for id in unit.file.items.iter() {
+            let Ok(statement) = self.krate.statements.get(*id) else {
+                continue;
+            };
+
+            let at = Place {
+                package,
+                file,
+                span: statement.span,
+            };
+            match &statement.kind {
+                StatementKind::Function(id) => self.function(*id, at),
+                StatementKind::Declare(declare) => {
+                    let kind = if declare.pattern.modifier == TypeModifier::Comptime {
+                        DefKind::Constant
+                    } else {
+                        DefKind::Global
+                    };
+                    for name in bound_names(&declare.pattern) {
+                        self.item(kind, &name, declare.visibility, at.with_span(name.span));
+                    }
+                }
+                StatementKind::Struct(declaration) => {
+                    let parent = self.item(
+                        DefKind::Struct,
+                        &declaration.name,
+                        declaration.visibility,
+                        at,
+                    );
+                    for field in declaration.fields.iter() {
+                        let place = at.with_span(field.name.span);
+                        self.member(parent, DefKind::Field, &field.name, field.visibility, place);
+                    }
+                }
+                StatementKind::Union(declaration) => {
+                    let parent = self.item(
+                        DefKind::Union,
+                        &declaration.name,
+                        declaration.visibility,
+                        at,
+                    );
+                    for variant in declaration.variants.iter() {
+                        let place = at.with_span(variant.name.span);
+                        let visibility = declaration.visibility;
+                        self.member(parent, DefKind::Variant, &variant.name, visibility, place);
+                    }
+                }
+                StatementKind::Enum(declaration) => {
+                    let parent =
+                        self.item(DefKind::Enum, &declaration.name, declaration.visibility, at);
+                    for variant in declaration.variants.iter() {
+                        let place = at.with_span(variant.name.span);
+                        let visibility = declaration.visibility;
+                        self.member(parent, DefKind::Variant, &variant.name, visibility, place);
+                    }
+                }
+                StatementKind::Trait(declaration) => {
+                    let parent = self.item(
+                        DefKind::Trait,
+                        &declaration.name,
+                        declaration.visibility,
+                        at,
+                    );
+                    for method in declaration.methods.iter() {
+                        let name = &method.signature.name;
+                        let place = at.with_span(name.span);
+                        let visibility = declaration.visibility;
+                        self.member(parent, DefKind::TraitMethod, name, visibility, place);
+                    }
+                }
+                // imports are in `File::imports`; the rest cannot stand in a package
+                StatementKind::Import
+                | StatementKind::Expression { .. }
+                | StatementKind::Assign { .. }
+                | StatementKind::Return { .. } => {}
+            }
+        }
+    }
+
+    fn function(&mut self, id: ast::FunctionId, at: Place) {
+        let Ok(function) = self.krate.functions.get(id) else {
+            return;
+        };
+
+        let signature = &function.signature;
+        match signature.kind {
+            FunctionKind::Normal => {
+                let place = at.with_span(signature.span);
+                self.item(
+                    DefKind::Function,
+                    &signature.name,
+                    signature.visibility,
+                    place,
+                );
+            }
+            FunctionKind::Method { .. } | FunctionKind::Cast { .. } => {
+                self.methods.push(PendingMethod {
+                    package: at.package,
+                    file: at.file,
+                    signature: signature.clone(),
+                });
+            }
+        }
+    }
+
+    fn item(&mut self, kind: DefKind, name: &Ident, visibility: Visibility, at: Place) -> DefId {
+        self.builder.define(at.definition(kind, name, visibility))
+    }
+
+    fn member(
+        &mut self,
+        parent: DefId,
+        kind: DefKind,
+        name: &Ident,
+        visibility: Visibility,
+        at: Place,
+    ) -> DefId {
+        self.builder
+            .define_member(parent, at.definition(kind, name, visibility))
+    }
+
+    /// A method or cast belongs to the type with the name of its receiver in its own package, when its file can see
+    /// that type. Anything else (a type from another package, a primitive, an array) is left to the next stage.
+    fn attach_methods(&mut self) {
+        for pending in std::mem::take(&mut self.methods) {
+            let signature = &pending.signature;
+            let (receiver, kind) = match &signature.kind {
+                FunctionKind::Method { ty, .. } => (ty, DefKind::Method),
+                FunctionKind::Cast { ty } => (ty, DefKind::Cast),
+                FunctionKind::Normal => continue,
+            };
+
+            let at = Place {
+                package: pending.package,
+                file: pending.file,
+                span: signature.span,
+            };
+            let definition = at.definition(kind, &signature.name, signature.visibility);
+
+            let owner = receiver_name(receiver).and_then(|name| {
+                self.builder
+                    .lookup(pending.package, Namespace::Type, name, pending.file)
+                    .first()
+                    .copied()
+            });
+
+            match owner {
+                Some(parent) => {
+                    self.builder.define_member(parent, definition);
+                }
+                None => {
+                    let text = SharedStr::new(&receiver_text(self.krate, receiver));
+                    self.builder
+                        .define_unattached_member(text, receiver.clone(), definition);
+                }
+            }
+        }
+    }
+}
+
+/// Where a definition is, so the walk does not pass three things everywhere.
+#[derive(Clone, Copy)]
+struct Place {
+    package: PackageIndex,
+    file: FileId,
+    span: Span,
+}
+
+impl Place {
+    fn with_span(self, span: Span) -> Self {
+        Self { span, ..self }
+    }
+
+    fn definition(self, kind: DefKind, name: &Ident, visibility: Visibility) -> NewDefinition {
+        NewDefinition {
+            kind,
+            name: name.str.clone(),
+            visibility,
+            package: self.package,
+            file: self.file,
+            span: self.span,
+        }
+    }
+}
+
+/// Every name a top-level declaration binds: `A` for `A := 1`, `a` and `b` for `(a, b) := pair`.
+fn bound_names(pattern: &DeclarePattern) -> Vec<Ident> {
+    let mut names = vec![];
+    collect_names(pattern, &mut names);
+    names
+}
+
+fn collect_names(pattern: &DeclarePattern, names: &mut Vec<Ident>) {
+    match &pattern.kind {
+        DeclareKind::Discard => {}
+        DeclareKind::Variable(name) => names.push(name.clone()),
+        DeclareKind::Tuple(items) | DeclareKind::TupleStruct { fields: items, .. } => {
+            for item in items.iter() {
+                collect_names(item, names);
+            }
+        }
+        DeclareKind::Struct { fields, .. } | DeclareKind::NamedTuple { fields, .. } => {
+            for field in fields.iter() {
+                match &field.pattern {
+                    Some(inner) => collect_names(inner, names),
+                    None => names.push(field.name.clone()),
+                }
+            }
+        }
+    }
+}
+
+/// The name of the type a method block is written for, when it is a named type.
+fn receiver_name(receiver: &TypeNode) -> Option<&str> {
+    match receiver {
+        TypeNode::Custom(name) | TypeNode::Generic { name, .. } => Some(name),
+        _ => None,
+    }
+}
+
+fn receiver_text(krate: &Crate, receiver: &TypeNode) -> String {
+    let mut printer = Visualizer::new(krate);
+    printer.ty(receiver);
+    printer.finish()
+}
