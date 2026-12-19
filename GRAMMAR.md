@@ -255,7 +255,7 @@ trait_impl    = type_head '::' impl_def                                         
 impl_def      = 'impl' [generics_def] [modifier] type [where_clause] ( '{' (method_in_block | assoc_type_impl)* '}' | method_in_block )
               | 'impl' [modifier] '(' sep(type, ',') ')' '{' '}'                              // stacked marker impls
                 // `type` is the trait with its arguments: `impl From<X>{..}`; the `modifier` (`const`) applies to the whole impl;
-                // the compact form without braces is only for a trait that has exactly one method;
+                // the compact form without braces is only for a trait that has exactly one required method (provided methods keep their defaults, so `impl Len len(..) => ..` is compact);
                 // `impl<E> From<E>{..}` declares extra generics for this one impl (lifetimes first, as in 3);
                 // the stacked form lists several traits that have **no required method** (marker traits and traits whose methods all have defaults), the braces stay empty
 assoc_type_impl = 'type' IDENT ':=' type                       // `type Output := int` inside an impl
@@ -339,6 +339,19 @@ An **array cast** lets a type be built from an array literal: `List<T>::This.[ar
 ```
 pub trait ArrayCtor<T>: IntoIterator<T> + Len {}      // prelude: an element source with a known length
 ```
+
+`Len` is the prelude trait of everything with a length, with two provided methods:
+
+```
+pub trait Len {
+    len(&this) uint
+    isEmpty(&this) bool => this.len() == 0
+    isNotEmpty(&this) bool => this.len() != 0
+}
+```
+
+Every array type (`[N]T`, `[..]T`, `[&]T`, `[dyn]T`, `[]T`) has a builtin inherent `len() uint` and implements `Len` through it, so `isEmpty` and `isNotEmpty` come from the trait.
+`str` is `distinct`, so it does not get the builtin: the prelude writes `str::{ len(&this) uint => [..]u8.(this).len() }` and `impl Len`.
 
 An array literal does not have to know its size at compile time, so the caller hands the cast whichever value fits the literal:
 
@@ -484,6 +497,9 @@ type_decl = [vis] 'type' IDENT [generics_def] ':=' [ 'distinct' ] type
 ```
 
 Without `distinct` it is a plain alias (same type, interchangeable). With `distinct` it is its own type (no implicit conversion; use a cast).
+A `distinct` type has the cast to its base type by default: `f64.(meters)`, `[]u8.(text)` (this moves the value, as any by-value conversion). On **shared references** the same cast is free and
+keeps the layout: `[..]u8.(&text)` turns a `&str` into a `&[..]u8` with no copy. The cast on a **`&mut`** (`&mut str` to `&mut [..]u8`) needs `unsafe`, because writing through it can break the invariant of the distinct type
+(valid UTF-8 for `str`). An attribute on the declaration turns the base cast off for a type that wants to hide its representation (the attribute name is still open).
 
 ```
 ok   type Id := uint
@@ -1775,7 +1791,7 @@ Users never see `Pin`. The compiler turns an `async` body into a state machine t
 ### 5.31 raw pointers, layout and transmute [later]
 
 `*T` is the owned heap pointer (O54). Unowned, unchecked pointers are the library types `Ptr<T>` (read) and `PtrMut<T>` (write) of `std.ptr` (re-exported by `std.ffi`); they are `AutoCopy`, have no destructor and carry no lifetime.
-- **Making** one is safe: `Ptr.from(&x)`, `PtrMut.from(&mut x)`, `p.cast<U>()`, `p.isNull()`, `Ptr.null()`, `p.addr() uint`, `p.add(n)` and `p.offset(n int)` (wrapping, no access). **Using** one is `unsafe`: `p.read()`, `p.write(v)`, `p.asRef() &T`, `p.asMut() &mut T`, `p.readVolatile()`, `p.writeVolatile(v)`, `p.copyTo(dst, n)`, `p.swap(q)`. `unsafe` is also required for `Type.(undefined)` (5.12), calling an `unsafe` function, and implementing an `unsafe trait`.
+- **Making** one is safe: the builtin casts `Ptr<u8>.(&str)` and `Ptr<u8>.(&[N]u8)` (address of the first byte; the length is `.len()`), `Ptr.from(&x)`, `PtrMut.from(&mut x)`, `p.cast<U>()`, `p.isNull()`, `Ptr.null()`, `p.addr() uint`, `p.add(n)` and `p.offset(n int)` (wrapping, no access). **Using** one is `unsafe`: `p.read()`, `p.write(v)`, `p.asRef() &T`, `p.asMut() &mut T`, `p.readVolatile()`, `p.writeVolatile(v)`, `p.copyTo(dst, n)`, `p.swap(q)`. `unsafe` is also required for `Type.(undefined)` (5.12), calling an `unsafe` function, and implementing an `unsafe trait`.
 - **`std.mem.transmute<A, B>(a A) B`** reinterprets the bits; it is `unsafe`, and `A` and `B` must have the same size (`SizeMismatch`, checked at compile time for concrete types). `sizeOf<T>()`, `alignOf<T>()` and `offsetOf<T>(field)` are `const` functions.
 - **Layout** is unspecified for a type unless marked: `#[repr("C")]` (declaration order, C padding), `#[repr(align(n))]`, `#[repr(packed)]` (no padding; taking `&` of a packed field is `UnalignedReference`), `#[repr("u8")]` and so on on an enum (the tag type; 2.8's `as` types). Unions (2.7) are always tagged: there is no untagged overlay in the language, use `transmute` or `Ptr.cast` and `unsafe`.
 - No inline assembly in the first edition. Atomics and fences are `std.sync.{Atomic, fence}` (5.20).
@@ -2014,7 +2030,7 @@ Open:
 - **O26** *No deferred declarations.* `undefined` and `unsafe` are keywords: `u8.(undefined)` is `0`, any other type zero-initialised and only inside `unsafe` (5.12).
 - **O27** *Generics and traits:* block head `Name<'a, T: Bound>::` with `where`, `impl From<X>{..}`, trait inheritance (`trait A<T>: B<T> + C {}`), associated types, `impl Trait` and `dyn Trait`
   (the keyword `dyn` is shared with `[dyn]T`), const generics, default type arguments (2.3, 2.9, 3).
-- **O28** *Compact impl* when a trait has exactly one method: `impl const Len len(&this) uint => this.len` (2.3). *Array cast* `List<T>::This.[array T] => ..` makes `List.[1, 2, 3]`; its parameter is `impl IntoIterator<T>`, or `impl ArrayCtor<T>` with `This.[array T impl Len]`, filled with a `[_]T` for literals and a length-plus-iterator value for generators (2.4).
+- **O28** *Compact impl* when a trait has exactly one required method: `impl const Len len(&this) uint => this.len` (2.3). *Array cast* `List<T>::This.[array T] => ..` makes `List.[1, 2, 3]`; its parameter is `impl IntoIterator<T>`, or `impl ArrayCtor<T>` with `This.[array T impl Len]`, filled with a `[_]T` for literals and a length-plus-iterator value for generators (2.4).
 - **O29** *Imports:* `crate.{A, B}`, `crate.a.*`, `pub import`; paths name folders, never files (2.1).
 - **O30** *Attributes* on fields, variants, payloads, parameters, match arms, literal fields, imports, plus file-level `#![..]` (5.11).
 - **O31** *Smaller additions:* `mut` parameter and `mut this`, `&'a this`, closure parameter types, assignment as a match-arm body, any base expression for an assignment place, tuple index `.0`, struct update `..expr`,
@@ -2110,8 +2126,9 @@ Open:
 - **O97** *Targets (PROJECT.md 6):* `--target`, `[target.<name or condition>]` tables, `family` and `target` names, `UnsupportedOnTarget`.
 - **O98** *Profile knobs (PROJECT.md 1):* `lto`, `strip`, `codegenUnits`, `debugInfo`, `incremental`.
 - **O99** *Test harness (PROJECT.md 7):* parallel tests with captured output, `#[timeout]`, `#[shouldPanic]`, filters, tests returning `Res`, `--list`.
+- **O100** *`Len` and `distinct` (2.4, 3.3, 5.31):* `Len` has provided `isEmpty` / `isNotEmpty`; every array type has a builtin inherent `len()`, `str` writes its own; a `distinct` type has the cast to its base by default (shared references free, `&mut` needs `unsafe`, an attribute turns it off); the compact impl form needs exactly one *required* method; `Ptr<u8>.(&str)` and `Ptr<u8>.(&[N]u8)` are builtin casts.
 
 **Open, to discuss later:**
 
-- Nothing. Everything raised so far is decided (O1 to O99). 5.15 to 5.21 are exercised in `testMol/test_syntax/tour` (never compiled); new questions go here.
+- Nothing. Everything raised so far is decided (O1 to O100). 5.15 to 5.21 are exercised in `testMol/test_syntax/tour` (never compiled); new questions go here.
 
