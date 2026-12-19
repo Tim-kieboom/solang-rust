@@ -6,6 +6,7 @@ license.workspace = true
 authors.workspace = true
 
 [dependencies]
+thiserror = { workspace = true }
 utils = { path = "../utils" }
 parser = { path = "../sol_ast/parser" }
 ast = { path = "../sol_ast/ast" }

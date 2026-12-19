@@ -48,16 +48,7 @@ pub struct Fault {
 #[derive(Debug, Clone, Error, serde::Serialize, serde::Deserialize)]
 pub enum FaultKind {
     #[error("{0}")]
-    Custom(Box<str>),
-
-    #[error("{0}")]
     Token(#[from] tokenizer::error::TokenFaultKind),
-
-    #[error("{0}")]
-    Io(#[from] PathError),
-
-    #[error("a crate needs a `main.sol` or a `lib.sol` in its `src` folder")]
-    MissingCrateRoot,
 
     #[error("expected ident got `{0}`")]
     ExpectedIdent(TokenKind),
@@ -360,12 +351,6 @@ impl Faultable<FaultKind> for Fault {
             #[cfg(debug_assertions)]
             backtrace: utils::fault::Backtrace::capture_or_empty(),
         }
-    }
-}
-
-impl Fault {
-    pub fn empty() -> Self {
-        Self::new_empty_span(FaultKind::Custom("".to_string().into_boxed_str()))
     }
 }
 

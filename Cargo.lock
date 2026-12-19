@@ -54,6 +54,7 @@ version = "0.0.1"
 dependencies = [
  "ast",
  "parser",
+ "thiserror",
  "utils",
 ]
 

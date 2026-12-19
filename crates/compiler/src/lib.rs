@@ -5,9 +5,11 @@
 //! root package and needs a `main.sol` or a `lib.sol`.
 
 mod discover;
+mod fault;
 mod parse;
 #[cfg(test)]
 mod tests;
 
 pub use discover::{Mode, SourceFile};
+pub use fault::{CompileFault, DriverFault, DriverFaultKind, compile_faults};
 pub use parse::{ParsedCrate, ParsedFile, parse_crate};

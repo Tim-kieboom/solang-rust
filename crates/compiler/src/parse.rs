@@ -6,14 +6,17 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use ast::{Fault, FaultKind, GlobalContext, PathError};
+use ast::{GlobalContext, PathError};
 use utils::{
     collections::shared_str::SharedStrFactory,
     fault::Faultable,
     span::{FileId, Span},
 };
 
-use crate::discover::{Mode, discover};
+use crate::{
+    DriverFault, DriverFaultKind,
+    discover::{Mode, discover},
+};
 
 /// A file that was read and parsed (it may still have faults, they are in the crate).
 #[derive(Debug, Clone)]
@@ -30,6 +33,9 @@ pub struct ParsedFile {
 #[derive(Debug, Clone, Default)]
 pub struct ParsedCrate {
     pub files: Vec<ParsedFile>,
+    /// What went wrong while finding and reading the files. The faults of the parser are in the crate of the
+    /// context, [`crate::compile_faults`] returns both.
+    pub faults: Vec<DriverFault>,
 }
 
 /// Finds and parses the crate in `crate_folder`: its `src/` and, in [`Mode::Test`], its `tests/`.
@@ -47,27 +53,26 @@ pub fn parse_crate(
     let mut parsed = ParsedCrate::default();
 
     for error in discovery.unreadable {
-        report(context, FaultKind::from(error));
+        parsed.report(error);
     }
 
     if !discovery.has_root_file {
-        report(context, FaultKind::MissingCrateRoot);
+        parsed.report(DriverFaultKind::MissingCrateRoot);
     }
 
     for source_file in discovery.files {
         let source = match fs::read(&source_file.path) {
             Ok(source) => source,
             Err(error) => {
-                let error = PathError::new(error, &source_file.path);
-                report(context, FaultKind::from(error));
+                parsed.report(PathError::new(error, &source_file.path));
                 continue;
             }
         };
 
         let id = match context.root_crate_mut().insert_file(&source_file.path) {
             Ok(id) => id,
-            Err(fault) => {
-                context.root_crate_mut().faults.push(fault);
+            Err(error) => {
+                parsed.report(error);
                 continue;
             }
         };
@@ -87,7 +92,9 @@ pub fn parse_crate(
     parsed
 }
 
-fn report(context: &mut GlobalContext, kind: FaultKind) {
-    let fault = Fault::new_error(kind, Span::new_error());
-    context.root_crate_mut().faults.push(fault);
+impl ParsedCrate {
+    fn report(&mut self, kind: impl Into<DriverFaultKind>) {
+        self.faults
+            .push(DriverFault::new_error(kind, Span::new_error()));
+    }
 }

@@ -125,12 +125,14 @@ impl Crate {
         this
     }
 
-    pub fn insert_file(&mut self, path: impl AsRef<Path>) -> Result<FileId> {
+    pub fn insert_file(
+        &mut self,
+        path: impl AsRef<Path>,
+    ) -> std::result::Result<FileId, PathError> {
         let path = path.as_ref();
         let full_path = path
             .canonicalize()
-            .map_err(|err| FaultKind::from(PathError::new(err, path)))
-            .map_err(|err| Fault::new_error(err, Span::new_error()))?;
+            .map_err(|err| PathError::new(err, path))?;
 
         Ok(self.files.alloc(full_path.into()))
     }

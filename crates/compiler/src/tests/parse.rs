@@ -1,7 +1,10 @@
-use ast::{FaultKind, GlobalContext};
+use ast::GlobalContext;
 use utils::collections::shared_str::SharedStrFactory;
 
-use crate::{Mode, ParsedCrate, parse_crate, tests::TemporaryCrate};
+use crate::{
+    CompileFault, DriverFaultKind, Mode, ParsedCrate, compile_faults, parse_crate,
+    tests::TemporaryCrate,
+};
 
 struct Outcome {
     parsed: ParsedCrate,
@@ -9,12 +12,12 @@ struct Outcome {
 }
 
 impl Outcome {
-    fn faults(&self) -> &[ast::Fault] {
-        &self.context.root_crate().faults
+    fn faults(&self) -> Vec<CompileFault> {
+        compile_faults(&self.parsed, &self.context)
     }
 
-    fn has_fault(&self, check: impl Fn(&FaultKind) -> bool) -> bool {
-        self.faults().iter().any(|fault| check(&fault.kind))
+    fn has_driver_fault(&self, check: impl Fn(&DriverFaultKind) -> bool) -> bool {
+        self.parsed.faults.iter().any(|fault| check(&fault.kind))
     }
 
     fn names(&self, krate: &TemporaryCrate) -> Vec<String> {
@@ -123,7 +126,7 @@ fn the_faults_of_every_file_are_collected() {
     let spans: std::collections::HashSet<_> = outcome
         .faults()
         .iter()
-        .map(|fault| fault.span.path)
+        .map(|fault| fault.span().path)
         .collect();
     assert!(spans.len() >= 2, "faults of both files: {spans:?}");
 }
@@ -134,7 +137,7 @@ fn a_crate_without_a_root_file_is_a_fault() {
     krate.file("src/helper.sol", "one() {}");
 
     let outcome = run(&krate, Mode::Normal);
-    assert!(outcome.has_fault(|kind| matches!(kind, FaultKind::MissingCrateRoot)));
+    assert!(outcome.has_driver_fault(|kind| matches!(kind, DriverFaultKind::MissingCrateRoot)));
     // the files are still parsed
     assert_eq!(outcome.names(&krate), ["src/helper.sol"]);
 }
@@ -147,7 +150,7 @@ fn a_crate_with_only_a_lib_or_only_a_main_has_a_root() {
 
         let outcome = run(&krate, Mode::Normal);
         assert!(
-            !outcome.has_fault(|kind| matches!(kind, FaultKind::MissingCrateRoot)),
+            !outcome.has_driver_fault(|kind| matches!(kind, DriverFaultKind::MissingCrateRoot)),
             "{root}"
         );
     }
@@ -171,7 +174,7 @@ fn test_files_do_not_count_as_a_root_file() {
     krate.file("src/test_main.sol", "").file("tests/main.sol", "");
 
     let outcome = run(&krate, Mode::Test);
-    assert!(outcome.has_fault(|kind| matches!(kind, FaultKind::MissingCrateRoot)));
+    assert!(outcome.has_driver_fault(|kind| matches!(kind, DriverFaultKind::MissingCrateRoot)));
 }
 
 #[test]
@@ -180,8 +183,8 @@ fn a_missing_src_folder_is_two_faults_and_no_files() {
     let outcome = run(&krate, Mode::Normal);
 
     assert!(outcome.parsed.files.is_empty());
-    assert!(outcome.has_fault(|kind| matches!(kind, FaultKind::Io(_))));
-    assert!(outcome.has_fault(|kind| matches!(kind, FaultKind::MissingCrateRoot)));
+    assert!(outcome.has_driver_fault(|kind| matches!(kind, DriverFaultKind::Io(_))));
+    assert!(outcome.has_driver_fault(|kind| matches!(kind, DriverFaultKind::MissingCrateRoot)));
 }
 
 #[test]
@@ -252,7 +255,7 @@ fn a_file_that_cannot_be_read_is_a_fault_and_the_others_are_parsed() {
     }
 
     let outcome = run(&krate, Mode::Normal);
-    assert!(outcome.has_fault(|kind| matches!(kind, FaultKind::Io(_))));
+    assert!(outcome.has_driver_fault(|kind| matches!(kind, DriverFaultKind::Io(_))));
     assert_eq!(outcome.names(&krate), ["src/main.sol", "src/z.sol"]);
 }
 
@@ -264,5 +267,5 @@ fn an_empty_crate_folder_with_an_empty_src_is_only_a_missing_root() {
     let outcome = run(&krate, Mode::Normal);
     assert!(outcome.parsed.files.is_empty());
     assert_eq!(outcome.faults().len(), 1);
-    assert!(outcome.has_fault(|kind| matches!(kind, FaultKind::MissingCrateRoot)));
+    assert!(outcome.has_driver_fault(|kind| matches!(kind, DriverFaultKind::MissingCrateRoot)));
 }

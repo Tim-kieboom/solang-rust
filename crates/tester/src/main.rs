@@ -1,7 +1,7 @@
 mod error;
 mod visualize;
 
-use crate::error::{MolFault, MolResult};
+use crate::error::MolResult;
 use ast::GlobalContext;
 use std::{path::PathBuf, sync::LazyLock};
 use utils::{
@@ -45,18 +45,16 @@ fn run(context: &mut GlobalContext) -> MolResult {
     visualize::tokens(&parsed, &mut factory, krate)?;
     visualize::ast(&parsed, context)?;
 
-    let krate = context.root_crate_mut();
-    for fault in &krate.faults {
-        eprintln!(
-            "{}",
-            MolFault::from(fault.clone()).to_display(&krate.files, ERROR_MODE)
-        );
+    let faults = compiler::compile_faults(&parsed, context);
+    let krate = context.root_crate();
+    for fault in &faults {
+        eprintln!("{}", fault.display(&krate.files, ERROR_MODE));
     }
 
     println!(
         "{} files parsed, {} faults",
         parsed.files.len(),
-        krate.faults.len()
+        faults.len()
     );
     Ok(())
 }
