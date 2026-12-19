@@ -1,0 +1,226 @@
+use std::{
+    collections::HashMap,
+    path::{Component, Path},
+};
+
+use ast::{CrateId, Import};
+use utils::{collections::shared_str::SharedStr, fault::Faultable, span::FileId};
+
+use crate::{
+    CollectFault, CollectFaultKind, DefId, DefKind, DefMap, DefPath, Definition, ImportRecord,
+    NewDefinition, Package, PackageIndex, SegmentKind, Viewer, map::NameKey,
+};
+
+/// Builds a [`DefMap`]. The caller defines in the order the ids should have: files sorted, items in source order.
+#[derive(Debug)]
+pub struct DefMapBuilder {
+    map: DefMap,
+    /// How many definitions already have each path, to number the next one.
+    path_counts: HashMap<DefPath, u32>,
+}
+
+impl DefMapBuilder {
+    pub fn new(krate: CrateId, crate_name: SharedStr) -> Self {
+        Self {
+            map: DefMap {
+                krate,
+                crate_name,
+                packages: vec![],
+                definitions: vec![],
+                imports: vec![],
+                impls: vec![],
+                names: HashMap::new(),
+                members: HashMap::new(),
+            },
+            path_counts: HashMap::new(),
+        }
+    }
+
+    /// The package of `folder` (relative to the crate folder: `src`, `src/net`, `tests`). The same folder always
+    /// gives the same index.
+    pub fn package(&mut self, folder: &Path) -> PackageIndex {
+        if let Some(index) = self.map.package_of_folder(folder) {
+            return index;
+        }
+
+        let index = PackageIndex(self.map.packages.len() as u32);
+        self.map.packages.push(Package {
+            index,
+            folder: folder.to_path_buf(),
+            names: package_names(folder),
+        });
+        index
+    }
+
+    /// An item of a package. Its kind must have a namespace (see [`DefKind::namespace`]).
+    pub fn define(&mut self, new: NewDefinition) -> DefId {
+        let namespace = new
+            .kind
+            .namespace()
+            .expect("define is for items; a member goes through define_member");
+
+        let package = self.map.package(new.package);
+        let mut path = DefPath::new(self.map.crate_name.clone());
+        for name in &package.names {
+            path = path.child(SegmentKind::Package, name.clone());
+        }
+
+        let segment = match namespace {
+            crate::Namespace::Type => SegmentKind::Type,
+            crate::Namespace::Value => SegmentKind::Value,
+        };
+        let id = self.push(new.clone(), None, path.child(segment, new.name.clone()));
+
+        self.map
+            .names
+            .entry(NameKey {
+                package: new.package,
+                namespace,
+            })
+            .or_default()
+            .entry(new.name)
+            .or_default()
+            .push(id);
+        id
+    }
+
+    /// A member of `parent`: a field, a variant, a method, a trait method or an associated type. It may be in
+    /// another file, or another package, than its parent: a method block can be written next to the code that
+    /// needs it (GRAMMAR 2.3).
+    pub fn define_member(&mut self, parent: DefId, new: NewDefinition) -> DefId {
+        assert!(new.kind.is_member(), "{:?} is not a member", new.kind);
+        let path = self
+            .path_of(parent)
+            .child(SegmentKind::Member(new.kind), new.name.clone());
+        let id = self.push(new, Some(parent), path);
+        self.map.members.entry(parent).or_default().push(id);
+        id
+    }
+
+    /// An impl block. It has no name and is in no namespace; it is listed in [`DefMap::impls`].
+    pub fn define_impl(&mut self, parent: Option<DefId>, new: NewDefinition) -> DefId {
+        assert_eq!(new.kind, DefKind::Impl, "define_impl is for impl blocks");
+        let base = match parent {
+            Some(parent) => self.path_of(parent),
+            None => self.package_path(new.package),
+        };
+        let path = base.child(SegmentKind::Impl, SharedStr::new(""));
+        let id = self.push(new, parent, path);
+        self.map.impls.push(id);
+        id
+    }
+
+    pub fn add_import(&mut self, package: PackageIndex, file: FileId, import: Import) {
+        self.map.imports.push(ImportRecord {
+            package,
+            file,
+            import,
+        });
+    }
+
+    /// The finished map and the faults found in it: a name defined twice in one package where both definitions can
+    /// be seen from one file. It is reported at the later definition, whether or not anything uses the name.
+    pub fn finish(self) -> (DefMap, Vec<CollectFault>) {
+        let map = self.map;
+        let faults = duplicate_items(&map);
+        (map, faults)
+    }
+
+    fn push(&mut self, new: NewDefinition, parent: Option<DefId>, path: DefPath) -> DefId {
+        let count = self.path_counts.entry(path.clone()).or_insert(0);
+        let path = path.with_last_disambiguator(*count);
+        *count += 1;
+
+        let id = DefId {
+            krate: self.map.krate,
+            index: self.map.definitions.len() as u32,
+        };
+        self.map.definitions.push(Definition {
+            id,
+            kind: new.kind,
+            name: new.name,
+            visibility: new.visibility,
+            package: new.package,
+            file: new.file,
+            span: new.span,
+            parent,
+            path,
+        });
+        id
+    }
+
+    fn path_of(&self, id: DefId) -> DefPath {
+        self.map.definitions[id.index as usize].path.clone()
+    }
+
+    fn package_path(&self, package: PackageIndex) -> DefPath {
+        let mut path = DefPath::new(self.map.crate_name.clone());
+        for name in &self.map.package(package).names {
+            path = path.child(SegmentKind::Package, name.clone());
+        }
+        path
+    }
+}
+
+/// `src` is the root package and has no name; `src/net/tcp` is `[net, tcp]`; `tests` is a package of its own.
+fn package_names(folder: &Path) -> Vec<SharedStr> {
+    let mut parts = folder.components().filter_map(|component| match component {
+        Component::Normal(part) => Some(part.to_string_lossy().into_owned()),
+        _ => None,
+    });
+
+    match parts.next().as_deref() {
+        Some("src") => parts.map(|part| SharedStr::new(&part)).collect(),
+        Some(first) => std::iter::once(first.to_string())
+            .chain(parts)
+            .map(|part| SharedStr::new(&part))
+            .collect(),
+        None => vec![],
+    }
+}
+
+fn duplicate_items(map: &DefMap) -> Vec<CollectFault> {
+    let mut faults = vec![];
+
+    for (key, names) in &map.names {
+        for ids in names.values().filter(|ids| ids.len() > 1) {
+            for (position, id) in ids.iter().enumerate().skip(1) {
+                let later = &map.definitions[id.index as usize];
+                let clash = ids[..position]
+                    .iter()
+                    .map(|earlier| &map.definitions[earlier.index as usize])
+                    .find(|earlier| sees_each_other(map, earlier, later));
+
+                if let Some(first) = clash {
+                    faults.push(CollectFault::new_error(
+                        CollectFaultKind::DuplicateItem {
+                            name: later.name.to_string().into_boxed_str(),
+                            namespace: key.namespace,
+                            first: first.span,
+                        },
+                        later.span,
+                    ));
+                }
+            }
+        }
+    }
+
+    faults.sort_by_key(|fault| {
+        (
+            fault.span.path,
+            fault.span.start.line,
+            fault.span.start.offset,
+        )
+    });
+    faults
+}
+
+/// Two definitions of one name clash when one of them can be seen from the file of the other.
+fn sees_each_other(map: &DefMap, first: &Definition, second: &Definition) -> bool {
+    let viewer = |definition: &Definition| Viewer {
+        krate: map.krate,
+        package: definition.package,
+        file: definition.file,
+    };
+    first.is_visible_to(&viewer(second)) || second.is_visible_to(&viewer(first))
+}

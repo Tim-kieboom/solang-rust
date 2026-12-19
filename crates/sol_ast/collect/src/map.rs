@@ -1,0 +1,161 @@
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+};
+
+use ast::{CrateId, Import};
+use utils::{collections::shared_str::SharedStr, span::FileId};
+
+use crate::{DefId, DefKind, DefPath, Definition, Namespace};
+
+/// A package of the crate: a folder, relative to the crate folder (`src`, `src/net`, `tests`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct PackageIndex(pub(crate) u32);
+
+#[derive(Debug, Clone)]
+pub struct Package {
+    pub index: PackageIndex,
+    pub folder: PathBuf,
+    /// The folder names below the root package: empty for `src`, `[net]` for `src/net`.
+    pub names: Vec<SharedStr>,
+}
+
+/// Who is asking: what a name can be seen from is decided by the file, the package and the crate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Viewer {
+    pub krate: CrateId,
+    pub package: PackageIndex,
+    pub file: FileId,
+}
+
+/// An `import` as the parser read it. Collect keeps it as it is; resolving it is the next stage. Imports are per
+/// file: an import in one file brings nothing into another.
+#[derive(Debug, Clone)]
+pub struct ImportRecord {
+    pub package: PackageIndex,
+    pub file: FileId,
+    pub import: Import,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct NameKey {
+    pub(crate) package: PackageIndex,
+    pub(crate) namespace: Namespace,
+}
+
+/// Every definition of one crate.
+#[derive(Debug, Clone)]
+pub struct DefMap {
+    pub(crate) krate: CrateId,
+    pub(crate) crate_name: SharedStr,
+    pub(crate) packages: Vec<Package>,
+    pub(crate) definitions: Vec<Definition>,
+    pub(crate) imports: Vec<ImportRecord>,
+    pub(crate) impls: Vec<DefId>,
+    pub(crate) names: HashMap<NameKey, HashMap<SharedStr, Vec<DefId>>>,
+    pub(crate) members: HashMap<DefId, Vec<DefId>>,
+}
+
+impl DefMap {
+    pub fn krate(&self) -> CrateId {
+        self.krate
+    }
+
+    pub fn crate_name(&self) -> &SharedStr {
+        &self.crate_name
+    }
+
+    pub fn packages(&self) -> &[Package] {
+        &self.packages
+    }
+
+    pub fn package(&self, index: PackageIndex) -> &Package {
+        &self.packages[index.0 as usize]
+    }
+
+    pub fn package_of_folder(&self, folder: &Path) -> Option<PackageIndex> {
+        self.packages
+            .iter()
+            .find(|package| package.folder == folder)
+            .map(|package| package.index)
+    }
+
+    /// Every definition, in id order.
+    pub fn definitions(&self) -> &[Definition] {
+        &self.definitions
+    }
+
+    /// `None` for an id of another crate or one that does not exist.
+    pub fn definition(&self, id: DefId) -> Option<&Definition> {
+        if id.krate != self.krate {
+            return None;
+        }
+        self.definitions.get(id.index as usize)
+    }
+
+    pub fn path(&self, id: DefId) -> Option<&DefPath> {
+        self.definition(id).map(|definition| &definition.path)
+    }
+
+    pub fn imports(&self) -> &[ImportRecord] {
+        &self.imports
+    }
+
+    /// The impl blocks, in id order. They are in no namespace.
+    pub fn impls(&self) -> &[DefId] {
+        &self.impls
+    }
+
+    /// The members of `parent` (fields, variants, methods, ..) in the order they were defined.
+    pub fn members_of(&self, parent: DefId) -> &[DefId] {
+        self.members.get(&parent).map(Vec::as_slice).unwrap_or(&[])
+    }
+
+    /// The items called `name` in `package` that `viewer` can see. More than one means a
+    /// [`CollectFaultKind::DuplicateItem`](crate::CollectFaultKind::DuplicateItem) was reported.
+    pub fn lookup(
+        &self,
+        package: PackageIndex,
+        namespace: Namespace,
+        name: &str,
+        viewer: &Viewer,
+    ) -> Vec<DefId> {
+        self.named(package, namespace, name)
+            .iter()
+            .copied()
+            .filter(|id| self.is_visible(*id, viewer))
+            .collect()
+    }
+
+    /// The items called `name` in `package`, whoever can see them, in id order.
+    pub fn named(&self, package: PackageIndex, namespace: Namespace, name: &str) -> &[DefId] {
+        self.names
+            .get(&NameKey { package, namespace })
+            .and_then(|names| names.get(name))
+            .map(Vec::as_slice)
+            .unwrap_or(&[])
+    }
+
+    /// The names of `package` in `namespace`, sorted.
+    pub fn names_in(&self, package: PackageIndex, namespace: Namespace) -> Vec<SharedStr> {
+        let mut names: Vec<SharedStr> = self
+            .names
+            .get(&NameKey { package, namespace })
+            .map(|names| names.keys().cloned().collect())
+            .unwrap_or_default();
+        names.sort_by(|left, right| left.cmp(right));
+        names
+    }
+
+    fn is_visible(&self, id: DefId, viewer: &Viewer) -> bool {
+        self.definition(id)
+            .is_some_and(|definition| definition.is_visible_to(viewer))
+    }
+
+    /// Items and members only, no impl blocks.
+    pub fn named_definitions(&self) -> impl Iterator<Item = &Definition> {
+        self.definitions
+            .iter()
+            .filter(|definition| definition.kind != DefKind::Impl)
+    }
+}

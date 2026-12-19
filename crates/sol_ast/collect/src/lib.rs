@@ -1,0 +1,23 @@
+//! The first stage after the parser: it records every definition of a crate in a [`DefMap`].
+//!
+//! Collect only records. It gives each item and each member (method, field, variant) a [`DefId`] and a
+//! [`DefPath`], puts the items of a package in the type or the value namespace, keeps the imports and the
+//! impl blocks for later stages, and reports the one fault that needs nothing but the names: a name defined
+//! twice in one package ([`CollectFaultKind::DuplicateItem`]). Resolving names and imports is the next stage.
+//!
+//! A [`DefMap`] belongs to one crate. The prelude is a crate of its own and is collected first, so the ids of
+//! the user's crate do not change when the prelude does.
+
+mod builder;
+mod definition;
+mod fault;
+mod map;
+mod path;
+#[cfg(test)]
+mod tests;
+
+pub use builder::DefMapBuilder;
+pub use definition::{DefId, DefKind, Definition, Namespace, NewDefinition};
+pub use fault::{CollectFault, CollectFaultKind};
+pub use map::{DefMap, ImportRecord, Package, PackageIndex, Viewer};
+pub use path::{DefPath, DefPathSegment, SegmentKind};
