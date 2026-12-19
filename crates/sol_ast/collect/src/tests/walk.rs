@@ -1,36 +1,15 @@
 //! The walk over parsed source. The sources are real sol text, parsed by the real parser.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-use ast::{GlobalContext, Visibility};
-use utils::collections::shared_str::SharedStrFactory;
+use ast::Visibility;
 
-use crate::{
-    CollectFault, CollectFaultKind, DefId, DefKind, DefMap, Namespace, PackageIndex, SourceUnit,
-    collect_crate,
-};
+use super::collect_all;
+use crate::{CollectFault, CollectFaultKind, DefId, DefKind, DefMap, Namespace, PackageIndex};
 
-/// Parses `(path, text)` pairs in order and collects them as the crate `app`. The package of a file is its folder.
 fn collect(sources: &[(&str, &str)]) -> (DefMap, Vec<CollectFault>) {
-    let mut context = GlobalContext::new();
-    let mut factory = SharedStrFactory::new();
-    let crate_id = context.root();
-
-    let mut files = vec![];
-    for (path, text) in sources {
-        let id = context.root_crate_mut().insert_file(*path);
-        let file = parser::parse_file(text.as_bytes(), id, crate_id, &mut context, &mut factory)
-            .unwrap_or_else(|fault| panic!("{path} does not parse: {fault:?}"));
-        files.push((PathBuf::from(path), file));
-    }
-    let parse_faults = &context.root_crate().faults;
-    assert!(parse_faults.is_empty(), "{parse_faults:?}");
-
-    let units = files.iter().map(|(path, file)| SourceUnit {
-        package: path.parent().expect("a folder"),
-        file,
-    });
-    collect_crate(context.root_crate(), "app", units)
+    let collected = collect_all(sources);
+    (collected.map, collected.faults)
 }
 
 fn one(source: &str) -> DefMap {

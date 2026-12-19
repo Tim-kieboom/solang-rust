@@ -2,13 +2,20 @@ mod builder;
 mod duplicates;
 mod lookup;
 mod path;
+mod print;
 mod walk;
 
-use std::path::Path;
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 use ast::{Crate, CrateId, GlobalContext, Visibility};
 use utils::{
-    collections::shared_str::SharedStr,
+    collections::{
+        id_arena::IdArena,
+        shared_str::{SharedStr, SharedStrFactory},
+    },
     span::{FileId, Span, SpanLine},
 };
 
@@ -101,5 +108,53 @@ pub(crate) fn viewer(krate: CrateId, package: PackageIndex, file: FileId) -> Vie
         krate,
         package,
         file,
+    }
+}
+
+/// The result of parsing and collecting a few files.
+pub(crate) struct Collected {
+    pub(crate) map: DefMap,
+    pub(crate) faults: Vec<crate::CollectFault>,
+    files: IdArena<FileId, Arc<Path>>,
+}
+
+impl Collected {
+    pub(crate) fn file_name(&self, file: FileId) -> String {
+        self.files
+            .get(file)
+            .map(|path| path.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn printed(&self) -> String {
+        self.map.print(|file| self.file_name(file))
+    }
+}
+
+/// Parses `(path, text)` pairs in order and collects them as the crate `app`. The package of a file is its folder.
+pub(crate) fn collect_all(sources: &[(&str, &str)]) -> Collected {
+    let mut context = GlobalContext::new();
+    let mut factory = SharedStrFactory::new();
+    let crate_id = context.root();
+
+    let mut files = vec![];
+    for (path, text) in sources {
+        let id = context.root_crate_mut().insert_file(*path);
+        let file = parser::parse_file(text.as_bytes(), id, crate_id, &mut context, &mut factory)
+            .unwrap_or_else(|fault| panic!("{path} does not parse: {fault:?}"));
+        files.push((PathBuf::from(path), file));
+    }
+    let parse_faults = &context.root_crate().faults;
+    assert!(parse_faults.is_empty(), "{parse_faults:?}");
+
+    let units = files.iter().map(|(path, file)| crate::SourceUnit {
+        package: path.parent().expect("a folder"),
+        file,
+    });
+    let (map, faults) = crate::collect_crate(context.root_crate(), "app", units);
+    Collected {
+        map,
+        faults,
+        files: context.root_crate().files.clone(),
     }
 }

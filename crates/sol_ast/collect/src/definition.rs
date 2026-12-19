@@ -59,6 +59,27 @@ pub enum DefKind {
 }
 
 impl DefKind {
+    /// The name the printer writes.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Struct => "struct",
+            Self::Union => "union",
+            Self::Enum => "enum",
+            Self::Trait => "trait",
+            Self::TypeAlias => "type_alias",
+            Self::Function => "function",
+            Self::Constant => "constant",
+            Self::Global => "global",
+            Self::Method => "method",
+            Self::Cast => "cast",
+            Self::TraitMethod => "trait_method",
+            Self::AssociatedType => "associated_type",
+            Self::Field => "field",
+            Self::Variant => "variant",
+            Self::Impl => "impl",
+        }
+    }
+
     /// The namespace of an item of a package; `None` for members and impl blocks.
     pub fn namespace(self) -> Option<Namespace> {
         match self {

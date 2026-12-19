@@ -13,6 +13,7 @@ mod definition;
 mod fault;
 mod map;
 mod path;
+mod print;
 mod walk;
 #[cfg(test)]
 mod tests;
