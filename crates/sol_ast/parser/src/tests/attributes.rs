@@ -23,7 +23,7 @@ fn attributes_stack_and_take_arguments() {
 fn attribute_arguments_may_hold_balanced_brackets() {
     assert_eq!(
         ok("#[x(a, (b), [c])]\nf() {}"),
-        "#[x(a , ( b ) , [ c ])]\nf() none {}"
+        "#[x(a, (b), [c])]\nf() none {}"
     );
     assert_eq!(
         ok("#[display(f\"{it.0}\")]\nf() {}"),

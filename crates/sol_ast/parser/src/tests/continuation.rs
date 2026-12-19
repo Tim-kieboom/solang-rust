@@ -1,0 +1,70 @@
+//! Line continuation (GRAMMAR 1.2, O23): a line that starts with a binary-only operator continues the
+//! previous line. Operators with a prefix form (`-` `+` `*` `&` `!` `..`) never do.
+
+use super::file::{faults_of, ok};
+
+#[test]
+fn a_line_starting_with_logical_and_continues_the_previous_line() {
+    assert_eq!(
+        ok("f() {\n ready := a\n && b\n}"),
+        "f() none {\n    ready := a && b\n}"
+    );
+}
+
+#[test]
+fn a_line_starting_with_logical_or_continues_the_previous_line() {
+    assert_eq!(
+        ok("f() {\n ready := a\n || b\n}"),
+        "f() none {\n    ready := a || b\n}"
+    );
+}
+
+#[test]
+fn several_continuation_lines_chain() {
+    assert_eq!(
+        ok("f() {\n ready := a > 0\n && b > 0\n || c\n}"),
+        "f() none {\n    ready := ((a > 0) && (b > 0)) || c\n}"
+    );
+}
+
+#[test]
+fn every_binary_only_operator_may_start_a_continuation_line() {
+    for operator in [
+        "&&", "||", "==", "!=", "<", ">", "<=", ">=", "/", "%", "|", "^", "<<", ">>", "**", "</",
+    ] {
+        let source = format!("f() {{\n x := a\n {operator} b\n}}");
+        let expected = format!("f() none {{\n    x := a {operator} b\n}}");
+        assert_eq!(ok(&source), expected, "{operator}");
+    }
+}
+
+#[test]
+fn a_continuation_line_does_not_end_the_statement_early() {
+    // `other` is a statement of its own, the continuation belongs to `ready`
+    assert_eq!(
+        ok("f() {\n ready := a\n && b\n other := c\n}"),
+        "f() none {\n    ready := a && b\n    other := c\n}"
+    );
+}
+
+#[test]
+fn operators_with_a_prefix_form_start_a_new_statement() {
+    for (operator, printed) in [("-", "-b"), ("*", "*b"), ("&", "&b"), ("!", "!b")] {
+        let source = format!("f() {{\n x := a\n {operator}b\n}}");
+        let expected = format!("f() none {{\n    x := a\n    {printed}\n}}");
+        assert_eq!(ok(&source), expected, "{operator}");
+    }
+}
+
+#[test]
+fn a_trailing_operator_continues_onto_the_next_line() {
+    assert_eq!(
+        ok("f() {\n total := a +\n b *\n c\n}"),
+        "f() none {\n    total := a + (b * c)\n}"
+    );
+}
+
+#[test]
+fn a_leading_operator_with_nothing_to_continue_is_still_a_fault() {
+    assert!(!faults_of("f() {\n && b\n}").is_empty());
+}

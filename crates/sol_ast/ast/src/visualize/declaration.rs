@@ -154,12 +154,14 @@ impl Visualize for EnumDeclaration {
         visibility(v, self.visibility);
         v.write("enum ");
         v.write(self.name.as_str());
+        // `enum Color as u8 (` but `enum Mode(`, like `struct Name(`
         if let Some(representation) = &self.representation {
             v.write(" as ");
             v.ty(representation);
+            v.write(" ");
         }
 
-        v.write(" (");
+        v.write("(");
         v.indented(|v| {
             for variant in self.variants.iter() {
                 v.newline();

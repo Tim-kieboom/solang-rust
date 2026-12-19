@@ -221,7 +221,7 @@ impl Visualize for crate::For {
         match &self.kind {
             ForKind::Loop => (),
             ForKind::While(value) => {
-                v.expression(*value);
+                v.head(*value);
                 v.write(" ");
             }
             ForKind::Foreach {
@@ -238,7 +238,7 @@ impl Visualize for crate::For {
                 v.write(modifier_prefix(element.modifier));
                 element.visualize(v);
                 v.write(" in ");
-                v.expression(*collection);
+                v.head(*collection);
                 v.write(" ");
             }
         }
@@ -268,7 +268,7 @@ impl Visualize for VariablePattern {
 impl Visualize for If {
     fn visualize(&self, v: &mut Visualizer<'_>) {
         v.write("if ");
-        v.expression(self.condition);
+        v.head(self.condition);
         v.write(" ");
         v.body(self.then);
 
@@ -289,7 +289,7 @@ impl Visualize for If {
 impl Visualize for Match {
     fn visualize(&self, v: &mut Visualizer<'_>) {
         v.write("match ");
-        v.expression(self.subject);
+        v.head(self.subject);
         if self.arms.is_empty() {
             v.write(" {}");
             return;
@@ -369,6 +369,49 @@ impl Visualize for Body {
 }
 
 impl<'a> Visualizer<'a> {
+    /// The head of `if`, `for` and `match`: a struct literal is not allowed there without
+    /// parentheses (GRAMMAR 5.4), so the whole head gets them when it holds a bare one.
+    pub(super) fn head(&mut self, id: ExpressionId) {
+        if self.has_bare_struct_literal(id) {
+            self.write("(");
+            self.expression(id);
+            self.write(")");
+        } else {
+            self.expression(id);
+        }
+    }
+
+    /// A struct literal that is not enclosed in `()`, `[]` or call arguments of the head.
+    fn has_bare_struct_literal(&self, id: ExpressionId) -> bool {
+        let Ok(node) = self.krate.expressions.get(id) else {
+            return false;
+        };
+
+        match &node.kind {
+            ExpressionKind::Struct(_) => true,
+            ExpressionKind::Unary { left, .. } | ExpressionKind::Ref { left, .. } => {
+                self.has_bare_struct_literal(*left)
+            }
+            ExpressionKind::Binary { left, right, .. } => {
+                self.has_bare_struct_literal(*left) || self.has_bare_struct_literal(*right)
+            }
+            ExpressionKind::Deref(value)
+            | ExpressionKind::Try(value)
+            | ExpressionKind::Copy(value) => self.has_bare_struct_literal(*value),
+            ExpressionKind::Field { target, .. } | ExpressionKind::Index { target, .. } => {
+                self.has_bare_struct_literal(*target)
+            }
+            ExpressionKind::Call { callee, .. } => {
+                callee.is_some_and(|callee| self.has_bare_struct_literal(callee))
+            }
+            ExpressionKind::Range { start, end, .. } => {
+                start.is_some_and(|start| self.has_bare_struct_literal(start))
+                    || end.is_some_and(|end| self.has_bare_struct_literal(end))
+            }
+            _ => false,
+        }
+    }
+
     /// An operand of an operator or call. Nested operators get parentheses so the
     /// precedence the parser chose is visible in the output.
     pub(super) fn operand(&mut self, id: ExpressionId) {

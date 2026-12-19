@@ -14,7 +14,7 @@ use crate::{
     InnerFunctionSignature, Lifetime, LifetimeParameter, Mutable, Parameter, Spanned, Statement,
     StatementId, StatementKind, StructDeclaration, StructField, ThisType, TypeModifier, TypeNode,
     Visibility,
-    visualize::{crate_to_code, file_to_code},
+    visualize::{Visualize, Visualizer, crate_to_code, file_to_code},
 };
 
 /// Builds small trees by hand.
@@ -1192,4 +1192,192 @@ fn a_public_method_and_cast_print_pub_in_front() {
     let printed = b.print(vec![method, cast]);
     assert!(printed.starts_with("pub i32::add(this) none {}"), "{printed}");
     assert!(printed.contains("\npub(crate) i32.(a u8)"), "{printed}");
+}
+
+// ---------- heads, attribute arguments, enum spacing ----------
+
+impl Builder {
+    /// `Point{x: 1}`
+    fn point(&mut self) -> ExpressionId {
+        let name = self.ident("Point");
+        let field = self.ident("x");
+        let value = self.uint(1);
+        self.expr(ExpressionKind::Struct(crate::StructLiteral {
+            name,
+            generics: Arr::new(),
+            fields: Arr::from_vec(vec![crate::FieldValue {
+                name: field,
+                value: Some(value),
+            }]),
+            rest: false,
+        }))
+    }
+
+    fn if_with(&mut self, condition: ExpressionId) -> StatementId {
+        let then = self.body(vec![]);
+        let node = self.expr(ExpressionKind::If(If {
+            condition,
+            then,
+            branch: None,
+        }));
+        self.expr_stmt(node, false)
+    }
+}
+
+#[test]
+fn a_struct_literal_in_an_if_head_gets_parentheses() {
+    let mut b = Builder::new();
+    let left = b.var("a");
+    let right = b.point();
+    let condition = b.binary(left, Add, right);
+    let statement = b.if_with(condition);
+
+    assert_eq!(b.print(vec![statement]), "if (a + Point{x: 1}) {}");
+}
+
+#[test]
+fn a_struct_literal_alone_in_a_head_gets_parentheses() {
+    let mut b = Builder::new();
+    let condition = b.point();
+    let statement = b.if_with(condition);
+
+    assert_eq!(b.print(vec![statement]), "if (Point{x: 1}) {}");
+}
+
+#[test]
+fn a_head_without_a_struct_literal_has_no_parentheses() {
+    let mut b = Builder::new();
+    let left = b.var("a");
+    let right = b.var("b");
+    let condition = b.binary(left, Add, right);
+    let statement = b.if_with(condition);
+
+    assert_eq!(b.print(vec![statement]), "if a + b {}");
+}
+
+#[test]
+fn a_struct_literal_inside_call_arguments_needs_no_parentheses() {
+    let mut b = Builder::new();
+    let point = b.point();
+    let name = b.ident("make");
+    let call = b.expr(ExpressionKind::Call {
+        name,
+        args: Arr::from_vec(vec![Argument::new(point)]),
+        generics: Arr::new(),
+        callee: None,
+    });
+    let statement = b.if_with(call);
+
+    assert_eq!(b.print(vec![statement]), "if make(Point{x: 1}) {}");
+}
+
+#[test]
+fn the_while_and_foreach_heads_and_the_match_subject_get_parentheses() {
+    let mut b = Builder::new();
+
+    let condition = b.point();
+    let body = b.body(vec![]);
+    let looped = b.expr(ExpressionKind::For(crate::For {
+        label: None,
+        kind: crate::ForKind::While(condition),
+        body,
+    }));
+    let looped = b.expr_stmt(looped, false);
+
+    let collection = b.point();
+    let element = crate::DeclarePattern {
+        kind: DeclareKind::Variable(b.ident("item")),
+        ty: None,
+        modifier: TypeModifier::Immut,
+    };
+    let body = b.body(vec![]);
+    let each = b.expr(ExpressionKind::For(crate::For {
+        label: None,
+        kind: crate::ForKind::Foreach {
+            index: None,
+            element,
+            collection,
+        },
+        body,
+    }));
+    let each = b.expr_stmt(each, false);
+
+    let subject = b.point();
+    let matched = b.expr(ExpressionKind::Match(crate::Match {
+        subject,
+        arms: Arr::new(),
+    }));
+    let matched = b.expr_stmt(matched, false);
+
+    assert_eq!(
+        b.print(vec![looped, each, matched]),
+        "for (Point{x: 1}) {}\nfor item in (Point{x: 1}) {}\nmatch (Point{x: 1}) {}"
+    );
+}
+
+fn tokens_of(b: &mut Builder, kinds: Vec<tokenizer::token::TokenKind>) -> Arr<tokenizer::token::Token> {
+    let tokens = kinds
+        .into_iter()
+        .map(|kind| tokenizer::token::Token::new(kind, Span::new_error()))
+        .collect();
+    let _ = b;
+    Arr::from_vec(tokens)
+}
+
+#[test]
+fn attribute_arguments_print_without_a_space_before_a_comma() {
+    use tokenizer::token::{TokenKind, symbol::Symbol};
+
+    let mut b = Builder::new();
+    let debug = TokenKind::Ident(b.ident("Debug"));
+    let clone = TokenKind::Ident(b.ident("Clone"));
+    let inner = TokenKind::Ident(b.ident("debug"));
+    let name = TokenKind::Ident(b.ident("if"));
+
+    let mut list = Attribute::new(SharedStr::new("derive"), Span::new_error());
+    list.arguments = Some(tokens_of(
+        &mut b,
+        vec![debug, TokenKind::Symbol(Symbol::Comma), clone],
+    ));
+
+    let mut nested = Attribute::new(SharedStr::new("when"), Span::new_error());
+    nested.arguments = Some(tokens_of(
+        &mut b,
+        vec![
+            name,
+            TokenKind::Symbol(Symbol::RoundOpen),
+            inner,
+            TokenKind::Symbol(Symbol::RoundClose),
+        ],
+    ));
+
+    let mut buffer = Visualizer::new(&b.krate);
+    list.visualize(&mut buffer);
+    buffer.newline();
+    nested.visualize(&mut buffer);
+    assert_eq!(buffer.finish(), "#[derive(Debug, Clone)]\n#[when(if(debug))]");
+}
+
+#[test]
+fn an_enum_with_a_representation_keeps_the_space_before_the_variants() {
+    let mut b = Builder::new();
+    let representation = b.internal(InternalType::U8);
+    let with = crate::EnumDeclaration {
+        attributes: Arr::new(),
+        visibility: Visibility::Private,
+        name: b.ident("Color"),
+        representation: Some(representation),
+        variants: Arr::new(),
+    };
+    let without = crate::EnumDeclaration {
+        attributes: Arr::new(),
+        visibility: Visibility::Private,
+        name: b.ident("Mode"),
+        representation: None,
+        variants: Arr::new(),
+    };
+    let with = b.stmt(StatementKind::Enum(with));
+    let without = b.stmt(StatementKind::Enum(without));
+
+    assert_eq!(b.print(vec![with, without]), "enum Color as u8 ()\nenum Mode()");
 }

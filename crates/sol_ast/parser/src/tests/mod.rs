@@ -1,10 +1,12 @@
 mod assignment;
 mod attributes;
+mod continuation;
 mod file;
 mod labels;
 mod lifetimes;
 mod literals;
 mod reserved;
 mod ty;
+mod typed_destructuring;
 mod utils;
 pub use crate::tests::utils::*;

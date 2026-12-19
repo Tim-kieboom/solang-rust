@@ -1,3 +1,5 @@
+use tokenizer::token::{TokenKind, symbol::Symbol};
+
 use crate::{
     Attribute, Lifetime,
     visualize::{Visualize, Visualizer},
@@ -17,11 +19,15 @@ impl Visualize for Attribute {
         v.write(&self.name);
         if let Some(arguments) = &self.arguments {
             v.write("(");
-            for (index, token) in arguments.iter().enumerate() {
-                if index != 0 {
+            let mut previous: Option<&TokenKind> = None;
+            for token in arguments.iter() {
+                if let Some(previous) = previous
+                    && space_between(previous, &token.kind)
+                {
                     v.write(" ");
                 }
                 v.write(&token.kind.to_string());
+                previous = Some(&token.kind);
             }
             v.write(")");
         }
@@ -45,4 +51,22 @@ impl Visualizer<'_> {
             self.write(" ");
         }
     }
+}
+
+/// `Debug, Clone` and `if(debug)`: no space before `,` `)` `]` `.` or a `(` after a name, none after `(` `[` `.`.
+fn space_between(previous: &TokenKind, next: &TokenKind) -> bool {
+    let no_space_after = matches!(
+        previous,
+        TokenKind::Symbol(Symbol::RoundOpen | Symbol::SquareOpen | Symbol::Dot)
+    );
+    let no_space_before = matches!(
+        next,
+        TokenKind::Symbol(
+            Symbol::Comma | Symbol::RoundClose | Symbol::SquareClose | Symbol::Dot
+        )
+    );
+    // `if(debug)` is a call shape, `a, (b)` is a group after a comma
+    let call_shape = matches!(previous, TokenKind::Ident(_))
+        && matches!(next, TokenKind::Symbol(Symbol::RoundOpen));
+    !(no_space_after || no_space_before || call_shape)
 }
