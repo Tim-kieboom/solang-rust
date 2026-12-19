@@ -1,222 +1,293 @@
-crate testMol (198 definitions)
+// crate testMol (198 definitions)
 
-packages
-  #0 src (root)
-  #1 src/simple simple
+// package src (root)
 
-definitions
-  #0    function        private     testMol.main  (src/main.sol:1)
-  #1    function        private     testMol.simple.assignments  (src/simple/assignments.sol:3)
-  #2    function        private     testMol.simple.inlined  (src/simple/attributes.sol:6)
-  #3    function        private     testMol.simple.stacked  (src/simple/attributes.sol:9)
-  #4    struct          pub         testMol.simple.Tagged  (src/simple/attributes.sol:13)
-  #5    field           private     testMol.simple.Tagged::id  (src/simple/attributes.sol:14)
-  #6    field           private     testMol.simple.Tagged::backtrace  (src/simple/attributes.sol:16)
-  #7    field           private     testMol.simple.Tagged::token  (src/simple/attributes.sol:17)
-  #8    struct          pub         testMol.simple.Secret  (src/simple/attributes.sol:19)
-  #9    field           private     testMol.simple.Secret::key  (src/simple/attributes.sol:19)
-  #10   enum            private     testMol.simple.Tagged3  (src/simple/attributes.sol:22)
-  #11   variant         private     testMol.simple.Tagged3::First  (src/simple/attributes.sol:23)
-  #12   variant         private     testMol.simple.Tagged3::Second  (src/simple/attributes.sol:24)
-  #13   function        private     testMol.simple.inBodies  (src/simple/attributes.sol:28)
-  #14   function        private     testMol.simple.comparisons  (src/simple/calls.sol:3)
-  #15   function        private     testMol.simple.methods  (src/simple/calls.sol:10)
-  #16   function        private     testMol.simple.calls  (src/simple/calls.sol:23)
-  #17   function        private     testMol.simple.generics  (src/simple/calls.sol:36)
-  #18   function        private     testMol.simple.functionsAsValues  (src/simple/calls.sol:45)
-  #19   struct          private     testMol.simple.Meters  (src/simple/casts.sol:3)
-  #20   field           private     testMol.simple.Meters::value  (src/simple/casts.sol:3)
-  #21   struct          private     testMol.simple.Wrapper  (src/simple/casts.sol:4)
-  #22   field           private     testMol.simple.Wrapper::inner  (src/simple/casts.sol:4)
-  #23   struct          private     testMol.simple.Bag  (src/simple/casts.sol:5)
-  #24   field           private     testMol.simple.Bag::items  (src/simple/casts.sol:5)
-  #25   union           private     testMol.simple.Parsed  (src/simple/casts.sol:6)
-  #26   variant         private     testMol.simple.Parsed::Number  (src/simple/casts.sol:6)
-  #27   variant         private     testMol.simple.Parsed::Text  (src/simple/casts.sol:6)
-  #28   function        private     testMol.simple.useCasts  (src/simple/casts.sol:19)
-  #29   function        private     testMol.simple.arrays  (src/simple/constructors.sol:3)
-  #30   function        private     testMol.simple.tuples  (src/simple/constructors.sol:17)
-  #31   function        private     testMol.simple.namedTuples  (src/simple/constructors.sol:23)
-  #32   function        private     testMol.simple.structLiterals  (src/simple/constructors.sol:28)
-  #33   function        private     testMol.simple.conditions  (src/simple/control_flow.sol:3)
-  #34   function        private     testMol.simple.jumps  (src/simple/control_flow.sol:18)
-  #35   function        private     testMol.simple.loops  (src/simple/control_flow.sol:30)
-  #36   function        private     testMol.simple.labels  (src/simple/control_flow.sol:57)
-  #37   function        private     testMol.simple.declarations  (src/simple/declarations.sol:3)
-  #38   function        private     testMol.simple.declare  (src/simple/destructuring.sol:3)
-  #39   function        private     testMol.simple.loops#1  (src/simple/destructuring.sol:8)
-  #40   function        private     testMol.simple.documented  (src/simple/docs.sol:11)
-  #41   struct          pub         testMol.simple.Documented  (src/simple/docs.sol:14)
-  #42   field           private     testMol.simple.Documented::first  (src/simple/docs.sol:16)
-  #43   field           private     testMol.simple.Documented::second  (src/simple/docs.sol:19)
-  #44   enum            private     testMol.simple.DocumentedEnum  (src/simple/docs.sol:23)
-  #45   variant         private     testMol.simple.DocumentedEnum::First  (src/simple/docs.sol:25)
-  #46   variant         private     testMol.simple.DocumentedEnum::Second  (src/simple/docs.sol:27)
-  #47   constant        private     testMol.simple.DOCUMENTED  (src/simple/docs.sol:31)
-  #48   enum            pub         testMol.simple.Color  (src/simple/enums.sol:3)
-  #49   variant         pub         testMol.simple.Color::Red  (src/simple/enums.sol:3)
-  #50   variant         pub         testMol.simple.Color::Green  (src/simple/enums.sol:3)
-  #51   variant         pub         testMol.simple.Color::Blue  (src/simple/enums.sol:3)
-  #52   enum            private     testMol.simple.Symbol  (src/simple/enums.sol:4)
-  #53   variant         private     testMol.simple.Symbol::Plus  (src/simple/enums.sol:4)
-  #54   variant         private     testMol.simple.Symbol::Minus  (src/simple/enums.sol:4)
-  #55   variant         private     testMol.simple.Symbol::Arrow  (src/simple/enums.sol:4)
-  #56   enum            private     testMol.simple.Mode  (src/simple/enums.sol:5)
-  #57   variant         private     testMol.simple.Mode::Fast  (src/simple/enums.sol:5)
-  #58   variant         private     testMol.simple.Mode::Slow  (src/simple/enums.sol:5)
-  #59   enum            pub         testMol.simple.Letter  (src/simple/enums.sol:6)
-  #60   variant         pub         testMol.simple.Letter::A  (src/simple/enums.sol:6)
-  #61   variant         pub         testMol.simple.Letter::B  (src/simple/enums.sol:6)
-  #62   enum            private     testMol.simple.Flag  (src/simple/enums.sol:7)
-  #63   variant         private     testMol.simple.Flag::Off  (src/simple/enums.sol:7)
-  #64   variant         private     testMol.simple.Flag::On  (src/simple/enums.sol:7)
-  #65   enum            private     testMol.simple.Level  (src/simple/enums.sol:8)
-  #66   variant         private     testMol.simple.Level::Low  (src/simple/enums.sol:9)
-  #67   variant         private     testMol.simple.Level::Zero  (src/simple/enums.sol:10)
-  #68   variant         private     testMol.simple.Level::High  (src/simple/enums.sol:11)
-  #69   enum            pub(crate)  testMol.simple.Wide  (src/simple/enums.sol:15)
-  #70   variant         pub(crate)  testMol.simple.Wide::Small  (src/simple/enums.sol:15)
-  #71   variant         pub(crate)  testMol.simple.Wide::Large  (src/simple/enums.sol:15)
-  #72   function        private     testMol.simple.useEnums  (src/simple/enums.sol:18)
-  #73   function        pub         testMol.simple.addBlock  (src/simple/functions.sol:4)
-  #74   function        private     testMol.simple.addExpression  (src/simple/functions.sol:5)
-  #75   function        private     testMol.simple.addTail  (src/simple/functions.sol:6)
-  #76   function        private     testMol.simple.longSignature  (src/simple/functions.sol:9)
-  #77   function        pub         testMol.simple.visibleToEveryone  (src/simple/functions.sol:16)
-  #78   function        pub(crate)  testMol.simple.visibleToTheCrate  (src/simple/functions.sol:17)
-  #79   function        pub(this)   testMol.simple.visibleToThePackage  (src/simple/functions.sol:18)
-  #80   function        pub(crate)  testMol.simple.visibleConst  (src/simple/functions.sol:19)
-  #81   function        private     testMol.simple.passAround  (src/simple/functions.sol:22)
-  #82   function        private     testMol.simple.identityInt  (src/simple/functions.sol:23)
-  #83   function        pub         testMol.simple.main  (src/simple/functions.sol:25)
-  #84   constant        private     testMol.simple.global  (src/simple/globals.sol:3)
-  #85   constant        private     testMol.simple.limit_value  (src/simple/globals.sol:4)
-  #86   constant        pub         testMol.simple.MAX  (src/simple/globals.sol:5)
-  #87   constant        pub(crate)  testMol.simple.CRATE_NAME  (src/simple/globals.sol:6)
-  #88   constant        pub(this)   testMol.simple.PACKAGE_ID  (src/simple/globals.sol:7)
-  #89   constant        private     testMol.simple.TABLE  (src/simple/globals.sol:8)
-  #90   constant        private     testMol.simple.NAMES  (src/simple/globals.sol:9)
-  #91   constant        private     testMol.simple.COMPUTED  (src/simple/globals.sol:10)
-  #92   function        private     testMol.simple.useLifetimes  (src/simple/lifetimes.sol:11)
-  #93   function        private     testMol.simple.numbers  (src/simple/literals.sol:3)
-  #94   function        private     testMol.simple.texts  (src/simple/literals.sol:36)
-  #95   function        private     testMol.simple.formats  (src/simple/literals.sol:57)
-  #96   function        private     testMol.simple.literalsAndRanges  (src/simple/match.sol:3)
-  #97   function        private     testMol.simple.tuples#1  (src/simple/match.sol:16)
-  #98   function        private     testMol.simple.emptyMatch  (src/simple/match.sol:26)
-  #99   function        private     testMol.simple.asOperand  (src/simple/match.sol:27)
-  #100  function        private     testMol.simple.noTrailingComma  (src/simple/match.sol:28)
-  #101  function        private     testMol.simple.dereference  (src/simple/members.sol:3)
-  #102  function        private     testMol.simple.postfix  (src/simple/members.sol:12)
-  #103  struct          private     testMol.simple.Counter  (src/simple/methods.sol:3)
-  #104  field           private     testMol.simple.Counter::count  (src/simple/methods.sol:3)
-  #105  field           private     testMol.simple.Counter::step  (src/simple/methods.sol:3)
-  #106  struct          private     testMol.simple.Holder  (src/simple/methods.sol:25)
-  #107  field           private     testMol.simple.Holder::value  (src/simple/methods.sol:25)
-  #108  function        pub         testMol.simple.outer  (src/simple/nested_functions.sol:3)
-  #109  function        private     testMol.simple.alsoOuter  (src/simple/nested_functions.sol:14)
-  #110  function        private     testMol.simple.mixed  (src/simple/nested_functions.sol:20)
-  #111  function        private     testMol.simple.arithmetic  (src/simple/operators.sol:3)
-  #112  function        private     testMol.simple.logic  (src/simple/operators.sol:10)
-  #113  function        private     testMol.simple.bits  (src/simple/operators.sol:19)
-  #114  function        private     testMol.simple.prefix  (src/simple/operators.sol:25)
-  #115  function        private     testMol.simple.ranges  (src/simple/operators.sol:37)
-  #116  function        private     testMol.simple.continuation  (src/simple/operators.sol:49)
-  #117  function        private     testMol.simple.nested  (src/simple/references.sol:4)
-  #118  function        private     testMol.simple.arrays#1  (src/simple/slices.sol:3)
-  #119  struct          private     testMol.simple.Point  (src/simple/structs.sol:3)
-  #120  field           private     testMol.simple.Point::x  (src/simple/structs.sol:3)
-  #121  field           private     testMol.simple.Point::y  (src/simple/structs.sol:3)
-  #122  struct          pub         testMol.simple.Data  (src/simple/structs.sol:5)
-  #123  field           private     testMol.simple.Data::text  (src/simple/structs.sol:6)
-  #124  field           private     testMol.simple.Data::value  (src/simple/structs.sol:7)
-  #125  field           pub         testMol.simple.Data::condition  (src/simple/structs.sol:8)
-  #126  field           pub         testMol.simple.Data::shared  (src/simple/structs.sol:9)
-  #127  field           pub(crate)  testMol.simple.Data::both  (src/simple/structs.sol:10)
-  #128  struct          private     testMol.simple.Line  (src/simple/structs.sol:19)
-  #129  field           private     testMol.simple.Line::from  (src/simple/structs.sol:19)
-  #130  field           private     testMol.simple.Line::to  (src/simple/structs.sol:19)
-  #131  struct          pub(crate)  testMol.simple.Visible  (src/simple/structs.sol:21)
-  #132  field           pub         testMol.simple.Visible::a  (src/simple/structs.sol:21)
-  #133  field           pub(this)   testMol.simple.Visible::b  (src/simple/structs.sol:21)
-  #134  field           pub(crate)  testMol.simple.Visible::c  (src/simple/structs.sol:21)
-  #135  function        private     testMol.simple.continued  (src/simple/terminators.sol:4)
-  #136  function        private     testMol.simple.separated  (src/simple/terminators.sol:22)
-  #137  function        private     testMol.simple.elseOnNextLine  (src/simple/terminators.sol:28)
-  #138  function        private     testMol.simple.chained  (src/simple/terminators.sol:38)
-  #139  function        private     testMol.simple.numbersLex  (src/simple/test_attributes.sol:4)
-  #140  function        private     testMol.simple.panics  (src/simple/test_attributes.sol:8)
-  #141  function        private     testMol.simple.panicsWithMessage  (src/simple/test_attributes.sol:12)
-  #142  function        private     testMol.simple.ignored  (src/simple/test_attributes.sol:16)
-  #143  function        private     testMol.simple.ignoredWithReason  (src/simple/test_attributes.sol:20)
-  #144  function        private     testMol.simple.tokens  (src/simple/test_attributes.sol:23)
-  #145  trait           private     testMol.simple.Describe  (src/simple/traits.sol:3)
-  #146  trait_method    private     testMol.simple.Describe::name  (src/simple/traits.sol:4)
-  #147  trait_method    private     testMol.simple.Describe::describe  (src/simple/traits.sol:5)
-  #148  trait           private     testMol.simple.Forms  (src/simple/traits.sol:9)
-  #149  trait_method    private     testMol.simple.Forms::first  (src/simple/traits.sol:10)
-  #150  trait_method    private     testMol.simple.Forms::second  (src/simple/traits.sol:11)
-  #151  trait_method    private     testMol.simple.Forms::fourth  (src/simple/traits.sol:12)
-  #152  trait_method    private     testMol.simple.Forms::fifth  (src/simple/traits.sol:13)
-  #153  trait_method    private     testMol.simple.Forms::sixth  (src/simple/traits.sol:14)
-  #154  union           pub         testMol.simple.Shape  (src/simple/unions.sol:3)
-  #155  variant         pub         testMol.simple.Shape::Empty  (src/simple/unions.sol:4)
-  #156  variant         pub         testMol.simple.Shape::Circle  (src/simple/unions.sol:5)
-  #157  variant         pub         testMol.simple.Shape::Rect  (src/simple/unions.sol:6)
-  #158  union           private     testMol.simple.Compact  (src/simple/unions.sol:12)
-  #159  variant         private     testMol.simple.Compact::Empty  (src/simple/unions.sol:12)
-  #160  variant         private     testMol.simple.Compact::Circle  (src/simple/unions.sol:12)
-  #161  variant         private     testMol.simple.Compact::Rect  (src/simple/unions.sol:12)
-  #162  union           private     testMol.simple.Plain  (src/simple/unions.sol:13)
-  #163  variant         private     testMol.simple.Plain::Empty  (src/simple/unions.sol:13)
-  #164  variant         private     testMol.simple.Plain::Circle  (src/simple/unions.sol:13)
-  #165  variant         private     testMol.simple.Plain::Rect  (src/simple/unions.sol:13)
-  #166  union           private     testMol.simple.Token  (src/simple/unions.sol:15)
-  #167  variant         private     testMol.simple.Token::Number  (src/simple/unions.sol:16)
-  #168  variant         private     testMol.simple.Token::Symbol  (src/simple/unions.sol:17)
-  #169  variant         private     testMol.simple.Token::Pair  (src/simple/unions.sol:18)
-  #170  function        private     testMol.simple.construction  (src/simple/variants.sol:3)
-  #171  cast            pub         testMol.simple.Meters::This  (src/simple/casts.sol:9)
-  #172  cast            private     testMol.simple.Meters::This#1  (src/simple/casts.sol:10)
-  #173  cast            pub         testMol.simple.Meters::This#2  (src/simple/casts.sol:14)
-  #174  method          private     testMol.simple.Meters::value  (src/simple/casts.sol:15)
-  #175  method          private     testMol.simple.Level::isHigh  (src/simple/enums.sol:13)
-  #176  method          private     testMol.simple.Entry<'a, T>::orInsert  (src/simple/lifetimes.sol:5)
-  #177  method          private     testMol.simple.Entry<'a, T>::peek  (src/simple/lifetimes.sol:6)
-  #178  method          private     testMol.simple.Entry<'a, T>::shared  (src/simple/lifetimes.sol:7)
-  #179  method          pub         testMol.simple.Counter::reset  (src/simple/methods.sol:6)
-  #180  method          pub(crate)  testMol.simple.Counter::capacity  (src/simple/methods.sol:7)
-  #181  method          pub(this)   testMol.simple.Counter::stepOf  (src/simple/methods.sol:8)
-  #182  method          private     testMol.simple.u8::maximum  (src/simple/methods.sol:11)
-  #183  method          private     testMol.simple.Counter::peek  (src/simple/methods.sol:15)
-  #184  method          private     testMol.simple.Counter::bump  (src/simple/methods.sol:16)
-  #185  method          pub         testMol.simple.Counter::zero  (src/simple/methods.sol:17)
-  #186  cast            private     testMol.simple.Counter::This  (src/simple/methods.sol:18)
-  #187  cast            private     testMol.simple.Counter::This#1  (src/simple/methods.sol:19)
-  #188  method          private     testMol.simple.Counter::first  (src/simple/methods.sol:23)
-  #189  method          private     testMol.simple.Counter::second  (src/simple/methods.sol:23)
-  #190  method          private     testMol.simple.Holder::get  (src/simple/methods.sol:29)
-  #191  method          private     testMol.simple.Holder::replace  (src/simple/methods.sol:30)
-  #192  method          private     testMol.simple.[dyn]Counter::total  (src/simple/methods.sol:35)
-  #193  method          private     testMol.simple.[]Counter::lengthOf  (src/simple/methods.sol:37)
-  #194  method          private     testMol.simple.[&]Counter::firstOf  (src/simple/methods.sol:38)
-  #195  method          private     testMol.simple.Data::value  (src/simple/structs.sol:12)
-  #196  method          private     testMol.simple.Data::set  (src/simple/structs.sol:13)
-  #197  method          private     testMol.simple.Shape::area  (src/simple/unions.sol:8)
+// file src/main.sol
+main()                                      // #0 testMol.main :1
 
-unattached
-  #176 testMol.simple.Entry<'a, T>::orInsert
-  #177 testMol.simple.Entry<'a, T>::peek
-  #178 testMol.simple.Entry<'a, T>::shared
-  #182 testMol.simple.u8::maximum
-  #192 testMol.simple.[dyn]Counter::total
-  #193 testMol.simple.[]Counter::lengthOf
-  #194 testMol.simple.[&]Counter::firstOf
+// package src/simple (simple)
 
-imports
-  src/simple/attributes.sol [src/simple]: import crate.items
+// file src/simple/assignments.sol
+assignments()                               // #1 testMol.simple.assignments :3
 
-names
-  src value: main
-  src/simple type: Bag, Color, Compact, Counter, Data, Describe, Documented, DocumentedEnum, Flag, Forms, Holder, Letter, Level, Line, Meters, Mode, Parsed, Plain, Point, Secret, Shape, Symbol, Tagged, Tagged3, Token, Visible, Wide, Wrapper
-  src/simple value: COMPUTED, CRATE_NAME, DOCUMENTED, MAX, NAMES, PACKAGE_ID, TABLE, addBlock, addExpression, addTail, alsoOuter, arithmetic, arrays, asOperand, assignments, bits, calls, chained, comparisons, conditions, construction, continuation, continued, declarations, declare, dereference, documented, elseOnNextLine, emptyMatch, formats, functionsAsValues, generics, global, identityInt, ignored, ignoredWithReason, inBodies, inlined, jumps, labels, limit_value, literalsAndRanges, logic, longSignature, loops, main, methods, mixed, namedTuples, nested, noTrailingComma, numbers, numbersLex, outer, panics, panicsWithMessage, passAround, postfix, prefix, ranges, separated, stacked, structLiterals, texts, tokens, tuples, useCasts, useEnums, useLifetimes, visibleConst, visibleToEveryone, visibleToTheCrate, visibleToThePackage
+// file src/simple/attributes.sol
+import crate.items
+inlined()                                   // #2 testMol.simple.inlined :6
+stacked()                                   // #3 testMol.simple.stacked :9
+pub struct Tagged(                          // #4 testMol.simple.Tagged :13
+    id,                                     // #5 testMol.simple.Tagged::id :14
+    backtrace,                              // #6 testMol.simple.Tagged::backtrace :16
+    token,                                  // #7 testMol.simple.Tagged::token :17
+)
+pub struct Secret(                          // #8 testMol.simple.Secret :19
+    key,                                    // #9 testMol.simple.Secret::key :19
+)
+enum Tagged3(                               // #10 testMol.simple.Tagged3 :22
+    First,                                  // #11 testMol.simple.Tagged3::First :23
+    Second,                                 // #12 testMol.simple.Tagged3::Second :24
+)
+inBodies()                                  // #13 testMol.simple.inBodies :28
+
+// file src/simple/calls.sol
+comparisons()                               // #14 testMol.simple.comparisons :3
+methods()                                   // #15 testMol.simple.methods :10
+calls()                                     // #16 testMol.simple.calls :23
+generics()                                  // #17 testMol.simple.generics :36
+functionsAsValues()                         // #18 testMol.simple.functionsAsValues :45
+
+// file src/simple/casts.sol
+struct Meters(                              // #19 testMol.simple.Meters :3
+    value,                                  // #20 testMol.simple.Meters::value :3
+)
+struct Wrapper(                             // #21 testMol.simple.Wrapper :4
+    inner,                                  // #22 testMol.simple.Wrapper::inner :4
+)
+struct Bag(                                 // #23 testMol.simple.Bag :5
+    items,                                  // #24 testMol.simple.Bag::items :5
+)
+union Parsed(                               // #25 testMol.simple.Parsed :6
+    Number,                                 // #26 testMol.simple.Parsed::Number :6
+    Text,                                   // #27 testMol.simple.Parsed::Text :6
+)
+useCasts()                                  // #28 testMol.simple.useCasts :19
+pub Meters::This.()                         // #171 testMol.simple.Meters::This :9
+Meters::This.()                             // #172 testMol.simple.Meters::This#1 :10
+pub Meters::This.()                         // #173 testMol.simple.Meters::This#2 :14
+Meters::value()                             // #174 testMol.simple.Meters::value :15
+
+// file src/simple/constructors.sol
+arrays()                                    // #29 testMol.simple.arrays :3
+tuples()                                    // #30 testMol.simple.tuples :17
+namedTuples()                               // #31 testMol.simple.namedTuples :23
+structLiterals()                            // #32 testMol.simple.structLiterals :28
+
+// file src/simple/control_flow.sol
+conditions()                                // #33 testMol.simple.conditions :3
+jumps()                                     // #34 testMol.simple.jumps :18
+loops()                                     // #35 testMol.simple.loops :30
+labels()                                    // #36 testMol.simple.labels :57
+
+// file src/simple/declarations.sol
+declarations()                              // #37 testMol.simple.declarations :3
+
+// file src/simple/destructuring.sol
+declare()                                   // #38 testMol.simple.declare :3
+loops()                                     // #39 testMol.simple.loops#1 :8
+
+// file src/simple/docs.sol
+documented()                                // #40 testMol.simple.documented :11
+pub struct Documented(                      // #41 testMol.simple.Documented :14
+    first,                                  // #42 testMol.simple.Documented::first :16
+    second,                                 // #43 testMol.simple.Documented::second :19
+)
+enum DocumentedEnum(                        // #44 testMol.simple.DocumentedEnum :23
+    First,                                  // #45 testMol.simple.DocumentedEnum::First :25
+    Second,                                 // #46 testMol.simple.DocumentedEnum::Second :27
+)
+const DOCUMENTED                            // #47 testMol.simple.DOCUMENTED :31
+
+// file src/simple/enums.sol
+pub enum Color(                             // #48 testMol.simple.Color :3
+    Red,                                    // #49 testMol.simple.Color::Red :3
+    Green,                                  // #50 testMol.simple.Color::Green :3
+    Blue,                                   // #51 testMol.simple.Color::Blue :3
+)
+enum Symbol(                                // #52 testMol.simple.Symbol :4
+    Plus,                                   // #53 testMol.simple.Symbol::Plus :4
+    Minus,                                  // #54 testMol.simple.Symbol::Minus :4
+    Arrow,                                  // #55 testMol.simple.Symbol::Arrow :4
+)
+enum Mode(                                  // #56 testMol.simple.Mode :5
+    Fast,                                   // #57 testMol.simple.Mode::Fast :5
+    Slow,                                   // #58 testMol.simple.Mode::Slow :5
+)
+pub enum Letter(                            // #59 testMol.simple.Letter :6
+    A,                                      // #60 testMol.simple.Letter::A :6
+    B,                                      // #61 testMol.simple.Letter::B :6
+)
+enum Flag(                                  // #62 testMol.simple.Flag :7
+    Off,                                    // #63 testMol.simple.Flag::Off :7
+    On,                                     // #64 testMol.simple.Flag::On :7
+)
+enum Level(                                 // #65 testMol.simple.Level :8
+    Low,                                    // #66 testMol.simple.Level::Low :9
+    Zero,                                   // #67 testMol.simple.Level::Zero :10
+    High,                                   // #68 testMol.simple.Level::High :11
+)
+pub(crate) enum Wide(                       // #69 testMol.simple.Wide :15
+    Small,                                  // #70 testMol.simple.Wide::Small :15
+    Large,                                  // #71 testMol.simple.Wide::Large :15
+)
+useEnums()                                  // #72 testMol.simple.useEnums :18
+Level::isHigh()                             // #175 testMol.simple.Level::isHigh :13
+
+// file src/simple/functions.sol
+pub addBlock()                              // #73 testMol.simple.addBlock :4
+addExpression()                             // #74 testMol.simple.addExpression :5
+addTail()                                   // #75 testMol.simple.addTail :6
+longSignature()                             // #76 testMol.simple.longSignature :9
+pub visibleToEveryone()                     // #77 testMol.simple.visibleToEveryone :16
+pub(crate) visibleToTheCrate()              // #78 testMol.simple.visibleToTheCrate :17
+pub(this) visibleToThePackage()             // #79 testMol.simple.visibleToThePackage :18
+pub(crate) visibleConst()                   // #80 testMol.simple.visibleConst :19
+passAround()                                // #81 testMol.simple.passAround :22
+identityInt()                               // #82 testMol.simple.identityInt :23
+pub main()                                  // #83 testMol.simple.main :25
+
+// file src/simple/globals.sol
+const global                                // #84 testMol.simple.global :3
+const limit_value                           // #85 testMol.simple.limit_value :4
+pub const MAX                               // #86 testMol.simple.MAX :5
+pub(crate) const CRATE_NAME                 // #87 testMol.simple.CRATE_NAME :6
+pub(this) const PACKAGE_ID                  // #88 testMol.simple.PACKAGE_ID :7
+const TABLE                                 // #89 testMol.simple.TABLE :8
+const NAMES                                 // #90 testMol.simple.NAMES :9
+const COMPUTED                              // #91 testMol.simple.COMPUTED :10
+
+// file src/simple/lifetimes.sol
+useLifetimes()                              // #92 testMol.simple.useLifetimes :11
+Entry<'a, T>::orInsert()                    // #176 testMol.simple.Entry<'a, T>::orInsert :5
+Entry<'a, T>::peek()                        // #177 testMol.simple.Entry<'a, T>::peek :6
+Entry<'a, T>::shared()                      // #178 testMol.simple.Entry<'a, T>::shared :7
+
+// file src/simple/literals.sol
+numbers()                                   // #93 testMol.simple.numbers :3
+texts()                                     // #94 testMol.simple.texts :36
+formats()                                   // #95 testMol.simple.formats :57
+
+// file src/simple/match.sol
+literalsAndRanges()                         // #96 testMol.simple.literalsAndRanges :3
+tuples()                                    // #97 testMol.simple.tuples#1 :16
+emptyMatch()                                // #98 testMol.simple.emptyMatch :26
+asOperand()                                 // #99 testMol.simple.asOperand :27
+noTrailingComma()                           // #100 testMol.simple.noTrailingComma :28
+
+// file src/simple/members.sol
+dereference()                               // #101 testMol.simple.dereference :3
+postfix()                                   // #102 testMol.simple.postfix :12
+
+// file src/simple/methods.sol
+struct Counter(                             // #103 testMol.simple.Counter :3
+    count,                                  // #104 testMol.simple.Counter::count :3
+    step,                                   // #105 testMol.simple.Counter::step :3
+)
+struct Holder(                              // #106 testMol.simple.Holder :25
+    value,                                  // #107 testMol.simple.Holder::value :25
+)
+pub Counter::reset()                        // #179 testMol.simple.Counter::reset :6
+pub(crate) Counter::capacity()              // #180 testMol.simple.Counter::capacity :7
+pub(this) Counter::stepOf()                 // #181 testMol.simple.Counter::stepOf :8
+u8::maximum()                               // #182 testMol.simple.u8::maximum :11
+Counter::peek()                             // #183 testMol.simple.Counter::peek :15
+Counter::bump()                             // #184 testMol.simple.Counter::bump :16
+pub Counter::zero()                         // #185 testMol.simple.Counter::zero :17
+Counter::This.()                            // #186 testMol.simple.Counter::This :18
+Counter::This.()                            // #187 testMol.simple.Counter::This#1 :19
+Counter::first()                            // #188 testMol.simple.Counter::first :23
+Counter::second()                           // #189 testMol.simple.Counter::second :23
+Holder::get()                               // #190 testMol.simple.Holder::get :29
+Holder::replace()                           // #191 testMol.simple.Holder::replace :30
+[dyn]Counter::total()                       // #192 testMol.simple.[dyn]Counter::total :35
+[]Counter::lengthOf()                       // #193 testMol.simple.[]Counter::lengthOf :37
+[&]Counter::firstOf()                       // #194 testMol.simple.[&]Counter::firstOf :38
+
+// file src/simple/nested_functions.sol
+pub outer()                                 // #108 testMol.simple.outer :3
+alsoOuter()                                 // #109 testMol.simple.alsoOuter :14
+mixed()                                     // #110 testMol.simple.mixed :20
+
+// file src/simple/operators.sol
+arithmetic()                                // #111 testMol.simple.arithmetic :3
+logic()                                     // #112 testMol.simple.logic :10
+bits()                                      // #113 testMol.simple.bits :19
+prefix()                                    // #114 testMol.simple.prefix :25
+ranges()                                    // #115 testMol.simple.ranges :37
+continuation()                              // #116 testMol.simple.continuation :49
+
+// file src/simple/references.sol
+nested()                                    // #117 testMol.simple.nested :4
+
+// file src/simple/slices.sol
+arrays()                                    // #118 testMol.simple.arrays#1 :3
+
+// file src/simple/structs.sol
+struct Point(                               // #119 testMol.simple.Point :3
+    x,                                      // #120 testMol.simple.Point::x :3
+    y,                                      // #121 testMol.simple.Point::y :3
+)
+pub struct Data(                            // #122 testMol.simple.Data :5
+    text,                                   // #123 testMol.simple.Data::text :6
+    value,                                  // #124 testMol.simple.Data::value :7
+    pub condition,                          // #125 testMol.simple.Data::condition :8
+    pub shared,                             // #126 testMol.simple.Data::shared :9
+    pub(crate) both,                        // #127 testMol.simple.Data::both :10
+)
+struct Line(                                // #128 testMol.simple.Line :19
+    from,                                   // #129 testMol.simple.Line::from :19
+    to,                                     // #130 testMol.simple.Line::to :19
+)
+pub(crate) struct Visible(                  // #131 testMol.simple.Visible :21
+    pub a,                                  // #132 testMol.simple.Visible::a :21
+    pub(this) b,                            // #133 testMol.simple.Visible::b :21
+    pub(crate) c,                           // #134 testMol.simple.Visible::c :21
+)
+Data::value()                               // #195 testMol.simple.Data::value :12
+Data::set()                                 // #196 testMol.simple.Data::set :13
+
+// file src/simple/terminators.sol
+continued()                                 // #135 testMol.simple.continued :4
+separated()                                 // #136 testMol.simple.separated :22
+elseOnNextLine()                            // #137 testMol.simple.elseOnNextLine :28
+chained()                                   // #138 testMol.simple.chained :38
+
+// file src/simple/test_attributes.sol
+numbersLex()                                // #139 testMol.simple.numbersLex :4
+panics()                                    // #140 testMol.simple.panics :8
+panicsWithMessage()                         // #141 testMol.simple.panicsWithMessage :12
+ignored()                                   // #142 testMol.simple.ignored :16
+ignoredWithReason()                         // #143 testMol.simple.ignoredWithReason :20
+tokens()                                    // #144 testMol.simple.tokens :23
+
+// file src/simple/traits.sol
+trait Describe {                            // #145 testMol.simple.Describe :3
+    name()                                  // #146 testMol.simple.Describe::name :4
+    describe()                              // #147 testMol.simple.Describe::describe :5
+}
+trait Forms {                               // #148 testMol.simple.Forms :9
+    first()                                 // #149 testMol.simple.Forms::first :10
+    second()                                // #150 testMol.simple.Forms::second :11
+    fourth()                                // #151 testMol.simple.Forms::fourth :12
+    fifth()                                 // #152 testMol.simple.Forms::fifth :13
+    sixth()                                 // #153 testMol.simple.Forms::sixth :14
+}
+
+// file src/simple/unions.sol
+pub union Shape(                            // #154 testMol.simple.Shape :3
+    Empty,                                  // #155 testMol.simple.Shape::Empty :4
+    Circle,                                 // #156 testMol.simple.Shape::Circle :5
+    Rect,                                   // #157 testMol.simple.Shape::Rect :6
+)
+union Compact(                              // #158 testMol.simple.Compact :12
+    Empty,                                  // #159 testMol.simple.Compact::Empty :12
+    Circle,                                 // #160 testMol.simple.Compact::Circle :12
+    Rect,                                   // #161 testMol.simple.Compact::Rect :12
+)
+union Plain(                                // #162 testMol.simple.Plain :13
+    Empty,                                  // #163 testMol.simple.Plain::Empty :13
+    Circle,                                 // #164 testMol.simple.Plain::Circle :13
+    Rect,                                   // #165 testMol.simple.Plain::Rect :13
+)
+union Token(                                // #166 testMol.simple.Token :15
+    Number,                                 // #167 testMol.simple.Token::Number :16
+    Symbol,                                 // #168 testMol.simple.Token::Symbol :17
+    Pair,                                   // #169 testMol.simple.Token::Pair :18
+)
+Shape::area()                               // #197 testMol.simple.Shape::area :8
+
+// file src/simple/variants.sol
+construction()                              // #170 testMol.simple.construction :3
+
+// names
+//   src value: main
+//   src/simple type: Bag, Color, Compact, Counter, Data, Describe, Documented, DocumentedEnum, Flag, Forms, Holder, Letter, Level, Line, Meters, Mode, Parsed, Plain, Point, Secret, Shape, Symbol, Tagged, Tagged3, Token, Visible, Wide, Wrapper
+//   src/simple value: COMPUTED, CRATE_NAME, DOCUMENTED, MAX, NAMES, PACKAGE_ID, TABLE, addBlock, addExpression, addTail, alsoOuter, arithmetic, arrays, asOperand, assignments, bits, calls, chained, comparisons, conditions, construction, continuation, continued, declarations, declare, dereference, documented, elseOnNextLine, emptyMatch, formats, functionsAsValues, generics, global, identityInt, ignored, ignoredWithReason, inBodies, inlined, jumps, labels, limit_value, literalsAndRanges, logic, longSignature, loops, main, methods, mixed, namedTuples, nested, noTrailingComma, numbers, numbersLex, outer, panics, panicsWithMessage, passAround, postfix, prefix, ranges, separated, stacked, structLiterals, texts, tokens, tuples, useCasts, useEnums, useLifetimes, visibleConst, visibleToEveryone, visibleToTheCrate, visibleToThePackage

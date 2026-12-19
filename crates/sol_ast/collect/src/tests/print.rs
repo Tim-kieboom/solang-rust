@@ -4,76 +4,196 @@ fn printed(sources: &[(&str, &str)]) -> String {
     collect_all(sources).printed()
 }
 
-fn section<'a>(text: &'a str, name: &str) -> Vec<&'a str> {
-    text.split("\n\n")
-        .find(|block| block.starts_with(name))
-        .map(|block| block.lines().skip(1).map(str::trim).collect())
-        .unwrap_or_default()
+/// The code of every line, without the comment at its end, and without the comment-only lines.
+fn code(text: &str) -> Vec<String> {
+    text.lines()
+        .filter(|line| !line.trim_start().starts_with("//") && !line.is_empty())
+        .map(|line| match line.find("  // #") {
+            Some(at) => line[..at].trim_end().to_string(),
+            None => line.to_string(),
+        })
+        .collect()
+}
+
+/// The comment-only lines.
+fn comments(text: &str) -> Vec<&str> {
+    text.lines().filter(|line| line.starts_with("//")).collect()
 }
 
 #[test]
 fn the_header_names_the_crate_and_counts_the_definitions() {
     let text = printed(&[("src/main.sol", "main() {}\nstruct Point(x int)")]);
-    assert_eq!(text.lines().next(), Some("crate app (3 definitions)"));
+    assert_eq!(text.lines().next(), Some("// crate app (3 definitions)"));
 }
 
 #[test]
-fn packages_are_listed_with_their_folder_and_name() {
+fn packages_and_files_are_comments() {
     let text = printed(&[
         ("src/main.sol", "main() {}"),
         ("src/net/client.sol", "pub struct Client(id int)"),
         ("src/net/tcp/socket.sol", "pub struct Socket(id int)"),
     ]);
 
+    let comments = comments(&text);
     assert_eq!(
-        section(&text, "packages"),
-        ["#0 src (root)", "#1 src/net net", "#2 src/net/tcp net.tcp"]
+        &comments[..7],
+        [
+            "// crate app (5 definitions)",
+            "// package src (root)",
+            "// file src/main.sol",
+            "// package src/net (net)",
+            "// file src/net/client.sol",
+            "// package src/net/tcp (net.tcp)",
+            "// file src/net/tcp/socket.sol",
+        ]
     );
 }
 
 #[test]
-fn a_definition_line_has_the_id_the_kind_the_visibility_the_path_and_the_place() {
-    let text = printed(&[("src/main.sol", "pub(crate) struct Point(x int)")]);
+fn a_line_ends_with_the_id_the_path_and_the_line_in_a_comment() {
+    let text = printed(&[("src/main.sol", "\n\nrun() {}")]);
 
-    let lines = section(&text, "definitions");
-    assert_eq!(
-        lines[0],
-        "#0    struct          pub(crate)  app.Point  (src/main.sol:1)"
-    );
+    let line = text
+        .lines()
+        .find(|line| line.starts_with("run()"))
+        .expect("the function is printed");
+    assert!(line.ends_with("// #0 app.run :3"), "{line}");
+}
+
+#[test]
+fn the_comments_of_neighbouring_lines_line_up() {
+    let text = printed(&[(
+        "src/main.sol",
+        "struct Point(x int, y int)\nrun() {}\npub(crate) const LIMIT := 1",
+    )]);
+
+    let columns: Vec<usize> = text.lines().filter_map(|line| line.find("// #")).collect();
+    assert_eq!(columns.len(), 5);
     assert!(
-        lines[1].starts_with("#1    field           private     app.Point::x"),
-        "{}",
-        lines[1]
+        columns.iter().all(|column| *column == columns[0]),
+        "{columns:?}"
     );
 }
 
 #[test]
-fn definitions_are_in_id_order() {
-    let text = printed(&[("src/b.sol", "second() {}"), ("src/a.sol", "first() {}")]);
+fn functions_and_constants_are_written_with_their_visibility() {
+    let text = printed(&[(
+        "src/main.sol",
+        "run() {}\npub open() {}\npub(this) shared() {}\npub(crate) internal() {}\nconst LIMIT := 1\npub const MAX := 2",
+    )]);
 
-    let lines = section(&text, "definitions");
-    assert!(lines[0].contains("app.second"));
-    assert!(lines[1].contains("app.first"));
+    assert_eq!(
+        code(&text),
+        [
+            "run()",
+            "pub open()",
+            "pub(this) shared()",
+            "pub(crate) internal()",
+            "const LIMIT",
+            "pub const MAX",
+        ]
+    );
 }
 
 #[test]
-fn unattached_methods_have_their_own_section() {
+fn a_struct_lists_its_fields_with_their_visibility() {
+    let text = printed(&[(
+        "src/main.sol",
+        "pub struct Data(text str, pub shown int, pub(crate) shared int)\nstruct Empty()",
+    )]);
+
+    assert_eq!(
+        code(&text),
+        [
+            "pub struct Data(",
+            "    text,",
+            "    pub shown,",
+            "    pub(crate) shared,",
+            ")",
+            "struct Empty()",
+        ]
+    );
+}
+
+#[test]
+fn enums_and_unions_list_their_variants_without_a_visibility() {
+    let text = printed(&[(
+        "src/main.sol",
+        "pub enum Color(Red, Green)\nunion Shape(Empty, Circle(int))",
+    )]);
+
+    assert_eq!(
+        code(&text),
+        [
+            "pub enum Color(",
+            "    Red,",
+            "    Green,",
+            ")",
+            "union Shape(",
+            "    Empty,",
+            "    Circle,",
+            ")",
+        ]
+    );
+}
+
+#[test]
+fn a_trait_lists_its_methods_in_braces() {
+    let text = printed(&[(
+        "src/main.sol",
+        "trait Describe {\n name(&this) str\n describe(&this) str => \"none\"\n}",
+    )]);
+
+    assert_eq!(
+        code(&text),
+        ["trait Describe {", "    name()", "    describe()", "}"]
+    );
+}
+
+#[test]
+fn methods_and_casts_are_written_as_type_colons_name() {
+    let text = printed(&[(
+        "src/main.sol",
+        "struct Counter(count uint)\npub Counter::reset(&mut this) {}\nCounter::This.(count uint) => This{count}",
+    )]);
+
+    assert_eq!(
+        code(&text)[3..],
+        ["pub Counter::reset()", "Counter::This.()"]
+    );
+}
+
+#[test]
+fn a_method_that_no_type_claimed_is_written_with_its_receiver() {
     let text = printed(&[("src/main.sol", "u8::maximum() u8 => 255")]);
 
-    assert_eq!(section(&text, "unattached"), ["#0 app.u8::maximum"]);
+    assert_eq!(code(&text), ["u8::maximum()"]);
 }
 
 #[test]
-fn a_map_without_unattached_methods_imports_or_impls_has_no_such_section() {
-    let text = printed(&[("src/main.sol", "main() {}")]);
+fn a_method_is_written_in_the_file_it_is_defined_in() {
+    let text = printed(&[
+        ("src/types.sol", "pub(this) struct Counter(count uint)"),
+        ("src/methods.sol", "Counter::reset(&mut this) {}"),
+    ]);
 
-    for name in ["unattached", "impls", "imports"] {
-        assert!(!text.contains(&format!("\n{name}\n")), "{name}");
-    }
+    let comments = comments(&text);
+    assert_eq!(comments[2], "// file src/types.sol");
+    assert_eq!(comments[3], "// file src/methods.sol");
+    let lines: Vec<&str> = text.lines().collect();
+    let methods = lines
+        .iter()
+        .position(|line| *line == "// file src/methods.sol")
+        .expect("the file");
+    assert!(
+        lines[methods + 1].starts_with("Counter::reset()"),
+        "{}",
+        lines[methods + 1]
+    );
 }
 
 #[test]
-fn imports_are_written_as_the_source_has_them() {
+fn imports_are_written_as_statements_at_the_top_of_their_file() {
     let text = printed(&[(
         "src/main.sol",
         "import crate.net\n\
@@ -85,27 +205,41 @@ fn imports_are_written_as_the_source_has_them() {
     )]);
 
     assert_eq!(
-        section(&text, "imports"),
+        code(&text),
         [
-            "src/main.sol [src]: import crate.net",
-            "src/main.sol [src]: import crate.net.{this, Tcp as T, Udp}",
-            "src/main.sol [src]: import crate.util.*",
-            "src/main.sol [src]: pub import .visualize",
-            "src/main.sol [src]: import crate.a as b",
+            "import crate.net",
+            "import crate.net.{this, Tcp as T, Udp}",
+            "import crate.util.*",
+            "pub import .visualize",
+            "import crate.a as b",
+            "main()",
         ]
     );
 }
 
 #[test]
-fn the_names_of_each_package_are_listed_per_namespace_sorted() {
+fn files_come_in_the_order_they_were_parsed() {
+    let text = printed(&[("src/b.sol", "second() {}"), ("src/a.sol", "first() {}")]);
+
+    assert_eq!(code(&text), ["second()", "first()"]);
+    assert!(text.find("// file src/b.sol") < text.find("// file src/a.sol"));
+}
+
+#[test]
+fn the_names_of_each_package_are_listed_per_namespace_sorted_in_comments() {
     let text = printed(&[(
         "src/main.sol",
         "zeta() {}\nalpha() {}\nstruct Point(x int)\nPoint() {}\nenum Color(Red)",
     )]);
 
+    let comments = comments(&text);
     assert_eq!(
-        section(&text, "names"),
-        ["src type: Color, Point", "src value: Point, alpha, zeta"]
+        &comments[comments.len() - 3..],
+        [
+            "// names",
+            "//   src type: Color, Point",
+            "//   src value: Point, alpha, zeta",
+        ]
     );
 }
 
