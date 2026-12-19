@@ -31,4 +31,4 @@ pub(crate) use expression::*;
 pub(crate) use item::*;
 pub(crate) use statement::*;
 pub(crate) use support::*;
-pub(crate) use ty::{starts_type, ty, type_arguments};
+pub(crate) use ty::{starts_type, ty};

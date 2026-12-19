@@ -72,7 +72,15 @@ pub struct InnerFunctionSignature {
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub struct Generic {
+pub enum Generic {
+    /// `<T>` or `<T: Trait + 'a>`.
+    Type(GenericType),
+    /// `<'a>`.
+    Lifetime(Lifetime),
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct GenericType {
     pub name: Ident,
     /// `<T: A + B>` and `where T: A + B` both end up here.
     pub bounds: Arr<TypeNode>,
@@ -85,9 +93,7 @@ pub enum FunctionKind {
     Normal,
     Method {
         ty: TypeNode,
-        this: ThisType,
-        /// `&'a this`
-        this_lifetime: Option<Lifetime>,
+        this: ParameterThis,
     },
     /// `Type::This.(name str) body`: converts a value into `ty`. The signature has zero parameters (the
     /// default value) or one (the value to convert); the return type is `ty`.
@@ -125,6 +131,12 @@ pub enum DeclareKind {
     // todo array de/contructor `[a, b]` or `[a, ...]` or `List.[a, ...]`
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ParameterThis {
+    pub ty: ThisType,
+    pub lifetime: Option<Lifetime>,
+}
+
 bitflags! {
     #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
     pub struct ThisType: u8 {
@@ -138,8 +150,10 @@ bitflags! {
         HAS_REF = 1 << 2,
     }
 }
-
 impl ThisType {
+    pub fn to_parameter_this(self, lifetime: Option<Lifetime>) -> ParameterThis {
+        ParameterThis { ty: self, lifetime }
+    }
     pub fn as_mutable(&self) -> Mutable {
         if self.contains(Self::HAS_MUT) {
             Mutable::Mut

@@ -1,12 +1,13 @@
 //! Types (GRAMMAR section 3). One production per rule, all recursive entry points go through `nested`.
 
-use ast::{ArrayKind, FaultKind, TupleField, TypeNode};
+use ast::{ArrayKind, FaultKind, GenericTypeKind, Lifetime, TupleField, TypeNode};
 use tokenizer::token::{Ident, Literal, TokenKind, keyword::Keyword, symbol::Symbol};
 use utils::collections::array::Arr;
 
 use crate::{
     Abort, AbortResult, HasCursor, fault_at, is_discard, list,
     support::{expect_symbol, fault_here},
+    try_lifetime,
 };
 
 /// Whether `kind` can start a type. Used by productions where a type is optional (`a int := 1`).
@@ -85,10 +86,11 @@ fn parse_type<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
 fn reference<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
     parser: &mut P,
 ) -> AbortResult<TypeNode> {
+    let lifetime = try_lifetime(parser.cursor());
     let mutable = parser.cursor().eat(&TokenKind::Keyword(Keyword::Mut));
     let inner = Box::new(ty(parser)?);
     Ok(TypeNode::Ref {
-        lifetime: None,
+        lifetime,
         mutable,
         inner,
     })
@@ -103,20 +105,42 @@ fn named<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
         return Ok(TypeNode::Custom(name.str));
     }
 
-    let args = type_arguments(parser)?;
+    let args = generic_arguments(parser)?;
     Ok(TypeNode::Generic {
         name: name.str,
-        lifetimes: Arr::new(),
         args,
     })
 }
 
 /// `<type, type, ...>`, at the `<`. At least one type.
-pub(crate) fn type_arguments<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
+pub(crate) fn generic_arguments_type_only<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
     parser: &mut P,
 ) -> AbortResult<Arr<TypeNode>> {
     let args_span = parser.cursor().span();
     let args = list(parser, Symbol::Lesser, Symbol::Greater, ty)?;
+    if args.is_empty() {
+        let kind = FaultKind::EmptyTypeArguments;
+        return Err(fault_at(parser.cursor(), kind, args_span));
+    }
+
+    Ok(Arr::from_vec(args))
+}
+
+/// `<type, type, ...>`, at the `<`. At least one type.
+pub(crate) fn generic_arguments<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
+    parser: &mut P,
+) -> AbortResult<Arr<GenericTypeKind>> {
+    let args_span = parser.cursor().span();
+    let args = list(parser, Symbol::Lesser, Symbol::Greater, |parser| {
+        if let TokenKind::Lifetime(lifetime) = parser.cursor().kind() {
+            let lifetime = lifetime.clone();
+            parser.cursor().bump();
+            return Ok(GenericTypeKind::Lifetime(Lifetime::new(lifetime)));
+        }
+
+        Ok(GenericTypeKind::Type(ty(parser)?))
+    })?;
+
     if args.is_empty() {
         let kind = FaultKind::EmptyTypeArguments;
         return Err(fault_at(parser.cursor(), kind, args_span));
@@ -184,6 +208,7 @@ fn tuple_item<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
 /// `[3]T`, `[_]T`, `[]T`, `[&]T`, `[&mut]T`, `[dyn]T`
 fn array<'source, 'sinks, P: HasCursor<'source, 'sinks>>(parser: &mut P) -> AbortResult<TypeNode> {
     parser.cursor().bump(); // `[`
+    let mut lifetime = None;
     let kind = match parser.cursor().kind().clone() {
         TokenKind::Symbol(Symbol::SquareClose) => ArrayKind::NoLen,
         TokenKind::Literal(Literal::Uint(len)) => {
@@ -203,6 +228,7 @@ fn array<'source, 'sinks, P: HasCursor<'source, 'sinks>>(parser: &mut P) -> Abor
         }
         TokenKind::Symbol(Symbol::And) => {
             parser.cursor().bump();
+            lifetime = try_lifetime(parser.cursor());
             if parser.cursor().eat(&TokenKind::Keyword(Keyword::Mut)) {
                 ArrayKind::MutRefSlice
             } else {
@@ -218,7 +244,7 @@ fn array<'source, 'sinks, P: HasCursor<'source, 'sinks>>(parser: &mut P) -> Abor
     let element = Box::new(ty(parser)?);
     Ok(TypeNode::Array {
         kind,
-        lifetime: None,
         element,
+        lifetime,
     })
 }

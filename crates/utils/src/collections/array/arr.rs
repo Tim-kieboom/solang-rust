@@ -170,6 +170,15 @@ impl<T> FromIterator<T> for Arr<T> {
     }
 }
 
+impl<T> IntoIterator for Arr<T> {
+    type Item = T;
+    type IntoIter = std::vec::IntoIter<T>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.0.into_vec().into_iter()
+    }
+}
+
 impl<'a, T> IntoIterator for &'a Arr<T> {
     type Item = &'a T;
     type IntoIter = slice::Iter<'a, T>;

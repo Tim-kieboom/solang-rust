@@ -17,13 +17,16 @@ use ast::{
     Argument, Assoc, Expression, ExpressionId, ExpressionKind, FaultKind, Spanned,
     UnaryOperatorKind,
 };
-use tokenizer::token::{Ident, Literal, TokenKind, keyword::Keyword, symbol::Symbol};
+use tokenizer::token::{
+    Ident, Literal, NumberValue, SuffixedNumber, TokenKind, keyword::Keyword, symbol::Symbol,
+};
 use utils::{Precedence, collections::array::Arr, span::Span};
 
 use crate::{
     AbortResult, FaultCursor, Report, at_statement_end, fault_at, generic_args_follow, list,
     support::{expect_symbol, expected, fault_here},
-    try_lifetime, type_arguments,
+    try_lifetime,
+    ty::generic_arguments_type_only,
 };
 
 /// The lowest precedence a binary operator can have (ranges sit below it, at 0).
@@ -151,6 +154,30 @@ pub(crate) fn fold_negative_literal(
             }
         },
         TokenKind::Literal(Literal::Float(value)) => Literal::Float(-*value),
+        TokenKind::Literal(Literal::Suffixed(SuffixedNumber {
+            value: NumberValue::Uint(value),
+            suffix,
+        })) => {
+            cursor.bump();
+            cursor.bump();
+            let span = minus.span.combine(number.span);
+            if !fits_suffix(*value, *suffix, true) {
+                let kind = FaultKind::IntegerOutOfRange;
+                return Err(cursor.faults_mut().error(kind, span));
+            }
+
+            let value = NumberValue::Int(0i128.wrapping_sub_unsigned(*value));
+            let suffix = *suffix;
+            let literal = Literal::Suffixed(SuffixedNumber { value, suffix });
+            return Ok(Some((literal, span)));
+        }
+        TokenKind::Literal(Literal::Suffixed(SuffixedNumber {
+            value: NumberValue::Float(value),
+            suffix,
+        })) => Literal::Suffixed(SuffixedNumber {
+            value: NumberValue::Float(-*value),
+            suffix: *suffix,
+        }),
         _ => return Ok(None),
     };
 
@@ -185,6 +212,14 @@ pub(crate) fn postfix<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
                         | TokenKind::Literal(Literal::Uint(_) | Literal::Float(_))
                 );
                 if !is_member {
+                    if let TokenKind::Keyword(keyword) = follows {
+                        let keyword = *keyword;
+                        return Err(fault_here(
+                            parser.cursor(),
+                            FaultKind::ReservedKeyword(keyword.as_str().into()),
+                        ));
+                    }
+
                     return Ok(base);
                 }
 
@@ -479,7 +514,7 @@ fn member_access<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
     let cursor = parser.cursor();
     let mut generics = Arr::new();
     if cursor.at_symbol(Symbol::Lesser) && generic_args_follow(cursor) {
-        generics = type_arguments(parser)?;
+        generics = generic_arguments_type_only(parser)?;
         if !parser.cursor().at_symbol(Symbol::RoundOpen) {
             return Err(expected(parser.cursor(), "`(` after the type arguments"));
         }
@@ -492,8 +527,8 @@ fn member_access<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
         return Ok(parser.alloc_expression(Spanned::new(
             ExpressionKind::Call {
                 name,
-                generics,
                 args,
+                generics,
                 callee: Some(base),
             },
             span,

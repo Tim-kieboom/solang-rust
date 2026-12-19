@@ -18,8 +18,7 @@ pub enum TypeNode {
     /// Lifetime arguments come first: `Entry<'a, int>`.
     Generic {
         name: SharedStr,
-        lifetimes: Arr<Lifetime>,
-        args: Arr<TypeNode>,
+        args: Arr<GenericTypeKind>,
     },
     /// `&T` / `&mut T`, with an optional lifetime: `&'a T`, `&'a mut T`
     Ref {
@@ -40,6 +39,12 @@ pub enum TypeNode {
         lifetime: Option<Lifetime>,
         element: Box<TypeNode>,
     },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum GenericTypeKind {
+    Type(TypeNode),
+    Lifetime(Lifetime),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

@@ -9,10 +9,11 @@ use utils::{
 
 use crate::{
     Argument, AssignOperator, Attribute, Body, BodyId, Crate, Declare, DeclareKind, Expression,
-    ExpressionId, ExpressionKind, File, Function, FunctionKind, Generic, If, IfBranch, Import,
-    ImportItem, ImportRoot, ImportTarget, InnerFunctionSignature, Lifetime, LifetimeParameter,
-    Mutable, Parameter, Spanned, Statement, StatementId, StatementKind, StructDeclaration,
-    StructField, ThisType, TypeModifier, TypeNode, Visibility,
+    ExpressionId, ExpressionKind, File, Function, FunctionKind, Generic, GenericType,
+    GenericTypeKind, If, IfBranch, Import, ImportItem, ImportRoot, ImportTarget,
+    InnerFunctionSignature, Lifetime, LifetimeParameter, Mutable, Parameter, Spanned, Statement,
+    StatementId, StatementKind, StructDeclaration, StructField, ThisType, TypeModifier, TypeNode,
+    Visibility,
     visualize::{crate_to_code, file_to_code},
 };
 
@@ -487,8 +488,7 @@ fn method_prints_receiver_type_and_this_flags() {
             &mut b,
             FunctionKind::Method {
                 ty,
-                this,
-                this_lifetime: None,
+                this: this.to_parameter_this(None),
             },
             vec![(false, "a", InternalType::U8)],
             None,
@@ -655,8 +655,11 @@ fn generic_type_prints_lifetime_arguments_first() {
     let (a, anonymous) = (b.lifetime("a"), b.lifetime("_"));
     let generic = |lifetimes: Vec<Lifetime>, args: Vec<TypeNode>| TypeNode::Generic {
         name: SharedStr::new("Entry"),
-        lifetimes: Arr::from_vec(lifetimes),
-        args: Arr::from_vec(args),
+        args: lifetimes
+            .into_iter()
+            .map(GenericTypeKind::Lifetime)
+            .chain(args.into_iter().map(GenericTypeKind::Type))
+            .collect(),
     };
     let int = TypeNode::Internal(InternalType::Int);
 
@@ -685,11 +688,11 @@ fn function_generics_print_lifetimes_before_type_parameters() {
                 outlives: Arr::from_vec(vec![outlived]),
             },
         ]);
-        signature.generics = Arr::from_vec(vec![Generic {
+        signature.generics = Arr::from_vec(vec![Generic::Type(GenericType {
             name: b.ident("T"),
             bounds: Arr::from_vec(vec![TypeNode::Custom(SharedStr::new("Display"))]),
             lifetime_bounds: Arr::from_vec(vec![b.lifetime("a")]),
-        }]);
+        })]);
     });
 
     assert_eq!(
@@ -703,11 +706,11 @@ fn a_type_parameter_with_only_a_lifetime_bound_prints_it() {
     let mut b = Builder::new();
     let stmt = function(&mut b, FunctionKind::Normal, vec![], None, vec![]);
     b.edit_signature(stmt, |b, signature| {
-        signature.generics = Arr::from_vec(vec![Generic {
+        signature.generics = Arr::from_vec(vec![Generic::Type(GenericType {
             name: b.ident("T"),
             bounds: Arr::new(),
             lifetime_bounds: Arr::from_vec(vec![b.lifetime("static")]),
-        }]);
+        })]);
     });
 
     assert_eq!(b.print(vec![stmt]), "add<T: 'static>() none {}");
@@ -730,11 +733,8 @@ fn this_parameter_prints_its_lifetime() {
         let mut b = Builder::new();
         let ty = b.internal(InternalType::I32);
         let this_lifetime = Some(b.lifetime("a"));
-        let kind = FunctionKind::Method {
-            ty,
-            this,
-            this_lifetime,
-        };
+        let this = this.to_parameter_this(this_lifetime);
+        let kind = FunctionKind::Method { ty, this };
         let stmt = function(&mut b, kind, vec![], None, vec![]);
 
         assert_eq!(b.print(vec![stmt]), expected);

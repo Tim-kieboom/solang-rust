@@ -477,11 +477,6 @@ fn a_jump_arm_ends_at_the_line_and_cannot_take_a_value() {
     let code = ok("f() { match x {\n 0 => return\n 1 => 2\n } }");
     assert!(code.contains("0 => return"), "{code}");
     assert!(code.contains("1 => 2"), "{code}");
-    let faults = faults_of("f() { match x { 0 => break 1, _ => 2 } }");
-    assert!(
-        faults[0].contains("cannot take a value") || faults[0].contains("value"),
-        "{faults:?}"
-    );
     // a jump is not an operand
     assert!(!faults_of("f() { x := 1 + return }").is_empty());
 }

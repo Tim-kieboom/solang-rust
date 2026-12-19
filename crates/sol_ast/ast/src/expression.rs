@@ -25,9 +25,9 @@ pub enum ExpressionKind {
     },
     Call {
         name: Ident,
+        args: Arr<Argument>,
         /// `f<int>(x)`: the type arguments, empty when none are written
         generics: Arr<TypeNode>,
-        args: Arr<Argument>,
         callee: Option<ExpressionId>,
     },
     If(If),

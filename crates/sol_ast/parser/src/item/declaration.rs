@@ -3,9 +3,9 @@
 //! Each parser returns the declaration statement followed by the methods of its block.
 
 use ast::{
-    EnumDeclaration, EnumVariant, FaultKind, Spanned, StatementId, StatementKind,
-    StructDeclaration, StructField, TraitDeclaration, TraitMethod, TupleField, TypeNode,
-    UnionDeclaration, UnionVariant, VariantKind, Visibility,
+    EnumDeclaration, EnumVariant, FaultKind, GenericType, GenericTypeKind, Spanned, StatementId,
+    StatementKind, StructDeclaration, StructField, TraitDeclaration, TraitMethod, TupleField,
+    TypeNode, UnionDeclaration, UnionVariant, VariantKind, Visibility,
 };
 use std::sync::Arc;
 
@@ -33,19 +33,24 @@ pub(crate) fn struct_declaration<'source, 'sinks, P: StatementHost<'source, 'sin
     let generics = generics_definition(parser)?;
     let fields = list(parser, Symbol::RoundOpen, Symbol::RoundClose, struct_field)?;
 
-    // methods of a generic struct are methods of `Name<T, U>`
+    let mut receiver_arguments = Vec::new();
+    for generic in &generics {
+        let kind = match generic {
+            ast::Generic::Lifetime(lifetime) => GenericTypeKind::Lifetime(lifetime.clone()),
+            ast::Generic::Type(GenericType { name, .. }) => {
+                GenericTypeKind::Type(TypeNode::Custom(name.str.clone()))
+            }
+        };
+
+        receiver_arguments.push(kind);
+    }
+
     let receiver = if generics.is_empty() {
         TypeNode::Custom(name.str.clone())
     } else {
         TypeNode::Generic {
             name: name.str.clone(),
-            lifetimes: Arr::new(),
-            args: Arr::from_vec(
-                generics
-                    .iter()
-                    .map(|generic| TypeNode::Custom(generic.name.str.clone()))
-                    .collect(),
-            ),
+            args: Arr::from_vec(receiver_arguments),
         }
     };
 
@@ -58,44 +63,6 @@ pub(crate) fn struct_declaration<'source, 'sinks, P: StatementHost<'source, 'sin
         fields: Arr::from_vec(fields),
     });
     finish_declaration(parser, start, kind, &receiver, statements)
-}
-
-/// `[vis] [mut(crate) | mut(super)] name type [= default]`
-fn struct_field<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
-    parser: &mut P,
-) -> AbortResult<StructField> {
-    let attributes = Arr::from_vec(leading_attributes(parser)?);
-    let visibility = visibility(parser.cursor())?;
-    let write_visibility = if parser.cursor().eat(&TokenKind::Keyword(Keyword::Mut)) {
-        match visibility_restriction(parser.cursor())? {
-            Some(restriction) => restriction,
-            None => {
-                return Err(fault_here(
-                    parser.cursor(),
-                    FaultKind::ExpectedWriteVisibility,
-                ));
-            }
-        }
-    } else {
-        Visibility::Private
-    };
-
-    let name = expect_ident(parser.cursor())?;
-    let ty = ty(parser)?;
-    let default = if parser.cursor().eat_symbol(Symbol::Assign) {
-        Some(expression(parser)?)
-    } else {
-        None
-    };
-
-    Ok(StructField {
-        attributes,
-        visibility,
-        write_visibility,
-        name,
-        ty,
-        default,
-    })
 }
 
 /// `[vis] union Name ( variants ) [:: { methods }]`, at `pub` or `union`.
@@ -117,36 +84,6 @@ pub(crate) fn union_declaration<'source, 'sinks, P: StatementHost<'source, 'sink
         variants: Arr::from_vec(variants),
     });
     finish_declaration(parser, start, kind, &receiver, statements)
-}
-
-/// `Name`, `Name(types)` or `Name{field type, ...}`
-fn union_variant<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
-    parser: &mut P,
-) -> AbortResult<UnionVariant> {
-    let attributes = Arr::from_vec(leading_attributes(parser)?);
-    let name = expect_ident(parser.cursor())?;
-    let cursor = parser.cursor();
-    let kind = if cursor.endline_before() {
-        VariantKind::Unit
-    } else if cursor.at_symbol(Symbol::RoundOpen) {
-        let types = list(parser, Symbol::RoundOpen, Symbol::RoundClose, ty)?;
-        VariantKind::Tuple(Arr::from_vec(types))
-    } else if cursor.at_symbol(Symbol::CurlyOpen) {
-        let fields = list(parser, Symbol::CurlyOpen, Symbol::CurlyClose, |parser| {
-            let name: Ident = expect_ident(parser.cursor())?;
-            let ty = ty(parser)?;
-            Ok(TupleField { name, ty })
-        })?;
-        VariantKind::Named(Arr::from_vec(fields))
-    } else {
-        VariantKind::Unit
-    };
-
-    Ok(UnionVariant {
-        attributes,
-        name,
-        kind,
-    })
 }
 
 /// `[vis] enum Name [as type] ( Variant [= value], ... ) [:: { methods }]`, at `pub` or `enum`.
@@ -189,34 +126,6 @@ pub(crate) fn enum_declaration<'source, 'sinks, P: StatementHost<'source, 'sinks
     });
     finish_declaration(parser, start, kind, &receiver, statements)
 }
-
-/// The optional `::{ methods }`, the end of the item, and the statements: the declaration first.
-fn finish_declaration<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
-    parser: &mut P,
-    start: Span,
-    kind: StatementKind,
-    receiver: &TypeNode,
-    statements: &mut Vec<StatementId>,
-) -> AbortResult {
-    // `statements` is shared with the earlier items of the file: the declaration goes in front of its own
-    // methods, which are added after this index
-    let declaration_index = statements.len();
-    let cursor = parser.cursor();
-    if !cursor.endline_before() && cursor.eat_symbol(Symbol::ColonColon) {
-        method_block_body(parser, receiver, statements)?
-    };
-
-    finish_statement(parser.cursor())?;
-    let span = match parser.cursor().prev_span() {
-        Some(end) => start.combine(end),
-        None => start,
-    };
-
-    let declaration = parser.alloc_statement(Spanned::new(kind, span));
-    statements.insert(declaration_index, declaration);
-    Ok(())
-}
-
 /// `[vis] trait Name { methods }`, at `pub` or `trait`. A method is a signature, optionally with a default
 /// body; each one ends at a newline or `;`. A method that fails is skipped, the others are kept.
 pub(crate) fn trait_declaration<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
@@ -260,6 +169,101 @@ pub(crate) fn trait_declaration<'source, 'sinks, P: StatementHost<'source, 'sink
 
     let trait_ = Spanned::new(StatementKind::Trait(declaration), span);
     statements.push(parser.alloc_statement(trait_));
+    Ok(())
+}
+
+/// `[vis] [mut(crate) | mut(super)] name type [= default]`
+fn struct_field<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
+    parser: &mut P,
+) -> AbortResult<StructField> {
+    let attributes = Arr::from_vec(leading_attributes(parser)?);
+    let visibility = visibility(parser.cursor())?;
+    let write_visibility = if parser.cursor().eat(&TokenKind::Keyword(Keyword::Mut)) {
+        match visibility_restriction(parser.cursor())? {
+            Some(restriction) => restriction,
+            None => {
+                return Err(fault_here(
+                    parser.cursor(),
+                    FaultKind::ExpectedWriteVisibility,
+                ));
+            }
+        }
+    } else {
+        Visibility::Private
+    };
+
+    let name = expect_ident(parser.cursor())?;
+    let ty = ty(parser)?;
+    let default = if parser.cursor().eat_symbol(Symbol::Assign) {
+        Some(expression(parser)?)
+    } else {
+        None
+    };
+
+    Ok(StructField {
+        attributes,
+        visibility,
+        write_visibility,
+        name,
+        ty,
+        default,
+    })
+}
+
+/// `Name`, `Name(types)` or `Name{field type, ...}`
+fn union_variant<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
+    parser: &mut P,
+) -> AbortResult<UnionVariant> {
+    let attributes = Arr::from_vec(leading_attributes(parser)?);
+    let name = expect_ident(parser.cursor())?;
+    let cursor = parser.cursor();
+    let kind = if cursor.endline_before() {
+        VariantKind::Unit
+    } else if cursor.at_symbol(Symbol::RoundOpen) {
+        let types = list(parser, Symbol::RoundOpen, Symbol::RoundClose, ty)?;
+        VariantKind::Tuple(Arr::from_vec(types))
+    } else if cursor.at_symbol(Symbol::CurlyOpen) {
+        let fields = list(parser, Symbol::CurlyOpen, Symbol::CurlyClose, |parser| {
+            let name: Ident = expect_ident(parser.cursor())?;
+            let ty = ty(parser)?;
+            Ok(TupleField { name, ty })
+        })?;
+        VariantKind::Named(Arr::from_vec(fields))
+    } else {
+        VariantKind::Unit
+    };
+
+    Ok(UnionVariant {
+        attributes,
+        name,
+        kind,
+    })
+}
+
+/// The optional `::{ methods }`, the end of the item, and the statements: the declaration first.
+fn finish_declaration<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
+    parser: &mut P,
+    start: Span,
+    kind: StatementKind,
+    receiver: &TypeNode,
+    statements: &mut Vec<StatementId>,
+) -> AbortResult {
+    // `statements` is shared with the earlier items of the file: the declaration goes in front of its own
+    // methods, which are added after this index
+    let declaration_index = statements.len();
+    let cursor = parser.cursor();
+    if !cursor.endline_before() && cursor.eat_symbol(Symbol::ColonColon) {
+        method_block_body(parser, receiver, statements)?
+    };
+
+    finish_statement(parser.cursor())?;
+    let span = match parser.cursor().prev_span() {
+        Some(end) => start.combine(end),
+        None => start,
+    };
+
+    let declaration = parser.alloc_statement(Spanned::new(kind, span));
+    statements.insert(declaration_index, declaration);
     Ok(())
 }
 

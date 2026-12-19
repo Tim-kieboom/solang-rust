@@ -54,7 +54,7 @@ pub(crate) fn statement_start(cursor: &mut FaultCursor) -> StatementStart {
         return tuple_start(cursor, i);
     }
 
-    if !matches!(cursor.nth(i).kind, TokenKind::Ident(_)) {
+    if !matches!(&cursor.nth(i).kind, TokenKind::Ident(_)) {
         return StatementStart::Expression;
     }
 
@@ -234,7 +234,10 @@ fn skip_type(cursor: &mut FaultCursor, mut i: usize) -> Option<usize> {
             }
             TokenKind::Symbol(Symbol::And) => {
                 i += 1;
-                if matches!(cursor.nth(i).kind, TokenKind::Keyword(Keyword::Mut)) {
+                if matches!(
+                    cursor.nth(i).kind,
+                    TokenKind::Keyword(Keyword::Mut) | TokenKind::Lifetime(_)
+                ) {
                     i += 1;
                 }
             }
@@ -274,6 +277,7 @@ fn scan_angle(cursor: &mut FaultCursor, open: usize, bounds: bool) -> Option<usi
                 }
             }
             TokenKind::Ident(_)
+            | TokenKind::Lifetime(_)
             | TokenKind::InternalType(_)
             | TokenKind::Literal(tokenizer::token::Literal::Uint(_))
             | TokenKind::Keyword(Keyword::Mut)

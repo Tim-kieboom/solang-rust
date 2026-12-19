@@ -1,8 +1,9 @@
 //! Functions, methods and their pieces (GRAMMAR 2.2, 2.3): visibility, modifiers, generics, parameters.
 
 use ast::{
-    BodyId, FaultKind, Function, FunctionKind, Generic, InnerFunctionSignature, Mutable, Parameter,
-    Spanned, StatementId, StatementKind, ThisType, TypeModifier, TypeNode, Visibility,
+    BodyId, FaultKind, Function, FunctionKind, Generic, GenericType, InnerFunctionSignature,
+    Lifetime, Mutable, Parameter, ParameterThis, Spanned, StatementId, StatementKind, ThisType,
+    TypeModifier, TypeNode, Visibility,
 };
 use tokenizer::token::{
     Ident, TokenKind, internal_type::InternalType, keyword::Keyword, symbol::Symbol,
@@ -10,269 +11,16 @@ use tokenizer::token::{
 use utils::{collections::array::Arr, span::Span};
 
 use crate::{
-    Abort, AbortResult, HasCursor, Progress, Report, Scope, StatementHost, cast_starts_at,
-    expect_ident, expect_symbol, expected, expression, fault_at, fault_here, is_super,
-    is_this_type, list, modifier, recover_item, starts_type, ty,
+    Abort, AbortResult, Progress, Report, Scope, StatementHost, cast_starts_at, expect_ident,
+    expect_symbol, expected, expression, fault_at, fault_here, is_super, is_this_type, list,
+    modifier, recover_item, starts_type, try_lifetime, ty,
 };
 use crate::{
     FaultCursor,
     statement::{arrow_body, block, finish_statement},
 };
 
-/// Where a free function sits. A nested function (inside a body) cannot have a visibility.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum FunctionScope {
-    File,
-    Nested,
-}
-
-/// `pub`, `pub(crate)`, `pub(super)`, or nothing (private).
-pub(crate) fn visibility(cursor: &mut FaultCursor) -> AbortResult<Visibility> {
-    if !cursor.eat(&TokenKind::Keyword(Keyword::Pub)) {
-        return Ok(Visibility::Private);
-    }
-
-    Ok(visibility_restriction(cursor)?.unwrap_or(Visibility::Pub))
-}
-
-/// `(crate)` or `(super)`, after `pub` or `mut`. `None` (nothing consumed) when the `(` is not one of those:
-/// it belongs to what comes next (`pub (int, int) a`).
-pub(crate) fn visibility_restriction(cursor: &mut FaultCursor) -> AbortResult<Option<Visibility>> {
-    let restricted = cursor.at_symbol(Symbol::RoundOpen)
-        && match &cursor.nth(1).kind {
-            TokenKind::Keyword(Keyword::Crate) => true,
-            TokenKind::Ident(ident) => is_super(ident),
-            _ => false,
-        };
-    if !restricted {
-        return Ok(None);
-    }
-
-    cursor.bump(); // `(`
-    let visibility = match cursor.bump().kind {
-        TokenKind::Keyword(Keyword::Crate) => Visibility::PubCrate,
-        _ => Visibility::PubSuper,
-    };
-    expect_symbol(cursor, Symbol::RoundClose)?;
-    Ok(Some(visibility))
-}
-
-/// `[mut | const]`. `mut` is the default for a function and is redundant: it is a warning, not a fault.
-pub(crate) fn function_modifier(cursor: &mut FaultCursor) -> TypeModifier {
-    let span = cursor.span();
-    match modifier(cursor) {
-        TypeModifier::Mut => {
-            let kind = FaultKind::ExplicitMutInFunction;
-            cursor.faults_mut().warning(kind, span);
-            TypeModifier::Mut
-        }
-        TypeModifier::Comptime => TypeModifier::Comptime,
-        TypeModifier::Immut => TypeModifier::Mut,
-    }
-}
-
-/// `<T, U: Display + Clone>`, or nothing when there is no `<`.
-pub(crate) fn generics_definition<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
-    parser: &mut P,
-) -> AbortResult<Vec<Generic>> {
-    if !parser.cursor().at_symbol(Symbol::Lesser) {
-        return Ok(vec![]);
-    }
-
-    let generics = list(parser, Symbol::Lesser, Symbol::Greater, |parser| {
-        let name = expect_ident(parser.cursor())?;
-        let bounds = if parser.cursor().eat_symbol(Symbol::Colon) {
-            bounds(parser)?
-        } else {
-            vec![]
-        };
-
-        Ok(Generic {
-            name,
-            bounds: Arr::from_vec(bounds),
-            lifetime_bounds: Arr::new(),
-        })
-    })?;
-
-    if generics.is_empty() {
-        return Err(fault_here(
-            parser.cursor(),
-            FaultKind::EmptyGenericParameters,
-        ));
-    }
-
-    Ok(generics)
-}
-
-/// `A + B + C`
-fn bounds<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
-    parser: &mut P,
-) -> AbortResult<Vec<TypeNode>> {
-    let mut bounds = vec![ty(parser)?];
-    while parser.cursor().eat_symbol(Symbol::Add) {
-        bounds.push(ty(parser)?);
-    }
-
-    Ok(bounds)
-}
-
-/// `where T: A + B, U: C` at the current `where`. The bounds are added to the generic of that name.
-pub(crate) fn where_clause<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
-    parser: &mut P,
-    generics: &mut [Generic],
-) -> AbortResult<()> {
-    parser.cursor().bump(); // `where`
-    loop {
-        let name_span = parser.cursor().span();
-        let name = expect_ident(parser.cursor())?;
-        expect_symbol(parser.cursor(), Symbol::Colon)?;
-        let added = bounds(parser)?;
-
-        let Some(generic) = generics
-            .iter_mut()
-            .find(|generic| generic.name.as_str() == name.as_str())
-        else {
-            let kind = FaultKind::UnknownGenericParameter(name.as_str().into());
-            return Err(fault_at(parser.cursor(), kind, name_span));
-        };
-
-        let mut all: Vec<TypeNode> = generic.bounds.iter().cloned().collect();
-        all.extend(added);
-        generic.bounds = Arr::from_vec(all);
-
-        let cursor = parser.cursor();
-        if !cursor.eat_symbol(Symbol::Comma) {
-            return Ok(());
-        }
-
-        // a trailing comma in front of the body
-        if cursor.at_symbol(Symbol::CurlyOpen) || cursor.at_symbol(Symbol::Arrow) {
-            return Ok(());
-        }
-    }
-}
-
-enum ParameterItem {
-    This(ThisType),
-    Parameter(Parameter),
-}
-
-/// Whether a parameter list may start with `this`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ThisParameter {
-    Allowed,
-    Forbidden,
-}
-
-impl ThisParameter {
-    fn allowed_for(is_method: bool) -> Self {
-        if is_method {
-            Self::Allowed
-        } else {
-            Self::Forbidden
-        }
-    }
-}
-
-/// `( [this-parameter ,] parameter, ... )`. The `this` parameter is only allowed in a method, and first.
-/// Optional parameters (`name type = default`) must follow all required ones.
-fn parameters<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
-    parser: &mut P,
-    policy: ThisParameter,
-) -> AbortResult<(ThisType, Vec<Parameter>)> {
-    let mut index = 0usize;
-    let mut seen_optional = false;
-    let items = list(parser, Symbol::RoundOpen, Symbol::RoundClose, |parser| {
-        let position = index;
-        index += 1;
-
-        if let Some(this) = this_parameter(parser.cursor()) {
-            if policy == ThisParameter::Forbidden || position != 0 {
-                return Err(fault_here(
-                    parser.cursor(),
-                    FaultKind::ThisNotFirstParameter,
-                ));
-            }
-            return Ok(ParameterItem::This(this));
-        }
-
-        let parameter = parameter(parser)?;
-        if parameter.default.is_some() {
-            seen_optional = true;
-        } else if seen_optional {
-            let kind = FaultKind::RequiredAfterOptionalParameter;
-            let span = parameter.name.span;
-            return Err(fault_at(parser.cursor(), kind, span));
-        }
-
-        Ok(ParameterItem::Parameter(parameter))
-    })?;
-
-    let mut this = ThisType::NONE;
-    let mut parameters = vec![];
-    for item in items {
-        match item {
-            ParameterItem::This(flags) => this = flags,
-            ParameterItem::Parameter(parameter) => parameters.push(parameter),
-        }
-    }
-
-    Ok((this, parameters))
-}
-
-/// `this`, `&this` or `&mut this`; consumes them and returns the flags, or `None` (nothing consumed).
-pub(super) fn this_parameter(cursor: &mut FaultCursor) -> Option<ThisType> {
-    let is_this = |kind: &TokenKind| matches!(kind, TokenKind::Keyword(Keyword::This));
-    if is_this(cursor.kind()) {
-        cursor.bump();
-        return Some(ThisType::HAS_THIS);
-    }
-
-    if !cursor.at_symbol(Symbol::And) {
-        return None;
-    }
-
-    if is_this(&cursor.nth(1).kind) {
-        cursor.bump();
-        cursor.bump();
-        return Some(ThisType::HAS_THIS.add(ThisType::HAS_REF));
-    }
-
-    let is_mut = matches!(cursor.nth(1).kind, TokenKind::Keyword(Keyword::Mut));
-    if is_mut && is_this(&cursor.nth(2).kind) {
-        cursor.bump();
-        cursor.bump();
-        cursor.bump();
-        return Some(
-            ThisType::HAS_THIS
-                .add(ThisType::HAS_REF)
-                .add(ThisType::HAS_MUT),
-        );
-    }
-
-    None
-}
-
-/// `name type` or `name type = default`
-fn parameter<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
-    parser: &mut P,
-) -> AbortResult<Parameter> {
-    let name = expect_ident(parser.cursor())?;
-    let ty = ty(parser)?;
-    let default = if parser.cursor().eat_symbol(Symbol::Assign) {
-        Some(expression(parser)?)
-    } else {
-        None
-    };
-
-    Ok(Parameter {
-        attributes: Arr::new(),
-        mutable: Mutable::Immut,
-        name,
-        ty,
-        default,
-    })
-}
+pub(crate) use super::function_helpers::*;
 
 /// A function that is not a method: `[vis] [mod] name [generics] (params) [type] [where] body`.
 pub(crate) fn function<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
@@ -347,6 +95,336 @@ pub(crate) fn method_block_body<'source, 'sinks, P: StatementHost<'source, 'sink
     expect_symbol(parser.cursor(), Symbol::CurlyClose)?;
     Ok(())
 }
+/// `[vis] [mod] Type :: This . ( [name type] ) body`: a cast definition at the top level of a file.
+pub(crate) fn cast_definition<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
+    parser: &mut P,
+) -> AbortResult<StatementId> {
+    let start = parser.cursor().span();
+    let visibility = visibility(parser.cursor())?;
+    let modifier = function_modifier(parser.cursor());
+    let receiver = ty(parser)?;
+    expect_symbol(parser.cursor(), Symbol::ColonColon)?;
+    cast_rest(parser, start, visibility, modifier, receiver)
+}
+
+/// `[<generics>] ( parameters ) [return type] [where ...]`, after the name. The span is not set yet (it
+/// ends after the body, which the caller parses).
+pub(crate) fn signature_rest<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
+    parser: &mut P,
+    visibility: Visibility,
+    modifier: TypeModifier,
+    name: Ident,
+    receiver: Option<TypeNode>,
+) -> AbortResult<InnerFunctionSignature> {
+    let start = name.span;
+    let mut generics = generics_definition(parser)?;
+    let (this, parameters) = parameters(parser, ThisParameter::allowed_for(receiver.is_some()))?;
+
+    let cursor = parser.cursor();
+    let has_return_type = !cursor.endline_before() && starts_type(cursor.kind());
+    let return_type = if has_return_type {
+        ty(parser)?
+    } else {
+        TypeNode::Internal(InternalType::None)
+    };
+
+    if parser.cursor().at(&TokenKind::Keyword(Keyword::Where)) {
+        where_clause(parser, &mut generics)?;
+    }
+
+    let kind = match receiver {
+        Some(ty) => FunctionKind::Method { ty, this },
+        None => FunctionKind::Normal,
+    };
+
+    Ok(InnerFunctionSignature {
+        span: start,
+        attributes: Arr::new(),
+        lifetimes: Arr::new(),
+        name,
+        kind,
+        modifier,
+        generics: Arr::from_vec(generics),
+        parameters: Arr::from_vec(parameters),
+        return_type,
+        visibility,
+    })
+}
+
+/// `(crate)` or `(super)`, after `pub` or `mut`. `None` (nothing consumed) when the `(` is not one of those:
+/// it belongs to what comes next (`pub (int, int) a`).
+pub(crate) fn visibility_restriction(cursor: &mut FaultCursor) -> AbortResult<Option<Visibility>> {
+    let restricted = cursor.at_symbol(Symbol::RoundOpen)
+        && match &cursor.nth(1).kind {
+            TokenKind::Keyword(Keyword::Crate) => true,
+            TokenKind::Ident(ident) => is_super(ident),
+            _ => false,
+        };
+    if !restricted {
+        return Ok(None);
+    }
+
+    cursor.bump(); // `(`
+    let visibility = match cursor.bump().kind {
+        TokenKind::Keyword(Keyword::Crate) => Visibility::PubCrate,
+        _ => Visibility::PubSuper,
+    };
+    expect_symbol(cursor, Symbol::RoundClose)?;
+    Ok(Some(visibility))
+}
+
+/// `[mut | const]`. `mut` is the default for a function and is redundant: it is a warning, not a fault.
+pub(crate) fn function_modifier(cursor: &mut FaultCursor) -> TypeModifier {
+    let span = cursor.span();
+    match modifier(cursor) {
+        TypeModifier::Mut => {
+            let kind = FaultKind::ExplicitMutInFunction;
+            cursor.faults_mut().warning(kind, span);
+            TypeModifier::Mut
+        }
+        TypeModifier::Comptime => TypeModifier::Comptime,
+        TypeModifier::Immut => TypeModifier::Mut,
+    }
+}
+
+/// `<T, U: Display + Clone>`, or nothing when there is no `<`.
+pub(crate) fn generics_definition<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
+    parser: &mut P,
+) -> AbortResult<Vec<Generic>> {
+    if !parser.cursor().at_symbol(Symbol::Lesser) {
+        return Ok(vec![]);
+    }
+
+    let mut has_type = false;
+    let generics = list(parser, Symbol::Lesser, Symbol::Greater, |parser| {
+        if let Some(label) = try_lifetime(parser.cursor()) {
+            if has_type {
+                return Err(fault_at(
+                    parser.cursor(),
+                    FaultKind::LifetimeAfterTypeParameter,
+                    label.name.span,
+                ));
+            }
+
+            if label.is_static() {
+                return Err(fault_at(
+                    parser.cursor(),
+                    FaultKind::StaticLifetimeDeclared,
+                    label.name.span,
+                ));
+            }
+
+            return Ok(Generic::Lifetime(label));
+        }
+
+        let name = expect_ident(parser.cursor())?;
+        has_type = true;
+        let (bounds, lifetime_bounds) = if parser.cursor().eat_symbol(Symbol::Colon) {
+            bounds(parser)?
+        } else {
+            (vec![], vec![])
+        };
+
+        Ok(Generic::Type(GenericType {
+            name,
+            bounds: Arr::from(bounds),
+            lifetime_bounds: Arr::from(lifetime_bounds),
+        }))
+    })?;
+
+    if generics.is_empty() {
+        return Err(fault_here(
+            parser.cursor(),
+            FaultKind::EmptyGenericParameters,
+        ));
+    }
+
+    Ok(generics)
+}
+
+/// `where T: A + B, U: C` at the current `where`. The bounds are added to the generic of that name.
+pub(crate) fn where_clause<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
+    parser: &mut P,
+    generics: &mut [Generic],
+) -> AbortResult<()> {
+    parser.cursor().bump(); // `where`
+    loop {
+        let name_span = parser.cursor().span();
+        let name = expect_ident(parser.cursor())?;
+        expect_symbol(parser.cursor(), Symbol::Colon)?;
+        let (new_generics, new_lifetimes) = bounds(parser)?;
+
+        let Some(generic) = generics
+            .iter_mut()
+            .flat_map(|generic| match generic {
+                Generic::Type(ty) if ty.name.as_str() == name.as_str() => Some(ty),
+                _ => None,
+            })
+            .next()
+        else {
+            let kind = FaultKind::UnknownGenericParameter(name.as_str().into());
+            return Err(fault_at(parser.cursor(), kind, name_span));
+        };
+
+        if !new_generics.is_empty() {
+            let mut all_generics: Vec<TypeNode> = generic.bounds.iter().cloned().collect();
+            all_generics.extend(new_generics);
+            generic.bounds = Arr::from_vec(all_generics);
+        }
+
+        if !new_lifetimes.is_empty() {
+            let mut all_lifetimes: Vec<Lifetime> =
+                generic.lifetime_bounds.iter().cloned().collect();
+            all_lifetimes.extend(new_lifetimes);
+            generic.lifetime_bounds = Arr::from_vec(all_lifetimes);
+        }
+
+        let cursor = parser.cursor();
+        if !cursor.eat_symbol(Symbol::Comma) {
+            return Ok(());
+        }
+
+        // a trailing comma in front of the body
+        if cursor.at_symbol(Symbol::CurlyOpen) || cursor.at_symbol(Symbol::Arrow) {
+            return Ok(());
+        }
+    }
+}
+
+/// `this`, `&this` or `&mut this`; consumes them and returns the flags, or `None` (nothing consumed).
+pub(super) fn this_parameter(cursor: &mut FaultCursor) -> Option<ParameterThis> {
+    const NONE: i8 = -1;
+    const REF: i8 = 0;
+    const THIS: i8 = 1;
+    const MUT: i8 = 2;
+    const LIFETIME: i8 = 3;
+
+    let get_type = |kind: &TokenKind| match kind {
+        TokenKind::Symbol(Symbol::And) => REF,
+        TokenKind::Keyword(Keyword::This) => THIS,
+        TokenKind::Keyword(Keyword::Mut) => MUT,
+        TokenKind::Lifetime(_) => LIFETIME,
+        _ => NONE,
+    };
+
+    let ty = ThisType::HAS_THIS;
+
+    let base = get_type(&cursor.kind());
+    let first = get_type(&cursor.nth(1).kind);
+    let second = get_type(&cursor.nth(2).kind);
+    let third = get_type(&cursor.nth(3).kind);
+    match (base, first, second, third) {
+        (THIS, ..) => {
+            cursor.bump(); // `this`
+            return Some(ParameterThis { ty, lifetime: None });
+        }
+        (REF, THIS, ..) => {
+            cursor.bump(); // `&`
+            cursor.bump(); // `this`
+            Some(ParameterThis {
+                ty: ty.add(ThisType::HAS_REF),
+                lifetime: None,
+            })
+        }
+        (REF, LIFETIME, THIS, ..) => {
+            cursor.bump(); // `&`
+            let lifetime = try_lifetime(cursor);
+            cursor.bump(); // `this`
+            Some(ParameterThis {
+                ty: ty.add(ThisType::HAS_REF),
+                lifetime,
+            })
+        }
+        (REF, MUT, THIS, ..) => {
+            cursor.bump(); // `&`
+            cursor.bump(); // `mut`
+            cursor.bump(); // 'this'
+            Some(ParameterThis {
+                ty: ty.add(ThisType::HAS_REF | ThisType::HAS_MUT),
+                lifetime: None,
+            })
+        }
+        (REF, LIFETIME, MUT, THIS) => {
+            cursor.bump(); // `&`
+            let lifetime = try_lifetime(cursor);
+            cursor.bump(); // `mut`
+            cursor.bump(); // 'this'
+            Some(ParameterThis {
+                ty: ty.add(ThisType::HAS_REF | ThisType::HAS_MUT),
+                lifetime,
+            })
+        }
+        _ => None,
+    }
+}
+
+/// `( [this-parameter ,] parameter, ... )`. The `this` parameter is only allowed in a method, and first.
+/// Optional parameters (`name type = default`) must follow all required ones.
+fn parameters<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
+    parser: &mut P,
+    policy: ThisParameter,
+) -> AbortResult<(ParameterThis, Vec<Parameter>)> {
+    let mut index = 0usize;
+    let mut seen_optional = false;
+    let items = list(parser, Symbol::RoundOpen, Symbol::RoundClose, |parser| {
+        let position = index;
+        index += 1;
+
+        if let Some(this) = this_parameter(parser.cursor()) {
+            if policy == ThisParameter::Forbidden || position != 0 {
+                return Err(fault_here(
+                    parser.cursor(),
+                    FaultKind::ThisNotFirstParameter,
+                ));
+            }
+            return Ok(ParameterItem::This(this));
+        }
+
+        let parameter = parameter(parser)?;
+        if parameter.default.is_some() {
+            seen_optional = true;
+        } else if seen_optional {
+            let kind = FaultKind::RequiredAfterOptionalParameter;
+            let span = parameter.name.span;
+            return Err(fault_at(parser.cursor(), kind, span));
+        }
+
+        Ok(ParameterItem::Parameter(parameter))
+    })?;
+
+    let mut this = None;
+    let mut parameters = vec![];
+    for item in items {
+        match item {
+            ParameterItem::This(val) => this = Some(val),
+            ParameterItem::Parameter(parameter) => parameters.push(parameter),
+        }
+    }
+
+    let this = this.unwrap_or_default();
+    Ok((this, parameters))
+}
+
+/// `name type` or `name type = default`
+fn parameter<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
+    parser: &mut P,
+) -> AbortResult<Parameter> {
+    let name = expect_ident(parser.cursor())?;
+    let ty = ty(parser)?;
+    let default = if parser.cursor().eat_symbol(Symbol::Assign) {
+        Some(expression(parser)?)
+    } else {
+        None
+    };
+
+    Ok(Parameter {
+        attributes: Arr::new(),
+        mutable: Mutable::Immut,
+        name,
+        ty,
+        default,
+    })
+}
 
 fn method_block_member<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     parser: &mut P,
@@ -403,18 +481,6 @@ fn function_body<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     }
 }
 
-/// `[vis] [mod] Type :: This . ( [name type] ) body`: a cast definition at the top level of a file.
-pub(crate) fn cast_definition<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
-    parser: &mut P,
-) -> AbortResult<StatementId> {
-    let start = parser.cursor().span();
-    let visibility = visibility(parser.cursor())?;
-    let modifier = function_modifier(parser.cursor());
-    let receiver = ty(parser)?;
-    expect_symbol(parser.cursor(), Symbol::ColonColon)?;
-    cast_rest(parser, start, visibility, modifier, receiver)
-}
-
 /// At `This`: `This . ( [name type] ) body`. Also a member of a method block, where `receiver` is implied.
 fn cast_rest<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     parser: &mut P,
@@ -460,63 +526,4 @@ fn cast_rest<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
 
     let function = parser.alloc_function(Function::new(signature, body));
     Ok(parser.alloc_statement(Spanned::new(StatementKind::Function(function), span)))
-}
-
-/// `[<generics>] ( parameters ) [return type] [where ...]`, after the name. The span is not set yet (it
-/// ends after the body, which the caller parses).
-pub(crate) fn signature_rest<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
-    parser: &mut P,
-    visibility: Visibility,
-    modifier: TypeModifier,
-    name: Ident,
-    receiver: Option<TypeNode>,
-) -> AbortResult<InnerFunctionSignature> {
-    let start = name.span;
-    let mut generics = generics_definition(parser)?;
-    let (this, parameters) = parameters(parser, ThisParameter::allowed_for(receiver.is_some()))?;
-
-    let cursor = parser.cursor();
-    let has_return_type = !cursor.endline_before() && starts_type(cursor.kind());
-    let return_type = if has_return_type {
-        ty(parser)?
-    } else {
-        TypeNode::Internal(InternalType::None)
-    };
-
-    if parser.cursor().at(&TokenKind::Keyword(Keyword::Where)) {
-        where_clause(parser, &mut generics)?;
-    }
-
-    let kind = match receiver {
-        Some(ty) => FunctionKind::Method {
-            ty,
-            this,
-            this_lifetime: None,
-        },
-        None => FunctionKind::Normal,
-    };
-
-    Ok(InnerFunctionSignature {
-        span: start,
-        attributes: Arr::new(),
-        lifetimes: Arr::new(),
-        name,
-        kind,
-        modifier,
-        generics: Arr::from_vec(generics),
-        parameters: Arr::from_vec(parameters),
-        return_type,
-        visibility,
-    })
-}
-
-/// The span from `start` to the end of the last consumed token.
-pub(crate) fn span_since<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
-    parser: &mut P,
-    start: Span,
-) -> Span {
-    match parser.cursor().prev_span() {
-        Some(end) => start.combine(end),
-        None => start,
-    }
 }

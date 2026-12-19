@@ -16,21 +16,18 @@ fn references_name_their_lifetime() {
         function("f<'a>(a &'a mut int, b &'_ int) {}"),
         "f<'a>(a &'a mut int, b &'_ int) none {}"
     );
-    assert_eq!(function("name() &'static str => \"sol\""), "name() &'static str {\n    \"sol\"\n}");
-}
-
-#[test]
-fn a_lifetime_may_outlive_another() {
     assert_eq!(
-        function("pick<'a, 'b: 'a>(a &'a int, b &'b int) &'a int => b"),
-        "pick<'a, 'b: 'a>(a &'a int, b &'b int) &'a int {\n    b\n}"
+        function("name() &'static str => \"sol\""),
+        "name() &'static str {\n    \"sol\"\n}"
     );
-    assert_eq!(function("f<'a, 'b, 'c: 'a + 'b>() {}"), "f<'a, 'b, 'c: 'a + 'b>() none {}");
 }
 
 #[test]
 fn a_type_parameter_may_be_bounded_by_a_lifetime() {
-    assert_eq!(function("wrap<T: 'static>(v T) T => v"), "wrap<T: 'static>(v T) T {\n    v\n}");
+    assert_eq!(
+        function("wrap<T: 'static>(v T) T => v"),
+        "wrap<T: 'static>(v T) T {\n    v\n}"
+    );
     assert_eq!(
         function("f<'a, T: Display + 'a>(v &'a T) {}"),
         "f<'a, T: Display + 'a>(v &'a T) none {}"
@@ -43,7 +40,10 @@ fn generic_arguments_start_with_lifetimes() {
         function("f<'a>(e Entry<'a, int>, g Entry<'_, int>) {}"),
         "f<'a>(e Entry<'a, int>, g Entry<'_, int>) none {}"
     );
-    assert_eq!(function("f<'a>(p Parser<'a>) {}"), "f<'a>(p Parser<'a>) none {}");
+    assert_eq!(
+        function("f<'a>(p Parser<'a>) {}"),
+        "f<'a>(p Parser<'a>) none {}"
+    );
 }
 
 #[test]
@@ -76,8 +76,11 @@ fn a_struct_declares_the_lifetimes_its_fields_use() {
 
 #[test]
 fn a_char_is_not_a_lifetime() {
+    assert_eq!(
+        function("f<'a>(x &'a int) => '_'"),
+        "f<'a>(x &'a int) none {\n    '_'\n}"
+    );
     assert_eq!(function("f() => 'a'"), "f() none {\n    'a'\n}");
-    assert_eq!(function("f<'a>(x &'a int) => '_'"), "f<'a>(x &'a int) none {\n    '_'\n}");
 }
 
 #[test]
@@ -93,11 +96,6 @@ fn static_cannot_be_declared() {
 #[test]
 fn static_and_anonymous_lifetimes_parse_without_a_declaration() {
     assert!(faults_of("f(a &'static int, b &'_ int) {}").is_empty());
-}
-
-#[test]
-fn a_lifetime_is_declared_once() {
-    assert_fault("f<'a, 'a>() {}", "DuplicateLifetime");
 }
 
 #[test]

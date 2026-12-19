@@ -109,7 +109,7 @@ fn display_backtrace(
     backtrace: &Backtrace,
     mode: DisplayErrorMode,
 ) -> std::fmt::Result {
-    const MAX: usize = 10;
+    const MAX: usize = 20;
 
     let with_color = mode.contains(DisplayErrorMode::WITH_COLOR);
     if with_color {

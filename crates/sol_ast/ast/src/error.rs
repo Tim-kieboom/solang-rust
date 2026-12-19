@@ -296,6 +296,9 @@ pub enum FaultKind {
 
     #[error("internal error mutex failed: {0}")]
     Mutex(Box<str>),
+
+    #[error("not yet implemented: {0}")]
+    Todo(String),
 }
 
 #[derive(Debug, Clone, Error, serde::Serialize, serde::Deserialize)]

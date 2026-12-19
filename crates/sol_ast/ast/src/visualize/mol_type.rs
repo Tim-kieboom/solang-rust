@@ -1,5 +1,5 @@
 use crate::{
-    ArrayKind, TypeNode,
+    ArrayKind, GenericTypeKind, TypeNode,
     visualize::{Visualize, Visualizer},
 };
 
@@ -8,24 +8,17 @@ impl Visualize for TypeNode {
         match self {
             TypeNode::Custom(name) => v.write(name),
             TypeNode::Internal(ty) => v.write(ty.as_str()),
-            TypeNode::Generic {
-                name,
-                lifetimes,
-                args,
-            } => {
+            TypeNode::Generic { name, args } => {
                 v.write(name);
                 v.write("<");
-                for (i, lifetime) in lifetimes.iter().enumerate() {
+                for (i, arg) in args.iter().enumerate() {
                     if i > 0 {
                         v.write(", ");
                     }
-                    lifetime.visualize(v);
-                }
-                for (i, arg) in args.iter().enumerate() {
-                    if i > 0 || !lifetimes.is_empty() {
-                        v.write(", ");
+                    match arg {
+                        GenericTypeKind::Type(type_node) => v.ty(type_node),
+                        GenericTypeKind::Lifetime(lifetime) => lifetime.visualize(v),
                     }
-                    v.ty(arg);
                 }
                 v.write(">");
             }

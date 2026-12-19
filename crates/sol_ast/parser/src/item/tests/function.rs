@@ -1,7 +1,7 @@
 use crate::item::function::*;
 use crate::tests::{Run, run};
 use crate::{AbortResult, HasCursor};
-use ast::{StatementId, ThisType, Visibility};
+use ast::{ParameterThis, StatementId, ThisType, Visibility};
 use utils::fault::FaultMode;
 
 struct Outcome {
@@ -454,19 +454,18 @@ fn visibility_forms() {
 #[test]
 fn this_parameter_forms() {
     let parse = |source: &str| run(source, |parser| this_parameter(parser.cursor())).result;
+    let new = |ty: ThisType| Some(ParameterThis { ty, lifetime: None });
 
-    assert_eq!(parse("this"), Some(ThisType::HAS_THIS));
+    assert_eq!(parse("this"), new(ThisType::HAS_THIS));
     assert_eq!(
         parse("&this"),
-        Some(ThisType::HAS_THIS.add(ThisType::HAS_REF))
+        new(ThisType::HAS_THIS.add(ThisType::HAS_REF))
     );
     assert_eq!(
         parse("&mut this"),
-        Some(
-            ThisType::HAS_THIS
-                .add(ThisType::HAS_REF)
-                .add(ThisType::HAS_MUT)
-        )
+        new(ThisType::HAS_THIS
+            .add(ThisType::HAS_REF)
+            .add(ThisType::HAS_MUT))
     );
     assert_eq!(parse("a"), None);
     assert_eq!(parse("&a"), None);

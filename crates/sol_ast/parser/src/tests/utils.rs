@@ -2,8 +2,9 @@
 
 use ast::{
     ArrayKind, Body, BodyId, DeclareKind, DeclarePattern, Expression, ExpressionId, ExpressionKind,
-    Fault, Function, FunctionId, FunctionKind, Spanned, Statement, StatementId, StatementKind,
-    ThisType, TypeModifier, TypeNode, VariablePattern, VariantKind, Visibility,
+    Fault, Function, FunctionId, FunctionKind, Generic, GenericType, Spanned, Statement,
+    StatementId, StatementKind, ThisType, TypeModifier, TypeNode, VariablePattern, VariantKind,
+    Visibility,
 };
 use tokenizer::{
     Cursor,
@@ -103,12 +104,17 @@ impl<'source, 'sinks> Host<'source, 'sinks> {
                 let generics: Vec<_> = node
                     .generics
                     .iter()
-                    .map(|generic| {
-                        let bounds: Vec<_> = generic.bounds.iter().map(show_type).collect();
-                        if bounds.is_empty() {
-                            generic.name.as_str().to_string()
-                        } else {
-                            format!("{}:{}", generic.name.as_str(), bounds.join("+"))
+                    .map(|generic| match generic {
+                        Generic::Type(GenericType { name, bounds, .. }) => {
+                            let bounds: Vec<_> = bounds.iter().map(show_type).collect();
+                            if bounds.is_empty() {
+                                name.as_str().to_string()
+                            } else {
+                                format!("{}:{}", name.as_str(), bounds.join("+"))
+                            }
+                        }
+                        Generic::Lifetime(lifetime) => {
+                            format!("'{}", lifetime.name.as_str())
                         }
                     })
                     .collect();
@@ -265,12 +271,17 @@ impl<'source, 'sinks> Host<'source, 'sinks> {
             let generics: Vec<_> = signature
                 .generics
                 .iter()
-                .map(|generic| {
-                    let bounds: Vec<_> = generic.bounds.iter().map(show_type).collect();
-                    if bounds.is_empty() {
-                        generic.name.as_str().to_string()
-                    } else {
-                        format!("{}:{}", generic.name.as_str(), bounds.join("+"))
+                .map(|generic| match generic {
+                    Generic::Type(GenericType { name, bounds, .. }) => {
+                        let bounds: Vec<_> = bounds.iter().map(show_type).collect();
+                        if bounds.is_empty() {
+                            name.as_str().to_string()
+                        } else {
+                            format!("{}:{}", name.as_str(), bounds.join("+"))
+                        }
+                    }
+                    Generic::Lifetime(lifetime) => {
+                        format!("'{}", lifetime.name.as_str())
                     }
                 })
                 .collect();
@@ -339,15 +350,15 @@ pub fn show_type(ty: &TypeNode) -> String {
     match ty {
         TypeNode::Custom(name) => name.to_string(),
         TypeNode::Internal(internal) => internal.as_str().to_string(),
-        TypeNode::Generic {
-            name,
-            lifetimes,
-            args,
-        } => {
-            let lifetimes = lifetimes
+        TypeNode::Generic { name, args } => {
+            let args: Vec<_> = args
                 .iter()
-                .map(|lifetime| format!("'{}", lifetime.name.as_str()));
-            let args: Vec<_> = lifetimes.chain(args.iter().map(show_type)).collect();
+                .map(|generic| match generic {
+                    ast::GenericTypeKind::Type(type_node) => show_type(type_node),
+                    ast::GenericTypeKind::Lifetime(lifetime) => format!("'{}", lifetime.name),
+                })
+                .collect();
+
             format!("{}<{}>", &**name, args.join(","))
         }
         TypeNode::Ref {
@@ -650,16 +661,16 @@ fn this_parameter_text(signature: &ast::InnerFunctionSignature) -> Option<String
     let FunctionKind::Method { this, .. } = &signature.kind else {
         return None;
     };
-    if !this.contains(ThisType::HAS_THIS) {
+    if !this.ty.contains(ThisType::HAS_THIS) {
         return None;
     }
 
-    let reference = if this.contains(ThisType::HAS_REF) {
+    let reference = if this.ty.contains(ThisType::HAS_REF) {
         "&"
     } else {
         ""
     };
-    let mutable = if this.contains(ThisType::HAS_MUT) {
+    let mutable = if this.ty.contains(ThisType::HAS_MUT) {
         "mut "
     } else {
         ""

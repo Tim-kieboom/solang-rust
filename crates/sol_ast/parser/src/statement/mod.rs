@@ -175,11 +175,20 @@ pub(crate) fn arrow_body<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
 fn expression_statement<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     parser: &mut P,
 ) -> AbortResult<StatementId> {
+    let internal_type = match parser.cursor().kind() {
+        TokenKind::InternalType(val) => Some(*val),
+        _ => None,
+    };
     let left = expression(parser)?;
 
     if matches!(parser.cursor().kind(), TokenKind::Symbol(Symbol::Declare)) {
         let span = parser.cursor().span();
-        let kind = FaultKind::DeclareTargetNotPattern;
+        let kind = if let Some(ty) = internal_type {
+            FaultKind::ReservedTypeName(ty.as_str().into())
+        } else {
+            FaultKind::DeclareTargetNotPattern
+        };
+
         return Err(fault_at(parser.cursor(), kind, span));
     }
 

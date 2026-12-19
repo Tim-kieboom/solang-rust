@@ -63,10 +63,25 @@ pub(crate) fn expect_symbol(cursor: &mut FaultCursor, symbol: Symbol) -> AbortRe
 
 /// Consumes an identifier, or records a fault and returns `Abort` (nothing consumed).
 pub(crate) fn expect_ident(cursor: &mut FaultCursor) -> AbortResult<Ident> {
-    if matches!(cursor.kind(), TokenKind::Ident(_))
-        && let TokenKind::Ident(ident) = cursor.bump().kind
-    {
-        return Ok(ident);
+    match cursor.kind() {
+        TokenKind::InternalType(ty) => {
+            let ty = *ty;
+            let span = cursor.span();
+            let kind = FaultKind::ReservedTypeName(ty.as_str().into());
+            return Err(fault_at(cursor, kind, span));
+        }
+        TokenKind::Keyword(keyword) => {
+            let keyword = *keyword;
+            let span = cursor.span();
+            let kind = FaultKind::ReservedKeyword(keyword.as_str().into());
+            return Err(fault_at(cursor, kind, span));
+        }
+        TokenKind::Ident(_) => {
+            if let TokenKind::Ident(ident) = cursor.bump().kind {
+                return Ok(ident.clone());
+            }
+        }
+        _ => (),
     }
 
     if at_invalid(cursor) {

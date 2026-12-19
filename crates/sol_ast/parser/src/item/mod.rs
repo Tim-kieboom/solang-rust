@@ -2,6 +2,7 @@
 
 mod declaration;
 mod function;
+mod function_helpers;
 mod import;
 
 #[cfg(test)]

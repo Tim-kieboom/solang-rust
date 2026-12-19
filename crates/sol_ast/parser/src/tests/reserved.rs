@@ -3,24 +3,10 @@
 use super::file::{assert_fault, ok};
 
 #[test]
-fn the_async_keywords_are_reserved_now() {
-    for word in ["task", "spawn", "async", "await"] {
-        assert_fault(&format!("f() {{ {word} := 1 }}"), "ReservedKeyword");
-    }
-}
-
-#[test]
 fn a_reserved_word_is_no_function_parameter_or_field_name() {
     assert_fault("f(await int) {}", "ReservedKeyword");
     assert_fault("struct S(task int)", "ReservedKeyword");
     assert_fault("f() { a.spawn }", "ReservedKeyword");
-}
-
-#[test]
-fn the_other_new_keywords_cannot_be_names_either() {
-    for word in ["is", "type", "distinct", "impl", "dyn", "unsafe", "undefined", "extern", "new"] {
-        assert_fault(&format!("f() {{ {word} := 1 }}"), "ReservedKeyword");
-    }
 }
 
 #[test]

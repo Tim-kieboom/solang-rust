@@ -1,5 +1,5 @@
 use ast::{AssignOperator, BinaryOperatorKind, Expression, ExpressionId};
-use tokenizer::token::{TokenKind, symbol::Symbol};
+use tokenizer::token::{TokenKind, internal_type::InternalType, symbol::Symbol};
 use utils::span::Span;
 
 use crate::{AbortResult, HasCursor};
@@ -76,4 +76,35 @@ pub(super) fn is_range_operator(kind: &TokenKind) -> bool {
 pub(super) fn negate(value: u128) -> Option<i64> {
     let signed = i128::try_from(value).ok()?;
     i64::try_from(-signed).ok()
+}
+
+/// Whether an integer literal fits the type of its suffix. `negative` is a `-` folded into the literal
+/// (GRAMMAR 1.1): the minimum of a signed type (`-128i8`) is only reachable that way. `uint` and `int` are
+/// 64 bits. Suffixes that are not integer types (`f32`, ..) always fit.
+pub(super) fn fits_suffix(value: u128, suffix: InternalType, negative: bool) -> bool {
+    let (bits, signed) = match suffix {
+        InternalType::U8 => (8, false),
+        InternalType::U16 => (16, false),
+        InternalType::U32 => (32, false),
+        InternalType::U64 | InternalType::Uint => (64, false),
+        InternalType::U128 => (128, false),
+        InternalType::I8 => (8, true),
+        InternalType::I16 => (16, true),
+        InternalType::I32 => (32, true),
+        InternalType::I64 | InternalType::Int => (64, true),
+        InternalType::I128 => (128, true),
+        _ => return true,
+    };
+
+    if !signed {
+        return !negative && (bits == 128 || value < 1u128 << bits);
+    }
+
+    // `-2^(bits - 1)..=2^(bits - 1) - 1`
+    let magnitude_limit = 1u128 << (bits - 1);
+    if negative {
+        value <= magnitude_limit
+    } else {
+        value < magnitude_limit
+    }
 }

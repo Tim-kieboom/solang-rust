@@ -1,17 +1,21 @@
 //! Primary expressions (GRAMMAR 5): what a unary/binary/postfix chain is built from.
 
 use ast::{
-    DeclarePattern, ExpressionId, ExpressionKind, FaultKind, FieldValue, For, ForKind, If,
-    IfBranch, Lifetime, StructLiteral, TypeNode, VariablePattern,
+    DeclarePattern, ExpressionId, ExpressionKind, FaultKind, FieldValue, For, ForKind,
+    GenericTypeKind, If, IfBranch, Lifetime, StructLiteral, TypeNode, VariablePattern,
 };
-use tokenizer::token::{DocKind, Ident, Literal, TokenKind, keyword::Keyword, symbol::Symbol};
+use tokenizer::token::{
+    DocKind, Ident, Literal, NumberValue, SuffixedNumber, TokenKind, keyword::Keyword, symbol::Symbol,
+};
 use utils::collections::array::Arr;
 
 use crate::file::FileParser;
+use super::fits_suffix;
+use crate::ty::generic_arguments_type_only;
 use crate::{
-    AbortResult, ExpressionHost, HasCursor, StructLiterals, attribute, binding_pattern, block,
+    AbortResult, ExpressionHost, HasCursor, Report, StructLiterals, attribute, binding_pattern, block,
     call_args, expect_ident, expect_symbol, expected, expression, fault_at, fault_here,
-    generic_args_follow, is_discard, list, match_expression, type_arguments,
+    generic_args_follow, is_discard, list, match_expression,
 };
 
 impl<'source, 'sinks> FileParser<'source, 'sinks> {
@@ -23,6 +27,16 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
             TokenKind::Lifetime(label) => self.labeled_expression(Lifetime::new(label)),
             TokenKind::Literal(literal) => {
                 self.cursor.bump();
+                if let Literal::Suffixed(SuffixedNumber {
+                    value: NumberValue::Uint(value),
+                    suffix,
+                }) = &literal
+                    && !fits_suffix(*value, *suffix, false)
+                {
+                    let kind = FaultKind::IntegerOutOfRange;
+                    return Err(self.cursor.faults_mut().error(kind, start));
+                }
+
                 Ok(self.alloc_kind(ExpressionKind::Literal(literal), start))
             }
             TokenKind::Keyword(keyword) => self.keyword_primary(keyword),
@@ -111,12 +125,11 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
 
         let mut generics = Arr::new();
         if cursor.at_symbol(Symbol::Lesser) && generic_args_follow(cursor) {
-            generics = type_arguments(self)?;
+            generics = generic_arguments_type_only(self)?;
             if self.at_cast_use() {
                 let ty = TypeNode::Generic {
                     name: name.str,
-                    lifetimes: Arr::new(),
-                    args: generics,
+                    args: generics.into_iter().map(GenericTypeKind::Type).collect(),
                 };
                 return self.cast_use(ty, start);
             }

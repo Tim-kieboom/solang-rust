@@ -1,5 +1,6 @@
 use crate::{
-    Function, FunctionKind, Generic, InnerFunctionSignature, Parameter, ThisType,
+    Function, FunctionKind, Generic, GenericType, InnerFunctionSignature, Parameter, ParameterThis,
+    ThisType,
     visualize::{Visualize, Visualizer, declaration::generics},
 };
 
@@ -22,8 +23,7 @@ impl<'a> Visualizer<'a> {
         }
 
         // `int.name(this, a int)` for methods, `name(a int)` otherwise
-        let mut this = ThisType::NONE;
-        let mut this_lifetime = None;
+        let mut this = ParameterThis::default();
         match &signature.kind {
             FunctionKind::Normal => (),
             // `Data.(name str)`: the return type is the type itself
@@ -39,17 +39,12 @@ impl<'a> Visualizer<'a> {
                 self.write(")");
                 return;
             }
-            FunctionKind::Method {
-                ty,
-                this: flags,
-                this_lifetime: lifetime,
-            } => {
+            FunctionKind::Method { ty, this: flags } => {
                 if with_receiver {
                     self.ty(ty);
                     self.write("::");
                 }
                 this = flags.clone();
-                this_lifetime = lifetime.clone();
             }
         }
 
@@ -58,15 +53,15 @@ impl<'a> Visualizer<'a> {
         self.write("(");
 
         let mut first = true;
-        if this.contains(ThisType::HAS_THIS) {
-            if this.contains(ThisType::HAS_REF) {
+        if this.ty.contains(ThisType::HAS_THIS) {
+            if this.ty.contains(ThisType::HAS_REF) {
                 self.write("&");
-                if let Some(lifetime) = &this_lifetime {
+                if let Some(lifetime) = &this.lifetime {
                     lifetime.visualize(self);
                     self.write(" ");
                 }
             }
-            if this.contains(ThisType::HAS_MUT) {
+            if this.ty.contains(ThisType::HAS_MUT) {
                 self.write("mut ");
             }
             self.write("this");
@@ -87,8 +82,20 @@ impl<'a> Visualizer<'a> {
 
 impl Visualize for Generic {
     fn visualize(&self, v: &mut Visualizer<'_>) {
-        v.write(self.name.as_str());
-        v.bounds(&self.bounds, &self.lifetime_bounds);
+        match self {
+            Generic::Type(GenericType {
+                name,
+                bounds,
+                lifetime_bounds,
+            }) => {
+                v.write(name.as_str());
+                v.bounds(&bounds, &lifetime_bounds);
+            }
+            Generic::Lifetime(lifetime) => {
+                v.write("'");
+                v.write(lifetime.name.as_str())
+            }
+        }
     }
 }
 

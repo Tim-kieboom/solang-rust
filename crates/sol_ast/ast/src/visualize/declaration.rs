@@ -42,8 +42,7 @@ pub(super) fn generics(
             v.write(", ");
         }
 
-        v.write(generic.name.as_str());
-        v.bounds(&generic.bounds, &generic.lifetime_bounds);
+        generic.visualize(v);
     }
     v.write(">");
 }
