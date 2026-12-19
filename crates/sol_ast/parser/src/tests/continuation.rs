@@ -1,7 +1,7 @@
 //! Line continuation (GRAMMAR 1.2, O23): a line that starts with a binary-only operator continues the
 //! previous line. Operators with a prefix form (`-` `+` `*` `&` `!` `..`) never do.
 
-use super::file::{faults_of, ok};
+use super::file::ok;
 
 #[test]
 fn a_line_starting_with_logical_and_continues_the_previous_line() {
@@ -65,6 +65,7 @@ fn a_trailing_operator_continues_onto_the_next_line() {
 }
 
 #[test]
-fn a_leading_operator_with_nothing_to_continue_is_still_a_fault() {
-    assert!(!faults_of("f() {\n && b\n}").is_empty());
+fn a_leading_double_reference_with_nothing_to_continue_is_still_a_reference() {
+    // `&&x` is a reference to a reference (5.2): at the start of a block there is no line to continue
+    assert_eq!(ok("f() {\n &&b\n}"), "f() none {\n    &&b\n}");
 }

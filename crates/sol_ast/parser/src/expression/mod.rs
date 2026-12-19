@@ -14,7 +14,7 @@ pub(crate) use super::expression::helpers::*;
 pub(crate) use match_expression::match_expression;
 
 use ast::{
-    Argument, Assoc, Expression, ExpressionId, ExpressionKind, FaultKind, Spanned,
+    Argument, Assoc, BinaryOperatorKind, Expression, ExpressionId, ExpressionKind, FaultKind, Spanned,
     UnaryOperatorKind,
 };
 use tokenizer::token::{
@@ -71,7 +71,9 @@ pub(crate) fn expression<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
 
 /// Precedence climbing over the binary operators of `ast`, operators of at least `min`.
 ///
-/// - a token with `endline_before` ends the expression (a line starting with an operator is a new statement);
+/// - a token with `endline_before` ends the expression, unless it is a binary-only operator: a line may start
+///   with `&&` `||` `==` `<` ... and continues the previous line (GRAMMAR 1.2). Operators with a prefix form
+///   (`-` `+` `*` `&` `..`) start a new statement;
 /// - the right operand may start on the next line (a newline after an operator is ignored);
 /// - non-chainable operators (`a < b < c`) are a fault.
 pub(crate) fn binary<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
@@ -81,13 +83,13 @@ pub(crate) fn binary<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
     let mut left = unary(parser)?;
     loop {
         let cursor = parser.cursor();
-        if cursor.endline_before() {
-            break;
-        }
-
         let Some(kind) = binary_operator(cursor.kind()) else {
             break;
         };
+
+        if cursor.endline_before() && !continues_line(kind) {
+            break;
+        }
 
         let precedence = kind.precedence();
         if precedence < min {
@@ -117,6 +119,18 @@ pub(crate) fn binary<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
     }
 
     Ok(left)
+}
+
+/// Whether a line may start with this operator and continue the previous line: only the operators
+/// that have no prefix form (GRAMMAR 1.2). `a\n-b` is two statements, `a\n&& b` is one.
+fn continues_line(kind: BinaryOperatorKind) -> bool {
+    !matches!(
+        kind,
+        BinaryOperatorKind::Add
+            | BinaryOperatorKind::Sub
+            | BinaryOperatorKind::Mul
+            | BinaryOperatorKind::And
+    )
 }
 
 /// Prefix operators `-` `!` `&` `&mut` `*`, then a postfix chain. A `-` that directly touches a number is a
