@@ -145,6 +145,10 @@ impl Ident {
         }
     }
 
+    pub fn starts_with_capital(&self) -> bool {
+        self.as_str().chars().next().is_some_and(char::is_uppercase)
+    }
+
     pub fn as_str(&self) -> &str {
         &self.str
     }

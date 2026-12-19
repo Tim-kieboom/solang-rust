@@ -336,6 +336,28 @@ pub fn show_pattern(pattern: &DeclarePattern) -> String {
             let items: Vec<_> = items.iter().map(show_pattern).collect();
             format!("({})", items.join(","))
         }
+        DeclareKind::TupleStruct { name, fields, rest } => {
+            let mut items: Vec<_> = fields.iter().map(show_pattern).collect();
+            if *rest {
+                items.push("..".to_string());
+            }
+            format!("{}({})", name.as_str(), items.join(","))
+        }
+        DeclareKind::Struct {
+            name,
+            generics,
+            fields,
+            rest,
+        } => {
+            let generics: Vec<_> = generics.iter().map(show_type).collect();
+            let generics = if generics.is_empty() {
+                String::new()
+            } else {
+                format!("<{}>", generics.join(","))
+            };
+            format!("{}{generics}{}", name.as_str(), show_field_patterns(fields, *rest))
+        }
+        DeclareKind::NamedTuple { fields, rest } => show_field_patterns(fields, *rest),
     };
     let ty = pattern
         .ty
@@ -343,6 +365,20 @@ pub fn show_pattern(pattern: &DeclarePattern) -> String {
         .map(|ty| format!(":{}", show_type(ty)))
         .unwrap_or_default();
     format!("{modifier}{kind}{ty}")
+}
+
+fn show_field_patterns(fields: &[ast::FieldPattern], rest: bool) -> String {
+    let mut items: Vec<_> = fields
+        .iter()
+        .map(|field| match &field.pattern {
+            Some(pattern) => format!("{}:{}", field.name.as_str(), show_pattern(pattern)),
+            None => field.name.as_str().to_string(),
+        })
+        .collect();
+    if rest {
+        items.push("..".to_string());
+    }
+    format!("{{{}}}", items.join(","))
 }
 
 pub fn show_type(ty: &TypeNode) -> String {

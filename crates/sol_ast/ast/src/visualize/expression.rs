@@ -166,7 +166,7 @@ impl Visualize for Expression {
 
 impl Visualizer<'_> {
     /// `<int, str>`, nothing when there are none
-    fn type_arguments(&mut self, generics: &[crate::TypeNode]) {
+    pub(super) fn type_arguments(&mut self, generics: &[crate::TypeNode]) {
         if generics.is_empty() {
             return;
         }

@@ -85,19 +85,68 @@ impl Visualize for DeclarePattern {
                     if i > 0 {
                         v.write(", ");
                     }
-                    match item.modifier {
-                        TypeModifier::Mut => v.write("mut "),
-                        TypeModifier::Comptime => v.write("const "),
-                        TypeModifier::Immut => (),
-                    }
-                    item.visualize(v);
-                    if let Some(ty) = &item.ty {
-                        v.write(" ");
-                        v.ty(ty);
-                    }
+                    pattern_item(v, item);
                 }
                 v.write(")");
             }
+            DeclareKind::TupleStruct { name, fields, rest } => {
+                v.write(name.as_str());
+                v.write("(");
+                for (index, item) in fields.iter().enumerate() {
+                    if index > 0 {
+                        v.write(", ");
+                    }
+                    pattern_item(v, item);
+                }
+                if *rest {
+                    v.write(if fields.is_empty() { ".." } else { ", .." });
+                }
+                v.write(")");
+            }
+            DeclareKind::Struct {
+                name,
+                generics,
+                fields,
+                rest,
+            } => {
+                v.write(name.as_str());
+                v.type_arguments(generics);
+                field_patterns(v, fields, *rest);
+            }
+            DeclareKind::NamedTuple { fields, rest } => field_patterns(v, fields, *rest),
         }
     }
+}
+
+/// `mut name` / `name` / a nested pattern, with its modifier and type.
+fn pattern_item(v: &mut Visualizer<'_>, item: &DeclarePattern) {
+    match item.modifier {
+        TypeModifier::Mut => v.write("mut "),
+        TypeModifier::Comptime => v.write("const "),
+        TypeModifier::Immut => (),
+    }
+    item.visualize(v);
+    if let Some(ty) = &item.ty {
+        v.write(" ");
+        v.ty(ty);
+    }
+}
+
+/// `{a, b: pattern, ..}`
+fn field_patterns(v: &mut Visualizer<'_>, fields: &[crate::FieldPattern], rest: bool) {
+    v.write("{");
+    for (index, field) in fields.iter().enumerate() {
+        if index > 0 {
+            v.write(", ");
+        }
+        v.write(field.name.as_str());
+        if let Some(pattern) = &field.pattern {
+            v.write(": ");
+            pattern_item(v, pattern);
+        }
+    }
+    if rest {
+        v.write(if fields.is_empty() { ".." } else { ", .." });
+    }
+    v.write("}");
 }

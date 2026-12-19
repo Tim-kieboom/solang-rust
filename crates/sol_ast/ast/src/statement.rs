@@ -120,14 +120,37 @@ pub enum Visibility {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum DeclareKind {
-    /// example `_ := 1`
     Discard,
-    /// example `ident := 1`
     Variable(Ident),
-    /// example `(a, mut b) := ...`; every element is a `Variable` or `Discard` with its own modifier
+    /// `(a, mut b)`
     Tuple(Arr<DeclarePattern>),
-    // todo typed de/contructor `Foo{a, b}` or `Foo{a, b, ...}` or `Some(a)`
+    /// `Wrapper(inner)`, `Triple(first, ..)`: a tuple struct or variant (the name starts uppercase)
+    TupleStruct {
+        name: Ident,
+        fields: Arr<DeclarePattern>,
+        /// a trailing `..`
+        rest: bool,
+    },
+    /// `Run{result, faults: found, ..}` or `Wrapper<int>{inner}`
+    Struct {
+        name: Ident,
+        generics: Arr<TypeNode>,
+        fields: Arr<FieldPattern>,
+        rest: bool,
+    },
+    /// `{id, name: n, ..}`
+    NamedTuple {
+        fields: Arr<FieldPattern>,
+        rest: bool,
+    },
     // todo array de/contructor `[a, b]` or `[a, ...]` or `List.[a, ...]`
+}
+
+/// `name` (binds a variable called `name`) or `name: pattern` in a struct or named tuple pattern.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct FieldPattern {
+    pub name: Ident,
+    pub pattern: Option<DeclarePattern>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

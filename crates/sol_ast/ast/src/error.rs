@@ -213,8 +213,8 @@ pub enum FaultKind {
     #[error("a tuple pattern needs at least one element")]
     EmptyTuplePattern,
 
-    #[error("nested tuple patterns are not supported")]
-    NestedTuplePattern,
+    #[error("a pattern after a name needs at least one field or `..`: `Name(a)`, `Name(..)`")]
+    EmptyConstructorPattern,
 
     #[error("type arguments cannot be empty")]
     EmptyTypeArguments,

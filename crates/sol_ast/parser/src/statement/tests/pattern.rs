@@ -17,6 +17,25 @@ fn show(pattern: &DeclarePattern) -> String {
             let items: Vec<_> = items.iter().map(show).collect();
             format!("({})", items.join(", "))
         }
+        DeclareKind::TupleStruct { name, fields, rest } => {
+            let mut items: Vec<_> = fields.iter().map(show).collect();
+            if *rest {
+                items.push("..".to_string());
+            }
+            format!("{}({})", name.as_str(), items.join(", "))
+        }
+        DeclareKind::Struct {
+            name,
+            generics,
+            fields,
+            rest,
+        } => format!(
+            "{}{}{}",
+            name.as_str(),
+            if generics.is_empty() { "" } else { "<..>" },
+            show_fields(fields, *rest)
+        ),
+        DeclareKind::NamedTuple { fields, rest } => show_fields(fields, *rest),
     };
     let ty = match &pattern.ty {
         None => String::new(),
@@ -25,6 +44,20 @@ fn show(pattern: &DeclarePattern) -> String {
         Some(_) => " <type>".to_string(),
     };
     format!("{modifier}{kind}{ty}")
+}
+
+fn show_fields(fields: &[ast::FieldPattern], rest: bool) -> String {
+    let mut items: Vec<_> = fields
+        .iter()
+        .map(|field| match &field.pattern {
+            Some(pattern) => format!("{}: {}", field.name.as_str(), show(pattern)),
+            None => field.name.as_str().to_string(),
+        })
+        .collect();
+    if rest {
+        items.push("..".to_string());
+    }
+    format!("{{{}}}", items.join(", "))
 }
 
 fn declare(src: &str) -> (String, String) {
@@ -180,15 +213,82 @@ fn a_bad_tuple_element_does_not_lose_the_others() {
 }
 
 #[test]
-fn a_nested_tuple_is_one_fault_and_the_other_elements_survive() {
+fn a_nested_tuple_is_a_pattern_of_its_own() {
     let Run {
         result,
         faults,
         left,
-    } = run("((a, b), c) := x", |p| declare_pattern(p));
-    assert_eq!(faults.len(), 1);
+    } = run("((a, b), mut c) := x", |p| declare_pattern(p));
+    assert!(faults.is_empty(), "{faults:?}");
     assert_eq!(left, ":= x");
-    assert_eq!(result.map(|p| show(&p)).unwrap_or_default(), "(c)");
+    assert_eq!(
+        result.map(|p| show(&p)).unwrap_or_default(),
+        "((a, b), mut c)"
+    );
+}
+
+#[test]
+fn an_uppercase_name_before_brackets_is_a_destructure() {
+    for (src, shown) in [
+        ("Wrapper(inner) := x", "Wrapper(inner)"),
+        ("Triple(first, ..) := x", "Triple(first, ..)"),
+        ("Unit(..) := x", "Unit(..)"),
+        ("Run{result, faults: found, ..} := x", "Run{result, faults: found, ..}"),
+        ("Wrapper<int>{inner} := x", "Wrapper<..>{inner}"),
+        ("{id, name: n} := x", "{id, name: n}"),
+    ] {
+        let Run {
+            result,
+            faults,
+            left,
+        } = run(src, |p| declare_pattern(p));
+        assert!(faults.is_empty(), "{src}: {faults:?}");
+        assert_eq!(left, ":= x", "{src}");
+        assert_eq!(result.map(|p| show(&p)).unwrap_or_default(), shown, "{src}");
+    }
+}
+
+#[test]
+fn a_lowercase_or_const_name_before_parentheses_is_a_variable_with_a_type() {
+    let Run { result, left, .. } = run("pair (int, int) := x", |p| declare_pattern(p));
+    let pattern = result.expect("a pattern");
+    assert!(matches!(pattern.kind, DeclareKind::Variable(_)));
+    assert!(pattern.ty.is_some());
+    assert_eq!(left, ":= x");
+
+    let Run { result, left, .. } = run("const ORIGIN (int, int) := x", |p| declare_pattern(p));
+    let pattern = result.expect("a pattern");
+    assert!(matches!(pattern.kind, DeclareKind::Variable(_)));
+    assert_eq!(pattern.modifier, TypeModifier::Comptime);
+    assert!(pattern.ty.is_some());
+    assert_eq!(left, ":= x");
+}
+
+#[test]
+fn a_rest_must_be_the_last_entry() {
+    // the list recovers per entry, so the pattern is still returned
+    let Run { faults, .. } = run("Triple(.., last) := x", |p| declare_pattern(p));
+    assert!(matches!(faults[0].kind, FaultKind::RestNotLast), "{faults:?}");
+}
+
+#[test]
+fn an_empty_constructor_pattern_is_a_fault() {
+    let r = fails("Wrapper() := x");
+    assert!(matches!(
+        r.faults[0].kind,
+        FaultKind::EmptyConstructorPattern
+    ));
+    fails("{} := x");
+}
+
+#[test]
+fn mut_in_front_of_a_constructor_pattern_is_a_fault() {
+    let r = fails("mut Wrapper(a) := x");
+    assert!(matches!(
+        r.faults[0].kind,
+        FaultKind::MutOnConstructorPattern
+    ));
+    fails("mut {a} := x");
 }
 
 #[test]

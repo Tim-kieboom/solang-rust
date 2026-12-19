@@ -450,12 +450,28 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
             index += 1;
         }
 
-        let after = match cursor.nth(index).kind {
+        let first = cursor.nth(index).kind.clone();
+        let after = match first {
+            // `Wrapper(inner)` and `Run{result, ..}`: skip the brackets after the name
+            TokenKind::Ident(_)
+                if matches!(
+                    cursor.nth(index + 1).kind,
+                    TokenKind::Symbol(Symbol::RoundOpen | Symbol::CurlyOpen)
+                ) =>
+            {
+                match cursor.matching_close_from(index + 1) {
+                    Some(close) => close + 1,
+                    None => return false,
+                }
+            }
             TokenKind::Ident(_) => index + 1,
-            TokenKind::Symbol(Symbol::RoundOpen) => match cursor.matching_close_from(index) {
-                Some(close) => close + 1,
-                None => return false,
-            },
+            // `(a, b)` and `{id, name: n}`
+            TokenKind::Symbol(Symbol::RoundOpen | Symbol::CurlyOpen) => {
+                match cursor.matching_close_from(index) {
+                    Some(close) => close + 1,
+                    None => return false,
+                }
+            }
             _ => return false,
         };
 
