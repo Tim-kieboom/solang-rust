@@ -44,6 +44,13 @@ fn run(context: &mut GlobalContext) -> MolResult {
     let mut faults = compiler::compile_faults(&parsed, context);
     let (def_map, collect_faults) = compiler::collect_parsed(&parsed, context, "testMol");
     faults.extend(collect_faults.into_iter().map(compiler::CompileFault::from));
+
+    // slice 1 has no `std` yet: the crate is the only one the imports can reach
+    let mut crates = compiler::Crates::new();
+    if crates.add(def_map.clone()).is_ok() {
+        faults.extend(compiler::check_imports(&crates, context.root()));
+    }
+
     let krate = context.root_crate();
     for fault in &faults {
         eprintln!("{}", fault.display(&krate.files, ERROR_MODE));

@@ -11,3 +11,4 @@ utils = { path = "../utils" }
 parser = { path = "../sol_ast/parser" }
 ast = { path = "../sol_ast/ast" }
 collect = { path = "../sol_ast/collect" }
+resolve = { path = "../sol_ast/resolve" }

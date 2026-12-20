@@ -11,22 +11,22 @@ main()                                      // #0 testMol.main :1
 assignments()                               // #1 testMol.simple.assignments :3
 
 // file src/simple/attributes.sol
-import crate.items
+import crate.NAME
 inlined()                                   // #2 testMol.simple.inlined :6
 stacked()                                   // #3 testMol.simple.stacked :9
-pub struct Tagged(                          // #4 testMol.simple.Tagged :13
-    id,                                     // #5 testMol.simple.Tagged::id :14
-    backtrace,                              // #6 testMol.simple.Tagged::backtrace :16
-    token,                                  // #7 testMol.simple.Tagged::token :17
+pub struct Tagged(                          // #4 testMol.simple.Tagged :15
+    id,                                     // #5 testMol.simple.Tagged::id :16
+    backtrace,                              // #6 testMol.simple.Tagged::backtrace :18
+    token,                                  // #7 testMol.simple.Tagged::token :19
 )
-pub struct Secret(                          // #8 testMol.simple.Secret :19
-    key,                                    // #9 testMol.simple.Secret::key :19
+pub struct Secret(                          // #8 testMol.simple.Secret :21
+    key,                                    // #9 testMol.simple.Secret::key :21
 )
-enum Tagged3(                               // #10 testMol.simple.Tagged3 :22
-    First,                                  // #11 testMol.simple.Tagged3::First :23
-    Second,                                 // #12 testMol.simple.Tagged3::Second :24
+enum Tagged3(                               // #10 testMol.simple.Tagged3 :24
+    First,                                  // #11 testMol.simple.Tagged3::First :25
+    Second,                                 // #12 testMol.simple.Tagged3::Second :26
 )
-inBodies()                                  // #13 testMol.simple.inBodies :28
+inBodies()                                  // #13 testMol.simple.inBodies :30
 
 // file src/simple/calls.sol
 comparisons()                               // #14 testMol.simple.comparisons :3

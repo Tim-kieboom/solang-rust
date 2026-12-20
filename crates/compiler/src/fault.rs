@@ -5,6 +5,7 @@ use std::{fmt::Display, path::Path, sync::Arc};
 
 use ast::{GlobalContext, PathError};
 use collect::CollectFault;
+use resolve::ResolveFault;
 use thiserror::Error;
 use utils::{
     collections::id_arena::IdArena,
@@ -68,6 +69,7 @@ pub enum CompileFault {
     Driver(DriverFault),
     Parse(ast::Fault),
     Collect(CollectFault),
+    Resolve(ResolveFault),
 }
 
 impl CompileFault {
@@ -76,6 +78,7 @@ impl CompileFault {
             Self::Driver(fault) => fault.mode,
             Self::Parse(fault) => fault.mode,
             Self::Collect(fault) => fault.mode,
+            Self::Resolve(fault) => fault.mode,
         }
     }
 
@@ -84,6 +87,7 @@ impl CompileFault {
             Self::Driver(fault) => &fault.span,
             Self::Parse(fault) => &fault.span,
             Self::Collect(fault) => &fault.span,
+            Self::Resolve(fault) => &fault.span,
         }
     }
 
@@ -93,6 +97,7 @@ impl CompileFault {
             Self::Driver(fault) => fault.kind.to_string(),
             Self::Parse(fault) => fault.kind.to_string(),
             Self::Collect(fault) => fault.kind.to_string(),
+            Self::Resolve(fault) => fault.kind.to_string(),
         }
     }
 
@@ -102,6 +107,7 @@ impl CompileFault {
             Self::Driver(fault) => fault.to_display(files, mode).to_string(),
             Self::Parse(fault) => fault.to_display(files, mode).to_string(),
             Self::Collect(fault) => fault.to_display(files, mode).to_string(),
+            Self::Resolve(fault) => fault.to_display(files, mode).to_string(),
         }
     }
 }
@@ -121,6 +127,12 @@ impl From<DriverFault> for CompileFault {
 impl From<CollectFault> for CompileFault {
     fn from(fault: CollectFault) -> Self {
         Self::Collect(fault)
+    }
+}
+
+impl From<ResolveFault> for CompileFault {
+    fn from(fault: ResolveFault) -> Self {
+        Self::Resolve(fault)
     }
 }
 
