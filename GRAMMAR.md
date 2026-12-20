@@ -1685,7 +1685,7 @@ extern "C" (
   which lets the sol name follow sol's naming rules (`cAbs` for `abs`). Items are separated by newlines like an `import ( .. )` list, and comments may sit between them. `#[link("c")]` on the block (or `#![link("c")]` for the file) names the library to link.
 - **`unsafe` is optional and the default is safe.** A foreign function is safe to call unless its declaration says `unsafe`; without the word, calling it needs nothing special, and writing the declaration is the author's promise that it is safe (so mark anything that takes or returns raw pointers, or that can break memory, `unsafe`).
   An `unsafe` one can only be called inside `unsafe { .. }` or an `unsafe` function (5.12, 2.2), as with any `unsafe` function. Visibility is per function (`pub`), default private to the file.
-- **Faults.** A body in a block is `BodyInExternBlock`; `#[extern(..)]` outside a block is `MisplacedExternAttribute`; an ABI other than `"C"` is `UnknownAbi`; a type in a signature that has no C layout is `NotFfiSafe`; a bodiless function outside a block is `MissingBody`.
+- **Faults.** A body in a block is `BodyInExternBlock`; `#[extern(..)]` outside a block is `MisplacedExternAttribute`; an ABI other than `"C"` is `UnknownAbi` (Rust crates are not declared in a block, they come from `Sol.toml`, 5.44); a type in a signature that has no C layout is `NotFfiSafe`; a bodiless function outside a block is `MissingBody`.
 - **Exporting.** `#[export("C")]` (optionally `#[export("C", name("sol_add"))]`) on a function with a body gives it the C calling convention and an unmangled symbol. The same layout rule applies to its signature.
 - **Layout.** `#[repr("C")]` on a struct, union or enum gives the C layout; `enum E as u8 (..)` (2.8) is already a fixed integer. `[N]T`, the integer and float primitives, `bool` and `char` (32 bit) are C-compatible; `str`, `[dyn]T`, `Rc` and trait objects are not.
 - **Pointers.** `*T` is the owned heap pointer (O54), so C pointers are library types in `std.ffi`: `Ptr<T>` and `PtrMut<T>` (read and write only in `unsafe`), `CStr` (borrowed, NUL terminated), `CString` (owned), `Ptr.null()`, `Ptr.isNull()`.
@@ -1702,7 +1702,7 @@ ok   sorter(compareInts)                                              // `compar
 err  sorter(Fn{a, b => a - b})                                       // NotFfiSafe: a sol closure is not a C function pointer
 err  sqrt(2.0)                                                      // calling an `unsafe` foreign function outside `unsafe`
 err  extern "C" ( unsafe sqrt(x f64) f64 { x } )                    // BodyInExternBlock
-err  extern "Rust" ( unsafe f() )                                   // UnknownAbi
+err  extern "Rust" ( unsafe f() )                                   // UnknownAbi: Rust crates come from Sol.toml (5.44)
 err  #[export("C")] pub names() [dyn]str => [dyn]str.()             // NotFfiSafe
 ```
 
@@ -1992,6 +1992,61 @@ err  x := crate                     // PathNotValue
 err  crate.net.connect()            // PackageItemClash, when package `net` and a function `net` both exist in this package
 ```
 
+### 5.44 Rust crates [later]
+
+A Rust crate is used like a sol crate: it is listed in `Sol.toml` and imported by its dependency name. There is **no `extern "Rust"` block** and no hand-written binding; the build generates both sides
+of a bridge from the crate's public API. Rust has no stable binary interface (calling convention, layout of `Vec`/`String`/enums, mangled names and uninstantiated generics all change or do not exist),
+so every call crosses through the C interface of 5.21, while sol type-checks and **borrow-checks the real Rust signature**: lifetimes, `&`/`&mut`, `Send`/`Sync` and `unsafe` carry over, so most calls
+need no `unsafe`.
+
+```
+[dependencies]
+regex = { rust = "1.10" }                       # also { rust = { path = "../shim" } } or { rust = { git = "..", rev = ".." } }; `features = [..]` are the Rust crate's features
+```
+
+```
+ok   import regex.{Regex}
+ok   re := Regex.make(r"\d+").Ok{it}.Err{panic}         // Rust `Regex::new` -> `Regex.make`
+ok   found := re.isMatch("a1")                           // `is_match(&self, haystack: &str) -> bool`
+ok   n := extern.regex.Regex.make("x")                   // full path (5.43) works as for any crate
+```
+
+**How the bridge is built.** For each Rust dependency the build reads the public API (rustdoc's JSON output: items, signatures, lifetimes, bounds), then generates
+
+1. a Rust **shim crate** with one `#[no_mangle] extern "C"` wrapper per function, method and generic instantiation that sol code uses, built with cargo and linked like a `#[link]` library (the MIR interpreter loads it as a shared library and calls it through its host-function table);
+2. the **sol declarations** for that API, overlaid like build-script output (PROJECT.md 5), so the checker sees ordinary items with sol types. They are not written by hand and not visible as source.
+
+Only what the sol code uses is wrapped, so a large crate costs little. A Rust item the bridge cannot map is left out of the generated API; using it is `UnmappedRustItem`, naming the reason.
+
+**Types.** The mapping follows the type table of 3.3:
+
+| Rust | sol | crossing |
+|---|---|---|
+| `bool`, `char`, `i8`..`i128`, `u8`..`u128`, `f32`, `f64`, `usize`, `isize`, `()`, `!` | same names, `uint`, `int`, `none`, `never` | by value |
+| `&'a T`, `&'a mut T`, `&'a [T]`, `&'a str` | `&'a T`, `&'a mut T`, `[&'a]T`, `&'a str` | pointer (and length) |
+| `Option<T>`, `Result<T, E>` | `?T`, `Res<T, E>` | converted by the shim; `Option<&T>` and `Option<Box<T>>` keep the null niche |
+| `Box<T>`, `Box<[T]>`, `Box<str>`, `Vec<T>` | `*T`, `[]T`, `str`, `[dyn]T` | ownership handed over as pointer, length and capacity, rebuilt on the other side |
+| `String` | `str` (the shim calls `into_boxed_str`) | a parameter of type `String` takes a `StringBuilder` |
+| `Rc<T>`, `Arc<T>` | `Rc<T>`, `Arc<T>` | handed over as the raw pointer |
+| a struct or enum with private fields or no `#[repr(C)]` | an **opaque** type with the same name | sol holds it behind `*T` or by value with the size the shim reports; fields are not visible, methods are |
+| a `#[repr(C)]` struct with public fields | a sol struct with the same fields and `#[repr("C")]` | by value |
+| a fieldless enum | `enum` with `as` its repr type (2.8) | by value |
+
+- **Allocator.** Owned values can only cross when both sides free memory with the same allocator. A program that links a Rust crate uses Rust's global allocator for sol as well; a `#[globalAllocator]` (5.32) is then also registered as Rust's `#[global_allocator]` by the shim.
+- **Drop and copy.** Dropping a Rust value in sol calls its `Drop` through the shim; `.copy` calls `Clone` (a Rust type without `Clone` has no `.copy`, a `Copy` type is `AutoCopy`).
+- **Names.** Rust names are mapped by one fixed rule: `snake_case` functions, methods and fields become `camelCase` (`is_match` -> `isMatch`), `new` becomes `make` (O33), and a name that is still a sol keyword gets a trailing `_` (`type` -> `type_`, `match` -> `match_`). Types keep their names; `SCREAMING_SNAKE` constants stay. A clash after mapping is `RustNameClash`; the `Sol.toml` entry may rename items: `rename = { "Regex::new_with" = "makeWith" }`.
+- **Generics.** A generic Rust function or type is instantiated by the bridge **for each set of type arguments sol uses**, so `Vec<u8>` or `HashMap<String, u32>` work. Type arguments must be Rust types or primitives in the first version; a sol type as a type argument (`Vec<MySolStruct>`) needs a Rust mirror type and is `SolTypeInRustGeneric` until that exists.
+- **Traits.** Rust traits appear as sol traits; calling their methods on Rust types goes through the shim. A **sol type implementing a Rust trait** (an `Iterator`, `std::io::Read`, a callback trait) is done by a generated Rust adapter that holds a sol vtable; sol closures passed as `impl Fn(..)` use the same adapter. Both arrive after plain calls work.
+- **Panics.** Every shim call is wrapped in `catch_unwind`: a Rust panic becomes a sol panic with the same message and the location of the sol call (5.30). A sol panic inside a sol closure called from Rust is caught in the adapter and resumed on the sol side; unwinding never crosses the boundary.
+- **Not available.** Rust macros (`println!`, `vec!`), proc-macro derives on sol types (sol's implicit traits replace them, 5.14), `Pin`, `async fn` and futures (two runtimes would have to cooperate), and `const fn` in sol `const` code (5.29: the shim is not available at compile time).
+- **Faults:** `UnmappedRustItem`, `RustNameClash`, `SolTypeInRustGeneric`, `RustBuildFailed` (cargo or rustdoc failed; their output is shown), `RustToolchainMissing`.
+
+```
+err  extern "Rust" ( f() )                          // UnknownAbi: Rust crates come from Sol.toml, never from a block
+err  re.as_str()                                     // UnknownName: the mapped name is `asStr`
+err  m := indexmap.IndexMap<int, MyStruct>.make()     // SolTypeInRustGeneric: `MyStruct` is a sol type
+```
+
 ## 6. Disambiguation rules (the parser has to be deterministic here)
 
 Statements that begin with an identifier are the hard part. The parser **never backtracks**; it uses these rules:
@@ -2218,8 +2273,9 @@ Early questions (all decided):
 - **O107** *`#[noBaseCast]`* on a `distinct` declaration turns off its default cast to the base type (2.10).
 - **O108** *Clean-up:* statement rule 2 needs the `:=` after the scanned type (section 6); structs are built only with struct literals `Type{..}` (5.15, 5.38); global constants are SCREAMING_SNAKE_CASE in the examples (2.5); section 3 is ordered 3.1, 3.2, 3.3; Rust-only spellings (`&[u8]`, `impl .. for T`, `Box`, `.clone()`) replaced by sol syntax.
 - **O109** *Package visibility:* packages (folders) have no visibility and are all reachable, also from other crates; only items have visibility, so there is no `mod`-style declaration. A re-export may **widen**: a `pub import` gives the new path the import's visibility, so a `pub(crate)` item can be published under a facade path while its own path stays crate-only (`DoubleExport` lint for a `pub` item that is also re-exported). No package privacy inside a crate: a hard boundary is a separate crate (2, 2.1).
+- **O110** *Rust crates (5.44, later):* a `{ rust = ".." }` dependency in `Sol.toml` is imported like a sol crate; the build generates a Rust shim crate (C-ABI wrappers for what sol uses) and the sol declarations from rustdoc's JSON, so calls cross through the C interface but sol borrow-checks the real Rust signatures; fixed type and name mapping (`snake_case` -> `camelCase`, `new` -> `make`), shared global allocator, generics instantiated per use (Rust type arguments first), panics converted at the boundary, no `extern "Rust"` block, no macros and no async in the first version.
 
 **Open, to discuss later:**
 
-- Nothing. Everything raised so far is decided (O1 to O109). 5.15 to 5.21 are exercised in `testMol/test_syntax/tour` (never compiled); new questions go here.
+- Nothing. Everything raised so far is decided (O1 to O110). 5.15 to 5.21 are exercised in `testMol/test_syntax/tour` (never compiled); new questions go here.
 
