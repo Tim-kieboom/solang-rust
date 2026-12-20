@@ -7,8 +7,10 @@
 #[inline]
 #[cold]
 stacked() int => 1
+
 #[if(test)]
-import crate.items
+import crate.NAME
+
 #[derive(Debug, Clone)]
 pub struct Tagged(
     id int,
