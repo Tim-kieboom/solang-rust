@@ -15,16 +15,15 @@ mod tests;
 use std::path::Path;
 
 use ::collect::{DefMap, SourceUnit, collect_crate};
+pub use ::resolve::Crates;
+pub use ::resolve::visualize::imports_to_code;
+use ::resolve::{Attached, Resolver};
 use ast::{AstContext, CrateId};
 pub use discover::{Mode, SourceFile};
 pub use fault::{CompileFault, DriverFault, DriverFaultKind};
 pub use file_system::{DiskFileSystem, Entry, EntryKind, FileSystem, MemoryFileSystem};
 pub use parse::{ParsedCrate, ParsedFile};
-use resolve::{AddCrateError, ResolveFault, ResolveFaultKind};
-// the registry of the crates a compilation knows, so that a caller does not need the `resolve` crate for it
-pub use ::resolve::Crates;
-pub use ::resolve::visualize::imports_to_code;
-use ::resolve::{Attached, Resolver};
+use resolve::{ResolveFault, ResolveFaultKind};
 use utils::{collections::shared_str::SharedStrFactory, fault::Faultable};
 
 pub struct Compiler {
@@ -51,6 +50,10 @@ impl Compiler {
 
     pub fn crates(&self) -> &Crates {
         &self.crates
+    }
+
+    pub fn shared_str_factory_mut(&mut self) -> &mut SharedStrFactory {
+        &mut self.factory
     }
 
     pub fn parse(&mut self, project: impl AsRef<Path>) -> ParsedCrate {
