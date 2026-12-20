@@ -7,7 +7,8 @@ use resolve::{ResolveFault, ResolveFaultKind};
 use utils::{collections::shared_str::SharedStrFactory, fault::DisplayErrorMode};
 
 use crate::{
-    CompileFault, Crates, MemoryFileSystem, Mode, check_imports, collect_parsed, parse_crate_with,
+    CompileFault, Crates, MemoryFileSystem, Mode, attach_members, check_imports, collect_parsed,
+    parse_crate_with,
 };
 
 struct Checked {
@@ -15,8 +16,8 @@ struct Checked {
     context: GlobalContext,
 }
 
-/// Parses the files as the crate `app`, collects it and checks its imports.
-fn check(files: &[(&str, &str)]) -> Checked {
+/// Parses the files as the crate `app` and collects it.
+fn load(files: &[(&str, &str)]) -> (Crates, GlobalContext) {
     let mut file_system = MemoryFileSystem::new();
     for (path, text) in files {
         file_system.file(format!("<crate>/{path}"), *text);
@@ -36,7 +37,20 @@ fn check(files: &[(&str, &str)]) -> Checked {
 
     let mut crates = Crates::new();
     crates.add(map).expect("one crate");
+    (crates, context)
+}
+
+/// Parses the files as the crate `app`, collects it and checks its imports.
+fn check(files: &[(&str, &str)]) -> Checked {
+    let (crates, context) = load(files);
     let faults = check_imports(&crates, context.root());
+    Checked { faults, context }
+}
+
+/// The same, then attaches the members that no type of their package owns.
+fn attach(files: &[(&str, &str)]) -> Checked {
+    let (crates, context) = load(files);
+    let faults = attach_members(&crates, context.root());
     Checked { faults, context }
 }
 
@@ -143,4 +157,58 @@ fn an_unknown_crate_is_not_found_in_the_registry() {
     let crates = Crates::new();
 
     assert!(check_imports(&crates, GlobalContext::new().root()).is_empty());
+}
+
+// ---- members no type of their package owns ----
+
+#[test]
+fn a_method_of_an_imported_type_attaches_without_faults() {
+    let checked = attach(&[
+        ("src/main.sol", "import crate.shapes.{Point}\nPoint::length(&this) int => 1\nmain() {}"),
+        ("src/shapes/point.sol", "pub struct Point(x int)"),
+    ]);
+
+    assert!(checked.faults.is_empty(), "{:?}", checked.faults);
+}
+
+#[test]
+fn a_method_of_a_type_that_is_not_imported_is_an_unresolved_type() {
+    let checked = attach(&[
+        ("src/main.sol", "Point::length(&this) int => 1\nmain() {}"),
+        ("src/shapes/point.sol", "pub struct Point(x int)"),
+    ]);
+
+    let faults = resolve_faults(&checked);
+    assert_eq!(faults.len(), 1, "{faults:?}");
+    assert!(matches!(
+        &faults[0].kind,
+        ResolveFaultKind::UnresolvedType { name } if &**name == "Point"
+    ));
+}
+
+#[test]
+fn a_public_method_of_a_primitive_is_an_orphan_method() {
+    let checked = attach(&[("src/main.sol", "pub int::double(&this) int => 2\nmain() {}")]);
+
+    let faults = resolve_faults(&checked);
+    assert_eq!(faults.len(), 1, "{faults:?}");
+    assert!(matches!(
+        &faults[0].kind,
+        ResolveFaultKind::OrphanMethod { receiver } if &**receiver == "int"
+    ));
+}
+
+#[test]
+fn a_private_method_of_a_primitive_is_fine() {
+    let checked = attach(&[("src/main.sol", "int::double(&this) int => 2\nmain() {}")]);
+
+    assert!(checked.faults.is_empty(), "{:?}", checked.faults);
+}
+
+#[test]
+fn an_orphan_method_is_reported_at_its_declaration() {
+    let checked = attach(&[("src/main.sol", "main() {}\npub int::double(&this) int => 2")]);
+
+    let fault = &checked.faults[0];
+    assert_eq!(fault.span().start.line, 2);
 }

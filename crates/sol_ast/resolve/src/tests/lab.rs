@@ -3,7 +3,8 @@
 use std::path::Path;
 
 use ast::{
-    Crate, CrateId, GlobalContext, Import, ImportItem, ImportRoot, ImportTarget, Visibility,
+    Crate, CrateId, GlobalContext, Import, ImportItem, ImportRoot, ImportTarget, TypeNode,
+    Visibility,
 };
 use collect::{DefId, DefKind, DefMap, DefMapBuilder, NewDefinition, PackageIndex, Viewer};
 use tokenizer::token::Ident;
@@ -61,6 +62,24 @@ impl Lab {
         self.builder.define_member(
             parent,
             new_definition(kind, name, package, file, Visibility::Pub),
+        )
+    }
+
+    /// A method or cast whose receiver is no type of its own package, written as `text`.
+    pub(crate) fn unattached(
+        &mut self,
+        receiver: TypeNode,
+        text: &str,
+        kind: DefKind,
+        name: &str,
+        package: PackageIndex,
+        file: FileId,
+        visibility: Visibility,
+    ) -> DefId {
+        self.builder.define_unattached_member(
+            SharedStr::new(text),
+            receiver,
+            new_definition(kind, name, package, file, visibility),
         )
     }
 

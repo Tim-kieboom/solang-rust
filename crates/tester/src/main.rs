@@ -49,6 +49,7 @@ fn run(context: &mut GlobalContext) -> MolResult {
     let mut crates = compiler::Crates::new();
     if crates.add(def_map.clone()).is_ok() {
         faults.extend(compiler::check_imports(&crates, context.root()));
+        faults.extend(compiler::attach_members(&crates, context.root()));
     }
 
     let krate = context.root_crate();

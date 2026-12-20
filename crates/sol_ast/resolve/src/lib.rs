@@ -6,6 +6,7 @@
 //! typeck. Names come from the scope of a file (its own items, its imports, then the prelude); imports are resolved
 //! lazily, one name at a time. Locals and the HIR come in later parts.
 
+mod attach;
 mod crates;
 mod fault;
 mod path;
@@ -16,6 +17,7 @@ pub mod visualize;
 #[cfg(test)]
 mod tests;
 
+pub use attach::{Attached, Attachment, Owner};
 pub use crates::{AddCrateError, Crates};
 pub use fault::{ResolveFault, ResolveFaultKind};
 pub use path::{PathRoot, PathSegment, RawPath, ResolvedPath, Resolver};

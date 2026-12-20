@@ -45,7 +45,7 @@ pub struct ResolvedPath {
 /// Looks names up in the [`DefMap`]s of the crates.
 #[derive(Debug, Clone, Copy)]
 pub struct Resolver<'a> {
-    crates: &'a Crates,
+    pub(crate) crates: &'a Crates,
 }
 
 impl<'a> Resolver<'a> {

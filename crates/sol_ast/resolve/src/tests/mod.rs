@@ -1,3 +1,4 @@
+mod attach;
 mod check;
 mod crates;
 mod explicit;

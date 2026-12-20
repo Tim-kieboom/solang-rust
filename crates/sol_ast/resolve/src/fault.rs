@@ -20,6 +20,10 @@ pub enum ResolveFaultKind {
     UnknownName { name: Box<str> },
     #[error("`{name}` is brought in by more than one glob import: import the one you mean by name")]
     AmbiguousName { name: Box<str> },
+    #[error("a method of `{receiver}` is not this crate's to add: make it `pub(crate)` or private, or define it in the crate of `{receiver}`")]
+    OrphanMethod { receiver: Box<str> },
+    #[error("there is no type `{name}` here to add this method to: import it")]
+    UnresolvedType { name: Box<str> },
     #[error("importing `{name}` leads back to this import without ever reaching a declaration")]
     ImportCycle { name: Box<str> },
 }
