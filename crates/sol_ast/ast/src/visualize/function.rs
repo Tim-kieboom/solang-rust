@@ -7,7 +7,7 @@ use crate::{
     },
 };
 
-impl Visualize for Function {
+impl Visualize<Visualizer<'_>> for Function {
     fn visualize(&self, v: &mut Visualizer<'_>) {
         v.signature(&self.signature, true);
         v.write(" ");
@@ -84,7 +84,7 @@ impl<'a> Visualizer<'a> {
     }
 }
 
-impl Visualize for Generic {
+impl Visualize<Visualizer<'_>> for Generic {
     fn visualize(&self, v: &mut Visualizer<'_>) {
         match self {
             Generic::Type(GenericType {
@@ -103,7 +103,7 @@ impl Visualize for Generic {
     }
 }
 
-impl Visualize for Parameter {
+impl Visualize<Visualizer<'_>> for Parameter {
     fn visualize(&self, v: &mut Visualizer<'_>) {
         v.attributes(&self.attributes);
         if self.mutable.is_mut() {

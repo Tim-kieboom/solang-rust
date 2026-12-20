@@ -14,7 +14,7 @@ mod definition;
 mod fault;
 mod map;
 mod path;
-mod print;
+pub mod visualize;
 mod walk;
 #[cfg(test)]
 mod tests;

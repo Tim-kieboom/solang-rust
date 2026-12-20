@@ -3,7 +3,7 @@ use crate::{
     visualize::{Visualize, Visualizer},
 };
 
-impl Visualize for TypeNode {
+impl Visualize<Visualizer<'_>> for TypeNode {
     fn visualize(&self, v: &mut Visualizer<'_>) {
         match self {
             TypeNode::Custom(name) => v.write(name),

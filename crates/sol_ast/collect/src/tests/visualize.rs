@@ -1,7 +1,7 @@
 use super::collect_all;
 
-fn printed(sources: &[(&str, &str)]) -> String {
-    collect_all(sources).printed()
+fn visualized(sources: &[(&str, &str)]) -> String {
+    collect_all(sources).visualized()
 }
 
 /// The code of every line, without the comment at its end, and without the comment-only lines.
@@ -22,13 +22,13 @@ fn comments(text: &str) -> Vec<&str> {
 
 #[test]
 fn the_header_names_the_crate_and_counts_the_definitions() {
-    let text = printed(&[("src/main.sol", "main() {}\nstruct Point(x int)")]);
+    let text = visualized(&[("src/main.sol", "main() {}\nstruct Point(x int)")]);
     assert_eq!(text.lines().next(), Some("// crate app (3 definitions)"));
 }
 
 #[test]
 fn packages_and_files_are_comments() {
-    let text = printed(&[
+    let text = visualized(&[
         ("src/main.sol", "main() {}"),
         ("src/net/client.sol", "pub struct Client(id int)"),
         ("src/net/tcp/socket.sol", "pub struct Socket(id int)"),
@@ -51,18 +51,18 @@ fn packages_and_files_are_comments() {
 
 #[test]
 fn a_line_ends_with_the_id_the_path_and_the_line_in_a_comment() {
-    let text = printed(&[("src/main.sol", "\n\nrun() {}")]);
+    let text = visualized(&[("src/main.sol", "\n\nrun() {}")]);
 
     let line = text
         .lines()
         .find(|line| line.starts_with("run()"))
-        .expect("the function is printed");
+        .expect("the function is visualized");
     assert!(line.ends_with("// #0 app.run :3"), "{line}");
 }
 
 #[test]
 fn the_comments_of_neighbouring_lines_line_up() {
-    let text = printed(&[(
+    let text = visualized(&[(
         "src/main.sol",
         "struct Point(x int, y int)\nrun() {}\npub(crate) const LIMIT := 1",
     )]);
@@ -77,7 +77,7 @@ fn the_comments_of_neighbouring_lines_line_up() {
 
 #[test]
 fn functions_and_constants_are_written_with_their_visibility() {
-    let text = printed(&[(
+    let text = visualized(&[(
         "src/main.sol",
         "run() {}\npub open() {}\npub(this) shared() {}\npub(crate) internal() {}\nconst LIMIT := 1\npub const MAX := 2",
     )]);
@@ -97,7 +97,7 @@ fn functions_and_constants_are_written_with_their_visibility() {
 
 #[test]
 fn a_struct_lists_its_fields_with_their_visibility() {
-    let text = printed(&[(
+    let text = visualized(&[(
         "src/main.sol",
         "pub struct Data(text str, pub shown int, pub(crate) shared int)\nstruct Empty()",
     )]);
@@ -117,7 +117,7 @@ fn a_struct_lists_its_fields_with_their_visibility() {
 
 #[test]
 fn enums_and_unions_list_their_variants_without_a_visibility() {
-    let text = printed(&[(
+    let text = visualized(&[(
         "src/main.sol",
         "pub enum Color(Red, Green)\nunion Shape(Empty, Circle(int))",
     )]);
@@ -139,7 +139,7 @@ fn enums_and_unions_list_their_variants_without_a_visibility() {
 
 #[test]
 fn a_trait_lists_its_methods_in_braces() {
-    let text = printed(&[(
+    let text = visualized(&[(
         "src/main.sol",
         "trait Describe {\n name(&this) str\n describe(&this) str => \"none\"\n}",
     )]);
@@ -152,7 +152,7 @@ fn a_trait_lists_its_methods_in_braces() {
 
 #[test]
 fn methods_and_casts_are_written_as_type_colons_name() {
-    let text = printed(&[(
+    let text = visualized(&[(
         "src/main.sol",
         "struct Counter(count uint)\npub Counter::reset(&mut this) {}\nCounter::This.(count uint) => This{count}",
     )]);
@@ -165,14 +165,14 @@ fn methods_and_casts_are_written_as_type_colons_name() {
 
 #[test]
 fn a_method_that_no_type_claimed_is_written_with_its_receiver() {
-    let text = printed(&[("src/main.sol", "u8::maximum() u8 => 255")]);
+    let text = visualized(&[("src/main.sol", "u8::maximum() u8 => 255")]);
 
     assert_eq!(code(&text), ["u8::maximum()"]);
 }
 
 #[test]
 fn a_method_is_written_in_the_file_it_is_defined_in() {
-    let text = printed(&[
+    let text = visualized(&[
         ("src/types.sol", "pub(this) struct Counter(count uint)"),
         ("src/methods.sol", "Counter::reset(&mut this) {}"),
     ]);
@@ -194,7 +194,7 @@ fn a_method_is_written_in_the_file_it_is_defined_in() {
 
 #[test]
 fn imports_are_written_as_statements_at_the_top_of_their_file() {
-    let text = printed(&[(
+    let text = visualized(&[(
         "src/main.sol",
         "import crate.net\n\
          import crate.net.{this, Tcp as T, Udp}\n\
@@ -219,7 +219,7 @@ fn imports_are_written_as_statements_at_the_top_of_their_file() {
 
 #[test]
 fn files_come_in_the_order_they_were_parsed() {
-    let text = printed(&[("src/b.sol", "second() {}"), ("src/a.sol", "first() {}")]);
+    let text = visualized(&[("src/b.sol", "second() {}"), ("src/a.sol", "first() {}")]);
 
     assert_eq!(code(&text), ["second()", "first()"]);
     assert!(text.find("// file src/b.sol") < text.find("// file src/a.sol"));
@@ -227,7 +227,7 @@ fn files_come_in_the_order_they_were_parsed() {
 
 #[test]
 fn the_names_of_each_package_are_listed_per_namespace_sorted_in_comments() {
-    let text = printed(&[(
+    let text = visualized(&[(
         "src/main.sol",
         "zeta() {}\nalpha() {}\nstruct Point(x int)\nPoint() {}\nenum Color(Red)",
     )]);
@@ -249,5 +249,40 @@ fn printing_twice_gives_the_same_text() {
         ("src/main.sol", "main() {}\nstruct Point(x int)"),
         ("src/b.sol", "Point::length(&this) int => 1"),
     ];
-    assert_eq!(printed(&sources), printed(&sources));
+    assert_eq!(visualized(&sources), visualized(&sources));
+}
+
+#[test]
+fn an_import_is_written_as_the_ast_writes_it() {
+    let collected = collect_all(&[(
+        "src/main.sol",
+        "pub import crate.net.{this, Tcp as T}\nimport .util\nimport crate.a as b\nmain() {}",
+    )]);
+    let text = collected.visualized();
+
+    let mut written = vec![];
+    for record in collected.map.imports() {
+        let mut writer = utils::visualize::Writer::new();
+        ast::visualize::write_import(&mut writer, &record.import);
+        written.push(writer.finish());
+    }
+
+    assert_eq!(written.len(), 3);
+    for line in &written {
+        assert!(
+            text.lines().any(|text_line| text_line == line),
+            "{line:?} is not a line of\n{text}"
+        );
+    }
+}
+
+#[test]
+fn a_definition_comment_starts_at_the_shared_comment_column() {
+    let text = visualized(&[("src/main.sol", "main() {}")]);
+
+    let line = text
+        .lines()
+        .find(|line| line.starts_with("main()"))
+        .expect("the function is printed");
+    assert_eq!(line.find("//"), Some(utils::visualize::COMMENT_COLUMN));
 }

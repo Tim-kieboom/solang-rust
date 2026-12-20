@@ -3,7 +3,7 @@ use crate::{
     visualize::{Visualize, Visualizer},
 };
 
-impl Visualize for File {
+impl Visualize<Visualizer<'_>> for File {
     fn visualize(&self, v: &mut Visualizer<'_>) {
         for attribute in self.attributes.iter() {
             attribute.visualize(v);

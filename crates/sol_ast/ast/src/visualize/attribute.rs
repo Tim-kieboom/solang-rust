@@ -5,14 +5,14 @@ use crate::{
     visualize::{Visualize, Visualizer},
 };
 
-impl Visualize for Lifetime {
+impl Visualize<Visualizer<'_>> for Lifetime {
     fn visualize(&self, v: &mut Visualizer<'_>) {
         v.write("'");
         v.write(self.name.as_str());
     }
 }
 
-impl Visualize for Attribute {
+impl Visualize<Visualizer<'_>> for Attribute {
     /// `#[name]`, `#[name(args)]` or `#![name(args)]`; the arguments are printed token by token.
     fn visualize(&self, v: &mut Visualizer<'_>) {
         v.write(if self.kind.is_node() { "#[" } else { "#![" });

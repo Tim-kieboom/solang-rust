@@ -5,6 +5,7 @@ pub mod fault;
 pub mod ids;
 pub mod source;
 pub mod span;
+pub mod visualize;
 
 #[cfg(test)]
 mod span_tests;

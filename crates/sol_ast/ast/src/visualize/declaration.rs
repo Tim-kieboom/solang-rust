@@ -1,15 +1,16 @@
 use crate::{
     EnumDeclaration, Generic, Lifetime, LifetimeParameter, StructDeclaration, TraitDeclaration,
     TypeNode, UnionDeclaration, VariantKind, Visibility,
-    visualize::{Visualize, Visualizer},
+    visualize::{Visualize, Visualizer, Writer},
 };
 
-pub(super) fn visibility(v: &mut Visualizer<'_>, visibility: Visibility) {
+/// `pub `, `pub(crate) ` or `pub(this) `, nothing for private.
+pub fn visibility(writer: &mut Writer, visibility: Visibility) {
     match visibility {
         Visibility::Private => (),
-        Visibility::Pub => v.write("pub "),
-        Visibility::PubCrate => v.write("pub(crate) "),
-        Visibility::PubThis => v.write("pub(this) "),
+        Visibility::Pub => writer.write("pub "),
+        Visibility::PubCrate => writer.write("pub(crate) "),
+        Visibility::PubThis => writer.write("pub(this) "),
     }
 }
 
@@ -64,7 +65,7 @@ impl Visualizer<'_> {
     }
 }
 
-impl Visualize for StructDeclaration {
+impl Visualize<Visualizer<'_>> for StructDeclaration {
     fn visualize(&self, v: &mut Visualizer<'_>) {
         v.attributes(&self.attributes);
         visibility(v, self.visibility);
@@ -101,7 +102,7 @@ impl Visualize for StructDeclaration {
     }
 }
 
-impl Visualize for UnionDeclaration {
+impl Visualize<Visualizer<'_>> for UnionDeclaration {
     fn visualize(&self, v: &mut Visualizer<'_>) {
         v.attributes(&self.attributes);
         visibility(v, self.visibility);
@@ -148,7 +149,7 @@ impl Visualize for UnionDeclaration {
     }
 }
 
-impl Visualize for EnumDeclaration {
+impl Visualize<Visualizer<'_>> for EnumDeclaration {
     fn visualize(&self, v: &mut Visualizer<'_>) {
         v.attributes(&self.attributes);
         visibility(v, self.visibility);
@@ -181,7 +182,7 @@ impl Visualize for EnumDeclaration {
     }
 }
 
-impl Visualize for TraitDeclaration {
+impl Visualize<Visualizer<'_>> for TraitDeclaration {
     fn visualize(&self, v: &mut Visualizer<'_>) {
         v.attributes(&self.attributes);
         visibility(v, self.visibility);

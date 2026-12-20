@@ -3,7 +3,7 @@ use crate::{
     visualize::{Visualize, Visualizer, declaration::visibility},
 };
 
-impl Visualize for Statement {
+impl Visualize<Visualizer<'_>> for Statement {
     fn visualize(&self, v: &mut Visualizer<'_>) {
         // exhaustive on purpose: a new `StatementKind` must be handled here
         match &self.kind {
@@ -46,7 +46,7 @@ impl Visualize for Statement {
     }
 }
 
-impl Visualize for Declare {
+impl Visualize<Visualizer<'_>> for Declare {
     fn visualize(&self, v: &mut Visualizer<'_>) {
         v.attributes(&self.attributes);
         // `is_public` alone (a hand built tree) still prints as `pub`
@@ -73,7 +73,7 @@ impl Visualize for Declare {
     }
 }
 
-impl Visualize for DeclarePattern {
+impl Visualize<Visualizer<'_>> for DeclarePattern {
     fn visualize(&self, v: &mut Visualizer<'_>) {
         // exhaustive on purpose
         match &self.kind {

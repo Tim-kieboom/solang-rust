@@ -4,7 +4,7 @@ use crate::{
     visualize::{Visualize, Visualizer},
 };
 
-impl Visualize for Expression {
+impl Visualize<Visualizer<'_>> for Expression {
     fn visualize(&self, v: &mut Visualizer<'_>) {
         match &self.kind {
             // `()`
@@ -210,7 +210,7 @@ impl Visualizer<'_> {
     }
 }
 
-impl Visualize for crate::For {
+impl Visualize<Visualizer<'_>> for crate::For {
     fn visualize(&self, v: &mut Visualizer<'_>) {
         if let Some(label) = &self.label {
             label.visualize(v);
@@ -256,7 +256,7 @@ fn modifier_prefix(modifier: crate::TypeModifier) -> &'static str {
     }
 }
 
-impl Visualize for VariablePattern {
+impl Visualize<Visualizer<'_>> for VariablePattern {
     fn visualize(&self, v: &mut Visualizer<'_>) {
         match self {
             VariablePattern::Variable(name) => v.write(name.as_str()),
@@ -265,7 +265,7 @@ impl Visualize for VariablePattern {
     }
 }
 
-impl Visualize for If {
+impl Visualize<Visualizer<'_>> for If {
     fn visualize(&self, v: &mut Visualizer<'_>) {
         v.write("if ");
         v.head(self.condition);
@@ -286,7 +286,7 @@ impl Visualize for If {
     }
 }
 
-impl Visualize for Match {
+impl Visualize<Visualizer<'_>> for Match {
     fn visualize(&self, v: &mut Visualizer<'_>) {
         v.write("match ");
         v.head(self.subject);
@@ -316,7 +316,7 @@ impl Visualize for Match {
     }
 }
 
-impl Visualize for MatchPattern {
+impl Visualize<Visualizer<'_>> for MatchPattern {
     fn visualize(&self, v: &mut Visualizer<'_>) {
         match &self.kind {
             MatchPatternKind::Wildcard => v.write("_"),
@@ -357,7 +357,7 @@ impl Visualize for MatchPattern {
     }
 }
 
-impl Visualize for Body {
+impl Visualize<Visualizer<'_>> for Body {
     fn visualize(&self, v: &mut Visualizer<'_>) {
         if self.statements.is_empty() {
             v.write("{}");

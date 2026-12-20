@@ -1,4 +1,4 @@
-//! Dev tool: prints the AST back as code-like text.
+//! Dev tool: prints the AST back as code-like text, on the shared writer of `utils::visualize`.
 //!
 //! This prints what the tree *holds*, not the text that was parsed. Anything the
 //! parser desugars or drops stays that way (`a += 1` prints as `a = a + 1`, an
@@ -6,7 +6,7 @@
 //!
 //! Adding a node:
 //! 1. add a method that prints it next to the other nodes of its kind
-//!    (`statement.rs`, `expression.rs`, ...) as `impl Visualize for ..` or a `Visualizer` method.
+//!    (`statement.rs`, `expression.rs`, ...) as `impl Visualize<Visualizer<'_>> for ..` or a `Visualizer` method.
 //! 2. statements/patterns are matched exhaustively, so the build tells you where to add it.
 //! 3. expressions are matched exhaustively too. `unprinted` only marks an id missing from the arena.
 
@@ -16,20 +16,17 @@ mod expression;
 mod file;
 mod function;
 mod import;
+pub use declaration::visibility as write_visibility;
+pub use import::write_import;
 mod literal;
 mod mol_type;
 mod statement;
 #[cfg(test)]
 mod tests;
 
-use std::fmt::Write;
-
 use crate::{BodyId, Crate, ExpressionId, File, FunctionId, StatementId, TypeNode};
 
-/// Anything that can print itself with a [`Visualizer`].
-pub trait Visualize {
-    fn visualize(&self, v: &mut Visualizer<'_>);
-}
+pub use utils::visualize::{Visualize, Writer};
 
 /// Prints every package and file of the crate.
 pub fn crate_to_code(krate: &Crate) -> String {
@@ -55,49 +52,30 @@ pub fn file_to_code(krate: &Crate, file: &File) -> String {
     v.finish()
 }
 
-/// Output buffer plus the crate that ids are looked up in.
+/// The shared [`Writer`] plus the crate that ids are looked up in. The writer is reachable through deref, so
+/// `write`, `newline` and `write_fmt` are the writer's.
 pub struct Visualizer<'a> {
     krate: &'a Crate,
-    out: String,
-    depth: usize,
+    writer: Writer,
 }
-
-const INDENT: &str = "    ";
 
 impl<'a> Visualizer<'a> {
     pub fn new(krate: &'a Crate) -> Self {
         Self {
             krate,
-            out: String::new(),
-            depth: 0,
+            writer: Writer::new(),
         }
     }
 
     pub fn finish(self) -> String {
-        self.out
-    }
-
-    pub fn write(&mut self, text: &str) {
-        self.out.push_str(text);
-    }
-
-    pub fn write_fmt(&mut self, arg: std::fmt::Arguments<'_>) {
-        self.out.write_fmt(arg).expect("no fmt error");
-    }
-
-    /// Ends the current line and indents the next one.
-    pub fn newline(&mut self) {
-        self.out.push('\n');
-        for _ in 0..self.depth {
-            self.out.push_str(INDENT);
-        }
+        self.writer.finish()
     }
 
     /// Runs `inner` one indent level deeper.
     pub fn indented(&mut self, inner: impl FnOnce(&mut Self)) {
-        self.depth += 1;
+        self.writer.enter();
         inner(self);
-        self.depth -= 1;
+        self.writer.leave();
     }
 
     /// Prints `{ .. }` around `inner` on separate lines.
@@ -148,5 +126,19 @@ impl<'a> Visualizer<'a> {
 
     pub fn ty(&mut self, id: &TypeNode) {
         id.visualize(self);
+    }
+}
+
+impl std::ops::Deref for Visualizer<'_> {
+    type Target = Writer;
+
+    fn deref(&self) -> &Writer {
+        &self.writer
+    }
+}
+
+impl std::ops::DerefMut for Visualizer<'_> {
+    fn deref_mut(&mut self) -> &mut Writer {
+        &mut self.writer
     }
 }

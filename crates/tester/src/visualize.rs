@@ -12,7 +12,9 @@ const TOKENS_OUTPUT: &str = "output/visualize/tokens.solc";
 const COLLECT_OUTPUT: &str = "output/visualize/collect.solc";
 
 pub fn collect(def_map: &DefMap, krate: &ast::Crate) -> MolResult {
-    let code = def_map.print(|id| krate.files.force_get(id).to_string_lossy().to_string());
+    let code = collect::visualize::map_to_code(def_map, |id| {
+        krate.files.force_get(id).to_string_lossy().to_string()
+    });
     write_output(COLLECT_OUTPUT, &code)?;
     println!("collect as code written to {COLLECT_OUTPUT}");
     Ok(())

@@ -102,7 +102,7 @@ fn the_def_map_of_the_simple_package() {
 
     let files = &context.root_crate().files;
     let prefix = format!("{VIRTUAL_ROOT}/");
-    let text = map.print(|file| {
+    let text = collect::visualize::map_to_code(&map, |file| {
         let path = files
             .get(file)
             .map(|path| path.to_string_lossy().into_owned());

@@ -2,7 +2,7 @@ use tokenizer::token::{Literal, NumberValue, StringKind, SuffixedNumber};
 
 use crate::visualize::{Visualize, Visualizer};
 
-impl Visualize for Literal {
+impl Visualize<Visualizer<'_>> for Literal {
     fn visualize(&self, v: &mut Visualizer<'_>) {
         match self {
             Literal::Int(value) => v.write(&value.to_string()),

@@ -4,7 +4,7 @@ mod lookup;
 mod package_clash;
 mod packages;
 mod path;
-mod print;
+mod visualize;
 mod walk;
 
 use std::{
@@ -128,8 +128,8 @@ impl Collected {
             .unwrap_or_default()
     }
 
-    pub(crate) fn printed(&self) -> String {
-        self.map.print(|file| self.file_name(file))
+    pub(crate) fn visualized(&self) -> String {
+        crate::visualize::map_to_code(&self.map, |file| self.file_name(file))
     }
 }
 

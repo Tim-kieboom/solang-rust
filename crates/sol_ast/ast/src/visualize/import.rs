@@ -1,57 +1,63 @@
 use crate::{
     Import, ImportRoot, ImportTarget,
-    visualize::{Visualize, Visualizer, declaration::visibility},
+    visualize::{Visualize, Visualizer, Writer, declaration::visibility},
 };
 
-impl Visualize for Import {
+impl Visualize<Visualizer<'_>> for Import {
     fn visualize(&self, v: &mut Visualizer<'_>) {
-        visibility(v, self.visibility);
-        v.write("import ");
+        write_import(v, self);
+    }
+}
 
-        match &self.root {
-            ImportRoot::Crate => v.write("crate"),
-            ImportRoot::Local { up } => {
-                for _ in 0..*up {
-                    v.write("./");
-                }
-            }
-            ImportRoot::External(name) => v.write(name.as_str()),
-        }
+/// An import as it is written, with the groups spelled out: `pub import crate.net.{this, Tcp as T}`. It needs the
+/// writer alone, so everything that holds imports prints them the same way.
+pub fn write_import(writer: &mut Writer, import: &Import) {
+    visibility(writer, import.visibility);
+    writer.write("import ");
 
-        // a package import repeats its last segment as `Package { name }`, print it once
-        for segment in self.segments.iter() {
-            v.write(".");
-            v.write(segment.as_str());
-        }
-
-        match &self.target {
-            ImportTarget::Package { .. } => (),
-            ImportTarget::Glob => v.write(".*"),
-            ImportTarget::Items { items, this } => {
-                v.write(".{");
-                let mut first = true;
-                if *this {
-                    v.write("this");
-                    first = false;
-                }
-                for item in items.iter() {
-                    if !first {
-                        v.write(", ");
-                    }
-                    first = false;
-                    v.write(item.name.as_str());
-                    if let Some(alias) = &item.alias {
-                        v.write(" as ");
-                        v.write(alias.as_str());
-                    }
-                }
-                v.write("}");
+    match &import.root {
+        ImportRoot::Crate => writer.write("crate"),
+        ImportRoot::Local { up } => {
+            for _ in 0..*up {
+                writer.write("./");
             }
         }
+        ImportRoot::External(name) => writer.write(name.as_str()),
+    }
 
-        if let Some(alias) = &self.alias {
-            v.write(" as ");
-            v.write(alias.as_str());
+    // a package import repeats its last segment as `Package { name }`, print it once
+    for segment in import.segments.iter() {
+        writer.write(".");
+        writer.write(segment.as_str());
+    }
+
+    match &import.target {
+        ImportTarget::Package { .. } => (),
+        ImportTarget::Glob => writer.write(".*"),
+        ImportTarget::Items { items, this } => {
+            writer.write(".{");
+            let mut first = true;
+            if *this {
+                writer.write("this");
+                first = false;
+            }
+            for item in items.iter() {
+                if !first {
+                    writer.write(", ");
+                }
+                first = false;
+                writer.write(item.name.as_str());
+                if let Some(alias) = &item.alias {
+                    writer.write(" as ");
+                    writer.write(alias.as_str());
+                }
+            }
+            writer.write("}");
         }
+    }
+
+    if let Some(alias) = &import.alias {
+        writer.write(" as ");
+        writer.write(alias.as_str());
     }
 }
