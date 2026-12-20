@@ -8,10 +8,13 @@
 //!   (it cannot clash with another crate's) and anything written in `std` itself.
 //! * A receiver that names no type here is [`UnresolvedType`](ResolveFaultKind::UnresolvedType).
 //!
+//! * A member of this crate with the name of a method `std` already has for the same type wins, and a warning
+//!   ([`ShadowsStandardMethod`](ResolveFaultKind::ShadowsStandardMethod)) says so at its declaration.
+//!
 //! A member that has a fault is not attached.
 
 use ast::{CrateId, TypeNode, Visibility};
-use collect::{DefId, DefMap, Definition, Namespace, SegmentKind, UnattachedMember, Viewer};
+use collect::{DefId, DefKind, DefMap, Definition, Namespace, SegmentKind, UnattachedMember, Viewer};
 use tokenizer::token::internal_type::InternalType;
 use utils::fault::Faultable;
 
@@ -71,16 +74,68 @@ impl<'crates> Resolver<'crates> {
             return attached;
         };
 
+        let standard = self.standard_attached(krate);
+
         for unattached in map.unattached() {
             let Some(definition) = map.definition(unattached.id) else {
                 continue;
             };
             match self.attach_one(map, definition, unattached) {
-                Ok(attachment) => attached.attachments.push(attachment),
+                Ok((attachment, receiver)) => {
+                    if let Some((standard_map, standard_attached)) = &standard {
+                        let shadowed = self.standard_methods(
+                            standard_map,
+                            standard_attached,
+                            &attachment.owner,
+                        );
+                        if shadowed.iter().any(|standard_method| {
+                            standard_method.kind == definition.kind
+                                && standard_method.name == definition.name
+                        }) {
+                            let kind = ResolveFaultKind::ShadowsStandardMethod {
+                                receiver: receiver.into_boxed_str(),
+                                name: definition.name.to_string().into_boxed_str(),
+                            };
+                            faults.push(ResolveFault::new_warning(kind, definition.span).into());
+                        }
+                    }
+                    attached.attachments.push(attachment);
+                }
                 Err(fault) => faults.push(fault.into()),
             }
         }
         attached
+    }
+
+    /// The `std` crate and what it attached, unless `krate` is `std` itself or there is no `std`.
+    fn standard_attached(&self, krate: CrateId) -> Option<(&'crates DefMap, Attached)> {
+        let standard = self.crates.by_name(STANDARD_CRATE)?;
+        if standard.krate() == krate {
+            return None;
+        }
+        let mut ignored: Vec<ResolveFault> = vec![];
+        let attached = self.attach_members(standard.krate(), &mut ignored);
+        Some((standard, attached))
+    }
+
+    /// The methods and casts `std` has for `owner`: its own members when `owner` is a type of `std`, and what it
+    /// attached to it.
+    fn standard_methods<'map>(
+        &self,
+        standard: &'map DefMap,
+        attached: &Attached,
+        owner: &Owner,
+    ) -> Vec<&'map Definition> {
+        let own = match owner {
+            Owner::Definition(id) if id.krate == standard.krate() => standard.members_of(*id),
+            _ => &[],
+        };
+        own.iter()
+            .copied()
+            .chain(attached.members_of(owner))
+            .filter_map(|id| standard.definition(id))
+            .filter(|member| matches!(member.kind, DefKind::Method | DefKind::Cast))
+            .collect()
     }
 
     fn attach_one(
@@ -88,7 +143,7 @@ impl<'crates> Resolver<'crates> {
         map: &DefMap,
         definition: &Definition,
         unattached: &UnattachedMember,
-    ) -> Result<Attachment, ResolveFault> {
+    ) -> Result<(Attachment, String), ResolveFault> {
         let (owner, label, own_type) = self.owner_of(map, definition, &unattached.receiver)?;
 
         let may_extend = own_type
@@ -104,10 +159,13 @@ impl<'crates> Resolver<'crates> {
             return Err(ResolveFault::new_error(kind, definition.span));
         }
 
-        Ok(Attachment {
-            member: unattached.id,
-            owner,
-        })
+        Ok((
+            Attachment {
+                member: unattached.id,
+                owner,
+            },
+            label,
+        ))
     }
 
     /// What the receiver names, how to call it in a message, and whether it belongs to the crate of the member.
