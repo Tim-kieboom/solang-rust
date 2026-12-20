@@ -282,3 +282,172 @@ fn clashes_and_duplicates_are_reported_together_in_source_order() {
     let lines: Vec<_> = faults.iter().map(|fault| fault.span.start.line).collect();
     assert_eq!(lines, [5, 9]);
 }
+
+// ---- an import that binds the child package itself ----
+
+#[test]
+fn importing_the_child_package_itself_is_no_clash() {
+    let mut fixture = Fixture::new();
+    let root = fixture.package("src");
+    fixture.package("src/net");
+    let file = fixture.file("src/main.sol");
+    let target = ImportTarget::Package {
+        name: ident(file, "net", 1),
+    };
+    fixture.builder.add_import(
+        root,
+        file,
+        import(ImportRoot::Crate, vec![ident(file, "net", 1)], target, None),
+    );
+    let (_, faults) = fixture.finish();
+
+    assert!(faults.is_empty(), "{faults:?}");
+}
+
+#[test]
+fn a_local_import_of_the_child_package_is_no_clash() {
+    let mut fixture = Fixture::new();
+    let root = fixture.package("src");
+    fixture.package("src/net");
+    let file = fixture.file("src/main.sol");
+    let target = ImportTarget::Package {
+        name: ident(file, "net", 1),
+    };
+    fixture.builder.add_import(
+        root,
+        file,
+        import(
+            ImportRoot::Local { up: 0 },
+            vec![ident(file, "net", 1)],
+            target,
+            None,
+        ),
+    );
+    let (_, faults) = fixture.finish();
+
+    assert!(faults.is_empty(), "{faults:?}");
+}
+
+#[test]
+fn a_group_item_that_is_the_child_package_is_no_clash() {
+    let mut fixture = Fixture::new();
+    let root = fixture.package("src");
+    fixture.package("src/net");
+    let file = fixture.file("src/main.sol");
+    let items = Arr::from_vec(vec![ImportItem {
+        name: ident(file, "net", 1),
+        alias: None,
+    }]);
+    fixture.builder.add_import(
+        root,
+        file,
+        import(
+            ImportRoot::Crate,
+            vec![],
+            ImportTarget::Items { items, this: false },
+            None,
+        ),
+    );
+    let (_, faults) = fixture.finish();
+
+    assert!(faults.is_empty(), "{faults:?}");
+}
+
+#[test]
+fn the_child_package_under_its_own_name_with_an_alias_is_no_clash() {
+    let mut fixture = Fixture::new();
+    let root = fixture.package("src");
+    fixture.package("src/net");
+    let file = fixture.file("src/main.sol");
+    let target = ImportTarget::Package {
+        name: ident(file, "net", 1),
+    };
+    fixture.builder.add_import(
+        root,
+        file,
+        import(
+            ImportRoot::Crate,
+            vec![ident(file, "net", 1)],
+            target,
+            Some(ident(file, "net", 1)),
+        ),
+    );
+    let (_, faults) = fixture.finish();
+
+    assert!(faults.is_empty(), "{faults:?}");
+}
+
+#[test]
+fn a_grandchild_of_the_root_imported_from_its_parent_package_is_no_clash() {
+    let mut fixture = Fixture::new();
+    fixture.package("src");
+    let net = fixture.package("src/net");
+    fixture.package("src/net/tcp");
+    let file = fixture.file("src/net/a.sol");
+    let target = ImportTarget::Package {
+        name: ident(file, "tcp", 1),
+    };
+    fixture.builder.add_import(
+        net,
+        file,
+        import(
+            ImportRoot::Crate,
+            vec![ident(file, "net", 1), ident(file, "tcp", 1)],
+            target,
+            None,
+        ),
+    );
+    let (_, faults) = fixture.finish();
+
+    assert!(faults.is_empty(), "{faults:?}");
+}
+
+#[test]
+fn another_package_imported_under_the_name_of_a_child_is_still_a_clash() {
+    let mut fixture = Fixture::new();
+    let root = fixture.package("src");
+    fixture.package("src/net");
+    fixture.package("src/work/net");
+    let file = fixture.file("src/main.sol");
+    let target = ImportTarget::Package {
+        name: ident(file, "net", 2),
+    };
+    fixture.builder.add_import(
+        root,
+        file,
+        import(
+            ImportRoot::Crate,
+            vec![ident(file, "work", 2), ident(file, "net", 2)],
+            target,
+            None,
+        ),
+    );
+    let (_, faults) = fixture.finish();
+
+    assert_eq!(clashes(&faults).len(), 1);
+}
+
+#[test]
+fn an_item_of_another_package_imported_under_the_name_of_a_child_is_still_a_clash() {
+    let mut fixture = Fixture::new();
+    let root = fixture.package("src");
+    fixture.package("src/net");
+    let file = fixture.file("src/main.sol");
+    let items = Arr::from_vec(vec![ImportItem {
+        name: ident(file, "connect", 3),
+        alias: Some(ident(file, "net", 3)),
+    }]);
+    fixture.builder.add_import(
+        root,
+        file,
+        import(
+            ImportRoot::Crate,
+            vec![ident(file, "work", 3)],
+            ImportTarget::Items { items, this: false },
+            None,
+        ),
+    );
+    let (_, faults) = fixture.finish();
+
+    assert_eq!(clashes(&faults).len(), 1);
+}

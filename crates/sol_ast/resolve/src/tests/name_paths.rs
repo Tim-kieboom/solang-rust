@@ -208,3 +208,35 @@ fn a_full_path_follows_a_re_export() {
         Res::Definition(library.parser)
     );
 }
+
+#[test]
+fn a_child_package_is_a_name_only_in_the_file_that_imported_it() {
+    let (crates, s) = standard(|lab, s| {
+        lab.import(
+            s.root,
+            s.main,
+            import_path(s.main, 1, Private, Root::Crate, &["net"], None),
+        );
+    });
+
+    let imported = resolve(
+        &crates,
+        s.from_main(),
+        PathRoot::Name,
+        &["net", "connect"],
+        Namespace::Value,
+    );
+    let not_imported = resolve(
+        &crates,
+        s.from_other(),
+        PathRoot::Name,
+        &["net", "connect"],
+        Namespace::Value,
+    );
+
+    assert_eq!(imported.expect("resolves").res, Res::Definition(s.connect));
+    assert!(matches!(
+        not_imported.expect_err("a bare name is never a package").kind,
+        ResolveFaultKind::UnknownName { ref name } if &**name == "net"
+    ));
+}

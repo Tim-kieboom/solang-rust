@@ -3,7 +3,7 @@ use std::{
     path::{Component, Path},
 };
 
-use ast::{CrateId, Import, ImportTarget, TypeNode};
+use ast::{CrateId, Import, ImportRoot, ImportTarget, TypeNode};
 use tokenizer::token::Ident;
 use utils::{collections::shared_str::SharedStr, fault::Faultable, span::FileId};
 
@@ -298,7 +298,10 @@ fn package_item_clashes(map: &DefMap) -> Vec<CollectFault> {
         }
 
         for record in map.imports().iter().filter(|record| record.package == package.index) {
-            for binding in import_bindings(&record.import) {
+            for (binding, path) in import_bindings(&record.import) {
+                if denotes_child_package(&record.import, &path, package, &binding.str) {
+                    continue;
+                }
                 faults.extend(clash(
                     &binding.str,
                     ClashingDeclaration::ImportBinding,
@@ -311,16 +314,42 @@ fn package_item_clashes(map: &DefMap) -> Vec<CollectFault> {
     faults
 }
 
-/// The names an import puts in scope, as written: the alias if there is one. A glob has none.
-fn import_bindings(import: &Import) -> Vec<&Ident> {
+/// The names an import puts in scope, as written (the alias if there is one), each with the full path it names.
+/// A glob has none.
+fn import_bindings(import: &Import) -> Vec<(&Ident, Vec<&str>)> {
+    let prefix = || import.segments.iter().map(|segment| &*segment.str);
+
     match &import.target {
         ImportTarget::Glob => vec![],
-        ImportTarget::Package { name } => vec![import.alias.as_ref().unwrap_or(name)],
+        // the last segment of a package import is the name itself
+        ImportTarget::Package { name } => {
+            vec![(import.alias.as_ref().unwrap_or(name), prefix().collect())]
+        }
         ImportTarget::Items { items, .. } => items
             .iter()
-            .map(|item| item.alias.as_ref().unwrap_or(&item.name))
+            .map(|item| {
+                let path = prefix().chain(std::iter::once(&*item.name.str)).collect();
+                (item.alias.as_ref().unwrap_or(&item.name), path)
+            })
             .collect(),
     }
+}
+
+/// Does the import bind the child package `child` of `package` itself? Then the name means the package either way,
+/// and the import is how a file opts in to naming it without a path (a bare name is never a package unless an
+/// import bound it). Decided from the words alone: the path must be exactly `package` and `child`, inside this crate.
+fn denotes_child_package(import: &Import, path: &[&str], package: &Package, child: &str) -> bool {
+    let mut absolute: Vec<&str> = match import.root {
+        ImportRoot::Crate => vec![],
+        ImportRoot::Local { .. } => package.names.iter().map(|name| &**name).collect(),
+        ImportRoot::External(_) => return false,
+    };
+    absolute.extend(path);
+
+    let own = package.names.len();
+    absolute.len() == own + 1
+        && absolute[..own].iter().zip(&package.names).all(|(a, b)| *a == &**b)
+        && absolute[own] == child
 }
 
 /// Two definitions of one name clash when one of them can be seen from the file of the other.
@@ -332,3 +361,4 @@ fn sees_each_other(map: &DefMap, first: &Definition, second: &Definition) -> boo
     };
     first.is_visible_to(&viewer(second)) || second.is_visible_to(&viewer(first))
 }
+
