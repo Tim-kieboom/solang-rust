@@ -41,10 +41,6 @@ fn run(context: &mut GlobalContext) -> MolResult {
         &mut factory,
     );
 
-    let krate = context.root_crate_mut();
-    visualize::tokens(&parsed, &mut factory, krate)?;
-    visualize::ast(&parsed, context)?;
-
     let mut faults = compiler::compile_faults(&parsed, context);
     let (def_map, collect_faults) = compiler::collect_parsed(&parsed, context, "testMol");
     faults.extend(collect_faults.into_iter().map(compiler::CompileFault::from));
@@ -52,6 +48,10 @@ fn run(context: &mut GlobalContext) -> MolResult {
     for fault in &faults {
         eprintln!("{}", fault.display(&krate.files, ERROR_MODE));
     }
+
+    visualize::tokens(&parsed, &mut factory, context.root_crate_mut())?;
+    visualize::ast(&parsed, context)?;
+    visualize::collect(&def_map, context.root_crate())?;
 
     println!(
         "{} files parsed, {} definitions collected, {} faults",

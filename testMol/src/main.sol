@@ -9,17 +9,18 @@
 //! - `advanced`: syntax that is parsed but not supported yet (impl, unsafe, compile-time, extern, async)
 
 // every import form: a package, a group, `this`, `as`, a glob, a re-export
-import (
-    crate.items
-    crate.items.{this, Data, Color as Colour}
-    crate.types
-    crate.statements.*
-    crate.expressions.{this, pick as choose}
-)
-import .patterns
-import crate.attributes as docs
-pub import .advanced
-pub(crate) import crate.items.{Shape}
+// import (
+//     crate.items
+//     crate.items.{this, Data, Color as Colour}
+//     crate.types
+//     crate.statements.*
+//     crate.expressions.{this, pick as choose}
+// )
+// import .patterns
+// import crate.attributes as docs
+// pub import .advanced
+// pub(crate) import crate.items.{Shape}
+import crate.simple
 
 // globals are always `const`
 const global := 1

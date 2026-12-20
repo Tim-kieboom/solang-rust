@@ -204,6 +204,7 @@ name = "tester"
 version = "0.0.1"
 dependencies = [
  "ast",
+ "collect",
  "compiler",
  "parser",
  "serde",

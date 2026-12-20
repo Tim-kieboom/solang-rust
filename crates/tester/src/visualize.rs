@@ -1,4 +1,5 @@
 use ast::GlobalContext;
+use collect::DefMap;
 use utils::{collections::shared_str::SharedStrFactory, fault::Faultable};
 
 use crate::{
@@ -8,6 +9,14 @@ use crate::{
 
 const AST_OUTPUT: &str = "output/visualize/ast.solc";
 const TOKENS_OUTPUT: &str = "output/visualize/tokens.solc";
+const COLLECT_OUTPUT: &str = "output/visualize/collect.solc";
+
+pub fn collect(def_map: &DefMap, krate: &ast::Crate) -> MolResult {
+    let code = def_map.print(|id| krate.files.force_get(id).to_string_lossy().to_string());
+    write_output(COLLECT_OUTPUT, &code)?;
+    println!("collect as code written to {COLLECT_OUTPUT}");
+    Ok(())
+}
 
 /// Every file, one after the other, each behind a `// file` line with its package and path.
 pub fn ast(parsed: &compiler::ParsedCrate, context: &GlobalContext) -> MolResult {
