@@ -10,7 +10,7 @@ use super::another_crate;
 use super::lab::{
     Lab, Root, crates_of, first_crate, import_glob, import_items, standard, standard_with,
 };
-use crate::{Crates, Owner, ResolveFaultKind, Resolver};
+use crate::{Crates, Owner, ResolveFault, ResolveFaultKind, Resolver};
 
 fn custom(name: &str) -> TypeNode {
     TypeNode::Custom(SharedStr::new(name))
@@ -39,18 +39,20 @@ fn std_with_text() -> (collect::DefMap, collect::DefId) {
 }
 
 /// The methods a test adds are in `src/other.sol`, the root package, which imports nothing by itself.
-fn attach(crates: &Crates, krate: ast::CrateId) -> crate::Attached {
-    Resolver::new(crates).attach_members(krate)
+fn attach(crates: &Crates, krate: ast::CrateId) -> (crate::Attached, Vec<ResolveFault>) {
+    let mut faults = vec![];
+    let attached = Resolver::new(crates).attach_members(krate, &mut faults);
+    (attached, faults)
 }
 
 #[test]
 fn a_crate_without_unattached_members_attaches_nothing() {
     let (crates, s) = standard(|_, _| {});
 
-    let attached = attach(&crates, s.krate);
+    let (attached, faults) = attach(&crates, s.krate);
 
     assert!(attached.attachments().is_empty());
-    assert!(attached.faults().is_empty());
+    assert!(faults.is_empty());
 }
 
 #[test]
@@ -79,9 +81,9 @@ fn a_method_of_an_imported_type_of_another_package_is_attached() {
         )
     });
 
-    let attached = attach(&crates, s.krate);
+    let (attached, faults) = attach(&crates, s.krate);
 
-    assert!(attached.faults().is_empty(), "{:?}", attached.faults());
+    assert!(faults.is_empty(), "{:?}", faults);
     assert_eq!(
         attached.members_of(&Owner::Definition(s.point_type)),
         [method]
@@ -114,7 +116,7 @@ fn a_cast_is_attached_like_a_method() {
         )
     });
 
-    let attached = attach(&crates, s.krate);
+    let (attached, _faults) = attach(&crates, s.krate);
 
     assert_eq!(
         attached.members_of(&Owner::Definition(s.point_type)),
@@ -141,7 +143,7 @@ fn a_glob_import_brings_the_receiver_in_as_well() {
         )
     });
 
-    let attached = attach(&crates, s.krate);
+    let (attached, _faults) = attach(&crates, s.krate);
 
     let shape = attached
         .attachments()
@@ -180,7 +182,7 @@ fn a_generic_receiver_is_found_by_its_name() {
         )
     });
 
-    let attached = attach(&crates, s.krate);
+    let (attached, _faults) = attach(&crates, s.krate);
 
     assert_eq!(
         attached.members_of(&Owner::Definition(s.point_type)),
@@ -224,7 +226,7 @@ fn members_of_one_owner_come_in_the_order_they_were_defined() {
         (first, second)
     });
 
-    let attached = attach(&crates, s.krate);
+    let (attached, _faults) = attach(&crates, s.krate);
 
     assert_eq!(
         attached.members_of(&Owner::Definition(s.point_type)),
@@ -246,11 +248,11 @@ fn a_type_that_is_not_imported_is_unresolved() {
         )
     });
 
-    let attached = attach(&crates, s.krate);
+    let (attached, faults) = attach(&crates, s.krate);
 
     assert!(attached.attachments().is_empty());
     assert!(matches!(
-        &attached.faults()[0].kind,
+        &faults[0].kind,
         ResolveFaultKind::UnresolvedType { name } if &**name == "Point"
     ));
 }
@@ -269,10 +271,10 @@ fn a_type_that_exists_nowhere_is_unresolved() {
         )
     });
 
-    let attached = attach(&crates, s.krate);
+    let (_attached, faults) = attach(&crates, s.krate);
 
     assert!(matches!(
-        &attached.faults()[0].kind,
+        &faults[0].kind,
         ResolveFaultKind::UnresolvedType { name } if &**name == "Ghost"
     ));
 }
@@ -303,10 +305,10 @@ fn a_function_is_no_type_to_attach_to() {
         )
     });
 
-    let attached = attach(&crates, s.krate);
+    let (_attached, faults) = attach(&crates, s.krate);
 
     assert!(matches!(
-        &attached.faults()[0].kind,
+        &faults[0].kind,
         ResolveFaultKind::UnresolvedType { .. }
     ));
 }
@@ -325,10 +327,10 @@ fn the_fault_is_at_the_member() {
         )
     });
 
-    let attached = attach(&crates, s.krate);
+    let (_attached, faults) = attach(&crates, s.krate);
 
     let at = crates.definition(member).expect("defined").span;
-    assert_eq!(attached.faults()[0].span, at);
+    assert_eq!(faults[0].span, at);
 }
 
 #[test]
@@ -369,10 +371,10 @@ fn a_broken_import_of_the_receiver_is_the_fault() {
         )
     });
 
-    let attached = attach(&crates, s.krate);
+    let (_attached, faults) = attach(&crates, s.krate);
 
     assert!(matches!(
-        &attached.faults()[0].kind,
+        &faults[0].kind,
         ResolveFaultKind::UnknownItem { name } if &**name == "missing"
     ));
 }
@@ -393,11 +395,11 @@ fn a_public_method_of_a_primitive_in_a_user_crate_is_an_orphan() {
         )
     });
 
-    let attached = attach(&crates, s.krate);
+    let (attached, faults) = attach(&crates, s.krate);
 
     assert!(attached.attachments().is_empty());
     assert!(matches!(
-        &attached.faults()[0].kind,
+        &faults[0].kind,
         ResolveFaultKind::OrphanMethod { receiver } if &**receiver == "int"
     ));
 }
@@ -416,10 +418,10 @@ fn a_package_visible_method_of_a_primitive_is_an_orphan() {
         )
     });
 
-    let attached = attach(&crates, s.krate);
+    let (_attached, faults) = attach(&crates, s.krate);
 
     assert!(matches!(
-        &attached.faults()[0].kind,
+        &faults[0].kind,
         ResolveFaultKind::OrphanMethod { .. }
     ));
 }
@@ -439,9 +441,9 @@ fn a_private_or_crate_visible_method_of_a_primitive_is_attached() {
             )
         });
 
-        let attached = attach(&crates, s.krate);
+        let (attached, faults) = attach(&crates, s.krate);
 
-        assert!(attached.faults().is_empty(), "{visibility:?}");
+        assert!(faults.is_empty(), "{visibility:?}");
         assert_eq!(
             attached.members_of(&Owner::Primitive(InternalType::Int)),
             [method],
@@ -458,9 +460,9 @@ fn std_may_add_public_methods_to_primitives() {
     let abs = std.unattached(primitive(), "int", DefKind::Method, "abs", root, file, Pub);
     let crates = crates_of(vec![std.finish()]);
 
-    let attached = attach(&crates, first_crate());
+    let (attached, faults) = attach(&crates, first_crate());
 
-    assert!(attached.faults().is_empty(), "{:?}", attached.faults());
+    assert!(faults.is_empty(), "{:?}", faults);
     assert_eq!(
         attached.members_of(&Owner::Primitive(InternalType::Int)),
         [abs]
@@ -491,11 +493,11 @@ fn a_structural_receiver_follows_the_same_rule() {
         (public, private)
     });
 
-    let attached = attach(&crates, s.krate);
+    let (attached, faults) = attach(&crates, s.krate);
 
-    assert_eq!(attached.faults().len(), 1);
+    assert_eq!(faults.len(), 1);
     assert_eq!(
-        attached.faults()[0].span,
+        faults[0].span,
         crates.definition(public).expect("defined").span
     );
     assert_eq!(
@@ -519,11 +521,11 @@ fn a_public_method_of_a_type_of_another_crate_is_an_orphan() {
         )
     });
 
-    let attached = attach(&crates, s.krate);
+    let (attached, faults) = attach(&crates, s.krate);
 
     assert!(attached.attachments().is_empty());
     assert!(matches!(
-        &attached.faults()[0].kind,
+        &faults[0].kind,
         ResolveFaultKind::OrphanMethod { receiver } if &**receiver == "Text"
     ));
     let _ = text;
@@ -544,9 +546,9 @@ fn a_private_method_of_a_type_of_another_crate_is_attached() {
         )
     });
 
-    let attached = attach(&crates, s.krate);
+    let (attached, faults) = attach(&crates, s.krate);
 
-    assert!(attached.faults().is_empty(), "{:?}", attached.faults());
+    assert!(faults.is_empty(), "{:?}", faults);
     assert_eq!(attached.members_of(&Owner::Definition(text)), [method]);
 }
 
@@ -558,27 +560,27 @@ fn another_crates_members_are_not_attached_by_this_crate() {
     std.unattached(primitive(), "int", DefKind::Method, "abs", root, file, Pub);
     let (crates, s, ()) = standard_with(vec![std.finish()], |_, _| {});
 
-    let attached = attach(&crates, s.krate);
+    let (attached, faults) = attach(&crates, s.krate);
 
     assert!(attached.attachments().is_empty());
-    assert!(attached.faults().is_empty());
+    assert!(faults.is_empty());
 }
 
 #[test]
 fn nothing_is_attached_to_an_unknown_crate() {
     let crates = Crates::new();
 
-    let attached = attach(&crates, first_crate());
+    let (attached, faults) = attach(&crates, first_crate());
 
     assert!(attached.attachments().is_empty());
-    assert!(attached.faults().is_empty());
+    assert!(faults.is_empty());
 }
 
 #[test]
 fn members_of_an_owner_without_members_are_empty() {
     let (crates, s) = standard(|_, _| {});
 
-    let attached = attach(&crates, s.krate);
+    let (attached, _faults) = attach(&crates, s.krate);
 
     assert!(
         attached

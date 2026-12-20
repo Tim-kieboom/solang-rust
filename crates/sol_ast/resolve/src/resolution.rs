@@ -51,4 +51,21 @@ impl ImportResolution {
                 .collect(),
         }
     }
+
+    /// The faults of the import: the glob's, or the first one of every name that is broken (a broken name is a
+    /// fault in each slot, once is enough).
+    pub fn into_faults(self) -> Vec<ResolveFault> {
+        match self.resolved {
+            ResolvedImport::Glob(package) => package.err().into_iter().collect(),
+            ResolvedImport::Bindings(bindings) => bindings
+                .into_iter()
+                .filter_map(|binding| {
+                    binding
+                        .slots
+                        .into_iter()
+                        .find_map(|slot| slot.outcome.err())
+                })
+                .collect(),
+        }
+    }
 }

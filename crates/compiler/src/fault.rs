@@ -3,7 +3,7 @@
 
 use std::{fmt::Display, path::Path, sync::Arc};
 
-use ast::{GlobalContext, PathError};
+use ast::PathError;
 use collect::CollectFault;
 use resolve::ResolveFault;
 use thiserror::Error;
@@ -12,8 +12,6 @@ use utils::{
     fault::{Backtrace, DisplayErrorMode, FaultMode, Faultable},
     span::{FileId, Span},
 };
-
-use crate::ParsedCrate;
 
 /// What went wrong while looking for the files of a crate.
 #[derive(Debug, Clone, Error)]
@@ -140,16 +138,4 @@ impl From<ast::Fault> for CompileFault {
     fn from(fault: ast::Fault) -> Self {
         Self::Parse(fault)
     }
-}
-
-/// Every fault of `parsed` and of the crate it was parsed into: the driver's first, then the parser's.
-pub fn compile_faults(parsed: &ParsedCrate, context: &GlobalContext) -> Vec<CompileFault> {
-    let driver = parsed.faults.iter().cloned().map(CompileFault::Driver);
-    let parser = context
-        .root_crate()
-        .faults
-        .iter()
-        .cloned()
-        .map(CompileFault::Parse);
-    driver.chain(parser).collect()
 }

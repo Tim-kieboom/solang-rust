@@ -11,7 +11,7 @@ mod reexports;
 mod resolutions;
 mod visualize;
 
-use ast::{Crate, CrateId, GlobalContext, Visibility};
+use ast::{Crate, CrateId, AstContext, Visibility};
 use collect::{DefId, DefKind, DefMapBuilder, NewDefinition, PackageIndex, Viewer};
 use utils::{
     collections::shared_str::SharedStr,
@@ -49,7 +49,7 @@ pub(crate) struct World {
 
 impl World {
     pub(crate) fn new() -> Self {
-        let app = GlobalContext::new().root();
+        let app = AstContext::new().root();
         let std = another_crate();
 
         let mut app_files = Crate::new(app);
@@ -284,12 +284,12 @@ fn item(
 
 /// A crate id that differs from the one of [`GlobalContext::new`]`().root()`.
 pub(crate) fn another_crate() -> CrateId {
-    GlobalContext::new().add_crate(Crate::new)
+    AstContext::new().add_crate(Crate::new)
 }
 
 /// An id that is neither the root nor the first added crate of a context: the world has used those two.
 pub(crate) fn a_third_crate() -> CrateId {
-    let mut context = GlobalContext::new();
+    let mut context = AstContext::new();
     context.add_crate(Crate::new);
     context.add_crate(Crate::new)
 }

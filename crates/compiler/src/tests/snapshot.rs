@@ -8,10 +8,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use ast::GlobalContext;
-use utils::collections::shared_str::SharedStrFactory;
-
-use crate::{MemoryFileSystem, Mode, collect_parsed, compile_faults, parse_crate_with};
+use crate::{Compiler, MemoryFileSystem, Mode};
 
 const UPDATE_VARIABLE: &str = "UPDATE_SNAPSHOTS";
 
@@ -83,24 +80,18 @@ fn simple_package() -> MemoryFileSystem {
 #[test]
 fn the_def_map_of_the_simple_package() {
     let file_system = simple_package();
-    let mut context = GlobalContext::new();
-    let mut factory = SharedStrFactory::new();
-    let parsed = parse_crate_with(
-        &file_system,
-        Path::new(VIRTUAL_ROOT),
-        Mode::Test,
-        &mut context,
-        &mut factory,
-    );
+    let mut compiler = Compiler::new(Mode::Test);
+    let parsed = compiler.parse_with(Path::new(VIRTUAL_ROOT), &file_system);
+
     assert!(
-        compile_faults(&parsed, &context).is_empty(),
+        compiler.faults.is_empty(),
         "the simple package parses without faults"
     );
 
-    let (map, faults) = collect_parsed(&parsed, &context, CRATE_NAME);
-    assert!(faults.is_empty(), "{faults:?}");
+    let map = compiler.collect(&parsed, CRATE_NAME);
+    assert!(compiler.faults.is_empty(), "{:?}", compiler.faults);
 
-    let files = &context.root_crate().files;
+    let files = &compiler.ast_context.root_crate().files;
     let prefix = format!("{VIRTUAL_ROOT}/");
     let text = collect::visualize::map_to_code(&map, |file| {
         let path = files

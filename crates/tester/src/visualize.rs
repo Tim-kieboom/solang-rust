@@ -1,4 +1,4 @@
-use ast::GlobalContext;
+use ast::AstContext;
 use collect::DefMap;
 use utils::{collections::shared_str::SharedStrFactory, fault::Faultable};
 
@@ -31,7 +31,7 @@ pub fn resolve(crates: &compiler::Crates, krate_id: ast::CrateId, krate: &ast::C
 }
 
 /// Every file, one after the other, each behind a `// file` line with its package and path.
-pub fn ast(parsed: &compiler::ParsedCrate, context: &GlobalContext) -> MolResult {
+pub fn ast(parsed: &compiler::ParsedCrate, context: &AstContext) -> MolResult {
     let mut code = String::new();
     for parsed_file in &parsed.files {
         code.push_str(&file_header(parsed_file));

@@ -1,23 +1,24 @@
-use ast::GlobalContext;
-use utils::collections::shared_str::SharedStrFactory;
-
-use crate::{
-    CompileFault, DriverFaultKind, Mode, ParsedCrate, compile_faults, parse_crate,
-    tests::TemporaryCrate,
-};
+use crate::{CompileFault, Compiler, DriverFaultKind, Mode, ParsedCrate, tests::TemporaryCrate};
 
 struct Outcome {
+    compiler: Compiler,
     parsed: ParsedCrate,
-    context: GlobalContext,
 }
 
 impl Outcome {
     fn faults(&self) -> Vec<CompileFault> {
-        compile_faults(&self.parsed, &self.context)
+        self.compiler.faults.clone()
     }
 
     fn has_driver_fault(&self, check: impl Fn(&DriverFaultKind) -> bool) -> bool {
-        self.parsed.faults.iter().any(|fault| check(&fault.kind))
+        self.compiler
+            .faults
+            .iter()
+            .flat_map(|f| match f {
+                CompileFault::Driver(v) => Some(v),
+                _ => None,
+            })
+            .any(|fault| check(&fault.kind))
     }
 
     fn names(&self, krate: &TemporaryCrate) -> Vec<String> {
@@ -26,10 +27,9 @@ impl Outcome {
 }
 
 fn run(krate: &TemporaryCrate, mode: Mode) -> Outcome {
-    let mut context = GlobalContext::new();
-    let mut factory = SharedStrFactory::new();
-    let parsed = parse_crate(krate.path(), mode, &mut context, &mut factory);
-    Outcome { parsed, context }
+    let mut compiler = Compiler::new(mode);
+    let parsed = compiler.parse(krate.path());
+    Outcome { compiler, parsed }
 }
 
 #[test]
@@ -65,7 +65,7 @@ fn each_file_gets_its_own_id_and_its_path_is_registered() {
         .file("src/b.sol", "");
 
     let outcome = run(&krate, Mode::Normal);
-    let files = &outcome.context.root_crate().files;
+    let files = &outcome.compiler.ast_context.root_crate().files;
     for parsed in &outcome.parsed.files {
         assert_eq!(parsed.file.id, parsed.id);
         let registered = files.get(parsed.id).expect("registered");
@@ -171,7 +171,9 @@ fn a_crate_with_both_main_and_lib_parses_both() {
 #[test]
 fn test_files_do_not_count_as_a_root_file() {
     let krate = TemporaryCrate::new();
-    krate.file("src/test_main.sol", "").file("tests/main.sol", "");
+    krate
+        .file("src/test_main.sol", "")
+        .file("tests/main.sol", "");
 
     let outcome = run(&krate, Mode::Test);
     assert!(outcome.has_driver_fault(|kind| matches!(kind, DriverFaultKind::MissingCrateRoot)));
@@ -281,10 +283,13 @@ fn a_parsed_crate_is_collected_with_its_packages_and_faults() {
         .file("src/a.sol", "pub(this) helper() {}")
         .file("src/b.sol", "pub(this) helper() {}");
 
-    let outcome = run(&krate, Mode::Normal);
-    assert!(outcome.faults().is_empty());
+    let Outcome {
+        mut compiler,
+        parsed,
+    } = run(&krate, Mode::Normal);
+    assert!(compiler.faults().is_empty());
 
-    let (map, faults) = crate::collect_parsed(&outcome.parsed, &outcome.context, "app");
+    let map = compiler.collect(&parsed, "app");
     let paths: Vec<String> = map
         .definitions()
         .iter()
@@ -302,11 +307,13 @@ fn a_parsed_crate_is_collected_with_its_packages_and_faults() {
             "app.net.Client::id",
         ]
     );
-    assert_eq!(faults.len(), 1);
+    assert_eq!(compiler.faults.len(), 1);
 
-    let root = map.package_of_folder(std::path::Path::new("src")).expect("root");
+    let root = map
+        .package_of_folder(std::path::Path::new("src"))
+        .expect("root");
     assert_eq!(map.named(root, Namespace::Value, "helper").len(), 2);
 
-    let wrapped = CompileFault::from(faults[0].clone());
+    let wrapped = CompileFault::from(compiler.faults[0].clone());
     assert!(wrapped.message().contains("helper"), "{wrapped}");
 }

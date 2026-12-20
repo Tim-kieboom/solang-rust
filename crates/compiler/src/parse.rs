@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use ast::{GlobalContext, PathError};
+use ast::{AstContext, PathError};
 use utils::{
     collections::shared_str::SharedStrFactory,
     fault::Faultable,
@@ -11,7 +11,7 @@ use utils::{
 };
 
 use crate::{
-    DiskFileSystem, DriverFault, DriverFaultKind, FileSystem,
+    CompileFault, DriverFault, DriverFaultKind, FileSystem,
     discover::{Mode, discover},
 };
 
@@ -30,49 +30,37 @@ pub struct ParsedFile {
 #[derive(Debug, Clone, Default)]
 pub struct ParsedCrate {
     pub files: Vec<ParsedFile>,
-    /// What went wrong while finding and reading the files. The faults of the parser are in the crate of the
-    /// context, [`crate::compile_faults`] returns both.
-    pub faults: Vec<DriverFault>,
-}
-
-/// Finds and parses the crate in `crate_folder` on disk, see [`parse_crate_with`].
-pub fn parse_crate(
-    crate_folder: &Path,
-    mode: Mode,
-    context: &mut GlobalContext,
-    factory: &mut SharedStrFactory,
-) -> ParsedCrate {
-    parse_crate_with(&DiskFileSystem, crate_folder, mode, context, factory)
 }
 
 /// Finds and parses the crate in `crate_folder` of `file_system`: its `src/` and, in [`Mode::Test`], its `tests/`.
 ///
 /// Nothing stops the walk. A folder or file that cannot be read, a file that fails to parse and a missing
 /// root file are all faults of the root crate of `context`, and every other file is still parsed.
-pub fn parse_crate_with(
+pub(crate) fn parse_crate_with(
     file_system: &impl FileSystem,
     crate_folder: &Path,
     mode: Mode,
-    context: &mut GlobalContext,
+    context: &mut AstContext,
     factory: &mut SharedStrFactory,
+    faults: &mut Vec<CompileFault>,
 ) -> ParsedCrate {
     let discovery = discover(file_system, crate_folder, mode);
     let crate_id = context.root();
     let mut parsed = ParsedCrate::default();
 
     for error in discovery.unreadable {
-        parsed.report(error);
+        parsed.report(faults, error);
     }
 
     if !discovery.has_root_file {
-        parsed.report(DriverFaultKind::MissingCrateRoot);
+        parsed.report(faults, DriverFaultKind::MissingCrateRoot);
     }
 
     for source_file in discovery.files {
         let source = match file_system.read(&source_file.path) {
             Ok(source) => source,
             Err(error) => {
-                parsed.report(PathError::new(error, &source_file.path));
+                parsed.report(faults, PathError::new(error, &source_file.path));
                 continue;
             }
         };
@@ -80,7 +68,7 @@ pub fn parse_crate_with(
         let full_path = match file_system.canonicalize(&source_file.path) {
             Ok(full_path) => full_path,
             Err(error) => {
-                parsed.report(PathError::new(error, &source_file.path));
+                parsed.report(faults, PathError::new(error, &source_file.path));
                 continue;
             }
         };
@@ -102,8 +90,7 @@ pub fn parse_crate_with(
 }
 
 impl ParsedCrate {
-    fn report(&mut self, kind: impl Into<DriverFaultKind>) {
-        self.faults
-            .push(DriverFault::new_error(kind, Span::new_error()));
+    fn report(&mut self, faults: &mut Vec<CompileFault>, kind: impl Into<DriverFaultKind>) {
+        faults.push(DriverFault::new_error(kind, Span::new_error()).into());
     }
 }

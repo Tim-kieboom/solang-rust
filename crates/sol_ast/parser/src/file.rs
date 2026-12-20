@@ -3,7 +3,7 @@
 
 use ast::{
     Body, BodyId, CrateId, Expression, ExpressionId, ExpressionKind, File, Function, FunctionId,
-    GlobalContext, Statement, StatementId,
+    AstContext, Statement, StatementId,
 };
 use tokenizer::Cursor;
 use utils::{
@@ -24,7 +24,7 @@ pub fn parse_file(
     source: &[u8],
     file: FileId,
     crate_id: CrateId,
-    context: &mut GlobalContext,
+    context: &mut AstContext,
     factory: &mut SharedStrFactory,
 ) -> ast::Result<File> {
     // the fields are borrowed separately: the cursor writes faults while the parser fills the arenas

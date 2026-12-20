@@ -34,7 +34,6 @@ fn a_good_set_of_imports_has_no_faults() {
     });
 
     let faults = Resolver::new(&crates).check_imports(s.krate);
-
     assert!(faults.is_empty(), "{faults:?}");
 }
 

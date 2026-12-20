@@ -35,7 +35,7 @@ pub struct Spanned<T> {
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub struct GlobalContext {
+pub struct AstContext {
     root: CrateId,
     crates: IdArena<CrateId, Crate>,
 }
@@ -158,7 +158,7 @@ impl Default for Crate {
     }
 }
 
-impl GlobalContext {
+impl AstContext {
     pub fn new() -> Self {
         let mut this = Self {
             root: CrateId::ERROR,

@@ -1,4 +1,4 @@
-use ast::GlobalContext;
+use ast::AstContext;
 use collect::DefMapBuilder;
 use utils::collections::shared_str::SharedStr;
 
@@ -48,7 +48,7 @@ fn a_definition_is_found_through_its_crate() {
 fn two_crates_with_one_name_are_refused() {
     let mut crates = Crates::new();
     crates
-        .add(empty_map(GlobalContext::new().root(), "lib"))
+        .add(empty_map(AstContext::new().root(), "lib"))
         .expect("first");
 
     let second = crates.add(empty_map(another_crate(), "lib"));
@@ -59,7 +59,7 @@ fn two_crates_with_one_name_are_refused() {
 #[test]
 fn two_crates_with_one_id_are_refused() {
     let mut crates = Crates::new();
-    let krate = GlobalContext::new().root();
+    let krate = AstContext::new().root();
     crates.add(empty_map(krate, "one")).expect("first");
 
     let second = crates.add(empty_map(krate, "two"));

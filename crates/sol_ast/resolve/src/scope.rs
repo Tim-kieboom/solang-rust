@@ -490,8 +490,8 @@ impl<'crates> Lookup<'crates> {
     pub(crate) fn check_imports(&mut self, krate: CrateId) -> Vec<ResolveFault> {
         let mut faults: Vec<ResolveFault> = self
             .import_resolutions(krate)
-            .iter()
-            .flat_map(|resolution| resolution.faults().into_iter().cloned())
+            .into_iter()
+            .flat_map(to_resolve_faults)
             .collect();
 
         faults.sort_by_key(|fault| {
@@ -506,4 +506,8 @@ impl<'crates> Lookup<'crates> {
         });
         faults
     }
+}
+
+fn to_resolve_faults(resolution: ImportResolution) -> std::vec::IntoIter<ResolveFault> {
+    resolution.into_faults().into_iter()
 }

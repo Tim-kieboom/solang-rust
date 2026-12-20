@@ -40,17 +40,12 @@ pub struct Attachment {
 #[derive(Debug, Clone, Default)]
 pub struct Attached {
     attachments: Vec<Attachment>,
-    faults: Vec<ResolveFault>,
 }
 
 impl Attached {
     /// In the order the members were defined.
     pub fn attachments(&self) -> &[Attachment] {
         &self.attachments
-    }
-
-    pub fn faults(&self) -> &[ResolveFault] {
-        &self.faults
     }
 
     /// The members this crate attached to `owner`, in the order they were defined. A member is only usable from
@@ -66,7 +61,11 @@ impl Attached {
 
 impl<'crates> Resolver<'crates> {
     /// Attaches every unattached member of `krate` to what its receiver names.
-    pub fn attach_members(&self, krate: CrateId) -> Attached {
+    pub fn attach_members<F: From<ResolveFault>>(
+        &self,
+        krate: CrateId,
+        faults: &mut Vec<F>,
+    ) -> Attached {
         let mut attached = Attached::default();
         let Some(map) = self.crates.get(krate) else {
             return attached;
@@ -78,7 +77,7 @@ impl<'crates> Resolver<'crates> {
             };
             match self.attach_one(map, definition, unattached) {
                 Ok(attachment) => attached.attachments.push(attachment),
-                Err(fault) => attached.faults.push(fault),
+                Err(fault) => faults.push(fault.into()),
             }
         }
         attached

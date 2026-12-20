@@ -2,55 +2,55 @@
 
 use std::path::Path;
 
-use ast::GlobalContext;
-use resolve::{ResolveFault, ResolveFaultKind};
-use utils::{collections::shared_str::SharedStrFactory, fault::DisplayErrorMode};
+use ast::AstContext;
+use resolve::{ResolveFault, ResolveFaultKind, Resolver};
+use utils::fault::DisplayErrorMode;
 
-use crate::{
-    CompileFault, Crates, MemoryFileSystem, Mode, attach_members, check_imports, collect_parsed,
-    parse_crate_with,
-};
+use crate::{CompileFault, Compiler, Crates, MemoryFileSystem, Mode};
 
 struct Checked {
     faults: Vec<CompileFault>,
-    context: GlobalContext,
+    context: AstContext,
 }
 
 /// Parses the files as the crate `app` and collects it.
-fn load(files: &[(&str, &str)]) -> (Crates, GlobalContext) {
+fn load(files: &[(&str, &str)]) -> (Crates, AstContext) {
     let mut file_system = MemoryFileSystem::new();
     for (path, text) in files {
         file_system.file(format!("<crate>/{path}"), *text);
     }
 
-    let mut context = GlobalContext::new();
-    let mut factory = SharedStrFactory::new();
-    let parsed = parse_crate_with(
-        &file_system,
-        Path::new("<crate>"),
-        Mode::Normal,
-        &mut context,
-        &mut factory,
-    );
-    let (map, collect_faults) = collect_parsed(&parsed, &context, "app");
-    assert!(collect_faults.is_empty(), "{collect_faults:?}");
+    let mut compiler = Compiler::new(Mode::Normal);
+    let parsed = compiler.parse_with(Path::new("<crate>"), &file_system);
+    let len = compiler.faults().len();
+
+    let map = compiler.collect(&parsed, "app");
+    assert!(compiler.faults().len() == len, "{:?}", compiler.faults());
 
     let mut crates = Crates::new();
     crates.add(map).expect("one crate");
-    (crates, context)
+    (crates, compiler.ast_context)
 }
 
 /// Parses the files as the crate `app`, collects it and checks its imports.
 fn check(files: &[(&str, &str)]) -> Checked {
     let (crates, context) = load(files);
-    let faults = check_imports(&crates, context.root());
+    let faults = Resolver::new(&crates)
+        .check_imports(context.root())
+        .into_iter()
+        .map(CompileFault::from)
+        .collect();
+
     Checked { faults, context }
 }
 
 /// The same, then attaches the members that no type of their package owns.
 fn attach(files: &[(&str, &str)]) -> Checked {
     let (crates, context) = load(files);
-    let faults = attach_members(&crates, context.root());
+    let resolver = Resolver::new(&crates);
+
+    let mut faults = vec![];
+    resolver.attach_members(context.root(), &mut faults);
     Checked { faults, context }
 }
 
@@ -155,8 +155,8 @@ fn every_broken_import_is_reported_once_in_source_order() {
 #[test]
 fn an_unknown_crate_is_not_found_in_the_registry() {
     let crates = Crates::new();
-
-    assert!(check_imports(&crates, GlobalContext::new().root()).is_empty());
+    let resolver = Resolver::new(&crates);
+    assert!(resolver.check_imports(AstContext::new().root()).is_empty());
 }
 
 // ---- members no type of their package owns ----
@@ -164,7 +164,10 @@ fn an_unknown_crate_is_not_found_in_the_registry() {
 #[test]
 fn a_method_of_an_imported_type_attaches_without_faults() {
     let checked = attach(&[
-        ("src/main.sol", "import crate.shapes.{Point}\nPoint::length(&this) int => 1\nmain() {}"),
+        (
+            "src/main.sol",
+            "import crate.shapes.{Point}\nPoint::length(&this) int => 1\nmain() {}",
+        ),
         ("src/shapes/point.sol", "pub struct Point(x int)"),
     ]);
 

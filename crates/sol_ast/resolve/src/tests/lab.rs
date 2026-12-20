@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use ast::{
-    Crate, CrateId, GlobalContext, Import, ImportItem, ImportRoot, ImportTarget, TypeNode,
+    Crate, CrateId, AstContext, Import, ImportItem, ImportRoot, ImportTarget, TypeNode,
     Visibility,
 };
 use collect::{DefId, DefKind, DefMap, DefMapBuilder, NewDefinition, PackageIndex, Viewer};
@@ -130,7 +130,7 @@ pub(crate) fn crates_of(maps: Vec<DefMap>) -> Crates {
 
 /// The id of the first crate of a test (the one that is compiled).
 pub(crate) fn first_crate() -> CrateId {
-    GlobalContext::new().root()
+    AstContext::new().root()
 }
 
 #[derive(Debug, Clone, Copy)]

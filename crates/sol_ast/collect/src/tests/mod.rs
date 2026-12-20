@@ -12,7 +12,7 @@ use std::{
     sync::Arc,
 };
 
-use ast::{Crate, CrateId, GlobalContext, Visibility};
+use ast::{Crate, CrateId, AstContext, Visibility};
 use utils::{
     collections::{
         id_arena::IdArena,
@@ -32,7 +32,7 @@ pub(crate) struct Fixture {
 
 impl Fixture {
     pub(crate) fn new() -> Self {
-        let krate = GlobalContext::new().root();
+        let krate = AstContext::new().root();
         Self {
             builder: DefMapBuilder::new(krate, SharedStr::new("app")),
             krate,
@@ -59,7 +59,7 @@ impl Fixture {
 
 /// A crate id that is not the one of a [`Fixture`].
 pub(crate) fn another_crate() -> CrateId {
-    GlobalContext::new().add_crate(Crate::new)
+    AstContext::new().add_crate(Crate::new)
 }
 
 pub(crate) fn definition(
@@ -135,7 +135,7 @@ impl Collected {
 
 /// Parses `(path, text)` pairs in order and collects them as the crate `app`. The package of a file is its folder.
 pub(crate) fn collect_all(sources: &[(&str, &str)]) -> Collected {
-    let mut context = GlobalContext::new();
+    let mut context = AstContext::new();
     let mut factory = SharedStrFactory::new();
     let crate_id = context.root();
 

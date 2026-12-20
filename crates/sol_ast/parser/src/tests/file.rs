@@ -1,5 +1,5 @@
 use crate::file::*;
-use ast::{CrateId, GlobalContext, visualize::file_to_code};
+use ast::{CrateId, AstContext, visualize::file_to_code};
 use utils::{
     collections::shared_str::SharedStrFactory,
     fault::{DisplayErrorMode, Faultable},
@@ -15,7 +15,7 @@ pub(super) struct Parsed {
 }
 
 pub(super) fn parse(source: &str) -> Parsed {
-    let mut context = GlobalContext::new();
+    let mut context = AstContext::new();
     let crate_id = context.root();
     let mut factory = SharedStrFactory::new();
     let file = parse_file(
@@ -92,7 +92,7 @@ fn a_small_program_round_trips() {
 
 #[test]
 fn imports_go_to_the_file_not_to_the_items() {
-    let mut context = GlobalContext::new();
+    let mut context = AstContext::new();
     let crate_id = context.root();
     let mut factory = SharedStrFactory::new();
     let source = b"import crate.a\nimport (\n .net\n crate.b.{c, d}\n)\nf() {}";
@@ -104,7 +104,7 @@ fn imports_go_to_the_file_not_to_the_items() {
 
 #[test]
 fn the_file_keeps_its_id_and_has_no_imports() {
-    let mut context = GlobalContext::new();
+    let mut context = AstContext::new();
     let crate_id = context.root();
     let mut factory = SharedStrFactory::new();
     let file = parse_file(
@@ -122,7 +122,7 @@ fn the_file_keeps_its_id_and_has_no_imports() {
 
 #[test]
 fn an_unknown_crate_is_an_error() {
-    let mut context = GlobalContext::new();
+    let mut context = AstContext::new();
     let mut factory = SharedStrFactory::new();
     let result = parse_file(
         b"",
@@ -491,7 +491,7 @@ fn a_cast_definition_can_build_a_struct() {
 
 #[test]
 fn type_declarations_are_items_followed_by_their_methods() {
-    let mut context = GlobalContext::new();
+    let mut context = AstContext::new();
     let crate_id = context.root();
     let mut factory = SharedStrFactory::new();
     let source =

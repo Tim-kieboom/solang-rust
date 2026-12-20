@@ -3,12 +3,11 @@
 
 use std::path::{Path, PathBuf};
 
-use ast::GlobalContext;
-use utils::collections::shared_str::SharedStrFactory;
+use ast::AstContext;
 
 use crate::{
-    CompileFault, DriverFaultKind, MemoryFileSystem, Mode, ParsedCrate, compile_faults,
-    discover::discover, parse_crate_with,
+    CompileFault, Compiler, DriverFaultKind, MemoryFileSystem, Mode, ParsedCrate,
+    discover::discover,
 };
 
 const ROOT: &str = "<crate>";
@@ -35,17 +34,22 @@ fn paths(file_system: &MemoryFileSystem, mode: Mode) -> Vec<String> {
         .collect()
 }
 
-fn parse(file_system: &MemoryFileSystem, mode: Mode) -> (ParsedCrate, GlobalContext) {
-    let mut context = GlobalContext::new();
-    let mut factory = SharedStrFactory::new();
-    let parsed = parse_crate_with(
-        file_system,
-        Path::new(ROOT),
-        mode,
-        &mut context,
-        &mut factory,
-    );
-    (parsed, context)
+fn parse(
+    file_system: &MemoryFileSystem,
+    mode: Mode,
+) -> (ParsedCrate, AstContext, Vec<crate::DriverFault>) {
+    let mut compiler = Compiler::new(mode);
+    let parsed = compiler.parse_with(Path::new(ROOT), file_system);
+    let (context, faults) = (compiler.ast_context, compiler.faults);
+    let faults = faults
+        .into_iter()
+        .filter_map(|fault| match fault {
+            CompileFault::Driver(fault) => Some(fault),
+            _ => None,
+        })
+        .collect();
+
+    (parsed, context, faults)
 }
 
 #[test]
@@ -90,12 +94,12 @@ fn hidden_folders_and_links_are_skipped_in_memory_too() {
 
 #[test]
 fn a_crate_in_memory_is_parsed_with_virtual_paths() {
-    let (parsed, context) = parse(&crate_in_memory(), Mode::Normal);
+    let (parsed, context, faults) = parse(&crate_in_memory(), Mode::Normal);
 
     let paths: Vec<PathBuf> = parsed.files.iter().map(|file| file.path.clone()).collect();
     assert_eq!(paths[0], Path::new("<crate>/src/main.sol"));
     assert_eq!(paths[3], Path::new("<crate>/src/net/client.sol"));
-    assert!(compile_faults(&parsed, &context).is_empty());
+    assert!(faults.is_empty());
 
     let registered = context
         .root_crate()
@@ -114,9 +118,15 @@ fn a_file_that_fails_to_parse_does_not_stop_the_others() {
     let mut file_system = crate_in_memory();
     file_system.file("<crate>/src/a.sol", "first(a int, b) int => a");
 
-    let (parsed, context) = parse(&file_system, Mode::Normal);
+    let mut compiler = Compiler::new(Mode::Normal);
+    let parsed = compiler.parse_with(Path::new(ROOT), &file_system);
     assert_eq!(parsed.files.len(), 4);
-    assert!(!compile_faults(&parsed, &context).is_empty());
+    assert!(
+        compiler
+            .faults()
+            .iter()
+            .any(|fault| matches!(fault, CompileFault::Parse(_)))
+    );
 }
 
 #[test]
@@ -124,18 +134,13 @@ fn a_crate_without_a_root_file_is_a_fault_in_memory_too() {
     let mut file_system = MemoryFileSystem::new();
     file_system.file("<crate>/src/helper.sol", "one() {}");
 
-    let (parsed, context) = parse(&file_system, Mode::Normal);
+    let (parsed, _, faults) = parse(&file_system, Mode::Normal);
     assert_eq!(parsed.files.len(), 1);
     assert!(
-        parsed
-            .faults
+        faults
             .iter()
             .any(|fault| matches!(fault.kind, DriverFaultKind::MissingCrateRoot))
     );
-    assert!(matches!(
-        compile_faults(&parsed, &context)[0],
-        CompileFault::Driver(_)
-    ));
 }
 
 #[test]
@@ -143,15 +148,15 @@ fn an_unreadable_folder_is_a_fault_and_the_walk_goes_on() {
     let mut file_system = crate_in_memory();
     file_system.unreadable_folder("<crate>/src/locked");
 
-    let (parsed, _) = parse(&file_system, Mode::Normal);
+    let (parsed, _context, faults) = parse(&file_system, Mode::Normal);
     assert_eq!(parsed.files.len(), 4);
-    assert_eq!(parsed.faults.len(), 1);
-    assert!(matches!(parsed.faults[0].kind, DriverFaultKind::Io(_)));
+    assert_eq!(faults.len(), 1);
+    assert!(matches!(faults[0].kind, DriverFaultKind::Io(_)));
 }
 
 #[test]
 fn a_missing_crate_folder_is_two_faults_and_no_files() {
-    let (parsed, _) = parse(&MemoryFileSystem::new(), Mode::Normal);
+    let (parsed, _, faults) = parse(&MemoryFileSystem::new(), Mode::Normal);
     assert!(parsed.files.is_empty());
-    assert_eq!(parsed.faults.len(), 2);
+    assert_eq!(faults.len(), 2);
 }

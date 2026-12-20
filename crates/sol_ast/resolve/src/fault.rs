@@ -4,8 +4,12 @@ use utils::{
     span::Span,
 };
 
+use crate::AddCrateError;
+
 #[derive(Debug, Clone, Error)]
 pub enum ResolveFaultKind {
+    #[error("{0}")]
+    AddCrate(AddCrateError),
     #[error("`{name}` is not a dependency of this crate")]
     UnknownCrate { name: Box<str> },
     #[error("there is no package `{name}` here")]
@@ -20,7 +24,9 @@ pub enum ResolveFaultKind {
     UnknownName { name: Box<str> },
     #[error("`{name}` is brought in by more than one glob import: import the one you mean by name")]
     AmbiguousName { name: Box<str> },
-    #[error("a method of `{receiver}` is not this crate's to add: make it `pub(crate)` or private, or define it in the crate of `{receiver}`")]
+    #[error(
+        "a method of `{receiver}` is not this crate's to add: make it `pub(crate)` or private, or define it in the crate of `{receiver}`"
+    )]
     OrphanMethod { receiver: Box<str> },
     #[error("there is no type `{name}` here to add this method to: import it")]
     UnresolvedType { name: Box<str> },
