@@ -3,7 +3,7 @@ use collect::{DefId, DefKind, DefMap, Namespace, PackageIndex, Viewer};
 use utils::{collections::shared_str::SharedStr, fault::Faultable, span::Span};
 
 use crate::scope::{Edge, Found, Lookup};
-use crate::{Crates, ImportResolution, Res, ResolveFault, ResolveFaultKind, Slot};
+use crate::{Attached, Crates, ImportResolution, Owner, Res, ResolveFault, ResolveFaultKind, Slot};
 
 /// How a path starts (GRAMMAR 5.43).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,11 +46,25 @@ pub struct ResolvedPath {
 #[derive(Debug, Clone, Copy)]
 pub struct Resolver<'a> {
     pub(crate) crates: &'a Crates,
+    /// The members the current crate attached to types of other packages, see [`Resolver::attach_members`].
+    attached: Option<&'a Attached>,
 }
 
 impl<'a> Resolver<'a> {
     pub fn new(crates: &'a Crates) -> Self {
-        Self { crates }
+        Self {
+            crates,
+            attached: None,
+        }
+    }
+
+    /// The same resolver, with the members of `attached` counted as members of their types in paths
+    /// (`Point.length` where `length` is written outside the package of `Point`).
+    pub fn with_attached(self, attached: &'a Attached) -> Self {
+        Self {
+            attached: Some(attached),
+            ..self
+        }
     }
 
     /// What `name` means in the file of `from`: an item of its package, an import, then the prelude. `None` when
@@ -227,10 +241,15 @@ impl<'a> Resolver<'a> {
                 break;
             }
 
+            let attached = self
+                .attached
+                .map(|attached| attached.members_of(&Owner::Definition(current)))
+                .unwrap_or_default();
             let mut candidates: Vec<&collect::Definition> = map
                 .members_of(current)
                 .iter()
-                .filter_map(|id| map.definition(*id))
+                .chain(&attached)
+                .filter_map(|id| self.crates.definition(*id))
                 .filter(|member| is_path_member(member.kind) && member.name == segment.name)
                 .collect();
             // a variant is a value of the enum, so it wins over a method of the same name

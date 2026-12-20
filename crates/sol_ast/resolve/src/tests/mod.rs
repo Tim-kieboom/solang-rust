@@ -1,4 +1,5 @@
 mod attach;
+mod attached_paths;
 mod check;
 mod crates;
 mod explicit;

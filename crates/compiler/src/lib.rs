@@ -48,6 +48,11 @@ impl Compiler {
         &self.faults
     }
 
+    /// The context the files are parsed into: it knows the files and their faults.
+    pub fn ast_context(&self) -> &AstContext {
+        &self.ast_context
+    }
+
     pub fn crates(&self) -> &Crates {
         &self.crates
     }
