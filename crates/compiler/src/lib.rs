@@ -22,3 +22,4 @@ pub use parse::{ParsedCrate, ParsedFile, parse_crate, parse_crate_with};
 pub use resolve::check_imports;
 // the registry of the crates a compilation knows, so that a caller does not need the `resolve` crate for it
 pub use ::resolve::Crates;
+pub use ::resolve::visualize::imports_to_code;

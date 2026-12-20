@@ -15,6 +15,7 @@ pub use buffer::TokenBuffer;
 pub use cursor::Cursor;
 pub use lexer::Lexer;
 pub mod token;
+pub mod visualize;
 
 pub fn tokens<'src, F: From<TokenFault>>(
     source: &'src [u8],

@@ -3,7 +3,7 @@ use collect::{DefId, DefKind, DefMap, Namespace, PackageIndex, Viewer};
 use utils::{collections::shared_str::SharedStr, fault::Faultable, span::Span};
 
 use crate::scope::{Edge, Found, Lookup};
-use crate::{Crates, Res, ResolveFault, ResolveFaultKind, Slot};
+use crate::{Crates, ImportResolution, Res, ResolveFault, ResolveFaultKind, Slot};
 
 /// How a path starts (GRAMMAR 5.43).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -64,6 +64,12 @@ impl<'a> Resolver<'a> {
         span: Span,
     ) -> Result<Option<Res>, ResolveFault> {
         Lookup::new(self.crates).scope(from, slot, name, span)
+    }
+
+    /// What every import of `krate` resolved to, name by name and slot by slot, in the order of the imports. An
+    /// import that binds no name is left out.
+    pub fn import_resolutions(&self, krate: CrateId) -> Vec<ImportResolution> {
+        Lookup::new(self.crates).import_resolutions(krate)
     }
 
     /// Every fault of the imports of `krate`, found by resolving each of them once, used or not.

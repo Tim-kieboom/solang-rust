@@ -10,6 +10,7 @@ use crate::{
 const AST_OUTPUT: &str = "output/visualize/ast.solc";
 const TOKENS_OUTPUT: &str = "output/visualize/tokens.solc";
 const COLLECT_OUTPUT: &str = "output/visualize/collect.solc";
+const RESOLVE_OUTPUT: &str = "output/visualize/resolve.solc";
 
 pub fn collect(def_map: &DefMap, krate: &ast::Crate) -> MolResult {
     let code = collect::visualize::map_to_code(def_map, |id| {
@@ -17,6 +18,15 @@ pub fn collect(def_map: &DefMap, krate: &ast::Crate) -> MolResult {
     });
     write_output(COLLECT_OUTPUT, &code)?;
     println!("collect as code written to {COLLECT_OUTPUT}");
+    Ok(())
+}
+
+pub fn resolve(crates: &compiler::Crates, krate_id: ast::CrateId, krate: &ast::Crate) -> MolResult {
+    let code = compiler::imports_to_code(crates, krate_id, |id| {
+        krate.files.force_get(id).to_string_lossy().to_string()
+    });
+    write_output(RESOLVE_OUTPUT, &code)?;
+    println!("resolve as code written to {RESOLVE_OUTPUT}");
     Ok(())
 }
 
@@ -48,9 +58,7 @@ pub fn tokens(
         let faults = &mut krate.faults;
         let mut tokens = tokenizer::tokens(&parsed_file.source, parsed_file.id, factory, faults)?;
         let list = tokens.to_list(factory, faults)?;
-        for token in list.iter() {
-            token_dump.push_str(&format!("{:<10} {}\n", token.span, token.kind));
-        }
+        token_dump.push_str(&tokenizer::visualize::tokens_to_code(&list));
         token_dump.push('\n');
     }
 

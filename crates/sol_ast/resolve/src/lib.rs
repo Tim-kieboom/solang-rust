@@ -10,7 +10,9 @@ mod crates;
 mod fault;
 mod path;
 mod res;
+mod resolution;
 mod scope;
+pub mod visualize;
 #[cfg(test)]
 mod tests;
 
@@ -18,4 +20,5 @@ pub use crates::{AddCrateError, Crates};
 pub use fault::{ResolveFault, ResolveFaultKind};
 pub use path::{PathRoot, PathSegment, RawPath, ResolvedPath, Resolver};
 pub use res::Res;
+pub use resolution::{BindingResolution, ImportResolution, ResolvedImport, SlotResolution};
 pub use scope::Slot;

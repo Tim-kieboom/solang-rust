@@ -59,6 +59,7 @@ fn run(context: &mut GlobalContext) -> MolResult {
     visualize::tokens(&parsed, &mut factory, context.root_crate_mut())?;
     visualize::ast(&parsed, context)?;
     visualize::collect(&def_map, context.root_crate())?;
+    visualize::resolve(&crates, context.root(), context.root_crate())?;
 
     println!(
         "{} files parsed, {} definitions collected, {} faults",

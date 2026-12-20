@@ -11,7 +11,10 @@ use collect::{DefMap, ImportRecord, Namespace, PackageIndex, Viewer};
 use tokenizer::token::Ident;
 use utils::{collections::shared_str::SharedStr, fault::Faultable, span::Span};
 
-use crate::{Crates, Res, ResolveFault, ResolveFaultKind};
+use crate::{
+    BindingResolution, Crates, ImportResolution, Res, ResolveFault, ResolveFaultKind,
+    ResolvedImport, SlotResolution,
+};
 
 /// Where a name can live: types and values are the two namespaces of a package, and an import can also bind a
 /// package (`import crate.work.queue`, then `queue.push(x)`).
@@ -436,32 +439,60 @@ impl<'crates> Lookup<'crates> {
         Ok((map, package))
     }
 
-    /// Resolves every explicit binding and glob of the imports of `krate` once, so that a broken import is reported
-    /// even when nothing uses it.
-    pub(crate) fn check_imports(&mut self, krate: CrateId) -> Vec<ResolveFault> {
+    /// Resolves every explicit binding (in each slot) and glob of the imports of `krate` once.
+    pub(crate) fn import_resolutions(&mut self, krate: CrateId) -> Vec<ImportResolution> {
         let crates = self.crates;
         let Some(map) = crates.get(krate) else {
             return vec![];
         };
 
-        let mut faults = vec![];
-        for record in map.imports() {
+        let mut resolutions = vec![];
+        for (index, record) in map.imports().iter().enumerate() {
             let from = viewer_of(record, krate);
 
-            if matches!(record.import.target, ImportTarget::Glob) {
-                if let Err(fault) = self.glob_target(&from, record) {
-                    faults.push(fault);
+            let resolved = if matches!(record.import.target, ImportTarget::Glob) {
+                let package = self.glob_target(&from, record);
+                ResolvedImport::Glob(package.map(|(map, package)| Res::Package {
+                    krate: map.krate(),
+                    package,
+                }))
+            } else {
+                let mut bindings = vec![];
+                for binding in explicit_bindings(&record.import) {
+                    let slots = Slot::ALL
+                        .into_iter()
+                        .map(|slot| SlotResolution {
+                            slot,
+                            outcome: self.bind(&from, record, &binding, slot),
+                        })
+                        .collect();
+                    bindings.push(BindingResolution {
+                        name: boxed(&binding.bound.str),
+                        slots,
+                    });
                 }
+                ResolvedImport::Bindings(bindings)
+            };
+
+            // an import that binds nothing (an empty group) is not worth a line
+            if matches!(&resolved, ResolvedImport::Bindings(bindings) if bindings.is_empty()) {
                 continue;
             }
-
-            for binding in explicit_bindings(&record.import) {
-                let broken = Slot::ALL
-                    .into_iter()
-                    .find_map(|slot| self.bind(&from, record, &binding, slot).err());
-                faults.extend(broken);
-            }
+            resolutions.push(ImportResolution {
+                record: index,
+                resolved,
+            });
         }
+        resolutions
+    }
+
+    /// Every fault of the imports of `krate`, so that a broken import is reported even when nothing uses it.
+    pub(crate) fn check_imports(&mut self, krate: CrateId) -> Vec<ResolveFault> {
+        let mut faults: Vec<ResolveFault> = self
+            .import_resolutions(krate)
+            .iter()
+            .flat_map(|resolution| resolution.faults().into_iter().cloned())
+            .collect();
 
         faults.sort_by_key(|fault| {
             (

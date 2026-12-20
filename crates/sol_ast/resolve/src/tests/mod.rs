@@ -7,6 +7,8 @@ mod name_paths;
 mod path;
 mod prelude;
 mod reexports;
+mod resolutions;
+mod visualize;
 
 use ast::{Crate, CrateId, GlobalContext, Visibility};
 use collect::{DefId, DefKind, DefMapBuilder, NewDefinition, PackageIndex, Viewer};
