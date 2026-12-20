@@ -2,7 +2,6 @@ mod error;
 mod visualize;
 
 use crate::error::MolResult;
-use ast::AstContext;
 use compiler::Compiler;
 use std::{path::PathBuf, sync::LazyLock};
 use utils::fault::{DisplayErrorMode, Faultable};
@@ -17,34 +16,32 @@ const ERROR_MODE: DisplayErrorMode = DisplayErrorMode::NONE
     .add(DisplayErrorMode::WITH_COLOR);
 
 fn main() {
-    let mut context = AstContext::new();
-    if let Err(err) = run(&mut context) {
-        let krate = context.root_crate_mut();
+    let mut compiler = Compiler::new(COMPILER_MODE);
+    if let Err(err) = run(&mut compiler) {
+        let krate = compiler.ast_context().root_crate();
         eprintln!("{}", err.to_display(&krate.files, ERROR_MODE))
     }
 }
 
-fn run(context: &mut AstContext) -> MolResult {
+fn run(compiler: &mut Compiler) -> MolResult {
     // canonical, so the `// file` headers do not show `crates/tester/../../testMol`
     let project = MOL_PROJECT_PATH
         .canonicalize()
         .unwrap_or_else(|_| MOL_PROJECT_PATH.clone());
 
-    let mut compiler = Compiler::new(COMPILER_MODE);
     let parsed = compiler.parse(project);
     let def_map = compiler.collect(&parsed, "testMol");
-    let _attached = compiler.resolve(def_map.clone(), context.root())?;
+    let root = compiler.ast_context().root();
+    let _attached = compiler.resolve(def_map.clone(), root)?;
 
-    let krate = context.root_crate();
+    let krate = compiler.ast_context().root_crate();
     for fault in compiler.faults() {
         eprintln!("{}", fault.display(&krate.files, ERROR_MODE));
     }
 
-    visualize::tokens(
-        &parsed,
-        compiler.shared_str_factory_mut(),
-        context.root_crate_mut(),
-    )?;
+    visualize::tokens(&parsed, compiler.shared_str_factory_mut())?;
+
+    let context = compiler.ast_context();
     visualize::ast(&parsed, context)?;
     visualize::collect(&def_map, context.root_crate())?;
     visualize::resolve(compiler.crates(), context.root(), context.root_crate())?;

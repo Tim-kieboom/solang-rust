@@ -50,14 +50,13 @@ pub fn ast(parsed: &compiler::ParsedCrate, context: &AstContext) -> MolResult {
 pub fn tokens(
     parsed: &compiler::ParsedCrate,
     factory: &mut SharedStrFactory,
-    krate: &mut ast::Crate,
 ) -> MolResult {
+    let mut faults: Vec<ast::Fault> = vec![];
     let mut token_dump = String::new();
     for parsed_file in &parsed.files {
         token_dump.push_str(&file_header(parsed_file));
-        let faults = &mut krate.faults;
-        let mut tokens = tokenizer::tokens(&parsed_file.source, parsed_file.id, factory, faults)?;
-        let list = tokens.to_list(factory, faults)?;
+        let mut tokens = tokenizer::tokens(&parsed_file.source, parsed_file.id, factory, &mut faults)?;
+        let list = tokens.to_list(factory, &mut faults)?;
         token_dump.push_str(&tokenizer::visualize::tokens_to_code(&list));
         token_dump.push('\n');
     }
