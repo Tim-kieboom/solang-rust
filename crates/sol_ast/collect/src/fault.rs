@@ -4,7 +4,25 @@ use utils::{
     span::Span,
 };
 
+use std::fmt::Display;
+
 use crate::Namespace;
+
+/// What shares its name with a package in a [`CollectFaultKind::PackageItemClash`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClashingDeclaration {
+    Item,
+    ImportBinding,
+}
+
+impl Display for ClashingDeclaration {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self {
+            Self::Item => "item",
+            Self::ImportBinding => "import binding",
+        })
+    }
+}
 
 #[derive(Debug, Clone, Error)]
 pub enum CollectFaultKind {
@@ -15,6 +33,13 @@ pub enum CollectFaultKind {
         name: Box<str>,
         namespace: Namespace,
         first: Span,
+    },
+    #[error(
+        "`{name}` is a package of this package and also an {declared}: a name is a package or an item, never both"
+    )]
+    PackageItemClash {
+        name: Box<str>,
+        declared: ClashingDeclaration,
     },
 }
 

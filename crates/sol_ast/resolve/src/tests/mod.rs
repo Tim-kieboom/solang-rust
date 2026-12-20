@@ -1,5 +1,12 @@
+mod check;
 mod crates;
+mod explicit;
+mod globs;
+mod lab;
+mod name_paths;
 mod path;
+mod prelude;
+mod reexports;
 
 use ast::{Crate, CrateId, GlobalContext, Visibility};
 use collect::{DefId, DefKind, DefMapBuilder, NewDefinition, PackageIndex, Viewer};

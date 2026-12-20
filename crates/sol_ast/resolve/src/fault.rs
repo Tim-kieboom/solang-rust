@@ -16,6 +16,12 @@ pub enum ResolveFaultKind {
     PrivateItem { name: Box<str> },
     #[error("a crate or a package is no value: name an item of it")]
     PathNotValue,
+    #[error("`{name}` is not defined here and no import or the prelude brings it in")]
+    UnknownName { name: Box<str> },
+    #[error("`{name}` is brought in by more than one glob import: import the one you mean by name")]
+    AmbiguousName { name: Box<str> },
+    #[error("importing `{name}` leads back to this import without ever reaching a declaration")]
+    ImportCycle { name: Box<str> },
 }
 
 #[derive(Debug, Clone)]

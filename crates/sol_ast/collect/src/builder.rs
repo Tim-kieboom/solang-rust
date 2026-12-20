@@ -3,11 +3,12 @@ use std::{
     path::{Component, Path},
 };
 
-use ast::{CrateId, Import, TypeNode};
+use ast::{CrateId, Import, ImportTarget, TypeNode};
+use tokenizer::token::Ident;
 use utils::{collections::shared_str::SharedStr, fault::Faultable, span::FileId};
 
 use crate::{
-    CollectFault, CollectFaultKind, DefId, DefKind, DefMap, DefPath, Definition, ImportRecord,
+    ClashingDeclaration, CollectFault, CollectFaultKind, DefId, DefKind, DefMap, DefPath, Definition, ImportRecord,
     NewDefinition, Namespace, Package, PackageIndex, SegmentKind, UnattachedMember, Viewer,
     map::NameKey,
 };
@@ -159,7 +160,9 @@ impl DefMapBuilder {
     /// be seen from one file. It is reported at the later definition, whether or not anything uses the name.
     pub fn finish(self) -> (DefMap, Vec<CollectFault>) {
         let map = self.map;
-        let faults = duplicate_items(&map);
+        let mut faults = duplicate_items(&map);
+        faults.extend(package_item_clashes(&map));
+        sort_by_position(&mut faults);
         (map, faults)
     }
 
@@ -242,6 +245,11 @@ fn duplicate_items(map: &DefMap) -> Vec<CollectFault> {
         }
     }
 
+    sort_by_position(&mut faults);
+    faults
+}
+
+fn sort_by_position(faults: &mut [CollectFault]) {
     faults.sort_by_key(|fault| {
         (
             fault.span.path,
@@ -249,7 +257,70 @@ fn duplicate_items(map: &DefMap) -> Vec<CollectFault> {
             fault.span.start.offset,
         )
     });
+}
+
+/// An item or an explicit import binding that has the name of a child package of its own package. Visibility does
+/// not matter: a path segment must mean one thing. Globs are exempt here, resolve checks them once it knows what
+/// they bring in.
+fn package_item_clashes(map: &DefMap) -> Vec<CollectFault> {
+    let mut faults = vec![];
+
+    for package in map.packages() {
+        let children: Vec<&str> = map
+            .child_packages(package.index)
+            .filter_map(|child| map.package(child).names.last())
+            .map(|name| &**name)
+            .collect();
+        if children.is_empty() {
+            continue;
+        }
+
+        let clash = |name: &str, declared, span| {
+            children.contains(&name).then(|| {
+                CollectFault::new_error(
+                    CollectFaultKind::PackageItemClash {
+                        name: name.into(),
+                        declared,
+                    },
+                    span,
+                )
+            })
+        };
+
+        for definition in map.named_definitions() {
+            if definition.package == package.index && definition.kind.is_item() {
+                faults.extend(clash(
+                    &definition.name,
+                    ClashingDeclaration::Item,
+                    definition.span,
+                ));
+            }
+        }
+
+        for record in map.imports().iter().filter(|record| record.package == package.index) {
+            for binding in import_bindings(&record.import) {
+                faults.extend(clash(
+                    &binding.str,
+                    ClashingDeclaration::ImportBinding,
+                    binding.span,
+                ));
+            }
+        }
+    }
+
     faults
+}
+
+/// The names an import puts in scope, as written: the alias if there is one. A glob has none.
+fn import_bindings(import: &Import) -> Vec<&Ident> {
+    match &import.target {
+        ImportTarget::Glob => vec![],
+        ImportTarget::Package { name } => vec![import.alias.as_ref().unwrap_or(name)],
+        ImportTarget::Items { items, .. } => items
+            .iter()
+            .map(|item| item.alias.as_ref().unwrap_or(&item.name))
+            .collect(),
+    }
 }
 
 /// Two definitions of one name clash when one of them can be seen from the file of the other.

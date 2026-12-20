@@ -1,7 +1,9 @@
+use ast::CrateId;
 use collect::{DefId, DefKind, DefMap, Namespace, PackageIndex, Viewer};
 use utils::{collections::shared_str::SharedStr, fault::Faultable, span::Span};
 
-use crate::{Crates, Res, ResolveFault, ResolveFaultKind};
+use crate::scope::{Edge, Found, Lookup};
+use crate::{Crates, Res, ResolveFault, ResolveFaultKind, Slot};
 
 /// How a path starts (GRAMMAR 5.43).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -12,6 +14,9 @@ pub enum PathRoot {
     ThisPackage,
     /// `extern.name.a`: the first segment is the name of a dependency.
     Extern,
+    /// `Shape.Circle`, `queue.push`: the first segment is a name of the scope of the file (its own items, an
+    /// import, the prelude). A bare name is never a package unless an import bound it.
+    Name,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,6 +53,24 @@ impl<'a> Resolver<'a> {
         Self { crates }
     }
 
+    /// What `name` means in the file of `from`: an item of its package, an import, then the prelude. `None` when
+    /// nothing binds it. `span` is where the name is used. Imports are resolved on the way, so a broken import
+    /// that binds this name is a fault.
+    pub fn lookup_name(
+        &self,
+        from: &Viewer,
+        slot: Slot,
+        name: &str,
+        span: Span,
+    ) -> Result<Option<Res>, ResolveFault> {
+        Lookup::new(self.crates).scope(from, slot, name, span)
+    }
+
+    /// Every fault of the imports of `krate`, found by resolving each of them once, used or not.
+    pub fn check_imports(&self, krate: CrateId) -> Vec<ResolveFault> {
+        Lookup::new(self.crates).check_imports(krate)
+    }
+
     /// Walks `path` as written in the file of `from`: the packages first (one per folder), then one item, then the
     /// members of that item as far as the [`DefMap`] knows them (a variant before a method). `last` is the
     /// namespace of the item when it is the last segment; before more segments an item is a type if there is one,
@@ -58,6 +81,7 @@ impl<'a> Resolver<'a> {
         path: &RawPath,
         last: Namespace,
     ) -> Result<ResolvedPath, ResolveFault> {
+        let mut lookup = Lookup::new(self.crates);
         let current = self.crates.get(from.krate).ok_or_else(|| {
             fault(
                 ResolveFaultKind::UnknownCrate {
@@ -78,6 +102,35 @@ impl<'a> Resolver<'a> {
                     return Err(fault(unknown_crate(name), name.span));
                 };
                 (map, map.root_package(), rest, true)
+            }
+            PathRoot::Name => {
+                let Some((first, rest)) = path.segments.split_first() else {
+                    return Err(fault(ResolveFaultKind::PathNotValue, path.span));
+                };
+                match self.name_root(&mut lookup, from, first, !rest.is_empty(), last)? {
+                    Res::Package { krate, package } => {
+                        let map = self.crates.get(krate).ok_or_else(|| {
+                            fault(
+                                ResolveFaultKind::UnknownCrate {
+                                    name: "this crate".into(),
+                                },
+                                first.span,
+                            )
+                        })?;
+                        (map, Some(package), rest, false)
+                    }
+                    Res::Definition(id) => {
+                        let (id, used) = self.walk_members(id, rest, from)?;
+                        return Ok(ResolvedPath {
+                            res: Res::Definition(id),
+                            tail: rest[used..].to_vec(),
+                        });
+                    }
+                    Res::Crate(krate) => {
+                        let map = self.crates.get(krate).unwrap_or(current);
+                        (map, map.root_package(), rest, true)
+                    }
+                }
             }
         };
 
@@ -111,36 +164,123 @@ impl<'a> Resolver<'a> {
         };
 
         let more_follow = position + 1 < segments.len();
-        let item = find_item(map, package, segment, from, last, more_follow)?;
-        let (id, next) = walk_members(map, item, &segments[position + 1..], from)?;
+        let item = find_item(&mut lookup, map, package, segment, from, last, more_follow)?;
+        let (id, next) = self.walk_members(item, &segments[position + 1..], from)?;
 
         Ok(ResolvedPath {
             res: Res::Definition(id),
             tail: segments[position + 1 + next..].to_vec(),
         })
     }
+
+    /// What the first segment of a [`PathRoot::Name`] path means. Before more segments it is a type if there is
+    /// one, else a value, else a package that an import bound.
+    fn name_root(
+        &self,
+        lookup: &mut Lookup<'a>,
+        from: &Viewer,
+        first: &PathSegment,
+        more_follow: bool,
+        last: Namespace,
+    ) -> Result<Res, ResolveFault> {
+        let slots = if more_follow {
+            vec![Slot::Type, Slot::Value, Slot::Package]
+        } else {
+            vec![Slot::from(last)]
+        };
+
+        for slot in slots {
+            if let Some(res) = lookup.scope(from, slot, &first.name, first.span)? {
+                return Ok(res);
+            }
+        }
+        let name = first.name.to_string().into_boxed_str();
+        Err(fault(ResolveFaultKind::UnknownName { name }, first.span))
+    }
+
+    /// Follows `rest` into the members of `item` while there are some. Returns the last definition reached and how
+    /// many segments it used. The members are read from the crate of the item, which is not the crate of the path
+    /// when the item was re-exported.
+    fn walk_members(
+        &self,
+        item: DefId,
+        rest: &[PathSegment],
+        from: &Viewer,
+    ) -> Result<(DefId, usize), ResolveFault> {
+        let mut current = item;
+        let mut used = 0;
+
+        while let Some(segment) = rest.get(used) {
+            let Some(map) = self.crates.get(current.krate) else {
+                break;
+            };
+            let Some(definition) = map.definition(current) else {
+                break;
+            };
+            if !has_path_members(definition.kind) {
+                break;
+            }
+
+            let mut candidates: Vec<&collect::Definition> = map
+                .members_of(current)
+                .iter()
+                .filter_map(|id| map.definition(*id))
+                .filter(|member| is_path_member(member.kind) && member.name == segment.name)
+                .collect();
+            // a variant is a value of the enum, so it wins over a method of the same name
+            candidates.sort_by_key(|member| member.kind != DefKind::Variant);
+
+            let Some(first) = candidates.first() else {
+                break;
+            };
+            let Some(visible) = candidates.iter().find(|member| member.is_visible_to(from)) else {
+                return Err(fault(
+                    ResolveFaultKind::PrivateItem {
+                        name: first.name.to_string().into_boxed_str(),
+                    },
+                    segment.span,
+                ));
+            };
+
+            current = visible.id;
+            used += 1;
+        }
+
+        Ok((current, used))
+    }
 }
 
-fn find_item(
-    map: &DefMap,
+fn find_item<'crates>(
+    lookup: &mut Lookup<'crates>,
+    map: &'crates DefMap,
     package: PackageIndex,
     segment: &PathSegment,
     from: &Viewer,
     last: Namespace,
     more_follow: bool,
 ) -> Result<DefId, ResolveFault> {
-    let namespaces = if more_follow {
-        &[Namespace::Type, Namespace::Value][..]
+    let slots = if more_follow {
+        vec![Slot::Type, Slot::Value]
     } else {
-        std::slice::from_ref(&last)
+        vec![Slot::from(last)]
     };
 
     let mut seen_but_hidden = false;
-    for namespace in namespaces {
-        if let Some(id) = map.lookup(package, *namespace, &segment.name, from).first() {
-            return Ok(*id);
+    for slot in slots {
+        match lookup.exported(
+            map,
+            package,
+            slot,
+            &segment.name,
+            from,
+            Edge::Explicit,
+            segment.span,
+        )? {
+            Found::Res(Res::Definition(id)) => return Ok(id),
+            Found::Res(_) => {}
+            Found::Hidden => seen_but_hidden = true,
+            Found::Missing => {}
         }
-        seen_but_hidden |= !map.named(package, *namespace, &segment.name).is_empty();
     }
 
     let kind = match (seen_but_hidden, more_follow) {
@@ -153,53 +293,6 @@ fn find_item(
         },
     };
     Err(fault(kind, segment.span))
-}
-
-/// Follows `rest` into the members of `item` while there are some. Returns the last definition reached and how many
-/// segments it used.
-fn walk_members(
-    map: &DefMap,
-    item: DefId,
-    rest: &[PathSegment],
-    from: &Viewer,
-) -> Result<(DefId, usize), ResolveFault> {
-    let mut current = item;
-    let mut used = 0;
-
-    while let Some(segment) = rest.get(used) {
-        let Some(definition) = map.definition(current) else {
-            break;
-        };
-        if !has_path_members(definition.kind) {
-            break;
-        }
-
-        let mut candidates: Vec<&collect::Definition> = map
-            .members_of(current)
-            .iter()
-            .filter_map(|id| map.definition(*id))
-            .filter(|member| is_path_member(member.kind) && member.name == segment.name)
-            .collect();
-        // a variant is a value of the enum, so it wins over a method of the same name
-        candidates.sort_by_key(|member| member.kind != DefKind::Variant);
-
-        let Some(first) = candidates.first() else {
-            break;
-        };
-        let Some(visible) = candidates.iter().find(|member| member.is_visible_to(from)) else {
-            return Err(fault(
-                ResolveFaultKind::PrivateItem {
-                    name: first.name.to_string().into_boxed_str(),
-                },
-                segment.span,
-            ));
-        };
-
-        current = visible.id;
-        used += 1;
-    }
-
-    Ok((current, used))
 }
 
 /// Only a type has members a path can name.

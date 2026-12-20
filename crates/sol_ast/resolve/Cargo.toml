@@ -10,3 +10,4 @@ thiserror = { workspace = true }
 utils = { path = "../../utils" }
 ast = { path = "../ast" }
 collect = { path = "../collect" }
+tokenizer = { path = "../../tokenizer" }

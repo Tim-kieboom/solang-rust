@@ -146,6 +146,7 @@ dependencies = [
  "ast",
  "collect",
  "thiserror",
+ "tokenizer",
  "utils",
 ]
 

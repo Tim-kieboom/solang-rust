@@ -1,0 +1,269 @@
+use ast::Visibility::{Private, Pub};
+use collect::DefKind;
+
+use super::lab::{Root, import_glob, import_items, look_up, standard, standard_with};
+use crate::{Res, ResolveFaultKind, Slot};
+
+fn definition(id: collect::DefId) -> Option<Res> {
+    Some(Res::Definition(id))
+}
+
+#[test]
+fn a_glob_brings_in_the_items_the_file_can_see() {
+    let (crates, s) = standard(|lab, s| {
+        lab.import(
+            s.root,
+            s.main,
+            import_glob(s.main, 1, Private, Root::Crate, &["shapes"]),
+        );
+    });
+
+    let visible = look_up(&crates, &s.from_main(), Slot::Value, "area");
+    let private = look_up(&crates, &s.from_main(), Slot::Value, "hidden");
+
+    assert_eq!(visible.expect("resolves"), definition(s.area));
+    assert_eq!(private.expect("resolves"), None);
+}
+
+#[test]
+fn a_glob_does_not_bring_in_child_packages() {
+    let (crates, s) = standard(|lab, s| {
+        lab.import(
+            s.root,
+            s.main,
+            import_glob(s.main, 1, Private, Root::Crate, &[]),
+        );
+    });
+
+    let package = look_up(&crates, &s.from_main(), Slot::Package, "net");
+
+    assert_eq!(package.expect("resolves"), None);
+}
+
+#[test]
+fn a_glob_names_a_package_that_exists() {
+    let (crates, s) = standard(|lab, s| {
+        lab.import(
+            s.root,
+            s.main,
+            import_glob(s.main, 3, Private, Root::Crate, &["nowhere"]),
+        );
+    });
+
+    let fault =
+        look_up(&crates, &s.from_main(), Slot::Value, "anything").expect_err("missing package");
+
+    assert!(
+        matches!(fault.kind, ResolveFaultKind::UnknownPackage { ref name } if &**name == "nowhere")
+    );
+}
+
+#[test]
+fn an_explicit_import_wins_over_a_glob() {
+    // `connect` of the glob (`net`) and another `connect` of an explicit import (`shapes`)
+    let (crates, s, own) = standard_with(vec![], |lab, s| {
+        let own = lab.define(DefKind::Function, "connect", s.shapes, s.b, Pub);
+        lab.import(
+            s.root,
+            s.main,
+            import_glob(s.main, 1, Private, Root::Crate, &["net"]),
+        );
+        lab.import(
+            s.root,
+            s.main,
+            import_items(
+                s.main,
+                2,
+                Private,
+                Root::Crate,
+                &["shapes"],
+                &[("connect", None)],
+            ),
+        );
+        own
+    });
+
+    let found = look_up(&crates, &s.from_main(), Slot::Value, "connect");
+
+    assert_eq!(found.expect("resolves"), definition(own));
+    assert_ne!(definition(own), definition(s.connect));
+}
+
+#[test]
+fn two_globs_with_different_items_of_one_name_are_ambiguous_where_it_is_used() {
+    let (crates, s, _) = standard_with(vec![], |lab, s| {
+        lab.define(DefKind::Function, "connect", s.shapes, s.b, Pub);
+        lab.import(
+            s.root,
+            s.main,
+            import_glob(s.main, 1, Private, Root::Crate, &["net"]),
+        );
+        lab.import(
+            s.root,
+            s.main,
+            import_glob(s.main, 2, Private, Root::Crate, &["shapes"]),
+        );
+    });
+
+    let used = look_up(&crates, &s.from_main(), Slot::Value, "connect").expect_err("ambiguous");
+    let unrelated = look_up(&crates, &s.from_main(), Slot::Value, "area");
+
+    assert!(
+        matches!(used.kind, ResolveFaultKind::AmbiguousName { ref name } if &**name == "connect")
+    );
+    assert_eq!(unrelated.expect("only one glob has it"), definition(s.area));
+}
+
+#[test]
+fn the_same_item_through_two_globs_is_not_ambiguous() {
+    let (crates, s) = standard(|lab, s| {
+        lab.import(
+            s.root,
+            s.main,
+            import_glob(s.main, 1, Private, Root::Crate, &["shapes"]),
+        );
+        lab.import(
+            s.root,
+            s.main,
+            import_glob(s.main, 2, Private, Root::Crate, &["shapes"]),
+        );
+    });
+
+    let found = look_up(&crates, &s.from_main(), Slot::Value, "area");
+
+    assert_eq!(found.expect("resolves"), definition(s.area));
+}
+
+// ---- cycles ----
+
+/// Packages `a` and `b` that re-export from each other.
+fn cycle_project(
+    a_imports: impl FnOnce(&mut super::lab::Lab, collect::PackageIndex, utils::span::FileId),
+    b_imports: impl FnOnce(&mut super::lab::Lab, collect::PackageIndex, utils::span::FileId),
+) -> (
+    crate::Crates,
+    collect::Viewer,
+    collect::DefId,
+    collect::DefId,
+) {
+    use super::lab::{Lab, crates_of, first_crate};
+
+    let mut lab = Lab::new(first_crate(), "app");
+    let root = lab.package("src");
+    let a = lab.package("src/a");
+    let b = lab.package("src/b");
+    let main = lab.file("src/main.sol");
+    let a_file = lab.file("src/a/a.sol");
+    let b_file = lab.file("src/b/b.sol");
+    let from_a = lab.define(DefKind::Function, "fromA", a, a_file, Pub);
+    let from_b = lab.define(DefKind::Function, "fromB", b, b_file, Pub);
+    a_imports(&mut lab, a, a_file);
+    b_imports(&mut lab, b, b_file);
+    lab.import(
+        root,
+        main,
+        import_glob(main, 1, Private, Root::Crate, &["a"]),
+    );
+    let viewer = lab.viewer(root, main);
+    (crates_of(vec![lab.finish()]), viewer, from_a, from_b)
+}
+
+#[test]
+fn mutual_glob_re_exports_are_legal() {
+    let (crates, from, from_a, from_b) = cycle_project(
+        |lab, package, file| {
+            lab.import(
+                package,
+                file,
+                import_glob(file, 1, Pub, Root::Crate, &["b"]),
+            )
+        },
+        |lab, package, file| {
+            lab.import(
+                package,
+                file,
+                import_glob(file, 1, Pub, Root::Crate, &["a"]),
+            )
+        },
+    );
+
+    let through_a = look_up(&crates, &from, Slot::Value, "fromA");
+    let through_b = look_up(&crates, &from, Slot::Value, "fromB");
+    let nowhere = look_up(&crates, &from, Slot::Value, "missing");
+
+    assert_eq!(through_a.expect("resolves"), definition(from_a));
+    assert_eq!(through_b.expect("resolves"), definition(from_b));
+    assert_eq!(nowhere.expect("a miss is no fault"), None);
+}
+
+#[test]
+fn explicit_re_exports_that_chase_each_other_are_an_import_cycle() {
+    let (crates, from, _, _) = cycle_project(
+        |lab, package, file| {
+            let import = import_items(file, 1, Pub, Root::Crate, &["b"], &[("loop", None)]);
+            lab.import(package, file, import);
+        },
+        |lab, package, file| {
+            let import = import_items(file, 1, Pub, Root::Crate, &["a"], &[("loop", None)]);
+            lab.import(package, file, import);
+        },
+    );
+
+    let fault = look_up(&crates, &from, Slot::Value, "loop").expect_err("a cycle");
+
+    assert!(matches!(fault.kind, ResolveFaultKind::ImportCycle { ref name } if &**name == "loop"));
+}
+
+#[test]
+fn an_explicit_re_export_through_a_glob_that_never_reaches_a_declaration_is_an_import_cycle() {
+    let (crates, from, _, _) = cycle_project(
+        |lab, package, file| {
+            let import = import_items(file, 1, Pub, Root::Crate, &["b"], &[("y", None)]);
+            lab.import(package, file, import);
+        },
+        |lab, package, file| {
+            lab.import(
+                package,
+                file,
+                import_glob(file, 1, Pub, Root::Crate, &["a"]),
+            )
+        },
+    );
+
+    let fault = look_up(&crates, &from, Slot::Value, "y").expect_err("a cycle");
+
+    assert!(matches!(fault.kind, ResolveFaultKind::ImportCycle { .. }));
+}
+
+#[test]
+fn a_re_export_chain_that_reaches_a_declaration_is_no_cycle() {
+    let (crates, from, from_a, _) = cycle_project(
+        |lab, package, file| {
+            let import = import_items(
+                file,
+                1,
+                Pub,
+                Root::Crate,
+                &["b"],
+                &[("fromB", Some("viaB"))],
+            );
+            lab.import(package, file, import);
+        },
+        |lab, package, file| {
+            lab.import(
+                package,
+                file,
+                import_glob(file, 1, Pub, Root::Crate, &["a"]),
+            )
+        },
+    );
+
+    let own = look_up(&crates, &from, Slot::Value, "fromA");
+    let chained = look_up(&crates, &from, Slot::Value, "viaB");
+
+    assert_eq!(own.expect("resolves"), definition(from_a));
+    assert!(matches!(
+        chained.expect("resolves"),
+        Some(Res::Definition(_))
+    ));
+}
