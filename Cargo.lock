@@ -219,6 +219,7 @@ dependencies = [
  "collect",
  "compiler",
  "parser",
+ "resolve",
  "serde",
  "serde_json",
  "thiserror",
