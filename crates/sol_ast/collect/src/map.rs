@@ -83,6 +83,41 @@ impl DefMap {
         &self.packages[index.0 as usize]
     }
 
+    /// The package of the `src` folder: the one without names. A crate without one has no root package.
+    pub fn root_package(&self) -> Option<PackageIndex> {
+        self.package_by_names(&[])
+    }
+
+    /// The package whose folder names are exactly `names`: `[]` is the root package, `["net", "tcp"]` is `src/net/tcp`.
+    pub fn package_by_names(&self, names: &[&str]) -> Option<PackageIndex> {
+        self.packages
+            .iter()
+            .find(|package| same_names(&package.names, names))
+            .map(|package| package.index)
+    }
+
+    /// The package one folder below `parent` called `name`. A folder without `.sol` files is no package, so
+    /// `src/net/tcp` is not reachable through `net` when `src/net` has no files of its own.
+    pub fn child_package(&self, parent: PackageIndex, name: &str) -> Option<PackageIndex> {
+        self.child_packages(parent)
+            .find(|child| {
+                let names = &self.package(*child).names;
+                names.last().is_some_and(|last| &**last == name)
+            })
+    }
+
+    /// The packages one folder below `parent`, in the order they were made.
+    pub fn child_packages(&self, parent: PackageIndex) -> impl Iterator<Item = PackageIndex> + '_ {
+        let parent_names = &self.package(parent).names;
+        self.packages
+            .iter()
+            .filter(move |package| {
+                package.names.len() == parent_names.len() + 1
+                    && package.names[..parent_names.len()] == parent_names[..]
+            })
+            .map(|package| package.index)
+    }
+
     pub fn package_of_folder(&self, folder: &Path) -> Option<PackageIndex> {
         self.packages
             .iter()
@@ -173,4 +208,12 @@ impl DefMap {
             .iter()
             .filter(|definition| definition.kind != DefKind::Impl)
     }
+}
+
+fn same_names(package: &[SharedStr], names: &[&str]) -> bool {
+    package.len() == names.len()
+        && package
+            .iter()
+            .zip(names)
+            .all(|(package_name, name)| &**package_name == *name)
 }

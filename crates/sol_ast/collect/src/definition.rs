@@ -134,12 +134,16 @@ pub struct Definition {
 
 impl Definition {
     /// Visibility is per file: no modifier means the file, `pub(this)` the package, `pub(crate)` the crate and
-    /// `pub` everyone (GRAMMAR 2).
+    /// `pub` everyone (GRAMMAR 2). Package indexes and file ids only mean something inside one crate, so a viewer
+    /// of another crate sees `pub` items only.
     pub fn is_visible_to(&self, viewer: &Viewer) -> bool {
+        let same_crate = self.id.krate == viewer.krate;
         match self.visibility {
-            Visibility::Private => self.package == viewer.package && self.file == viewer.file,
-            Visibility::PubThis => self.package == viewer.package,
-            Visibility::PubCrate => self.id.krate == viewer.krate,
+            Visibility::Private => {
+                same_crate && self.package == viewer.package && self.file == viewer.file
+            }
+            Visibility::PubThis => same_crate && self.package == viewer.package,
+            Visibility::PubCrate => same_crate,
             Visibility::Pub => true,
         }
     }

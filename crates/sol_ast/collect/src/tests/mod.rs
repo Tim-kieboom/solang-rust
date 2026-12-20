@@ -1,6 +1,7 @@
 mod builder;
 mod duplicates;
 mod lookup;
+mod packages;
 mod path;
 mod print;
 mod walk;

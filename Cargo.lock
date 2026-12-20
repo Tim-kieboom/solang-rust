@@ -140,6 +140,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "resolve"
+version = "0.0.1"
+dependencies = [
+ "ast",
+ "collect",
+ "thiserror",
+ "utils",
+]
+
+[[package]]
 name = "rustc-demangle"
 version = "0.1.28"
 source = "registry+https://github.com/rust-lang/crates.io-index"
