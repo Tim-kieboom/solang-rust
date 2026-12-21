@@ -37,10 +37,11 @@ A `.` belongs to a number only if a digit follows it, so `1..3` is `1` `..` `3`.
 ends at its newline, and a `/* */` comment that contains a newline counts as a newline for `nl_before`.
 
 Keywords: `as this crate where limit import pub mut copy const true false if for else match in is break return continue`
-(plus `struct enum trait impl dyn new type distinct unsafe undefined extern` once those rules land; they must become keywords).
+(plus `struct enum trait impl dyn type distinct unsafe extern` once those rules land; they must become keywords).
+`new` is not a keyword: `new(v T) *T` is a prelude function (`alloc` level, 5.32) that puts a value on the heap; arrays are built with the array cast (`[dyn]int.[1, 2]`, 2.4).
 `dbg`, `embedStr`, `embedBytes` and `here` are prelude functions, not keywords. `move` is contextual like `Fn`: a keyword only directly before `Fn{` (5.25). An `unsafe trait` has obligations the compiler cannot check; implementing it is written `Type::unsafe impl Trait {}` (5.20, 5.31).
 `task`, `spawn`, `async` and `await` are **keywords**, reserved now even though async code arrives later (5.22), so they cannot be used as names (`ReservedKeyword`).
-Keywords are reserved everywhere, also as field and method names: Rust names such as `new`, `import`, `this` and `dyn` must be renamed.
+Keywords are reserved everywhere, also as field and method names: Rust names such as `import`, `this` and `dyn` must be renamed.
 `This` (the enclosing type) and `Fn` (before `{`, see 5.10) are contextual. `None`, `Some`, `Ok`, `Err` are ordinary identifiers (the prelude's variants).
 
 Primitive types: `none never uint u8 u16 u32 u64 u128 int i8 i16 i32 i64 i128 f32 f64 bool char`. They are **reserved words**: they cannot be variables, parameters, fields or method names
@@ -91,13 +92,13 @@ A statement **ends** at a `;`, at a `}` that closes the enclosing block, at `End
    error.
 3. A newline is **ignored** (not a terminator) in these places:
    - after `,` (any list: args, params, array/struct/tuple/enum items)
-   - after an opening `(` `[` and, inside a literal/type list, `{`
+   - after an opening `(` `[` and, inside an import group or a `match`, `{`
    - before a closing `)` `]` or list `}` **only if the previous token is `,`** (or the opener).
      So a trailing comma is optional on one line but required when the closer is on its own line (`Circle(int\n)` is an error).
    - before a `.` or `->` that continues an expression (`object\n.method()`). So a line that *starts* with `.` is always a continuation:
      an inferred variant `.Variant(..)` can never begin a statement or a block tail on its own line (write `return .Variant(..)` or `Type.Variant(..)`).
      Tuples are written `(a, b)`, so they do not start with `.` and have no such problem.
-   - before a **binary-only** operator, one that has no prefix form: `||` `&&` `|` `^` `/` `%` `<<` `>>` `==` `!=` `<` `<=` `>` `>=` `**` `</`.
+   - before a **binary-only** operator, one that has no prefix form: `||` `&&` `|` `^` `/` `%` `<<` `>>` `==` `!=` `<` `<=` `>` `>=` `**`.
      Operators that also have a prefix form (`-` `+` `*` `&` `!` `..`) are never continued from the next line.
    - after a binary operator or `=` `:=` `=>` (an operator cannot end a statement)
 4. A newline is **required** (or `;`, or the end of the block) after every statement.
@@ -249,7 +250,7 @@ ok   p := extern.lib.parser.Parser.make(src)
 
 ```
 function    = [attribute*] [vis] [modifier] IDENT [generics_def] '(' params ')' [type] [where_clause] body
-modifier    = 'mut' | 'const' | 'unsafe'   // `mut` is the default and redundant: parses, then gives a WARNING (not a fault); `unsafe` fns can only be called in `unsafe` (5.12)
+modifier    = 'const' | 'unsafe'           // `unsafe` fns can only be called in `unsafe` (5.12); `async` joins later (5.22). There is no `mut` modifier: a function is not a binding
 params      = sep(param, ',')
 param       = [attribute*] [ 'mut' ] IDENT type            // required; `mut` makes the local binding mutable
             | [attribute*] [ 'mut' ] IDENT type '=' expr   // optional, must come after all required params
@@ -262,7 +263,7 @@ The return type is optional and defaults to `none`. Optional parameters must fol
 ok   add(a int, b int) int { return a + b }
 ok   add(a int, b int) int => a + b
 ok   const add(a int, b int) int => a + b
-ok   mut add(a int, b int) int => a + b                        // warning: `mut` is already the default
+err  mut add(a int, b int) int => a + b                        // no `mut` modifier on a function (O118)
 ok   add<T>(a T) T where T: Display => a
 ok   add<T: Display + Clone>(a T) T => a
 ok   pub(crate) const add(a int, b int) int => a + b
@@ -285,7 +286,7 @@ method        = [vis] [modifier] type_head '::' IDENT '(' [self_param ','] param
 self_param    = [ 'mut' ] 'this' | '&' [LIFETIME] [ 'mut' ] 'this'     // `mut this` consumes and rebinds, `&'a this` names the lifetime
 method_block  = type_head '::' [where_clause] '{' (method_in_block terminator*)* '}'
 method_in_block = [vis] [modifier] IDENT '(' [self_param ','] params ')' [type] body
-cast_in_block = [vis] [modifier] 'This' '.' ( [generics_def] '(' IDENT type ')' | '[' IDENT type [ 'impl' 'Len' ] ']' ) body      // see 2.4
+cast_in_block = [vis] [modifier] 'This' '.' ( [generics_def] '(' IDENT type ')' | '[' IDENT type ']' ) body      // see 2.4
 trait_impl    = type_head '::' impl_def                                                      [later]
               | inside a method_block: impl_def                                              [later]
 impl_def      = 'impl' [generics_def] [modifier] type [where_clause] ( '{' (method_in_block | assoc_type_impl)* '}' | method_in_block )
@@ -316,7 +317,7 @@ err  <T> Entry<T>::{ }                                             // a named ty
 ok   VecMap<I: VecMapIndex, T>::where T: Default {
          getOrDefault(&this, index I) T => ...
      }
-ok   Wrapper<T>::impl From<T>{ This.(v T) => This{v} }
+ok   Wrapper<T>::impl From<T>{ This.(v T) => This(v:) }
 ok   Counter::{ consume(mut this) uint { this.n += 1; this.n } }
 ok   Span::impl const Len len(&this) uint => this.len     // compact impl: one method, no braces; `const` is on the impl
 ok   Data::{
@@ -328,7 +329,7 @@ ok   Data::{
          impl(Debug, Clone) {}
          value(&this) int => this.value
      }
-ok   MolFault::impl<E: Into<MolFaultKind>> From<E>{ This.(e E) => This{kind: e.into(), ..} }     // extra generics on one impl
+ok   MolFault::impl<E: Into<MolFaultKind>> From<E>{ This.(e E) => This(kind: e.into(), ..) }     // extra generics on one impl
 ok   [dyn]Fault::impl Report { report(&this) str => ... }       // array type as the head
 err  Data::impl(Len) {}              // `Len` has a required method: it needs a body (`impl Len len(..) ..`)
 err  Data::impl() {}                 // empty list
@@ -347,11 +348,10 @@ Constructors are ordinary **static** functions (no `this` parameter) called `Typ
 ### 2.4 type casts [later]
 
 ```
-cast_use  = cast_type '.' '(' [expr | 'undefined'] ')'   // int.('a')  converts; int.() is the default value; int.(undefined) see 5.12
+cast_use  = cast_type '.' '(' [expr] ')'   // int.('a')  converts; int.() is the default value
 cast_type = path [ generics_use ] | array_type | '<' type '>'      // a type that does not start with a name is written in angle brackets: `<&int>.(x)`, `<*int>.()`, `<&'static str>.(e)`
 cast_def  = [vis] [modifier] type_head '::' 'This' '.' [generics_def] '(' IDENT type ')' body      // generics come from the head (`Wrapper<T>::This.(v T)`) or from the cast itself (`Kind::This.<F: Into<Other>>(v F)`)
-array_cast_def = [vis] [modifier] type_head '::' 'This' '.' '[' IDENT type [ 'impl' 'Len' ] ']' body   // defines `List.[1, 2, 3]`; `type` is the element type T; the parameter has the type `impl IntoIterator<T>`,
-                                                                                    // or, with `impl Len`, `impl ArrayCtor<T>` (the length is known), see below
+array_cast_def = [vis] [modifier] type_head '::' 'This' '.' '[' IDENT type ']' body   // defines `List.[1, 2, 3]`; `type` is the element type T; the parameter has the type `impl IntoIterator<T>`, see below
 ```
 
 Exactly one parameter. Inside a method scope `This` is the enclosing type (Rust's `Self`).
@@ -365,10 +365,10 @@ A cast may also be defined inside a method block (`cast_in_block`, 2.3), where t
 ```
 ok   x := int.('a')
 ok   z := int.()
-ok   Data::This.(name str) => This{name, ..}
+ok   Data::This.(name str) => This(name:, ..)
 ok   Data::{
-         This.(name str) => This{name, ..}
-         This.() => This{name: str.EMPTY, ..}
+         This.(name str) => This(name:, ..)
+         This.() => This(name: str.EMPTY, ..)
          value(&this) int => this.value
      }
 ok   Kind::This.<F: Into<Other>>(v F) => This.Other(v.into())      // a generic cast: `F` is inferred at the use site
@@ -376,11 +376,7 @@ err  Data::This.(a int, b int) => ...        // only one parameter
 ```
 
 An **array cast** lets a type be built from an array literal: `List<T>::This.[array T] => This.fromIter(array)` makes `List<int>.[1, 2, 3]` and `x := List.[1, 2, 3]` legal
-(the use side is `type '.' '[' sep(expr, ',') ']'` in 5.7). In `This.[array T]`, `T` is the **element type** and the parameter `array` has the type `impl IntoIterator<T>`; with `This.[array T impl Len]` it has the type `impl ArrayCtor<T>`:
-
-```
-pub trait ArrayCtor<T>: IntoIterator<T> + Len {}      // prelude: an element source with a known length
-```
+(the use side is `type '.' '[' sep(expr, ',') ']'` in 5.7). In `This.[array T]`, `T` is the **element type** and the parameter `array` has the type `impl IntoIterator<T>`.
 
 `Len` is the prelude trait of everything with a length, with two provided methods:
 
@@ -397,34 +393,24 @@ Every array type (`[N]T`, `[..]T`, `[&]T`, `[dyn]T`, `[]T`) has a builtin inhere
 
 An array literal does not have to know its size at compile time, so the caller hands the cast whichever value fits the literal:
 
-- a plain list `List.[1, 2, 3]` passes a `[_]T` (fixed length, known at compile time), which implements `ArrayCtor<T>`;
-- a generator `List.[for i in runtimeNumber => i]` passes a compiler-made value that stores the **runtime** length and the iterator state, and implements `ArrayCtor<T>` too.
+- a plain list `List.[1, 2, 3]` passes a `[_]T` (fixed length, known at compile time);
+- a generator over a value with `Len` (`List.[for i in runtimeNumber => i]`, a list, a range) passes a compiler-made iterator that stores the **runtime** length and the iterator state;
+- a generator over a plain iterator (`List.[for c in text.chars() => c]`, a stream) passes an iterator whose length is unknown.
 
-The cast body therefore only uses `array.len()` and iteration (`for x in array`, `array.intoIter()`), and works for both. The compiler specialises on the concrete type, so the fixed case keeps its compile-time size.
-
-**Two variants: without a length (the default) and with one.** Most casts only iterate, so the plain form takes any source; a cast that wants the exact size adds `impl Len`. A type may define either or both:
-
-```
-default  = This.[array T]          // `array` is `impl IntoIterator<T>` : only iteration, the length may be unknown
-sized    = This.[array T impl Len]    // `array` is `impl ArrayCtor<T>`    (IntoIterator + Len): can reserve the exact size
-```
-
-- **Which one runs.** A literal `[1, 2, 3]` and a generator over a value with `Len` (a list, a range, an integer count) are *sized*; a generator over a plain iterator (`source.chars()`, a stream) is *unsized*.
-  A sized source uses the `impl Len` cast if the type has one, otherwise the default cast (every sized value is also an iterator). An unsized source needs the default cast: if the type only has the `impl Len` one it is
-  `GeneratorNeedsLength` (collect into a `[dyn]T` first).
-- **Why two.** A `[]T` (fixed length, one allocation) wants the exact size, so it uses `impl Len`; a growable `[dyn]T` can grow, so the default cast serves every source and `[dyn]char.[for c in text.chars() => c]` works.
-- The prelude defines only the default cast for `[dyn]T`, only the `impl Len` one for `[]T`, `[N]T` and `Arc<[..]T>`.
+**There is one array cast.** A type that wants the exact size asks the source instead of declaring a second cast: `array.intoIter().sizeHint()` gives `(lower uint, upper ?uint)` as in Rust, and it is
+exact (`Some(lower)` as the upper bound) for a literal and for a generator over a value with `Len`. So a `[]T` reserves exactly when it can and otherwise collects through a growing buffer; no source is rejected.
+The compiler specialises on the concrete type, so the fixed case keeps its compile-time size and the size check folds away.
 
 ```
 ok   List<T>::This.[array T] => This.fromIter(array)       // `array` is `impl IntoIterator<T>`
-ok   List<T>::This.[array T impl Len] => This.fromArray(array)// `array` is `impl ArrayCtor<T>`: has `.len()`
-ok   chars := [dyn]char.[for c in source.chars() => c]     // iterator source: the default cast of `[dyn]char`
-err  boxed := []char.[for c in source.chars() => c]        // GeneratorNeedsLength: `[]char` only has the `impl Len` cast
+ok   chars := [dyn]char.[for c in source.chars() => c]     // iterator source
+ok   boxed := []char.[for c in source.chars() => c]        // also fine: unknown length, collected and then sized
 ok   y := List<int>.[1, 2, 3]
-ok   z := List<int>.[for i in runtimeNumber => i]          // generator: same cast, runtime length
+ok   z := List<int>.[for i in runtimeNumber => i]          // generator: same cast, exact size hint
 ok   List<T>::{
          This.[array T] => This.fromIter(array)
      }
+err  List<T>::This.[array T impl Len] => ..                 // one array cast: read the length from `sizeHint()`
 ```
 
 ### 2.5 global [core]
@@ -457,7 +443,9 @@ ok   struct Data(
 ```
 
 - **Assigning to a field.** `place.field = v` needs a mutable place (a `mut` binding, `&mut`, `&mut this`) **and** permission to assign: code in the file that declares the struct may always assign its fields, other code needs the field's `mut(this)` (same package) or `mut(crate)`. A field with no `mut(..)` cannot be assigned from another file, whatever its `pub` says (`AssignToPrivateField`); `pub` governs reading only.
-  Struct literals are not assignments: `Item{name, qty, ..}` may name any field the code can see.
+  Struct literals are not assignments: `Item(name:, qty:, ..)` may name any field the code can see.
+- **Building and taking apart.** A struct is built with named arguments, like a call: `Data(text:, value: 2, ..)` (5.7), and destructured the same way: `Data(text:, ..) := d` (4.1).
+  Every field is named; there are no tuple structs.
 
 ### 2.7 enum [later]
 
@@ -467,20 +455,23 @@ One data type covers C-like enums and tagged unions: a variant may carry a paylo
 enum      = [vis] 'enum' IDENT [generics_def] [ 'as' type ] '(' sep(variant, ',') ')' [ '::' method_block_body ]
 variant   = [attribute*] IDENT [ payload ] [ '=' expr ]
 payload   = '(' sep([attribute*] type, ',') ')'                  // tuple-like: `Circle(int)`
-          | '{' sep([attribute*] IDENT type, ',') '}'            // struct-like: `Rect{w int, h int}`, built with named arguments (5.8)
+          | '(' sep([attribute*] IDENT type, ',') ')'            // struct-like: `Rect(w int, h int)`, written like a parameter list, built and matched by name (5.8)
 ```
+
+Inside a payload an `IDENT` followed by a type start (as in section 6 rule 2, except a `(` that touches the name: `Fn(int)` is a type) is a field name, like a parameter; otherwise the item is a type.
+A variant names all its fields or none (`MixedPayloadFields`).
 
 The trailing comma is optional **unless the closer is on a new line** (the list rule of 1.2).
 
 ```
 ok   enum Mode (Fast, Slow)                                         // no payloads, no values
-ok   enum Shape (Empty, Circle(int), Rect{w int, h int})            // a tagged union
+ok   enum Shape (Empty, Circle(int), Rect(w int, h int))            // a tagged union
 ok   enum Shape (
          Circle(int),
-         Rect{
+         Rect(
              w int,
              h int,
-         },
+         ),
      )
 ok   enum Color as u8 (Red = 1, Green, Blue = 4)                    // Green is 2
 ok   enum Symbol as &'static str (Plus = "+", Minus = "-", Arrow = "=>")
@@ -489,6 +480,7 @@ ok   enum Event as &'static str (Click(Point) = "click", Key(char) = "key")
 err  enum Shape (Circle(int
      ))                                                            // newline before `)` without a trailing comma
 err  union Shape (Empty)                                           // `union` is not a keyword: write `enum`
+err  enum Shape (Rect(w int, int))                                 // MixedPayloadFields
 ```
 
 **Values (`as T`).** `as T` gives every variant a **constant value of type `T`**: an integer type, `char`, `bool` or `&'static str`. `= expr` is a constant expression of type `T`, evaluated at compile time; a value is
@@ -575,7 +567,7 @@ trait_item = method_sig_or_default | assoc_const | 'type' IDENT [ ':' bound ('+'
 
 ```
 ok   trait Fault: Display + Debug { kind(&this) Kind }
-ok   pub trait ArrayCtor<T>: IntoIterator<T> + Len {}      // trait inheritance, empty body
+ok   pub trait Ordered: Eq + PartialOrd {}                // trait inheritance, empty body
 ok   trait Iterator { type Item; next(&mut this) ?This.Item }
 ok   trait Convert<T> where T: Copy { into(this) T }
 ```
@@ -656,9 +648,9 @@ ok   buf [N]u8                    // N is a const generic
 ok   x int := 1
 ok   p &mut int := &mut x
 ok   t (int, str) := (1, "a")
-ok   n (id int, name str) := {id: 1, name: "a"}
+ok   n (id int, name str) := (id: 1, name: "a")
 ok   a [_]int := [1, 2, 3]
-ok   d [dyn]int := new dyn[1, 2, 3]
+ok   d [dyn]int := [dyn]int.[1, 2, 3]
 ok   s [&]int := &[1, 2, 3]
 ok   List<int>
 ok   Map<str, List<int>>
@@ -814,9 +806,9 @@ tail        = expr                           // last expression, no terminator: 
 Every declaration uses `:=`. A type may be written before it. `mut` and `const` precede the name.
 
 ```
-declare     = [modifier] pattern [type] ':=' expr
+declare     = [ 'const' ] pattern [type] ':=' expr      // `mut` belongs to the pattern's binding: `mut x := 1`
 pattern     = see 5.6      // declare and `for` take the same pattern grammar; the pattern must be irrefutable (a refutable one is a checker fault).
-                           // There are no deferred declarations: every declaration has a value (`T.(undefined)`, 5.12, is the escape hatch).
+                           // There are no deferred declarations: every declaration has a value (`unsafe { zeroed<T>() }`, 5.12, is the escape hatch).
                            // Unwrapping an option or another enum goes through the variant-access methods (5.8): `x := opt.Some{it}.else{ return }`.
 ```
 
@@ -835,11 +827,11 @@ ok   const var5 := 1
 ok   const var6 u8 := 1
 ok   _ := compute()
 ok   (a, mut b) := (1, 2)
-ok   {id, name: n} := {id: 1, name: "a"}      // named tuple destructure
-ok   Run{result, faults, ..} := run(src)      // struct destructure
+ok   (id:, name: n) := (id: 1, name: "a")     // named tuple destructure: `id:` binds `id`
+ok   Run(result:, faults:, ..) := run(src)    // struct destructure
 ok   x := opt.Some{it}.else{ return }          // "let-else" is the matchMethod chain of 5.8
-ok   Wrapper{inner} := wrapped                 // struct destructure (there are no tuple structs)
-err  Wrapper(inner) := wrapped                 // no tuple-struct pattern: write `Wrapper{inner} := wrapped`
+ok   Wrapper(inner:) := wrapped                // struct destructure (there are no tuple structs)
+err  Wrapper(inner) := wrapped                 // struct fields are always named: write `Wrapper(inner:) := wrapped`
 err  a int = 1                   // a declare must use :=
 err  a := 1 2                    // trailing tokens
 err  mut d u8                    // no deferred declarations
@@ -926,7 +918,6 @@ Almost everything is an expression (`if`, `for`, `match`, blocks). Binding power
 | 8 | `+` `-` | left |
 | 9 | `*` `/` `%` | left |
 | 10 | `**` | right |
-| 11 | `</` (root, an ordinary binary operator: `2</4 == 2`) | left |
 | prefix | `-` `!` `&` `&mut` `*` (deref) | |
 | postfix | call `(..)`, index `[..]`, field/method `.name`, `.copy`, `.type`, `->name`, `?` | |
 
@@ -939,11 +930,11 @@ binary      = unary (binop unary)*                       // Pratt, table above
 unary       = ('-' | '!' | '&' | '&' 'mut' | '*') unary | postfix
 postfix     = primary ( call | index | '.' IDENT [call] | '.' INT | '.' 'copy' | '.' 'type' | '.' 'else' block | '->' IDENT block | '?' )*      // `t.0`, `t.0.1`
 index       = '[' expr ']'                              // expr may be a range, see 5.9
-attribute   = '#' '[' ( IDENT | '?' ) [ '(' sep(expr, ',') ')' ] ']'      // see 5.11 for the places it may appear
+attribute   = '#' '[' IDENT [ '(' sep(expr, ',') ')' ] ']'      // see 5.11 for the places it may appear
 primary     = literal | IDENT | path_root '.' IDENT | 'this' | '_' | '(' expr ')' | '(' ')' | block | closure     // `crate.a.add(1, 2)` without an import (5.43)
             | '.' IDENT [call]                          // variant with an inferred type: `.Some(1)`, `.None`, `.Rect(w: 1, h: 2)`
             | 'unsafe' block                            // unsafe block, see 5.12
-            | if | for | match | array_lit | tuple_lit | named_tuple_lit | struct_lit | new_expr | cast_use
+            | if | for | match | array_lit | tuple_lit | named_tuple_lit | struct_lit | cast_use
 ```
 
 ### 5.1 literals [core]
@@ -966,12 +957,12 @@ the checker rejects a bare variant whose payload is not `none` (`MissingPayload`
 
 ```
 call        = [generics_use] '(' sep(arg, ',') ')'
-arg         = expr | IDENT ':' expr | IDENT ':'    // positional, named, or named shorthand
+arg         = [attribute*] ( expr | IDENT ':' expr | IDENT ':' )    // positional, named, or named shorthand; attributes only on named arguments (5.11)
 ```
 
 Named arguments follow all positional ones. A **trailing colon** is the shorthand for an argument whose value is a variable of the same name: `f(name:)` means `f(name: name)`.
-The parser decides on tokens alone: `IDENT` `:` followed by `,` or `)` is the shorthand, followed by anything else it is a full named argument. It is valid wherever named arguments are: calls and
-struct-like variant construction (5.8), and it mixes freely with the full form.
+The parser decides on tokens alone: `IDENT` `:` followed by `,` or `)` is the shorthand, followed by anything else it is a full named argument. It is valid wherever named arguments are: calls, struct literals,
+named tuples and struct-like variants (5.7, 5.8), and in their patterns (5.6); it mixes freely with the full form.
 
 ```
 ok   add(1, 2)
@@ -998,7 +989,7 @@ err  add(1 2)                    // missing comma
 
 1. **Tight open:** the `<` directly touches the identifier (no whitespace or newline between them).
 2. A token-level scan finds the balanced matching `>` (a `>>` counts as two closers), and everything between contains only type-like tokens: IDENT, primitive types, LIFETIME, `,` `.` `?` `&` `mut` `*` `dyn` `_` `(` `)` `[` `]` INT and nested `<` `>`. Whitespace inside is free (`Map<str, List<int>>`).
-3. **Tight close:** that `>` directly touches the next token, and that token is `(` (call), `{` (struct literal) or `.` (static member, e.g. `List<int>.new()`).
+3. **Tight close:** that `>` directly touches the next token, and that token is `(` (call or struct literal) or `.` (static member, e.g. `List<int>.make()`).
 
 Otherwise `<` is the comparison operator. "Touches" is the adjacency of 1.0 (`prev.end == next.start`); it needs no lexer support beyond token spans.
 Generic arguments must therefore be written tight; comparisons are written with spaces.
@@ -1012,15 +1003,15 @@ The lexer keeps `>>` as a shift token; the parser splits it when closing nested 
 ```
 ok   f<int>(1)                    // generic call
 ok   pair<int, str>(1, "a")       // generic call, spaces inside are fine
-ok   List<int>.new()              // static member on a generic type
-ok   Point<int>{x: 1, y: 2}       // struct literal
-ok   Map<str, List<int>>.new()    // nested, `>>` split by the parser
+ok   List<int>.make()             // static member on a generic type
+ok   Point<int>(x: 1, y: 2)       // struct literal
+ok   Map<str, List<int>>.make()   // nested, `>>` split by the parser
 ok   f(a < b, c > (d))            // two comparisons: spaces around `<` and `>`
 ok   a < b                        // comparison
 ok   a < b && c > d               // comparison
 err  f <int>(1)                   // `<` does not touch `f`: comparison `f < int > (1)`, then non-chainable
 err  f<int> (1)                   // `>` does not touch `(`: comparison, then non-chainable
-err  f<int>                       // no `(`, `{` or `.` after `>`: comparison, then missing operand
+err  f<int>                       // no `(` or `.` after `>`: comparison, then missing operand
 ```
 
 ### 5.3 method calls [core]
@@ -1045,19 +1036,21 @@ ok   obj
 
 ```
 if          = 'if' cond block [ 'else' ( if | block ) ]
-cond        = expr            // struct literals and variant access blocks not allowed here unless parenthesised
+cond        = expr            // variant access blocks not allowed here unless parenthesised
 ```
 
 `if` is an expression: `x := if a { 1 } else { 2 }`. Without `else` the value is `none`.
 
-In a `cond` (`if`, `for`, `match`) a `{` never continues the expression: `IDENT {` is not a struct literal and `.IDENT {` / `->IDENT {` is not a variant access block (5.8);
-the `{` is always the block of the `if`/`for`/`match`. So `if this.done { return }` reads the field `done`. A struct literal or variant access in a condition is written in parentheses.
+In a `cond` (`if`, `for`, `match`) a `{` never continues the expression: `.IDENT {` / `->IDENT {` is not a variant access block (5.8);
+the `{` is always the block of the `if`/`for`/`match`. So `if this.done { return }` reads the field `done`. A variant access in a condition is written in parentheses.
+Struct literals need nothing: they use parentheses (5.7), so `if p == Point(x: 0, y: 0) { .. }` just works.
 
 ```
 ok   if true { a := 1 } else if false { b := 2 } else { c := 3 }
 ok   x := if a > b { a } else { b }
 ok   if this.done { return }                       // field `done`, then the block
 ok   for this.running { step() }
+ok   if p == Point(x: 0, y: 0) { reset() }       // a struct literal is not braces, nothing to disambiguate
 ok   if (opt.Some{it > 0}.else{ false }) { go() }  // variant access in a condition needs parentheses
 err  if opt.Some{it > 0}.else{ false } { go() }    // `{it > 0}` is the block of the `if`, then `.else` has nothing to continue
 err  if { }                       // missing condition
@@ -1089,7 +1082,7 @@ err  for el in { }                // missing iterable
 ### 5.6 match and patterns [later]
 
 ```
-match       = [ 'const' ] 'match' cond '{' [ arm_item ( ',' arm_item )* [ ',' ] ] '}'        // `cond`: no struct literal, as in 5.4; `const match` 5.13
+match       = [ 'const' ] 'match' cond '{' [ arm_item ( ',' arm_item )* [ ',' ] ] '}'        // `cond` as in 5.4; `const match` 5.13
 arm_item    = arm | 'const' 'for' for_head '{' arm ( ',' arm )* [ ',' ] '}'     // a compile-time `for` generating one arm per iteration (5.13)
                                                                        // every arm but the last is followed by `,`, also after a block body (`MissingArmComma`);
                                                                        // a newline never separates arms (a line starting with `.` would continue the previous arm, 1.2)
@@ -1113,11 +1106,12 @@ base_pat    = '_'                                                     // discard
             | '(' pattern ')'                                         // grouping, so an or-pattern can sit inside `@`: `n @ (1 | 2)`
             | '(' ')'                                                 // the none value `()` (5.1)
             | '[' sep(slot_pat, ',') ']'                              // slice or array pattern (5.23): `[]`, `[a, b]`, `[first, ..rest]`, `[.., last]`
-            | '{' sep(IDENT [ ':' pat ], ',') [ ',' '..' ] '}'        // named tuple pattern: `{id, name: n}`
+            | '(' sep(IDENT ':' [ pat ], ',') [ ',' '..' ] ')'        // named tuple pattern: `(id:, name: n)`; it starts with `IDENT ':'`
             | [ path ] '.' IDENT [ field_pats ]                       // variant: `.None`, `.Some(x)`, `Shape.Rect(w, h: 0)`, `.Field(..)`
-            | path [ generics_use ] '{' sep(IDENT [ ':' pat ], ',') [ ',' '..' ] '}'    // struct: `Run{result, faults, ..}`
+            | path [ generics_use ] field_pats                        // struct: `Run(result:, faults:, ..)`, every field named
 field_pats  = '(' ( '..' | sep(field_pat, ',') [ ',' '..' ] ) ')'       // `..` may stand alone: "any payload"
-field_pat   = pattern | IDENT ':' pattern                             // positional, or by field name (for struct-like variants); an or-pattern is allowed: `.Symbol(.A | .B)`
+field_pat   = pattern | IDENT ':' [ pattern ]                         // positional (tuple-like variants), or by field name (structs, struct-like variants); `name:` alone binds `name`;
+                                                                      // an or-pattern is allowed: `.Symbol(.A | .B)`
 slot_pat    = pattern | '..' [ LOWER_IDENT ]                         // `..` skips any number of elements, `..rest` binds them as a slice (at most one per pattern)
 lit_or_const = literal | '-' (INT | FLOAT) | path        // a path here ends in an UPPER_IDENT constant
 ```
@@ -1125,20 +1119,20 @@ lit_or_const = literal | '-' (INT | FLOAT) | path        // a path here ends in 
 - Bindings and names are told apart **lexically**, by the naming rule O15: an identifier that starts with a lowercase letter (or `_`) in a pattern is a binding;
   one that starts with an uppercase letter is a variant, unit struct or constant (`None`, `Some(x)`, `MAX`). So patterns need no name resolution.
 - `|` inside a pattern is the or-pattern, never bitwise or, so `x is .A | .B` tests two variants.
-- Struct-like variants are matched with parentheses too, in line with how they are built (5.8): `.Rect(w, h)` binds both fields, `.Rect(w: 0, ..)` tests one.
+- Named fields (structs, struct-like variants, named tuples) are matched by name, as they are built (5.7, 5.8): `.Rect(w:, h:)` binds both fields, `.Rect(w: 0, ..)` tests one,
+  `Run(result:, ..)` takes a struct apart. Positional sub-patterns are only for tuples and tuple-like variants (`PositionalNamedField` otherwise).
 - `x is not pattern` is the negated test (`is` followed by the keyword-like word `not`, level 3 too); it binds no names, so its pattern may only use `_`, literals and variants without bindings
   (a binding in it is `BindingInNegatedPattern`). Use it for the early-exit guard: `if this.peek() is not .Symbol(.LParen) { return .. }`. `not` is only special directly after `is`; elsewhere it is an ordinary name.
 - `x is pattern` is a boolean expression (precedence level 3, non-chainable). In an `if` / `&&` chain the names it binds are visible in the then-branch.
   It replaces Rust's `matches!` and `if let`.
-- In a condition position (`if`, `while`-like heads, `match` scrutinee) a **struct pattern** `Foo{..}` after `is` is not allowed without parentheses, for the same reason as a struct literal (5.4): write `if x is (Foo{a, ..}) { }`.
 - `if let` and `let ... else` do not exist: use `if x is Some(v) { .. }` for a test and `v := x.Some{it}.else{ return }` to unwrap (5.8). There is deliberately one way to unwrap a value.
 
 ```
 ok   match shape {
          .Empty => 0,
          .Circle(r) => r * r * 3,
-         .Rect(w, h) if w == h => w * w,
-         .Rect(w, h) => w * h,
+         .Rect(w:, h:) if w == h => w * w,
+         .Rect(w:, h:) => w * h,
      }
 ok   match n { 0 => "zero", 1 | 2 => "few", x @ 3..=9 => "some", _ => "many" }
 ok   match pair { (0, y) => y, (x, 0) => x, (x, y) => x + y }
@@ -1149,7 +1143,7 @@ ok   ready := a is Some(_) && b is None
 ok   if token is not .Ident(_) { return }
 err  if token is not .Ident(name) { }          // BindingInNegatedPattern
 ok   match never { }                // an empty match parses; whether it is allowed is for the checker
-ok   match shape { .Empty => { 0 }, .Circle(r) => { r }, Shape.Rect(w, _) => { w } }
+ok   match shape { .Empty => { 0 }, .Circle(r) => { r }, Shape.Rect(w:, ..) => { w } }
 err  match shape { .Empty => { 0 }
                    .Circle(r) => { r } }   // `.Circle` would continue the block of the first arm: write the `,`
 ok   match tok { .Symbol(.Plus | .Minus) => 1, .Field(..) => 2, n @ (A | B) => 3, () => 4, _ => 0 }
@@ -1162,7 +1156,7 @@ the payload of a variant-access block (5.8).
 1. **By value.** Matching a value of type `T` (not a reference) binds each name **by value**: the field is copied (`AutoCopy`) or moved out of the scrutinee. Moving out of something borrowed (a field behind `&`,
    a `*r` place, an index) is `MoveOutOfBorrow`; match on a reference instead.
 2. **Through a reference.** When the scrutinee has type `&T` or `&mut T` and the pattern is not a `&` pattern, the match sees through the reference and the mode becomes **reference**: every name binds a
-   `&Field` (or `&mut Field` behind `&mut`), and the mode stays in effect for the whole sub-pattern. So `match stmt { .Let(name, value) => .. }` with `stmt &Stmt` gives `name &str` and `value &Expr`
+   `&Field` (or `&mut Field` behind `&mut`), and the mode stays in effect for the whole sub-pattern. So `match stmt { .Let(name:, value:) => .. }` with `stmt &Stmt` gives `name &str` and `value &Expr`
    (an owned `str` field is seen as `&str`, 3.3).
 3. **An explicit `&` pattern** consumes one reference layer and resets the mode to by-value: `&Some(n)` on `&?int` binds `n int` (the field must be `AutoCopy`). `&mut` patterns do the same for `&mut`.
 4. **`mut` bindings** are by value only: `mut x` in reference mode is `MutBindingInRefMode` (take a copy instead: `x.copy`).
@@ -1176,7 +1170,7 @@ the payload of a variant-access block (5.8).
    allocates the owner (`str`, `[]T`, 3.3). There is no `.clone()`; `.copy` is the one spelling.
 
 ```
-ok   match stmt { .Let(name, value) => name.copy }          // stmt &Stmt: name is &str, `.copy` makes the owned str
+ok   match stmt { .Let(name:, ..) => name.copy }          // stmt &Stmt: name is &str, `.copy` makes the owned str
 ok   match opt { Some(n) => n }                             // opt ?int by value: n is int
 ok   match &opt { Some(n) => *n }                           // reference mode: n is &int
 ok   match opt_ref { &Some(n) => n, &None => 0 }            // opt_ref &?int: `&` pattern, n is int
@@ -1194,12 +1188,10 @@ array_lit       = '[' sep(expr, ',') ']'                   // [core]
                 | '[' type ':' sep(expr, ',') ']'          // element cast   [later]
                 | cast_type '.' '[' sep(expr, ',') ']'     // array cast     [later]
                 | '[' 'for' [ pattern ',' ] pattern 'in' expr '=>' expr ']'   // generator with a head   [later]
-                | '[' 'for' expr '=>' expr ']'                              // generator, count only         [later]
                 | '[' 'for' expr ']'                                        // iteration shorthand: `[for iter]` is `[for el in iter => el]`   [later]
 tuple_lit       = '(' expr ',' [ sep(expr, ',') ] ')'                // two or more items, or one item and a trailing comma: `(a,)`
-named_tuple_lit = '{' IDENT ':' expr ( ',' IDENT ':' expr )* [ ',' ] '}'   // every field is named
-struct_lit      = path [generics_use] '{' ( '..' [expr] | sep([attribute*] IDENT [':' expr] , ',') [ ',' '..' [expr] ] ) '}'   [later]      // `..` may stand alone: `This{..}`
-new_expr        = 'new' '(' expr ')' | 'new' array_lit | 'new' 'dyn' array_lit        [later]
+named_tuple_lit = '(' IDENT ':' [expr] ( ',' IDENT ':' [expr] )* [ ',' ] ')'   // every field is named; `name:` is `name: name`
+struct_lit      = path [generics_use] call          [later]      // a call whose callee is a struct: named arguments only, a last `..` / `..expr` fills the rest
 ```
 
 ```
@@ -1207,46 +1199,50 @@ ok   [1, 2, 3]
 ok   (1, 2)
 ok   (1,)                        // one-element tuple
 ok   (1)                         // not a tuple: parenthesised expression
-ok   {id: 1, name: "a"}
-ok   Data{text, value: 2, ..}     // `..` fills the other fields from their declared defaults
-ok   Data{text, ..other}          // `..expr` takes the other fields from `other`
-ok   Data{..}                      // every field from its declared default
-ok   This{
-         span,
+ok   (id: 1, name: "a")          // named tuple
+ok   (id:, name:)                // named tuple from the variables `id` and `name`
+ok   Data(text:, value: 2, ..)   // `..` fills the other fields from their declared defaults
+ok   Data(text:, ..other)        // `..expr` takes the other fields from `other`
+ok   Data(..)                    // every field from its declared default
+ok   This(
+         span:,
          #[if(debug)]
          backtrace: v.backtrace,
-     }
-ok   ptr *int := new(1)
-ok   arr []int := new[1, 2, 3]
-ok   arr [dyn]int := new dyn[1, 2, 3]
-ok   u8.[for 3 => 0]
+     )
+ok   ptr *int := new(1)                            // the prelude function `new(v T) *T`, not a keyword
+ok   arr []int := []int.[1, 2, 3]
+ok   arr [dyn]int := [dyn]int.[1, 2, 3]
+ok   []u8.[for _ in 3 => 0]                       // three zeros: an integer iterable counts
 ok   List.[for i in runtimeNumber => i]            // i counts 0..runtimeNumber
 ok   List.[for el in list => f(el)]                // one element per item
-ok   new dyn[for line.split(",")]                  // shorthand: the items as they are
+ok   [dyn]&str.[for line.split(",")]              // shorthand: the items as they are
 ok   [for 4]                                       // `0, 1, 2, 3` when the type says `[]int`
 ok   List.[for i, el in list => (i, el)]           // index and element
 err  (1 2)                        // missing comma
-err  {id: 1, 2}                   // an unnamed field in a named tuple
+err  (id: 1, 2)                   // an unnamed field in a named tuple
+err  Data("a", 2)                 // a struct takes named arguments only (StructPositionalArg)
 ```
 
-**Generators.** `[for head => body]` builds an array whose elements are `body`. The head has the same shape as a `for` loop (5.5): `for el in iterable`, `for i, el in iterable`, or no binding at all (`for 3 => 0`, a count with an unused value).
-An **integer** where an iterable is expected means `0..n`, so `for i in n` counts and `for 3 => 0` is `for _ in 3 => 0`. The body is evaluated once per item, in order, and the generator does not
-know its length at compile time unless the iterable does. As a value it implements `ArrayCtor<T>` when the iterable has a `Len` (a list, a range, an integer) and only `IntoIterator<T>` when it has not (an iterator),
-so `List.[for i in n => i]` can use the `impl Len` cast and `List.[for c in text.chars() => c]` the default one (2.4).
-**Iteration shorthand.** `[for iter]` (no `=>`) is `[for el in iter => el]`: the array of the items of `iter`, unchanged. `new dyn[for line.split(",")]` is a `[dyn]&str` of the pieces, `[for 4]` is `0, 1, 2, 3` (an integer is a range), and `[for xs.iter().filter(Fn{it > 0})]` collects what an iterator produces.
-It is the same generator, so it follows the same typing rules (below) and the `ArrayCtor`/`IntoIterator` choice (2.4). The parser tells the three shapes apart after `for`: a head followed by `in` or `,` has a pattern, an expression followed by `=>` is the count-only form, an expression followed by `]` is the shorthand.
+**Generators.** `[for head => body]` builds an array whose elements are `body`. The head has the same shape as a `for` loop (5.5): `for el in iterable`, `for i, el in iterable`, with `_` when the item is not used (`for _ in 3 => 0`).
+An **integer** where an iterable is expected means `0..n`, so `for i in n` counts and `[for _ in 3 => 0]` is three zeros. The body is evaluated once per item, in order, and the generator does not
+know its length at compile time unless the iterable does. As a value it is an `IntoIterator<T>` whose `sizeHint` is exact when the iterable has a `Len` (a list, a range, an integer) and open when it has not (an iterator); either way it goes to the one array cast (2.4).
+**Iteration shorthand.** `[for iter]` (no `=>`) is `[for el in iter => el]`: the array of the items of `iter`, unchanged. `[dyn]&str.[for line.split(",")]` is a `[dyn]&str` of the pieces, `[for 4]` is `0, 1, 2, 3` (an integer is a range), and `[for xs.iter().filter(Fn{it > 0})]` collects what an iterator produces.
+It is the same generator, so it follows the same typing rules (below) and goes to the same array cast (2.4). The parser tells the two shapes apart after `for`: a head followed by `in` or `,` has a pattern, an expression followed by `]` is the shorthand (an expression followed by `=>` is `MissingForPattern`: write `for _ in n =>`).
 
 **A generator needs a type.** A bare `[for ..]` takes its type from the expected type (a declaration `xs []int := [for i in n => i]`, a parameter, a return type); without one it is `UntypedGenerator`
 (write `Type.[for ..]`).
 
 **Array literals and slices.** A literal `[a, b, c]` has the type `[N]T` and is an owned value. A `[&]T` parameter takes `&[a, b, c]`: the one conversion is the explicit `&`, there is no implicit array-to-slice coercion (O45). An empty `[]` takes its element type from the expected type (`minMax(&[])` when the parameter is `[&]int`), and without an expected type it is `UntypedEmptyArray`.
 
-**Tuples and blocks.** `(a, b)` and `{name: x}` are literals; the `.(` and `.{` spellings do not exist.
+**Struct literals.** A struct is built like a call: `Data(text:, value: 2)`. The callee names a struct (PascalCase, O15, so the parser needs no lookup to know it is not a function), every argument is named
+(`StructPositionalArg` otherwise), and the last argument may be `..` (the other fields from their declared defaults) or `..expr` (from `expr`, 5.36). The parser reads all of this as an ordinary call:
+`..` and `..expr` are range arguments, and the checker, which knows the callee is a struct, reads a last range argument as the update. A tuple-like variant with a range payload (`Some(..5)`) is unaffected.
 
-- `(` in expression position: `()` is the none value, `(e)` is grouping, `(e,)` and `(e, e..)` are tuples. A `(` after an expression is a call (1.2: a newline is a terminator before `(`, so a tuple may start a line).
-- `{` in expression position (a *primary*) is a **named tuple** when the next two tokens are `IDENT` and `:` (the token `:`, not `:=`), otherwise a **block**. `{}` is an empty block.
-  Where a block is syntactically required (after `if`/`for`/`match` conditions, `else`, a function signature, `Fn`, `.Variant`, `->Variant`) the `{` is always a block, so
-  `x := if c { {a: 1} } else { {a: 2} }` works but `if c {a: 1}` is an error.
+**Tuples and blocks.** `(a, b)` and `(name: x)` are literals; the `.(` and `.{` spellings do not exist.
+
+- `(` in expression position: `()` is the none value, `(e)` is grouping, `(e,)` and `(e, e..)` are tuples, and `(name: e, ..)` is a **named tuple** when the two tokens after the `(` are `IDENT` and `:` (the token `:`, not `:=`).
+  A `(` after an expression is a call, or a struct literal after a struct name (1.2: a newline is a terminator before `(`, so a tuple may start a line).
+- `{` in expression position is **always a block**; `{}` is an empty block. No literal is written with braces, so `if c { (a: 1) }` and `x := { a := 1; a }` need no special rule.
 - A statement can also begin with `(` or `{`; see rule 6 of section 6 for telling a destructuring declare from an expression.
 
 ### 5.8 variant access [later]
@@ -1272,7 +1268,7 @@ Without `.else` the chain must name every variant (the checker decides), otherwi
 others (it has no payload and no `it`); `return`, `break`, `continue` and `?` inside it act on the **enclosing function or loop** (that is what makes `.else{ return }` an unwrap); it is the only unwrap form that replaces `if let ... else` / `let ... else`.
 
 The `{...}` after the variant name is an ordinary **block** (it may hold statements and ends in a tail expression).
-In a condition (`if`, `for`, `match`) a variant access must be in parentheses, like a struct literal (5.4): `if (res.Ok{it.ready}.else{ false }) { .. }`.
+In a condition (`if`, `for`, `match`) a variant access must be in parentheses (5.4): `if (res.Ok{it.ready}.else{ false }) { .. }`.
 
 **Function shorthand.** When the whole body of a variant block is one bare path that names a **function**, the function is applied to the payload: `result.Err{panic}` is `result.Err{panic(it)}`, and it reads like handing the function over, as Rust's `result.map_err(panic)` does.
 
@@ -1296,7 +1292,7 @@ variant_lit = [ path ] '.' IDENT [ call ]           // `Shape.Circle(1)`, `.Circ
             | IDENT [ call ]                         // prelude variants: `Some(1)`, `None`, `Ok(())`, `Err(e)`
 ```
 
-A tuple-like variant takes positional arguments (`Shape.Circle(1)`), a struct-like variant (`Rect{w int, h int}`) takes **named arguments** only
+A tuple-like variant takes positional arguments (`Shape.Circle(1)`), a struct-like variant (`Rect(w int, h int)`) takes **named arguments** only
 (`Shape.Rect(w: 1, h: 2)`). Because a line that starts with `.` continues the previous line (1.2), an inferred `.Variant(..)` may not begin a statement:
 write `return .Variant(..)`, give the type, or put it after `=>`/`:=`/`,` on the same line.
 
@@ -1332,7 +1328,6 @@ ok   for i in 0..10 { }
 ok   r := 1..=5
 ok   value?                       // postfix `?`, like Rust
 ok   other := value.copy          // `.copy` is a postfix keyword member
-ok   2</4 == 2                    // `</` is an ordinary binary operator
 ok   this.value                   // `this` is Rust's `self`
 ok   pair.0                      // tuple index
 ok   pair.0.1                    // nested: the lexer's FLOAT `0.1` is split by the parser
@@ -1390,9 +1385,9 @@ err  Fn{}                         // empty closure body
 so what Rust did with `bitflags!`, `define_enum!` or serde derives is done with attributes and `impl Trait{}` blocks, interpreted after parsing.
 
 An attribute (any number, each on its own line or in front of the thing on the same line) may appear before:
-an item, a statement, a method or cast inside a method block, an `impl` (also the stacked form), a match arm, a struct field, an enum variant, a variant payload type, a parameter, a struct-literal field and an import group item.
+an item, a statement, a method or cast inside a method block, an `impl` (also the stacked form), a match arm, a struct field, an enum variant, a variant payload type, a parameter, a named argument (of a call or a struct literal) and an import group item.
 The parser does not interpret attribute names or arguments (`#[test]`, `#[shouldPanic("message")]`, `#[inline]`, `#[if(debug)]`, `#[display(..)]`, `#[from]` are all just `name [ '(' args ')' ]`); the arguments are any token tree with balanced brackets.
-The one attribute name that is not an identifier is `?`: `#[?]` marks an enum variant as an early exit of postfix `?` (5.15). The parser reads `'#' '[' '?' ']'` as an ordinary attribute named `?` with no arguments.
+Attribute names are always identifiers; `#[pass]` marks an enum variant that postfix `?` passes up to the caller (5.15).
 **Doc comments.** `/// text` before an item, field, variant, method or parameter is the attribute `#[doc("text")]` (consecutive lines join with a newline); `//! text` at the top of a file documents the file's package, and is `#![doc("text")]`.
 The text is Markdown. A fenced block tagged `sol` is a **doc test**: it is compiled as the body of a `#[test]` function in the package it documents and run with the other tests; the tags `sol,noRun` (compile only), `sol,ignore` and `sol,shouldPanic` change that.
 A line that starts with `# ` inside the block is part of the test but hidden from the rendered docs. A doc comment before something that cannot carry one (an expression, a statement) is `MisplacedDoc`.
@@ -1419,24 +1414,22 @@ ok   struct MolFault(
 err  x := #[inline] 1          // not before an expression
 ```
 
-### 5.12 unsafe and undefined [later]
+### 5.12 unsafe and zeroed [later]
 
 ```
 unsafe_block = 'unsafe' block                    // an expression; its value is the block's value
-undefined    = 'undefined'                       // only valid as the single argument of a cast: `Type.(undefined)`
 ```
 
-`T.(undefined)` is a value of `T` whose bytes are all zero. For primitives (`u8.(undefined)` is `0`, `bool.(undefined)` is `false`) this is plain and safe.
-For any other type zero bytes may break the type's invariants, so `T.(undefined)` is only allowed inside an `unsafe` block or an `unsafe` function (the checker enforces it; the parser accepts it everywhere).
-`undefined` anywhere else (`x := undefined`, `f(undefined)`) is a fault: it always names the type it fills. This replaces deferred declarations.
+`zeroed<T>() T` is a prelude function (`core`) that returns a value of `T` whose bytes are all zero. It is an ordinary `unsafe` function (2.2): zero bytes may break a type's invariants
+(a reference, a `NonZero`, an enum without a zero tag), so it is called inside an `unsafe` block or an `unsafe` function. It is a function, not syntax, and it replaces deferred declarations.
+A primitive needs no zeroing: its default cast is zero already (`u8.()` is `0`, `bool.()` is `false`).
 
 ```
-ok   x := u8.(undefined)                          // 0, safe
-ok   buf := unsafe { Buffer.(undefined) }         // zero-initialised, unsafe
+ok   x := u8.()                                   // 0: the default value, safe
+ok   buf := unsafe { zeroed<Buffer>() }           // zero-initialised
 ok   unsafe readRaw(p Ptr<u8>) u8 => p.read()     // unsafe function modifier (2.2); `Ptr` is the unchecked pointer of 5.31
 ok   v := unsafe { readRaw(ptr) }
-err  x := undefined                               // needs a type: `T.(undefined)`
-err  f(u8.(undefined, 1))                         // a cast takes one argument
+err  buf := zeroed<Buffer>()                      // calling an `unsafe` function outside `unsafe`
 ```
 
 ### 5.13 compile-time code and reflection [later]
@@ -1445,7 +1438,7 @@ A function marked `const` already runs at compile time when it is called in a co
 sol has no macros; derive-like helpers, id types and string enums are ordinary traits whose default methods use reflection.
 
 ```
-const_stmt  = 'const' ( if | for | match | block | 'error' '(' expr ')' )          // only valid where a statement or expression is; `const` is not a modifier here
+const_stmt  = 'const' ( if | for | match | block )          // only valid where a statement or expression is; `const` is not a modifier here
 type_info   = type_path '.' 'type'                                                    // `This.type`, `Point.type`, `List<int>.type`
 ```
 
@@ -1455,7 +1448,8 @@ type_info   = type_path '.' 'type'                                              
   type-checked), a `const for` is **unrolled** (its body is copied once per element, with the loop bindings as compile-time constants), a `const match` keeps only the matching arm.
   They may appear in any statement or expression position of any function body, not only in `const` functions: the function is then specialised per type it is generated for.
 - **`const for` inside a `match`** generates one arm per iteration (`arm_item`, 5.6), so a `match` can list the variants of an enum without writing them.
-- **`const error(msg)`** stops compilation with `msg` at the use site (fault `ConstError`); it is the way a derivable trait rejects a type it cannot handle.
+- **`constPanic(msg) never`** is a prelude function that stops compilation with `msg` at the use site (fault `ConstPanic`, 5.29); it is the way a derivable trait rejects a type it cannot handle.
+  A call to it is always evaluated by the compiler, in the instance where it is kept: inside a `const if` / `const match` branch it fires only for the types that reach that branch. It needs no statement form.
 - **Limits.** Compile-time code cannot do IO or call non-`const` functions, must terminate (a step limit gives `ConstStepLimit`) and can only produce function bodies and values: it cannot declare items or textually rewrite code.
   The no-shadowing rule (4.1) applies to its bindings. It can however **compute types** (next bullet); a computed type is an anonymous value, not a declared item.
 - **Computing types.** A value of type `type` is an ordinary compile-time value, and `const` code may build new ones with prelude `const` functions: `tupleOf([..]type) type`, `namedTupleOf([..](str, type)) type`,
@@ -1488,13 +1482,13 @@ ok   const if This.type.isEnum() { a() } else { b() }
 ok   const for field in This.type.fields() { f.write(field.name) }
 ok   fmt(&this, f &mut Formatter) none => const match This.type {
          .Struct(info) => { const for field in info.fields { f.write(field.name) } },
-         _ => const error(f"cannot derive Debug for {This.type.name()}"),
+         _ => constPanic(f"cannot derive Debug for {This.type.name()}"),
      }
 ok   match this { const for v in info.variants { This.(v) => v.attrs.attr("str") } }     // one arm per variant
 ok   BinaryOp::impl(Debug) {}
 err  x := Point.type                                // a TypeInfo cannot be stored at runtime (RuntimeTypeInfo)
 ok   const Slots := tupleOf([optionOf(int), optionOf(str)])      // a computed type, usable as `Slots`
-err  const error                                    // needs `(message)`
+err  const error("no")                             // no statement form: call `constPanic("no")`
 err  const Point2 := struct(x int)                  // const code cannot declare an item (a `struct` is only an item)
 err  const for f in xs { type_info := T.type }      // duplicate/shadowed bindings are faults as everywhere
 ```
@@ -1556,7 +1550,7 @@ Operators are syntax for prelude traits; the parser only sees the table in secti
 |---|---|---|
 | `+` `-` `*` `/` `%` | `Add<R = This>` (`add`), `Sub` (`sub`), `Mul` (`mul`), `Div` (`div`), `Rem` (`rem`) | `type Output`; `a + b` is `Add.add(a, b)` |
 | `&` `\|` `^` `<<` `>>` | `BitAnd` `BitOr` `BitXor` `Shl` `Shr` | same shape |
-| `**` `</` | `Pow` (`pow`), `Root` (`root`) | same shape |
+| `**` | `Pow` (`pow`) | same shape; a root is the method `x.root(n)`, not an operator |
 | prefix `-` `!` | `Neg` (`neg`), `Not` (`not`) | `!` is logical on `bool`, bitwise on integers |
 | `+=` `-=` .. `>>=` | `AddAssign` (`addAssign(&mut this, rhs R)`) .. | falls back to `a = a + b` through the plain trait when no `*Assign` impl exists (O54) |
 | `==` `!=` | `PartialEq<R = This>` (`eq`) | takes both sides **by reference**, never moves them |
@@ -1570,23 +1564,23 @@ Operators are syntax for prelude traits; the parser only sees the table in secti
   `T.tryFrom(x) ?T` is the checked conversion (O44 spelling); `T.lossy(x) T` is the explicit lossy one: integers keep the low bits, float to int saturates and `NaN` becomes `0`, int to float rounds to nearest.
 - **Overflow.** `+ - *` and prefix `-` panic on overflow in debug builds and wrap in release builds, like `debugAssert`. `/` and `%` by zero and `MIN / -1` always panic. A shift by the bit width or more panics in debug builds.
   Integers have `checkedAdd(r) ?T`, `wrappingAdd(r) T`, `saturatingAdd(r) T`, `overflowingAdd(r) (T, bool)` and the same for `sub`, `mul`, `neg`, `shl`, `shr`, `pow`.
-- **User types.** An operator impl is an ordinary trait impl: `Vec2::impl Add { type Output := Vec2; add(this, rhs Vec2) Vec2 => Vec2{x: this.x + rhs.x, y: this.y + rhs.y} }`. Several rhs types are several impls (`impl Add<f64>`).
+- **User types.** An operator impl is an ordinary trait impl: `Vec2::impl Add { type Output := Vec2; add(this, rhs Vec2) Vec2 => Vec2(x: this.x + rhs.x, y: this.y + rhs.y) }`. Several rhs types are several impls (`impl Add<f64>`).
   `Eq`/`Ord`/`Hash` and the others of 5.14 are unchanged. No operator can be invented: only the tokens of the table exist.
 - **Deref.** `Deref`/`DerefMut` give `*x` and let fields and methods auto-deref through the type (O47), so newtypes and smart pointers (`*T`, `Rc`, `Arc`) work. They never coerce an argument: a `&Wrapper` is not accepted where `&Inner` is expected, write `&*w`.
-- **`?` and `#[?]`.** Postfix `?` is not tied to `Res` and `Option`: it works on any enum that marks its early-exit variants with the attribute `#[?]` (syntax in 5.11). The prelude defines the two common ones that way:
+- **`?` and `#[pass]`.** Postfix `?` is not tied to `Res` and `Option`: it works on any enum that marks its early-exit variants with the attribute `#[pass]` (5.11). The prelude defines the two common ones that way:
 
   ```
-  pub enum Option<T>( Some(T), #[?] None )
-  pub enum Res<T, E>( Ok(T), #[?] Err(E) )
-  pub enum TryRes<T, E, N>( Ok(T), #[?] Err(E), #[?] NotValue(N) )     // a user type with two exits
+  pub enum Option<T>( Some(T), #[pass] None )
+  pub enum Res<T, E>( Ok(T), #[pass] Err(E) )
+  pub enum TryRes<T, E, N>( Ok(T), #[pass] Err(E), #[pass] NotValue(N) )     // a user type with two exits
   ```
 
   1. **The value variant.** Exactly one variant of the enum is unmarked (`NoValueVariant` / `ManyValueVariants` at the declaration of a type that is used with `?`). `x?` evaluates to its payload when `x` is that variant (`none` when the payload is `none`).
-  2. **The exits.** If `x` is a `#[?]` variant `V(p)`, the enclosing function (or closure, never an `.else{..}` block, which acts on the enclosing function, 5.8) returns early with the **same-named variant of its own return type**, which must exist and be marked `#[?]` there.
+  2. **The exits.** If `x` is a `#[pass]` variant `V(p)`, the enclosing function (or closure, never an `.else{..}` block, which acts on the enclosing function, 5.8) returns early with the **same-named variant of its own return type**, which must exist and be marked `#[pass]` there.
      The payload goes through the cast: `V(R.(p))`, where `R` is the payload type of the target variant (`From`, 2.4; the identity when the types are equal). `#[from]` (5.11) generates those casts. A `none` payload converts to `none` (`None` stays `None`).
-  3. **Mismatch.** A function whose return type is not a `?` enum, or has no matching `#[?]` variant of that name, is `QuestionMismatch` (`opt?` in a function returning `Res`, or `tryRes?` in one returning plain `Res` because it has no `NotValue`). Use `opt.okOr(err)?` to move from an option to a result.
-  4. **Not a `?` type.** `?` on an enum without any `#[?]` variant is `NotTryType`.
-  5. **The attribute** is on variants only (`#[?]` elsewhere is `MisplacedTryAttribute`), may be used on any number of variants, and does not change matching, construction or `.else{..}`.
+  3. **Mismatch.** A function whose return type is not a `?` enum, or has no matching `#[pass]` variant of that name, is `QuestionMismatch` (`opt?` in a function returning `Res`, or `tryRes?` in one returning plain `Res` because it has no `NotValue`). Use `opt.okOr(err)?` to move from an option to a result.
+  4. **Not a `?` type.** `?` on an enum without any `#[pass]` variant is `NotTryType`.
+  5. **The attribute** is on variants only (`#[pass]` elsewhere is `MisplacedPassAttribute`), may be used on any number of variants, and does not change matching, construction or `.else{..}`.
 
 - **`From` is the cast.** `impl From<T> { This.(v T) => .. }` *is* the cast `This.(v)` of 2.4, so there is one conversion mechanism. `Into<T>` is blanket over it and `v.into()` infers the target from the expected type (`UntypedInto` when there is none).
 
@@ -1617,7 +1611,7 @@ err  tryValue?                              // TryRes in a function returning Re
   5. A value that has been moved is not dropped by the place it came from. The checker tracks moves, including conditional ones (the implementation keeps flags; not visible in the language).
 - **Library.** The prelude has `drop(value T)` (takes the value and ends its life early), `forget(value T)` (leaks it without running `drop`, safe), and `onExit(f Fn() none)` which returns a guard that runs `f` when it drops.
   There is **no `defer` statement**: a guard bound to a name is the same thing and its position in the drop order is visible (`cleanup := onExit(Fn{=> file.flush() })`); `onExit(..)` as a bare statement drops at once and is `UnusedGuard`.
-- **`unsafe` and `undefined`.** `T.(undefined)` of a `Drop` type is a fault outside `unsafe` (5.12) and the value must be written before it can drop; `forget` is the escape hatch.
+- **`zeroed`.** A `zeroed<T>()` value of a `Drop` type (5.12) drops like any other, so it must be a valid value by the time it drops; `forget` is the escape hatch.
 
 ```
 ok   Connection::impl Drop { drop(&mut this) { this.socket.close() } }
@@ -1625,7 +1619,7 @@ ok   guard := onExit(Fn{=> log("done") })             // runs at the end of the 
 ok   drop(connection)                               // earlier than the scope end
 err  connection.drop()                              // ExplicitDrop
 err  Conn::impl(AutoCopy, Drop) {}                  // DropAutoCopy
-err  Conn{socket} := conn                           // moving the field out of a Drop type: MoveOutOfDrop (by-reference match is fine)
+err  Conn(socket:) := conn                          // moving the field out of a Drop type: MoveOutOfDrop (by-reference match is fine)
 ```
 
 ### 5.17 control flow extras [later]
@@ -1638,7 +1632,7 @@ err  Conn{socket} := conn                           // moving the field out of a
   An or-pattern with a guard applies the guard to whichever alternative matched.
 - **Exhaustiveness.** A `match` must cover every value of the scrutinee: a missing case is `NonExhaustiveMatch` and names the first uncovered pattern. Integers, `char` and `str` need a `_` arm (or a range that covers the type). An arm that can never match because earlier arms cover it is the warning `UnreachableArm`.
   A `const match` (5.13) must also be exhaustive, over the compile-time value.
-- **Irrefutable bindings.** `:=` and parameters accept irrefutable patterns only (tuple, named tuple, struct, slice of fixed length): `(a, b) := pair`, `Point{x, y} := p`. A refutable pattern is `RefutableBinding`; use `x is pattern`, a `match`, or `.else{..}` (5.8) instead.
+- **Irrefutable bindings.** `:=` and parameters accept irrefutable patterns only (tuple, named tuple, struct, slice of fixed length): `(a, b) := pair`, `Point(x:, y:) := p`. A refutable pattern is `RefutableBinding`; use `x is pattern`, a `match`, or `.else{..}` (5.8) instead.
 
 ```
 ok   'outer: for row in rows { for cell in row { if cell == 0 { break 'outer } } }
@@ -1894,7 +1888,7 @@ Users never see `Pin`. The compiler turns an `async` body into a state machine t
 ### 5.31 raw pointers, layout and transmute [later]
 
 `*T` is the owned heap pointer (O54). Unowned, unchecked pointers are the library types `Ptr<T>` (read) and `PtrMut<T>` (write) of `std.ptr` (re-exported by `std.ffi`); they are `AutoCopy`, have no destructor and carry no lifetime.
-- **Making** one is safe: the builtin casts `Ptr<u8>.(&str)` and `Ptr<u8>.(&[N]u8)` (address of the first byte; the length is `.len()`), `Ptr.from(&x)`, `PtrMut.from(&mut x)`, `p.cast<U>()`, `p.isNull()`, `Ptr.null()`, `p.addr() uint`, `p.add(n)` and `p.offset(n int)` (wrapping, no access). **Using** one is `unsafe`: `p.read()`, `p.write(v)`, `p.asRef() &T`, `p.asMut() &mut T`, `p.readVolatile()`, `p.writeVolatile(v)`, `p.copyTo(dst, n)`, `p.swap(q)`. `unsafe` is also required for `Type.(undefined)` (5.12), calling an `unsafe` function, and implementing an `unsafe trait`.
+- **Making** one is safe: the builtin casts `Ptr<u8>.(&str)` and `Ptr<u8>.(&[N]u8)` (address of the first byte; the length is `.len()`), `Ptr.from(&x)`, `PtrMut.from(&mut x)`, `p.cast<U>()`, `p.isNull()`, `Ptr.null()`, `p.addr() uint`, `p.add(n)` and `p.offset(n int)` (wrapping, no access). **Using** one is `unsafe`: `p.read()`, `p.write(v)`, `p.asRef() &T`, `p.asMut() &mut T`, `p.readVolatile()`, `p.writeVolatile(v)`, `p.copyTo(dst, n)`, `p.swap(q)`. `unsafe` is also required for `zeroed<T>()` (5.12), calling an `unsafe` function, and implementing an `unsafe trait`.
 - **`std.mem.transmute<A, B>(a A) B`** reinterprets the bits; it is `unsafe`, and `A` and `B` must have the same size (`SizeMismatch`, checked at compile time for concrete types). `sizeOf<T>()`, `alignOf<T>()` and `offsetOf<T>(field)` are `const` functions.
 - **Layout** is unspecified for a type unless marked: `#[repr("C")]` (declaration order, C padding), `#[repr(align(n))]`, `#[repr(packed)]` (no padding; taking `&` of a packed field is `UnalignedReference`), `#[repr("u8")]` and so on on an enum without an integer `as` type (the size of the compiler-chosen tag; with `as T` the tag is the value, 2.7). Enums are always tagged: there is no untagged union in the language, use `transmute` or `Ptr.cast` and `unsafe`.
 - No inline assembly in the first edition. Atomics and fences are `std.sync.{Atomic, fence}` (5.20).
@@ -1946,7 +1940,7 @@ ok   for it in &items { it.downcastRef<int>().Some{ println(*it) } }
 
 ### 5.36 struct update [core in 5.7, rules here]
 
-`Type{a: 1, ..base}` (5.7) fills every field not listed from `base`, which must be an expression of the same type and is evaluated **after** the listed fields.
+`Type(a: 1, ..base)` (5.7) fills every field not listed from `base`, which must be an expression of the same type and is evaluated **after** the listed fields.
 - **Moves.** Fields are taken from `base` the way a destructuring move does: a non-`AutoCopy` field is moved out (a partial move: `base` can no longer be used as a whole, but its untouched fields still can), an `AutoCopy` field is copied. `..base.copy` first copies the whole value when `base` has to stay usable; `..&base` is not accepted (`UpdateFromReference`).
 - **Drop types** cannot be a base (`MoveOutOfDrop`), unless every unlisted field is `AutoCopy`.
 - **Visibility.** The expression names every private field implicitly, so it is allowed only where all fields are assignable (O70): in the declaring file, or with `mut(this)` / `mut(crate)` on each field (`PrivateFieldUpdate`).
@@ -1975,7 +1969,7 @@ A parameter `name Type = expr` (2.2) is optional.
 - The default is evaluated **at each call that omits it**, in the scope where the function is **defined** (it can use items and other parameters declared **before** it, never the caller's locals), so `grow(v [dyn]int, extra [dyn]int = [dyn]int.())` gets a fresh array each time. It must have the parameter's type.
 - **Passing.** Omitted from the right as usual (`greet(name)`), or skipped by naming later ones: `connect(host, port: 80, timeout: 5.sec())`. After the first named argument all later arguments are named (5.2). A skipped parameter that has no default is `MissingArgument`.
 - **Traits and impls.** A trait method may give defaults; an impl may not repeat or change them (`DefaultInImpl`), callers through `dyn Trait` see the trait's. The generic parameter can appear in a default: `make<T>(x T = T.()) ..`.
-- **As a value.** A function with defaults used as a value (`list.map(grow)`) has the type with **all** parameters; defaults are not part of a function's type (`MissingArgument` when called through the value). Struct literals (`Type{a: 1, ..}`, 5.7) take defaults from the field declaration defaults (2.6), not from this rule.
+- **As a value.** A function with defaults used as a value (`list.map(grow)`) has the type with **all** parameters; defaults are not part of a function's type (`MissingArgument` when called through the value). Struct literals (`Type(a: 1, ..)`, 5.7) take defaults from the field declaration defaults (2.6), not from this rule.
 
 ### 5.39 atomic orderings and the memory model [later]
 
@@ -2108,7 +2102,7 @@ Statements that begin with an identifier are the hard part. The parser **never b
 0. **Leading `#[..]`** attributes are collected first and attached to whatever follows; the rules below see the thing after them.
 1. **Keyword start** (`if for match return break continue import pub mut const unsafe struct enum trait type extern task spawn`): the keyword decides.
    A `LIFETIME` followed by `:` at the start of a statement is a loop label (5.17); `break` and `continue` may be followed by a `LIFETIME` (the lexer never produces one in expression position otherwise).
-   `const` followed by `if`, `for`, `match`, `{` or `error` `(` starts a compile-time statement (5.13); `const` followed by anything else is the declaration modifier (`const MAX := 1`, `const f() ..`).
+   `const` followed by `if`, `for`, `match` or `{` starts a compile-time statement (5.13); `const` followed by anything else is the declaration modifier (`const MAX := 1`, `const f() ..`).
 2. **`IDENT <type-start>`** where `<type-start>` is an IDENT, a primitive, `&`, `*`, `?`, `impl`, `dyn`, or `[` followed by a type-like token (`..` included):
    scan the type at token level (balanced brackets, no parsing) and look at the token after it. Only `:=` makes it a typed declare `a int := 1`;
    anything else is an expression, so `list[0] = 1`, `a & b` and `value?` are not declarations.
@@ -2116,35 +2110,34 @@ Statements that begin with an identifier are the hard part. The parser **never b
 4. **`type '::' ...`** (a type followed by `::`): method definition or method block (2.3).
 5. **`IDENT '(' ... ')'`**: scan to the matching `)` (token level, balanced, no parsing). Look at the token after it:
    - `:=` : if the IDENT starts with a **lowercase** letter, a declare with a tuple type (`var (int, int) := ...`); if it starts with an **uppercase** letter
-     it is a fault: there are no tuple structs, so `Wrapper(x) := w` is never a pattern (write the struct destructure `Wrapper{x} := w`, rule 8)
+     it is a struct destructure `Run(result:, ..) := run()` (every field named; `Wrapper(x) := w` is a fault, there are no tuple structs). An uppercase path (`crate.a.Run(..) :=`) is scanned the same way.
    - `{` or `=>` or `where` or a type-start (and then `{`/`=>`): **function definition**
    - anything else (terminator, operator, `.`, `)`...): **call expression**
 5b. **`IDENT '<'` that touches** (a generic function definition or a generic call): scan to the balanced `>`; the scan alphabet is the type-like tokens of 5.2 **plus**
    `:` `+` `=` `const` (definition-only tokens). If the `>` touches a `(`, scan to that call's matching `)` and then apply the follow-token test of rule 5:
    `{` / `=>` / `where` / type-start means **generic function definition** (`f<'a, P: Tr<'a>>(x P) &'a T { .. }`), anything else means **generic call** (and the scan must then
    have used only the expression alphabet, otherwise it is a fault).
-6. **Statement starting with `(`**: scan to the matching `)`. If `:=` follows it is a destructuring declare `(a, mut b) := (1, 2)`; otherwise an expression (tuple, grouping, or none value).
-7. **Statement starting with `{`**: scan to the matching `}`. If `:=` follows it is a named-tuple destructure `{id, name: n} := ..`; else if the next two tokens are `IDENT :` it is a named-tuple expression;
-   otherwise a block.
-8. **Statement starting with an `UPPER_IDENT` (optionally a path) and `{`**: scan to the matching `}`. If `:=` follows it is a struct destructure `Run{result, ..} := ..`; otherwise a struct literal expression.
-9. Otherwise parse an expression; if an assign operator follows, it is an assignment and the expression must be a place.
+6. **Statement starting with `(`**: scan to the matching `)`. If `:=` follows it is a destructuring declare `(a, mut b) := (1, 2)` or `(id:, name: n) := ..`; otherwise an expression (tuple, named tuple, grouping, or none value).
+7. **Statement starting with `{`**: always a block (no literal uses braces, 5.7).
+8. Otherwise parse an expression; if an assign operator follows, it is an assignment and the expression must be a place.
 
-In `cond` position (`if`, `for`, `match`) `IDENT '{'` is **not** a struct literal, as in Rust, and `'.' IDENT '{'` / `'->' IDENT '{'` is **not** a variant access block (5.4).
+In `cond` position (`if`, `for`, `match`) `'.' IDENT '{'` / `'->' IDENT '{'` is **not** a variant access block (5.4); the `{` is the block of the `if`/`for`/`match`.
 
 ```
 ok   add(a int, b int) int { a + b }      // rule 5: function
 ok   add(1, 2)                            // rule 5: call
 ok   var (int, int) := (1, 2)            // rule 5: tuple-typed declare
-err  Wrapper(x) := w                     // rule 5: no tuple-struct pattern, write `Wrapper{x} := w`
+ok   Wrapper(x:) := w                    // rule 5: struct destructure
+err  Wrapper(x) := w                     // rule 5: struct fields are named, write `Wrapper(x:) := w`
 ok   f<'a, P: Tr<'a>>(x P) &'a T => x      // rule 5b: generic definition
 ok   f<int>(1)                             // rule 5b: generic call
 ok   (a, b) := (1, 2)                      // rule 6
-ok   {id, name: n} := {id: 1, name: "a"}   // rule 7
-ok   Run{result, ..} := run()              // rule 8
+ok   (id:, name: n) := (id: 1, name: "a")  // rule 6
+ok   Run(result:, ..) := run()             // rule 5
 ok   (1, 2)                               // rule 6: tuple expression statement
-ok   {a: 1}                                // rule 7: named tuple expression
-ok   { a := 1 }                            // rule 7: block (`:=` is not `:`)
-ok   if x { y := 1 }                      // rule 6 inside cond: `x` is not a struct literal
+ok   (a: 1)                                // rule 6: named tuple expression
+ok   { a := 1 }                            // rule 7: block
+ok   if x { y := 1 }                      // a `{` after a condition is its block
 ```
 
 ---
@@ -2182,12 +2175,12 @@ err  f(1,                // unclosed: 1 fault, ends at the block / file end
 
 Decided:
 
-- **O1** `add()`, `const add()` and `mut add()` are all valid. `mut` is the default, so writing it gives a warning (a lint, not a fault).
+- **O1** (changed by O118) `add()`, `const add()` and `mut add()` are all valid. `mut` is the default, so writing it gives a warning (a lint, not a fault).
 - **O2** Generic definitions take constraints: `<T: Trait + Other>` and `where T: Trait`.
 - **O3** A newline after a binary operator is ignored.
 - **O4** `else` may start the next line after `}`.
 - **O5** Range expressions: `a..b`, `a..`, `..b`, `a..=b`, `..` (precedence 0, section 5.9).
-- **O6** `?` is postfix, `#[..]` is an attribute, `</` is an ordinary binary operator, `expr.copy` is a postfix member, `this` is Rust's `self`, `where` follows the return type.
+- **O6** (`</` removed by O123) `?` is postfix, `#[..]` is an attribute, `</` is an ordinary binary operator, `expr.copy` is a postfix member, `this` is Rust's `self`, `where` follows the return type.
 - **O7** The `{...}` in `.Variant{expr}` and `->Variant{expr}` is a block.
 - **O8** Visibility on nested functions and locals is invalid.
 - **O9** `pub(super)` / `mut(super)` are replaced by `pub(this)` / `mut(this)`; `this` means this package (every source file in one folder is one module).
@@ -2200,14 +2193,14 @@ Decided:
 - **O16** Type declarations: see 2.10.
 - **O17** Lifetimes use Rust's syntax (`'a`, `'_`, `'static`, `'b: 'a`, `T: 'a`) and Rust's elision rules, see 3.1. A `'` followed by an identifier and no closing `'` is a lifetime, otherwise a char.
 - **O18** Closures are `Fn{[params =>] body}` with Kotlin's implicit `it` (5.10); function traits are `Fn(A) R` with no `->` (3.2).
-- **O19** Tuple literals are `(1, 2)` (`(a,)` for one item) and named tuple literals are `{name: 1, name2: 2}`; the `.(..)` / `.{..}` spellings are gone, so no expression has to start with `.` (see 1.2, 5.7, section 6).
+- **O19** (named tuples changed by O117) Tuple literals are `(1, 2)` (`(a,)` for one item) and named tuple literals are `{name: 1, name2: 2}`; the `.(..)` / `.{..}` spellings are gone, so no expression has to start with `.` (see 1.2, 5.7, section 6).
 - **O14b** A static function is also a value: `addCrate(Crate.make)` (`Type.name` without a call).
 
 Early questions (all decided):
 
 - **P1** Decided: keep `<>` (not `[]`). `f[int](x)` is indistinguishable from indexing `f[i](x)` without name resolution, and `[]` is already array types (`[3]int`), array literals and indexing, so the parser could never decide on tokens alone. `<>` is resolved by the token scan in 5.2 plus the tight-spacing rule (decided: generics must touch the name and the `(`/`{`/`.`).
 - **P2** The "newline before a closer needs a trailing comma" rule (1.2) is written for **every** comma list, not only enums (so `add(\n1,\n2\n)` is an error, like Go). Decided: it stays for every comma list; the one exception is the item lists of `import ( .. )` and `extern "C" ( .. )` (1.2 rule 6, O103).
-- **P3** Decided: warnings and lints (the `mut` warning of O1, `UnusedBinding`, `BidiControl`, `LeftoverDbg`) are diagnostics with a warning severity, reported next to faults; adding that channel is an implementation task.
+- **P3** Decided: warnings and lints (`UnusedBinding`, `BidiControl`, `LeftoverDbg`) are diagnostics with a warning severity, reported next to faults; adding that channel is an implementation task.
 
 **Decided after the mock-project review** (each is written into the section named):
 
@@ -2218,22 +2211,22 @@ Early questions (all decided):
 - **O24** *Patterns* are told apart lexically (lowercase binding, Uppercase variant/constant) and `x is pattern` replaces `matches!`/`if let` (5.6). There is **one** way to unwrap:
   the variant-access chain `x := opt.Some{it}.else{ return }` (5.8); there is no `let ... else` and no refutable declare.
 - **O25** *Match arms* are separated by `,`, also after a block-bodied arm (changed by O105); the trailing `,` after the last arm is optional (5.6).
-- **O26** *No deferred declarations.* `undefined` and `unsafe` are keywords: `u8.(undefined)` is `0`, any other type zero-initialised and only inside `unsafe` (5.12).
+- **O26** (`undefined` replaced by O121) *No deferred declarations.* `undefined` and `unsafe` are keywords: `u8.(undefined)` is `0`, any other type zero-initialised and only inside `unsafe` (5.12).
 - **O27** *Generics and traits:* block head `Name<'a, T: Bound>::` with `where`, `impl From<X>{..}`, trait inheritance (`trait A<T>: B<T> + C {}`), associated types, `impl Trait` and `dyn Trait`
   (the keyword `dyn` is shared with `[dyn]T`), const generics, default type arguments (2.3, 2.9, 3).
-- **O28** *Compact impl* when a trait has exactly one required method: `impl const Len len(&this) uint => this.len` (2.3). *Array cast* `List<T>::This.[array T] => ..` makes `List.[1, 2, 3]`; its parameter is `impl IntoIterator<T>`, or `impl ArrayCtor<T>` with `This.[array T impl Len]`, filled with a `[_]T` for literals and a length-plus-iterator value for generators (2.4).
+- **O28** (array cast changed by O119) *Compact impl* when a trait has exactly one required method: `impl const Len len(&this) uint => this.len` (2.3). *Array cast* `List<T>::This.[array T] => ..` makes `List.[1, 2, 3]`; its parameter is `impl IntoIterator<T>`, or `impl ArrayCtor<T>` with `This.[array T impl Len]`, filled with a `[_]T` for literals and a length-plus-iterator value for generators (2.4).
 - **O29** *Imports:* `crate.{A, B}`, `crate.a.*`, `pub import`; paths name folders, never files (2.1).
 - **O30** *Attributes* on fields, variants, payloads, parameters, match arms, literal fields, imports, plus file-level `#![..]` (5.11).
 - **O31** *Smaller additions:* `mut` parameter and `mut this`, `&'a this`, closure parameter types, assignment as a match-arm body, any base expression for an assignment place, tuple index `.0`, struct update `..expr`,
   `?T`, dotted type paths, `is` / `type` / `distinct` / `unsafe` / `undefined` as reserved words, `BYTES` literals, f-string escapes `{{ }}` and `{x:?}`, `\` line continuation, `fstr""` (`format_args!`) next to `f""` (`format!`).
   `str` is the prelude type `pub type str := distinct []u8` (owned default string), not a primitive; `str..` is its unsized pointee, `StringBuilder` is `distinct [dyn]u8` (3.3).
 - **O32** *Not (yet) in the language:* inline `mod` blocks, `if let`, `matches!`, macros (may be added later).
-- **O33** *Constructors:* Rust's `new` methods become static `make` methods (`Parser.make(src, file)`); `new` stays a keyword only for allocation (`new(x)`, `new dyn[..]`). `This.(x)` / `This.()` remain the one-argument cast and the default (2.3).
+- **O33** (`new` changed by O120) *Constructors:* Rust's `new` methods become static `make` methods (`Parser.make(src, file)`); `new` stays a keyword only for allocation (`new(x)`, `new dyn[..]`). `This.(x)` / `This.()` remain the one-argument cast and the default (2.3).
 - **O34** *Tests:* a file named `test_*.sol` or any file under the crate-root `tests/` folder is a test file, skipped in normal builds; test files see `pub(this)` and wider within their package, `tests/` sees only `pub`; tests are `#[test]` functions (section 2, "Test files").
 - **O35** *Unsized slices:* `[..]T` is the one unsized slice type (Rust's `[T]`); `[]T` is Rust's `Box<[T]>`, `[&]T` = `&[..]T`, `Arc<[..]T>` is Rust's `Arc<[T]>` (3.3).
 - **O36** *Strings:* `str` is the default owned string (`distinct []u8`), `StringBuilder` is `distinct [dyn]u8` for building, and the unsized text type is spelled `str..` (postfix `..` = the unsized pointee of an owner type), so `&str..`, `Arc<str..>` work with one allocation (3.3).
 - **O37** `&str` / `&mut str` are shorthand for `&str..` / `&mut str..` (and likewise `&O` for any `O` declared `distinct []U`), so function parameters are simply `greet(name &str)` (3.3).
-- **O38** *Generators:* `[for i in n => body]`, `[for el in list => f(el)]`, `[for i, el in list => ..]` and the count form `[for 3 => 0]`; the head is a `for` head (5.5) and an integer iterable means `0..n` (5.7).
+- **O38** (count form removed by O123) *Generators:* `[for i in n => body]`, `[for el in list => f(el)]`, `[for i, el in list => ..]` and the count form `[for 3 => 0]`; the head is a `for` head (5.5) and an integer iterable means `0..n` (5.7).
 
 - **O39** *Stacked marker impls:* `impl(Debug, Clone, AutoCopy) {}` (also `Type::impl(..) {}`) for traits with no required method; `impl<E> Trait{..}` gives one impl extra generics; the head of a method block may be an array type (`[dyn]Fault::impl Report`); a method block may extend a type of another package of the same crate (2.3).
 - **O40** *Gap fixes from the mock rewrite:* the comma after a block arm is required (5.6, O105); payload patterns accept or-patterns, a lone `(..)`, `(p)` grouping and `()` (5.6); generic casts `This.<F>(v F)` (2.4);
@@ -2254,7 +2247,7 @@ Early questions (all decided):
 
 - **O47** *Reference binding:* Rust's default binding modes (matching through `&`/`&mut` binds references, `&` patterns reset, no `ref` keyword, `mut` bindings by value only); `.copy` is the single copy/clone/own operation; reading through references is automatic for fields, methods, indexing and primitive operators (5.6).
 
-- **O48** *Array cast length:* the default cast `This.[array T]` takes `impl IntoIterator<T>` (no length); `This.[array T impl Len]` takes `impl ArrayCtor<T>` and is for types that need the exact size. A generator over an iterator with no `Len` needs the default cast (`GeneratorNeedsLength` otherwise); a bare generator needs an expected type (2.4, 5.7).
+- **O48** (replaced by O119) *Array cast length:* the default cast `This.[array T]` takes `impl IntoIterator<T>` (no length); `This.[array T impl Len]` takes `impl ArrayCtor<T>` and is for types that need the exact size. A generator over an iterator with no `Len` needs the default cast (`GeneratorNeedsLength` otherwise); a bare generator needs an expected type (2.4, 5.7).
 
 - **O49** *Prelude decisions:* `never` is a primitive (the type of `panic(..)`, `unreachable()`, `return`); `Map`/`Set` are hash-ordered, with `VecMap` and `BTreeMap` also in the prelude; `a[i]` out of range panics and `a.get(i)` is the checked form; `assert`, `assertEq`, `assertNe` are test-file-only (`TestItemInNormalCode` elsewhere) and `debugAssert*` is allowed everywhere (active in debug builds); iterator adaptors are lazy, consumers eager (PRELUDE.md).
 
@@ -2272,7 +2265,7 @@ Early questions (all decided):
   `?` converts errors through `From` (the cast); `From` is the cast; `Deref` auto-derefs fields and methods but never coerces arguments.
 - **O56** *Destruction (5.16):* `Drop` (exclusive with `AutoCopy`), reverse-order locals, declaration-order fields, panics unwind, `drop`/`forget`/`onExit` in the prelude, no `defer` statement.
 
-- **O57** *`#[?]`:* postfix `?` works on any union with `#[?]` variants (exactly one unmarked value variant); an early exit returns the same-named `#[?]` variant of the function's return type with the payload cast (5.15); `Option`, `Res` and the example `TryRes` are defined that way in the prelude.
+- **O57** (renamed `#[pass]` by O124) *`#[?]`:* postfix `?` works on any union with `#[?]` variants (exactly one unmarked value variant); an early exit returns the same-named `#[?]` variant of the function's return type with the payload cast (5.15); `Option`, `Res` and the example `TryRes` are defined that way in the prelude.
 - **O58** *Control flow (5.17):* loop labels `'outer: for`, `break 'outer`, `continue 'outer` (no shadowing of labels); guards were already in 5.6; matches are exhaustive; `:=` takes irrefutable patterns only.
 - **O59** *Trait objects (5.18):* object safety, `where This: Sized` takes a method out of the vtable, and receiver-less or generic methods are out too (O64), coercion only at annotated sites, variance inferred with no syntax, no associated type defaults, no specialization (the one exception: a named explicit impl wins over the implicit impl of the same trait, 5.14 rule 4 and 5.26).
 - **O60** *Entry and global state (5.19):* `main()` / `main() Res<none, E: Display>`; `const` is inlined, `const` of a `Static` type (marker trait, no `static` keyword) has one address, `Sync`, compile-time initialised, `Lazy` for runtime init; crates may not cycle, packages may.
@@ -2321,7 +2314,7 @@ Early questions (all decided):
 - **O101** *Path roots (5.43):* (the import group item `this` is gone too: the package itself and its members are `import crate.{a, a.{f, g}}`;) `crate.` and `extern.` start a full path in expressions, types and patterns without an `import`; `crate.this` is the current package (and the standalone import form `crate.a.this` is gone: with `PackageItemClash` `import crate.a` already names the package); no new keyword, no `super` (use `import`); a bare identifier is never a package (local wins); a package and an item of the same name in one package is `PackageItemClash`.
 - **O102** *Conditions:* in `if`/`for`/`match` conditions a `{` never continues the expression, so `.IDENT {` / `->IDENT {` is not a variant access block (`if this.done { .. }` reads the field); a variant access in a condition is parenthesised, like a struct literal (5.4, 5.8, section 6).
 - **O103** *Item lists in parentheses:* inside `import ( .. )` and `extern "C" ( .. )` a newline separates items and no trailing comma is needed before `)` (1.2 rule 6).
-- **O104** *No tuple structs:* a struct is destructured only with braces (`Wrapper{x} := w`); `Wrapper(x) := w` is a fault (4.1, 5.17, section 6 rule 5).
+- **O104** (spelling changed by O117) *No tuple structs:* a struct is destructured only with braces (`Wrapper{x} := w`); `Wrapper(x) := w` is a fault (4.1, 5.17, section 6 rule 5).
 - **O105** *Match-arm commas are always required* between arms, also after a block body; the trailing comma is optional (5.6). Replaces the block-arm exception of O25 and O40.
 - **O106** *`+` after a function type* bounds the whole `Fn`/`FnMut`/`FnOnce` type: `Fn() T + Send` is `Fn() T` and `Send` (3.2).
 - **O107** *`#[noBaseCast]`* on a `distinct` declaration turns off its default cast to the base type (2.10).
@@ -2335,7 +2328,23 @@ Early questions (all decided):
 - **O115** *Casts to types that do not start with a name (2.4):* written in angle brackets, `<&[..]u8>.(&text)`, `<*int>.()`, `<&'static str>.(e)`; the `Type.` family stays for named and array types, and `&int.(x)` stays the borrow of a cast. Which casts exist is decided by impls (`<&int>.()` has none).
 - **O116** *Serialization ignores values (5.13):* enums serialize by variant name; an enum with any payload variant uses the union format; `as` values never reach the wire, so renaming a variant changes the format and changing a value does not. A `Flags<E>` serializes as the names of its known bits.
 
+- **O117** *Named construction uses parentheses:* struct literals are calls with named arguments, `Data(text:, value: 2, ..)`; named tuples are `(id: 1, name:)`; struct-like variants are declared like a parameter list,
+  `Rect(w int, h int)`. Patterns follow: `Run(result:, ..) := r`, `(id:, name: n) := t`, `.Rect(w:, h:)` (named fields are always matched by name). No literal uses braces, so a `{` in expression
+  position is always a block: the struct-literal rules for conditions and statement rule 8 are gone (5.4, 5.6, 5.7, section 6). The struct update `..` / `..expr` is a last range argument that the checker reads.
+- **O118** *No `mut` function modifier:* `mut add()` is a fault; function modifiers are `const` and `unsafe` (and `async` later). `mut` stays on bindings and `this` (2.2, 4.1).
+- **O119** *One array cast:* `This.[array T]` takes `impl IntoIterator<T>`; a type that wants the exact size reads `sizeHint()`, which is exact for literals and generators over a `Len` value.
+  `This.[array T impl Len]`, `ArrayCtor` and `GeneratorNeedsLength` are gone (2.4, 5.7).
+- **O120** *`new` is a function:* `new(v T) *T` is a prelude function at the `alloc` level and no longer a keyword; `new[..]` / `new dyn[..]` are gone, arrays use the array cast (`[dyn]int.[1, 2]`).
+  Rust's `new` methods still map to `make` (O33, 5.44), as the naming convention for constructors.
+- **O121** *`zeroed<T>()` replaces `undefined`:* an `unsafe` prelude function in `core`; primitives use their default cast (`u8.()`); `undefined` is no longer a keyword (5.12).
+- **O122** *`constPanic(msg)` replaces `const error(msg)`:* a prelude function evaluated by the compiler where it is kept, fault `ConstPanic` (5.13).
+- **O123** *Fewer forms:* the count-only generator `[for 3 => 0]` is gone (write `[for _ in 3 => 0]`, 5.7); the root operator `</` is gone (use `x.root(n)`, 5.15).
+- **O124** *`#[pass]` replaces `#[?]`:* attribute names are always identifiers; the fault is `MisplacedPassAttribute` (5.11, 5.15).
+- **O125** *Reviewed and kept:* the compact impl `impl Len len(..) => ..` and the method block after a declaration `struct X(..)::{..}` (readable shorthands with the same logic as the long forms), `limit` on `for`, `move Fn{}`, field `mut(this)` / `mut(crate)`, and `is not`.
+
 **Open, to discuss later:**
 
-- Nothing. Everything raised so far is decided (O1 to O116). 5.15 to 5.21 are exercised in `testMol/test_syntax/tour` (never compiled); new questions go here.
+- **`limit` on types:** reuse `limit` for range-restricted types, `type NonZeroU8 := u8 limit 1..=255` (what it checks, where, and how it relates to `distinct` and niches is still open).
+- **`task` / `spawn`:** keywords as in 5.22, or library functions on a scope (`scope(Fn{s => s.spawn(..)})`).
+- Everything else raised so far is decided (O1 to O125). 5.15 to 5.21 are exercised in `testMol/test_syntax/tour` (never compiled); new questions go here.
 
