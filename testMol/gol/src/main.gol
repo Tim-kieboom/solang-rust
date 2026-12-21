@@ -1,0 +1,26 @@
+// beacon: a small web-analytics service. Sites upload access logs; beacon keeps a summary of every
+// upload per site, a latency histogram, and pushes new reports to live dashboards.
+//
+// Written in gol (GOL.md): the model, the store, the routes and the feeds are ordinary reference-counted
+// code with no lifetimes. The hot path, parsing and summarising uploads, is sol (`src/fast`).
+
+import (
+    crate.{store.Store, api.routes}
+    http.Server
+    std.env
+)
+
+pub async main() Res<none, str> {
+    port := env.var("PORT").None{ "8080" }
+    store := Store.make()
+    store.createSite("ops@example.com", "docs")                 // something to upload to on a fresh server
+    server := Server.bind(f"0.0.0.0:{port}").await
+        ->Err{ f"cannot listen on {port}: {it}" }?
+    
+    routes(server, store)
+    println(f"beacon listening on :{port}")
+    server.run().await
+        ->Err{ f"server stopped: {it}" }?
+    
+    Ok
+}

@@ -1,0 +1,101 @@
+// The store: every account, site, feed and dashboard, and the upload path.
+//
+// An upload is the one expensive request: parse and summarise maybe millions of lines. That work is
+// sol (`crate.fast.analyse`), run in a `spawn.parallel` so a big upload does not hold up the other
+// requests, which all run as plain spawns on the server task's thread (O141).
+
+import (
+    crate.model.{Account, Site, Report}
+    crate.live.{Feed, Dashboard}
+    crate.fast.{analyse, LineFault}
+    std.time.SystemTime
+)
+
+// Counters that upload workers update from other threads.
+struct Metrics(uploads u64 = 0, lines u64 = 0)
+
+pub(crate) enum UploadFault(
+    UnknownSite(name str),
+    BadLine(#[from] LineFault),              // a sol fault, converted by `?`
+)::impl Display {
+    fmt(&this, f &mut Formatter) => f.pad(&match this {
+        .UnknownSite(name:) => f"no site `{name}`",
+        .BadLine(fault) => f"{fault}",
+    })
+}
+
+pub(crate) shared struct Store(
+    accounts Map<str, Account> = Map.(),                // by email
+    sites Map<str, Site> = Map.(),                      // by name
+    feeds Map<str, Feed> = Map.(),                      // by site name
+    dashboards [dyn]Dashboard = [],                     // kept alive here; a dashboard's file closes when it is removed
+    metrics Sync<Metrics>,                              // the one value that crosses threads: `Sync` (GOL.md 5)
+)::{
+    pub(crate) make() This => This(
+        metrics: Sync.(Metrics(..)),                    // made right here: provably unique, so `Sync.(..)` compiles
+        ..
+    )
+
+    pub(crate) createSite(this, email str, name str) Site {
+        
+        // `*it` copies the handle, not the account
+        account := this.accounts.get(&email)->Some{*it}.None{     
+            created := Account.make(email)
+            this.accounts.insert(email, created)
+            created
+        }
+        site := account.addSite(name)
+        
+        // `name` is a value: copied, O(1)
+        this.sites.insert(name, site)                                 
+        this.feeds.insert(name, Feed.make())
+        site
+    }
+
+    pub(crate) site(this, name &str) ?Site => this.sites.get(name)->Some{*it}
+
+    pub(crate) feed(this, name &str) ?Feed => this.feeds.get(name)->Some{*it}
+
+    pub(crate) keep(this, dashboard Dashboard) { this.dashboards.push(dashboard) }
+
+    pub(crate) metricsLine(this) str => this.metrics.lock(Fn{m => f"{m.uploads} uploads, {m.lines} lines"})
+
+    // Parse and summarise one upload, record it on its site and tell the site's feed.
+    pub(crate) async upload(this, name str, body str) Res<Report, UploadFault> {
+        site := this.site(&name).None{ 
+            return Err(.UnknownSite(name:)) 
+        }
+        
+        // a plain value into sol: O(1) when the body buffer is unique
+        text := Strict.(body)                       
+        
+        // a `Sync` handle may cross threads; `this` (a `Store`) may not
+        metrics := this.metrics                     
+        analysis := task {
+            
+            // a worker thread: `text` is a sol `str` (`Sync`), `metrics` is `Sync`
+            job := spawn.parallel {                 
+                
+                result := analyse(&text)
+                if result is Ok(a) {
+                    
+                    // a value: a closure may not capture the reference `a` (RefEscapes)
+                    lines := a.summary.requests     
+                    metrics.lock(Fn{m => m.uploads += 1; m.lines += lines})
+                }
+                result
+            }
+            
+            job.await
+        
+        // a panic in the worker is a bug; a bad line is the client's `Err`
+        }.Err{ panic(f"upload worker: {it}") }?     
+        
+        report := Report(at: SystemTime.now(), summary: analysis.summary)
+        site.record(report, &analysis.buckets)
+        
+        // `.Some{..}` alone: nothing happens without a feed
+        this.feed(&name).Some{ it.publish(report) } 
+        Ok(report)
+    }
+}

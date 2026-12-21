@@ -1,0 +1,9 @@
+[info]
+name = "beacon"
+kind = "bin"            # src/main.gol has `pub main`
+version = "0.1.0"
+edition = "2026"
+
+[dependencies]
+http = "0.4"            # assumed: a sol HTTP server crate (std has no networking, PRELUDE.md 8)
+json = "1.0"            # assumed: a format crate over std.serde (SERDE.md)

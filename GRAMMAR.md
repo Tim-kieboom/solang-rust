@@ -1925,7 +1925,7 @@ err  main(args [&]str) { }                                 // BadMainSignature: 
   | `Cell<T>`, `RefCell<T>`, `OnceCell<T>`, `Lazy<T>` | interior mutability on one thread (`OnceCell` and `Lazy` also have `Sync` forms in `std.sync`) |
   | `Once` | run a closure once |
 
-- **Async** (decided, not part of the 2026 core): the surface is `async` functions, postfix `.await`, structured `task { }` / `spawn { }` / `task.blocking { }`, written up in 5.22. Threads and channels of this section are complete without it.
+- **Async** (decided, not part of the 2026 core): the surface is `async` functions, postfix `.await`, structured `task { }` / `spawn { }` / `spawn.parallel { }` / `task.blocking { }`, written up in 5.22. Threads and channels of this section are complete without it.
   `.await` is a postfix keyword member like `.copy` (O13): `body := fetch(url).await?`, valid only inside an `async` function or block (`AwaitOutsideAsync`). A future does nothing until it is polled: `Future` has `poll(&mut this, cx &mut Context) Poll<T>` with `enum Poll<T>(Ready(T), Pending)`, and executors (`std.task.block_on`, thread pools) live in the library.
   An `async` body is compiled like a generator (5.7): a state machine whose locals live in the future, so borrows across `.await` follow the ordinary rules and a future is `Send` only when everything it holds is. Threads and channels are complete without any of this.
 - **Closures and `Send`.** A closure is `Send` when everything it captures is; capturing a non-`Send` value in `thread.start` is `NotSend` at the call.
@@ -1990,7 +1990,7 @@ It is not part of the 2026 core, but the surface is fixed here so nothing built 
 ```
 async_fn    = ... 'async' IDENT ... body                      // `async` is one more function modifier (2.2): `pub async fetch(id int) Res<str, NetFault> { .. }`
 task_expr   = 'task' block | 'task' '.' 'blocking' block       // structured scope; `task.blocking` is the sync-side entry
-spawn_expr  = 'spawn' block                                    // start concurrent work, value is a `Task<T>`
+spawn_expr  = 'spawn' block | 'spawn' '.' 'parallel' block     // start concurrent work, value is a `Task<T>`; `spawn` interleaves on the task's thread, `spawn.parallel` runs on a worker
 await       = postfix '.' 'await'                              // a postfix keyword member like `.copy` (O13), never a method call
 async_closure = 'async' [ 'move' ] 'Fn' '{' [ closure_params '=>' ] closure_body '}'     // the closure of 5.10 with an async body
 ```
@@ -2002,7 +2002,11 @@ async_closure = 'async' [ 'move' ] 'Fn' '{' [ closure_params '=>' ] closure_body
   Blocking calls inside async code (`thread.sleep`, a blocking `recv`, `Mutex.lock`) are the lint `BlockingInAsync`; a lock guard held across `.await` is an error because the guard is not `Send` (`GuardAcrossAwait`). Dropping a future that has not finished **cancels** it: its locals are dropped at the point where it stopped.
 - **`task { .. }`** opens a structured scope, usable in an async context. It does not complete until every `spawn` inside has, and its value is the block's last expression.
 - **`spawn { .. }`** starts concurrent work and returns `Task<T>`. The body is an async context. It may **borrow** locals of the enclosing `task` (no `'static`, no `Arc` needed), because the scope cannot end before its children; a value that the body moves out of its captures is moved, a value it only reads is borrowed (inferred like closure capture, 5.10).
-  Moved values must be `Send`, values shared by reference between several spawns must be `Sync` (both automatic, 5.20); two spawns that both want `&mut x` are the ordinary aliasing error.
+  A plain `spawn` is **concurrent, not parallel**: the spawns of one `task { }` are driven together with the code around them, as part of the enclosing future (Rust's `join!`), on one thread.
+  They take turns at `.await`, so they need **no `Send` or `Sync`**: an `Rc` or a `Cell` may be shared between them. Two spawns that both want `&mut x` across an `.await` are still the ordinary aliasing error.
+  A spawn that never reaches an `.await` holds the thread until it ends: CPU-heavy work goes in `spawn.parallel`.
+- **`spawn.parallel { .. }`** is the same, but the body runs on a worker thread of the runtime, in parallel with the task. Moved values must be `Send`, values shared by reference with other spawns must be `Sync` (both automatic, 5.20).
+  It is also awaited inside its `task { }`, and gives the same `Task<T>`.
   - A `Task<T>` handle **must be awaited inside its `task { }`**: an unawaited handle is `UnawaitedTask`, there are **no detached spawns**, and fire-and-forget work is a top-level `task { }` of its own.
   - `handle.await` gives `Res<T, PanicInfo>`: a panic inside a spawn comes out as the `Err`, since it has no caller to unwind into (the same shape as `thread` handles, 5.20). A directly awaited call still propagates a panic normally.
   - `handle.cancel()` is cooperative: it sets a flag that the task sees at its next `.await`.
@@ -2028,6 +2032,18 @@ ok   task {
          first := a.await.Ok{it}.Err{ panic(it) }
          second := b.await.Ok{it}.Err{ panic(it) }
      }
+ok   task {
+         mut seen := Cell.(0)                                         // not `Sync`: fine, plain spawns share the task's thread
+         a := spawn { fetchUser(1).await; seen.set(seen.get() + 1) }
+         b := spawn { fetchUser(2).await; seen.set(seen.get() + 1) }
+         (a.await, b.await)
+     }
+ok   task {
+         a := spawn.parallel { hash(&fileA) }                         // CPU work without `.await`: in parallel on workers
+         b := spawn.parallel { hash(&fileB) }
+         (a.await, b.await)
+     }
+err  task { c := Cell.(0); spawn.parallel { c.set(1) }.await }       // NotSync: a parallel spawn shares `c` with the task
 ok   pub main() { greeting := task.blocking { fetchGreeting().await }; println(greeting) }
 ok   pub async main() { next := timeout(1.sec(), rx.recv()).await.Ok{it}.Err{ println("timeout"); return } }
 err  main() { user := fetchUser(1).await }                         // AwaitOutsideAsync
@@ -2520,7 +2536,7 @@ Early questions (all decided):
 - **O64** *`Sized` is back (5.18):* a prelude marker trait; type parameters are `Sized` unless `T: ?Sized`; `This` is `?Sized` in traits; `where This: Sized` marks a method as concrete-only and removes it from trait objects. Supersedes the `Sized` part of O54.
 - **O65** (`new dyn` form replaced by O120) *Iteration shorthand (5.7):* `[for iter]` is `[for el in iter => el]`, also as `new dyn[for iter]` and `Type.[for iter]`.
 - **O66** *`extern "C" ( .. )` blocks (5.21):* foreign functions are declared in a block, not by `#[extern]` on a bodiless function; the symbol is the unmangled name and `#[extern(name("sym"))]` renames it; `unsafe` is optional and per function, **safe is the default**; `extern` is a keyword.
-- **O67** (`task.block` renamed by O127) *Async (5.22), reworked from the earlier Sol draft:* built-in runtime (`async main`), explicit `async`, postfix `.await`, structured `task { }` / `spawn { }` returning `Task<T>` (awaited inside its scope, no detached spawns, `handle.await` is `Res<T, PanicInfo>`), `task.block { }` from sync code, async channels, cooperative `cancel()`, no actors, **no `select`** (library `timeout` and `race` instead). `task spawn async await` are keywords; threads start with `thread.start`.
+- **O67** (`task.block` renamed by O127; `spawn` interleaved, `spawn.parallel` added by O141) *Async (5.22), reworked from the earlier Sol draft:* built-in runtime (`async main`), explicit `async`, postfix `.await`, structured `task { }` / `spawn { }` returning `Task<T>` (awaited inside its scope, no detached spawns, `handle.await` is `Res<T, PanicInfo>`), `task.block { }` from sync code, async channels, cooperative `cancel()`, no actors, **no `select`** (library `timeout` and `race` instead). `task spawn async await` are keywords; threads start with `thread.start`.
 - **O68** *FFI callbacks:* the type `extern "C" Fn(A) R`; capture-free function items coerce at annotated sites, closures never; context is a manual `PtrMut<u8>` (5.21).
 - **O69** (`&[N]T` to `[&]T` is the O139 coercion) *Literals and bindings:* `&[a, b]` for a slice, no implicit array-to-slice coercion, empty `[]` typed by context (5.7); unused bindings warn unless named `_x`, which still lives to the end of the scope (4.1).
 - **O70** (declaring package, `mut(crate)` only, since O132) *Field assignment:* allowed in the declaring file; elsewhere only with `mut(this)` / `mut(crate)`; `pub` is for reading (2.6).
@@ -2616,10 +2632,11 @@ Early questions (all decided):
 - **O138** *Types carry the view marker (3.1, 2.4):* wherever a type is written, also inside an expression (generic arguments, cast targets `[dyn]Spanned&.()`, `Token&.(x)`), a view type has its `&`; where its name is a namespace (static calls, struct literals, variant paths, patterns, block heads) it has none (`ViewMarkerOnName`). One spelling per type; refines O133.
 - **O139** *Reborrow coercion for built-in pointers (5.15):* where the expected type is known (the sites of 5.18), `&&T` becomes `&T`, `&*T` becomes `&T`, and `&[dyn]T` / `&[]T` / `&[N]T` become `[&]T` (with `&mut` likewise); no user code runs, library and user `Deref` types still need `&*`, never used for generic inference. Removes `&**left`, `*name` and `&v[..]` from tree-walking code.
 - **O140** *Lifetimes after `&`, never in `<..>` (3.1):* a type declares its lifetimes after its name and generics, `&` (one hidden, `'This`) or `&['a, 'b: 'a]` (named; traits always named, `trait Visitor&['de]`), and is used as `Pair&` (all elided), `Lexer&'a` (exactly one) or `Pair&['a, 'b]`; the full form `Pair<'a, 'b>` is gone. Functions and methods declare no lifetimes: a named one is introduced by its first use in the signature (`longest(a &'a str, b &'a str) &'a str`, bounds in `where 'b: 'a`); block and impl heads may name or introduce them (`Pair&['a, 'b]::{..}`, `Config::impl Visitor&'de {..}`); a body introduces none. A lifetime used only in `Fn(..)` bounds stays higher-ranked (O93). Faults: `LifetimeInGenerics`, `LifetimeCount`, `SingleUseLifetime` (a signature lifetime used once, usually a typo); `ViewWithLifetimes` is gone. `<..>` holds only types, consts and associated-type bindings.
+- **O141** *Interleaved `spawn`, explicit `spawn.parallel` (5.22):* a plain `spawn` is concurrent, not parallel: the spawns of one `task { }` are driven with the code around them as part of the enclosing future (Rust's `join!`), on one thread, taking turns at `.await`, so they need no `Send`/`Sync` (an `Rc` or `Cell` may be shared). `spawn.parallel { }` runs on a worker thread with the old `Send`/`Sync` rules. Same `Task<T>`, same structured rules. Chosen while designing gol (reference-counted sibling of sol) so that `spawn` means the same in both languages and the common case needs no thread-safety bounds; CPU-heavy work is written `spawn.parallel`.
 
 **Open, to discuss later:**
 
-Decided: O1 to O140. The sample crate `testMol` (a calculator: lexer, Pratt parser, evaluator; never compiled) exercises the core; what it raised is decided in O137 to O139.
+Decided: O1 to O141. The sample crate `testMol` (a calculator: lexer, Pratt parser, evaluator; never compiled) exercises the core; what it raised is decided in O137 to O139.
 
 - Nothing open. New questions go here.
 

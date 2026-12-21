@@ -1,0 +1,102 @@
+// HTTP routes.
+//
+// The `http` crate runs every connection as a plain `spawn` on the server task's thread, so handlers
+// share the `Store` freely: it is a `shared` object, not `Sync`. Only the upload worker leaves this
+// thread, and the store handles that itself.
+
+import (
+    crate.store.{Store, UploadFault}
+    crate.live.Dashboard
+    http.{Server, Request, Response}
+    json
+)
+
+pub(crate) routes(server Server, store Store) {
+    server.post("/sites/{name}/logs", async Fn{req => upload(store, req).await})
+    server.get("/sites/{name}",             Fn{req => site(store, req)})
+    server.get("/sites/{name}/reports.csv", Fn{req => reportsCsv(store, req)})
+    server.post("/sites/{name}/dashboards", Fn{req => follow(store, req)})
+    server.get("/metrics",                  Fn{_ => Response.text(200, store.metricsLine())})
+}
+
+async upload(store Store, req Request) Response {
+    
+    name := req.param("name").None{ 
+        return Response.status(400) 
+    }
+    
+    match store.upload(name, req.body()).await {
+        Ok(report) => Response.json(
+            200, 
+            json.toString(&report.summary).Err{ 
+                return Response.status(500) 
+            }
+        ),   
+        Err(.BadLine(fault)) => Response.text(422, f"{fault}"),
+        Err(.UnknownSite(name:)) => Response.text(404, f"no site `{name}`"),
+    }
+}
+
+site(store Store, req Request) Response {
+    name := req.param("name").None{ 
+        return Response.status(400) 
+    }
+    
+    site := store.site(&name).None{ 
+        return Response.text(404, f"no site `{name}`") 
+    }
+    
+    owner := site.ownerEmail().None{"(account deleted)"}       // a literal is a `str` in gol
+    Response.text(
+        200, 
+        f"{site.name}: {site.totalRequests} requests in {site.reports.len()} uploads, owner {owner}",
+    )
+}
+
+// Every report of a site as CSV. A busy site has thousands of reports; the text is built in one sol
+// `StringBuilder`, so the pushes skip gol's copy-on-write checks (GOL.md 6).
+reportsCsv(store Store, req Request) Response {
+    name := req.param("name").None{ 
+        return Response.status(400) 
+    }
+    
+    site := store.site(&name).None{ 
+        return Response.status(404) 
+    }
+    
+    // an O(1) copy: a stable snapshot while the loop runs
+    reports := site.reports                     
+    body := strict {
+
+        mut out := StringBuilder.()
+        out.push("at,requests,errors,p50_ms,p99_ms\n")
+        
+        // a slice into the gol buffer: crosses for free
+        for r in &reports {                     
+            s := &r.summary
+            out.push(&f"{r.at},{s.requests},{s.errors},{s.p50Ms},{s.p99Ms}\n")
+        }
+        
+        // a sol `str`, back into gol as a gol `str`
+        out.build()                             
+    }
+    
+    Response.text(200, body)
+}
+
+follow(store Store, req Request) Response {
+    name := req.param("name").None{ 
+        return Response.status(400) 
+    }
+    
+    feed := store.feed(&name).None{ 
+        return Response.status(404) 
+    }
+    
+    dashboard := Dashboard.open(name, feed, f"{name}-dashboard.log").Err{ 
+        return Response.text(500, f"{it}") 
+    }
+    
+    store.keep(dashboard)
+    Response.status(201)
+}

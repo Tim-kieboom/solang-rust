@@ -1,0 +1,47 @@
+const LOG := "
+2026-12-21T10:00:00Z GET / 200 900 8ms
+2026-12-21T10:00:01Z GET /docs 200 4000 30ms
+"
+
+uploadNow(store Store, site str, body str) Res<Report, UploadFault> => task.blocking { store.upload(site, body).await }
+
+#[test]
+uploadsAreRecorded() {
+    store := Store.make()
+    site := store.createSite("ann@example.com", "docs")
+    report := uploadNow(store, "docs", LOG).Err{ panic(f"{it}") }
+    assertEq(report.summary.requests, 2)
+    assertEq(site.totalRequests, 2)                 // `site` and the store hold the same object
+    assertEq(site.buckets[0], 1)                    // 8 ms is below the first bound
+}
+
+#[test]
+unknownSite() => assert(uploadNow(Store.make(), "nope", LOG) is Err(.UnknownSite(name: "nope")))
+
+#[test]
+badLinesAreTheClientsFault() {
+    store := Store.make()
+    store.createSite("ann@example.com", "docs")
+    assert(uploadNow(store, "docs", "t GET / ok 1 1ms") is Err(.BadLine(.BadNumber(line: 1, field: "status"))))
+}
+
+#[test]
+sitesShareTheirAccount() {
+    store := Store.make()
+    a := store.createSite("ann@example.com", "one")
+    b := store.createSite("ann@example.com", "two")
+    ownerA := a.account.None{ panic("account gone") }
+    ownerB := b.account.None{ panic("account gone") }
+    assert(ownerA.same(ownerB))                     // one account object
+    assertEq(ownerA.sites.len(), 2)
+}
+
+#[test]
+arraysAreValues() {
+    store := Store.make()
+    site := store.createSite("ann@example.com", "docs")
+    uploadNow(store, "docs", LOG).Err{ panic(f"{it}") }
+    mut reports := site.reports                     // an O(1) copy of the array
+    reports.clear()                                 // the write copies the buffer first: the site keeps its report
+    assertEq(site.reports.len(), 1)
+}

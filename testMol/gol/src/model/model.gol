@@ -1,0 +1,59 @@
+// The domain model: accounts own sites, a site keeps its upload reports.
+//
+// `Account` and `Site` are `shared` (reference types, GOL.md 3): the store, a request handler and a
+// live feed all hold the same site at once, and a change made through one handle is seen by all.
+// `Report` is a plain value: once made it never changes, so it is copied, not shared.
+
+import (
+    crate.fast.{Summary, BOUNDS}
+    std.time.SystemTime
+)
+
+pub(crate) shared struct Account(
+    pub email str,
+    pub sites [dyn]Site = [],                   // an array of handles
+)
+
+pub(crate) shared struct Site(
+    pub name str,
+    pub account weak Account,              // the back link is weak: no cycle between an account and its sites
+    pub buckets [dyn]u64,                  // the latency histogram over every upload (bounds in `crate.fast`)
+    pub totalRequests u64 = 0,
+    pub reports [dyn]Report = [],
+)
+
+pub(crate) struct Report(
+    pub at SystemTime,
+    pub summary Summary,                   // a sol struct, used as a gol value: plain structs cross freely
+)
+
+Account::{
+    pub(crate) make(email str) This => This(email:, ..)
+
+    // Methods of a shared type take `this`, a handle; never `&this` or `&mut this` (SharedReceiver).
+    pub(crate) addSite(this, name str) Site {
+        site := Site(
+            name:, 
+            account: this, 
+            buckets: [for _ in BOUNDS => 0], 
+            ..
+        )
+        
+        this.sites.push(site)                // one short access to `this.sites`
+        site
+    }
+}
+
+Site::{
+    pub(crate) record(this, report Report, buckets [&]u64) {
+        this.totalRequests += report.summary.requests
+        this.reports.push(report)            // `report` is copied into the array: the caller keeps its own
+
+        for i, n in buckets { 
+            this.buckets[i] += *n 
+        }
+    }
+
+    // The owner's email while the account exists. Reading a `weak` field gives `?Account`.
+    pub(crate) ownerEmail(this) ?str => this.account->Some{ it.email }
+}

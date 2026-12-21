@@ -1,0 +1,52 @@
+// Live feeds: dashboards subscribe to a site and hear about every new report.
+//
+// A dashboard holds its feed (to know what it follows) and the feed holds the dashboard's callback:
+// a cycle through a closure. The dashboard also owns an open log file (`Drop`), and gol keeps cleanup
+// deterministic, so a strong capture here is `StrongCaptureCycle`. The callback captures weakly.
+
+import (
+    crate.model.Report
+    std.fs.File
+    std.io.IoError
+)
+
+pub(crate) shared struct Feed(
+    listeners [dyn]Fn(Report) = [],
+)::{
+    pub(crate) make() This => This(..)
+
+    pub(crate) subscribe(this, listener Fn(Report)) => this.listeners.push(listener)
+
+    pub(crate) publish(this, report Report) {
+        for listen in &this.listeners {      // `&` iteration reads a snapshot: a listener may subscribe another one
+            listen(report)
+        }
+    }
+}
+
+pub(crate) shared struct Dashboard(
+    title str,
+    feed Feed,
+    log File,                                // closes the moment the last handle to the dashboard goes
+    seen uint,
+)::{
+    pub(crate) open(title str, feed Feed, path str) Res<This, IoError> {
+
+        log := File.create(&path)?
+        dash := This(title:, feed:, log:, seen: 0)
+
+        // `weak dash`: upgraded once per call; if the dashboard is gone the body is skipped and the
+        // closure gives `.None`. Its type `Fn(Report) ?none` fits `Fn(Report)` (GOL.md 4).
+        feed.subscribe(Fn{weak dash, report => dash.add(report)})
+
+        // feed.subscribe(Fn{report => dash.add(report)})     // StrongCaptureCycle: capture it weakly
+        Ok(dash)
+    }
+
+    add(this, report Report) {
+        this.seen += 1
+        s := report.summary
+        this.log.writeAll(&f"[{this.title}] #{this.seen}: {s.requests} requests, {s.errors} errors, p99 {s.p99Ms} ms\n")
+            .Err{ eprintln(f"dashboard `{this.title}`: {it}") }
+    }
+}
