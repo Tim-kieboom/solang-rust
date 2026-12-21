@@ -37,7 +37,7 @@ A `.` belongs to a number only if a digit follows it, so `1..3` is `1` `..` `3`.
 ends at its newline, and a `/* */` comment that contains a newline counts as a newline for `nl_before`.
 
 Keywords: `as this crate where limit import pub mut copy const true false if for else match in is break return continue`
-(plus `struct union enum trait impl dyn new type distinct unsafe undefined extern` once those rules land; they must become keywords).
+(plus `struct enum trait impl dyn new type distinct unsafe undefined extern` once those rules land; they must become keywords).
 `dbg`, `embedStr`, `embedBytes` and `here` are prelude functions, not keywords. `move` is contextual like `Fn`: a keyword only directly before `Fn{` (5.25). An `unsafe trait` has obligations the compiler cannot check; implementing it is written `Type::unsafe impl Trait {}` (5.20, 5.31).
 `task`, `spawn`, `async` and `await` are **keywords**, reserved now even though async code arrives later (5.22), so they cannot be used as names (`ReservedKeyword`).
 Keywords are reserved everywhere, also as field and method names: Rust names such as `new`, `import`, `this` and `dyn` must be renamed.
@@ -90,7 +90,7 @@ A statement **ends** at a `;`, at a `}` that closes the enclosing block, at `End
    block, is an error (`MisplacedSemicolon`); the statement is still parsed. A lone `;;` or a leading `;` is an
    error.
 3. A newline is **ignored** (not a terminator) in these places:
-   - after `,` (any list: args, params, array/struct/tuple/enum/union items)
+   - after `,` (any list: args, params, array/struct/tuple/enum items)
    - after an opening `(` `[` and, inside a literal/type list, `{`
    - before a closing `)` `]` or list `}` **only if the previous token is `,`** (or the opener).
      So a trailing comma is optional on one line but required when the closer is on its own line (`Circle(int\n)` is an error).
@@ -153,7 +153,7 @@ err  total := a
 
 ```
 file        = (item terminator*)*
-item        = [attribute*] ( import | function | method_block | cast | global | type_decl | struct | union | enum | trait | extern_block )
+item        = [attribute*] ( import | function | method_block | cast | global | type_decl | struct | enum | trait | extern_block )
 vis         = 'pub' | 'pub' '(' 'crate' ')' | 'pub' '(' 'this' ')'      // `this` = this package (all files of one folder)
 mut_vis     = 'mut' '(' 'crate' ')' | 'mut' '(' 'this' ')'
 ```
@@ -347,13 +347,19 @@ Constructors are ordinary **static** functions (no `this` parameter) called `Typ
 ### 2.4 type casts [later]
 
 ```
-cast_use  = type '.' '(' [expr | 'undefined'] ')'   // int.('a')  converts; int.() is the default value; int.(undefined) see 5.12
+cast_use  = cast_type '.' '(' [expr | 'undefined'] ')'   // int.('a')  converts; int.() is the default value; int.(undefined) see 5.12
+cast_type = path [ generics_use ] | array_type | '<' type '>'      // a type that does not start with a name is written in angle brackets: `<&int>.(x)`, `<*int>.()`, `<&'static str>.(e)`
 cast_def  = [vis] [modifier] type_head '::' 'This' '.' [generics_def] '(' IDENT type ')' body      // generics come from the head (`Wrapper<T>::This.(v T)`) or from the cast itself (`Kind::This.<F: Into<Other>>(v F)`)
 array_cast_def = [vis] [modifier] type_head '::' 'This' '.' '[' IDENT type [ 'impl' 'Len' ] ']' body   // defines `List.[1, 2, 3]`; `type` is the element type T; the parameter has the type `impl IntoIterator<T>`,
                                                                                     // or, with `impl Len`, `impl ArrayCtor<T>` (the length is known), see below
 ```
 
 Exactly one parameter. Inside a method scope `This` is the enclosing type (Rust's `Self`).
+
+**Casts to types that do not start with a name.** In expression position `&int.(x)` is the borrow of the cast `int.(x)`, and `*`, `&mut`, `?` and `(` are prefix operators or grouping too. So a cast to a reference, pointer,
+option, tuple, `dyn`, `impl` or `extern "C" Fn` type writes the type in angle brackets: `<&[..]u8>.(&text)`, `<*int>.()`, `<?Mode>.(m)`, `<&'static str>.(Symbol.Plus)`, and the function value `<*int>.` (O14).
+An expression never starts with `<` otherwise, so the parser decides on the first token. Named types and array types keep the short form (`int.(x)`, `List<int>.[1, 2]`, `[dyn]u8.()`). The casts that exist follow the ordinary rule:
+an impl must provide them, so `<&int>.()` is a missing-impl fault (`&int` has no default), while `<&[..]u8>.(&text)` (the `distinct` base cast, 2.10) and `<&dyn Shape>.(&circle)` (5.18) exist.
 A cast may also be defined inside a method block (`cast_in_block`, 2.3), where the `type ::` prefix is implied.
 
 ```
@@ -453,61 +459,109 @@ ok   struct Data(
 - **Assigning to a field.** `place.field = v` needs a mutable place (a `mut` binding, `&mut`, `&mut this`) **and** permission to assign: code in the file that declares the struct may always assign its fields, other code needs the field's `mut(this)` (same package) or `mut(crate)`. A field with no `mut(..)` cannot be assigned from another file, whatever its `pub` says (`AssignToPrivateField`); `pub` governs reading only.
   Struct literals are not assignments: `Item{name, qty, ..}` may name any field the code can see.
 
-### 2.7 union [later]
+### 2.7 enum [later]
+
+One data type covers C-like enums and tagged unions: a variant may carry a payload, a value, both or neither. There is no `union` keyword (O111).
 
 ```
-union       = [vis] 'union' IDENT [generics_def] '(' sep(variant, ',') ')' [ '::' method_block_body ]
-variant     = [attribute*] IDENT | [attribute*] IDENT '(' sep([attribute*] type, ',') ')' | [attribute*] IDENT '{' sep([attribute*] IDENT type, ',') '}'
+enum      = [vis] 'enum' IDENT [generics_def] [ 'as' type ] '(' sep(variant, ',') ')' [ '::' method_block_body ]
+variant   = [attribute*] IDENT [ payload ] [ '=' expr ]
+payload   = '(' sep([attribute*] type, ',') ')'                  // tuple-like: `Circle(int)`
+          | '{' sep([attribute*] IDENT type, ',') '}'            // struct-like: `Rect{w int, h int}`, built with named arguments (5.8)
 ```
 
 The trailing comma is optional **unless the closer is on a new line** (the list rule of 1.2).
 
 ```
-ok   union Shape(Empty, Circle(int,), Rect{w int, h int,})
-ok   union Shape(Empty, Circle(int), Rect{w int, h int})
-ok   union Shape(
+ok   enum Mode (Fast, Slow)                                         // no payloads, no values
+ok   enum Shape (Empty, Circle(int), Rect{w int, h int})            // a tagged union
+ok   enum Shape (
          Circle(int),
          Rect{
              w int,
              h int,
          },
      )
-err  union Shape(Circle(int
-     ))                           // newline before `)` without a trailing comma
+ok   enum Color as u8 (Red = 1, Green, Blue = 4)                    // Green is 2
+ok   enum Symbol as &'static str (Plus = "+", Minus = "-", Arrow = "=>")
+ok   enum Packet as u8 (Ping(u16) = 7, Data([dyn]u8))               // payloads and values: Data is 8
+ok   enum Event as &'static str (Click(Point) = "click", Key(char) = "key")
+err  enum Shape (Circle(int
+     ))                                                            // newline before `)` without a trailing comma
+err  union Shape (Empty)                                           // `union` is not a keyword: write `enum`
 ```
 
-### 2.8 enum [later]
+**Values (`as T`).** `as T` gives every variant a **constant value of type `T`**: an integer type, `char`, `bool` or `&'static str`. `= expr` is a constant expression of type `T`, evaluated at compile time; a value is
+a constant like `const X T := expr` (2.5, 5.19): inlined at each use, or one value with one address when `T` is `Static`. Two variants with the same value are `DuplicateEnumValue`.
 
-```
-enum    = [vis] 'enum' IDENT [generics_def] [ 'as' type ] '(' sep(enum_item, ',') ')' [ '::' method_block_body ]
-enum_item = [attribute*] IDENT [ '=' expr ]
-```
+- **Integer `T`: the value is the tag.** The variant is stored in memory as its value, in a `T`, so `enum Color as u8` is one byte holding `1`, `2` or `4`, and a payload follows the tag. This is what makes a payload-free
+  integer enum the same thing as a C enum (5.21). A left-out value is the previous value plus one, starting at `0`; a value that does not fit `T` is `LiteralOutOfRange`.
+- **Any other `T` (`char`, `bool`, `&'static str`): the values are a table.** The tag stored in memory is chosen by the compiler; the values live in a constant table next to the type. Every variant needs a value (`MissingEnumValue`).
+- **Without `as`** a variant has no value, and the tag is chosen by the compiler.
+- **Conditional variants.** A left-out value depends on the variant before it, so a variant with `#[if(..)]` (PROJECT.md 3) must have an explicit value, and so must the variant after it (`ConditionalImplicitValue`);
+  otherwise the numbering would differ between targets and features. This holds for `#[bitflags]` too (2.8).
 
-`as T` gives every variant a **constant value of type `T`**. `T` is an integer type, `char`, `bool` or `str`. `= expr` must be a constant of type `T`; it may be left out only when `T` is an integer
-(the previous value plus one, starting at 0). Two variants with the same value are a fault (`DuplicateEnumValue`), and a variant without a value for a non-integer `T` is `MissingEnumValue`.
-For `as str` the values are `&'static str` (string literals), so no allocation and no `.toString()` is involved.
-
-Every enum (with or without `as`) gets these from the prelude (the implicit trait `EnumValues`, implemented by reflection, 5.13):
+**What every enum gets** (from the prelude, through reflection, 5.13; a hand-written impl replaces any of these, rule 4 of 5.14):
 
 | | meaning |
 |---|---|
-| `Enum.VARIANTS` | constant `[..]Enum` of every variant in declaration order |
-| `T.(e)` | the value of variant `e` as a total cast (2.4): `str.(Symbol.Plus)` is `"+"`, `u8.(Color.Blue)` is `4` |
-| `Enum.tryFrom(x)` | the variant whose value is `x`, as `?Enum`; for `as str` the parameter is `&str` |
+| `T.(e)`, `T.(&e)` | the value of `e`'s variant as a total cast (2.4): `u8.(Color.Blue)` is `4`, `<&'static str>.(&event)` is `"key"`. From `&e` it does not consume `e`. Only with `as T`. |
+| `Enum.tryFrom(x)` | the variant whose value is `x`, as `?Enum`; only with `as T` and when **no** variant has a payload (`TryFromPayloadEnum` otherwise: use `Tag<Enum>.tryFrom(x)`). For `as &'static str` the parameter is `&str`. |
+| `Enum.VARIANTS` | constant `[..]Enum` of every variant in declaration order; only when no variant has a payload |
+| `Tag<Enum>` | the tag type of the enum (below) |
 
-An `as str` enum is also `Display` and prints its value (`f"{Symbol.Plus}"` is `+`); other `as T` enums keep the variant name. A hand-written impl of any of these replaces it (rule 4 of 5.14).
-There is deliberately no `#[str("..")]`-per-variant attribute and no separate string-enum trait: `as str` is the one way to give an enum its text.
+**Tags.** `Tag<E>` is a prelude type that the compiler makes for every enum `E`: the variant without its payload. It is `AutoCopy`, `Eq`, `Hash`, `Ord` (declaration order) and `Debug` (prints the variant name), and has
+the layout of `T` for an integer `as T` enum. `Tag<E>.(&e)` (or `Tag<E>.(e)`) gives the tag of a value, `Tag<E>.VARIANTS` lists every tag, `tag.name() &'static str` is the variant name, and with `as T`
+`T.(tag)` is the value and `Tag<E>.tryFrom(x) ?Tag<E>` finds the tag of a value. Because `Tag<E>` is a prelude generic and not a member of `E`, a variant called `Tag` (or `Value`) does not clash with anything.
 
 ```
-ok   enum Color as u8 (Red = 1, Green, Blue = 4)               // Green is 2
-ok   enum Symbol as str (Plus = "+", Minus = "-", Arrow = "=>")
-ok   x := Symbol.tryFrom("+")                                  // Some(.Plus)
-ok   text := str.(Symbol.Minus)                                // "-"
-ok   for sym in Symbol.VARIANTS { }
-ok   enum Mode (Fast, Slow)                                    // no `as`: VARIANTS only
-err  enum Op as str (Add = "+", Plus = "+")                    // DuplicateEnumValue
-err  enum Op as str (Add)                                      // MissingEnumValue
-err  enum Op as f64 (A = 1.0)                                  // `as` needs an integer, char, bool or str
+ok   one := Event.Click(origin)
+ok   same := Tag<Event>.(&one) == Tag<Event>.(&Event.Key('a'))          // false: the variants differ, payloads are ignored
+ok   name := <&'static str>.(&one)                                      // "click"
+ok   tag := Tag<Event>.tryFrom("key")                                   // Some(Key's tag)
+ok   mode := Color.tryFrom(raw)                                         // ?Color
+err  e := Event.tryFrom("key")                                          // TryFromPayloadEnum: Key needs its payload
+err  enum Op as &'static str (Add = "+", Plus = "+")                    // DuplicateEnumValue
+err  enum Op as &'static str (Add)                                      // MissingEnumValue
+err  enum Op as f64 (A = 1.0)                                           // `as` needs an integer, char, bool or &'static str
+err  enum Pin as u8 (Low, #[if(debug)] Probe, High)                     // ConditionalImplicitValue: give Probe and High values
+```
+
+An `as &'static str` enum is also `Display` and prints its value (`f"{Symbol.Plus}"` is `+`); other enums print the variant name.
+There is deliberately no `#[str("..")]`-per-variant attribute and no separate string-enum trait: `as &'static str` is the one way to give an enum its text. The values are for code and FFI only: serialization
+always uses the variant names (5.13).
+
+### 2.8 bit flags [later]
+
+`#[bitflags]` on an enum with an integer `as` type makes its variants **single bits** and gives the type a set: the prelude `Flags<E>`.
+
+```
+#[bitflags]
+enum Perm as u8 (Read, Write, Exec, Admin = 1 << 7)        // 1, 2, 4, 128
+
+pub const READ_WRITE Flags<Perm> := Perm.Read | Perm.Write  // a named combination is a constant of the set, never a variant
+```
+
+- **Values.** A left-out value is `1` for the first variant and the previous value `<< 1` after it. Every value must be exactly one bit (`NotOneBit`) and distinct (`DuplicateEnumValue`), and fit `T` (`LiteralOutOfRange`).
+  Variants have no payload (`BitflagsPayload`), and the `as` type must be an integer (`BitflagsNeedsInteger`). The `#[if(..)]` rule of 2.7 applies.
+- **The enum stays an enum.** A `Perm` holds exactly one variant, so `match` on it is exhaustive over the variants as for any enum. Combinations never have the type `Perm`.
+- **`#[bitflags]` is the implementation.** The attribute implements the prelude trait `BitFlags` for the enum; a hand-written `impl BitFlags` is `ManualBitFlags`, so the numbering and the impl are always visible on the declaration.
+- **`Flags<E>`** is a `distinct` set over `E`'s integer type. `a | b` on two `E` values (or a set and a value) gives a `Flags<E>`; the set has `|`, `&`, `^`, `!` (flips the known bits only), `==`, `has(e)`, `hasAll(f)`,
+  `hasAny(f)`, `insert(e)`, `remove(e)`, `isEmpty()`, `iter()` (the known set bits as `E`, in declaration order), `Flags<E>.NONE`, `Flags<E>.ALL` (every known bit), `Flags<E>.(e)` (one variant) and `T.(flags)` (the raw bits).
+- **Unknown bits are kept** (like Rust's `from_bits_retain`): `Flags<E>.(raw T)` keeps every bit, unknown bits survive `|`, `&` and writing back, and `iter`, `has` and `Debug` only see the known ones.
+  `Flags<E>.truncate(raw)` clears the unknown bits, and `Flags<E>.tryFrom(raw)` is `None` when there are any. So every bit pattern is a valid `Flags<E>`, and it is FFI-safe in every position (5.21).
+- **Serialization** writes the names of the known set bits as a sequence (unknown bits are not written).
+
+```
+ok   p := Perm.Read | Perm.Write
+ok   if p.has(.Write) { save() }
+ok   for perm in p.iter() { print(perm) }
+ok   bits := u8.(p)                                          // 3
+ok   all := Flags<Perm>.(raw)                                // unknown bits kept
+err  #[bitflags] enum Bad as u8 (A = 3)                      // NotOneBit
+err  #[bitflags] enum Bad as &'static str (A = "a")          // BitflagsNeedsInteger
+err  q Perm := Perm.Read | Perm.Write                        // the combination is a `Flags<Perm>`, not a `Perm`
+err  Perm::impl BitFlags {}                                  // ManualBitFlags: write `#[bitflags]` on the declaration
 ```
 
 ### 2.9 trait [later]
@@ -624,7 +678,7 @@ Entry<'a, T>     Entry<'_, T>
 ```
 
 - **Declaration.** Lifetimes are declared in `generics_def` before type parameters: `<'a, 'b: 'a, T: 'a + Display>`. Functions,
-  methods, structs, unions, enums, traits, type declarations and method blocks (`Entry<'a, T>::{ ... }`) may declare them.
+  methods, structs, enums, traits, type declarations and method blocks (`Entry<'a, T>::{ ... }`) may declare them.
 - **Use.** A lifetime argument goes first in `generics_use`: `Entry<'a, int>`, `Parser<'a>`. A reference may name one: `&'a T`.
 - **`'static`.** The whole program. It needs no declaration: `&'static str`, `T: 'static`. The type of a string literal is `&'static str`.
   In a `const` or global the elided lifetime of a reference is `'static`, so `const NAME &str := "a"` means `const NAME &'static str := "a"`.
@@ -727,7 +781,7 @@ A reference to the owned box itself cannot be written as a type; the table above
 - `f"..."` is always an owned `str`, with or without placeholders: `f"end of input"`.
 
 So a `match` that produces a `str` writes `.Newline => "end of line".copy` next to `.Num(n) => f"number {n}"`; there is no `.toString()` and no literal that silently allocates.
-`as str` enums (2.8) and `&'static str` constants avoid the allocation entirely.
+`as &'static str` enums (2.7) and `&'static str` constants avoid the allocation entirely.
 
 ```
 ok   greet(name &str) { }       greet("a")        greet(&owned)           // a literal and `&owned` are both `&str`
@@ -763,7 +817,7 @@ Every declaration uses `:=`. A type may be written before it. `mut` and `const` 
 declare     = [modifier] pattern [type] ':=' expr
 pattern     = see 5.6      // declare and `for` take the same pattern grammar; the pattern must be irrefutable (a refutable one is a checker fault).
                            // There are no deferred declarations: every declaration has a value (`T.(undefined)`, 5.12, is the escape hatch).
-                           // Unwrapping an option or union goes through the variant-access methods (5.8): `x := opt.Some{it}.else{ return }`.
+                           // Unwrapping an option or another enum goes through the variant-access methods (5.8): `x := opt.Some{it}.else{ return }`.
 ```
 
 **No shadowing.** A declaration (declare, pattern binding, parameter, closure parameter, `for` binding, `is` binding) may not reuse a name that is already visible as a local, a parameter,
@@ -1138,7 +1192,7 @@ err  match this.items { [first, ..] => first }              // MoveOutOfBorrow w
 ```
 array_lit       = '[' sep(expr, ',') ']'                   // [core]
                 | '[' type ':' sep(expr, ',') ']'          // element cast   [later]
-                | type '.' '[' sep(expr, ',') ']'          // array cast     [later]
+                | cast_type '.' '[' sep(expr, ',') ']'     // array cast     [later]
                 | '[' 'for' [ pattern ',' ] pattern 'in' expr '=>' expr ']'   // generator with a head   [later]
                 | '[' 'for' expr '=>' expr ']'                              // generator, count only         [later]
                 | '[' 'for' expr ']'                                        // iteration shorthand: `[for iter]` is `[for el in iter => el]`   [later]
@@ -1336,9 +1390,9 @@ err  Fn{}                         // empty closure body
 so what Rust did with `bitflags!`, `define_enum!` or serde derives is done with attributes and `impl Trait{}` blocks, interpreted after parsing.
 
 An attribute (any number, each on its own line or in front of the thing on the same line) may appear before:
-an item, a statement, a method or cast inside a method block, an `impl` (also the stacked form), a match arm, a struct or union field, a union variant, a variant payload type, an enum variant, a parameter, a struct-literal field and an import group item.
+an item, a statement, a method or cast inside a method block, an `impl` (also the stacked form), a match arm, a struct field, an enum variant, a variant payload type, a parameter, a struct-literal field and an import group item.
 The parser does not interpret attribute names or arguments (`#[test]`, `#[shouldPanic("message")]`, `#[inline]`, `#[if(debug)]`, `#[display(..)]`, `#[from]` are all just `name [ '(' args ')' ]`); the arguments are any token tree with balanced brackets.
-The one attribute name that is not an identifier is `?`: `#[?]` marks a union variant as an early exit of postfix `?` (5.15). The parser reads `'#' '[' '?' ']'` as an ordinary attribute named `?` with no arguments.
+The one attribute name that is not an identifier is `?`: `#[?]` marks an enum variant as an early exit of postfix `?` (5.15). The parser reads `'#' '[' '?' ']'` as an ordinary attribute named `?` with no arguments.
 **Doc comments.** `/// text` before an item, field, variant, method or parameter is the attribute `#[doc("text")]` (consecutive lines join with a newline); `//! text` at the top of a file documents the file's package, and is `#![doc("text")]`.
 The text is Markdown. A fenced block tagged `sol` is a **doc test**: it is compiled as the body of a `#[test]` function in the package it documents and run with the other tests; the tags `sol,noRun` (compile only), `sol,ignore` and `sol,shouldPanic` change that.
 A line that starts with `# ` inside the block is part of the test but hidden from the rendered docs. A doc comment before something that cannot carry one (an expression, a statement) is `MisplacedDoc`.
@@ -1351,7 +1405,7 @@ ok   #[inline] add() int => 1
 ok   #![if(test)]
 ok   #[if(test)]
      import crate.{spanTests}
-ok   pub union MolFaultKind(
+ok   pub enum MolFaultKind(
          #[display(f"{it.0}")]
          Reader(#[from] PathError),
          #[display(f"{it.0}")]
@@ -1415,16 +1469,16 @@ type_info   = type_path '.' 'type'                                              
   ```
 
   Indexing a tuple or named tuple with a **compile-time integer** (`t[i]` where `i` is a `const for` index or a literal) selects that element, as `t.0` does for a literal; a runtime index is `RuntimeTupleIndex`.
-  Items (`struct`, `union`, `trait`, functions, impls) still cannot be produced by `const` code.
+  Items (`struct`, `enum`, `trait`, functions, impls) still cannot be produced by `const` code.
 - **`type` as a type.** `type` in type position means "a type, known at compile time": `FieldInfo(name str, ty type, ..)`, `const get(value &T, f &FieldInfo) f.ty`. A parameter or field of type `type` makes the function compile-time only.
 - **Type values as arguments.** A `type` value may be used wherever a type is written, including generic arguments: `map.nextValue<field.ty>()`, `Slots.()`, `get<Slots>(..)`. The token scan of rule 5b already accepts such a path (`field.ty`, `info.inner`);
   the argument must be a compile-time `type` value (`NotATypeValue`), so it only appears in `const` code and in bodies generated from it.
 - **Deriving.** An empty `impl Debug{}` (or the stacked `impl(Debug, Clone) {}`, 2.3) is valid when every required method of the trait has a default body; a default body that uses `This.type` is generated per implementing type.
   `This` is the implementing type inside the trait's default bodies.
 - **Associated constants.** A trait may declare `const NAME Type [=> default]`, an impl gives or overrides it with `const NAME Type => expr`; it is read as `Type.NAME` (also `This.NAME`).
-- **Library API (not syntax).** The prelude defines `TypeInfo` as a union `Struct(StructInfo) | Union(UnionInfo) | Enum(EnumInfo) | Distinct(DistinctInfo) | Primitive(str)` with `name()`, plus
-  `FieldInfo(name, ty, attrs)`, `VariantInfo(name, payload, attrs)`, `AttrInfo(name, args)`, `attrs.attr("name")` (finds an attribute by name), `const get(value, field)` (reads a field described by a `FieldInfo`)
-  and the cast `This.(variantInfo)` (builds a payload-less variant of the enum `This`). `StructInfo`/`UnionInfo`/`EnumInfo` also give `fields()`, `variants()`, `fieldNames() [&]&'static str`, `variantNames() [&]&'static str`;
+- **Library API (not syntax).** The prelude defines `TypeInfo` as an enum `Struct(StructInfo) | Enum(EnumInfo) | Distinct(DistinctInfo) | Primitive(str)` with `name()`, plus
+  `FieldInfo(name, ty, attrs)`, `VariantInfo(name, payload ?PayloadInfo, value ?ConstValue, attrs)` (an enum with any payload is serialized in the union format, one without in the enum format; values never reach serialization), `AttrInfo(name, args)`, `attrs.attr("name")` (finds an attribute by name), `const get(value, field)` (reads a field described by a `FieldInfo`)
+  and the cast `This.(variantInfo)` (builds a payload-less variant of the enum `This`). `StructInfo`/`EnumInfo` also give `fields()`, `variants()`, `fieldNames() [&]&'static str`, `variantNames() [&]&'static str`;
   `attrs.skips(Trait)` is true for `#[skip(Trait)]` (5.14); and `T.type.construct(slots) Res<T, &'static str>` builds a struct from a tuple of `?FieldType` slots in declaration order: a `None` slot takes the field's `#[default]`,
   or `Type.()` when the field is skipped, otherwise the result is `Err(fieldName)`. It is the one way for `const` code to create a value of a type it only knows by reflection.
 
@@ -1447,7 +1501,7 @@ err  const for f in xs { type_info := T.type }      // duplicate/shadowed bindin
 
 ### 5.14 implicit traits [later]
 
-Some traits are added to a type **without writing anything**. A trait marked `#[implicit]` is implemented for every type declaration (struct, union, enum, `distinct` type) in the crate, unless the type
+Some traits are added to a type **without writing anything**. A trait marked `#[implicit]` is implemented for every type declaration (struct, enum, `distinct` type) in the crate, unless the type
 excludes it or one of its children cannot have it. The prelude marks `Clone`, `Debug`, `Hash`, `PartialEq`, `Eq`, `PartialOrd`, `Ord`, `Serialize` and `Deserialize`; user traits may carry the attribute too.
 The list is therefore data in the prelude, not compiler knowledge. `AutoCopy` is deliberately **not** implicit, because it changes move semantics.
 
@@ -1519,19 +1573,19 @@ Operators are syntax for prelude traits; the parser only sees the table in secti
 - **User types.** An operator impl is an ordinary trait impl: `Vec2::impl Add { type Output := Vec2; add(this, rhs Vec2) Vec2 => Vec2{x: this.x + rhs.x, y: this.y + rhs.y} }`. Several rhs types are several impls (`impl Add<f64>`).
   `Eq`/`Ord`/`Hash` and the others of 5.14 are unchanged. No operator can be invented: only the tokens of the table exist.
 - **Deref.** `Deref`/`DerefMut` give `*x` and let fields and methods auto-deref through the type (O47), so newtypes and smart pointers (`*T`, `Rc`, `Arc`) work. They never coerce an argument: a `&Wrapper` is not accepted where `&Inner` is expected, write `&*w`.
-- **`?` and `#[?]`.** Postfix `?` is not tied to `Res` and `Option`: it works on any union that marks its early-exit variants with the attribute `#[?]` (syntax in 5.11). The prelude defines the two common ones that way:
+- **`?` and `#[?]`.** Postfix `?` is not tied to `Res` and `Option`: it works on any enum that marks its early-exit variants with the attribute `#[?]` (syntax in 5.11). The prelude defines the two common ones that way:
 
   ```
-  pub union Option<T>( Some(T), #[?] None )
-  pub union Res<T, E>( Ok(T), #[?] Err(E) )
-  pub union TryRes<T, E, N>( Ok(T), #[?] Err(E), #[?] NotValue(N) )     // a user type with two exits
+  pub enum Option<T>( Some(T), #[?] None )
+  pub enum Res<T, E>( Ok(T), #[?] Err(E) )
+  pub enum TryRes<T, E, N>( Ok(T), #[?] Err(E), #[?] NotValue(N) )     // a user type with two exits
   ```
 
-  1. **The value variant.** Exactly one variant of the union is unmarked (`NoValueVariant` / `ManyValueVariants` at the declaration of a type that is used with `?`). `x?` evaluates to its payload when `x` is that variant (`none` when the payload is `none`).
+  1. **The value variant.** Exactly one variant of the enum is unmarked (`NoValueVariant` / `ManyValueVariants` at the declaration of a type that is used with `?`). `x?` evaluates to its payload when `x` is that variant (`none` when the payload is `none`).
   2. **The exits.** If `x` is a `#[?]` variant `V(p)`, the enclosing function (or closure, never an `.else{..}` block, which acts on the enclosing function, 5.8) returns early with the **same-named variant of its own return type**, which must exist and be marked `#[?]` there.
      The payload goes through the cast: `V(R.(p))`, where `R` is the payload type of the target variant (`From`, 2.4; the identity when the types are equal). `#[from]` (5.11) generates those casts. A `none` payload converts to `none` (`None` stays `None`).
-  3. **Mismatch.** A function whose return type is not a `?` union, or has no matching `#[?]` variant of that name, is `QuestionMismatch` (`opt?` in a function returning `Res`, or `tryRes?` in one returning plain `Res` because it has no `NotValue`). Use `opt.okOr(err)?` to move from an option to a result.
-  4. **Not a `?` type.** `?` on a union without any `#[?]` variant is `NotTryType`.
+  3. **Mismatch.** A function whose return type is not a `?` enum, or has no matching `#[?]` variant of that name, is `QuestionMismatch` (`opt?` in a function returning `Res`, or `tryRes?` in one returning plain `Res` because it has no `NotValue`). Use `opt.okOr(err)?` to move from an option to a result.
+  4. **Not a `?` type.** `?` on an enum without any `#[?]` variant is `NotTryType`.
   5. **The attribute** is on variants only (`#[?]` elsewhere is `MisplacedTryAttribute`), may be used on any number of variants, and does not change matching, construction or `.else{..}`.
 
 - **`From` is the cast.** `impl From<T> { This.(v T) => .. }` *is* the cast `This.(v)` of 2.4, so there is one conversion mechanism. `Into<T>` is blanket over it and `v.into()` infers the target from the expected type (`UntypedInto` when there is none).
@@ -1598,7 +1652,7 @@ err  Some(x) := maybe                                      // RefutableBinding
 ### 5.18 trait objects and variance [later]
 
 - **`Sized`.** `Sized` is a prelude marker trait for types whose size is known: everything except the unsized types `str..`, `[..]T` and `dyn Trait` (3.3), which exist only behind a pointer. It is automatic and never written in an impl.
-  Every **type parameter** is `Sized` unless it says `T: ?Sized` (the one maybe-bound), so `describe<T: ?Sized>(x &T)` accepts `&str..` and `&dyn Shape`. In a **trait**, `This` is `?Sized` by default (the implementor may be unsized); in a struct, union, enum or `impl` for a concrete type it is sized.
+  Every **type parameter** is `Sized` unless it says `T: ?Sized` (the one maybe-bound), so `describe<T: ?Sized>(x &T)` accepts `&str..` and `&dyn Shape`. In a **trait**, `This` is `?Sized` by default (the implementor may be unsized); in a struct, enum or `impl` for a concrete type it is sized.
   A method that moves or returns `This` by value, or takes a `this` by value, needs `where This: Sized` (`UnsizedByValue`); the compiler states the missing bound, it does not infer it.
 - **Object safety.** A method is **in** a trait object unless it is out. It is out when it says `where This: Sized`, or when it has no receiver or has type parameters (these imply the same exclusion and need no attribute). An excluded method stays callable on a concrete type, and calling it through `dyn` is `NotCallableOnDyn`.
   A trait is `NotObjectSafe` only when an object could not exist at all: it has an associated constant, or an associated type that the `dyn` spelling does not fix (`dyn Iterator` needs `Item = T`, `UnspecifiedAssocType`).
@@ -1650,7 +1704,7 @@ err  main(args [&]str) { }                                 // BadMainSignature: 
   | `Once` | run a closure once |
 
 - **Async** (decided, not part of the 2026 core): the surface is `async` functions, postfix `.await`, structured `task { }` / `spawn { }` / `task.block { }`, written up in 5.22. Threads and channels of this section are complete without it.
-  `.await` is a postfix keyword member like `.copy` (O13): `body := fetch(url).await?`, valid only inside an `async` function or block (`AwaitOutsideAsync`). A future does nothing until it is polled: `Future` has `poll(&mut this, cx &mut Context) Poll<T>` with `union Poll<T>(Ready(T), Pending)`, and executors (`std.task.block_on`, thread pools) live in the library.
+  `.await` is a postfix keyword member like `.copy` (O13): `body := fetch(url).await?`, valid only inside an `async` function or block (`AwaitOutsideAsync`). A future does nothing until it is polled: `Future` has `poll(&mut this, cx &mut Context) Poll<T>` with `enum Poll<T>(Ready(T), Pending)`, and executors (`std.task.block_on`, thread pools) live in the library.
   An `async` body is compiled like a generator (5.7): a state machine whose locals live in the future, so borrows across `.await` follow the ordinary rules and a future is `Send` only when everything it holds is. Threads and channels are complete without any of this.
 - **Closures and `Send`.** A closure is `Send` when everything it captures is; capturing a non-`Send` value in `thread.start` is `NotSend` at the call.
 
@@ -1685,9 +1739,9 @@ extern "C" (
   which lets the sol name follow sol's naming rules (`cAbs` for `abs`). Items are separated by newlines like an `import ( .. )` list, and comments may sit between them. `#[link("c")]` on the block (or `#![link("c")]` for the file) names the library to link.
 - **`unsafe` is optional and the default is safe.** A foreign function is safe to call unless its declaration says `unsafe`; without the word, calling it needs nothing special, and writing the declaration is the author's promise that it is safe (so mark anything that takes or returns raw pointers, or that can break memory, `unsafe`).
   An `unsafe` one can only be called inside `unsafe { .. }` or an `unsafe` function (5.12, 2.2), as with any `unsafe` function. Visibility is per function (`pub`), default private to the file.
-- **Faults.** A body in a block is `BodyInExternBlock`; `#[extern(..)]` outside a block is `MisplacedExternAttribute`; an ABI other than `"C"` is `UnknownAbi` (Rust crates are not declared in a block, they come from `Sol.toml`, 5.44); a type in a signature that has no C layout is `NotFfiSafe`; a bodiless function outside a block is `MissingBody`.
+- **Faults.** A body in a block is `BodyInExternBlock`; `#[extern(..)]` outside a block is `MisplacedExternAttribute`; an ABI other than `"C"` is `UnknownAbi` (Rust crates are not declared in a block, they come from `Sol.toml`, 5.44); a type in a signature that has no C layout is `NotFfiSafe`; an **enum in a return position** (or behind a pointer C writes through) is `NotFfiSafe` too, because C can hand back a tag no variant has: declare the integer and convert with `E.tryFrom(raw)` (a `Flags<E>` is fine everywhere, every bit pattern is valid); a bodiless function outside a block is `MissingBody`.
 - **Exporting.** `#[export("C")]` (optionally `#[export("C", name("sol_add"))]`) on a function with a body gives it the C calling convention and an unmangled symbol. The same layout rule applies to its signature.
-- **Layout.** `#[repr("C")]` on a struct, union or enum gives the C layout; `enum E as u8 (..)` (2.8) is already a fixed integer. `[N]T`, the integer and float primitives, `bool` and `char` (32 bit) are C-compatible; `str`, `[dyn]T`, `Rc` and trait objects are not.
+- **Layout.** `#[repr("C")]` on a struct or enum gives the C layout; an enum with an integer `as` type stores its value as the tag (2.7), so a payload-free `enum E as i32 (..)` is a C enum, and `Flags<E>` (2.8) is a plain integer. `[N]T`, the integer and float primitives, `bool` and `char` (32 bit) are C-compatible; `str`, `[dyn]T`, `Rc` and trait objects are not.
 - **Pointers.** `*T` is the owned heap pointer (O54), so C pointers are library types in `std.ffi`: `Ptr<T>` and `PtrMut<T>` (read and write only in `unsafe`), `CStr` (borrowed, NUL terminated), `CString` (owned), `Ptr.null()`, `Ptr.isNull()`.
 - **Callbacks.** A C function pointer has the type `extern "C" Fn(i32) i32` (a plain `Fn(A) R` is a sol closure type and is not FFI-safe, `NotFfiSafe`). A function **item** that has no captures and whose signature is FFI-safe coerces to it where the expected type names it (an argument, a field, `:=` with a type), the same site rule as trait objects (5.18); a closure that captures anything does not.
   C has no closures, so the usual `void *context` parameter is passed by hand as a `PtrMut<u8>`. Calling a value of this type is safe (the safe-by-default rule above); a pointer received from C that may be null is `?(extern "C" Fn(i32) i32)`, because `?` of a function pointer uses the null niche.
@@ -1732,7 +1786,7 @@ await       = postfix '.' 'await'                              // a postfix keyw
 - **`task.block { .. }`** is the sync-side entry: it opens the same scope from an ordinary function, drives the spawns to completion, blocks the calling thread and yields the block's value. It is the one way from sync into async besides `async main`.
   Inside an async context it is `TaskBlockInAsync` (a blocking wait inside code the runtime is driving is the classic deadlock). Braces are always written: `task.block { serve().await }`.
 - **Channels.** `std.task.channel<T>() (Sender<T>, Receiver<T>)` (unbounded) and `boundedChannel<T>(size uint)`; `send` and `recv` are `async` and the receiver ends when every sender is gone (`recv` gives `?T`). The blocking twins in `std.sync` (5.20) are separate types.
-- **No `select` construct.** Racing is a library function, because futures are ordinary values: `timeout(limit, future).await` gives `Res<T, Elapsed>` and `race(a, b).await` gives `Either<A, B>` (`union Either<A, B>(Left(A), Right(B))`) with the loser dropped, which cancels it (`std.task`, PRELUDE.md). The earlier draft had a `select { .. }` form; it adds a keyword, a statement shape and arm syntax for what two functions do, so it is not in the language.
+- **No `select` construct.** Racing is a library function, because futures are ordinary values: `timeout(limit, future).await` gives `Res<T, Elapsed>` and `race(a, b).await` gives `Either<A, B>` (`enum Either<A, B>(Left(A), Right(B))`) with the loser dropped, which cancels it (`std.task`, PRELUDE.md). The earlier draft had a `select { .. }` form; it adds a keyword, a statement shape and arm syntax for what two functions do, so it is not in the language.
 - **No actors.** Ordinary structs and the borrow checker already serialise access to state (O61).
 
 ```
@@ -1842,7 +1896,7 @@ Users never see `Pin`. The compiler turns an `async` body into a state machine t
 `*T` is the owned heap pointer (O54). Unowned, unchecked pointers are the library types `Ptr<T>` (read) and `PtrMut<T>` (write) of `std.ptr` (re-exported by `std.ffi`); they are `AutoCopy`, have no destructor and carry no lifetime.
 - **Making** one is safe: the builtin casts `Ptr<u8>.(&str)` and `Ptr<u8>.(&[N]u8)` (address of the first byte; the length is `.len()`), `Ptr.from(&x)`, `PtrMut.from(&mut x)`, `p.cast<U>()`, `p.isNull()`, `Ptr.null()`, `p.addr() uint`, `p.add(n)` and `p.offset(n int)` (wrapping, no access). **Using** one is `unsafe`: `p.read()`, `p.write(v)`, `p.asRef() &T`, `p.asMut() &mut T`, `p.readVolatile()`, `p.writeVolatile(v)`, `p.copyTo(dst, n)`, `p.swap(q)`. `unsafe` is also required for `Type.(undefined)` (5.12), calling an `unsafe` function, and implementing an `unsafe trait`.
 - **`std.mem.transmute<A, B>(a A) B`** reinterprets the bits; it is `unsafe`, and `A` and `B` must have the same size (`SizeMismatch`, checked at compile time for concrete types). `sizeOf<T>()`, `alignOf<T>()` and `offsetOf<T>(field)` are `const` functions.
-- **Layout** is unspecified for a type unless marked: `#[repr("C")]` (declaration order, C padding), `#[repr(align(n))]`, `#[repr(packed)]` (no padding; taking `&` of a packed field is `UnalignedReference`), `#[repr("u8")]` and so on on an enum (the tag type; 2.8's `as` types). Unions (2.7) are always tagged: there is no untagged overlay in the language, use `transmute` or `Ptr.cast` and `unsafe`.
+- **Layout** is unspecified for a type unless marked: `#[repr("C")]` (declaration order, C padding), `#[repr(align(n))]`, `#[repr(packed)]` (no padding; taking `&` of a packed field is `UnalignedReference`), `#[repr("u8")]` and so on on an enum without an integer `as` type (the size of the compiler-chosen tag; with `as T` the tag is the value, 2.7). Enums are always tagged: there is no untagged union in the language, use `transmute` or `Ptr.cast` and `unsafe`.
 - No inline assembly in the first edition. Atomics and fences are `std.sync.{Atomic, fence}` (5.20).
 - Undefined behavior is: reading uninitialized or invalid values (`bool` other than 0 or 1, `char` outside the scalar range), a data race, an aliasing `&mut`, out-of-bounds or dangling access through a pointer. Safe code cannot cause it.
 
@@ -2030,7 +2084,7 @@ Only what the sol code uses is wrapped, so a large crate costs little. A Rust it
 | `Rc<T>`, `Arc<T>` | `Rc<T>`, `Arc<T>` | handed over as the raw pointer |
 | a struct or enum with private fields or no `#[repr(C)]` | an **opaque** type with the same name | sol holds it behind `*T` or by value with the size the shim reports; fields are not visible, methods are |
 | a `#[repr(C)]` struct with public fields | a sol struct with the same fields and `#[repr("C")]` | by value |
-| a fieldless enum | `enum` with `as` its repr type (2.8) | by value |
+| a fieldless enum | `enum` with `as` its repr type (2.7) | by value |
 
 - **Allocator.** Owned values can only cross when both sides free memory with the same allocator. A program that links a Rust crate uses Rust's global allocator for sol as well; a `#[globalAllocator]` (5.32) is then also registered as Rust's `#[global_allocator]` by the shim.
 - **Drop and copy.** Dropping a Rust value in sol calls its `Drop` through the shim; `.copy` calls `Clone` (a Rust type without `Clone` has no `.copy`, a `Copy` type is `AutoCopy`).
@@ -2052,7 +2106,7 @@ err  m := indexmap.IndexMap<int, MyStruct>.make()     // SolTypeInRustGeneric: `
 Statements that begin with an identifier are the hard part. The parser **never backtracks**; it uses these rules:
 
 0. **Leading `#[..]`** attributes are collected first and attached to whatever follows; the rules below see the thing after them.
-1. **Keyword start** (`if for match return break continue import pub mut const unsafe struct union enum trait type extern task spawn`): the keyword decides.
+1. **Keyword start** (`if for match return break continue import pub mut const unsafe struct enum trait type extern task spawn`): the keyword decides.
    A `LIFETIME` followed by `:` at the start of a statement is a loop label (5.17); `break` and `continue` may be followed by a `LIFETIME` (the lexer never produces one in expression position otherwise).
    `const` followed by `if`, `for`, `match`, `{` or `error` `(` starts a compile-time statement (5.13); `const` followed by anything else is the declaration modifier (`const MAX := 1`, `const f() ..`).
 2. **`IDENT <type-start>`** where `<type-start>` is an IDENT, a primitive, `&`, `*`, `?`, `impl`, `dyn`, or `[` followed by a type-like token (`..` included):
@@ -2152,7 +2206,7 @@ Decided:
 Early questions (all decided):
 
 - **P1** Decided: keep `<>` (not `[]`). `f[int](x)` is indistinguishable from indexing `f[i](x)` without name resolution, and `[]` is already array types (`[3]int`), array literals and indexing, so the parser could never decide on tokens alone. `<>` is resolved by the token scan in 5.2 plus the tight-spacing rule (decided: generics must touch the name and the `(`/`{`/`.`).
-- **P2** The "newline before a closer needs a trailing comma" rule (1.2) is written for **every** comma list, not only unions (so `add(\n1,\n2\n)` is an error, like Go). Decided: it stays for every comma list; the one exception is the item lists of `import ( .. )` and `extern "C" ( .. )` (1.2 rule 6, O103).
+- **P2** The "newline before a closer needs a trailing comma" rule (1.2) is written for **every** comma list, not only enums (so `add(\n1,\n2\n)` is an error, like Go). Decided: it stays for every comma list; the one exception is the item lists of `import ( .. )` and `extern "C" ( .. )` (1.2 rule 6, O103).
 - **P3** Decided: warnings and lints (the `mut` warning of O1, `UnusedBinding`, `BidiControl`, `LeftoverDbg`) are diagnostics with a warning severity, reported next to faults; adding that channel is an implementation task.
 
 **Decided after the mock-project review** (each is written into the section named):
@@ -2274,8 +2328,14 @@ Early questions (all decided):
 - **O108** *Clean-up:* statement rule 2 needs the `:=` after the scanned type (section 6); structs are built only with struct literals `Type{..}` (5.15, 5.38); global constants are SCREAMING_SNAKE_CASE in the examples (2.5); section 3 is ordered 3.1, 3.2, 3.3; Rust-only spellings (`&[u8]`, `impl .. for T`, `Box`, `.clone()`) replaced by sol syntax.
 - **O109** *Package visibility:* packages (folders) have no visibility and are all reachable, also from other crates; only items have visibility, so there is no `mod`-style declaration. A re-export may **widen**: a `pub import` gives the new path the import's visibility, so a `pub(crate)` item can be published under a facade path while its own path stays crate-only (`DoubleExport` lint for a `pub` item that is also re-exported). No package privacy inside a crate: a hard boundary is a separate crate (2, 2.1).
 - **O110** *Rust crates (5.44, later):* a `{ rust = ".." }` dependency in `Sol.toml` is imported like a sol crate; the build generates a Rust shim crate (C-ABI wrappers for what sol uses) and the sol declarations from rustdoc's JSON, so calls cross through the C interface but sol borrow-checks the real Rust signatures; fixed type and name mapping (`snake_case` -> `camelCase`, `new` -> `make`), shared global allocator, generics instantiated per use (Rust type arguments first), panics converted at the boundary, no `extern "Rust"` block, no macros and no async in the first version.
+- **O111** *One `enum` (2.7):* `union` is gone; an `enum` variant may have a payload, a value, both or neither. `as T` takes an integer, `char`, `bool` or `&'static str` (spelled out, no longer `as str`); values are compile-time constants (inlined, or one address for a `Static` type). For an integer `T` the value **is** the tag stored in memory (C layout); for other types the values are a table and the compiler picks the tag. A variant with `#[if(..)]` and the one after it need explicit values (`ConditionalImplicitValue`). `Option`, `Res`, `Poll`, `Either` are `enum`s; reflection has one `EnumInfo` whose `VariantInfo` has an optional payload and value.
+- **O112** *Tags and values (2.7):* no `.tag()` / `.value()` members (they would clash with user methods or reserve common names); the value is the cast to the `as` type (`u8.(e)`, `<&'static str>.(&e)`), the tag is the prelude `Tag<E>` (`Tag<E>.(&e)`, `Tag<E>.tryFrom(v)`, `Tag<E>.VARIANTS`). `E.tryFrom(v)` and `E.VARIANTS` exist only when no variant has a payload. Checked conversions stay `T.tryFrom(x)`; `<?T>.(x)` is the ordinary cast to `Option<T>`.
+- **O113** *Enums in FFI (5.21):* an enum type in an `extern "C"` return position (or behind a pointer C writes) is `NotFfiSafe`; declare the integer and use `E.tryFrom(raw)`.
+- **O114** *Bit flags (2.8):* `#[bitflags]` on an integer `as` enum: left-out values are `1`, then the previous `<< 1`; every value is one bit (`NotOneBit`); the attribute implements `BitFlags` (a hand-written impl is `ManualBitFlags`). `a | b` gives the prelude set `Flags<E>`, the enum itself always holds one variant (exhaustive `match`); named combinations are constants of `Flags<E>`. Unknown bits are kept (like `from_bits_retain`), so `Flags<E>` is FFI-safe everywhere; `truncate` / `tryFrom` clear or reject them.
+- **O115** *Casts to types that do not start with a name (2.4):* written in angle brackets, `<&[..]u8>.(&text)`, `<*int>.()`, `<&'static str>.(e)`; the `Type.` family stays for named and array types, and `&int.(x)` stays the borrow of a cast. Which casts exist is decided by impls (`<&int>.()` has none).
+- **O116** *Serialization ignores values (5.13):* enums serialize by variant name; an enum with any payload variant uses the union format; `as` values never reach the wire, so renaming a variant changes the format and changing a value does not. A `Flags<E>` serializes as the names of its known bits.
 
 **Open, to discuss later:**
 
-- Nothing. Everything raised so far is decided (O1 to O110). 5.15 to 5.21 are exercised in `testMol/test_syntax/tour` (never compiled); new questions go here.
+- Nothing. Everything raised so far is decided (O1 to O116). 5.15 to 5.21 are exercised in `testMol/test_syntax/tour` (never compiled); new questions go here.
 
