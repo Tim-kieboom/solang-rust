@@ -55,7 +55,7 @@ pub(crate) struct Lexer&(
         f64.parse(this.text(start))->Err{ LexFault.BadNumber(at: start) }      // map the error, keep the value
     }
 
-    word(&mut this, start uint) Token&['This, 'a] {                        // `Token&` alone would borrow from `&mut this`
+    word(&mut this, start uint) Token&'This {                        // `Token&` alone would borrow from `&mut this`
         for this.peekChar() is Some(c) && (c.isAlpha() || c.isDigit() || c == '_') { this.bump() }
         name := this.text(start)
         if name == "let" { .Let } else { .Ident(name) }

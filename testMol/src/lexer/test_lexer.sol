@@ -23,3 +23,16 @@ spansCoverTheToken() {
     first := item.Err{panic}                                          // a new chain needs a new statement (O137)
     assertEq((first.at.start, first.at.end), (2, 4))
 }
+
+#[test]
+peekDoesNotConsume() {
+    mut lexer := Lexer.make("x + 1")
+    mut ahead := Lookahead.make(&mut lexer)
+    assert(ahead.peek() is Ok(Some(.Ident("x"))))
+    assert(ahead.peek() is Ok(Some(.Ident("x"))))                    // still there
+    assert(ahead.next() is Ok(Some(s)) && s.token == .Ident("x"))
+    assert(ahead.peek() is Ok(Some(.Symbol(.Plus))))
+}
+
+#[test]
+namesOutliveTheLookahead() => assert(firstName("1 + width") is Ok(Some("width")))

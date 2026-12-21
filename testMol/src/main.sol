@@ -1,7 +1,7 @@
 // calc: a tiny calculator language, written to exercise the sol grammar (see NOTES.md).
 
 import (
-    crate.{parser.parse, eval.Env}
+    crate.{parser.parse, eval.Env, report.Report}
     std.env
 )
 
@@ -19,7 +19,7 @@ max(area, sqrt(2))
 
 pub main() Res<none, str> {
     digits := uint.(readPrecision()?)                       // out of a limited type: the base cast, then widen
-    program := parse(PROGRAM)->Err{ f"parse error: {it}" }?
+    program := parse(PROGRAM)->Err{ f"{Report.make(PROGRAM, &it)}" }?      // the report borrows the fault only inside the block
     mut calc := Env.make()                                  // not `env`: that would hide the import `std.env` (ShadowedName)
     values := calc.run(&program)->Err{ f"error: {it}" }?
     for i, v in values {

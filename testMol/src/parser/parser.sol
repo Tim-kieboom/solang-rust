@@ -9,12 +9,19 @@ pub enum ParseFault&(
     Lex(#[from] LexFault),                               // `?` on a `Res<_, LexFault>` converts through this
     Unexpected(found Token&, at Span),
     UnexpectedEnd,
-)::impl Display {
-    fmt(&this, f &mut Formatter) => f.pad(&match this {
+)::{
+    impl Display fmt(&this, f &mut Formatter) => f.pad(&match this {
         .Lex(fault) => f"{fault}",
         .Unexpected(found:, at:) => f"unexpected {found:?} at byte {at.start}",
         .UnexpectedEnd => "unexpected end of input".copy,
     })
+
+    // The byte the fault points at; `None` for `UnexpectedEnd`.
+    pub(crate) at(&this) ?uint => match this {
+        .Lex(.UnknownChar(at:, ..)) | .Lex(.BadNumber(at:)) => .Some(*at),
+        .Unexpected(at:, ..) => .Some(at.start),
+        .UnexpectedEnd => .None,
+    }
 }
 
 struct Parser&(

@@ -285,7 +285,7 @@ err  add(a int) int                                            // missing body
 ### 2.3 methods [core for `::name`, later for trait impl]
 
 ```
-type_head     = [ array_prefix ] path [ generics_def ]      // `Entry<'a, T>`: the head is where the generics of the block are declared
+type_head     = [ array_prefix ] path [ generics_def ] [ '&' '[' sep(LIFETIME, ',') ']' ]   // `Entry<T>`, `Pair&['a, 'b]`: the head is where the generics and lifetimes of the block are declared
               | generics_def [ array_prefix ] IDENT         // generics in front, only when the type is a bare parameter or an array of one: `<T: Bound> T`, `<E: Serialize> [dyn]E`
 array_prefix  = '[' ( 'dyn' | '&' | '_' | INT | ε ) ']'     // `[dyn]Fault::..` adds methods to `[dyn]Fault` (Vec<Fault>), `[]T`, `[&]T`, `[3]T` likewise
 method        = [vis] [modifier] type_head '::' IDENT '(' [self_param ','] params ')' [type] [where_clause] body
@@ -316,9 +316,9 @@ ok   Data::{
          set(&mut this, v int) { this.value = v }
      }
 ok   Data::{ a() {}; b() {} }
-ok   Entry<T>::{ orInsert(this, default T) &'This mut T => ... }    // `Entry<T>&` is a view type (3.1); full form: `Entry<'a, T>::{ .. &'a mut T .. }`
+ok   Entry<T>::{ orInsert(this, default T) &'This mut T => ... }    // `Entry<T>&` is a view type (3.1); naming its lifetime: `Entry<T>&['a]::{ .. &'a mut T .. }`
 ok   <E: Serialize> [dyn]E::impl Serialize { .. }                  // impl for every `[dyn]E` whose `E` is `Serialize`
-ok   <T: Deserialize<'static>> T::impl DeserializeOwned {}         // a blanket impl: the head is a bare parameter
+ok   <T: Deserialize&'static> T::impl DeserializeOwned {}          // a blanket impl: the head is a bare parameter
 err  <T> Entry<T>::{ }                                             // a named type declares its generics after the name
 ok   VecMap<I: VecMapIndex, T>::where T: Default {
          getOrDefault(&this, index I) T => ...
@@ -355,7 +355,7 @@ Constructors are ordinary **static** functions (no `this` parameter) called `Typ
 
 ```
 cast_use  = cast_type '.' '(' [expr] ')'   // int.('a')  converts; int.() is the default value
-cast_type = path [ generics_use ] [ '&' [ LIFETIME ] ] | array_type | '<' type '>'      // `Token&.(x)`: a view type keeps its `&` (3.1); a type that does not start with a name is written in angle brackets: `<&int>.(x)`, `<*int>.()`, `<&'static str>.(e)`
+cast_type = path [ generics_use ] [ view_use ] | array_type | '<' type '>'      // `Token&.(x)`: a view type keeps its `&` (3.1); a type that does not start with a name is written in angle brackets: `<&int>.(x)`, `<*int>.()`, `<&'static str>.(e)`
 cast_def  = [vis] [modifier] type_head '::' 'This' '.' [generics_def] '(' IDENT type ')' body      // generics come from the head (`Wrapper<T>::This.(v T)`) or from the cast itself (`Kind::This.<F: Into<Other>>(v F)`)
 array_cast_def = [vis] [modifier] type_head '::' 'This' '.' '[' IDENT type ']' body   // defines `List.[1, 2, 3]`; `type` is the element type T; the parameter has the type `impl IntoIterator<T>`, see below
 ```
@@ -436,7 +436,7 @@ err  GLOBAL := 1                  // a global needs `const`
 ### 2.6 struct [later]
 
 ```
-struct      = [vis] 'struct' IDENT [generics_def] [ '&' ] '(' sep(field, ',') ')' [ '::' method_block_body ]     // `&`: a view type (3.1)
+struct      = [vis] 'struct' IDENT [generics_def] [ view_def ] '(' sep(field, ',') ')' [ '::' method_block_body ]     // `&`: a view type (3.1)
 field       = [attribute*] [vis] [ mut_vis ] IDENT type [ '=' expr ]        // `name type`, never `name: type`
 ```
 
@@ -458,7 +458,7 @@ ok   struct Data(
 One data type covers C-like enums and tagged unions: a variant may carry a payload, a value, both or neither. There is no `union` keyword (O111).
 
 ```
-enum      = [vis] 'enum' IDENT [generics_def] [ '&' ] [ 'as' type ] '(' sep(variant, ',') ')' [ '::' method_block_body ]     // `&`: a view type (3.1)
+enum      = [vis] 'enum' IDENT [generics_def] [ view_def ] [ 'as' type ] '(' sep(variant, ',') ')' [ '::' method_block_body ]     // `&`: a view type (3.1)
 variant   = [attribute*] IDENT [ payload ] [ '=' expr ]
 payload   = '(' sep([attribute*] type, ',') ')'                  // tuple-like: `Circle(int)`
           | '(' sep([attribute*] IDENT type, ',') ')'            // struct-like: `Rect(w int, h int)`, written like a parameter list, built and matched by name (5.8)
@@ -521,7 +521,7 @@ ok   mode := Color.tryFrom(raw)                                         // ?Colo
 err  e := Event.tryFrom("key")                                          // TryFromPayloadEnum: Key needs its payload
 err  enum Op as &str (Add = "+", Plus = "+")                            // DuplicateEnumValue
 err  enum Op as &str (Add)                                              // MissingEnumValue
-err  enum Op<'a> as &'a str (Add = "+")                                // NonStaticEnumValue: enum values are constants, always `'static`
+err  enum Op&['a] as &'a str (Add = "+")                              // NonStaticEnumValue: enum values are constants, always `'static`
 err  enum Op as f64 (A = 1.0)                                           // `as` needs an integer, char, bool or &str
 err  enum Pin as u8 (Low, #[if(debug)] Probe, High)                     // ConditionalImplicitValue: give Probe and High values
 ```
@@ -566,7 +566,7 @@ err  Perm::impl BitFlags {}                                  // ManualBitFlags: 
 ### 2.9 trait [later]
 
 ```
-trait   = [vis] ['unsafe'] 'trait' IDENT [generics_def] [ ':' bound ('+' bound)* ] [where_clause] '{' (trait_item terminator*)* '}'
+trait   = [vis] ['unsafe'] 'trait' IDENT [generics_def] [ '&' '[' sep(lifetime_param, ',') ']' ] [ ':' bound ('+' bound)* ] [where_clause] '{' (trait_item terminator*)* '}'
 method_sig_or_default = [modifier] IDENT [generics_def] '(' [self_param ','] params ')' [type] [where_clause] [ body ]     // no body = required method, a body = default method
 trait_item = method_sig_or_default | assoc_const | 'type' IDENT [ ':' bound ('+' bound)* ] [ ':=' type ]      // associated type, optional default
                                                                                           // used as `This.Output` inside the trait and its impls
@@ -582,7 +582,7 @@ ok   trait Convert<T> where T: Copy { into(this) T }
 ### 2.10 type declaration [core]
 
 ```
-type_decl = [vis] 'type' IDENT [generics_def] ':=' [ 'distinct' ] type [ 'limit' limit_range ]
+type_decl = [vis] 'type' IDENT [generics_def] [ view_def ] ':=' [ 'distinct' ] type [ 'limit' limit_range ]
 limit_range = [ lit_or_const ] ( '..' | '..=' ) [ lit_or_const ]    // literals and constants only, as in range patterns (5.6)
 ```
 
@@ -645,7 +645,7 @@ err  type Bad := u8 limit 9..=1                         // EmptyLimit
 type        = primitive
             | 'type'                                   // a compile-time-only value that is a type (`FieldInfo.ty`, `const` parameters), 5.13
             | path [ generics_use ] [ '..' ]           // named type, `Ast.File`, `Std.Fs.Path`, `This`, `This.Output`, `List<int>`; a trailing `..` names the unsized pointee (3.3): `str..`
-            | path [ generics_use ] '&' [ LIFETIME ]   // a view type (3.1): `Lexer&`, `Iter<int>&`, `Lexer&'a`; a suffix `&` exists only in type position
+            | path [ generics_use ] view_use           // a type that borrows (3.1): `Lexer&`, `Iter<int>&`, `Lexer&'a`, `Pair&['a, 'b]`; a suffix `&` exists only in type position
             | '?' type                                 // option: `?T` is sugar for `Option<T>`, binds tighter than `&`: `?&T`
             | 'impl' bound ('+' bound)*                // opaque type, only in parameter and return position: `impl Iterator<Item = I>`
             | 'extern' STRING 'Fn' '(' sep(type, ',') ')' [ type ]   // C function pointer type: `extern "C" Fn(i32) i32` (5.21)
@@ -665,15 +665,17 @@ array_type  = '[' INT ']' type                         // fixed:   [3]int
             | '[' '&' [LIFETIME] ']' type             // ref slice
             | '[' '&' [LIFETIME] 'mut' ']' type       // mutable ref slice
             | '[' 'dyn' ']' type                       // dynamic array
-generics_def = '<' sep(generic_param, ',') '>'         // definition side; lifetimes come first, then types
-generic_param = LIFETIME [ ':' LIFETIME ('+' LIFETIME)* ]   // `'a`, `'b: 'a` ('b outlives 'a)
-              | 'const' IDENT type                     // const generic: `<const N uint>`, used as a value and in `[N]T`
+generics_def = '<' sep(generic_param, ',') '>'         // definition side: types and consts; lifetimes are never here (3.1, `LifetimeInGenerics`)
+generic_param = 'const' IDENT type                     // const generic: `<const N uint>`, used as a value and in `[N]T`
               | IDENT [ ':' bound ('+' bound)* ] [ '=' type ]     // `T = none` is a default type argument
                                                        // bound = type (trait) | 'This' '.' '(' [type] ')'
                                                        // `T: This.()` = T has a default constructor, `T: This.(U)` = T casts from U
 where_clause = 'where' sep((IDENT | 'This' | LIFETIME) ':' bound ('+' bound)*, ',')   // bound may also be a LIFETIME: `T: 'a`, `'b: 'a`; `This` may be bounded: `where This: Sized`
                                                        // a bound may be `'?' 'Sized'`, the one maybe-bound (5.18)
-generics_use = '<' sep(LIFETIME | type | IDENT '=' type | INT, ',') '>'    // `Item = T` binds an associated type; INT for const generics; lifetimes first; Rust-like, no turbofish: call<int>(), List<int>
+view_def     = '&' [ '[' sep(lifetime_param, ',') ']' ]     // declaration: `&` = one hidden lifetime `'This`, `&['a, 'b: 'a]` = named lifetimes (3.1)
+lifetime_param = LIFETIME [ ':' LIFETIME ('+' LIFETIME)* ]  // `'a`, `'b: 'a` ('b outlives 'a)
+view_use     = '&' [ LIFETIME | '[' sep(LIFETIME, ',') ']' ]  // use: `Pair&` (elided), `Lexer&'a` (exactly one), `Pair&['a, 'b]` (all, in order)
+generics_use = '<' sep(type | IDENT '=' type | INT, ',') '>'    // `Item = T` binds an associated type; INT for const generics; Rust-like, no turbofish: call<int>(), List<int>
 ```
 
 `none` is the unit type. There is no type spelling `()`. `never` is the type of an expression that does not finish (`return`, `break`, `continue`, a call to `panic`); a `never` value coerces to any type, and no value of type `never` exists. `Res<T, E>` and `Option<T>` are ordinary generic types of the prelude.
@@ -708,59 +710,73 @@ The closing `>>` of nested generics is **split by the parser** into two `>` (the
 
 ### 3.1 lifetimes [core for syntax, semantics later]
 
-sol is borrow checked; lifetimes use Rust's syntax. A lifetime is `'name`; the placement rules are Rust's.
+sol is borrow checked. A lifetime is `'name`, as in Rust, but it is never a generic parameter: a **type** lists its lifetimes after `&`,
+a **function** introduces one by using it.
 
 ```
 &'a T            &'a mut T            [&'a]T            [&'a mut]T
-Lexer&           Lexer&'a             Iter<T>&          Iter<T>&'a              // view types (below)
-Pair<'a, 'b>     Pair<'_, '_>                                                   // full form
+Lexer&           Lexer&'a             Iter<T>&          Iter<T>&'a              // a type with one lifetime: a view type (below)
+Pair&            Pair&['a, 'b]        Pair&['_, 'b]                             // a type with several, named in brackets
 ```
 
 Most code never names a lifetime: elision (below) covers functions, and **view types** (end of this section) cover types that hold references.
 Named lifetimes are for the rest: results that borrow from only some inputs, and types with more than one lifetime.
 
-- **Declaration.** Lifetimes are declared in `generics_def` before type parameters: `<'a, 'b: 'a, T: 'a + Display>`. Functions,
-  methods, structs, enums, traits, type declarations and method blocks (`Pair<'a, 'b>::{ ... }`) may declare them; a view type may not (rule 1 of view types).
-- **Use.** A lifetime argument goes first in `generics_use`: `Pair<'a, int>`. A reference may name one, `&'a T`, and so may a view type, `Lexer&'a`.
+- **Declaration.** Lifetimes are never written in `<..>` (`LifetimeInGenerics`, the fault shows the sol spelling).
+  - A **type** (struct, enum, type alias) declares them after its name and generics: `&` for one hidden lifetime (a view type, below) or `&['a, 'b: 'a]`
+    to name them (rule 6 below). A **trait** names its lifetimes: `trait Visitor&['de]`.
+  - A **function or method** declares none: a named lifetime is introduced by its first use in the signature (parameters, return type, generic bounds,
+    `where`): `longest(a &'a str, b &'a str) &'a str`. A lifetime that appears only inside `Fn(..)` bounds is quantified for that bound instead (5.41).
+  - A **method-block or impl head** may name the lifetimes of its type, `Pair&['a, 'b]::{ .. }` (as `Entry<T>::` names its type parameters), and may introduce
+    new ones, `Config::impl Visitor&'de { .. }`. In a method, a name the head declared (or `'This`) is the head's; any other is the method's own.
+  - Inside a body nothing is introduced: a lifetime written there comes from the signature or the head (`UndeclaredLifetime` otherwise).
+- **Use.** A reference names one with `&'a T`. A type that borrows is written with its `&`: `Pair&` elides every lifetime, `Lexer&'a` names the one lifetime of a
+  type that has exactly one, `Pair&['a, 'b]` names all of them in declaration order (`'_` for one to infer). A wrong count is `LifetimeCount`; `Name&['a]` formats as `Name&'a`.
 - **`'static`.** The whole program. It needs no declaration: `&'static str`, `T: 'static`. The type of a string literal is `&'static str`.
   Wherever a value is a compile-time constant, an elided lifetime is `'static`: in a `const` or global (`const NAME &str := "a"` means `const NAME &'static str := "a"`)
   and in an enum's `as` type (`enum Symbol as &str (..)`, 2.7).
-- **`'_`.** The anonymous (elided) lifetime. It may appear in a type (`Entry<'_, T>`, `&'_ int`) and means "infer it". It is never declared.
-- **Bounds.** `'b: 'a` means `'b` outlives `'a`; `T: 'a` means every reference inside `T` outlives `'a`. Both work in `generics_def` and in `where`.
+- **`'_`.** The anonymous (elided) lifetime. It may appear in a type (`Pair&['_, 'b]`, `&'_ int`) and means "infer it". It is never declared.
+- **Bounds.** `'b: 'a` means `'b` outlives `'a`; `T: 'a` means every reference inside `T` outlives `'a`. `T: 'a` works in a generic bound and in `where`;
+  `'b: 'a` in a type's `&[..]` and in `where`: `pick(a &'a int, b &'b int) &'a int where 'b: 'a`.
 - **Elision in function signatures** (a reference without a lifetime), same three rules as Rust:
   1. every elided lifetime in the parameters becomes its own fresh lifetime;
   2. if there is exactly one input lifetime (elided or not), it is assigned to every elided lifetime in the return type;
   3. if one of the parameters is `&this` or `&mut this`, the lifetime of `this` is assigned to every elided lifetime in the return type;
   4. otherwise, with **several** input lifetimes, every elided lifetime in the return type borrows from **all** of them: it is a fresh lifetime that every input lifetime outlives,
      so the result lives as long as the shortest input. `longest(a &str, b &str) &str` needs no annotation. It is always sound; when the result really borrows from only one
-     input, name the lifetimes to say so (callers then get the looser constraint): `first<'a>(a &'a str, b &str) &'a str`.
+     input, name the lifetimes to say so (callers then get the looser constraint): `first(a &'a str, b &str) &'a str`.
   An elided lifetime in the return type with **no** input lifetime at all is a fault (`MissingLifetime`): `name() &str` (write `&'static str`).
   A view type (below) counts as one input or output lifetime, exactly like a reference.
-- **Types that hold references** are **view types** (below): `struct View&(data [&]u8)`. The full form, lifetimes declared on the type (`struct View<'a>(data [&'a]u8)`), is for
-  types that need more than one lifetime. `struct View(data [&]u8)` is `MissingLifetime` with the hint to add `&`.
-- **Unused parameters.** An unused **lifetime** parameter of a type declaration is `UnusedLifetime`; an unused **type** parameter is allowed (`struct StructVisitor<T>(name &'static str)` only names `T` in an impl's associated type), so no `PhantomData` is needed.
-- **Order and uniqueness.** A lifetime name may be declared once per list, and every named lifetime must be declared (`UndeclaredLifetime`),
-  except `'static` and `'_`.
+- **Types that hold references** are **view types** (below): `struct View&(data [&]u8)`. Named lifetimes, `struct Pair&['a, 'b](..)`, are for
+  types that need more than one. `struct View(data [&]u8)` is `MissingLifetime` with the hint to add `&`.
+- **Unused parameters.** An unused lifetime in a type's `&[..]` is `UnusedLifetime`; an unused **type** parameter is allowed (`struct StructVisitor<T>(name &'static str)` only names `T` in an impl's associated type), so no `PhantomData` is needed.
+- **Uniqueness.** A type's `&[..]` names each lifetime once, and every named lifetime must be declared or introduced (`UndeclaredLifetime`),
+  except `'static` and `'_`, which are never declared.
+- **Single use.** A lifetime that a signature introduces and uses only once means the same as an elided one, and is usually a typo (`&'b` for `&'a`):
+  `SingleUseLifetime`, write the reference without it. A head's lifetimes and `'This` are exempt.
 - The parser only checks syntax and declaration; the borrow checker (later) owns the semantics.
 
 ```
 ok   first(list [&]int) &int => list[0]                           // elision rule 2
 ok   get(&this, index I) ?&T => this.list.get(index)             // elision rule 3
-ok   longest<'a>(a &'a str, b &'a str) &'a str => a
+ok   longest(a &'a str, b &'a str) &'a str => a                  // `'a` is introduced by its first use
 ok   longest(a &str, b &str) &str => a                            // elision rule 4: the same as the line above
-ok   first<'a>(a &'a str, b &str) &'a str => a                   // precise: the result borrows only from `a`
-ok   pick<'a, 'b: 'a>(a &'a int, b &'b int) &'a int => b
+ok   first(a &'a str, b &str) &'a str => a                       // precise: the result borrows only from `a`
+ok   pick(a &'a int, b &'b int) &'a int where 'b: 'a => b
 ok   name() &'static str => "sol"
 ok   wrap<T: 'static>(v T) T => v
-ok   struct View<'a>(data [&'a]u8, mutData [&'a mut]u8)     // full form; the view type `struct View&(data [&]u8, mutData [&mut]u8)` says the same
-ok   x &'a mut int := &mut y
-ok   Pair<'_, '_>
+ok   struct Pair&['a, 'b](a &'a int, b &'b int)                 // two named lifetimes
+ok   struct View&['a](data [&'a]u8, mutData [&'a mut]u8)        // one, named; the view type `struct View&(data [&]u8, mutData [&mut]u8)` says the same
+ok   x &'a mut int := &mut y                                     // in a body whose signature introduced `'a`
+ok   p Pair& := ..                                               // both lifetimes elided
 ok   'a'                          // a char, not a lifetime
-err  name() &str => "sol"           // MissingLifetime: no input to borrow from, write `&'static str`
-err  pick(a &'a int) &'a int => a   // `'a` is not declared
-err  struct View(data &'a int)      // `'a` is not declared
-err  f<'static>(a int) => a         // `'static` cannot be declared
-err  f<T, 'a>(a &'a T) => a         // lifetimes go before type parameters
+err  name() &str => "sol"                              // MissingLifetime: no input to borrow from, write `&'static str`
+err  longest(a &'a str, b &'a str) &'b str => a       // SingleUseLifetime: `'b` appears once (a typo for `'a`, or write `&str`)
+err  struct View(data &'a int)                         // UndeclaredLifetime: a type declares its lifetimes, `struct View&(data &int)`
+err  f<'a>(a &'a int) &'a int => a                     // LifetimeInGenerics: write `f(a &'a int) &'a int`
+err  struct Pair<'a, 'b>(a &'a int, b &'b int)         // LifetimeInGenerics: write `struct Pair&['a, 'b](..)`
+err  x Pair&'a := ..                                   // LifetimeCount: `Pair` has two lifetimes, write `Pair&['a, 'a]` or `Pair&`
+err  struct Pair&['static, 'b](..)                     // `'static` cannot be declared
 ```
 
 **View types.** A struct or enum that holds references is marked **once** with `&` after its name (and generics), and is written with `&` wherever it is used as a type, like a
@@ -783,13 +799,15 @@ x Iter<int>&'a := ..                                 // naming the lifetime: `Le
 ```
 
 1. **Declaring.** `struct Name&(..)`, `struct Name<T>&(..)`, `enum Name&(..)`. Every reference in the fields or payloads without a written lifetime, and every field of a view type
-   written `Other&`, uses the view's lifetime. A view type declares no lifetime parameters of its own (`ViewWithLifetimes`: use the full form); `'static` may still be written.
-2. **Using.** In type position a view type is always written with its `&`: `Lexer&` (elided, the elision rules of this section apply to it exactly as to a reference) or `Lexer&'a`.
+   written `Other&`, uses the view's lifetime. The one lifetime stays hidden; a type that needs more names them all (rule 6). `'static` may still be written.
+2. **Using.** In type position a view type is always written with its `&`: `Lexer&` (elided, the elision rules of this section apply to it exactly as to a reference) or `Lexer&'a`
+   (a type with several lifetimes: `Pair&`, `Pair&['a, 'b]`).
    `Lexer` without `&` in a type is `MissingViewMarker`; `&` on a type that is not a view is `NotAView`.
    **Types carry the `&`, names do not.** Wherever a **type** is written, also inside an expression, the `&` is there: annotations, parameters, return types, fields,
    generic arguments (`Map<str, Lexer&>.make()`) and cast targets (`[dyn]Spanned&.()`, `[dyn]Token&.[..]`, `Token&.(x)`, `<&Token&>.(x)`). Where the view's **name** is used
    as a namespace, there is no `&`: static calls (`Lexer.make(src)`), struct literals (`Lexer(src:, pos: 0)`), variant paths (`Token.Ident(name)`, `.Ident(name)`), patterns,
-   method-block and impl heads (`Lexer::{ .. }`). A name written with `&` (`Lexer&.make()`) is `ViewMarkerOnName`. So a type has one spelling everywhere.
+   method-block and impl heads (`Lexer::{ .. }`; a head may name the lifetimes with `&[..]`, which declares them for the block). A name written with a bare `&`
+   (`Lexer&.make()`) is `ViewMarkerOnName`. So a type has one spelling everywhere.
 3. **`'This`.** Inside the method blocks and `impl`s of a view type, `'This` is its lifetime and `This` is the view with that lifetime (Rust's `Self` = `Lexer<'a>`); `This&` is
    the view with an elided lifetime. `'This` is needed only to return or name data that outlives the `&this` borrow (a slice of the source, the `Item` of an iterator).
    Elsewhere `'This` is `UndeclaredLifetime`.
@@ -797,21 +815,23 @@ x Iter<int>&'a := ..                                 // naming the lifetime: `Le
    A generic container is never a view type: `[dyn]&str` or `Map<str, Lexer&>` borrow only through their type arguments. A type is a view only if its **own** fields hold references.
 5. **`&mut`.** A view may hold mutable references (`struct Writer&(out &mut [dyn]u8, written uint)`); it then moves like any value that holds a `&mut`, lend it with `&mut w`.
    Behind a `&mut`, the pointee may not contain the view's lifetime again (`MutBorrowsView`): `struct Parser&(lexer &mut Lexer&)` would be `&'x mut Lexer<'x>`, which keeps the
-   lexer borrowed for its whole life (a mutable reference is invariant in what it points to). Hold the inner view by value, `struct Parser&(lexer Lexer&)`, or use the full form
-   `struct Parser<'a, 'src>(lexer &'a mut Lexer&'src)`.
-6. **The full form** declares lifetimes on the type, as in Rust, for types that need more than one: `struct Pair<'a, 'b>(a &'a int, b &'b int)`. A full-form type may name a view's
-   lifetime with `View&'a`. Full-form types are used with their lifetime arguments (`Pair<'_, '_>`, `Pair<'a, 'b>`), never with `&`.
+   lexer borrowed for its whole life (a mutable reference is invariant in what it points to). Hold the inner view by value, `struct Parser&(lexer Lexer&)`, or name the
+   lifetimes: `struct Parser&['a, 'src](lexer &'a mut Lexer&'src)`.
+6. **Named lifetimes.** `struct Pair&['a, 'b](a &'a int, b &'b int)` declares the type's lifetimes by name, for types that need more than one (bounds as
+   `&['a, 'b: 'a]`). With one named lifetime, elided references in the fields use it, as in a view; with several, an elided one is `MissingLifetime`.
+   The type is used like a view (`Pair&`, `Pair&['a, 'b]`) and has no `'This`: its blocks name the lifetimes in the head, `Pair&['a, 'b]::{ .. }`, or leave them elided.
+   A trait with lifetimes always names them (`trait Visitor&['de]`, used as `V: Visitor&'de`), because a trait's `This` is the implementing type.
 
 ```
 ok   struct Writer&(out &mut [dyn]u8, written uint)
 ok   struct Parser&(lexer Lexer&, depth uint)              // holds the lexer by value: one lifetime is enough
-ok   struct Parser<'a, 'src>(lexer &'a mut Lexer&'src)     // full form: a borrowed lexer
+ok   struct Parser&['a, 'src](lexer &'a mut Lexer&'src)    // named lifetimes: a borrowed lexer
 ok   tokens(src &str) [dyn]Token& => ..                     // a container of views: the elements borrow from `src`
 err  struct Lexer(src &str)                                // MissingLifetime: a type that holds references is a view, write `struct Lexer&(..)`
 err  lex(src &str) Lexer => ..                             // MissingViewMarker: write `Lexer&`
 err  x Data& := ..                                         // NotAView: `Data` holds no references
-err  struct Parser&(lexer &mut Lexer&)                     // MutBorrowsView: hold the lexer by value or use the full form
-err  struct Cursor<'b>&(a &int, b &'b int)                 // ViewWithLifetimes: a view has one lifetime, use the full form
+err  struct Parser&(lexer &mut Lexer&)                     // MutBorrowsView: hold the lexer by value or name the lifetimes
+err  struct Cursor<'b>&(a &int, b &'b int)                 // LifetimeInGenerics: write `struct Cursor&['a, 'b](a &'a int, b &'b int)`
 err  helper(x &str) &'This str => x                        // UndeclaredLifetime: `'This` only exists in a view type's blocks
 ok   out := [dyn]Spanned&.()                                // a cast target is a type: it keeps the `&`
 ok   kinds [dyn]Token& := [dyn]Token&.[.Num(1.0)]           // one spelling of the type on both sides
@@ -1105,7 +1125,7 @@ ok   add(
          2,
      )
 ok   parse<int>("1")
-ok   pick<'a, ?T>(x)             // lifetimes, `?T` and paths are type-like too
+ok   pick<?T>(x)                 // `?T` and paths are type-like too
 ok   pair<int, str>(1, "a")
 ok   a < b                       // comparison, never generics
 ok   a < b && c > d              // comparison: no `(` after the `>`
@@ -2153,7 +2173,7 @@ err  Fn{ #[track] ... }                 // TrackOnClosure
 - **`trait Any`** is implemented automatically (like `Send`) by every type that has no borrowed data (everything `'static`). It makes `dyn Any`, `*dyn Any` and `&dyn Any` possible (5.18).
 - On a `dyn Any`: `x.is<T>() bool`, `x.downcastRef<T>() ?&T`, `x.downcastMut<T>() ?&mut T`, and on an owned `*dyn Any` `x.downcast<T>() Res<*T, *dyn Any>` (the box is handed back on a mismatch). `typeId<T>() TypeId` (`Eq + Hash + Copy`, const) and `typeName<T>() &'static str` (const) are in `std.any`; `x.typeId()` works on any `dyn Any` value.
 - `Error` has `Any` as a supertrait, so `dyn Error` can be inspected: `e.downcastRef<ParseError>()`.
-- A type that borrows (`Page<'a>`) is not `Any` (`NotStatic`). `typeName` is for humans, its text is not stable between compiler versions; `TypeId` is stable only within one build.
+- A type that borrows (`Page&`) is not `Any` (`NotStatic`). `typeName` is for humans, its text is not stable between compiler versions; `TypeId` is stable only within one build.
 
 ```
 ok   items [dyn]*dyn Any := [dyn]*dyn Any.[new(1), new("two")]
@@ -2215,14 +2235,15 @@ enter() { DEPTH.with(Fn{c => c.set(c.get() + 1)}) }
 
 ### 5.41 higher-ranked bounds [later]
 
-There is no `for<'a>` syntax. Instead, a lifetime that appears in an `Fn(..)` / `FnMut(..)` / `FnOnce(..)` bound and is **not declared** by the enclosing generics is **universally quantified** for that bound: `F: Fn(&'a T) &'a U` means "for every `'a`, `F` maps a `&'a T` to a `&'a U`". A lifetime declared on the function or impl (`<'a, F>`) is fixed, as always.
+There is no `for<'a>` syntax. Instead, a lifetime that appears in an `Fn(..)` / `FnMut(..)` / `FnOnce(..)` bound and **nowhere else** in the signature or head is **universally quantified** for that bound: `F: Fn(&'a T) &'a U` means "for every `'a`, `F` maps a `&'a T` to a `&'a U`". A lifetime the signature also uses outside the bound (a parameter, the return type, the head) belongs to the function and is fixed: `apply<F: Fn(&'a T) &'a U>(f F, x &'a T) &'a U`.
 - Elided lifetimes in an `Fn(&T) &U` bound follow the usual elision rules (3.1) *inside the bound*: with a single reference input, the output borrows from it.
-- Outside a closure bound an undeclared lifetime is `UndeclaredLifetime`. Both spellings are checked by the same rule, so the common case `F: Fn(&T) &U` needs nothing written.
+- The common case `F: Fn(&T) &U` needs nothing written. A lifetime used once is `SingleUseLifetime` here too: `F: Fn(&'a T) bool` is `F: Fn(&T) bool`.
 
 ```
 ok   mapRef<T, U, F: Fn(&'a T) &'a U>(items [&]T, f F) [dyn]&U => [for i in items => f(i)]
 ok   firstWhere<T>(items [&'a]T, pred impl Fn(&T) bool) ?&'a T
-err  holder(x &'a int) int => 0         // UndeclaredLifetime: declare `<'a>`
+ok   apply<F: Fn(&'a T) &'a U>(f F, x &'a T) &'a U => f(x)    // `'a` is also a parameter's: the function's, not quantified
+err  holder(x &'a int) int => 0         // SingleUseLifetime: write `x &int`
 ```
 
 ### 5.42 `dbg` [later]
@@ -2295,7 +2316,7 @@ Only what the sol code uses is wrapped, so a large crate costs little. A Rust it
 | `bool`, `char`, `i8`..`i128`, `u8`..`u128`, `f32`, `f64`, `usize`, `isize`, `()`, `!` | same names, `uint`, `int`, `none`, `never` | by value |
 | `&'a T`, `&'a mut T`, `&'a [T]`, `&'a str` | `&'a T`, `&'a mut T`, `[&'a]T`, `&'a str` | pointer (and length) |
 | a type with exactly one lifetime parameter, `Lexer<'a>`, `Iter<'a, T>` | a view type, `Lexer&'a`, `Iter<T>&'a` (3.1) | as the type itself |
-| a type with several lifetime parameters | the full form, `Pair<'a, 'b>` | as the type itself |
+| a type or trait with several lifetime parameters, `Pair<'a, 'b>`; a trait with one, `Visitor<'de>` | named lifetimes, `Pair&['a, 'b]`, `Visitor&'de` | as the type itself |
 | `Option<T>`, `Result<T, E>` | `?T`, `Res<T, E>` | converted by the shim; `Option<&T>` and `Option<Box<T>>` keep the null niche |
 | `Box<T>`, `Box<[T]>`, `Box<str>`, `Vec<T>` | `*T`, `[]T`, `str`, `[dyn]T` | ownership handed over as pointer, length and capacity, rebuilt on the other side |
 | `String` | `str` (the shim calls `into_boxed_str`) | a parameter of type `String` takes a `StringBuilder` |
@@ -2339,7 +2360,7 @@ Statements that begin with an identifier are the hard part. The parser **never b
    - anything else (terminator, operator, `.`, `)`...): **call expression**
 5b. **`IDENT '<'` that touches** (a generic function definition or a generic call): scan to the balanced `>`; the scan alphabet is the type-like tokens of 5.2 **plus**
    `:` `+` `=` `const` (definition-only tokens). If the `>` touches a `(`, scan to that call's matching `)` and then apply the follow-token test of rule 5:
-   `{` / `=>` / `where` / type-start means **generic function definition** (`f<'a, P: Tr<'a>>(x P) &'a T { .. }`), anything else means **generic call** (and the scan must then
+   `{` / `=>` / `where` / type-start means **generic function definition** (`f<P: Tr&'a>(x P) &'a T { .. }`), anything else means **generic call** (and the scan must then
    have used only the expression alphabet, otherwise it is a fault).
 6. **Statement starting with `(`**: scan to the matching `)`. If `:=` follows it is a destructuring declare `(a, mut b) := (1, 2)` or `(id:, name: n) := ..`; otherwise an expression (tuple, named tuple, grouping, or none value).
 7. **Statement starting with `{`**: always a block (no literal uses braces, 5.7).
@@ -2353,7 +2374,7 @@ ok   add(1, 2)                            // rule 5: call
 ok   var (int, int) := (1, 2)            // rule 5: tuple-typed declare
 ok   Wrapper(x:) := w                    // rule 5: struct destructure
 err  Wrapper(x) := w                     // rule 5: struct fields are named, write `Wrapper(x:) := w`
-ok   f<'a, P: Tr<'a>>(x P) &'a T => x      // rule 5b: generic definition
+ok   f<P: Tr&'a>(x P) &'a T => x           // rule 5b: generic definition
 ok   f<int>(1)                             // rule 5b: generic call
 ok   (a, b) := (1, 2)                      // rule 6
 ok   (id:, name: n) := (id: 1, name: "a")  // rule 6
@@ -2436,7 +2457,7 @@ Early questions (all decided):
   the variant-access chain `x := opt.Some{it}.else{ return }` (5.8); there is no `let ... else` and no refutable declare.
 - **O25** *Match arms* are separated by `,`, also after a block-bodied arm (changed by O105); the trailing `,` after the last arm is optional (5.6).
 - **O26** (`undefined` replaced by O121) *No deferred declarations.* `undefined` and `unsafe` are keywords: `u8.(undefined)` is `0`, any other type zero-initialised and only inside `unsafe` (5.12).
-- **O27** *Generics and traits:* block head `Name<'a, T: Bound>::` with `where`, `impl From<X>{..}`, trait inheritance (`trait A<T>: B<T> + C {}`), associated types, `impl Trait` and `dyn Trait`
+- **O27** (lifetimes leave `<..>` with O140) *Generics and traits:* block head `Name<'a, T: Bound>::` with `where`, `impl From<X>{..}`, trait inheritance (`trait A<T>: B<T> + C {}`), associated types, `impl Trait` and `dyn Trait`
   (the keyword `dyn` is shared with `[dyn]T`), const generics, default type arguments (2.3, 2.9, 3).
 - **O28** (array cast changed by O119) *Compact impl* when a trait has exactly one required method: `impl const Len len(&this) uint => this.len` (2.3). *Array cast* `List<T>::This.[array T] => ..` makes `List.[1, 2, 3]`; its parameter is `impl IntoIterator<T>`, or `impl ArrayCtor<T>` with `This.[array T impl Len]`, filled with a `[_]T` for literals and a length-plus-iterator value for generators (2.4).
 - **O29** *Imports:* `crate.{A, B}`, `crate.a.*`, `pub import`; paths name folders, never files (2.1).
@@ -2527,7 +2548,7 @@ Early questions (all decided):
 - **O90** *Default parameters (5.38):* evaluated per call in the definition scope, skipped by naming, not repeated in impls, not part of a function's type.
 - **O91** *Atomics (5.39):* `Order` is a defaulted last parameter with default `SeqCst`; invalid combinations are compile errors; C++20 model; the synchronizing operations are listed.
 - **O92** *Thread-locals (5.40):* `ThreadLocal<T>` is a `Static` type with a lazy capture-free initializer and `with`; no use across `.await`.
-- **O93** *Higher-ranked bounds (5.41):* undeclared lifetimes inside an `Fn(..)` bound are universally quantified; no `for<'a>` syntax.
+- **O93** (quantified only when used nowhere else in the signature, O140) *Higher-ranked bounds (5.41):* undeclared lifetimes inside an `Fn(..)` bound are universally quantified; no `for<'a>` syntax.
 - **O94** *Source text (1.3):* UTF-8, BOM skipped, CRLF ok, ASCII identifiers, bidi controls rejected outside strings and comments, nesting limit 256.
 - **O95** *`dbg` (5.42):* tracked, prints source text and value, returns the value, lint `LeftoverDbg`.
 - **O96** *Build scripts and embedding (PROJECT.md 5):* `build.sol`, `[build-dependencies]`, `sol:` directives, generated packages overlay `src`, `embedStr` / `embedBytes`.
@@ -2581,7 +2602,7 @@ Early questions (all decided):
   a chain never panics. Adding a variant can change a chain's type, noted in 5.8.
 - **O131** *Variant blocks mirror closures (5.8):* `.V{..}` / `->V{..}` hold what a `Fn{..}` holds: `it`, `binding =>`, or a function that is applied to the payload (`.Err{function}` reads like `.map(function)`, any function, not only `panic`). Unlike a closure, `return`, `break` and `?` act on the enclosing function or loop.
 - **O132** *Package-default visibility (2, 2.1, 2.6):* three levels: no modifier = the package, `pub(crate)`, `pub`; there is no file level, so how a package is split into files never changes visibility. Fields are readable and assignable in the declaring package by default; `mut(crate)` widens assignment (`mut(this)` is gone). Same-named helpers in one package are `DuplicateItem` (use distinct names or nested functions). The encapsulation boundary for an invariant is a child package. Imports stay file-scoped unless `pub`/`pub(crate)` (a re-export). Replaces O20's file default and `pub(this)` (O9).
-- **O133** (marker in expressions refined by O138) *View types (3.1):* a struct or enum that holds references is declared `struct Name&(..)` / `struct Name<T>&(..)` / `enum Name&(..)` and written `Name&` / `Name&'a` as a type,
+- **O133** (marker in expressions refined by O138; the full form and `ViewWithLifetimes` replaced by O140) *View types (3.1):* a struct or enum that holds references is declared `struct Name&(..)` / `struct Name<T>&(..)` / `enum Name&(..)` and written `Name&` / `Name&'a` as a type,
   like a reference (elision applies to it the same way); it has one hidden lifetime, named `'This` in its own method blocks and impls (`This` = the view with `'This`).
   Names used as namespaces (static calls, literals, variants, patterns, block heads) have no `&` (O138). `T: 'This` is inferred. Faults: `MissingViewMarker`, `NotAView`, `ViewWithLifetimes`, `MutBorrowsView` (behind a `&mut` the
   view's lifetime may not appear again: hold the inner view by value or use the full form). The full form `struct Pair<'a, 'b>(..)` stays for several lifetimes; a Rust type with
@@ -2594,10 +2615,11 @@ Early questions (all decided):
 - **O137** *Where a variant chain ends (5.8):* a chain is one run of consecutive `.V{..}` blocks (optional `.else{..}` last) on the enum of the value it starts on; a field, method call, `?`, `->V{..}` or parentheses end it. A variant outside that enum is `UnknownChainVariant`; to chain on an unwrapped result, end the chain first (a second statement or parentheses). Chain boundaries need no types.
 - **O138** *Types carry the view marker (3.1, 2.4):* wherever a type is written, also inside an expression (generic arguments, cast targets `[dyn]Spanned&.()`, `Token&.(x)`), a view type has its `&`; where its name is a namespace (static calls, struct literals, variant paths, patterns, block heads) it has none (`ViewMarkerOnName`). One spelling per type; refines O133.
 - **O139** *Reborrow coercion for built-in pointers (5.15):* where the expected type is known (the sites of 5.18), `&&T` becomes `&T`, `&*T` becomes `&T`, and `&[dyn]T` / `&[]T` / `&[N]T` become `[&]T` (with `&mut` likewise); no user code runs, library and user `Deref` types still need `&*`, never used for generic inference. Removes `&**left`, `*name` and `&v[..]` from tree-walking code.
+- **O140** *Lifetimes after `&`, never in `<..>` (3.1):* a type declares its lifetimes after its name and generics, `&` (one hidden, `'This`) or `&['a, 'b: 'a]` (named; traits always named, `trait Visitor&['de]`), and is used as `Pair&` (all elided), `Lexer&'a` (exactly one) or `Pair&['a, 'b]`; the full form `Pair<'a, 'b>` is gone. Functions and methods declare no lifetimes: a named one is introduced by its first use in the signature (`longest(a &'a str, b &'a str) &'a str`, bounds in `where 'b: 'a`); block and impl heads may name or introduce them (`Pair&['a, 'b]::{..}`, `Config::impl Visitor&'de {..}`); a body introduces none. A lifetime used only in `Fn(..)` bounds stays higher-ranked (O93). Faults: `LifetimeInGenerics`, `LifetimeCount`, `SingleUseLifetime` (a signature lifetime used once, usually a typo); `ViewWithLifetimes` is gone. `<..>` holds only types, consts and associated-type bindings.
 
 **Open, to discuss later:**
 
-Decided: O1 to O139. The sample crate `testMol` (a calculator: lexer, Pratt parser, evaluator; never compiled) exercises the core; what it raised is decided in O137 to O139.
+Decided: O1 to O140. The sample crate `testMol` (a calculator: lexer, Pratt parser, evaluator; never compiled) exercises the core; what it raised is decided in O137 to O139.
 
 - Nothing open. New questions go here.
 
