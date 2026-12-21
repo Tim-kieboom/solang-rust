@@ -575,7 +575,8 @@ ok   trait Convert<T> where T: Copy { into(this) T }
 ### 2.10 type declaration [core]
 
 ```
-type_decl = [vis] 'type' IDENT [generics_def] ':=' [ 'distinct' ] type
+type_decl = [vis] 'type' IDENT [generics_def] ':=' [ 'distinct' ] type [ 'limit' limit_range ]
+limit_range = [ lit_or_const ] ( '..' | '..=' ) [ lit_or_const ]    // literals and constants only, as in range patterns (5.6)
 ```
 
 Without `distinct` it is a plain alias (same type, interchangeable). With `distinct` it is its own type (no implicit conversion; use a cast).
@@ -590,6 +591,43 @@ ok   #[noBaseCast] pub type Handle := distinct u64      // `u64.(handle)` is a f
 ok   pub(this) type MolRes<T = none> := Res<T, MolFault>
 err  type Id uint                    // needs `:=`
 err  type := uint                    // missing name
+```
+
+**Limited types.** `type Name := T limit range` declares a new type whose values are the values of `T` inside `range`. `limit` exists **only here**, at the end of a type declaration: it is not a type expression,
+so `x u8 limit 1..=9` or `?u8 limit 1..` are not types, and the parser meets `limit` in exactly two places (here and after a `for` head, 5.5).
+
+```
+type NonZeroU8 := u8 limit 1..                 // 1..=255
+type Percent   := u8 limit 0..=100
+type Other     := u8 limit 0..=100             // the same type as `Percent`
+type Lower     := char limit 'a'..='z'
+type Level     := distinct u8 limit 1..=5      // its own type
+```
+
+- **Structural, like a range.** `u8 limit 0..=100` is one type wherever it is declared, conceptually the prelude type `Limit<u8, 0..=100>`; the bounds are normalised to an inclusive range, so `u8 limit 1..`
+  and `u8 limit 1..=255` are the same. A plain `type` declaration is an alias of it (`Percent` and `Other` above mix freely), and `distinct` makes a nominal type as usual (2.10), with the base cast to the limited type.
+  The `Limit<..>` form is not written in source: a const generic argument stays an INT (3), and the declaration is the one spelling.
+- **Base and bounds.** `T` is an integer type or `char`, or an alias of one (`LimitNeedsInteger` otherwise, so no floats: `NaN` is in no range). The bounds are literals or constants of `T`; a missing bound is the end of `T`.
+  An empty range is `EmptyLimit`, a bound outside `T` is `LiteralOutOfRange`.
+- **In: only `tryFrom`.** `Percent.tryFrom(x) ?Percent` is the one way to make a value, for constants too (it is a `const` function: `const FULL Percent := Percent.tryFrom(100).Some{it}.else{ constPanic("FULL") }`).
+  There is no cast into a limited type and no literal conversion: `p Percent := 50` is a type mismatch.
+- **Out: the base cast.** `u8.(p)` is free, as for `distinct` types, and `#[noBaseCast]` turns it off.
+- **Operations.** No arithmetic or bit operators (`LimitOperator`): compute on the base and come back with `tryFrom`. A limited type has `==`, `<` and the other comparisons with itself, the implicit traits of 5.14
+  (it serializes as the base value; deserializing checks the range), and `match` on it uses base-value patterns whose exhaustiveness counts only the values in the range.
+- **Layout and niches.** The layout of `T`; the values outside the range are niches, so `?NonZeroU8` is one byte and an enum can keep its tag in the unused values.
+  Making a limited value from raw bits (`transmute`, `Ptr`) outside the range is undefined behavior (5.31).
+
+```
+ok   q := Percent.tryFrom(input)?                       // `?` on the `?Percent`
+ok   n := u8.(q) + 1                                    // arithmetic on the base
+ok   match q { 0 => "none", 1..=99 => "some", 100 => "all" }     // exhaustive: only 0..=100 counts
+ok   small ?NonZeroU8 := None                           // one byte
+err  p Percent := 50                                    // type mismatch: use `Percent.tryFrom(50)`
+err  p := Percent.(input)                               // no cast into a limited type
+err  r := q + 1                                         // LimitOperator
+err  x u8 limit 1..=9 := 5                              // `limit` only ends a type declaration
+err  type Half := f64 limit 0.0..=0.5                   // LimitNeedsInteger
+err  type Bad := u8 limit 9..=1                         // EmptyLimit
 ```
 
 ---
@@ -708,7 +746,7 @@ err  f<T, 'a>(a &'a T) => a         // lifetimes go before type parameters
 ### 3.2 function types and bounds [core]
 
 ```
-fn_trait    = ('Fn' | 'FnMut' | 'FnOnce') '(' sep(type, ',') ')' [ type ]
+fn_trait    = [ 'async' ] ('Fn' | 'FnMut' | 'FnOnce') '(' sep(type, ',') ')' [ type ]      // `async Fn(A) R`: an async closure or async function value (5.22) [later]
 ```
 
 Same shape as a function signature: parameters in parentheses, the return type after them with **no `->`**; an omitted return type is `none`.
@@ -1342,7 +1380,7 @@ A closure is `Fn` followed by a braced body. Parameters (if any) come before `=>
 exactly one parameter implicitly named `it` (Kotlin rule).
 
 ```
-closure     = 'Fn' '{' [ closure_params '=>' ] closure_body '}'
+closure     = [ 'async' ] [ 'move' ] 'Fn' '{' [ closure_params '=>' ] closure_body '}'      // `async Fn{..}` (5.22) [later], `move Fn{..}` (5.25)
 closure_params = closure_param (',' closure_param)*
 closure_param  = pattern [ type ]                // pattern as in 5.6; the type is optional: `Fn{a int, b int => a + b}`
 closure_body   = stmt_list                       // like a block: statements, last expression is the value
@@ -1697,7 +1735,7 @@ err  main(args [&]str) { }                                 // BadMainSignature: 
   | `Cell<T>`, `RefCell<T>`, `OnceCell<T>`, `Lazy<T>` | interior mutability on one thread (`OnceCell` and `Lazy` also have `Sync` forms in `std.sync`) |
   | `Once` | run a closure once |
 
-- **Async** (decided, not part of the 2026 core): the surface is `async` functions, postfix `.await`, structured `task { }` / `spawn { }` / `task.block { }`, written up in 5.22. Threads and channels of this section are complete without it.
+- **Async** (decided, not part of the 2026 core): the surface is `async` functions, postfix `.await`, structured `task { }` / `spawn { }` / `task.blocking { }`, written up in 5.22. Threads and channels of this section are complete without it.
   `.await` is a postfix keyword member like `.copy` (O13): `body := fetch(url).await?`, valid only inside an `async` function or block (`AwaitOutsideAsync`). A future does nothing until it is polled: `Future` has `poll(&mut this, cx &mut Context) Poll<T>` with `enum Poll<T>(Ready(T), Pending)`, and executors (`std.task.block_on`, thread pools) live in the library.
   An `async` body is compiled like a generator (5.7): a state machine whose locals live in the future, so borrows across `.await` follow the ordinary rules and a future is `Send` only when everything it holds is. Threads and channels are complete without any of this.
 - **Closures and `Send`.** A closure is `Send` when everything it captures is; capturing a non-`Send` value in `thread.start` is `NotSend` at the call.
@@ -1761,9 +1799,10 @@ It is not part of the 2026 core, but the surface is fixed here so nothing built 
 
 ```
 async_fn    = ... 'async' IDENT ... body                      // `async` is one more function modifier (2.2): `pub async fetch(id int) Res<str, NetFault> { .. }`
-task_expr   = 'task' block | 'task' '.' 'block' block          // structured scope; `task.block` is the sync-side entry
+task_expr   = 'task' block | 'task' '.' 'blocking' block       // structured scope; `task.blocking` is the sync-side entry
 spawn_expr  = 'spawn' block                                    // start concurrent work, value is a `Task<T>`
 await       = postfix '.' 'await'                              // a postfix keyword member like `.copy` (O13), never a method call
+async_closure = 'async' [ 'move' ] 'Fn' '{' [ closure_params '=>' ] closure_body '}'     // the closure of 5.10 with an async body
 ```
 
 `task`, `spawn`, `async` and `await` are keywords.
@@ -1777,9 +1816,17 @@ await       = postfix '.' 'await'                              // a postfix keyw
   - A `Task<T>` handle **must be awaited inside its `task { }`**: an unawaited handle is `UnawaitedTask`, there are **no detached spawns**, and fire-and-forget work is a top-level `task { }` of its own.
   - `handle.await` gives `Res<T, PanicInfo>`: a panic inside a spawn comes out as the `Err`, since it has no caller to unwind into (the same shape as `thread` handles, 5.20). A directly awaited call still propagates a panic normally.
   - `handle.cancel()` is cooperative: it sets a flag that the task sees at its next `.await`.
-- **`task.block { .. }`** is the sync-side entry: it opens the same scope from an ordinary function, drives the spawns to completion, blocks the calling thread and yields the block's value. It is the one way from sync into async besides `async main`.
-  Inside an async context it is `TaskBlockInAsync` (a blocking wait inside code the runtime is driving is the classic deadlock). Braces are always written: `task.block { serve().await }`.
+- **`task.blocking { .. }`** is the sync-side entry: it opens the same scope from an ordinary function, drives the spawns to completion, blocks the calling thread and yields the block's value. It is the one way from sync into async besides `async main`.
+  Inside an async context it is `TaskBlockingInAsync` (a blocking wait inside code the runtime is driving is the classic deadlock). Braces are always written: `task.blocking { serve().await }`.
 - **Channels.** `std.task.channel<T>() (Sender<T>, Receiver<T>)` (unbounded) and `boundedChannel<T>(size uint)`; `send` and `recv` are `async` and the receiver ends when every sender is gone (`recv` gives `?T`). The blocking twins in `std.sync` (5.20) are separate types.
+- **Async closures.** `async Fn{x => fetch(x).await}` is a closure whose body is an async context; calling it gives a future: `page := f("a").await`. Its type is `async Fn(A) R` (also `async FnMut`, `async FnOnce`),
+  where `R` is the **awaited** result, not `Future<R>`: the future of a call may borrow the closure's captures, which a plain `Fn(A) Future<R>` cannot say. The spelling follows `extern "C" Fn(..)`: the modifier
+  stands in front of `Fn` on the value and on the type, and `async` decides by the next token (`Fn{` closure, `Fn`/`FnMut`/`FnOnce` in type position a type, `IDENT (` a function).
+  - An `async` function item is also an `async Fn(..)` value: `retry(3, fetchHome)`.
+  - `return` and `?` leave the closure, as in every closure (5.10); captures are inferred as usual (5.25), `async move Fn{..}` moves them all.
+  - Sync code may create and pass an async closure but not await it (`AwaitOutsideAsync`); `task.blocking { f().await }` runs one.
+  - There are **no `async { }` blocks**. Functions that take work to run (`timeout`, `race`, `retry`, ..) take `impl IntoFuture<T>`, which every future and every `async FnOnce() T` implement, so inline code is passed
+    as an async closure: `timeout(1.sec(), async Fn{=> a().await + b().await})`. `.await` itself only takes a `Future`.
 - **No `select` construct.** Racing is a library function, because futures are ordinary values: `timeout(limit, future).await` gives `Res<T, Elapsed>` and `race(a, b).await` gives `Either<A, B>` (`enum Either<A, B>(Left(A), Right(B))`) with the loser dropped, which cancels it (`std.task`, PRELUDE.md). The earlier draft had a `select { .. }` form; it adds a keyword, a statement shape and arm syntax for what two functions do, so it is not in the language.
 - **No actors.** Ordinary structs and the borrow checker already serialise access to state (O61).
 
@@ -1791,11 +1838,16 @@ ok   task {
          first := a.await.Ok{it}.Err{ panic(it) }
          second := b.await.Ok{it}.Err{ panic(it) }
      }
-ok   pub main() { greeting := task.block { fetchGreeting().await }; println(greeting) }
+ok   pub main() { greeting := task.blocking { fetchGreeting().await }; println(greeting) }
 ok   pub async main() { next := timeout(1.sec(), rx.recv()).await.Ok{it}.Err{ println("timeout"); return } }
 err  main() { user := fetchUser(1).await }                         // AwaitOutsideAsync
 err  task { spawn { work().await } }                               // UnawaitedTask: the handle is dropped
-err  pub async main() { task.block { work().await } }              // TaskBlockInAsync
+err  pub async main() { task.blocking { work().await } }           // TaskBlockingInAsync
+ok   load := async Fn{url => client.get(url).await}
+ok   first := race(load("/a"), async Fn{=> sleep(1.sec()).await; "slow"}).await     // a future and an async closure, both `IntoFuture`
+ok   retry<F: async FnMut() Res<str, NetFault>>(times uint, f F) Res<str, NetFault> { .. }
+err  main() { f := async Fn{=> 1}; x := f().await }                // AwaitOutsideAsync
+err  x := async { fetch().await }                                  // no async blocks: `async Fn{=> fetch().await}`
 ```
 
 ### 5.23 slice and array patterns [later]
@@ -1865,7 +1917,7 @@ ok   repeat(x), repeatWith(Fn{=> make()}), once(x), empty<T>(), zip(a, b), chain
 ### 5.28 futures and pinning [later]
 
 Users never see `Pin`. The compiler turns an `async` body into a state machine that may borrow across `.await`; such a future is not moved after its first poll, and the runtime is the only caller of `poll`.
-- `Future<T>` is a **sealed** trait in `std.task` (`SealedTrait` on a user `impl Future`): futures come from `async` functions and blocks, from `sleep`, `timeout`, `race`, channel `recv` and the other `std.task` functions. Hand-written futures are not supported in the first edition; a callback API becomes a future through `std.task.oneshot<T>()`, whose sender completes the receiver.
+- `Future<T>` is a **sealed** trait in `std.task` (`SealedTrait` on a user `impl Future`): futures come from `async` functions and closures, from `sleep`, `timeout`, `race`, channel `recv` and the other `std.task` functions. Hand-written futures are not supported in the first edition; a callback API becomes a future through `std.task.oneshot<T>()`, whose sender completes the receiver.
 - Self-referential structs are not expressible in safe code; the unsafe escape is `PtrMut` (5.31), without a `Pin` wrapper.
 - A future value can be moved **before** it is awaited or handed to `spawn`/`race`/`timeout` (it has not started yet); the checker rejects moving a future that has been polled, which can only happen inside the runtime.
 
@@ -2275,13 +2327,13 @@ Early questions (all decided):
 - **O64** *`Sized` is back (5.18):* a prelude marker trait; type parameters are `Sized` unless `T: ?Sized`; `This` is `?Sized` in traits; `where This: Sized` marks a method as concrete-only and removes it from trait objects. Supersedes the `Sized` part of O54.
 - **O65** *Iteration shorthand (5.7):* `[for iter]` is `[for el in iter => el]`, also as `new dyn[for iter]` and `Type.[for iter]`.
 - **O66** *`extern "C" ( .. )` blocks (5.21):* foreign functions are declared in a block, not by `#[extern]` on a bodiless function; the symbol is the unmangled name and `#[extern(name("sym"))]` renames it; `unsafe` is optional and per function, **safe is the default**; `extern` is a keyword.
-- **O67** *Async (5.22), reworked from the earlier Sol draft:* built-in runtime (`async main`), explicit `async`, postfix `.await`, structured `task { }` / `spawn { }` returning `Task<T>` (awaited inside its scope, no detached spawns, `handle.await` is `Res<T, PanicInfo>`), `task.block { }` from sync code, async channels, cooperative `cancel()`, no actors, **no `select`** (library `timeout` and `race` instead). `task spawn async await` are keywords; threads start with `thread.start`.
+- **O67** (`task.block` renamed by O127) *Async (5.22), reworked from the earlier Sol draft:* built-in runtime (`async main`), explicit `async`, postfix `.await`, structured `task { }` / `spawn { }` returning `Task<T>` (awaited inside its scope, no detached spawns, `handle.await` is `Res<T, PanicInfo>`), `task.block { }` from sync code, async channels, cooperative `cancel()`, no actors, **no `select`** (library `timeout` and `race` instead). `task spawn async await` are keywords; threads start with `thread.start`.
 - **O68** *FFI callbacks:* the type `extern "C" Fn(A) R`; capture-free function items coerce at annotated sites, closures never; context is a manual `PtrMut<u8>` (5.21).
 - **O69** *Literals and bindings:* `&[a, b]` for a slice, no implicit array-to-slice coercion, empty `[]` typed by context (5.7); unused bindings warn unless named `_x`, which still lives to the end of the scope (4.1).
 - **O70** *Field assignment:* allowed in the declaring file; elsewhere only with `mut(this)` / `mut(crate)`; `pub` is for reading (2.6).
 - **O71** *Function shorthand in variant blocks (5.8):* a variant block whose whole body is one bare function path applies it to the payload (`res.Err{panic}`); values stay values; arity is checked.
 - **O72** *`select` removed:* racing is the library functions `timeout` and `race`; the `select` keyword is gone (5.22).
-- **O73** *Async loose ends (5.22):* a task cancelled with `handle.cancel()` and then awaited gives `Err(PanicInfo)` whose `isCancelled()` is true (no extra variant; a cancelled task never produces a value); `#[test]` and `#[bench]` functions may be `async` and run inside the test runtime's `task.block`; `timeout` on a future that was already finished returns `Ok` even if the limit is zero.
+- **O73** *Async loose ends (5.22):* a task cancelled with `handle.cancel()` and then awaited gives `Err(PanicInfo)` whose `isCancelled()` is true (no extra variant; a cancelled task never produces a value); `#[test]` and `#[bench]` functions may be `async` and run inside the test runtime's `task.blocking`; `timeout` on a future that was already finished returns `Ok` even if the limit is zero.
 
 - **O74** *Slice and array patterns (5.23):* `[a, b]`, `[first, ..rest]`, `[.., last]`; one `..` per pattern; rest binds a slice; lengths count for exhaustiveness.
 - **O75** *Literals (5.24):* numeric suffixes `1u8`, exponent floats without a dot (`2e9`) but never `1.` or `.5`, fixed escape list, `\u{..}`, raw strings `r#".."#`, strings span lines, `char` is a scalar, `str` slices by byte range, no `s[i]`.
@@ -2342,9 +2394,16 @@ Early questions (all decided):
 - **O124** *`#[pass]` replaces `#[?]`:* attribute names are always identifiers; the fault is `MisplacedPassAttribute` (5.11, 5.15).
 - **O125** *Reviewed and kept:* the compact impl `impl Len len(..) => ..` and the method block after a declaration `struct X(..)::{..}` (readable shorthands with the same logic as the long forms), `limit` on `for`, `move Fn{}`, field `mut(this)` / `mut(crate)`, and `is not`.
 
+- **O126** *Limited types (2.10):* `type Percent := u8 limit 0..=100`; `limit` appears only at the end of a type declaration (not a type expression), on an integer or `char` base, with literal or constant bounds.
+  The type is structural, conceptually `Limit<u8, 0..=100>`: two declarations with the same bounds are aliases of one type, and `distinct` makes a nominal one. `tryFrom` is the only way in (no cast, no literal conversion), the base cast `u8.(p)` the way out; no arithmetic or bit operators, but comparisons, `match` with range-aware exhaustiveness
+  and the implicit traits; the values outside the range are niches. `limit` on a `for` loop stays.
+- **O127** *`task` and `spawn` stay keywords (5.22);* the sync-side entry is renamed `task.blocking { }` (fault `TaskBlockingInAsync`). The library form (`scope(Fn{s => s.spawn(..)})`) was rejected: it needs async closures,
+  changes what `return` and `?` mean in the body, and puts scope lifetimes in signatures.
+
+- **O128** *Async closures (5.22):* `async Fn{..}` with the type `async Fn(A) R` (`R` is the awaited result; also `async FnMut` / `async FnOnce`), spelled like `extern "C" Fn`; `async move Fn{..}`;
+  async function items are `async Fn` values. No `async { }` blocks: `std.task` functions take `impl IntoFuture<T>`, implemented by futures and `async FnOnce() T`, so inline work is an async closure.
+
 **Open, to discuss later:**
 
-- **`limit` on types:** reuse `limit` for range-restricted types, `type NonZeroU8 := u8 limit 1..=255` (what it checks, where, and how it relates to `distinct` and niches is still open).
-- **`task` / `spawn`:** keywords as in 5.22, or library functions on a scope (`scope(Fn{s => s.spawn(..)})`).
-- Everything else raised so far is decided (O1 to O125). 5.15 to 5.21 are exercised in `testMol/test_syntax/tour` (never compiled); new questions go here.
+- Nothing. Everything raised so far is decided (O1 to O128). 5.15 to 5.21 are exercised in `testMol/test_syntax/tour` (never compiled); new questions go here.
 
