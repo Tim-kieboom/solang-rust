@@ -1,47 +1,42 @@
-//! A tour of sol syntax. Every folder under `src/` is a package that shows one kind of syntax:
-//!
-//! - `items`: functions, methods, casts, globals, type declarations, structs, unions, enums, traits
-//! - `types`: references, slices, lifetimes, generics, function types
-//! - `statements`: declarations, assignments, returns, nested functions, terminators
-//! - `expressions`: literals, operators, calls, postfix, control flow, constructors, closures, variants
-//! - `patterns`: `match`, `is` and destructuring
-//! - `attributes`: doc comments, attributes, test and benchmark files
-//! - `advanced`: syntax that is parsed but not supported yet (impl, unsafe, compile-time, extern, async)
+// calc: a tiny calculator language, written to exercise the sol grammar (see NOTES.md).
 
-// every import form: a package, a group, `this`, `as`, a glob, a re-export
-// import (
-//     crate.items
-//     crate.items.{this, Data, Color as Colour}
-//     crate.types
-//     crate.statements.*
-//     crate.expressions.{this, pick as choose}
-// )
-// import .patterns
-// import crate.attributes as docs
-// pub import .advanced
-// pub(crate) import crate.items.{Shape}
-import crate.simple
+import (
+    crate.{parser.parse, eval.Env}
+    std.env
+)
 
-// globals are always `const`
-const global := 1
-pub const NAME &str := "main"
+// How many decimals to print: validated once, at the edge, then trusted (GRAMMAR 2.10).
+pub type Precision := u8 limit 0..=10
 
-pub main() {
-    total := items.addBlock(1, 2)
-    tripled := items.scaled(total, by: 3)
-    greeting := f"{NAME}: {total} {tripled}"
-    items.greet(greeting)
+const DEFAULT_PRECISION := 4
 
-    lines := ["a", "b"]
-    for index, line in lines {
-        print(f"{index}: {line}")
+const PROGRAM := "
+let r = 2
+let area = pi() * r ^ 2
+area
+max(area, sqrt(2))
+"
+
+pub main() Res<none, str> {
+    digits := uint.(readPrecision()?)                       // out of a limited type: the base cast, then widen
+    program := parse(PROGRAM)->Err{ f"parse error: {it}" }?
+    mut calc := Env.make()                                  // not `env`: that would hide the import `std.env` (ShadowedName)
+    values := calc.run(&program)->Err{ f"error: {it}" }?
+    for i, v in values {
+        println(f"[{i}] {v:.{digits}}")
     }
+    Ok
+}
 
-    result := match total {
-        0 => "zero",
-        1..=9 => "few",
-        _ => "many",
+// `--precision N` from the command line, else the default. The only way into `Precision` is `tryFrom`.
+readPrecision() Res<Precision, str> {
+    args [dyn]str := env.args().collect()
+    mut raw := DEFAULT_PRECISION
+    for i, arg in &args {
+        if arg == "--precision" {
+            text := args.get(i + 1).None{ return Err("--precision needs a number".copy) }
+            raw = u8.parse(text)->Err{ f"bad precision: {it}" }?
+        }
     }
-
-    return
+    Precision.tryFrom(raw).okOr(f"precision {raw} is not in 0..=10")
 }

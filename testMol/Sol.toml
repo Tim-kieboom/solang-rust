@@ -1,0 +1,5 @@
+[info]
+name = "testMol"
+kind = "bin"            # src/main.sol has `pub main`
+version = "0.1.0"
+edition = "2026"
