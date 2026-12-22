@@ -1,0 +1,5 @@
+[info]
+name = "tally"
+kind = "lib"            # src/lib.sol
+version = "0.1.0"
+edition = "2026"

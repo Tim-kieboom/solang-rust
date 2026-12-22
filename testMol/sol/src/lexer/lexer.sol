@@ -15,7 +15,7 @@ pub(crate) struct Lexer&(
         next(&mut this) ?This.Item {
             this.skipSpaces()
             if this.pos == this.src.len() { return .None }
-            .Some(this.lexOne())
+            Some(this.lexOne())                                     // not `.Some`: a line starting with `.` continues the line before (1.2)
         }
     }
 

@@ -41,6 +41,7 @@ Keywords: `as this crate where limit import pub mut copy const true false if for
 `new` is not a keyword: `new(v T) *T` is a prelude function (`alloc` level, 5.32) that puts a value on the heap; arrays are built with the array cast (`[dyn]int.[1, 2]`, 2.4).
 `dbg`, `embedStr`, `embedBytes` and `here` are prelude functions, not keywords. `move` is contextual like `Fn`: a keyword only directly before `Fn{` (5.25). An `unsafe trait` has obligations the compiler cannot check; implementing it is written `Type::unsafe impl Trait {}` (5.20, 5.31).
 `task`, `spawn`, `async` and `await` are **keywords**, reserved now even though async code arrives later (5.22), so they cannot be used as names (`ReservedKeyword`).
+`fn let loop while self Self use mod` are **reserved and never used**: they exist so that Rust spellings are always recognised (7.1, `RustSpelling`); as a name they are `ReservedKeyword`.
 Keywords are reserved everywhere, also as field and method names: Rust names such as `import`, `this` and `dyn` must be renamed.
 `This` (the enclosing type) and `Fn` (before `{`, see 5.10) are contextual. `None`, `Some`, `Ok`, `Err` are ordinary identifiers (the prelude's variants).
 
@@ -2415,6 +2416,71 @@ err  a := 1 2            // 1 fault; the next line still parses
 err  f(1,                // unclosed: 1 fault, ends at the block / file end
 ```
 
+### 7.1 Rust spellings
+
+Code written from Rust habit, by a person or an AI agent, is the most common wrong input sol will see. Every Rust spelling the table
+below lists is a **hard fault** (`RustSpelling`) whose message gives the sol spelling. Then the parser **parses the construct as if it were written in sol**,
+so the faults after it are still reported (the contract above).
+
+- **Reserved words.** `fn let loop while self Self use mod` are keywords that sol never uses. They exist so that a Rust spelling is always recognised,
+  never mistaken for a name: `let` as a variable, `use` as a function or `mod` as a field is `ReservedKeyword`. `impl ... for` needs no new word: the fault fires on `impl` followed by a path and `for`.
+- **Two kinds of fix.** Each entry is **safe** (a pure syntax rewrite with the same meaning) or **suggested** (a guess, or a change in meaning). `sol fix` rewrites the source
+  with the safe fixes; `sol fix --suggested` applies the suggested ones too. `sol check --json` lists both, with the kind, for an agent or an editor.
+- **Never a rename.** `sol fix` never renames a definition. A snake_case function, method or value name breaks O15 only as the lint `RustStyleName`, which has no fix.
+  Rewriting a *use* to an existing camelCase method (`.is_empty()` to `.isEmpty()`) is not a rename: it only fires when the snake_case name does not exist and the camelCase one does.
+- **Two levels.** The parser catches spellings by their shape (first table). Names are caught at **lookup**, only when a name does not resolve (second table): the fault there stays
+  `UnknownName` / `UnknownItem` and carries the same fix data, so nothing changes for code that defines its own `Vec` or `unwrap`. At lookup the type is known, so some fixes that would be guesses in the parser are safe.
+- **One table.** Both tables are data in the compiler, read by the parser, resolve and `sol explain RustSpelling`, and they are the Rust-to-sol page of the agent reference (section 9, open list).
+  A new entry is added when a Rust spelling turns up that the tables miss.
+
+Recognised by shape (parser):
+
+| Rust | sol | fix |
+|------|-----|-----|
+| `fn name(..)`, `pub fn`, `const fn`, `async fn` | `name(..)`, `pub name`, `const name`, `async name` | safe |
+| `let x = e`, `let mut x = e`, `let x: T = e` | `x := e`, `mut x := e`, `x T := e` | safe |
+| `let P = e else { .. }` | `v := e.None{ .. }` or a variant chain (5.8) | suggested |
+| `a: T` in a parameter list, `-> T` after it | `a T`, `T` | safe |
+| `self`, `&self`, `&mut self`, `Self` | `this`, `&this`, `&mut this`, `This` | safe |
+| `use a::b::{c, d};` | `import a.b.{c, d}` | safe |
+| `mod name;` | nothing: a folder is a package (2) | suggested (deletes the line) |
+| `impl X { .. }`, `impl Trait for X { .. }`, `impl<T> Trait for X<T>` | `X::{ .. }`, `X::impl Trait { .. }`, `X<T>::impl Trait` | safe |
+| `struct X { a: T }`, `struct X(T);`, literal `X { a: 1 }` | `struct X(a T)`, a named field, `X(a: 1)` | safe; the tuple struct is suggested (a field name is needed) |
+| `enum E { A, B(T) }` | `enum E(A, B(T))` | safe |
+| `while c { }`, `loop { }`, `while let P = e { }` | `for c { }`, `for { }`, `for e is P { }` | safe |
+| `if let P = e { }` | `if e is P { }` | safe |
+| `\|x\| e`, `\|a, b\| { .. }`, `\|\| e`, `move \|x\| e` | `Fn{x => e}`, `Fn{a, b => ..}`, `Fn{=> e}`, `move Fn{x => e}` | safe |
+| `X::name(..)`, `X::CONST` in an expression | `X.name(..)`, `X.CONST` | safe |
+| `f::<T>(..)` | `f<T>(..)` | safe |
+| `e as T` | `T.lossy(e)` (Rust's `as` meaning); prefer `T.(e)` or `T.tryFrom(e)` when the value always fits | suggested: the meaning question is the user's |
+| `<'a>` in generics | lifetimes after `&` (3.1), `LifetimeInGenerics` | safe in a function (delete it), suggested in a type |
+| `&[T]`, `[T; N]`, `()`, `!` as types | `[&]T`, `[N]T`, `none`, `never` | safe |
+| `name!(..)` | sol has no macros: `println!` → `println`, `assert_eq!` → `assertEq`, `format!("{}", x)` → `f"{x}"`, `vec![..]` → `[dyn]T.[..]` | suggested |
+| `#[derive(..)]` | nothing: implicit traits (5.14) | suggested (deletes it) |
+| `;` at the end of a line | nothing (`MisplacedSemicolon`, 1.2) | safe |
+
+Recognised at lookup (only when the name does not resolve):
+
+| Rust | sol | fix |
+|------|-----|-----|
+| `Vec<T>`, `Option<T>`, `Result<T, E>`, `Box<T>` | `[dyn]T`, `?T`, `Res<T, E>`, `*T` | safe |
+| `usize`, `isize` | `uint`, `int` | safe |
+| `String` | `str` (owned text) or `StringBuilder` (text being built) | suggested |
+| `X::new(..)` / `X.new(..)` | `X.make(..)` (O33), `[dyn]T.()` for a `Vec` | suggested |
+| `.unwrap()`, `.expect("m")` | `.Err{panic}` on a `Res`, `.None{ panic("m") }` on an `?T` | safe (the type is known) |
+| `.to_string()` | `f"{x}"` or `.copy` on a `&str` | suggested |
+| a snake_case method that does not exist (`.is_empty()`, `.push_str(s)`) | its camelCase twin when one exists (`.isEmpty()`); a method sol names differently, from the table (`.push_str(s)` → `.push(s)`) | safe for a plain case change, suggested for a different name |
+
+```
+err  fn add(a: i32, b: i32) -> i32 { a + b }      // RustSpelling ×3 (safe): add(a i32, b i32) i32 { a + b }
+err  let mut total = 0                            // RustSpelling (safe): mut total := 0
+err  xs.iter().map(|x| x * 2)                     // RustSpelling (safe): xs.iter().map(Fn{x => x * 2})
+err  n := len as u8                               // RustSpelling (suggested): u8.lossy(len), or u8.(len) / u8.tryFrom(len)
+err  names Vec<str> := Vec::new()                 // UnknownName + fix (safe): [dyn]str; RustSpelling `::` (safe) then `new` (suggested): [dyn]str.()
+err  let := 1                                     // ReservedKeyword: `let` is reserved for the Rust-spelling hint
+ok   parse_line(s &str) Res<Line> { .. }          // RustStyleName (lint): compiles; never renamed by `sol fix`
+```
+
 ---
 
 ## 8. Single source of truth
@@ -2426,6 +2492,7 @@ err  f(1,                // unclosed: 1 fault, ends at the block / file end
 | binary operator spelling, precedence, associativity | **one** table in `ast` (`BinaryOperatorKind`); the parser reads it, never keeps its own enum |
 | unary operator spelling | one table in `ast` |
 | this grammar | this file; the tests under `parser/src/**/tests` quote the `ok`/`err` examples |
+| Rust spellings and their fixes (safe / suggested) | the two tables of 7.1, kept as data in the compiler: parser, resolve and `sol explain` read them |
 | the prelude: names, traits and methods every file sees | `PRELUDE.md` (draft) |
 | serialization framework (data model, visitors) | `SERDE.md` (draft) |
 | project file, editions, features, conditional compilation, build profiles | `PROJECT.md` (draft) |
@@ -2633,10 +2700,204 @@ Early questions (all decided):
 - **O139** *Reborrow coercion for built-in pointers (5.15):* where the expected type is known (the sites of 5.18), `&&T` becomes `&T`, `&*T` becomes `&T`, and `&[dyn]T` / `&[]T` / `&[N]T` become `[&]T` (with `&mut` likewise); no user code runs, library and user `Deref` types still need `&*`, never used for generic inference. Removes `&**left`, `*name` and `&v[..]` from tree-walking code.
 - **O140** *Lifetimes after `&`, never in `<..>` (3.1):* a type declares its lifetimes after its name and generics, `&` (one hidden, `'This`) or `&['a, 'b: 'a]` (named; traits always named, `trait Visitor&['de]`), and is used as `Pair&` (all elided), `Lexer&'a` (exactly one) or `Pair&['a, 'b]`; the full form `Pair<'a, 'b>` is gone. Functions and methods declare no lifetimes: a named one is introduced by its first use in the signature (`longest(a &'a str, b &'a str) &'a str`, bounds in `where 'b: 'a`); block and impl heads may name or introduce them (`Pair&['a, 'b]::{..}`, `Config::impl Visitor&'de {..}`); a body introduces none. A lifetime used only in `Fn(..)` bounds stays higher-ranked (O93). Faults: `LifetimeInGenerics`, `LifetimeCount`, `SingleUseLifetime` (a signature lifetime used once, usually a typo); `ViewWithLifetimes` is gone. `<..>` holds only types, consts and associated-type bindings.
 - **O141** *Interleaved `spawn`, explicit `spawn.parallel` (5.22):* a plain `spawn` is concurrent, not parallel: the spawns of one `task { }` are driven with the code around them as part of the enclosing future (Rust's `join!`), on one thread, taking turns at `.await`, so they need no `Send`/`Sync` (an `Rc` or `Cell` may be shared). `spawn.parallel { }` runs on a worker thread with the old `Send`/`Sync` rules. Same `Task<T>`, same structured rules. Chosen while designing gol (reference-counted sibling of sol) so that `spawn` means the same in both languages and the common case needs no thread-safety bounds; CPU-heavy work is written `spawn.parallel`.
+- **O142** *Rust spellings (7.1):* a Rust spelling (`fn`, `let`, `x: T`, `-> T`, `|x| e`, `impl T for X`, `X::f()`, `as`, macros, `Vec`/`Option`/`String`, `.unwrap()`, ..) is a hard fault, `RustSpelling`, and the parser continues as if it were the sol spelling. `fn let loop while self Self use mod` become reserved words that sol never uses, so the hint always fires. Each table entry has a **safe** fix (same meaning, syntax only) or a **suggested** one (a guess or a change in meaning, `e as T` included); `sol fix` applies the safe ones, `sol fix --suggested` both, `sol check --json` lists both. Names are hinted only at lookup, when the name does not resolve. `sol fix` never renames a definition; snake_case names are the lint `RustStyleName`. Chosen so agents trained on Rust get one-step corrections; the tables are also the Rust-to-sol page of the agent reference.
 
 **Open, to discuss later:**
 
-Decided: O1 to O141. The sample crate `testMol` (a calculator: lexer, Pratt parser, evaluator; never compiled) exercises the core; what it raised is decided in O137 to O139.
+Decided: O1 to O142. The sample crate `testMol` (a calculator: lexer, Pratt parser, evaluator; never compiled) exercises the core; what it raised is decided in O137 to O139.
 
-- Nothing open. New questions go here.
+- Contracts, laws and property tests (C1 to C16) are a proposal in section 10, not yet decided.
+- **Later, once the language is more mature:** write one compact reference page meant for an AI agent's context window (the whole language on a few pages: syntax by example, the Rust-to-sol differences, the fault names), with code samples for code agents to learn from. The `testMol` crates (`sol`, `gol`, `tally`) are the seed of those samples; they must compile and pass first. Sol has no training data, so this page and the samples stand in for it.
+- New questions go here.
 
+
+---
+
+## 10. Proposal: contracts, laws and property tests (not decided)
+
+**Status: a proposal, not part of the grammar.** Nothing in sections 1 to 9 depends on it, and no O number is given until it is accepted; the draft decisions are numbered C1 to C16.
+The sample crate `testMol/tally` (a double-entry ledger) uses all of it; what it raised is C11 to C16.
+It came out of a discussion on making sol easier to write and check for AI agents: an agent states what a function should do in a form the machine checks, and the same
+statement is reused by every rung of a testing ladder.
+
+| rung | what | status |
+|-----:|------|--------|
+| 1 | example tests: `#[test]`, doc tests | decided (2, 5.11) |
+| 2 | snapshot tests: `assertSnapshot(x)`, `sol test --update` rewrites the expected value in the source | tooling, open |
+| 3 | property tests: `#[property]` with generated parameters | this section |
+| 4 | contracts: `requires`, `ensures`, `invariant`, trait `law`s | this section |
+| 5 | bounded checking: `sol check --bounded` tries every input up to a size | tooling, open |
+| 6 | proofs: `sol prove` exports a function and its contracts as Lean goals (sol lowers to Rust; Aeneas translates safe Rust to Lean); the proofs live in `proofs/*.lean`, sol gets no proof syntax | tooling, open |
+
+### 10.1 Purity is `const`
+
+There is no `pure` keyword. A `const` function is already deterministic and sandboxed (5.29: no IO, no threads, no `unsafe`, no randomness, no clock) and may allocate,
+so `const` is the purity marker. Methods of `Cell`, `RefCell`, atomics and `Mutex` are not `const`.
+
+- **Impls** say they are const, as today: `Point::impl const Ord {..}` (2.3). An implicit impl (5.14) is const when the impls of all its fields are.
+- **Bounds** may demand it: `T: const Ord`. New in `bound`: `[ 'const' ] type`.
+- The trait declaration is never marked: whether an impl is const is the impl's choice.
+- **Closures.** A closure is `const`-callable when its body only calls `const` functions and captures nothing by `&mut`; that is checked where it is passed to a `const Fn` bound, so `xs.iter().any(Fn{p => p.contains(d)})` works in a contract. The prelude makes iterator adaptors and the read and local-mutation methods of `[dyn]T`, `str`, `Map` and `Set` `const`.
+- **Spreading.** Every query a contract uses must be `const`, and so must what those call (in `testMol/tally`, eleven methods, one of them `&mut this`). The lint `CouldBeConst` flags a `pub` function whose body would pass as `const`, so an agent gets the hint before the contract fails to compile.
+
+### 10.2 Function contracts
+
+```
+function    = [attribute*] [vis] [modifier] IDENT [generics_def] '(' params ')' [type] [where_clause] contract* body
+contract    = 'requires' [ '.' 'debug' ] expr | 'ensures' expr      // `requires`, `ensures` are contextual: special only here
+```
+
+The same `contract*` goes before the body of `method`, `method_in_block` and `method_sig_or_default` (a required trait method may have contracts and no body).
+
+- **Clauses** come after the `where_clause`, one per line; terminator rule 5 (1.2) extends to them: `requires` and `ensures` may start the next line. Several clauses are joined with `&&`.
+- **Block body.** A function with contracts must have a block body (`ContractNeedsBlock`); `add(a int) int requires a < 10 => a + 1` is rejected, the clause and an expression body would run together.
+- **Pure.** A contract may only call `const` functions (`ContractNotConst`). A trait method called in a contract needs a `const` impl; the contract **implies** that bound:
+  `sort<T: Ord>(xs &mut [dyn]T) ensures xs.isSorted()` has the bound `T: const Ord` without writing it, and a caller with a non-const `Ord` gets `NotConstImpl` naming the contract.
+- **`result`** names the return value inside `ensures` (contextual, like `it`). Outside `ensures` it is an ordinary name; a parameter named `result` in a function with `ensures` is `ShadowedName`.
+- **`old(e)`** in `ensures` evaluates `e` when the function is entered and keeps the value. `e` may be anything `Clone` (implied `const Clone`); `old` outside `ensures` is `OldOutsideEnsures`.
+- **`implies`** is a new binary-only operator (a reserved word, like `is`) with the lowest precedence of the boolean operators: a new level between 0 (ranges) and 1 (`||`),
+  right-associative, usable in any expression. A line may start with it (rule 3 of 1.2). `a implies b` is `!a || b` and **short-circuits** like `||`: the right side is evaluated only when the left is true, so `result is Some(m) implies m.cents == a + b` never computes an overflowing `a + b`. Names bound by an `is` pattern on the left are in scope on the right, as with `&&`.
+- **A contract that panics** (`xs[i]` out of range inside an `ensures`) is a contract failure, reported like a false contract.
+- **Contracts inside contracts are checked.** A function called while a contract is evaluated has its own contracts checked too (unlike Eiffel), so a bad value is caught by the first contract that touches it. To end recursion, a function's contracts are not checked again while one of its own contracts is being evaluated (`contains` whose `ensures` calls `contains` runs that inner call unchecked).
+
+```
+ok   binarySearch<T: Ord>(xs &[]T, key &T) ?uint
+         requires.debug xs.isSorted()
+         ensures result is Some(i) implies xs[i] == *key
+     { .. }
+ok   sort<T: Ord>(xs &mut [dyn]T)
+         ensures xs.isSorted()
+         ensures xs.isPermutationOf(old(xs))
+     { .. }
+ok   pub parse(text &str) Res<Value>
+         requires text.len() < 1 << 30
+     { .. }
+err  inc(a int) int requires a < 10 => a + 1                 // ContractNeedsBlock
+err  log(x int) int ensures logged(x) { x }                   // ContractNotConst: `logged` is not const
+err  sum(xs &[]int) int requires old(xs.len()) > 0 { .. }     // OldOutsideEnsures
+```
+
+### 10.3 When contracts run
+
+| build | checked |
+|-------|---------|
+| `sol test` (and property tests) | every contract, also those that use `old` and `invariant.test` |
+| debug | every contract that does not use `old`, except `invariant.test` |
+| release | only `requires` on `pub` functions; `requires.debug`, `ensures` and `invariant` are off |
+
+`requires` guards a caller, so a public one stays on in release; `ensures` and `invariant` check the function's own code, which the tests already exercised.
+`requires.debug` is the escape hatch for a precondition that costs more than the function (`isSorted` on an O(log n) search). A failed contract panics with the clause, its location and, for a `requires`, the caller's location (5.34).
+The optimizer never assumes a contract.
+
+### 10.4 Type invariants
+
+```
+struct      = [vis] 'struct' IDENT [generics_def] [ view_def ] '(' sep(field, ',') ')' invariant* [ '::' method_block_body ]
+invariant   = 'invariant' [ '.' 'test' ] expr                  // contextual; may start the next line
+```
+
+```
+ok   struct SortedVec<T: Ord>(items [dyn]T)
+         invariant items.isSorted()
+     ::{ pub len(&this) uint => this.items.len() }
+ok   struct Ledger(balances Map<AccountId, Totals>, entries [dyn]Entry)
+         invariant grandTotal(&balances).isZero()
+         invariant.test balances == replay(&entries)      // O(entries): only under `sol test`
+```
+
+After `invariant` clauses, terminator rule 5 (1.2) lets the trailing `::` of a method block start the next line, so a type with an invariant keeps the usual `)::{ .. }` shape.
+
+- The expression sees the fields by name and follows the rules of 10.2 (const only, implied bounds). Invariants exist on structs and enums of sol only, not in gol (GOL.md).
+- **When.** Fields can only be assigned in their own package (O132), so the invariant is checked when control leaves the package: at the end of each `pub` function or method
+  of the defining package that built the value or held a `&mut` to it. Private helpers may break it in between.
+  A trait impl method counts as `pub` here: control leaves the package through it (`Arbitrary`, `Combine`, `Display` impls).
+- **No leaks.** A `pub` function of the defining package may not return a `&mut` into a field the invariant reads (`InvariantLeak`); a `&` is fine.
+- **No literals from outside.** A struct literal of a type with an invariant is allowed only in its defining package (`InvariantLiteral`), whatever the fields' visibility: control never enters the package for a literal, so nothing would check it. Other code builds the value through a constructor, as a limited type is built only through `tryFrom`.
+- **`invariant.test`** is checked only under `sol test`, like a contract that uses `old`: for an invariant that costs more than the methods it guards (replaying a ledger's history at the end of every `post` makes n posts O(n²) in a debug build).
+
+```
+err  SortedVec<T>::pub itemsMut(&mut this) &mut [dyn]T => &mut this.items     // InvariantLeak
+err  backwards := Period(start: 9, end: 1)        // in another package: InvariantLiteral (`Period` has `invariant start < end`), use `Period.make(9, 1)`
+ok   SortedVec<T>::pub items(&this) &[]T => &this.items
+```
+
+### 10.5 Trait contracts and laws
+
+```
+trait_item  = method_sig_or_default | assoc_const | 'type' IDENT [ ':' bound ('+' bound)* ] [ ':=' type ] | law     // 2.9 plus `law`
+law         = 'law' IDENT '(' params ')' block                // contextual inside a trait
+```
+
+- **Inherited.** An impl of a trait method keeps the trait's `requires` and `ensures`. It may add `ensures`; adding a `requires` is `ImplStrengthensRequires`.
+- **Laws** relate several calls or values. A law's parameters are generated (10.6) and its body may use `assert*` (O49 makes them test-only; a law is compiled only in test builds).
+  `sol test` runs every law against every impl in the crate, and against the impls of other crates' traits for this crate's types.
+
+```
+ok   trait Ord: Eq {
+         cmp(&this, other &This) Ordering
+         law transitive(a This, b This, c This) {
+             assert((a <= b && b <= c) implies a <= c)
+         }
+     }
+ok   trait Stack<T> {
+         push(&mut this, x T)
+             ensures this.len() == old(this.len()) + 1
+     }
+```
+
+A law over a **partial** operation states where it holds. With checked sums `combine(&this, other &This) ?This` is associative only where both groupings fit (`(MAX + 1) + -1` overflows, `MAX + (1 + -1)` does not), so the law reads `(left is Some(_) && right is Some(_)) implies left == right`; a saturating sum would break it outright.
+
+The prelude would ship laws for `Eq` (reflexive, symmetric, transitive), `Ord` (total order, agrees with `Eq`), `Hash` (equal values hash equal), `Clone` (the clone equals the original)
+and `Display`/`FromStr` (round trip, where both exist). They would go in PRELUDE.md once this is accepted.
+
+### 10.6 Property tests
+
+```
+ok   #[property]
+     insertKeepsSorted(v SortedVec<int>, x int) {
+         v.insert(x)                  // the contracts and the invariant are the assertions
+     }
+```
+
+- A `#[property]` function in a test file takes parameters; the harness calls it with generated values (default 100 cases, `#[property(cases: 1000)]`), shrinks a failing case
+  to a small one and prints the seed; `sol test --seed n` replays it.
+- **Generators** come from `Arbitrary`. Its implicit impl (5.14) fills fields at random for plain types; for a type with an invariant and for a limited type (2.10) it builds
+  values through the type's `pub` constructors and `&mut` methods in a random sequence, so every value is valid by construction. A type with neither has no generator (`NoGenerator`). A hand-written `Arbitrary` impl overrides both.
+- **Size.** Generated collections and integers grow with the case number up to a size, default 100 (`#[property(maxSize: 1000)]`): an integer is in `-size..=size` unless the type's range is smaller, a `[dyn]T` has at most `size` elements. A limited type is generated in its whole range; give it a real bound (`u32 limit 1..=1000`, not `1..`) when the code allocates per unit.
+- **`requires` filters.** A generated input that fails the tested function's `requires` is skipped; more than a cap (default 1000 skips per test) fails the test with `TooManyRejects`.
+  Building through the `pub` API counts too: a constructor that returns `None` or `Err` is a reject. `TooManyRejects` names the type whose constructor or `requires` rejected most and suggests a hand-written `Arbitrary` (a balanced `Entry` almost never comes out of random lines).
+- `sol test` also fuzzes every function with contracts that all its parameter types can generate, unless marked `#[noFuzz]`.
+
+### 10.7 Faults
+
+| fault | when |
+|-------|------|
+| `ContractNeedsBlock` | a function with contracts has an expression body |
+| `ContractNotConst` | a contract calls a non-`const` function |
+| `NotConstImpl` | a type used for `T` has a non-const impl of a trait a `const` bound (written or implied) demands |
+| `OldOutsideEnsures` | `old(..)` outside an `ensures` |
+| `InvariantLeak` | a `pub` function returns `&mut` into a field an invariant reads |
+| `InvariantLiteral` | a struct literal of a type with an invariant outside its defining package |
+| `CouldBeConst` | (lint) a `pub` function whose body would pass as `const` |
+| `ImplStrengthensRequires` | a trait impl adds a `requires` |
+| `NoGenerator` | a property test or law needs a value of a type with no `Arbitrary` |
+| `TooManyRejects` | (test failure) too many generated inputs failed a `requires` |
+
+### 10.8 Draft decisions
+
+- **C1** Purity is `const`; no `pure` keyword (10.1).
+- **C2** `const` on impls and on bounds (`T: const Ord`), never on the trait; a contract implies the `const` bounds it needs (10.1, 10.2).
+- **C3** `requires`, `requires.debug`, `ensures` clauses after the `where_clause`; `result`; a block body is required (10.2).
+- **C4** `implies`, a reserved binary operator between ranges and `||`, right-associative (10.2).
+- **C5** `old(e)` for anything `Clone`; contracts that use `old` run only under `sol test` (10.2, 10.3).
+- **C6** Release keeps only `pub` `requires`; a panicking contract is a contract failure; the optimizer never assumes a contract (10.3).
+- **C7** `invariant` on sol types, checked when control leaves the defining package; `InvariantLeak`; not in gol (10.4).
+- **C8** Trait method contracts are inherited; an impl may add `ensures`, not `requires` (10.5).
+- **C9** `law` items in traits, run by `sol test` against every impl; the prelude ships laws for its core traits (10.5).
+- **C10** `#[property]` tests; `Arbitrary` built through the `pub` API for invariant and limited types, hand-written impls override; `requires` filters with a cap (10.6).
+- **C11** *From `testMol/tally`:* a struct literal of a type with an invariant only in its own package (`InvariantLiteral`); trait impl methods count as `pub` for the invariant check (10.4).
+- **C12** Contracts are checked while another contract is evaluated, except a function's own contracts inside its own contract (10.2).
+- **C13** `const` closures (checked at the `const Fn` bound), a `const` prelude for iterators and collections, and the lint `CouldBeConst` (10.1).
+- **C14** `invariant.test` for invariants that cost more than the methods they guard; after `invariant` clauses the trailing `::` may start the next line (10.4).
+- **C15** Generators have a size (default 100, `#[property(maxSize: ..)]`); a failing constructor is a reject; `TooManyRejects` names the type and suggests a hand-written `Arbitrary` (10.6).
+- **C16** `implies` short-circuits; laws over partial operations guard with `implies` (10.2, 10.5).
