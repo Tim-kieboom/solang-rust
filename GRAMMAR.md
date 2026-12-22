@@ -2707,6 +2707,7 @@ Early questions (all decided):
 Decided: O1 to O142. The sample crate `testMol` (a calculator: lexer, Pratt parser, evaluator; never compiled) exercises the core; what it raised is decided in O137 to O139.
 
 - Contracts, laws and property tests (C1 to C16) are a proposal in section 10, not yet decided.
+- Capabilities (K1 to K10: capability values, `holds` on types, grants for the five escape hatches, a sandboxed `build.sol`) are a proposal in section 11, not yet decided.
 - **Later, once the language is more mature:** write one compact reference page meant for an AI agent's context window (the whole language on a few pages: syntax by example, the Rust-to-sol differences, the fault names), with code samples for code agents to learn from. The `testMol` crates (`sol`, `gol`, `tally`) are the seed of those samples; they must compile and pass first. Sol has no training data, so this page and the samples stand in for it.
 - New questions go here.
 
@@ -2901,3 +2902,142 @@ ok   #[property]
 - **C14** `invariant.test` for invariants that cost more than the methods they guard; after `invariant` clauses the trailing `::` may start the next line (10.4).
 - **C15** Generators have a size (default 100, `#[property(maxSize: ..)]`); a failing constructor is a reject; `TooManyRejects` names the type and suggests a hand-written `Arbitrary` (10.6).
 - **C16** `implies` short-circuits; laws over partial operations guard with `implies` (10.2, 10.5).
+
+---
+
+## 11. Proposal: capabilities (not decided)
+
+**Status: a proposal, not part of the grammar.** Nothing in sections 1 to 10 depends on it; the draft decisions are numbered K1 to K10.
+The question it answers: when an AI agent (or a dependency) writes a function, what can that function touch? The answer should be in the
+signature, and the language should guarantee it without a new kind of type rule. If accepted, PRELUDE.md (`std.fs`, `std.net`, `std.env`,
+`std.time`, randomness), PROJECT.md (`[capabilities]`, the `build.sol` sandbox), GOL.md and the samples change with it; none of them do yet.
+
+### 11.1 Capabilities are values
+
+There is no ambient file system, network, process, environment, clock or randomness. `main` receives them, and a function can only use what it is handed:
+
+```
+pub main(sys System) Res<none, str> {
+    data := sys.fs.dir("data")?                       // a `Dir` that cannot leave data/
+    mut store := Store.open(data)?
+    serve(sys.net.listen(8080)?, &mut store, &sys.clock)
+}
+
+fetch(net &Net, url &str) Res<str, NetFault> { .. }   // without a `&Net` a function cannot connect
+parse(text &str) Res<Line, LineFault> { .. }          // no capability in the signature: touches nothing
+```
+
+- **Kinds.** `System` has one field per kind: `fs Fs`, `net Net`, `process Process`, `env Env`, `clock Clock`, `rng Rng`. The kind names `fs net process env clock rng` are what markers and grants use.
+- **Narrowing.** A capability hands out smaller ones: `fs.dir(path) Res<Dir>`, `dir.readOnly() ReadDir`, `net.only(host) Res<Net>`, `env.only(["HOME", "PORT"]) Env`. A narrowed capability can never be widened again.
+- **No forging.** Capability types are prelude types marked `#[capability(kind)]` (an attribute only the std crates may use, `CapabilityAttribute` elsewhere). They have no public constructor, no `Default`, no `Arbitrary`, no base cast and no `Deserialize`. They may be `Clone`: copying a right shares it, it does not create a new one.
+  The only ways to get one without being handed it are `unsafe` and the other escape hatches (11.3).
+- **Ambient, needing nothing:** `println`, `eprintln`, `dbg`, allocation, `panic`, threads, `task` and `spawn`.
+- **`const`** functions cannot take or reach a capability (5.29 already has no IO, clock or randomness), so `const` stays "touches nothing".
+
+### 11.2 The `holds` marker
+
+A type that contains a capability says so. A reviewer then reads `save(store &Store)` as "may touch files" without opening `Store`.
+
+```
+struct      = [vis] 'struct' IDENT [generics_def] [ view_def ] '(' sep(field, ',') ')' [ holds ] invariant* [ '::' method_block_body ]
+enum        = .. ')' [ holds ] [ '::' method_block_body ]          // after the variant list, as for structs
+holds       = 'holds' sep(IDENT, ',')                               // contextual; the kinds of 11.1
+```
+
+```
+ok   pub struct Store(dir Dir, index Map<str, uint>) holds fs
+ok   pub struct App(store Store, clock Clock) holds fs, clock
+ok   struct Cache(dir Dir)                               // not `pub`: `holds fs` is inferred
+err  pub struct Store(dir Dir)                           // MissingHolds: fix (safe) adds `holds fs`
+err  pub struct Name(text str) holds net                 // HoldsMismatch: holds no `Net`
+```
+
+- **Written on `pub` types, inferred on the rest.** On a `pub` type the marker must be exactly what its fields hold (`MissingHolds`, `HoldsMismatch`; `sol fix` corrects both, a safe fix).
+  On other types it is inferred. A **generic** type holds what its arguments hold (`[dyn]Dir` holds `fs`, `?Clock` holds `clock`); nothing is written for it.
+- **Closures and `dyn` stay opaque.** A field or parameter of type `Fn(..)` or `dyn Trait` counts as holding nothing: whoever passes a closure grants what it captured,
+  which is the object-capability model. The docs mark such parameters "opaque".
+- **Per function.** `sol doc`, hover and `sol check --json` show for every function what its parameters and `this` can reach (`save: fs`, `run: fs, net, clock`).
+  Nothing is written on functions: the signature already names the types.
+
+### 11.3 Grants: the five escape hatches
+
+In safe sol code authority follows the values, so a dependency cannot reach the network unless it is handed a `&Net`. What it can do without
+being handed anything are the escape hatches, and those are what `Sol.toml` grants:
+
+| hatch | what it allows |
+|-------|----------------|
+| `unsafe` | `unsafe` blocks and functions (5.12): forge a capability, call the OS directly |
+| `ffi` | `extern "C"` blocks (5.21) |
+| `rust` | Rust crates (5.44): Rust has ambient `std::fs` and `std::net` |
+| `build` | a `build.sol` script (11.4) |
+| `ambient` | `System.ambient() System` anywhere in the crate: the whole `System` without being handed it, for scripts and apps |
+
+```toml
+[capabilities]
+self = ["ambient"]                                   # this crate; `sol new --bin` writes this line
+
+[dependencies]
+json   = "1.0"                                       # safe sol only: no grant needed
+zstd   = { version = "0.4", allow = ["ffi"] }
+sqlite = { version = "2", allow = ["ffi", "build"] }
+tokio  = { rust = "1", allow = ["rust"] }
+
+[grants]
+cc = ["build"]                                       # an indirect dependency (through sqlite) gets its grant here
+```
+
+- **Default: none**, for dependencies and for the crate itself, with one exception: a `kind = "bin"` crate has `ambient` unless its `[capabilities] self` list leaves it out.
+  `sol new --bin` writes the line, so it is visible and one deletion away from a fully capability-based program; the API does not change, because the types are the same.
+- **Every crate in the build graph** that uses a hatch needs the grant in the **root** crate's `Sol.toml` (under its dependency, or under `[grants]` for an indirect one).
+  A missing one is `MissingGrant`, naming the crate, the hatch, the first use and the dependency path. A library that wants `ambient` needs `allow = ["ambient"]` like any other hatch.
+- **Not a dialect.** Ambient code uses the same capability types; it only gets them from `System.ambient()` instead of from `main`. There is one language and one standard library.
+
+### 11.4 `build.sol` is sandboxed
+
+A granted build script runs sandboxed: it reads its own crate folder (read only), writes only its output folder, sees only `SOL_*` environment variables and has no network.
+It may run the tools its `Sol.toml` lists (`[build] tools = ["cc"]`), which inherit the sandbox. Anything wider is a separate grant: `build-net`, `build-fs`.
+How the sandbox is enforced on each operating system is open (tooling).
+
+### 11.5 Tests
+
+- A `#[test]`, `#[property]` or `#[bench]` function may take capability parameters, and the harness supplies them: a **fake `Clock`** (it starts at a fixed time and moves only when the test advances it
+  or sleeps on the test runtime), a **seeded `Rng`** (the seed is printed, `sol test --seed n` replays it), and a fresh temporary `Dir` per test.
+- Real `net`, `env` and `process`, and the real clock, need `#[real(net)]`, `#[real(clock)]` and so on on the test. In a crate with `ambient`, `System.ambient()` in a test is the real thing, so tests prefer parameters.
+- With the fake clock and seeded randomness, async tests on the test runtime replay exactly from the seed.
+
+```
+ok   #[test]
+     sessionExpires(clock &mut FakeClock, dir Dir) {
+         mut store := Store.open(dir).Err{panic}
+         store.login("ann", clock)
+         clock.advance(31.min())
+         assert(!store.isLoggedIn("ann", clock))
+     }
+```
+
+### 11.6 gol
+
+gol has the same model and the same types; a gol `bin` crate also starts with `ambient`, which suits the audience gol is for. A `shared struct` holding a capability carries the marker like any type.
+
+### 11.7 Faults
+
+| fault | when |
+|-------|------|
+| `MissingHolds` | a `pub` type holds a capability its `holds` does not list |
+| `HoldsMismatch` | a `pub` type's `holds` lists a kind it does not hold |
+| `MissingGrant` | a crate uses `unsafe`, `ffi`, a Rust crate, `build.sol` or `System.ambient()` without the grant in the root `Sol.toml` |
+| `CapabilityAttribute` | `#[capability(..)]` outside the std crates |
+| `BuildSandbox` | (build failure) a build script touched something outside its sandbox |
+
+### 11.8 Draft decisions
+
+- **K1** Capabilities are values: `main(sys System)`, no ambient `fs`, `net`, `process`, `env`, `clock` or `rng`; rights narrow and never widen; no forging outside the escape hatches (11.1).
+- **K2** Ambient: printing, allocation, panics, threads and tasks (11.1).
+- **K3** `holds` on types: written and checked on `pub` types, inferred on the rest, computed for generic types; `sol fix` corrects it (11.2).
+- **K4** Closures and `dyn` stay opaque: passing a closure grants what it captured (11.2).
+- **K5** Nothing is written on functions; tools show what each function can reach from its parameter types (11.2).
+- **K6** `Sol.toml` grants the escape hatches `unsafe`, `ffi`, `rust`, `build`, `ambient`; none by default, for the crate itself too; all grants live in the root crate (11.3).
+- **K7** `ambient` (`System.ambient()`) is granted by default in `bin` crates, and `sol new --bin` writes it; capabilities are optional for apps and scripts without making a dialect (11.3).
+- **K8** `build.sol` runs sandboxed; wider access is `build-net` / `build-fs` (11.4).
+- **K9** Tests get a fake `Clock`, a seeded `Rng` and a temporary `Dir` as parameters; real ones need `#[real(..)]` (11.5).
+- **K10** gol shares the model (11.6).
