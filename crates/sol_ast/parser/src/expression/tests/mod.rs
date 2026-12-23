@@ -438,6 +438,15 @@ fn a_named_argument_without_a_value_takes_the_variable() {
 }
 
 #[test]
+fn a_trailing_rest_argument_follows_named_ones() {
+    // `Data(text:, value: 2, ..)`: the left-out fields take their defaults (GRAMMAR 5.7)
+    assert_eq!(ok("This(email:, ..)"), "(call This email:email (.. _ _))");
+    assert_eq!(ok("Data(a: 1, b: 2, ..)"), "(call Data a:1 b:2 (.. _ _))");
+    let (_, _, faults) = parse("Data(a: 1, 2)");
+    assert!(faults[0].contains("positional"), "{faults:?}");
+}
+
+#[test]
 fn overflow_operators_bind_like_their_base_operator() {
     assert_eq!(ok("a +% b *% c"), "(+% a (*% b c))");
     assert_eq!(ok("a +| b -| c"), "(-| (+| a b) c)");

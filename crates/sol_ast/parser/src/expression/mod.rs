@@ -710,6 +710,18 @@ fn argument<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
     }
 
     let start = parser.cursor().span();
+    // `..` alone, last: the left-out fields take their defaults, `Data(text:, ..)` (GRAMMAR 5.7)
+    if *order == ArgumentOrder::Named && at_rest_marker(parser.cursor()) {
+        let span = parser.cursor().bump().span;
+        let kind = ExpressionKind::Range {
+            start: None,
+            end: None,
+            inclusive: false,
+        };
+        let value = parser.alloc_expression(Spanned::new(kind, span));
+        return Ok(Argument { name: None, value });
+    }
+
     let value = expression(parser)?;
     if *order == ArgumentOrder::Named {
         let kind = FaultKind::PositionalAfterNamed;
@@ -717,4 +729,13 @@ fn argument<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
     }
 
     Ok(Argument { name: None, value })
+}
+
+/// A `..` followed by the end of the argument list.
+fn at_rest_marker(cursor: &mut FaultCursor) -> bool {
+    cursor.at_symbol(Symbol::Range)
+        && matches!(
+            cursor.nth(1).kind,
+            TokenKind::Symbol(Symbol::Comma | Symbol::RoundClose)
+        )
 }
