@@ -1,7 +1,13 @@
+#![strict(careful)]
 // The ledger: accounts, balanced entries, and the balances they add up to.
 //
 // Three invariants stack up here: `Totals` never stores a zero, an `Entry` sums to zero, and the
 // balances of a `Ledger` sum to zero. Each is checked when control leaves this package (GRAMMAR 10.4).
+//
+// This package is `careful` (12.3): no panic without a message, no `a[i]`, no unproven
+// divisor, no lossy cast, lints are errors, and release builds panic on overflow instead of wrapping
+// (the profile in `Sol.toml`, for the whole crate: S18). Plain `+` is still allowed: overflow is checked,
+// not banned. Only the functions contracts and invariants call are `const` (`CouldBeConst` is a warning, S17).
 
 import crate.{money.{Cents, Currency, Money}, combine.Combine}
 
@@ -27,7 +33,7 @@ Totals::{
         ensures result implies this.get(m.currency) == old(this.get(m.currency)) + m.cents
         ensures !result implies *this == old(this.clone())
     {
-        sum := this.get(m.currency).checkedAdd(m.cents).None{ return false }
+        sum := (this.get(m.currency) +? m.cents).None{ return false }
         if sum == 0 {
             this.byCurrency.remove(&m.currency)
         } else {
@@ -78,7 +84,7 @@ Entry::{
         Ok(Entry(lines:, memo:))
     }
 
-    pub lines(&this) [&]Line => &this.lines
+    pub const lines(&this) [&]Line => &this.lines
 }
 
 const sumOf(lines [&]Line) ?Totals {
@@ -120,6 +126,10 @@ Ledger::{
 
     pub const entryCount(&this) uint => this.entries.len()
 
+    pub entries(&this) [&]Entry => &this.entries
+
+    pub balances(&this) &Map<AccountId, Totals> => &this.balances     // `&` only: a `&mut` would be `InvariantLeak`
+
     // Posts an entry, all or nothing.
     pub post(&mut this, entry Entry) Res<none, PostFault>
         ensures result is Ok(_) implies this.entryCount() == old(this.entryCount()) + 1
@@ -130,7 +140,7 @@ Ledger::{
         }
         mut next := this.balances.clone()                   // work on a copy: a fault halfway changes nothing
         for line in entry.lines() {
-            totals := next.getMut(&line.account).None{ unreachable() }
+            totals := next.getMut(&line.account).None{ unreachable("every account was checked above") }     // `careful`: a message
             if !totals.add(line.amount) { return Err(.Overflow(account: line.account)) }
         }
         this.balances = next
@@ -145,7 +155,7 @@ const replay(names &Map<AccountId, str>, entries [&]Entry) Map<AccountId, Totals
     for id in names.keys() { balances.insert(*id, Totals.empty()) }
     for entry in entries {
         for line in entry.lines() {
-            balances.getMut(&line.account).None{ unreachable() }.add(line.amount)
+            balances.getMut(&line.account).None{ unreachable("an entry names only open accounts") }.add(line.amount)
         }
     }
     balances

@@ -1,26 +1,49 @@
 # testMol: tally
 
-A small double-entry ledger library, written to try the **contract proposal** in GRAMMAR.md section 10
-(`requires`, `ensures`, `invariant`, `law`, `#[property]`, `implies`, `old`, `result`, `T: const Trait`).
-Section 10 is not decided, so this crate is a test of the proposal as much as of sol. It is **not compiled**.
+A small double-entry ledger library, written to try three proposals in GRAMMAR.md: **contracts** (section 10:
+`requires`, `ensures`, `invariant`, `law`, `#[property]`), **capabilities** (section 11: a `Dir` handed in, `holds fs`)
+and **strictness levels** (section 12: per-package levels, `+% +| +?`, `Finite`). None of them is decided, so this
+crate tests the proposals as much as sol. It is **not compiled**.
 
-## Layout
+## Layout and levels
 
-| file | package | what it shows |
-|---|---|---|
-| `src/lib.sol` | root | `pub import` re-exports, a doc test |
-| `src/money/money.sol` | `money` | `requires` on `pub` functions (on in release), `ensures` with `result`, `implies` that short-circuits an overflow, a limited type sized by a property test (`Parts`) |
-| `src/money/test_money.sol` | `money` | example tests, `#[shouldPanic("requires ..")]`, property tests with no assertions (the contracts are the assertions), `requires` filtering generated inputs |
-| `src/combine/combine.sol` | `combine` | a trait with four `law`s; a partial operation (`?This`) and how its associativity law has to be stated |
-| `src/period/period.sol` | `period` | `invariant` on two structs, `impl const Ord`, `const` query methods, `old(this.clone())`, a binary search whose `ensures` is the linear scan, the `InvariantLeak` case as a comment |
-| `src/period/test_period.sol` | `period` | property tests on a type generated through its `pub` API |
-| `src/ledger/ledger.sol` | `ledger` | stacked invariants (`Totals` → `Entry` → `Ledger`), `invariant.test` for the O(entries) replay, `impl const Combine` because an invariant combines, an all-or-nothing `post` stated with `ensures .. implies .. == old(..)` |
-| `src/ledger/test_ledger.sol` | `ledger` | a hand-written `Arbitrary` where the derived one would reject almost everything |
-| `tests/test_tally.sol` | black box | the public API; `Period.make` where a literal would be `InvariantLiteral` |
+The crate's floor is `relaxed` (`Sol.toml`); a package above it states its level on the first line of each of its files, `#![strict(critical)]` (12.2, S13). Test files are checked at `standard` at most (S14).
 
-## What writing it turned up
+| file | package | level | what it shows |
+|---|---|---|---|
+| `src/lib.sol` | root | `relaxed` | `pub import` re-exports, a doc test, the table of levels |
+| `src/money/money.sol` | `money` | `critical` | `+?` in code and in contracts, slice patterns instead of `w[0]`, a limited type that makes `/` safe, an `unreachable` with a message where the proving rules cannot see a guard, contracts on every `pub` function |
+| `src/money/test_money.sol` | `money` | `standard` | example and property tests (test files: `standard` at most) |
+| `src/hash/hash.sol` | `hash` | `critical` | FNV-1a with `*%`, where wrapping *is* the algorithm; `fingerprint` covered by a property test instead of a contract |
+| `src/hash/test_hash.sol` | `hash` | `standard` | the published test vector, and `#[property(covers: ..)]` (12.7) |
+| `src/ledger/ledger.sol` | `ledger` | `careful` | stacked invariants, `invariant.test`, `unreachable` with messages, `+?` in `Totals.add`; `const` only where contracts need it |
+| `src/ledger/test_ledger.sol` | `ledger` | `standard` | a hand-written `Arbitrary` where the derived one would reject almost everything |
+| `src/period/period.sol` | `period` | `standard` | invariants, `impl const Ord`, a binary search whose `ensures` is the linear scan |
+| `src/period/test_period.sol` | `period` | `standard` | property tests on a type generated through its `pub` API |
+| `src/combine/combine.sol` | `combine` | `standard` | a trait with four `law`s over a partial operation |
+| `src/export/export.sol` | `export` | `relaxed` | `CsvExport(dir Dir) holds fs`; `a[i]` and an unchecked `- 1`, which `careful` would reject |
+| `src/export/test_export.sol` | `export` | `relaxed` | tests that take a temporary `Dir` from the harness (11.5) |
+| `tests/test_tally.sol` | black box | `relaxed` | the public API |
 
-Each problem below is now folded into GRAMMAR.md section 10 as a draft decision; the crate follows them.
+## Strictness: what writing it turned up
+
+Each problem below is folded into GRAMMAR.md section 12 as a draft decision; the crate follows them.
+
+| # | problem | resolution |
+|--:|---|---|
+| 1 | a package was `critical` only because each file said `#![strict(critical)]`; a new file without it silently dropped to the floor | **S13**: every file still states the level (it stays visible where the code is), and a file that states less than its package is `MissingStrictness` with a safe fix. A per-package list in `Sol.toml` was tried and dropped: the level disappeared from the file and the list grew with every package |
+| 2 | `contracts` turned one-liners into blocks with restated contracts (`Money.of`, `isZero`), and a hash has no honest contract | **S15**: a `#[property(covers: ..)]` test or a trait `law` covers a function; `const` expression bodies are exempt. `fingerprint` is covered, the `#[allow]` is gone |
+| 3 | `/` and `%` by zero were hidden panics no restriction listed | **S16**: `noHiddenPanic` needs a divisor proved non-zero (a limited type does it, as `Parts` in `split`) or `/?` `%?` |
+| 4 | the proving rules cannot use an `if` guard: `(each +? 1).None{ unreachable(..) }` in `split` | open in 12.4: a fifth rule for `x + 1` inside `if x < y { }` |
+| 5 | `CouldBeConst` as an error made nearly every function `const` | **S17**: `CouldBeConst` stays a warning; `ledger` keeps `const` only where contracts and invariants need it |
+| 6 | one `careful` package forces `overflow = "panic"` on the crate's profiles | **S18**: restrictions that check `Sol.toml` apply crate-wide; stated in 12.1 |
+| 7 | a plain `+` in an `ensures` is rejected too, and `+?` read better there | **S19**: stated in 12.4 |
+| 8 | test files need `.Err{panic}` and `a[i]` | **S14**: test and bench files are checked at `standard` at most |
+| 9 | `critical` cost nothing where wrapping is the algorithm (`hash` with `*%`) | no change |
+
+## Contracts: what writing it turned up
+
+Each problem below is folded into GRAMMAR.md section 10 as a draft decision; the crate follows them.
 
 | # | problem | resolution |
 |--:|---|---|
@@ -41,4 +64,5 @@ Smaller things:
 ## Assumed APIs
 
 `Arbitrary`, `Gen` and `g.range(..)` for generators; `windows`, `partitionPoint`, `drain`, `sum`, `andThen`; `Map.getMut`,
-`for key, value in &map`; a cast from `[&]T` to `[dyn]T` that copies; `checkedAdd` returning `?T`. None of these are in PRELUDE.md yet.
+`for key, value in &map`; a cast from `[&]T` to `[dyn]T` that copies; `toLeBytes`; `Dir.write(name, text)`, `Dir.read(name)` and
+`IoFault`; `<&str>.(c)` for the text of an `as &str` enum value. None of these are in PRELUDE.md yet.

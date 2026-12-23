@@ -1,3 +1,4 @@
+#![strict(standard)]
 // Days and sets of days.
 //
 // Both types have an `invariant` (GRAMMAR 10.4). After the invariant clauses the trailing `::` may

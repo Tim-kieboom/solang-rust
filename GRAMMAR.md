@@ -2708,7 +2708,7 @@ Decided: O1 to O142. The sample crate `testMol` (a calculator: lexer, Pratt pars
 
 - Contracts, laws and property tests (C1 to C16) are a proposal in section 10, not yet decided.
 - Capabilities (K1 to K10: capability values, `holds` on types, grants for the five escape hatches, a sandboxed `build.sol`) are a proposal in section 11, not yet decided.
-- Strictness levels (S1 to S12: four levels as bundles of restrictions, the overflow operators `+% +| +?`, `Finite` iterators, `#[recursionLimit]`) are a proposal in section 12, not yet decided.
+- Strictness levels (S1 to S19: four levels as bundles of restrictions, the overflow operators `+% +| +? /? %?`, `Finite` iterators, `#[recursionLimit]`) are a proposal in section 12, not yet decided.
 - **Later, once the language is more mature:** write one compact reference page meant for an AI agent's context window (the whole language on a few pages: syntax by example, the Rust-to-sol differences, the fault names), with code samples for code agents to learn from. The `testMol` crates (`sol`, `gol`, `tally`) are the seed of those samples; they must compile and pass first. Sol has no training data, so this page and the samples stand in for it.
 - New questions go here.
 
@@ -3047,7 +3047,8 @@ gol has the same model and the same types; a gol `bin` crate also starts with `a
 
 ## 12. Proposal: strictness levels (not decided)
 
-**Status: a proposal, not part of the grammar.** Nothing in sections 1 to 11 depends on it; the draft decisions are numbered S1 to S12.
+**Status: a proposal, not part of the grammar.** Nothing in sections 1 to 11 depends on it; the draft decisions are numbered S1 to S19.
+The sample crate `testMol/tally` has packages at all four levels; what it raised is S13 to S19.
 A crate picks how much the compiler rejects: from scripts that want no friction to code that must never hang, never overflow silently and
 never panic by surprise (embedded, finance, or code written by an AI agent that a person has to trust). The overflow operators of 12.4 are new
 syntax for every level and could be accepted on their own.
@@ -3061,6 +3062,7 @@ syntax for every level and could be accepted on their own.
 - **Levels are bundles of restrictions.** A restriction is a named check that rejects code (most are lints promoted to errors). A crate takes a level and may **add** restrictions, never remove one,
   so a level name always guarantees at least its bundle.
 - Rust-spelling faults (O142) and every other fault of sections 1 to 9 are errors at every level; levels only add.
+- **Crate-wide restrictions.** A restriction that checks `Sol.toml` itself (`releaseOverflowPanics` checks the profiles) applies to the whole crate as soon as any package has it: profiles belong to the crate, so one `careful` package makes every release build panic on overflow.
 
 ### 12.2 Setting the level
 
@@ -3071,8 +3073,19 @@ add = ["noUnboundedLoop"]              # restrictions on top of the level, never
 exceptions = false                     # optional: no `#[allow]` anywhere in this crate
 ```
 
-- **Packages and files only raise.** `#![strict(critical)]` or `#![restrict(noUnboundedLoop)]` at the top of a file (or in every file of a package) raises the level there;
-  anything lower than the crate's is `LowerStrictness`.
+`Sol.toml` holds only the crate's floor. A package above it is set **in its files**, so the level is on the first line of the file you read:
+
+```
+#![strict(critical)]                   // money/money.sol
+#![restrict(noAlloc)]                  // optional: restrictions on top of the level, never fewer
+```
+
+- **Every file of a package states the package's level.** The package's level is the strictest one any of its non-test files states, with every restriction any of them adds;
+  a non-test file that states less (or nothing) is `MissingStrictness`, and `sol fix` adds the line (a safe fix). So a file added later cannot silently drop to the crate's floor.
+- **Sub-packages** have at least their parent's level: a file in `money/fx/` states `critical` or more (`MissingStrictness` otherwise).
+- Below the crate's floor is `LowerStrictness`. A package at the floor writes nothing.
+- **Test and bench files** (`test_*.sol`, `bench_*.sol`, `tests/`) are checked at `standard` at most, whatever their package's level: assertions panic by design,
+  and `.Err{panic}` and `a[i]` belong in tests. A test file may raise itself with `#![strict(..)]`.
 - **Exceptions** are written where they apply and need a reason: `#[allow(UnboundedLoop, reason: "the server's accept loop")]` on an item or a statement.
   Without a reason it is `AllowWithoutReason`. `sol audit` lists every exception with its reason and location, and the docs show the count ("critical, 3 exceptions").
   With `exceptions = false` in `Sol.toml`, any `#[allow]` of a restriction is `AllowForbidden`: the level then holds without exception.
@@ -3082,14 +3095,14 @@ exceptions = false                     # optional: no `#[allow]` anywhere in thi
 
 | restriction | rejects | `relaxed` | `standard` | `careful` | `critical` |
 |---|---|:-:|:-:|:-:|:-:|
-| lints (`RustStyleName`, `LeftoverDbg`, `CouldBeConst`, ..) | what each lint flags | warn | warn | error | error |
-| `noHiddenPanic` | `a[i]` (use `.get(i)`), `todo()`, `unreachable()` and `.Err{panic}` / `.None{ panic(..) }` without a message | | | ✓ | ✓ |
+| lints (`RustStyleName`, `LeftoverDbg`, ..) | what each lint flags; `CouldBeConst` stays a warning at every level (S17) | warn | warn | error | error |
+| `noHiddenPanic` | `a[i]` (use `.get(i)`), `todo()`, `unreachable()` and `.Err{panic}` / `.None{ panic(..) }` without a message, `/` and `%` by a divisor not proved non-zero (use `/?` `%?`, 12.4) | | | ✓ | ✓ |
 | `releaseOverflowPanics` | a profile with `overflow = "wrap"`: every profile must have `overflow = "panic"`, so release never wraps silently | | | ✓ | ✓ |
 | `noLossyCast` | `T.lossy(x)` (an exception with a reason allows one) | | | ✓ | ✓ |
 | `explicitOverflow` | `+ - *` on integers that the rules of 12.4 cannot prove; use `+% +\| +?` | | | | ✓ |
 | `noUnboundedLoop` | `for { }`, `for cond { }` and `for x in it` over an iterator that is not `Finite`, without `limit` (12.5) | | | | ✓ |
 | `recursionLimit` | a recursive cycle without `#[recursionLimit(n)]` (12.6) | | | | ✓ |
-| `contracts` | a `pub` function with neither `requires` nor `ensures` (section 10; only if section 10 is accepted) | | | | ✓ |
+| `contracts` | a `pub` function with neither `requires` nor `ensures` nor a property test or law that covers it (12.7); a `const` function with an expression body is its own specification and is exempt (section 10; only if section 10 is accepted) | | | | ✓ |
 
 Not in any level, added by hand: `noAlloc` (embedded; `level = "core"` covers most of it), `noRecursion` (NASA's rule: no recursive cycle at all).
 `unsafe` is already behind a grant (section 11).
@@ -3100,6 +3113,7 @@ Not in any level, added by hand: `noAlloc` (embedded; `level = "core"` covers mo
 binop      += '+%' | '-%' | '*%'        // wrapping: the low bits, as `wrappingAdd`
             | '+|' | '-|' | '*|'        // saturating: clamps to MIN / MAX, as `saturatingAdd`
             | '+?' | '-?' | '*?'        // checked: `?T`, `None` on overflow, as `checkedAdd`
+            | '/?' | '%?'               // checked: `?T`, `None` for a zero divisor and for `MIN / -1`, as `checkedDiv`
 assign_op  += '+%=' | '-%=' | '*%=' | '+|=' | '-|=' | '*|='      // no `+?=`: the result is an `?T`
 ```
 
@@ -3107,7 +3121,8 @@ assign_op  += '+%=' | '-%=' | '*%=' | '+|=' | '-|=' | '*|='      // no `+?=`: th
   `a + %b`, `a + |b` or `a + ?b`. (An always-panicking `+!` was ruled out: `a +!b` already means `a + (!b)`.)
 - **Precedence** is that of the base operator (`+%` is level 8 with `+`, `*|` level 9 with `*`). They are binary-only, so a line may start with them (1.2, rule 3).
 - **Integers only**, both operands of one type as for `+`. A checked result is an `?T` and is not an operand again: `a +? b +? c` is a type mismatch; write `(a +? b)? +? c`.
-- **Traits:** `WrappingAdd`, `SaturatingAdd`, `CheckedAdd` (and `Sub`, `Mul`), implemented for the integer primitives; a user type may implement them.
+- **Traits:** `WrappingAdd`, `SaturatingAdd`, `CheckedAdd` (and `Sub`, `Mul`; `CheckedDiv`, `CheckedRem`), implemented for the integer primitives; a user type may implement them.
+- **In contracts** the same rules hold: a plain `+` in an `ensures` is `UnprovenOverflow` under `explicitOverflow`. The checked operators read well there: `ensures result.Some{it.cents} == this.cents +? other.cents` compares two `?T` and needs no `implies`.
 
 ```
 ok   hash = hash *% 31 +% u64.(c)
@@ -3127,6 +3142,10 @@ never at the code around it, so the same program passes or fails with every comp
 4. **Length plus a constant.** `xs.len() + k` for a constant `k <= int.MAX`: a length never exceeds `int.MAX` (allocations are limited to it), so the sum fits in `uint`.
 
 Everything else needs `+% +| +?` or an exception. `-` is only proved by rules 1 and 2 (an index minus one can be below zero).
+
+**Divisors** for `noHiddenPanic`: `a / b` and `a % b` pass when rule 1 or 2 gives `b` a range without zero (and, for a signed type, without `-1` or `a` without `MIN`): `total / i64.(u32.(parts))` with `parts` of type `u32 limit 1..=1000` passes. Otherwise use `/?` / `%?` or `checkedDiv` (`UnprovenDivisor`).
+
+**Open:** a guard does not count. `if i < extra { each + 1 }` cannot use what the `if` says about `each`, so such code writes `(each +? 1).None{ unreachable("..") }`. A fifth rule for `x + 1` inside `if x < y { }` would cover the most common case without flow analysis; not decided.
 
 ### 12.5 `Finite` iterators
 
@@ -3154,7 +3173,21 @@ ok   #[recursionLimit(256)]
 err  depth(t &Tree) uint => 1 + t.children.iter().map(Fn{c => depth(c)}).max().None{0}     // under `critical`: MissingRecursionLimit, and the `+` is UnprovenOverflow (use `+?` or `+|`)
 ```
 
-### 12.7 Faults
+### 12.7 Covering a function without a contract
+
+Under `contracts`, a `pub` function may have its specification elsewhere:
+
+- a `#[property(covers: name)]` test (`name` is a path to the function) or a `law` of a trait the function implements covers it;
+- a `const` function with an expression body is exempt: `pub const isZero(&this) bool => this.cents == 0` is its own specification, and a contract would only repeat it.
+
+```
+ok   #[property(covers: crate.hash.fingerprint)]
+     equalEntriesHashEqual(e Entry) { assertEq(fingerprint(&e), fingerprint(&e.clone())) }
+```
+
+A cover names a function that exists (`UnknownCover`); `sol audit` lists which functions are covered by what.
+
+### 12.8 Faults
 
 | fault | when |
 |-------|------|
@@ -3162,25 +3195,35 @@ err  depth(t &Tree) uint => 1 + t.children.iter().map(Fn{c => depth(c)}).max().N
 | `UnboundedLoop` | `noUnboundedLoop`: a loop without `limit` over no `Finite` iterator |
 | `MissingRecursionLimit`, `RecursionLimitMismatch` | `recursionLimit`: a cycle without the attribute, or with different limits |
 | `HiddenPanic` | `noHiddenPanic`: `a[i]`, `todo()`, a panic without a message |
+| `UnprovenDivisor` | `noHiddenPanic`: `/` or `%` by a divisor not proved non-zero |
 | `LossyCast` | `noLossyCast`: `T.lossy(x)` |
 | `ReleaseWraps` | `releaseOverflowPanics`: a profile with `overflow = "wrap"` |
-| `MissingContract` | `contracts`: a `pub` function without `requires` or `ensures` |
-| `LowerStrictness` | a file or package sets a level or restriction set below its crate's |
+| `MissingContract` | `contracts`: a `pub` function without `requires`, `ensures` or a cover (12.7) |
+| `UnknownCover` | `#[property(covers: x)]` where `x` is no function |
+| `LowerStrictness` | a file states a level below the crate's floor |
+| `MissingStrictness` | a non-test file states less than its package's (or parent package's) level or restrictions; `sol fix` adds the line |
 | `AllowWithoutReason`, `AllowForbidden` | an `#[allow]` without `reason`, or any `#[allow]` with `exceptions = false` |
 | `ConstOverflow` | a constant expression overflows (at every level) |
 | `RecursionLimit` | (panic) a recursive cycle went deeper than its limit |
 
-### 12.8 Draft decisions
+### 12.9 Draft decisions
 
 - **S1** A level only rejects, never changes meaning, and applies to the crate's own source (12.1).
 - **S2** Levels are bundles of restrictions; a crate may add restrictions, never remove one (12.1, 12.2).
-- **S3** Files and packages may only raise the level (`LowerStrictness`) (12.2).
+- **S3** Files and packages may only raise the level above the crate's floor (`LowerStrictness`) (12.2).
 - **S4** Exceptions are `#[allow(X, reason: "..")]`, listed by `sol audit`; `exceptions = false` in `Sol.toml` forbids them (12.2).
 - **S5** Four levels, `relaxed`, `standard`, `careful`, `critical`, with the bundles of 12.3; sol defaults to `standard`, gol to `relaxed`.
-- **S6** Overflow operators `+% -% *%` (wrap), `+| -| *|` (saturate), `+? -? *?` (checked, `?T`), with compound `+%=` and `+|=` (12.4).
+- **S6** Overflow operators `+% -% *%` (wrap), `+| -| *|` (saturate), `+? -? *? /? %?` (checked, `?T`), with compound `+%=` and `+|=` (12.4, `/?` `%?` from S16).
 - **S7** `explicitOverflow` rejects a plain operator unless one of four fixed proving rules applies; no flow analysis (12.4).
 - **S8** `releaseOverflowPanics` instead of a level that makes `+` panic: the profile setting carries the meaning, the level only requires it (12.3).
 - **S9** `Finite` marker trait; `take(n)` makes an iterator finite; a non-`Finite` loop needs `limit` under `noUnboundedLoop` (12.5).
 - **S10** `#[recursionLimit(n)]` on every function of a recursive cycle; past it, a `RecursionLimit` panic (12.6).
 - **S11** Calls through closures and `dyn` stay opaque to the cycle check, as to capabilities (12.6).
 - **S12** `contracts` is part of `critical` only if section 10 is accepted (12.3).
+- **S13** *From `testMol/tally`:* every non-test file of a package states the package's level with `#![strict(..)]`, so the level is visible where the code is; the package's level is the strictest any file states, and a file that states less is `MissingStrictness` (safe fix). `Sol.toml` holds only the crate's floor, so it does not grow with the packages (12.2).
+- **S14** Test and bench files are checked at `standard` at most (12.2).
+- **S15** `contracts` is satisfied by a contract, a `#[property(covers: ..)]` test or a trait `law`; `const` functions with an expression body are exempt (12.7).
+- **S16** `noHiddenPanic` covers `/` and `%`: the divisor must be proved non-zero, or the code uses the checked operators `/?` `%?` (12.4).
+- **S17** `CouldBeConst` stays a warning at every level: with `const` allowing allocation and `&mut this`, an error would make nearly every function `const` (12.3).
+- **S18** A restriction that checks `Sol.toml` (`releaseOverflowPanics`) applies to the whole crate once any package has it (12.1).
+- **S19** Contracts follow `explicitOverflow` like other code; the checked operators are the way to state sums in them (12.4).

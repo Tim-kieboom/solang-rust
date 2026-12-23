@@ -1,7 +1,9 @@
+#![strict(critical)]
 // Money in whole cents.
 //
-// Contracts here are on plain functions: `requires` on a `pub` function stays on in release
-// (GRAMMAR 10.3), `ensures` states the result and is checked in debug and test builds.
+// This package is `critical` (GRAMMAR 12.3): every `+ - *` on integers says what happens on overflow
+// unless a proving rule (12.4) shows it cannot, nothing panics without a message, loops are bounded,
+// lints are errors, and every `pub` function has a contract (section 10) unless it is a `const` one-liner (12.7).
 
 pub type Cents := i64
 
@@ -20,15 +22,17 @@ pub struct Money(
 )::impl AutoCopy{}
 
 Money::{
-    pub of(cents Cents, currency Currency) This => This(cents:, currency:)
+    // A `const` function with an expression body is its own specification: `contracts` asks for nothing more (12.7).
+    pub const of(cents Cents, currency Currency) This => This(cents:, currency:)
 
-    // Adds two amounts of one currency; `None` when the sum does not fit.
-    // `implies` short-circuits like `||`: the sum in the `ensures` is only computed when it fits.
+    // Checked with `+?` (12.4). The contract says it the same way: a plain `+` in an `ensures` is
+    // `UnprovenOverflow` like anywhere else, and comparing two `?Cents` needs no `implies`.
     pub add(&this, other Money) ?Money
         requires this.currency == other.currency
-        ensures result is Some(m) implies m.cents == this.cents + other.cents && m.currency == this.currency
+        ensures result.Some{it.cents} == this.cents +? other.cents
+        ensures result is Some(m) implies m.currency == this.currency
     {
-        cents := this.cents.checkedAdd(other.cents)?
+        cents := (this.cents +? other.cents)?
         Some(Money(cents:, currency: this.currency))
     }
 
@@ -41,14 +45,20 @@ pub split(total Cents, parts Parts) [dyn]Cents
     requires total >= 0
     ensures result.len() == uint.(u32.(parts))
     ensures result.iter().sum() == total
-    ensures result.windows(2).all(Fn{w => w[0] >= w[1] && w[0] - w[1] <= 1})
+    ensures result.windows(2).all(Fn{w => w is [a, b] && (a == b || Some(*a) == *b +? 1)})      // no `w[0]`: `a[i]` is a hidden panic
 {
-    n := i64.(u32.(parts))
+    n := i64.(u32.(parts))                              // 1..=1000 by its type: the divisors below are proved non-zero (12.4, S16)
     each := total / n
-    extra := total % n                                      // the first `extra` parts get one cent more
+    extra := total % n                                  // the first `extra` parts get one cent more
     mut out := [dyn]Cents.()
-    for i in 0..n {
-        out.push(if i < extra { each + 1 } else { each })
+    for i in 0..n {                                     // a range with an end is `Finite` (12.5): no `limit`
+        out.push(if i < extra {
+            // `extra > 0` means `n > 1`, so `each <= total / 2` and this fits. The proving rules look at one
+            // expression, never at the `if` around it, so the code has to say it (open in 12.4).
+            (each +? 1).None{ unreachable("each < i64.MAX when there is a remainder") }
+        } else {
+            each
+        })
     }
     out
 }
