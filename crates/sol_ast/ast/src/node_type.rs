@@ -1,6 +1,6 @@
 use tokenizer::token::{Ident, internal_type::InternalType};
 
-use crate::Lifetime;
+use crate::{Asyncness, Lifetime, Mutable};
 use utils::{
     collections::{array::Arr, shared_str::SharedStr},
     impl_sol_ids,
@@ -23,7 +23,7 @@ pub enum TypeNode {
     /// `&T` / `&mut T`, with an optional lifetime: `&'a T`, `&'a mut T`
     Ref {
         lifetime: Option<Lifetime>,
-        mutable: bool,
+        mutable: Mutable,
         inner: Box<TypeNode>,
     },
     /// `*T`
@@ -32,7 +32,7 @@ pub enum TypeNode {
     Function {
         /// `Fn`, `FnMut` or `FnOnce`
         kind: SharedStr,
-        is_async: bool,
+        asyncness: Asyncness,
         params: Arr<TypeNode>,
         ret: Option<Box<TypeNode>>,
     },

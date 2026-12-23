@@ -18,7 +18,7 @@
 //! The pattern productions stop in front of `:=` / `in` / `,`: the statement or loop that called them
 //! decides what must follow.
 
-use ast::{DeclareKind, DeclarePattern, FaultKind, FieldPattern, TypeModifier};
+use ast::{DeclareKind, DeclarePattern, FaultKind, FieldPattern, RestMarker, TypeModifier};
 use tokenizer::{
     Cursor,
     token::{Ident, TokenKind, keyword::Keyword, symbol::Symbol},
@@ -168,7 +168,7 @@ fn constructor<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
         name,
         generics,
         fields,
-        rest,
+        rest: RestMarker::from_present(rest),
     })
 }
 
@@ -184,7 +184,10 @@ fn tuple_or_named_tuple<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
     }
 
     let (fields, rest) = field_patterns(parser, FieldNames::Required)?;
-    Ok(DeclareKind::NamedTuple { fields, rest })
+    Ok(DeclareKind::NamedTuple {
+        fields,
+        rest: RestMarker::from_present(rest),
+    })
 }
 
 /// `(a, mut b, _)`: a pattern per element.

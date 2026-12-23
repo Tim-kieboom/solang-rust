@@ -11,10 +11,19 @@ fn references_print_their_lifetime() {
         inner: Box::new(TypeNode::Internal(InternalType::Int)),
     };
 
-    assert_eq!(b.type_text(&reference(None, false)), "&int");
-    assert_eq!(b.type_text(&reference(Some(a.clone()), false)), "&'a int");
-    assert_eq!(b.type_text(&reference(Some(a), true)), "&'a mut int");
-    assert_eq!(b.type_text(&reference(Some(anonymous), false)), "&'_ int");
+    assert_eq!(b.type_text(&reference(None, Mutable::Immut)), "&int");
+    assert_eq!(
+        b.type_text(&reference(Some(a.clone()), Mutable::Immut)),
+        "&'a int"
+    );
+    assert_eq!(
+        b.type_text(&reference(Some(a), Mutable::Mut)),
+        "&'a mut int"
+    );
+    assert_eq!(
+        b.type_text(&reference(Some(anonymous), Mutable::Immut)),
+        "&'_ int"
+    );
     assert_eq!(b.type_text(&int), "int");
 }
 
@@ -109,7 +118,7 @@ fn a_struct_prints_lifetime_parameters_and_reference_fields() {
         name: b.ident("View"),
         lifetimes: Arr::from_vec(vec![LifetimeParameter::new(declared)]),
         generics: Arr::new(),
-        view: true,
+        view: ViewKind::View,
         fields: Arr::from_vec(vec![field]),
         holds: Arr::new(),
         invariants: Arr::new(),
@@ -133,7 +142,7 @@ fn an_enum_with_a_representation_keeps_the_space_before_the_variants() {
         name: b.ident("Color"),
         lifetimes: Arr::new(),
         generics: Arr::new(),
-        view: false,
+        view: ViewKind::Plain,
         representation: Some(representation),
         variants: Arr::new(),
         holds: Arr::new(),
@@ -146,7 +155,7 @@ fn an_enum_with_a_representation_keeps_the_space_before_the_variants() {
         name: b.ident("Mode"),
         lifetimes: Arr::new(),
         generics: Arr::new(),
-        view: false,
+        view: ViewKind::Plain,
         representation: None,
         variants: Arr::new(),
         holds: Arr::new(),

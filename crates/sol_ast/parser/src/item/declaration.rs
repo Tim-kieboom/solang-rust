@@ -4,10 +4,11 @@
 
 use crate::support::recover_statement;
 use ast::{
-    EnumDeclaration, EnumVariant, FaultKind, GenericType, GenericTypeKind, Invariant, Law,
-    LifetimeParameter, PayloadItem, Spanned, StatementId, StatementKind, StructDeclaration,
-    StructField, TraitDeclaration, TraitMethod, TupleField, TypeAliasDeclaration, TypeNode,
-    UnionDeclaration, UnionVariant, VariantKind, Visibility,
+    AliasKind, EnumDeclaration, EnumVariant, FaultKind, GenericType, GenericTypeKind, Invariant,
+    InvariantKind, Law, LifetimeParameter, PayloadItem, Spanned, StatementId, StatementKind,
+    StructDeclaration, StructField, TraitDeclaration, TraitMethod, TupleField,
+    TypeAliasDeclaration, TypeNode, UnionDeclaration, UnionVariant, VariantKind, ViewKind,
+    Visibility,
 };
 use std::sync::Arc;
 
@@ -280,7 +281,11 @@ fn declaration_tail<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
         // no block follows an invariant, so a variant block (`.Some{..}`) belongs to it
         let condition = parser.with_struct_literals(StructLiterals::Allowed, expression)?;
         tail.invariants.push(Invariant {
-            test_only,
+            kind: if test_only {
+                InvariantKind::TestOnly
+            } else {
+                InvariantKind::Always
+            },
             condition,
         });
     }
@@ -302,13 +307,13 @@ fn contextual_word(cursor: &mut crate::FaultCursor, word: &str) -> bool {
 /// (GRAMMAR 3.1). `(false, [])` when there is no `&`.
 fn view_definition<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     parser: &mut P,
-) -> AbortResult<(bool, Vec<LifetimeParameter>)> {
+) -> AbortResult<(ViewKind, Vec<LifetimeParameter>)> {
     if !parser.cursor().eat_symbol(Symbol::And) {
-        return Ok((false, vec![]));
+        return Ok((ViewKind::Plain, vec![]));
     }
 
     if !parser.cursor().at_symbol(Symbol::SquareOpen) {
-        return Ok((true, vec![]));
+        return Ok((ViewKind::View, vec![]));
     }
 
     let lifetimes = list(parser, Symbol::SquareOpen, Symbol::SquareClose, |parser| {
@@ -341,7 +346,7 @@ fn view_definition<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
         })
     })?;
 
-    Ok((true, lifetimes))
+    Ok((ViewKind::View, lifetimes))
 }
 
 /// `[vis] type Name [<generics>] := [distinct] type [limit range]`, at `pub` or `type` (GRAMMAR 2.10).
@@ -356,7 +361,11 @@ pub(crate) fn type_declaration<'source, 'sinks, P: StatementHost<'source, 'sinks
     let generics = generics_definition(parser)?;
     let (view, lifetimes) = view_definition(parser)?;
     expect_symbol(parser.cursor(), Symbol::Declare)?;
-    let distinct = parser.cursor().eat(&TokenKind::Keyword(Keyword::Distinct));
+    let alias = if parser.cursor().eat(&TokenKind::Keyword(Keyword::Distinct)) {
+        AliasKind::Distinct
+    } else {
+        AliasKind::Alias
+    };
     let aliased = ty(parser)?;
     let limit = if parser.cursor().eat(&TokenKind::Keyword(Keyword::Limit)) {
         Some(expression(parser)?)
@@ -372,7 +381,7 @@ pub(crate) fn type_declaration<'source, 'sinks, P: StatementHost<'source, 'sinks
         lifetimes: Arr::from_vec(lifetimes),
         generics: Arr::from_vec(generics),
         view,
-        distinct,
+        alias,
         ty: aliased,
         limit,
     };

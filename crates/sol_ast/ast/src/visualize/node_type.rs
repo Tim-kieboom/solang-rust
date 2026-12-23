@@ -34,7 +34,7 @@ impl Visualize<Visualizer<'_>> for TypeNode {
             } => {
                 v.write("&");
                 v.lifetime_prefix(lifetime);
-                if *mutable {
+                if mutable.is_mut() {
                     v.write("mut ");
                 }
                 v.ty(inner);
@@ -45,11 +45,11 @@ impl Visualize<Visualizer<'_>> for TypeNode {
             }
             TypeNode::Function {
                 kind,
-                is_async,
+                asyncness,
                 params,
                 ret,
             } => {
-                if *is_async {
+                if asyncness.is_async() {
                     v.write("async ");
                 }
                 v.write(kind);

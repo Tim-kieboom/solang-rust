@@ -3,7 +3,7 @@
 
 use crate::support::recover_statement;
 use ast::{
-    AssociatedTypeImpl, FaultKind, ImplDeclaration, Spanned, StatementId, StatementKind,
+    AssociatedTypeImpl, Constness, FaultKind, ImplDeclaration, Spanned, StatementId, StatementKind,
     TypeModifier, TypeNode,
 };
 use tokenizer::token::{TokenKind, keyword::Keyword, symbol::Symbol};
@@ -30,7 +30,7 @@ pub(crate) fn impl_definition<'source, 'sinks, P: StatementHost<'source, 'sinks>
         attributes: Arr::new(),
         receiver: receiver.clone(),
         generics: Arr::new(),
-        is_const: false,
+        constness: Constness::Runtime,
         traits: Arr::new(),
         associated_types: Arr::new(),
         members: Arr::new(),
@@ -74,7 +74,11 @@ fn single<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     declaration: &mut ImplDeclaration,
 ) -> AbortResult {
     let mut generics = generics_definition(parser)?;
-    declaration.is_const = function_modifier(parser.cursor()) == TypeModifier::Comptime;
+    declaration.constness = if function_modifier(parser.cursor()) == TypeModifier::Comptime {
+        Constness::Const
+    } else {
+        Constness::Runtime
+    };
     declaration.traits = Arr::from_vec(vec![ty(parser)?]);
     if parser.cursor().at(&TokenKind::Keyword(Keyword::Where)) {
         where_clause(parser, &mut generics)?;

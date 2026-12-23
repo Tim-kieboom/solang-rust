@@ -117,7 +117,7 @@ pub(super) fn pattern_item(v: &mut Visualizer<'_>, item: &DeclarePattern) {
 }
 
 /// `(a, name:, other: pattern, ..)`
-fn field_patterns(v: &mut Visualizer<'_>, fields: &[crate::FieldPattern], rest: bool) {
+fn field_patterns(v: &mut Visualizer<'_>, fields: &[crate::FieldPattern], rest: crate::RestMarker) {
     v.write("(");
     for (index, field) in fields.iter().enumerate() {
         if index > 0 {
@@ -134,7 +134,7 @@ fn field_patterns(v: &mut Visualizer<'_>, fields: &[crate::FieldPattern], rest: 
             pattern_item(v, pattern);
         }
     }
-    if rest {
+    if rest.is_present() {
         v.write(if fields.is_empty() { ".." } else { ", .." });
     }
     v.write(")");

@@ -8,12 +8,12 @@ use utils::{
 };
 
 use crate::{
-    Argument, AssignOperator, Attribute, Body, BodyId, Crate, Declare, DeclareKind, Expression,
-    ExpressionId, ExpressionKind, File, Function, FunctionKind, Generic, GenericType,
+    Argument, AssignOperator, Asyncness, Attribute, Body, BodyId, Crate, Declare, DeclareKind,
+    Expression, ExpressionId, ExpressionKind, File, Function, FunctionKind, Generic, GenericType,
     GenericTypeKind, If, IfBranch, Import, ImportItem, ImportRoot, ImportTarget,
-    InnerFunctionSignature, Lifetime, LifetimeParameter, Mutable, Parameter, Spanned, Statement,
-    StatementId, StatementKind, StructDeclaration, StructField, ThisType, TypeModifier, TypeNode,
-    Visibility,
+    InnerFunctionSignature, Lifetime, LifetimeParameter, Mutable, Parameter, RestMarker, Spanned,
+    Statement, StatementId, StatementKind, StructDeclaration, StructField, ThisType, TypeModifier,
+    TypeNode, ViewKind, Visibility,
     visualize::{Visualize, Visualizer, crate_to_code, file_to_code},
 };
 
@@ -174,7 +174,7 @@ fn function_with_visibility(
             return_type,
             generics: Arr::new(),
             modifier: TypeModifier::Mut,
-            is_async: false,
+            asyncness: Asyncness::Sync,
             parameters: Arr::from_vec(parameter),
             visibility,
         }
@@ -251,7 +251,7 @@ impl Builder {
                 name: field,
                 value: Some(value),
             }]),
-            rest: false,
+            rest: RestMarker::Absent,
         }))
     }
 

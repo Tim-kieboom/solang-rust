@@ -1,6 +1,8 @@
 //! Types (GRAMMAR section 3). One production per rule, all recursive entry points go through `nested`.
 
-use ast::{ArrayKind, FaultKind, GenericTypeKind, Lifetime, TupleField, TypeNode};
+use ast::{
+    ArrayKind, Asyncness, FaultKind, GenericTypeKind, Lifetime, Mutable, TupleField, TypeNode,
+};
 use tokenizer::token::{Ident, Literal, TokenKind, keyword::Keyword, symbol::Symbol};
 use utils::collections::array::Arr;
 
@@ -48,7 +50,7 @@ fn parse_type<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
             Ok(TypeNode::Internal(internal))
         }
         TokenKind::Ident(_) if at_weak_type(parser) => weak_type(parser),
-        TokenKind::Ident(_) if at_function_type(parser) => function_type(parser, false),
+        TokenKind::Ident(_) if at_function_type(parser) => function_type(parser, Asyncness::Sync),
         TokenKind::Keyword(Keyword::Async) => async_function_type(parser),
         TokenKind::Ident(ident) => {
             parser.cursor().bump();
@@ -66,7 +68,7 @@ fn parse_type<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
             let inner = reference(parser)?;
             Ok(TypeNode::Ref {
                 lifetime: None,
-                mutable: false,
+                mutable: Mutable::Immut,
                 inner: Box::new(inner),
             })
         }
@@ -121,14 +123,14 @@ fn async_function_type<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
         return Err(fault_here(parser.cursor(), FaultKind::ExpectedType));
     }
 
-    function_type(parser, true)
+    function_type(parser, Asyncness::Async)
 }
 
 /// `Fn(A, B) [R]`, at the `Fn`. The result type is there when a type starts on the same line.
 #[inline(never)]
 fn function_type<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
     parser: &mut P,
-    is_async: bool,
+    asyncness: Asyncness,
 ) -> AbortResult<TypeNode> {
     let TokenKind::Ident(word) = parser.cursor().bump().kind else {
         return Err(fault_here(parser.cursor(), FaultKind::ExpectedType));
@@ -144,7 +146,7 @@ fn function_type<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
 
     Ok(TypeNode::Function {
         kind: word.str,
-        is_async,
+        asyncness,
         params: Arr::from_vec(params),
         ret,
     })
@@ -242,7 +244,7 @@ fn reference<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
     parser: &mut P,
 ) -> AbortResult<TypeNode> {
     let lifetime = try_lifetime(parser.cursor());
-    let mutable = parser.cursor().eat(&TokenKind::Keyword(Keyword::Mut));
+    let mutable = Mutable::from_keyword(parser.cursor().eat(&TokenKind::Keyword(Keyword::Mut)));
     let inner = Box::new(ty(parser)?);
     Ok(TypeNode::Ref {
         lifetime,

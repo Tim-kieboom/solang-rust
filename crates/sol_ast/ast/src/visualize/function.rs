@@ -52,7 +52,7 @@ impl<'a> Visualizer<'a> {
             crate::TypeModifier::Immut => self.write("immut "),
             crate::TypeModifier::Comptime => self.write("const "),
         }
-        if signature.is_async {
+        if signature.asyncness.is_async() {
             self.write("async ");
         }
 

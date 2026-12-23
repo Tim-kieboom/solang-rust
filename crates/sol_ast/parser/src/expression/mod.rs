@@ -15,7 +15,7 @@ pub(crate) use match_expression::{match_expression, match_pattern};
 
 use ast::{
     Argument, Assoc, BinaryOperatorKind, Expression, ExpressionId, ExpressionKind, FaultKind,
-    Spanned, UnaryOperatorKind,
+    IsKind, Mutable, RangeKind, Spanned, UnaryOperatorKind, VariantMode,
 };
 use tokenizer::token::{
     Ident, Literal, NumberValue, SuffixedNumber, TokenKind, keyword::Keyword, symbol::Symbol,
@@ -155,7 +155,7 @@ fn is_test<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
     let kind = ExpressionKind::Is {
         value,
         pattern,
-        negated,
+        kind: if negated { IsKind::IsNot } else { IsKind::Is },
     };
     Ok(parser.alloc_expression(Spanned::new(kind, span)))
 }
@@ -337,7 +337,11 @@ fn variant_access<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
             name,
             binding,
             body,
-            map,
+            mode: if map {
+                VariantMode::Map
+            } else {
+                VariantMode::Match
+            },
         },
         _ if map => return Err(fault_here(parser.cursor(), FaultKind::ExpectedMemberName)),
         _ => ExpressionKind::VariantElse { value, body },
@@ -434,7 +438,10 @@ fn range<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
     start: Option<ExpressionId>,
 ) -> AbortResult<ExpressionId> {
     let operator = parser.cursor().bump();
-    let inclusive = matches!(operator.kind, TokenKind::Symbol(Symbol::RangeInclusive));
+    let kind = RangeKind::from_inclusive(matches!(
+        operator.kind,
+        TokenKind::Symbol(Symbol::RangeInclusive)
+    ));
 
     let cursor = parser.cursor();
     let has_end = !cursor.endline_before() && starts_expression(cursor.kind());
@@ -444,7 +451,7 @@ fn range<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
         None
     };
 
-    if inclusive && end.is_none() {
+    if kind.is_inclusive() && end.is_none() {
         return Err(fault_here(
             parser.cursor(),
             FaultKind::InclusiveRangeWithoutEnd,
@@ -461,11 +468,7 @@ fn range<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
     }
 
     Ok(parser.alloc_expression(Spanned::new(
-        ExpressionKind::Range {
-            start,
-            end,
-            inclusive,
-        },
+        ExpressionKind::Range { start, end, kind },
         span,
     )))
 }
@@ -519,7 +522,7 @@ fn unary_inner<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
             let middle = reference(parser, start)?;
             let kind = ExpressionKind::Ref {
                 left: middle,
-                mutable: false,
+                mutable: Mutable::Immut,
             };
             Ok(wrap(parser, Some(start), kind, middle))
         }
@@ -540,7 +543,7 @@ fn reference<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
     parser: &mut P,
     start: Span,
 ) -> AbortResult<ExpressionId> {
-    let mutable = parser.cursor().eat(&TokenKind::Keyword(Keyword::Mut));
+    let mutable = Mutable::from_keyword(parser.cursor().eat(&TokenKind::Keyword(Keyword::Mut)));
     let inner = unary(parser)?;
     let kind = ExpressionKind::Ref {
         left: inner,
@@ -739,7 +742,7 @@ fn argument<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
             let kind = ExpressionKind::Range {
                 start: None,
                 end: None,
-                inclusive: false,
+                kind: RangeKind::Exclusive,
             };
             parser.alloc_expression(Spanned::new(kind, span))
         } else {

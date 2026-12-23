@@ -26,9 +26,9 @@ fn show(pattern: &DeclarePattern) -> String {
             "{}{}{}",
             name.as_str(),
             if generics.is_empty() { "" } else { "<..>" },
-            show_fields(fields, *rest)
+            show_fields(fields, rest.is_present())
         ),
-        DeclareKind::NamedTuple { fields, rest } => show_fields(fields, *rest),
+        DeclareKind::NamedTuple { fields, rest } => show_fields(fields, rest.is_present()),
     };
     let ty = match &pattern.ty {
         None => String::new(),

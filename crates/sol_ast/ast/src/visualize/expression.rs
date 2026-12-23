@@ -1,6 +1,6 @@
 use crate::{
-    Body, Expression, ExpressionId, ExpressionKind, ForKind, If, IfBranch, Match, MatchPattern,
-    MatchPatternKind, VariablePattern,
+    Body, Capture, Expression, ExpressionId, ExpressionKind, ForKind, If, IfBranch, IsKind, Match,
+    MatchPattern, MatchPatternKind, SpawnKind, TaskKind, VariablePattern, VariantMode,
     visualize::{Visualize, Visualizer},
 };
 
@@ -77,15 +77,11 @@ impl Visualize<Visualizer<'_>> for Expression {
                 }
             }
 
-            ExpressionKind::Range {
-                start,
-                end,
-                inclusive,
-            } => {
+            ExpressionKind::Range { start, end, kind } => {
                 if let Some(start) = start {
                     v.operand(*start);
                 }
-                v.write(if *inclusive { "..=" } else { ".." });
+                v.write(kind.symbol());
                 if let Some(end) = end {
                     v.operand(*end);
                 }
@@ -113,15 +109,17 @@ impl Visualize<Visualizer<'_>> for Expression {
                 v.operand(*value);
                 v.write(".await");
             }
-            ExpressionKind::Task { blocking, body } => {
-                v.write(if *blocking { "task.blocking " } else { "task " });
+            ExpressionKind::Task { kind, body } => {
+                v.write(match kind {
+                    TaskKind::Blocking => "task.blocking ",
+                    TaskKind::Scoped => "task ",
+                });
                 v.body(*body);
             }
-            ExpressionKind::Spawn { parallel, body } => {
-                v.write(if *parallel {
-                    "spawn.parallel "
-                } else {
-                    "spawn "
+            ExpressionKind::Spawn { kind, body } => {
+                v.write(match kind {
+                    SpawnKind::Parallel => "spawn.parallel ",
+                    SpawnKind::Concurrent => "spawn ",
                 });
                 v.body(*body);
             }
@@ -139,10 +137,13 @@ impl Visualize<Visualizer<'_>> for Expression {
                 name,
                 binding,
                 body,
-                map,
+                mode,
             } => {
                 v.operand(*value);
-                v.write(if *map { "->" } else { "." });
+                v.write(match mode {
+                    VariantMode::Map => "->",
+                    VariantMode::Match => ".",
+                });
                 v.write(name.as_str());
                 v.variant_block(binding.as_ref(), *body);
             }
@@ -154,10 +155,13 @@ impl Visualize<Visualizer<'_>> for Expression {
             ExpressionKind::Is {
                 value,
                 pattern,
-                negated,
+                kind,
             } => {
                 v.operand(*value);
-                v.write(if *negated { " is not " } else { " is " });
+                v.write(match kind {
+                    IsKind::IsNot => " is not ",
+                    IsKind::Is => " is ",
+                });
                 pattern.visualize(v);
             }
             ExpressionKind::Generator(generator) => {
@@ -175,13 +179,13 @@ impl Visualize<Visualizer<'_>> for Expression {
                 weak,
                 params,
                 body,
-                is_async,
-                is_move,
+                asyncness,
+                capture,
             } => {
-                if *is_async {
+                if asyncness.is_async() {
                     v.write("async ");
                 }
-                if *is_move {
+                if *capture == Capture::Move {
                     v.write("move ");
                 }
                 v.write("Fn");
@@ -209,7 +213,7 @@ impl Visualize<Visualizer<'_>> for Expression {
 
             ExpressionKind::Ref { left, mutable } => {
                 v.write("&");
-                if *mutable {
+                if mutable.is_mut() {
                     v.write("mut ");
                 }
                 v.prefix_operand(*left);
@@ -395,7 +399,7 @@ impl Visualizer<'_> {
     }
 
     /// `a, b: 1, ..`
-    fn field_values(&mut self, fields: &[crate::FieldValue], rest: bool) {
+    fn field_values(&mut self, fields: &[crate::FieldValue], rest: crate::RestMarker) {
         for (index, field) in fields.iter().enumerate() {
             if index != 0 {
                 self.write(", ");
@@ -407,7 +411,7 @@ impl Visualizer<'_> {
             }
         }
 
-        if rest {
+        if rest.is_present() {
             self.write(if fields.is_empty() { ".." } else { ", .." });
         }
     }
@@ -525,15 +529,11 @@ impl Visualize<Visualizer<'_>> for MatchPattern {
             MatchPatternKind::Wildcard => v.write("_"),
             MatchPatternKind::Binding(name) => v.write(name.as_str()),
             MatchPatternKind::Literal(literal) => literal.visualize(v),
-            MatchPatternKind::Range {
-                start,
-                end,
-                inclusive,
-            } => {
+            MatchPatternKind::Range { start, end, kind } => {
                 if let Some(start) = start {
                     start.visualize(v);
                 }
-                v.write(if *inclusive { "..=" } else { ".." });
+                v.write(kind.symbol());
                 if let Some(end) = end {
                     end.visualize(v);
                 }
@@ -576,7 +576,7 @@ impl Visualize<Visualizer<'_>> for MatchPattern {
                 pattern.visualize(v);
             }
             MatchPatternKind::Ref { mutable, pattern } => {
-                v.write(if *mutable { "&mut " } else { "&" });
+                v.write(if mutable.is_mut() { "&mut " } else { "&" });
                 pattern.visualize(v);
             }
             MatchPatternKind::Path {
@@ -630,7 +630,7 @@ fn pattern_fields(v: &mut Visualizer<'_>, fields: &crate::PatternFields) {
             pattern.visualize(v);
         }
     }
-    if fields.rest {
+    if fields.rest.is_present() {
         v.write(if first { ".." } else { ", .." });
     }
     v.write(")");

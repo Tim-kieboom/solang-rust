@@ -10,7 +10,7 @@
 
 use ast::{
     ExpressionId, ExpressionKind, FaultKind, Match, MatchArm, MatchPattern, MatchPatternKind,
-    PatternField, PatternFields, SlicePattern, Spanned,
+    Mutable, PatternField, PatternFields, RangeKind, RestMarker, SlicePattern, Spanned,
 };
 use tokenizer::token::{Literal, TokenKind, keyword::Keyword, symbol::Symbol};
 use utils::{collections::array::Arr, span::Span};
@@ -260,7 +260,7 @@ fn prefixed_pattern<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
     }
 
     cursor.bump_symbol(Symbol::And);
-    let mutable = cursor.eat(&TokenKind::Keyword(Keyword::Mut));
+    let mutable = Mutable::from_keyword(cursor.eat(&TokenKind::Keyword(Keyword::Mut)));
     let pattern = Box::new(alternative(parser)?);
     let kind = MatchPatternKind::Ref { mutable, pattern };
     Ok(Spanned::new(kind, span_since(parser.cursor(), start)))
@@ -336,18 +336,19 @@ fn pattern_fields<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
 
     Ok(PatternFields {
         fields: items.into_iter().flatten().collect(),
-        rest,
+        rest: RestMarker::from_present(rest),
     })
 }
 
 /// `..5` or `..=5`, at the range operator.
 fn open_start_range(cursor: &mut FaultCursor, start: Span) -> AbortResult<MatchPattern> {
-    let inclusive = cursor.bump().kind == TokenKind::Symbol(Symbol::RangeInclusive);
+    let kind =
+        RangeKind::from_inclusive(cursor.bump().kind == TokenKind::Symbol(Symbol::RangeInclusive));
     let end = pattern_literal(cursor)?;
     let kind = MatchPatternKind::Range {
         start: None,
         end: Some(end),
-        inclusive,
+        kind,
     };
     Ok(Spanned::new(kind, span_since(cursor, start)))
 }
@@ -360,10 +361,11 @@ fn literal_or_range(cursor: &mut FaultCursor, start: Span) -> AbortResult<MatchP
         return Ok(Spanned::new(kind, span_since(cursor, start)));
     }
 
-    let inclusive = cursor.bump().kind == TokenKind::Symbol(Symbol::RangeInclusive);
+    let kind =
+        RangeKind::from_inclusive(cursor.bump().kind == TokenKind::Symbol(Symbol::RangeInclusive));
     let end = if at_pattern_literal(cursor) {
         Some(pattern_literal(cursor)?)
-    } else if inclusive {
+    } else if kind.is_inclusive() {
         return Err(fault_here(cursor, FaultKind::InclusiveRangeWithoutEnd));
     } else {
         None
@@ -372,7 +374,7 @@ fn literal_or_range(cursor: &mut FaultCursor, start: Span) -> AbortResult<MatchP
     let kind = MatchPatternKind::Range {
         start: Some(literal),
         end,
-        inclusive,
+        kind,
     };
     Ok(Spanned::new(kind, span_since(cursor, start)))
 }

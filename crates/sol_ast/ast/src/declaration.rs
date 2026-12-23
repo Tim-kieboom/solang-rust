@@ -5,8 +5,8 @@ use tokenizer::token::Ident;
 use utils::collections::array::Arr;
 
 use crate::{
-    Attribute, BodyId, ExpressionId, FunctionSignature, Generic, LifetimeParameter, TupleField,
-    TypeNode, Visibility,
+    AliasKind, Attribute, BodyId, Constness, ExpressionId, FunctionSignature, Generic,
+    InvariantKind, LifetimeParameter, TupleField, TypeNode, ViewKind, Visibility,
 };
 
 /// `struct Data<T>(text str, mut(crate) value int = 1)`
@@ -31,7 +31,7 @@ pub struct StructDeclaration {
     pub lifetimes: Arr<LifetimeParameter>,
     pub generics: Arr<Generic>,
     /// `struct Lexer&(..)`: a view type, with one hidden lifetime unless `lifetimes` names them.
-    pub view: bool,
+    pub view: ViewKind,
     pub fields: Arr<StructField>,
     /// `holds fs, clock` (GRAMMAR 11.2, a proposal)
     pub holds: Arr<Ident>,
@@ -42,7 +42,7 @@ pub struct StructDeclaration {
 /// `invariant cond`, or `invariant.test cond` (checked only under `sol test`).
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Invariant {
-    pub test_only: bool,
+    pub kind: InvariantKind,
     pub condition: ExpressionId,
 }
 
@@ -110,7 +110,7 @@ pub struct EnumDeclaration {
     pub lifetimes: Arr<LifetimeParameter>,
     pub generics: Arr<Generic>,
     /// `enum Token&(..)`: a view type.
-    pub view: bool,
+    pub view: ViewKind,
     /// The type of the values (`as u8`).
     pub representation: Option<TypeNode>,
     pub variants: Arr<EnumVariant>,
@@ -157,9 +157,9 @@ pub struct TypeAliasDeclaration {
     pub name: Ident,
     pub lifetimes: Arr<LifetimeParameter>,
     pub generics: Arr<Generic>,
-    pub view: bool,
+    pub view: ViewKind,
     /// `distinct`: its own type, not an alias.
-    pub distinct: bool,
+    pub alias: AliasKind,
     pub ty: TypeNode,
     /// `limit 0..=100`: a range expression with literal or constant bounds.
     pub limit: Option<ExpressionId>,
@@ -175,7 +175,7 @@ pub struct ImplDeclaration {
     /// `impl<E> From<E>{..}`: generics of this one impl
     pub generics: Arr<Generic>,
     /// `impl const Len ..`: the `const` applies to the whole impl
-    pub is_const: bool,
+    pub constness: Constness,
     /// The trait with its arguments; several for the stacked `impl(A, B) {}`.
     pub traits: Arr<TypeNode>,
     /// `type Output := int`

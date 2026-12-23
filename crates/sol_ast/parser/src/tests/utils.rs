@@ -243,7 +243,11 @@ impl<'source, 'sinks> Host<'source, 'sinks> {
                 format!("(impl {} {})", show_type(&node.receiver), traits.join(" "))
             }
             StatementKind::TypeAlias(node) => {
-                let distinct = if node.distinct { "distinct " } else { "" };
+                let distinct = if node.alias.is_distinct() {
+                    "distinct "
+                } else {
+                    ""
+                };
                 let limit = match node.limit {
                     Some(limit) => format!(" limit {}", expression(limit)),
                     None => String::new(),
@@ -382,7 +386,7 @@ pub fn show_pattern(pattern: &DeclarePattern) -> String {
     format!("{modifier}{kind}{ty}")
 }
 
-fn show_field_patterns(fields: &[ast::FieldPattern], rest: bool) -> String {
+fn show_field_patterns(fields: &[ast::FieldPattern], rest: ast::RestMarker) -> String {
     let mut items: Vec<_> = fields
         .iter()
         .map(|field| match (&field.name, &field.pattern) {
@@ -392,7 +396,7 @@ fn show_field_patterns(fields: &[ast::FieldPattern], rest: bool) -> String {
             (None, None) => String::new(),
         })
         .collect();
-    if rest {
+    if rest.is_present() {
         items.push("..".to_string());
     }
     format!("({})", items.join(","))
@@ -426,7 +430,7 @@ pub fn show_type(ty: &TypeNode) -> String {
             });
             format!(
                 "&{lifetime}{}{}",
-                if *mutable { "mut " } else { "" },
+                if mutable.is_mut() { "mut " } else { "" },
                 show_type(inner)
             )
         }
@@ -599,29 +603,30 @@ pub fn show(exprs: &IdArena<ExpressionId, Expression>, id: ExpressionId) -> Stri
             right,
         } => format!("({} {} {})", operator.kind.as_str(), s(*left), s(*right)),
         ExpressionKind::Ref { left, mutable } => {
-            format!("({} {})", if *mutable { "refmut" } else { "ref" }, s(*left))
+            format!(
+                "({} {})",
+                if mutable.is_mut() { "refmut" } else { "ref" },
+                s(*left)
+            )
         }
         ExpressionKind::Deref(inner) => format!("(deref {})", s(*inner)),
-        ExpressionKind::Range {
-            start,
-            end,
-            inclusive,
-        } => format!(
-            "({} {} {})",
-            if *inclusive { "..=" } else { ".." },
-            opt(*start),
-            opt(*end)
-        ),
+        ExpressionKind::Range { start, end, kind } => {
+            format!("({} {} {})", kind.symbol(), opt(*start), opt(*end))
+        }
         ExpressionKind::Index { target, index } => format!("(idx {} {})", s(*target), s(*index)),
         ExpressionKind::Field { target, name } => format!("(. {} {})", s(*target), name.as_str()),
         ExpressionKind::Try(inner) => format!("(? {})", s(*inner)),
         ExpressionKind::Is {
             value,
             pattern,
-            negated,
+            kind,
         } => format!(
             "({} {} {})",
-            if *negated { "is-not" } else { "is" },
+            if *kind == ast::IsKind::IsNot {
+                "is-not"
+            } else {
+                "is"
+            },
             s(*value),
             show_match_pattern(pattern)
         ),
@@ -702,14 +707,10 @@ pub fn show_match_pattern(pattern: &ast::MatchPattern) -> String {
         MatchPatternKind::Wildcard => "_".to_string(),
         MatchPatternKind::Binding(name) => name.as_str().to_string(),
         MatchPatternKind::Literal(literal) => show_literal(literal),
-        MatchPatternKind::Range {
-            start,
-            end,
-            inclusive,
-        } => format!(
+        MatchPatternKind::Range { start, end, kind } => format!(
             "{}{}{}",
             start.as_ref().map(show_literal).unwrap_or_default(),
-            if *inclusive { "..=" } else { ".." },
+            kind.symbol(),
             end.as_ref().map(show_literal).unwrap_or_default()
         ),
         MatchPatternKind::Tuple(items) => {
@@ -739,7 +740,7 @@ pub fn show_match_pattern(pattern: &ast::MatchPattern) -> String {
         MatchPatternKind::Ref { mutable, pattern } => {
             format!(
                 "&{}{}",
-                if *mutable { "mut " } else { "" },
+                if mutable.is_mut() { "mut " } else { "" },
                 show_match_pattern(pattern)
             )
         }
@@ -772,7 +773,7 @@ fn show_pattern_fields(fields: &ast::PatternFields) -> String {
             (None, None) => String::new(),
         })
         .collect();
-    if fields.rest {
+    if fields.rest.is_present() {
         items.push("..".to_string());
     }
     format!("({})", items.join(", "))

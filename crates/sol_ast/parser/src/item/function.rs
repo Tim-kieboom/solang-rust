@@ -2,9 +2,9 @@
 
 use crate::support::recover_statement;
 use ast::{
-    BodyId, Contract, ContractKind, FaultKind, Function, FunctionKind, Generic, GenericType,
-    InnerFunctionSignature, Lifetime, Mutable, Parameter, ParameterThis, Spanned, StatementId,
-    StatementKind, ThisType, TypeModifier, TypeNode, Visibility,
+    Asyncness, BodyId, Contract, ContractKind, FaultKind, Function, FunctionKind, Generic,
+    GenericType, InnerFunctionSignature, Lifetime, Mutable, Parameter, ParameterThis, Spanned,
+    StatementId, StatementKind, ThisType, TypeModifier, TypeNode, Visibility,
 };
 use tokenizer::token::{
     Ident, TokenKind, internal_type::InternalType, keyword::Keyword, symbol::Symbol,
@@ -42,9 +42,10 @@ pub(crate) fn function<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     }
 
     let modifier = function_modifier(parser.cursor());
-    let is_async = parser.cursor().eat(&TokenKind::Keyword(Keyword::Async));
+    let asyncness =
+        Asyncness::from_keyword(parser.cursor().eat(&TokenKind::Keyword(Keyword::Async)));
     let name = expect_ident(parser.cursor())?;
-    let head = Head::new(start, visibility, modifier, is_async);
+    let head = Head::new(start, visibility, modifier, asyncness);
     function_rest(parser, head, name, None)
 }
 
@@ -55,11 +56,12 @@ pub(crate) fn method<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     let start = parser.cursor().span();
     let visibility = visibility(parser.cursor())?;
     let modifier = function_modifier(parser.cursor());
-    let is_async = parser.cursor().eat(&TokenKind::Keyword(Keyword::Async));
+    let asyncness =
+        Asyncness::from_keyword(parser.cursor().eat(&TokenKind::Keyword(Keyword::Async)));
     let receiver = ty(parser)?;
     expect_symbol(parser.cursor(), Symbol::ColonColon)?;
     let name = expect_ident(parser.cursor())?;
-    let head = Head::new(start, visibility, modifier, is_async);
+    let head = Head::new(start, visibility, modifier, asyncness);
     function_rest(parser, head, name, Some(receiver))
 }
 
@@ -166,7 +168,7 @@ pub(crate) fn signature_rest<'source, 'sinks, P: StatementHost<'source, 'sinks>>
         name,
         kind,
         modifier,
-        is_async: false,
+        asyncness: Asyncness::Sync,
         generics: Arr::from_vec(generics),
         parameters: Arr::from_vec(parameters),
         return_type,
@@ -544,14 +546,15 @@ fn method_block_item<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     let start = parser.cursor().span();
     let visibility = visibility(parser.cursor())?;
     let modifier = function_modifier(parser.cursor());
-    let is_async = parser.cursor().eat(&TokenKind::Keyword(Keyword::Async));
+    let asyncness =
+        Asyncness::from_keyword(parser.cursor().eat(&TokenKind::Keyword(Keyword::Async)));
 
     if cast_starts_at(parser.cursor(), 0) {
         return cast_rest(parser, start, visibility, modifier, receiver.clone());
     }
 
     let name = expect_ident(parser.cursor())?;
-    let head = Head::new(start, visibility, modifier, is_async);
+    let head = Head::new(start, visibility, modifier, asyncness);
     function_rest(parser, head, name, Some(receiver.clone()))
 }
 
@@ -560,16 +563,21 @@ struct Head {
     start: Span,
     visibility: Visibility,
     modifier: TypeModifier,
-    is_async: bool,
+    asyncness: Asyncness,
 }
 
 impl Head {
-    fn new(start: Span, visibility: Visibility, modifier: TypeModifier, is_async: bool) -> Self {
+    fn new(
+        start: Span,
+        visibility: Visibility,
+        modifier: TypeModifier,
+        asyncness: Asyncness,
+    ) -> Self {
         Self {
             start,
             visibility,
             modifier,
-            is_async,
+            asyncness,
         }
     }
 }
@@ -585,10 +593,10 @@ fn function_rest<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
         start,
         visibility,
         modifier,
-        is_async,
+        asyncness,
     } = head;
     let mut signature = signature_rest(parser, visibility, modifier, name, receiver)?;
-    signature.is_async = is_async;
+    signature.asyncness = asyncness;
     let body = function_body(parser)?;
     finish_statement(parser.cursor())?;
 
@@ -648,7 +656,7 @@ fn cast_rest<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
             ty: receiver.clone(),
         },
         modifier,
-        is_async: false,
+        asyncness: Asyncness::Sync,
         generics: Arr::from_vec(vec![]),
         parameters: Arr::from_vec(parameters),
         return_type: receiver,

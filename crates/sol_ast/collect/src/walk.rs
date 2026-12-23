@@ -137,7 +137,7 @@ impl Walker<'_> {
                     self.builder.define_alias_target(
                         id,
                         declaration.ty.clone(),
-                        declaration.distinct,
+                        declaration.alias.is_distinct(),
                     );
                 }
                 StatementKind::Trait(declaration) => {

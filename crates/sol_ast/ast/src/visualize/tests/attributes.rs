@@ -55,7 +55,7 @@ fn struct_fields_print_their_attributes() {
         name: b.ident("S"),
         lifetimes: Arr::new(),
         generics: Arr::new(),
-        view: false,
+        view: ViewKind::Plain,
         fields: Arr::from_vec(vec![field]),
         holds: Arr::new(),
         invariants: Arr::new(),

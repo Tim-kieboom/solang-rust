@@ -106,6 +106,15 @@ pub enum Mutable {
     Immut,
 }
 impl Mutable {
+    /// `Mut` when the `mut` keyword was there.
+    pub fn from_keyword(present: bool) -> Self {
+        if present {
+            Mutable::Mut
+        } else {
+            Mutable::Immut
+        }
+    }
+
     pub fn is_mut(&self) -> bool {
         matches!(self, Mutable::Mut)
     }
@@ -116,6 +125,149 @@ impl Mutable {
             TypeModifier::Immut
         }
     }
+}
+
+/// Whether a range reaches its end: `a..b` or `a..=b`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum RangeKind {
+    Exclusive,
+    Inclusive,
+}
+
+impl RangeKind {
+    pub fn from_inclusive(inclusive: bool) -> Self {
+        if inclusive {
+            RangeKind::Inclusive
+        } else {
+            RangeKind::Exclusive
+        }
+    }
+
+    pub fn is_inclusive(&self) -> bool {
+        matches!(self, RangeKind::Inclusive)
+    }
+
+    /// `..` or `..=`.
+    pub fn symbol(&self) -> &'static str {
+        if self.is_inclusive() { "..=" } else { ".." }
+    }
+}
+
+/// `async` in front of a function, a closure or a function type.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum Asyncness {
+    Sync,
+    Async,
+}
+
+impl Asyncness {
+    pub fn from_keyword(present: bool) -> Self {
+        if present {
+            Asyncness::Async
+        } else {
+            Asyncness::Sync
+        }
+    }
+
+    pub fn is_async(&self) -> bool {
+        matches!(self, Asyncness::Async)
+    }
+}
+
+/// How a closure takes what it uses: by reference, or `move`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum Capture {
+    Borrow,
+    Move,
+}
+
+/// `task { .. }` or `task.blocking { .. }`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum TaskKind {
+    Scoped,
+    Blocking,
+}
+
+/// `spawn { .. }` or `spawn.parallel { .. }`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum SpawnKind {
+    Concurrent,
+    Parallel,
+}
+
+/// `struct Lexer&(..)`: a view type, or an ordinary one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum ViewKind {
+    Plain,
+    View,
+}
+
+impl ViewKind {
+    pub fn is_view(&self) -> bool {
+        matches!(self, ViewKind::View)
+    }
+}
+
+/// `type A := B` is another name for `B`, `type A := distinct B` is a type of its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum AliasKind {
+    Alias,
+    Distinct,
+}
+
+impl AliasKind {
+    pub fn is_distinct(&self) -> bool {
+        matches!(self, AliasKind::Distinct)
+    }
+}
+
+/// `impl const Len ..`: the whole impl is compile time, or not.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum Constness {
+    Runtime,
+    Const,
+}
+
+/// `value.Variant{..}` matches the variant, `value->Variant{..}` maps its payload.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum VariantMode {
+    Match,
+    Map,
+}
+
+/// `invariant cond`, or `invariant.test cond` (checked only under `sol test`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum InvariantKind {
+    Always,
+    TestOnly,
+}
+
+/// A trailing `..` in a struct literal or a pattern: the fields that are not listed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum RestMarker {
+    Absent,
+    Present,
+}
+
+impl RestMarker {
+    pub fn from_present(present: bool) -> Self {
+        if present {
+            RestMarker::Present
+        } else {
+            RestMarker::Absent
+        }
+    }
+
+    pub fn is_present(&self) -> bool {
+        matches!(self, RestMarker::Present)
+    }
+}
+
+/// `value is pattern` or `value is not pattern`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum IsKind {
+    Is,
+    IsNot,
 }
 
 impl<T> Spanned<T> {

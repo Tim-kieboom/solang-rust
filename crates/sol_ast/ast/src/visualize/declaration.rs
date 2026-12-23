@@ -1,7 +1,7 @@
 use crate::{
-    EnumDeclaration, Generic, ImplDeclaration, Invariant, Lifetime, LifetimeParameter,
-    StructDeclaration, TraitDeclaration, TypeAliasDeclaration, TypeNode, UnionDeclaration,
-    VariantKind, Visibility,
+    Constness, EnumDeclaration, Generic, ImplDeclaration, Invariant, InvariantKind, Lifetime,
+    LifetimeParameter, StructDeclaration, TraitDeclaration, TypeAliasDeclaration, TypeNode,
+    UnionDeclaration, VariantKind, ViewKind, Visibility,
     visualize::{Visualize, Visualizer, Writer},
 };
 
@@ -16,8 +16,8 @@ pub fn visibility(writer: &mut Writer, visibility: Visibility) {
 }
 
 /// `&` or `&['a, 'b: 'a]` after the name of a view type, nothing for any other type.
-pub(super) fn view_marker(v: &mut Visualizer<'_>, view: bool, lifetimes: &[LifetimeParameter]) {
-    if !view {
+pub(super) fn view_marker(v: &mut Visualizer<'_>, view: ViewKind, lifetimes: &[LifetimeParameter]) {
+    if !view.is_view() {
         return;
     }
 
@@ -196,7 +196,7 @@ fn declaration_tail(
     v.indented(|v| {
         for invariant in invariants {
             v.newline();
-            v.write(if invariant.test_only {
+            v.write(if invariant.kind == InvariantKind::TestOnly {
                 "invariant.test "
             } else {
                 "invariant "
@@ -333,7 +333,7 @@ impl Visualize<Visualizer<'_>> for TypeAliasDeclaration {
         generics(v, &[], &self.generics);
         view_marker(v, self.view, &self.lifetimes);
         v.write(" := ");
-        if self.distinct {
+        if self.alias.is_distinct() {
             v.write("distinct ");
         }
 
@@ -351,7 +351,7 @@ impl Visualize<Visualizer<'_>> for ImplDeclaration {
         v.ty(&self.receiver);
         v.write("::impl");
         generics(v, &[], &self.generics);
-        if self.is_const {
+        if self.constness == Constness::Const {
             v.write(" const");
         }
 

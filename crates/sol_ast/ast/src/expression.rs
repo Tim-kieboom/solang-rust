@@ -1,7 +1,10 @@
 use tokenizer::token::{Ident, Literal};
 use utils::{Precedence, collections::array::Arr, define_str_enum, impl_sol_ids, span::Span};
 
-use crate::{DeclarePattern, Lifetime, Spanned, StatementId, TypeNode};
+use crate::{
+    Asyncness, Capture, DeclarePattern, IsKind, Lifetime, Mutable, RangeKind, RestMarker, Spanned,
+    SpawnKind, StatementId, TaskKind, TypeNode, VariantMode,
+};
 
 impl_sol_ids!(ExpressionId, BodyId);
 
@@ -52,14 +55,14 @@ pub enum ExpressionKind {
     Return(Option<ExpressionId>),
     Ref {
         left: ExpressionId,
-        mutable: bool,
+        mutable: Mutable,
     },
     Deref(ExpressionId),
     /// `a..b`, `a..`, `..b`, `a..=b`, `..`
     Range {
         start: Option<ExpressionId>,
         end: Option<ExpressionId>,
-        inclusive: bool,
+        kind: RangeKind,
     },
     /// `target[index]`; the index may be a `Range`
     Index {
@@ -88,7 +91,7 @@ pub enum ExpressionKind {
         binding: Option<Ident>,
         body: BodyId,
         /// `->`: maps the payload instead of matching
-        map: bool,
+        mode: VariantMode,
     },
     /// `value.else{..}`: the end of a variant chain
     VariantElse {
@@ -99,7 +102,7 @@ pub enum ExpressionKind {
     Is {
         value: ExpressionId,
         pattern: MatchPattern,
-        negated: bool,
+        kind: IsKind,
     },
     /// `value.copy`
     Copy(ExpressionId),
@@ -130,9 +133,9 @@ pub enum ExpressionKind {
         params: Option<Arr<crate::DeclarePattern>>,
         body: BodyId,
         /// `async Fn{..}` (GRAMMAR 5.22)
-        is_async: bool,
+        asyncness: Asyncness,
         /// `move Fn{..}` (GRAMMAR 5.25)
-        is_move: bool,
+        capture: Capture,
     },
     /// `sol { .. }`: sol code inside a gol function (GOL.md 6), gol only
     SolBlock(BodyId),
@@ -140,12 +143,12 @@ pub enum ExpressionKind {
     Await(ExpressionId),
     /// `task { .. }` and `task.blocking { .. }`: a structured scope (GRAMMAR 5.22)
     Task {
-        blocking: bool,
+        kind: TaskKind,
         body: BodyId,
     },
     /// `spawn { .. }` and `spawn.parallel { .. }`: concurrent work, the value is a `Task<T>` (GRAMMAR 5.22)
     Spawn {
-        parallel: bool,
+        kind: SpawnKind,
         body: BodyId,
     },
     /// `(1, "a")`, or `(1,)`
@@ -180,7 +183,7 @@ pub struct StructLiteral {
     pub generics: Arr<TypeNode>,
     pub fields: Arr<FieldValue>,
     /// the trailing `..`: the fields not listed take their default value
-    pub rest: bool,
+    pub rest: RestMarker,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -245,7 +248,7 @@ pub enum MatchPatternKind {
     Range {
         start: Option<Literal>,
         end: Option<Literal>,
-        inclusive: bool,
+        kind: RangeKind,
     },
     /// `(a, 1)`, `()`
     Tuple(Arr<MatchPattern>),
@@ -264,7 +267,7 @@ pub enum MatchPatternKind {
     },
     /// `&pat`, `&mut pat`
     Ref {
-        mutable: bool,
+        mutable: Mutable,
         pattern: Box<MatchPattern>,
     },
     /// A variant, struct or constant: `None`, `.Some(x)`, `Shape.Rect(w:, h: 0)`, `Run(result:, ..)`, `.Field(..)`.
@@ -290,7 +293,7 @@ pub enum SlicePattern {
 pub struct PatternFields {
     pub fields: Arr<PatternField>,
     /// the trailing `..`
-    pub rest: bool,
+    pub rest: RestMarker,
 }
 
 /// `pattern` (positional), `name:` (binds `name`) or `name: pattern`.

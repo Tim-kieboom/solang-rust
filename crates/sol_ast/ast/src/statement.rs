@@ -65,7 +65,7 @@ pub struct InnerFunctionSignature {
     pub kind: FunctionKind,
     pub modifier: TypeModifier,
     /// `async name(..)` (GRAMMAR 5.22)
-    pub is_async: bool,
+    pub asyncness: crate::Asyncness,
     /// `<'a, 'b: 'a, T>`: the lifetimes come first
     pub lifetimes: Arr<LifetimeParameter>,
     pub generics: Arr<Generic>,
@@ -154,12 +154,12 @@ pub enum DeclareKind {
         generics: Arr<TypeNode>,
         fields: Arr<FieldPattern>,
         /// a trailing `..`
-        rest: bool,
+        rest: crate::RestMarker,
     },
     /// `(id:, name: n, ..)`: every field is named
     NamedTuple {
         fields: Arr<FieldPattern>,
-        rest: bool,
+        rest: crate::RestMarker,
     },
     // todo array de/contructor `[a, b]` or `[a, ...]` or `List.[a, ...]`
 }

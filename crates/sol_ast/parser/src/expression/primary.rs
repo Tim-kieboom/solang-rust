@@ -1,8 +1,9 @@
 //! Primary expressions (GRAMMAR 5): what a unary/binary/postfix chain is built from.
 
 use ast::{
-    DeclarePattern, ExpressionId, ExpressionKind, FaultKind, FieldValue, For, ForKind,
-    GenericTypeKind, If, IfBranch, Lifetime, StructLiteral, TypeNode, VariablePattern,
+    Asyncness, Capture, DeclarePattern, ExpressionId, ExpressionKind, FaultKind, FieldValue, For,
+    ForKind, GenericTypeKind, If, IfBranch, Lifetime, RestMarker, SpawnKind, StructLiteral,
+    TaskKind, TypeNode, VariablePattern,
 };
 use tokenizer::token::{
     DocKind, Ident, Literal, NumberValue, SuffixedNumber, TokenKind, keyword::Keyword,
@@ -128,13 +129,13 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
         }
 
         if name.as_str() == "Fn" && self.at_closure_block() {
-            return self.closure(start, false, false);
+            return self.closure(start, Asyncness::Sync, Capture::Borrow);
         }
 
         // `move Fn{..}`: `move` is a word of its own only in front of `Fn{`
         if name.as_str() == "move" && self.at_closure_after_name("Fn") {
             self.cursor.bump();
-            return self.closure(start, false, true);
+            return self.closure(start, Asyncness::Sync, Capture::Move);
         }
 
         if self.at_cast_use() || self.at_array_cast_use() {
@@ -163,8 +164,8 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
     fn closure(
         &mut self,
         start: utils::span::Span,
-        is_async: bool,
-        is_move: bool,
+        asyncness: Asyncness,
+        capture: Capture,
     ) -> AbortResult<ExpressionId> {
         let crate::ClosureParts { weak, params, body } = self.closure_block()?;
         let params = params.map(Arr::from_vec);
@@ -172,8 +173,8 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
             weak: Arr::from_vec(weak),
             params,
             body,
-            is_async,
-            is_move,
+            asyncness,
+            capture,
         };
         Ok(self.alloc_kind(kind, self.span_from(start)))
     }
@@ -198,10 +199,10 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
     fn async_closure(&mut self) -> AbortResult<ExpressionId> {
         let start = self.cursor.span();
         self.cursor.bump_keyword(Keyword::Async);
-        let mut is_move = false;
+        let mut capture = Capture::Borrow;
         if matches!(self.cursor.kind(), TokenKind::Ident(ident) if ident.as_str() == "move") {
             self.cursor.bump();
-            is_move = true;
+            capture = Capture::Move;
         }
 
         if !self.at_closure_after_name("Fn") {
@@ -209,7 +210,7 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
         }
 
         self.cursor.bump();
-        self.closure(start, true, is_move)
+        self.closure(start, Asyncness::Async, capture)
     }
 
     /// `task { }`, `task.blocking { }`, `spawn { }`, `spawn.parallel { }`, at the keyword.
@@ -237,12 +238,20 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
         let body = block(self)?;
         let kind = if keyword == Keyword::Task {
             ExpressionKind::Task {
-                blocking: flagged,
+                kind: if flagged {
+                    TaskKind::Blocking
+                } else {
+                    TaskKind::Scoped
+                },
                 body,
             }
         } else {
             ExpressionKind::Spawn {
-                parallel: flagged,
+                kind: if flagged {
+                    SpawnKind::Parallel
+                } else {
+                    SpawnKind::Concurrent
+                },
                 body,
             }
         };
@@ -605,7 +614,7 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
 
         Ok(FieldValues {
             values: values.into_iter().flatten().collect(),
-            rest,
+            rest: RestMarker::from_present(rest),
         })
     }
 
@@ -801,7 +810,7 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
 
 struct FieldValues {
     values: Vec<FieldValue>,
-    rest: bool,
+    rest: RestMarker,
 }
 
 fn binding(name: Ident) -> ExpressionKind {
