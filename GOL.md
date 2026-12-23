@@ -60,6 +60,8 @@ shared struct Site(name str, account weak Account)
 - **Field access is per field, per access** (Swift's exclusivity). Every read or write of a field is its own short access,
   so `a.transfer(a, 10)` works: the two updates of `a.balance` happen one after the other.
 - **Methods** on a shared type take `this` (a handle), never `&this` or `&mut this` (`SharedReceiver`, hint: write `this`).
+  In an impl of a trait whose method takes `&this` or `&mut this` (`Display`, `Iterator.next`, `Hash`, `Drop`, ..), the shared type also writes `this`: the handle satisfies both (G23).
+- **`&mut` to a field held for a call** (`swap(&mut a.x, &mut b.x)`) is one access for the whole call; a second access to that field of that object meanwhile is `SimultaneousAccess` (G24).
 - An access that stays open across other code (`for item in &mut this.items { .. }`) conflicts with a second access to the
   same field inside it. The one compile-time rule: **`&mut` iteration over a field of a shared object is only allowed when
   the elements are `shared` themselves** (`MutIterOverSharedField`, hint: make the element type shared, or iterate by index).
@@ -123,18 +125,28 @@ countWords(text str) uint {
 | crossing | rule |
 |---|---|
 | `&x`, `&mut x` to a sol slice or reference | free: a copy-on-write buffer stores its elements contiguously, a slice is a pointer and a length. `&mut` makes the buffer unique first (a copy only if shared). |
-| a plain value (copy-on-write arrays, `str`) by value into sol | `Sol.(v)`: always succeeds, O(1) when the buffer is unique, a copy when shared |
+| a plain value (copy-on-write arrays, `str`) by value into sol | `Sol.(v)`: always succeeds; O(1) when the count is 1 (the sol value is taken out of its `Rc`), a copy when shared |
 | a shared object by value into sol | `Sol.(o)`: `o` and every shared object it reaches must be provably unique in this function (`NotProvablyUnique`), else `Sol.tryFrom(o) Res<Sol<T>, NotUnique>` |
-| a sol return value into gol | converted to gol layouts (an owned `[dyn]T` becomes a copy-on-write buffer) |
-| a sol view returned into gol (`parse(&text) [dyn]Line&`) | a **local** value: gol checks inside the function that the source is not changed or dropped while the view is used (`SourceChangedWhileViewed`), and the view may not escape (`RefEscapes`) |
+| `Sol<T>` in a call to sol | a sol parameter `x T` (by value) takes a `Sol<T>` as is, no cast; a sol result of type `T` stays a `Sol<T>` when the expected type says so (`fast Sol<Account> := tune(fast)`), and otherwise becomes a gol value as in the next row. So a chain of sol calls stays in sol form with no `Rc` made and dropped between them (G25). gol functions may also take and return `Sol<T>` |
+| a `Sol<T>` held in gol back to a gol value | the cast `T.(s)`: always succeeds, O(1): the sol value is wrapped in a fresh `Rc` with count 1, never copied (G22) |
+| a sol return value into gol | O(1): an owned `[dyn]T`, `str` or map is wrapped in a fresh `Rc` with count 1, never copied (G20) |
+| a sol view returned into gol (`parse(&text) [dyn]Line&`, `m.get(k) ?&V`, `first()`, `split(..)`) | a view while it can be one; **copied when needed** (G21): if it is used after its source changes or drops, or it escapes (returned, stored, captured), the compiler takes a copy where the view is made. A copy is a count bump for a buffer (G20) or a bit copy. Only a view of a `#[!Copy]` value keeps the faults `SourceChangedWhileViewed` and `RefEscapes` |
+| a sol **view type** returned into gol (sol's `Lexer&`, written `Lexer` in gol) that escapes (stored, returned, captured) | it holds a share of each source it points into (G26): a buffer's count (G20), a shared object's handle; a plain source that is neither is copied into a counted box first (as a boxed capture, G13). A later change to the source copies the source's buffer, so the view keeps the old contents, as G2's snapshots. A `#[!Copy]` source keeps `RefEscapes` |
 | shared objects inside slices passed to sol | allowed: they are plain sol `Rc` values, and sol code that keeps one keeps a count, which the collector respects |
 | sol importing a gol package | sees the lowered types (section 9): a gol `pub` API is ordinary sol |
+
+```
+fast := Sol.(account)                  // gol → sol once
+tuned Sol<Account> := tune(fast)       // sol `tune(a Account) Account`: a `Sol<Account>` goes in as is, and the expected type keeps the result in sol form
+checked Sol<Account> := audit(tuned)   // no `Rc` made or dropped between the calls
+account = Account.(checked)            // back to gol once (G22); `account = audit(tuned)` would do the same in one step
+```
 
 ```
 import crate.fast.{parseLines, summarize}
 
 report(body str) Summary {
-    lines := parseLines(&body)       // sol views into `body`: local to this function
+    lines := parseLines(&body)       // sol views into `body`: views while they can be, copied if needed (G21)
     summarize(&lines)                // `Summary` is a plain value: comes back as a gol value
 }
 ```
@@ -146,11 +158,12 @@ Inside `sol { }` the sol messages appear unchanged.
 
 | fault | when | the message leads with |
 |---|---|---|
-| `RefEscapes` | a reference or view is returned, stored or captured | "return or store the value, or make `T` shared" |
-| `SourceChangedWhileViewed` | a buffer is changed or dropped while a sol view into it is used | "finish with `lines` first, or `.copy` what you need" |
+| `RefEscapes` | a `&x` parameter or reference, or a view of a `#[!Copy]` value, is returned, stored or captured (other sol views are copied, G21; sol view types hold a share of their source, G26) | "return or store the value, or make `T` shared" |
+| `SourceChangedWhileViewed` | a buffer is changed or dropped while a sol view of a `#[!Copy]` value in it is used (other views are copied, G21) | "finish with `lines` first, or `.copy` what you need" |
 | `MutIterOverSharedField` | `&mut` iteration over a field of a shared object with plain elements | "make `Item` shared, or iterate by index" |
 | `SharedReceiver` | `&this` / `&mut this` on a shared type | "write `this`" |
 | `NotProvablyUnique` | `Sol.(o)` / `Sync.(o)` not provable in this function | "use `Sol.tryFrom(o)`" |
+| `SimultaneousAccess` | a second access to a shared object's field while a `&mut` to it is held for a call; a compile fault when the compiler sees both (`swap(&mut a.x, &mut a.x)`), else a panic (G24) | "use two variables, or `take` the value first" |
 | `DropInCycle` | a shared type with `Drop` that can form a cycle | "make one link `weak`" |
 | `StrongCaptureCycle` | a stored closure strongly captures an object that reaches the field | "capture it weakly: `Fn{weak w => ..}`" |
 | `NotSync` | a `spawn.parallel` shares a value that is not `Sync` | "use `spawn`, or wrap it with `Sync.(..)`" |
@@ -163,7 +176,7 @@ Inside `sol { }` the sol messages appear unchanged.
 |---|---|
 | `shared struct Item(a A, b B)` | `struct _Item(a Cell<A>, b Cell<B>)` (a `RefCell` for non-`Copy` fields) and `type Item := distinct Rc<_Item>` |
 | `weak Item` field | `Weak<_Item>` |
-| `[dyn]T`, `str`, `Map<K, V>` | copy-on-write buffers: a counted header in front of contiguous elements |
+| `[dyn]T`, `str`, `Map<K, V>` (and `Set`, `StringBuilder`, every std collection) | `Rc<[dyn]T>`, `Rc<str>`, `Rc<Map<K, V>>`: sol's own value behind a count; a write first makes it unique (a copy only if shared), as Rust's `Rc::make_mut` (G20) |
 | a captured `mut` variable | `Rc<Cell<T>>` / `Rc<RefCell<T>>` |
 | `Fn{weak w => body}` | a closure holding `Weak<_W>` that upgrades at entry and returns `?R` |
 | `Sync<T>` | `Arc<Mutex<_T>>` |
@@ -171,16 +184,32 @@ Inside `sol { }` the sol messages appear unchanged.
 | plain `spawn` / `spawn.parallel` | the same, sol has both (O141) |
 | the cycle collector | a runtime component linked into crates that have gol packages |
 
-## 10. Open
+## 10. Sol crates from gol
+
+**Goal: every sol crate is usable from gol**, so the two languages share one ecosystem. Nothing is written twice: a gol program
+imports `std` and any sol crate directly, and the boundary rules of section 7 apply at each call. Checked against `std` first (docs/PRELUDE.md 8): with G20 to G24 every part of it crosses, except the `unsafe` parts, which stay in sol by design.
+
+| part of `std` | status |
+|---|---|
+| primitives, `?T`, `Res`, ranges, `Tag`, `Flags`, limited types; `std.cmp`, `std.math`, `std.char`, `T.parse`, `std.time`, `std.env`, `std.process`, `std.task`, `print`, `panic` | crosses as is: plain values in and out |
+| anything taking a slice (`[&]T`, `&str`) | crosses as is (G14) |
+| closures passed to std (`map`, `filter`, `fold`, sorting) | crosses as is: a gol closure lowers to a sol closure (9) |
+| owned containers in and out (`[dyn]T`, `str`, `Map`, `Set`, `StringBuilder`, `std.collections`) | O(1) both ways (G20) |
+| traits with `&this` / `&mut this` (`Display`, `Debug`, `Hash`, `Eq`, `Ord`, `Iterator.next`, `Drop`, `Serialize`) implemented by a `shared` type | the impl writes `this`; the handle satisfies `&this` and `&mut this` (G23) |
+| returned views (`Map.get(k) ?&V`, `first`, `last`, `split`, `iter()`, lazy adaptors) | copied when needed (G21); an iterator that escapes holds a share of its buffer instead, a snapshot as in G2 |
+| (other crates) view types such as sol's `Lexer&`, `Parser&` | named `Lexer`, `Parser` in gol and stored or returned freely: they hold a share of their sources (G26) |
+| `&mut` helpers (`swap`, `replace`, `take`, `?T.take`) on a buffer or a shared object's field | a buffer is made unique first (G14); a field is one access held for the call (G24) |
+| `std.ptr`, `std.alloc`, `std.ffi`, `transmute`, `zeroed`, `#[globalAllocator]` | sol only, by design: they need `unsafe`; gol reaches them through a sol package |
+| `std.cell`, `Arc`, `Mutex` | usable, but `shared` and `Sync<T>` cover them in gol |
+
+## 11. Open
 
 - The collector: trial deletion (Python) or ORC's cycle candidates, and when it runs.
-- The copy-on-write buffer layout, and whether a sol `[dyn]T` returned into gol can be adopted without a copy (a header
-  allocated in front of an existing `Vec` is not possible, a separate header is one more indirection).
 - `Sync<T>`: whether a method call on a `Sync` object locks for the whole call (and can deadlock on `a.transfer(a)`) or per access.
 - Generic gol code: monomorphised for gol layouts; whether a generic gol function can be called from sol with sol layouts.
 - Tooling: `gol explain` listing every place the compiler boxed, copied a buffer or inserted a run-time check.
 
-## 11. Decisions (grill session, 2026-12-21)
+## 12. Decisions (grill session, 2026-12-21)
 
 - **G1** gol is defined by its lowering to sol; `shared struct T` is `distinct Rc<_T>`.
 - **G2** References into containers are copy-on-write snapshots.
@@ -204,3 +233,10 @@ Inside `sol { }` the sol messages appear unchanged.
 - **G18** (from the `testMol/gol` sample) A string literal is a `str` in gol; closure fields are left out of the `DropInCycle` type check,
   because a stored closure is checked by its actual captures.
 - **G19** The way into sol is spelled `sol { }`, `Sol<T>`, `Sol.(o)` and `Sol.tryFrom(o)` (was `strict { }` and `Strict<T>`), so `strict` means only the strictness levels; `sol` is a gol keyword (6).
+- **G20** A gol copy-on-write buffer is sol's own value behind an `Rc` (`Rc<[dyn]T>`, `Rc<str>`, `Rc<Map<K, V>>`), not a layout of its own. Sol pays nothing; a sol value returned into gol is adopted in O(1); a unique one goes back in O(1). The price is one more pointer hop on gol element access. Chosen over a counted header in every sol buffer (Swift's `Array`), which would cost every sol crate, `critical` and embedded ones included, a word per buffer. This is what keeps every sol crate usable from gol without conversion code (10).
+- **G21** A sol view returned into gol (`m.get(k)`, `first()`, `split(..)`, `iter()`) is **copied when needed**: used after its source changes or drops, or escaping, it becomes a copy taken where the view is made (a count bump for a buffer, a bit copy for small values; an escaping iterator holds a share of its buffer). Only views of `#[!Copy]` values keep `SourceChangedWhileViewed` and `RefEscapes`. Chosen so `v := m.get(k)` followed by `m.insert(..)` just works, as it would in Python or Go; `gol explain` lists each inserted copy.
+- **G22** A `Sol<T>` held in gol becomes a gol value again with the cast `T.(s)` (`account = Account.(fast)`): always succeeds, O(1), the value wrapped in a fresh `Rc`. A cast rather than a function, as every crossing is (G6): `Sol.(o)` in, `T.(s)` out.
+- **G23** In an impl of a sol trait, a shared type writes `this`, and its handle satisfies `&this` and `&mut this` (lowered: `&Rc<_T>`, whose fields are `Cell`/`RefCell`). Each field change stays its own access (G4), so `&mut this` on a shared type does not promise that no one else changes the object during the call.
+- **G24** A `&mut` to a shared object's field (`swap(&mut a.x, &mut b.x)`, `take(&mut acc.pending)`) holds that one access for the whole call, as Swift's `inout` on a class property. A second access to the same field of the same object during the call is `SimultaneousAccess`: a compile fault when visible, a panic otherwise. Other fields stay free. Chosen over copy in, copy out, which loses writes silently and cannot move a `#[!Copy]` field.
+- **G25** `Sol<T>` meets sol signatures directly: a by-value parameter `x T` of a sol function takes a `Sol<T>` without a cast, and a sol result stays a `Sol<T>` when the expected type is `Sol<T>` (`fast Sol<Account> := tune(fast)`); without that, it becomes a gol value (G22). gol functions may use `Sol<T>` in their own signatures. A chain of sol calls then stays in sol form, with no `Rc` allocated and freed between calls.
+- **G26** A sol view type (`Lexer&`) that escapes in gol holds a share of each source it points into, so it can be stored in a field, returned or captured. gol still has no view-type syntax: it names the type without `&` (`shared struct Session(source str, lexer Lexer)`), since in gol the value owns its share and is no longer a view. The source's later changes copy its buffer, and the view keeps seeing the old contents (G2). A source that is not a buffer or a shared object is first copied into a counted box; a `#[!Copy]` source keeps `RefEscapes`. Chosen so crates built on view-type APIs are usable from gol beyond one function; `gol explain` lists each hidden share.
