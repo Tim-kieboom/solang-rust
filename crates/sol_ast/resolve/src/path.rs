@@ -111,7 +111,7 @@ impl<'a> Resolver<'a> {
             )
         })?;
 
-        let (map, mut package, segments, mut at_crate_root) = match path.root {
+        let (mut map, mut package, segments, mut at_crate_root) = match path.root {
             PathRoot::Crate => (current, current.root_package(), &path.segments[..], true),
             PathRoot::ThisPackage => (current, Some(from.package), &path.segments[..], false),
             PathRoot::Extern => {
@@ -159,10 +159,16 @@ impl<'a> Resolver<'a> {
             let Some(parent) = package else {
                 return Err(fault(unknown_package(segment), segment.span));
             };
-            let Some(child) = map.child_package(parent, &segment.name) else {
+            if let Some(child) = map.child_package(parent, &segment.name) {
+                package = Some(child);
+            } else if let Some((child_map, child)) =
+                self.reexported_package(&mut lookup, map, parent, segment, from)?
+            {
+                // `pub import .tools.visualize` makes `visualize` a package of this one (review R4)
+                (map, package) = (child_map, Some(child));
+            } else {
                 break;
-            };
-            package = Some(child);
+            }
             at_crate_root = false;
             position += 1;
         }
@@ -272,6 +278,32 @@ impl<'a> Resolver<'a> {
         }
 
         Ok((current, used))
+    }
+}
+
+impl<'a> Resolver<'a> {
+    /// The package a `pub import` of `parent` binds under the name of `segment`, if there is one `from` can use.
+    fn reexported_package(
+        &self,
+        lookup: &mut Lookup<'a>,
+        map: &'a DefMap,
+        parent: PackageIndex,
+        segment: &PathSegment,
+        from: &Viewer,
+    ) -> Result<Option<(&'a DefMap, PackageIndex)>, ResolveFault> {
+        let found = lookup.exported(
+            map,
+            parent,
+            Slot::Package,
+            &segment.name,
+            from,
+            Edge::Explicit,
+            segment.span,
+        )?;
+        let Found::Res(Res::Package { krate, package }) = found else {
+            return Ok(None);
+        };
+        Ok(self.crates.get(krate).map(|map| (map, package)))
     }
 }
 

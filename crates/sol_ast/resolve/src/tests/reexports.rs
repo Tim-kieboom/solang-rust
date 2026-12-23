@@ -309,3 +309,70 @@ fn a_re_export_may_itself_be_re_exported() {
 fn the_third_crate_helper_is_distinct() {
     assert_ne!(a_third_crate(), another_crate());
 }
+
+// ---- a path through a re-exported package (review R4) ----
+
+fn path_through_hub(
+    visibility: ast::Visibility,
+    segments: &[&str],
+) -> (Result<crate::ResolvedPath, crate::ResolveFault>, DefId) {
+    use super::lab::{import_path, standard};
+    use super::raw_path;
+    use collect::Namespace;
+
+    let (crates, s) = standard(|lab, _| {
+        let hub = lab.package("src/hub");
+        let file = lab.file("src/hub/h.sol");
+        lab.import(
+            hub,
+            file,
+            import_path(file, 1, visibility, Root::Crate, &["shapes"], None),
+        );
+    });
+    let path = raw_path(s.main, crate::PathRoot::Crate, segments);
+    let resolved =
+        crate::Resolver::new(&crates).resolve_path(&s.viewer_main(), &path, Namespace::Value);
+    (resolved, s.area)
+}
+
+#[test]
+fn a_path_goes_through_a_package_a_pub_import_re_exports() {
+    let (resolved, area) = path_through_hub(Pub, &["hub", "shapes", "area"]);
+
+    assert_eq!(resolved.expect("resolves").res, Res::Definition(area));
+}
+
+#[test]
+fn a_path_does_not_go_through_a_package_a_private_import_binds() {
+    let (resolved, _) = path_through_hub(Private, &["hub", "shapes", "area"]);
+
+    assert_eq!(
+        resolved.expect_err("not re-exported").kind.tag(),
+        ResolveFaultTag::UnknownPackage
+    );
+}
+
+#[test]
+fn an_import_goes_through_a_package_a_pub_import_re_exports() {
+    use super::lab::{import_path, standard};
+
+    let (crates, s) = standard(|lab, s| {
+        let hub = lab.package("src/hub");
+        let file = lab.file("src/hub/h.sol");
+        let reexport = import_path(file, 1, Pub, Root::Crate, &["shapes"], None);
+        lab.import(hub, file, reexport);
+        let import = import_path(
+            s.main,
+            1,
+            Private,
+            Root::Crate,
+            &["hub", "shapes", "area"],
+            None,
+        );
+        lab.import(s.root, s.main, import);
+    });
+
+    let found = look_up(&crates, &s.viewer_main(), Slot::Value, "area");
+
+    assert_eq!(found.expect("resolves"), Some(Res::Definition(s.area)));
+}

@@ -482,7 +482,7 @@ impl<'crates> Lookup<'crates> {
 
     /// The crate and package an import path starts in, then the packages of `prefix`.
     fn walk_packages(
-        &self,
+        &mut self,
         from: &Viewer,
         record: &ImportRecord,
         prefix: &[Ident],
@@ -510,22 +510,46 @@ impl<'crates> Lookup<'crates> {
             }
         };
 
+        let mut map = map;
         for segment in prefix {
-            let child = package.and_then(|package| map.child_package(package, &segment.str));
-            let Some(child) = child else {
-                let kind = ResolveFaultKind::UnknownPackage {
-                    name: boxed(&segment.str),
-                };
-                return Err(fault(kind, segment.span));
+            let parent = package;
+            let child = parent.and_then(|parent| map.child_package(parent, &segment.str));
+            if let Some(child) = child {
+                package = Some(child);
+                continue;
+            }
+
+            // a package a `pub import` of the parent re-exports counts as its child (review R4)
+            if let Some(parent) = parent
+                && let Found::Res(Res::Package {
+                    krate,
+                    package: child,
+                }) = self.exported(
+                    map,
+                    parent,
+                    Slot::Package,
+                    &segment.str,
+                    from,
+                    Edge::Explicit,
+                    segment.span,
+                )?
+                && let Some(child_map) = self.crates.get(krate)
+            {
+                (map, package) = (child_map, Some(child));
+                continue;
+            }
+
+            let kind = ResolveFaultKind::UnknownPackage {
+                name: boxed(&segment.str),
             };
-            package = Some(child);
+            return Err(fault(kind, segment.span));
         }
         Ok((map, package))
     }
 
     /// The package a glob import names.
     pub(crate) fn glob_target(
-        &self,
+        &mut self,
         from: &Viewer,
         record: &ImportRecord,
     ) -> Result<(&'crates DefMap, PackageIndex), ResolveFault> {
