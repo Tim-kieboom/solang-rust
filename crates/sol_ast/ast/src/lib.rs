@@ -209,8 +209,9 @@ impl AstContext {
         &mut self,
         krate: CrateId,
         full_path: impl Into<std::path::PathBuf>,
+        text: &[u8],
     ) -> Result<FileId> {
-        let id = self.sources.insert(full_path);
+        let id = self.sources.insert_with_text(full_path, text);
         self.get_crate_mut(krate)?.files.push(id);
         Ok(id)
     }

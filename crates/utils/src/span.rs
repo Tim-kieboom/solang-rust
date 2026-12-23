@@ -12,6 +12,8 @@ impl_sol_ids!(FileId);
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct SourceMap {
     files: IdArena<FileId, Arc<Path>>,
+    /// The text of the files that were registered with it: faults are shown from here, never from the disk.
+    texts: std::collections::HashMap<FileId, Arc<str>>,
 }
 
 impl SourceMap {
@@ -22,6 +24,19 @@ impl SourceMap {
     /// Registers a file. `path` is the path the diagnostics show; the file is not touched.
     pub fn insert(&mut self, path: impl Into<std::path::PathBuf>) -> FileId {
         self.files.alloc(path.into().into())
+    }
+
+    /// [`SourceMap::insert`] with the text of the file (lossy when it is not UTF-8: that is a fault of its own).
+    pub fn insert_with_text(&mut self, path: impl Into<std::path::PathBuf>, text: &[u8]) -> FileId {
+        let id = self.insert(path);
+        self.texts
+            .insert(id, String::from_utf8_lossy(text).into_owned().into());
+        id
+    }
+
+    /// The text of a file, when it was registered with it.
+    pub fn text(&self, id: FileId) -> Option<&str> {
+        self.texts.get(&id).map(|text| &**text)
     }
 
     pub fn get(&self, id: FileId) -> Result<&Arc<Path>, IdArenaError<FileId>> {

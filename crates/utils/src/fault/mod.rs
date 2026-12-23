@@ -3,8 +3,6 @@ pub use crate::fault::backtace::*;
 
 use std::{fmt::Display, marker::PhantomData, path::Path};
 
-use serde::ser::Error;
-
 use crate::{
     bitflags, colors, define_str_enum,
     span::{SourceMap, Span},
@@ -85,16 +83,16 @@ impl<'a, T: Display, F: Faultable<T>> Display for DisplayFault<'a, T, F> {
 
         display_message(f, self.error, path.map(|a| a.as_ref()), self.mode)?;
 
-        if let Some(path) = path
-            && self.mode.contains(DisplayErrorMode::WITH_PREVIEW)
-        {
+        if path.is_some() && self.mode.contains(DisplayErrorMode::WITH_PREVIEW) {
             '\n'.fmt(f)?;
             let with_color = self.mode.contains(DisplayErrorMode::WITH_COLOR);
             if with_color {
                 colors::BRIGHT_WHITE.fmt(f)?;
             }
 
-            display_snippet(f, self.error.span(), path)?;
+            if let Some(source) = self.files.text(self.error.span().path) {
+                display_snippet(f, self.error.span(), source)?;
+            }
 
             if with_color {
                 colors::DEFAULT.fmt(f)?;
@@ -165,16 +163,13 @@ fn display_message<T: Display>(
     }
 }
 
-fn display_snippet(f: &mut std::fmt::Formatter<'_>, span: &Span, path: &Path) -> std::fmt::Result {
+fn display_snippet(f: &mut std::fmt::Formatter<'_>, span: &Span, source: &str) -> std::fmt::Result {
     // used for `begin_space` to avoid allocation
     const BIG_EMPTY_STRING: &str = "                                                 ";
 
     let start_line = span.start.line;
     let number_len = get_usize_string_len(start_line) + 3;
     let begin_space = &BIG_EMPTY_STRING[0..number_len];
-
-    let source = std::fs::read_to_string(path)
-        .map_err(|err| std::fmt::Error::custom(format!("failed to read sourcefile: {err}")))?;
 
     let mut lines = source.lines();
     if span.start.line == 0 || span.end.line == 0 {

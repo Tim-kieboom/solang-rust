@@ -137,6 +137,19 @@ impl From<ResolveFault> for CompileFault {
     }
 }
 
+impl From<PathError> for CompileFault {
+    fn from(error: PathError) -> Self {
+        DriverFault::new_empty_span(DriverFaultKind::Io(error)).into()
+    }
+}
+
+/// A token fault of a printout that lexes a file again: it is a fault of the parse stage like the others.
+impl From<tokenizer::error::TokenFault> for CompileFault {
+    fn from(fault: tokenizer::error::TokenFault) -> Self {
+        Self::Parse(fault.into())
+    }
+}
+
 impl From<ast::Fault> for CompileFault {
     fn from(fault: ast::Fault) -> Self {
         Self::Parse(fault)

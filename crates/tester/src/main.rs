@@ -9,7 +9,7 @@ use std::{
     path::{Path, PathBuf},
     sync::LazyLock,
 };
-use utils::fault::{DisplayErrorMode, Faultable};
+use utils::fault::DisplayErrorMode;
 
 const COMPILER_MODE: compiler::Mode = compiler::Mode::Test;
 static MOL_PROJECT_PATH: LazyLock<PathBuf> =
@@ -34,7 +34,7 @@ fn main() {
     let mut compiler = Compiler::new(COMPILER_MODE);
     if let Err(err) = run(&mut compiler, &package) {
         let sources = compiler.ast_context().sources();
-        eprintln!("{}", err.to_display(sources, ERROR_MODE))
+        eprintln!("{}", err.display(sources, ERROR_MODE))
     }
 }
 

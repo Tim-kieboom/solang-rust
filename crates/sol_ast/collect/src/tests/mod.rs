@@ -136,7 +136,7 @@ pub(crate) fn collect_all(sources: &[(&str, &str)]) -> Collected {
     let mut files = vec![];
     for (path, text) in sources {
         let id = context
-            .insert_file(crate_id, *path)
+            .insert_file(crate_id, *path, text.as_bytes())
             .expect("the root crate exists");
         let file = parser::parse_file(text.as_bytes(), id, crate_id, &mut context, &mut factory)
             .unwrap_or_else(|fault| panic!("{path} does not parse: {fault:?}"));

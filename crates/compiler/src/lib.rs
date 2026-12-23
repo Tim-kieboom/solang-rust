@@ -110,7 +110,6 @@ impl Compiler {
         project: &Path,
         file_system: &impl FileSystem,
     ) -> ParsedCrate {
-        let known = self.crate_faults(krate).len();
         let parsed = parse::parse_crate_with(
             file_system,
             project,
@@ -121,18 +120,16 @@ impl Compiler {
             &mut self.faults,
         );
 
-        // the parser writes its faults into the crate, the compiler reports them with the others
-        let parser_faults = self.crate_faults(krate)[known..].to_vec();
+        // the parser writes its faults into the crate; they move to the list of the compiler, the one place
+        // faults are kept
+        let parser_faults = self
+            .ast_context
+            .get_crate_mut(krate)
+            .map(|krate| std::mem::take(&mut krate.faults))
+            .unwrap_or_default();
         self.faults
             .extend(parser_faults.into_iter().map(CompileFault::from));
         parsed
-    }
-
-    fn crate_faults(&self, krate: CrateId) -> &[ast::Fault] {
-        self.ast_context
-            .get_crate(krate)
-            .map(|krate| krate.faults.as_slice())
-            .unwrap_or_default()
     }
 
     /// Registers a collected crate and checks it: its imports and where its members attach. The one path of every

@@ -77,7 +77,7 @@ pub(crate) fn parse_crate_with(
                 continue;
             }
         };
-        let Ok(id) = context.insert_file(crate_id, full_path) else {
+        let Ok(id) = context.insert_file(crate_id, full_path, &source) else {
             continue;
         };
 

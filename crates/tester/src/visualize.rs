@@ -4,11 +4,10 @@ use ast::AstContext;
 use collect::DefMap;
 use utils::{
     collections::shared_str::SharedStrFactory,
-    fault::Faultable,
     span::{FileId, SourceMap},
 };
 
-use crate::error::{MolFault, MolFaultKind, MolResult};
+use crate::error::MolResult;
 
 const AST_OUTPUT: &str = "visualize/ast.solc";
 const TOKENS_OUTPUT: &str = "visualize/tokens.solc";
@@ -64,7 +63,7 @@ pub fn tokens(
     parsed: &compiler::ParsedCrate,
     factory: &mut SharedStrFactory,
 ) -> MolResult {
-    let mut faults: Vec<ast::Fault> = vec![];
+    let mut faults: Vec<compiler::CompileFault> = vec![];
     let mut token_dump = String::new();
     for parsed_file in &parsed.files {
         token_dump.push_str(&file_header(parsed_file));
@@ -94,11 +93,7 @@ pub fn write_output(out: &Path, path: &str, content: &str) -> MolResult {
     if let Some(folder) = pathbuf.parent()
         && let Err(err) = std::fs::create_dir_all(folder)
     {
-        return Err(MolFault::new_empty_span(MolFaultKind::Reader(
-            ast::PathError::new(err, pathbuf),
-        )));
+        return Err(ast::PathError::new(err, pathbuf).into());
     }
-    std::fs::write(&pathbuf, content).map_err(|err| {
-        MolFault::new_empty_span(MolFaultKind::Reader(ast::PathError::new(err, pathbuf)))
-    })
+    std::fs::write(&pathbuf, content).map_err(|err| ast::PathError::new(err, pathbuf).into())
 }

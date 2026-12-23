@@ -68,6 +68,7 @@ dependencies = [
  "parser",
  "resolve",
  "thiserror",
+ "tokenizer",
  "utils",
 ]
 

@@ -8,6 +8,7 @@ authors.workspace = true
 [dependencies]
 thiserror = { workspace = true }
 utils = { path = "../utils" }
+tokenizer = { path = "../tokenizer" }
 parser = { path = "../sol_ast/parser" }
 ast = { path = "../sol_ast/ast" }
 collect = { path = "../sol_ast/collect" }

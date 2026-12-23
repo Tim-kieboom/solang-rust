@@ -345,3 +345,15 @@ fn a_gol_file_is_parsed_as_gol_and_a_sol_file_as_sol() {
         .file("src/model.sol", source);
     assert!(!run(&sol, Mode::Normal).faults().is_empty());
 }
+
+#[test]
+fn the_faults_of_the_parser_are_kept_in_the_compiler_only() {
+    // review AR4: they used to stay in the crate as well, so there were two lists
+    let krate = TemporaryCrate::new();
+    krate.file("src/main.sol", "main() { x := ) }");
+
+    let outcome = run(&krate, Mode::Normal);
+
+    assert!(!outcome.faults().is_empty());
+    assert!(outcome.compiler.ast_context.root_crate().faults.is_empty());
+}
