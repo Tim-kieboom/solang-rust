@@ -5,6 +5,7 @@
 //! starts, and then its errors are real errors, or it does not and a different production runs.
 
 use crate::FaultCursor;
+use crate::ty::starts_type;
 
 use super::cast_starts_at;
 use tokenizer::token::{Token, TokenKind, keyword::Keyword, symbol::Symbol};
@@ -296,12 +297,17 @@ pub(crate) fn skip_type(cursor: &mut FaultCursor, mut i: usize) -> Option<usize>
         match &cursor.nth(i).kind {
             TokenKind::InternalType(_) => return Some(i + 1),
             TokenKind::Ident(_) => {
-                // type position: spacing inside the arguments is free
-                if is_symbol(cursor, i + 1, Symbol::Lesser) {
-                    let close = scan_angle(cursor, i + 1, true)?;
-                    return Some(skip_view(cursor, close + 1));
+                // `weak T` (gol): the word, then a type on the same line
+                if is_weak_prefix(cursor, i) {
+                    i += 1;
+                    continue;
                 }
-                return Some(skip_view(cursor, i + 1));
+
+                if is_function_type(cursor, i) {
+                    return skip_function_type(cursor, i);
+                }
+
+                return skip_named_type(cursor, i);
             }
             // a prefix needs its type on the same line: a `?` that ends the line is the try operator
             TokenKind::Symbol(Symbol::Question) => {
@@ -318,7 +324,8 @@ pub(crate) fn skip_type(cursor: &mut FaultCursor, mut i: usize) -> Option<usize>
                 }
                 return Some(end);
             }
-            TokenKind::Symbol(Symbol::And) => {
+            // `&&T` and `**T` lex as one token each: two prefixes
+            TokenKind::Symbol(Symbol::And | Symbol::LogicalAnd) => {
                 i += 1;
                 if matches!(
                     cursor.nth(i).kind,
@@ -327,7 +334,9 @@ pub(crate) fn skip_type(cursor: &mut FaultCursor, mut i: usize) -> Option<usize>
                     i += 1;
                 }
             }
-            TokenKind::Symbol(Symbol::Mul) => i += 1,
+            TokenKind::Symbol(Symbol::Mul | Symbol::Pow) => i += 1,
+            // `async Fn(A) R`
+            TokenKind::Keyword(Keyword::Async) => i += 1,
             TokenKind::Symbol(Symbol::RoundOpen) => {
                 return Some(cursor.matching_close_from(i)? + 1);
             }
@@ -336,6 +345,66 @@ pub(crate) fn skip_type(cursor: &mut FaultCursor, mut i: usize) -> Option<usize>
             _ => return None,
         }
     }
+}
+
+/// `weak` at `i` with a type on the same line (GOL.md 3). Anything else is a type called `weak`.
+fn is_weak_prefix(cursor: &mut FaultCursor, i: usize) -> bool {
+    let is_weak = matches!(&cursor.nth(i).kind, TokenKind::Ident(word) if word.as_str() == "weak");
+    if !is_weak || cursor.nth(i + 1).nl_before {
+        return false;
+    }
+
+    let next = cursor.nth(i + 1).kind.clone();
+    starts_type(&next) && !matches!(next, TokenKind::Symbol(Symbol::Lesser))
+}
+
+/// `Fn(`, `FnMut(` or `FnOnce(` at `i`, with the `(` touching the name.
+fn is_function_type(cursor: &mut FaultCursor, i: usize) -> bool {
+    let is_fn = matches!(
+        &cursor.nth(i).kind,
+        TokenKind::Ident(word) if matches!(word.as_str(), "Fn" | "FnMut" | "FnOnce")
+    );
+    if !is_fn {
+        return false;
+    }
+
+    let name = cursor.nth(i).clone();
+    let open = cursor.nth(i + 1);
+    open.kind == TokenKind::Symbol(Symbol::RoundOpen) && open.touches(&name)
+}
+
+/// `Fn(A, B) [R]` at `i`: the result type is there when a type starts on the same line.
+fn skip_function_type(cursor: &mut FaultCursor, i: usize) -> Option<usize> {
+    let end = cursor.matching_close_from(i + 1)? + 1;
+    let next = cursor.nth(end);
+    if next.nl_before || !starts_type(&next.kind) {
+        return Some(end);
+    }
+
+    skip_type(cursor, end)
+}
+
+/// A name with its path (`Ast.File`), type arguments and view marker, at `i`.
+fn skip_named_type(cursor: &mut FaultCursor, mut i: usize) -> Option<usize> {
+    i += 1;
+    // a `.` that touches the next name belongs to the path
+    while is_symbol(cursor, i, Symbol::Dot) {
+        let dot = cursor.nth(i).clone();
+        let next = cursor.nth(i + 1);
+        if !matches!(next.kind, TokenKind::Ident(_)) || !next.touches(&dot) {
+            break;
+        }
+
+        i += 2;
+    }
+
+    // type position: spacing inside the arguments is free
+    if is_symbol(cursor, i, Symbol::Lesser) {
+        let close = scan_angle(cursor, i, true)?;
+        return Some(skip_view(cursor, close + 1));
+    }
+
+    Some(skip_view(cursor, i))
 }
 
 /// After a named type: the view marker (`&`, `&'a`, `&['a, 'b]`) when there is one, as the index after it.

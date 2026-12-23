@@ -337,3 +337,73 @@ fn a_type_after_the_parens_needs_a_body_to_be_a_function() {
     assert_eq!(start("f(x) int requires x > 0 { }"), Function);
     assert_eq!(start("f(x) int ensures result > 0 => 1"), Function);
 }
+
+/// Whether `skip_type` stops exactly before the `=>` that follows the type.
+fn skips_whole_type(ty: &str) -> bool {
+    let src = format!("{ty} =>");
+    with(&src, |c| {
+        let Some(end) = skip_type(c, 0) else {
+            return false;
+        };
+        matches!(
+            c.nth(end).kind,
+            tokenizer::token::TokenKind::Symbol(tokenizer::token::symbol::Symbol::Arrow)
+        )
+    })
+}
+
+#[test]
+fn skip_type_covers_every_type_the_parser_starts() {
+    // review P4: `skip_type` drifted from `starts_type`
+    for ty in [
+        "int",
+        "str",
+        "Point",
+        "Ast.File",
+        "This.Output",
+        "List<int>",
+        "Map< str, List<int> >",
+        "?int",
+        "??int",
+        "&int",
+        "&mut int",
+        "&'a int",
+        "&&int",
+        "&&mut int",
+        "*int",
+        "**int",
+        "(int, int)",
+        "[3]int",
+        "[dyn]int",
+        "[&]int",
+        "dyn Display",
+        "impl Iterator<Item = int>",
+        "impl A + B",
+        "Point&",
+        "Fn(int)",
+        "Fn(int) int",
+        "Fn(int, str) ?int",
+        "FnMut(int) int",
+        "FnOnce() int",
+        "Fn(Fn(int) int) int",
+        "async Fn(int) int",
+        "weak Node",
+        "?&&int",
+    ] {
+        assert!(skips_whole_type(ty), "skip_type must skip `{ty}`");
+    }
+}
+
+#[test]
+fn a_declare_with_a_double_prefix_type_is_a_declare() {
+    assert_eq!(start("x &&int := y"), Declare);
+    assert_eq!(start("p **int := q"), Declare);
+    assert_eq!(start("cb Fn(int) int := f"), Declare);
+}
+
+#[test]
+fn a_function_returning_a_double_prefix_type_is_a_function() {
+    assert_eq!(start("f() **int { q }"), Function);
+    assert_eq!(start("f() &&int { q }"), Function);
+    assert_eq!(start("f() Fn(int) int { q }"), Function);
+}
