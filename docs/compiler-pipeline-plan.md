@@ -137,6 +137,9 @@ HIR is only read up to typeck; lowering reads THIR alone.
     `DefId`, so a user `struct Range` does not change what `1..3` means. The table may be incomplete: a missing kind is the fault
     `MissingLangItem(kind)`, raised only when lowering or typeck first asks for it (lazy). `#[lang]` outside the `std` crate is
     the fault `LangItemOutsideStd`. Diagnostics tests need a reduced prelude without `Range` to check `1..3`.
+  - **Operators (O143).** Operator methods are bound in the prelude with `#[operator("<")]` on the trait method; collect adds them to
+    the same lazy table (operator to method `DefId`), and typeck reads it instead of a hard-coded table. Faults: `OperatorOutsideStd`,
+    `OperatorNotOnTraitMethod`, `UnknownOperator`, `DuplicateOperator`; a missing binding is `MissingLangItem`. `<` calls `lt` (not `partialCmp`).
   - **Source.** The prelude is embedded in the compiler (`crates/prelude/src/*.sol`, `include_dir!`). `SOL_PRELUDE_PATH` swaps
     in a folder for development and tests. `parse_crate` must also accept an in-memory file set (slice 0), not only a folder.
   - **Scope.** Name lookup order: local definition, then explicit import, then prelude. The prelude crate sees itself through the
@@ -233,7 +236,7 @@ Grill-me on resolve and the HIR, after the syntax session added path roots (GRAM
 contradict "a bare identifier is never a package" unless `std` is imported; the AST import group still has `this: bool` (removed by
 O101); collect's walker and printer read it. Slice 0 follow-up: collect `PackageItemClash`.
 
-## Grammar changes since this plan (O110 to O142)
+## Grammar changes since this plan (O110 to O143)
 
 What the later grammar decisions mean for each stage. Nothing here changes the decisions above.
 
@@ -274,6 +277,7 @@ What the later grammar decisions mean for each stage. Nothing here changes the d
 - **Layout.** An integer `as T` enum stores its value as the tag; a limited type has its base layout plus niches outside the range.
 - **Rust crates (O110, later).** A driver and build feature: rustdoc JSON to generated sol declarations plus a shim crate, loaded by the
   interpreter as a shared library through the host-function table.
+- **Operators bound in the prelude (O143).** Typeck finds an operator's method through `#[operator("..")]` in the prelude (see "Prelude loading"), slice 2.
 
 ## Slices (each ends with a running program and tests)
 

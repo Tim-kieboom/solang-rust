@@ -1752,6 +1752,7 @@ err  #[no(NoSuchTrait)] struct A()                       // `no(..)` must name a
 ### 5.15 operators and conversions [later]
 
 Operators are syntax for prelude traits; the parser only sees the table in section 5 and knows nothing of the traits.
+Which method an operator calls is written in the prelude itself, with `#[operator("..")]` on the trait method (O143, below the table).
 
 | operator | trait (method) | notes |
 |---|---|---|
@@ -1760,11 +1761,29 @@ Operators are syntax for prelude traits; the parser only sees the table in secti
 | `**` | `Pow` (`pow`) | same shape; a root is the method `x.root(n)`, not an operator |
 | prefix `-` `!` | `Neg` (`neg`), `Not` (`not`) | `!` is logical on `bool`, bitwise on integers |
 | `+=` `-=` .. `>>=` | `AddAssign` (`addAssign(&mut this, rhs R)`) .. | falls back to `a = a + b` through the plain trait when no `*Assign` impl exists (O54) |
-| `==` `!=` | `PartialEq<R = This>` (`eq`) | takes both sides **by reference**, never moves them |
-| `<` `<=` `>` `>=` | `PartialOrd<R = This>` (`partialCmp`) | `a < b < c` is `ChainedComparison` |
+| `==` `!=` | `PartialEq<R = This>` (`eq`, `ne`) | takes both sides **by reference**, never moves them; `ne` defaults to `!eq` |
+| `<` `<=` `>` `>=` | `PartialOrd<R = This>` (`lt`, `le`, `gt`, `ge`) | default bodies call `partialCmp`, so an impl writes only that and may override one for speed (O143); `a < b < c` is `ChainedComparison` |
 | `a[i]` | `Index<I>` (`index`), `IndexMut<I>` (`indexMut`) | in a place position (`a[i] = v`, `&mut a[i]`) the `IndexMut` impl is used |
 | prefix `*` | `Deref` (`deref`), `DerefMut` (`derefMut`) | see below |
 | `&&` `\|\|` | none | short-circuit, `bool` only |
+
+- **Binding an operator to its method (O143).** The prelude marks each operator's method with `#[operator("<")]`, so the table above lives in sol source next to the code that runs:
+
+  ```
+  #[implicit]
+  pub trait PartialOrd<Right = This> {
+      partialCmp(&this, other &Right) ?Ordering
+      #[inline] #[operator("<")]
+      lt(&this, other &Right) bool => this.partialCmp(other) is Some(.Less)
+      ..
+  }
+  ```
+
+  The attribute is **for `std` only** (`OperatorOutsideStd`, like `LangItemOutsideStd`): users overload an operator by implementing its trait, never by binding a method,
+  so `T: PartialOrd` always means `a < b` works and calls `lt`. It goes on a **trait method** only (`OperatorNotOnTraitMethod`), its argument is one token of the table above,
+  written as a string (`UnknownOperator`), and one operator has one method (`DuplicateOperator`). Compound assignment binds the same way (`#[operator("+=")]` on `addAssign`);
+  the fallback to `a = a + b` (O54) stays a compiler rule. A missing binding is reported lazily, when typeck first meets the operator (`MissingLangItem`), so a reduced prelude for
+  diagnostics tests may leave operators out. `&&`, `||` and the overflow operators of section 12 have no trait and no binding.
 
 - **Operands.** On primitives both operands must have the same type: `int + i64` is `MismatchedOperands`, there is no implicit widening. Operands may be `&` of the primitive (O47). An integer literal takes its type from the context and defaults to `int`, a float literal to `f64`.
 - **Numeric casts.** `T.(x)` between numeric primitives is the lossless widening cast only (`i64.(n)` from `i32`, `f64.(n)` from `f32`/`i32`); a narrowing or float-to-int `T.(x)` is `LossyCast`.
@@ -2494,6 +2513,7 @@ ok   parse_line(s &str) Res<Line> { .. }          // RustStyleName (lint): compi
 | this grammar | this file; the tests under `parser/src/**/tests` quote the `ok`/`err` examples |
 | Rust spellings and their fixes (safe / suggested) | the two tables of 7.1, kept as data in the compiler: parser, resolve and `sol explain` read them |
 | the prelude: names, traits and methods every file sees | `PRELUDE.md` (draft) |
+| which trait method each operator calls | `#[operator("..")]` in the prelude source (O143); the compiler keeps no table of its own |
 | serialization framework (data model, visitors) | `SERDE.md` (draft) |
 | project file, editions, features, conditional compilation, build profiles | `PROJECT.md` (draft) |
 
@@ -2701,6 +2721,7 @@ Early questions (all decided):
 - **O140** *Lifetimes after `&`, never in `<..>` (3.1):* a type declares its lifetimes after its name and generics, `&` (one hidden, `'This`) or `&['a, 'b: 'a]` (named; traits always named, `trait Visitor&['de]`), and is used as `Pair&` (all elided), `Lexer&'a` (exactly one) or `Pair&['a, 'b]`; the full form `Pair<'a, 'b>` is gone. Functions and methods declare no lifetimes: a named one is introduced by its first use in the signature (`longest(a &'a str, b &'a str) &'a str`, bounds in `where 'b: 'a`); block and impl heads may name or introduce them (`Pair&['a, 'b]::{..}`, `Config::impl Visitor&'de {..}`); a body introduces none. A lifetime used only in `Fn(..)` bounds stays higher-ranked (O93). Faults: `LifetimeInGenerics`, `LifetimeCount`, `SingleUseLifetime` (a signature lifetime used once, usually a typo); `ViewWithLifetimes` is gone. `<..>` holds only types, consts and associated-type bindings.
 - **O141** *Interleaved `spawn`, explicit `spawn.parallel` (5.22):* a plain `spawn` is concurrent, not parallel: the spawns of one `task { }` are driven with the code around them as part of the enclosing future (Rust's `join!`), on one thread, taking turns at `.await`, so they need no `Send`/`Sync` (an `Rc` or `Cell` may be shared). `spawn.parallel { }` runs on a worker thread with the old `Send`/`Sync` rules. Same `Task<T>`, same structured rules. Chosen while designing gol (reference-counted sibling of sol) so that `spawn` means the same in both languages and the common case needs no thread-safety bounds; CPU-heavy work is written `spawn.parallel`.
 - **O142** *Rust spellings (7.1):* a Rust spelling (`fn`, `let`, `x: T`, `-> T`, `|x| e`, `impl T for X`, `X::f()`, `as`, macros, `Vec`/`Option`/`String`, `.unwrap()`, ..) is a hard fault, `RustSpelling`, and the parser continues as if it were the sol spelling. `fn let loop while self Self use mod` become reserved words that sol never uses, so the hint always fires. Each table entry has a **safe** fix (same meaning, syntax only) or a **suggested** one (a guess or a change in meaning, `e as T` included); `sol fix` applies the safe ones, `sol fix --suggested` both, `sol check --json` lists both. Names are hinted only at lookup, when the name does not resolve. `sol fix` never renames a definition; snake_case names are the lint `RustStyleName`. Chosen so agents trained on Rust get one-step corrections; the tables are also the Rust-to-sol page of the agent reference.
+- **O143** *Operators bound in the prelude (5.15):* the prelude marks the method each operator calls with `#[operator("<")]` on a trait method, so the operator table is sol source instead of a table in the compiler. `std` only (`OperatorOutsideStd`); trait methods only (`OperatorNotOnTraitMethod`); a token of the 5.15 table as a string (`UnknownOperator`); one method per operator (`DuplicateOperator`); a missing binding is `MissingLangItem`, reported lazily. `<` `<=` `>` `>=` now call `lt` `le` `gt` `ge` (defaults over `partialCmp`, overridable for speed) and `!=` calls `ne`, as in Rust. Not a user feature: a general `#[alias]` would let any method take an operator, so a `PartialOrd` bound would no longer say what `<` does.
 
 **Open, to discuss later:**
 
