@@ -413,6 +413,9 @@ pub fn show_type(ty: &TypeNode) -> String {
                 .map(|generic| match generic {
                     ast::GenericTypeKind::Type(type_node) => show_type(type_node),
                     ast::GenericTypeKind::Lifetime(lifetime) => format!("'{}", lifetime.name),
+                    ast::GenericTypeKind::Binding { name, ty } => {
+                        format!("{}={}", &*name.str, show_type(ty))
+                    }
                 })
                 .collect();
 

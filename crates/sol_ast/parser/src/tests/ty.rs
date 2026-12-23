@@ -239,3 +239,12 @@ fn option_view_dyn_and_impl_types() {
     assert_eq!(parse("impl Iterator<Item>"), "impl Iterator<Item>");
     assert_eq!(parse("?Token&'This"), "?Token&'This");
 }
+
+#[test]
+fn an_associated_type_binding_is_a_generic_argument() {
+    assert_eq!(parse("Iterator<Item = &'a str>"), "Iterator<Item=&'a str>");
+    assert_eq!(
+        parse("impl Iterator<Item = int>"),
+        "impl Iterator<Item=int>"
+    );
+}

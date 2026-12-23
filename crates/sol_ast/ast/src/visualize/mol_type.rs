@@ -18,6 +18,11 @@ impl Visualize<Visualizer<'_>> for TypeNode {
                     match arg {
                         GenericTypeKind::Type(type_node) => v.ty(type_node),
                         GenericTypeKind::Lifetime(lifetime) => lifetime.visualize(v),
+                        GenericTypeKind::Binding { name, ty } => {
+                            v.write(&name.str);
+                            v.write(" = ");
+                            v.ty(ty);
+                        }
                     }
                 }
                 v.write(">");

@@ -203,6 +203,32 @@ fn path_segment_follows(cursor: &mut crate::FaultCursor) -> bool {
     matches!(next.kind, TokenKind::Ident(_)) && next.touches(&dot)
 }
 
+/// `Item = T` inside type arguments: binds an associated type. `None` (nothing consumed) when it is not one.
+#[inline(never)]
+fn type_binding<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
+    parser: &mut P,
+) -> Option<AbortResult<GenericTypeKind>> {
+    if !matches!(parser.cursor().kind(), TokenKind::Ident(_))
+        || parser.cursor().nth(1).kind != TokenKind::Symbol(Symbol::Assign)
+    {
+        return None;
+    }
+
+    Some(binding_rest(parser))
+}
+
+#[inline(never)]
+fn binding_rest<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
+    parser: &mut P,
+) -> AbortResult<GenericTypeKind> {
+    let name = expect_ident(parser.cursor())?;
+    parser.cursor().bump_symbol(Symbol::Assign);
+    Ok(GenericTypeKind::Binding {
+        name,
+        ty: Box::new(ty(parser)?),
+    })
+}
+
 /// `<type, type, ...>`, at the `<`. At least one type.
 pub(crate) fn generic_arguments_type_only<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
     parser: &mut P,
@@ -227,6 +253,10 @@ pub(crate) fn generic_arguments<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
             let lifetime = lifetime.clone();
             parser.cursor().bump();
             return Ok(GenericTypeKind::Lifetime(Lifetime::new(lifetime)));
+        }
+
+        if let Some(binding) = type_binding(parser) {
+            return binding;
         }
 
         Ok(GenericTypeKind::Type(ty(parser)?))

@@ -255,12 +255,18 @@ pub(crate) fn skip_type(cursor: &mut FaultCursor, mut i: usize) -> Option<usize>
             TokenKind::Ident(_) => {
                 // type position: spacing inside the arguments is free
                 if is_symbol(cursor, i + 1, Symbol::Lesser) {
-                    let close = scan_angle(cursor, i + 1, false)?;
+                    let close = scan_angle(cursor, i + 1, true)?;
                     return Some(skip_view(cursor, close + 1));
                 }
                 return Some(skip_view(cursor, i + 1));
             }
-            TokenKind::Symbol(Symbol::Question) => i += 1,
+            // a prefix needs its type on the same line: a `?` that ends the line is the try operator
+            TokenKind::Symbol(Symbol::Question) => {
+                i += 1;
+                if cursor.nth(i).nl_before {
+                    return None;
+                }
+            }
             // `dyn A + B`, `impl A + B`: one or more bounds
             TokenKind::Keyword(Keyword::Dyn | Keyword::Impl) => {
                 let mut end = skip_type(cursor, i + 1)?;
@@ -347,7 +353,8 @@ fn scan_angle(cursor: &mut FaultCursor, open: usize, bounds: bool) -> Option<usi
                 | Symbol::SquareOpen
                 | Symbol::SquareClose,
             ) => {}
-            TokenKind::Symbol(Symbol::Colon | Symbol::Add) if bounds => {}
+            // `Item = T` binds an associated type
+            TokenKind::Symbol(Symbol::Colon | Symbol::Add | Symbol::Assign) if bounds => {}
             _ => return None,
         }
     }

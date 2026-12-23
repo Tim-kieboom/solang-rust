@@ -304,3 +304,20 @@ fn an_import_is_a_keyword_start_after_any_visibility() {
         );
     }
 }
+
+#[test]
+fn a_try_call_followed_by_a_line_is_not_a_function() {
+    // the `?` ends the line: it is the try operator, not the start of the type `?method`
+    assert_eq!(start("field(&mut fields, n)?\nmethod := 1"), Expression);
+    assert_eq!(start("field(a)?   // note\nm := 1"), Expression);
+    assert_eq!(start("f(a) ?int { }"), Function);
+}
+
+#[test]
+fn an_associated_type_binding_in_a_bound_is_a_function() {
+    assert_eq!(
+        start("field<I: Iterator<Item = &'a str>>(f &mut I) => 1"),
+        Function
+    );
+    assert_eq!(start("f(it impl Iterator<Item = int>) int { }"), Function);
+}

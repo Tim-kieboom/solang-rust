@@ -56,6 +56,11 @@ pub enum TypeNode {
 pub enum GenericTypeKind {
     Type(TypeNode),
     Lifetime(Lifetime),
+    /// `Item = T`: binds an associated type of the trait, as in `Iterator<Item = &'a str>`
+    Binding {
+        name: Ident,
+        ty: Box<TypeNode>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

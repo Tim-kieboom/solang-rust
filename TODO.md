@@ -20,7 +20,7 @@ Each slice ends with a running program and tests. The parser grows when a slice 
   `Fn{..}` closures, `[for ..]` generators, `new` as an ordinary name. Also done for `tally` (`cargo run -- tally`: 0 faults): `mut` and attributes on parameters, `[..]T` slices, generics and supertraits on `trait`,
   slice patterns, and the proposal syntax of GRAMMAR 10 to 12, parse only (nothing checks it): `requires` / `requires.debug` / `ensures`,
   `invariant` / `invariant.test`, `law`, `holds`, `implies`, the overflow operators `+% +| +? /? %?` and their assignments. Binary precedence was
-  renumbered by one to fit `implies` between `||` and ranges. Left: the `gol` forms (`sol { }`, `f"..."` strings, `&expr.method()[..]`), `move Fn{..}` and `async Fn{..}`. The old struct literal `Data{..}` and `union` still exist in the parser and AST: remove them once
+  renumbered by one to fit `implies` between `||` and ranges. `gol`: its 3 `.sol` files (`src/fast/`) now parse (a `?` that ends a line is the try operator, `Iterator<Item = T>` bindings); its 6 `.gol` files are not read at all (no gol front end yet, and the crate has no `main.sol`). Left: the `gol` forms (`sol { }`, `f"..."` strings, `&expr.method()[..]`), `move Fn{..}` and `async Fn{..}`. The old struct literal `Data{..}` and `union` still exist in the parser and AST: remove them once
   nothing uses them.
 - [ ] The embedded prelude loader (virtual paths `<prelude>/io.sol`); in progress in the implementation session (`standard.rs`)
 - [ ] `Target { pointer_width, endianness }`
