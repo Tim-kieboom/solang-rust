@@ -2,7 +2,7 @@ use ast::CrateId;
 use collect::{DefId, DefKind, DefMap, Namespace, PackageIndex, Viewer};
 use utils::{collections::shared_str::SharedStr, fault::Faultable, span::Span};
 
-use crate::scope::{Edge, Found, Lookup};
+use crate::scope::{Ask, Edge, Found, Lookup};
 use crate::{Attached, Crates, ImportResolution, Owner, Res, ResolveFault, ResolveFaultKind, Slot};
 
 /// How a path starts (GRAMMAR 5.43).
@@ -197,7 +197,12 @@ impl<'a> Resolver<'a> {
         };
 
         let more_follow = position + 1 < segments.len();
-        let item = find_item(&mut lookup, map, package, segment, from, last, more_follow)?;
+        let place = if more_follow {
+            Position::Inner
+        } else {
+            Position::Last(last)
+        };
+        let item = find_item(&mut lookup, map, package, segment, from, place)?;
         let (id, next) = self.walk_members(item, &segments[position + 1..], from)?;
 
         Ok(ResolvedPath {
@@ -298,20 +303,26 @@ impl<'a> Resolver<'a> {
         segment: &PathSegment,
         from: &Viewer,
     ) -> Result<Option<(&'a DefMap, PackageIndex)>, ResolveFault> {
-        let found = lookup.exported(
-            map,
-            parent,
-            Slot::Package,
-            &segment.name,
-            from,
-            Edge::Explicit,
-            segment.span,
-        )?;
+        let ask = Ask {
+            slot: Slot::Package,
+            name: &segment.name,
+            viewer: from,
+            span: segment.span,
+        };
+        let found = lookup.exported(map, parent, ask, Edge::Explicit)?;
         let Found::Res(Res::Package { krate, package }) = found else {
             return Ok(None);
         };
         Ok(self.crates.get(krate).map(|map| (map, package)))
     }
+}
+
+/// Where a segment stands in a path: the last one names an item of a namespace, the others lead to a type
+/// or a package.
+#[derive(Clone, Copy)]
+enum Position {
+    Inner,
+    Last(Namespace),
 }
 
 fn find_item<'crates>(
@@ -320,26 +331,23 @@ fn find_item<'crates>(
     package: PackageIndex,
     segment: &PathSegment,
     from: &Viewer,
-    last: Namespace,
-    more_follow: bool,
+    position: Position,
 ) -> Result<DefId, ResolveFault> {
-    let slots = if more_follow {
-        vec![Slot::Type, Slot::Value]
-    } else {
-        vec![Slot::from(last)]
+    let more_follow = matches!(position, Position::Inner);
+    let slots = match position {
+        Position::Inner => vec![Slot::Type, Slot::Value],
+        Position::Last(namespace) => vec![Slot::from(namespace)],
     };
 
     let mut seen_but_hidden = false;
     for slot in slots {
-        match lookup.exported(
-            map,
-            package,
+        let ask = Ask {
             slot,
-            &segment.name,
-            from,
-            Edge::Explicit,
-            segment.span,
-        )? {
+            name: &segment.name,
+            viewer: from,
+            span: segment.span,
+        };
+        match lookup.exported(map, package, ask, Edge::Explicit)? {
             Found::Res(Res::Definition(id)) => return Ok(id),
             Found::Res(_) => {}
             Found::Hidden => seen_but_hidden = true,

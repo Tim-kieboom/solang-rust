@@ -64,6 +64,15 @@ pub(crate) enum Edge {
     Glob,
 }
 
+/// What a lookup asks of a package: `name` in `slot`, for `viewer`, written at `span`.
+#[derive(Clone, Copy)]
+pub(crate) struct Ask<'a> {
+    pub slot: Slot,
+    pub name: &'a str,
+    pub viewer: &'a Viewer,
+    pub span: Span,
+}
+
 type Key = (CrateId, PackageIndex, Slot, SharedStr);
 
 /// One name an explicit import puts in scope.
@@ -205,7 +214,13 @@ impl<'crates> Lookup<'crates> {
             let Ok((target_map, target)) = self.glob_target(from, record) else {
                 continue;
             };
-            let found = self.exported(target_map, target, slot, name, from, Edge::Glob, span)?;
+            let ask = Ask {
+                slot,
+                name,
+                viewer: from,
+                span,
+            };
+            let found = self.exported(target_map, target, ask, Edge::Glob)?;
             if let Found::Res(res) = found
                 && !through_globs.contains(&res)
             {
@@ -244,7 +259,13 @@ impl<'crates> Lookup<'crates> {
             return Ok(None);
         };
 
-        match self.exported(std, prelude, slot, name, from, Edge::Glob, span)? {
+        let ask = Ask {
+            slot,
+            name,
+            viewer: from,
+            span,
+        };
+        match self.exported(std, prelude, ask, Edge::Glob)? {
             Found::Res(res) => Ok(Some(res)),
             Found::Hidden | Found::Missing => Ok(None),
         }
@@ -252,17 +273,19 @@ impl<'crates> Lookup<'crates> {
 
     /// What `package` offers under `name` to `viewer`: its own items the viewer can see, then the names its
     /// `pub import`s re-export. A re-export is seen with the visibility of the import.
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn exported(
         &mut self,
         map: &'crates DefMap,
         package: PackageIndex,
-        slot: Slot,
-        name: &str,
-        viewer: &Viewer,
+        ask: Ask,
         edge: Edge,
-        span: Span,
     ) -> Result<Found, ResolveFault> {
+        let Ask {
+            slot,
+            name,
+            viewer,
+            span,
+        } = ask;
         let key = (map.krate(), package, slot, SharedStr::new(name));
         if self.stack.contains(&key) {
             return match edge {
@@ -451,15 +474,13 @@ impl<'crates> Lookup<'crates> {
                     package: child,
                 }));
             }
-            lookup.exported(
-                map,
-                package,
+            let ask = Ask {
                 slot,
-                &binding.item.str,
-                from,
-                Edge::Explicit,
+                name: &binding.item.str,
+                viewer: from,
                 span,
-            )
+            };
+            lookup.exported(map, package, ask, Edge::Explicit)
         };
 
         match look(self, slot)? {
@@ -533,11 +554,13 @@ impl<'crates> Lookup<'crates> {
                 }) = self.exported(
                     map,
                     parent,
-                    Slot::Package,
-                    &segment.str,
-                    from,
+                    Ask {
+                        slot: Slot::Package,
+                        name: &segment.str,
+                        viewer: from,
+                        span: segment.span,
+                    },
                     Edge::Explicit,
-                    segment.span,
                 )?
                 && let Some(child_map) = self.crates.get(krate)
             {

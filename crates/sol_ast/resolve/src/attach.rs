@@ -15,6 +15,8 @@
 //!
 //! A member that has a fault is not attached.
 
+use std::collections::HashMap;
+
 use ast::{CrateId, TypeNode, Visibility};
 use collect::{
     DefId, DefKind, DefMap, Definition, Namespace, SegmentKind, UnattachedMember, Viewer,
@@ -28,7 +30,7 @@ use crate::{Res, ResolveFault, ResolveFaultKind, Resolver, Slot};
 const STANDARD_CRATE: &str = "std";
 
 /// What a member was attached to.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Owner {
     /// A struct, union, enum or alias, of this crate or of another.
     Definition(DefId),
@@ -47,6 +49,8 @@ pub struct Attachment {
 #[derive(Debug, Clone, Default)]
 pub struct Attached {
     attachments: Vec<Attachment>,
+    /// Indexes into `attachments`, per owner, in definition order.
+    by_owner: HashMap<Owner, Vec<usize>>,
 }
 
 impl Attached {
@@ -58,11 +62,22 @@ impl Attached {
     /// The members this crate attached to `owner`, in the order they were defined. A member is only usable from
     /// where its own visibility reaches ([`Definition::is_visible_to`]).
     pub fn members_of(&self, owner: &Owner) -> Vec<DefId> {
-        self.attachments
+        let Some(indexes) = self.by_owner.get(owner) else {
+            return vec![];
+        };
+        indexes
             .iter()
-            .filter(|attachment| &attachment.owner == owner)
-            .map(|attachment| attachment.member)
+            .map(|index| self.attachments[*index].member)
             .collect()
+    }
+
+    fn push(&mut self, attachment: Attachment) {
+        let index = self.attachments.len();
+        self.by_owner
+            .entry(attachment.owner.clone())
+            .or_default()
+            .push(index);
+        self.attachments.push(attachment);
     }
 }
 
@@ -124,7 +139,7 @@ impl<'crates> Resolver<'crates> {
                             faults.push(ResolveFault::new_warning(kind, definition.span).into());
                         }
                     }
-                    attached.attachments.push(attachment);
+                    attached.push(attachment);
                 }
                 Err(fault) => faults.push(fault.into()),
             }
