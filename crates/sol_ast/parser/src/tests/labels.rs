@@ -1,6 +1,7 @@
 //! Loop labels and labeled blocks (GRAMMAR 5.17 and 5.37): the `'name` token before `for` or `{`.
 
-use super::file::{assert_fault, faults_of, ok};
+use super::file::{assert_fault, ok};
+use ast::FaultTag;
 
 #[test]
 fn a_loop_can_be_labeled() {
@@ -78,15 +79,15 @@ fn a_match_arm_may_break_with_a_label() {
 
 #[test]
 fn a_label_needs_a_colon_and_a_target() {
-    assert!(!faults_of("f() { 'a for { } }").is_empty());
-    assert!(!faults_of("f() { 'a: }").is_empty());
+    assert_fault("f() { 'a for { } }", FaultTag::ExpectedExactToken);
+    assert_fault("f() { 'a: }", FaultTag::LabelInInvalidContext);
 }
 
 #[test]
 fn a_label_only_goes_before_a_loop_or_a_block() {
-    assert_fault("f() { 'a: x := 1 }", "LabelInInvalidContext");
-    assert_fault("f() { 'a: 5 }", "LabelInInvalidContext");
-    assert_fault("f() { 'a: if x { } }", "LabelInInvalidContext");
+    assert_fault("f() { 'a: x := 1 }", FaultTag::LabelInInvalidContext);
+    assert_fault("f() { 'a: 5 }", FaultTag::LabelInInvalidContext);
+    assert_fault("f() { 'a: if x { } }", FaultTag::LabelInInvalidContext);
 }
 
 #[test]

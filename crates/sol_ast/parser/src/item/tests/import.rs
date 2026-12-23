@@ -2,6 +2,7 @@ use crate::HasCursor;
 use crate::item::import::*;
 use crate::support::Abort;
 use crate::tests::{Run, run, word_after_visibility};
+use ast::FaultTag;
 use ast::{Import, ImportRoot, ImportTarget, Visibility};
 
 /// `crate.a.b`, `.net.*`, `ext.a.{this, x as y}`, ` as alias`: one import in a compact form.
@@ -43,7 +44,7 @@ fn show(import: &Import) -> String {
 struct Outcome {
     imports: Vec<String>,
     failed: bool,
-    faults: Vec<String>,
+    faults: Vec<FaultTag>,
     left: String,
 }
 
@@ -62,7 +63,7 @@ fn parse(source: &str) -> Outcome {
     Outcome {
         failed: result.is_err(),
         imports: result.unwrap_or_default().iter().map(show).collect(),
-        faults: faults.iter().map(|fault| fault.kind.to_string()).collect(),
+        faults: faults.iter().map(|fault| fault.kind.tag()).collect(),
         left,
     }
 }
@@ -78,11 +79,11 @@ fn ok(source: &str) -> Vec<String> {
     outcome.imports
 }
 
-fn fails(source: &str, needle: &str) {
+fn fails(source: &str, kind: FaultTag) {
     let outcome = parse(source);
     assert!(outcome.failed, "{source}: {:?}", outcome.imports);
     assert!(
-        outcome.faults.iter().any(|fault| fault.contains(needle)),
+        outcome.faults.contains(&kind),
         "{source}: {:?}",
         outcome.faults
     );
@@ -156,17 +157,17 @@ fn a_new_line_ends_the_path() {
 
 #[test]
 fn errors() {
-    fails("import", "invalid in import");
-    fails("import crate", "invalid import path");
-    fails("import ext", "invalid import path");
-    fails("import crate.", "expected ident");
-    fails("import crate.a.", "expected ident");
-    fails("import crate.a.{}", "empty");
-    fails("import crate.this", "invalid import path");
-    fails("import 1", "invalid in import");
-    fails("import crate.a b", "newline or `;`");
-    fails("import crate.a.{x", "expected");
-    fails("import (crate.a", "expected");
+    fails("import", FaultTag::InvalidInImport);
+    fails("import crate", FaultTag::InvalidImportPath);
+    fails("import ext", FaultTag::InvalidImportPath);
+    fails("import crate.", FaultTag::ExpectedIdent);
+    fails("import crate.a.", FaultTag::ExpectedIdent);
+    fails("import crate.a.{}", FaultTag::EmptyImportGroup);
+    fails("import crate.this", FaultTag::InvalidImportPath);
+    fails("import 1", FaultTag::InvalidInImport);
+    fails("import crate.a b", FaultTag::ExpectedStatementEnd);
+    fails("import crate.a.{x", FaultTag::ExpectedExactToken);
+    fails("import (crate.a", FaultTag::ExpectedExactToken);
 }
 
 #[test]
@@ -174,7 +175,7 @@ fn a_bad_group_item_is_skipped_and_the_rest_kept() {
     let outcome = parse("import crate.a.{this as x, y}");
     assert_eq!(outcome.imports, ["crate.a.{y}"]);
     assert_eq!(outcome.faults.len(), 1, "{:?}", outcome.faults);
-    assert!(outcome.faults[0].contains("alias on `this`"));
+    assert!(outcome.faults[0] == FaultTag::Unsupported);
 
     let outcome = parse("import crate.a.{1, y}");
     assert_eq!(outcome.imports, ["crate.a.{y}"]);
@@ -228,12 +229,7 @@ fn spans_cover_the_path() {
 fn deep_nesting_is_a_fault_not_a_stack_overflow() {
     let source = format!("import crate.a{}x{}", ".{b".repeat(3000), "}".repeat(3000));
     let outcome = parse(&source);
-    assert!(
-        outcome
-            .faults
-            .iter()
-            .any(|fault| fault.contains("nested too deeply"))
-    );
+    assert!(outcome.faults.contains(&FaultTag::NestedTooDeeply));
 }
 
 #[test]
@@ -365,9 +361,9 @@ fn the_visibility_does_not_leak_into_the_imports_before_it() {
 
 #[test]
 fn a_visibility_without_a_path_is_a_fault() {
-    fails("pub import", "import");
-    fails("pub(crate) import crate.", "ident");
-    fails("pub(crate import crate.a", "`)`");
+    fails("pub import", FaultTag::InvalidInImport);
+    fails("pub(crate) import crate.", FaultTag::ExpectedIdent);
+    fails("pub(crate import crate.a", FaultTag::ExpectedExactToken);
 }
 
 #[test]

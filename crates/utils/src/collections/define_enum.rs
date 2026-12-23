@@ -246,3 +246,75 @@ macro_rules! define_symbols {
         }
     }
 }
+
+/// Defines an enum together with its **tag**: a copyable, payload-free enum with one unit variant per variant
+/// of the first, and a `tag()` method that maps a value to its tag.
+///
+/// Tests compare tags (`fault.kind.tag() == FaultTag::PositionalAfterNamed`), never messages or `Debug`
+/// strings. The attributes of the enum and of its variants (`#[derive(..)]`, `#[error("..")]`) and the
+/// fields of a variant (with their own attributes) are passed through untouched, so a derive such as
+/// `thiserror::Error` sees the enum as if it was written by hand. The tag lists the same variants, so it can
+/// never fall out of step with the enum.
+///
+/// ```ignore
+/// define_tagged_enum! {
+///     #[derive(Debug, Clone)]
+///     pub enum Shape => ShapeTag {
+///         Empty,
+///         Circle(f32),
+///         Rect { w: f32, h: f32 },
+///     }
+/// }
+///
+/// assert_eq!(Shape::Circle(1.0).tag(), ShapeTag::Circle);
+/// ```
+#[macro_export]
+macro_rules! define_tagged_enum {
+    (
+        $(#[$enum_meta:meta])*
+        $vis:vis enum $name:ident => $tag:ident {
+            $(
+                $(#[$variant_meta:meta])*
+                $variant:ident
+                $( ( $($tuple:tt)* ) )?
+                $( { $($named:tt)* } )?
+            ),* $(,)?
+        }
+    ) => {
+        $(#[$enum_meta])*
+        $vis enum $name {
+            $(
+                $(#[$variant_meta])*
+                $variant
+                $( ( $($tuple)* ) )?
+                $( { $($named)* } )?,
+            )*
+        }
+
+        /// The variant of the enum without its payload.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+        $vis enum $tag {
+            $( $variant, )*
+        }
+
+        impl $name {
+            /// The payload-free tag of this value.
+            pub fn tag(&self) -> $tag {
+                match self {
+                    $( $name::$variant { .. } => $tag::$variant, )*
+                }
+            }
+        }
+
+        impl $tag {
+            /// Every tag, in declaration order.
+            pub const ALL: &[$tag] = &[ $( $tag::$variant, )* ];
+        }
+
+        impl std::fmt::Display for $tag {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                std::fmt::Debug::fmt(self, f)
+            }
+        }
+    };
+}

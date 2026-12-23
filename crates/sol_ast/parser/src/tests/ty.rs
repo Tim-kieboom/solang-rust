@@ -1,3 +1,4 @@
+use ast::FaultTag;
 use ast::{FaultKind, TypeNode};
 
 use crate::tests::{Run, run, utils::show_type};
@@ -175,7 +176,11 @@ fn a_bad_generic_argument_does_not_lose_the_rest() {
     // `1` is not a type; the list recovers at `>` and `List<..>` is then an empty-args fault: still one
     // fault for the bad argument plus the empty list is reported once
     let run = run("List<1> := 1", |p| ty(p));
-    assert!(!run.faults.is_empty());
+    let kinds: Vec<_> = run.faults.iter().map(|f| f.kind.tag()).collect();
+    assert_eq!(
+        kinds,
+        [FaultTag::ExpectedType, FaultTag::EmptyTypeArguments]
+    );
     assert_eq!(run.left, ":= 1");
 }
 
@@ -185,7 +190,7 @@ fn deep_nesting_is_a_fault_not_a_stack_overflow() {
     let deep = run(&src, |p| ty(p));
     assert!(deep.result.is_err());
     assert_eq!(deep.faults.len(), 1);
-    assert!(deep.faults[0].kind.to_string().contains("too deeply"));
+    assert!(deep.faults[0].kind.tag() == FaultTag::NestedTooDeeply);
 
     let src = format!("{}int{}", "List<".repeat(10_000), ">".repeat(10_000));
     let deep = crate::tests::run(&src, |p| ty(p));
@@ -193,7 +198,7 @@ fn deep_nesting_is_a_fault_not_a_stack_overflow() {
     assert!(
         deep.faults
             .iter()
-            .any(|f| f.kind.to_string().contains("too deeply"))
+            .any(|f| f.kind.tag() == FaultTag::NestedTooDeeply)
     );
 }
 

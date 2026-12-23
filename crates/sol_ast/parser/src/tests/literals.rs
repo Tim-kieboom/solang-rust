@@ -1,6 +1,8 @@
 //! Literals the lexer now produces (GRAMMAR 5.1 and 5.24): suffixes, byte strings, raw strings, format strings.
 
-use super::file::{assert_fault, faults_of, ok};
+use super::file::{assert_fault, assert_literal_fault, faults_of, ok};
+use ast::FaultTag;
+use tokenizer::error::ParseTag;
 
 fn value(source: &str) -> String {
     ok(&format!("f() => {source}"))
@@ -32,20 +34,20 @@ fn a_suffixed_number_may_start_a_member_access_or_a_range() {
 
 #[test]
 fn a_bad_suffix_is_a_fault() {
-    assert!(!faults_of("f() => 1bool").is_empty());
-    assert!(!faults_of("f() => 2.5u8").is_empty());
-    assert!(!faults_of("f() => 1else").is_empty());
+    assert_literal_fault("f() => 1bool", ParseTag::BadSuffix);
+    assert_literal_fault("f() => 2.5u8", ParseTag::BadSuffix);
+    assert_literal_fault("f() => 1else", ParseTag::BadSuffix);
 }
 
 #[test]
 fn a_negative_unsigned_suffix_is_a_fault() {
-    assert_fault("f() => -1u8", "IntegerOutOfRange");
+    assert_fault("f() => -1u8", FaultTag::IntegerOutOfRange);
 }
 
 #[test]
 fn a_literal_too_big_for_its_suffix_is_a_fault() {
-    assert_fault("f() => 256u8", "IntegerOutOfRange");
-    assert_fault("f() => 128i8", "IntegerOutOfRange");
+    assert_fault("f() => 256u8", FaultTag::IntegerOutOfRange);
+    assert_fault("f() => 128i8", FaultTag::IntegerOutOfRange);
     assert!(faults_of("f() => -128i8").is_empty());
 }
 
@@ -81,9 +83,9 @@ fn a_format_string_is_a_literal_of_its_own_kind() {
 
 #[test]
 fn a_lexical_fault_reaches_the_file_faults() {
-    assert!(!faults_of("f() => \"\\q\"").is_empty());
-    assert!(!faults_of("f() => \"\\u{110000}\"").is_empty());
-    assert!(!faults_of("f() => b\"é\"").is_empty());
+    assert_literal_fault("f() => \"\\q\"", ParseTag::UnknownEscapeInString);
+    assert_literal_fault("f() => \"\\u{110000}\"", ParseTag::BadUnicodeEscape);
+    assert_literal_fault("f() => b\"é\"", ParseTag::NonAsciiInByteString);
 }
 
 #[test]

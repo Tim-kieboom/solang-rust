@@ -1,6 +1,7 @@
 //! `async` functions, `.await`, `task { }`, `spawn { }` and async closures (GRAMMAR 5.22).
 
-use super::file::{faults_of, ok};
+use super::file::{assert_fault, ok};
+use ast::FaultTag;
 
 /// The printed code parses again to the same printed code.
 fn stable(source: &str) -> String {
@@ -67,18 +68,21 @@ fn an_async_closure_statement_is_an_expression() {
 
 #[test]
 fn a_dangling_await_or_async_is_a_fault() {
-    for source in [
-        "f() { x := a.await( }",
-        "f() { x := async }",
-        "f() { x := task }",
-        "f() { x := spawn.nothing { 1 } }",
+    for (source, kind) in [
+        ("f() { x := a.await( }", FaultTag::ExpectedStatementEnd),
+        ("f() { x := async }", FaultTag::ExpectedExactToken),
+        ("f() { x := task }", FaultTag::ExpectedExactToken),
+        (
+            "f() { x := spawn.nothing { 1 } }",
+            FaultTag::ExpectedExactToken,
+        ),
     ] {
-        assert!(!faults_of(source).is_empty(), "{source}");
+        assert_fault(source, kind);
     }
 }
 
 #[test]
 fn async_and_task_names_stay_reserved() {
-    assert!(!faults_of("f() { async := 1 }").is_empty());
-    assert!(!faults_of("f() { task := 1 }").is_empty());
+    assert_fault("f() { async := 1 }", FaultTag::ExpectedExactToken);
+    assert_fault("f() { task := 1 }", FaultTag::ExpectedExactToken);
 }

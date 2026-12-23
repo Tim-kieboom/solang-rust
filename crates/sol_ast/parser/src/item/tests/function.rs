@@ -1,12 +1,13 @@
 use crate::item::function::*;
 use crate::tests::{Run, run};
 use crate::{AbortResult, HasCursor};
+use ast::FaultTag;
 use ast::{ParameterThis, StatementId, ThisType, Visibility};
 use utils::fault::FaultMode;
 
 struct Outcome {
     shown: String,
-    faults: Vec<(FaultMode, String)>,
+    faults: Vec<(FaultMode, FaultTag)>,
     left: String,
 }
 
@@ -30,7 +31,7 @@ fn outcome(
         shown: result.unwrap_or_else(|_| "<abort>".to_string()),
         faults: faults
             .iter()
-            .map(|fault| (fault.mode, fault.kind.to_string()))
+            .map(|fault| (fault.mode, fault.kind.tag()))
             .collect(),
         left,
     }
@@ -67,15 +68,11 @@ fn ok_cast(source: &str) -> String {
     result.shown
 }
 
-fn fails_function(source: &str, needle: &str) {
+fn fails_function(source: &str, kind: FaultTag) {
     let result = parse_function(source);
     assert_eq!(result.shown, "<abort>", "{source}");
     assert_eq!(result.faults.len(), 1, "{source}: {:?}", result.faults);
-    assert!(
-        result.faults[0].1.contains(needle),
-        "{source}: {:?}",
-        result.faults
-    );
+    assert!(result.faults[0].1 == kind, "{source}: {:?}", result.faults);
 }
 
 #[test]
@@ -175,11 +172,11 @@ fn where_clauses_add_bounds_to_the_generic() {
     );
     fails_function(
         "add<T>(a T) where U: Display => a",
-        "not a generic parameter",
+        FaultTag::UnknownGenericParameter,
     );
     fails_function(
         "add(a int) where T: Display => a",
-        "not a generic parameter",
+        FaultTag::UnknownGenericParameter,
     );
 }
 
@@ -198,15 +195,15 @@ fn optional_parameters() {
     let result = parse_function("add(a int, b int = 1, c int) int => a");
     assert_eq!(result.shown, "(fn mut add(a:int, b:int=1) int {(expr a)})");
     assert_eq!(result.faults.len(), 1);
-    assert!(result.faults[0].1.contains("required parameter"));
+    assert!(result.faults[0].1 == FaultTag::RequiredAfterOptionalParameter);
 }
 
 #[test]
 fn function_errors() {
-    fails_function("add(a int) int", "function body");
-    fails_function("add a int => 1", "expected");
-    fails_function("add(a int", "expected");
-    fails_function("add<>(a int) => 1", "generic");
+    fails_function("add(a int) int", FaultTag::ExpectedFunctionBody);
+    fails_function("add a int => 1", FaultTag::ExpectedExactToken);
+    fails_function("add(a int", FaultTag::ExpectedExactToken);
+    fails_function("add<>(a int) => 1", FaultTag::EmptyGenericParameters);
 }
 
 #[test]
@@ -219,18 +216,14 @@ fn a_bad_parameter_is_skipped_and_the_function_still_parses() {
         result
             .faults
             .iter()
-            .all(|(_, message)| message.contains("expected type"))
+            .all(|(_, message)| *message == FaultTag::ExpectedType)
     );
 
     // `this` outside a method
     let result = parse_function("add(this, a int) => 1");
     assert_eq!(result.shown, "(fn mut add(a:int) none {(expr 1)})");
     assert_eq!(result.faults.len(), 1);
-    assert!(
-        result.faults[0]
-            .1
-            .contains("only allowed as the first parameter of a method")
-    );
+    assert_eq!(result.faults[0].1, FaultTag::ThisNotFirstParameter);
 
     let result = parse_function("add(a int, &this) => 1");
     assert_eq!(result.shown, "(fn mut add(a:int) none {(expr 1)})");
@@ -240,7 +233,7 @@ fn a_bad_parameter_is_skipped_and_the_function_still_parses() {
 #[test]
 fn a_return_type_must_be_on_the_same_line() {
     // the next line is the next statement, here the missing body is the fault
-    fails_function("add()\nint => 1", "function body");
+    fails_function("add()\nint => 1", FaultTag::ExpectedFunctionBody);
 }
 
 #[test]
@@ -276,7 +269,7 @@ fn this_must_be_the_first_parameter_of_a_method() {
     let result = parse_method("Data::f(a int, this) {}");
     assert_eq!(result.shown, "(fn mut Data::f(a:int) none {})");
     assert_eq!(result.faults.len(), 1);
-    assert!(result.faults[0].1.contains("first parameter"));
+    assert!(result.faults[0].1 == FaultTag::ThisNotFirstParameter);
 }
 
 #[test]
@@ -359,25 +352,25 @@ fn casts() {
 
 #[test]
 fn cast_errors() {
-    let fails = |source: &str, needle: &str| {
+    let fails = |source: &str, kind: FaultTag| {
         let result = outcome(source, |parser| cast_definition(parser).map(|id| vec![id]));
         assert_eq!(result.shown, "<abort>", "{source}");
         assert!(
-            result
-                .faults
-                .iter()
-                .any(|(_, message)| message.contains(needle)),
+            result.faults.iter().any(|(_, message)| *message == kind),
             "{source}: {:?}",
             result.faults
         );
     };
 
     // exactly one parameter
-    fails("Data::This.(a int, b int) => 1", "one parameter");
-    fails("Data::This.(a int)", "function body");
-    fails("Data::That.(a int) => 1", "`This`");
-    fails("Data::This(a int) => 1", "expected");
-    fails("Data::This.(a int", "expected");
+    fails(
+        "Data::This.(a int, b int) => 1",
+        FaultTag::CastParameterCount,
+    );
+    fails("Data::This.(a int)", FaultTag::ExpectedFunctionBody);
+    fails("Data::That.(a int) => 1", FaultTag::ExpectedExactToken);
+    fails("Data::This(a int) => 1", FaultTag::ExpectedExactToken);
+    fails("Data::This.(a int", FaultTag::ExpectedExactToken);
 }
 
 #[test]

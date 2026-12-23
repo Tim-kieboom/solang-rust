@@ -1,7 +1,8 @@
 //! Destructuring declares (GRAMMAR 4.1 and 5.6, O117): `Wrapper(inner) := w`, `Run(result:, ..) := run()`,
 //! `(id:, name: n) := person`. The printed code is the pattern as it is written.
 
-use super::file::{faults_of, ok};
+use super::file::{assert_fault, ok};
+use ast::FaultTag;
 
 fn declare(source: &str) -> String {
     ok(&format!("f() {{\n {source}\n}}"))
@@ -107,13 +108,19 @@ fn a_named_tuple_pattern_destructures() {
 #[test]
 fn a_leading_brace_is_a_block_not_a_pattern() {
     // review P5, GRAMMAR 6 rule 7: the old `{a, b} := t` named tuple pattern is gone
-    assert!(!faults_of("f() {\n {a, b} := t\n}").is_empty());
-    assert!(!faults_of("f() {\n Run{result} := t\n}").is_empty());
+    assert_fault("f() {\n {a, b} := t\n}", FaultTag::ExpectedStatementEnd);
+    assert_fault(
+        "f() {\n Run{result} := t\n}",
+        FaultTag::DeclareTargetNotPattern,
+    );
 }
 
 #[test]
 fn a_positional_field_in_a_named_tuple_is_a_fault() {
-    assert!(!faults_of("f() {\n (id:, n) := person\n}").is_empty());
+    assert_fault(
+        "f() {\n (id:, n) := person\n}",
+        FaultTag::PositionalAfterNamed,
+    );
 }
 
 #[test]
@@ -144,11 +151,14 @@ fn a_lowercase_name_before_parentheses_is_a_variable_with_a_tuple_type() {
 
 #[test]
 fn a_destructuring_declare_needs_a_value() {
-    assert!(!faults_of("f() {\n Wrapper(inner) :=\n}").is_empty());
+    assert_fault("f() {\n Wrapper(inner) :=\n}", FaultTag::ExpectedExactToken);
 }
 
 #[test]
 fn an_empty_pattern_is_a_fault() {
     // a pattern with no fields has nothing to destructure
-    assert!(!faults_of("f() {\n Wrapper() := wrapped\n}").is_empty());
+    assert_fault(
+        "f() {\n Wrapper() := wrapped\n}",
+        FaultTag::EmptyConstructorPattern,
+    );
 }

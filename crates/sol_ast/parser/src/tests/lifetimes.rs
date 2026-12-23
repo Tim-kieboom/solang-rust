@@ -1,6 +1,7 @@
 //! Lifetimes (GRAMMAR 3.1): `'a` in references, slices, generic lists, generic arguments and `&'a this`.
 
 use super::file::{assert_fault, faults_of, ok};
+use ast::FaultTag;
 
 fn function(source: &str) -> String {
     ok(source)
@@ -85,12 +86,15 @@ fn a_char_is_not_a_lifetime() {
 
 #[test]
 fn lifetimes_go_before_type_parameters() {
-    assert_fault("f<T, 'a>(a &'a T) => a", "LifetimeAfterTypeParameter");
+    assert_fault(
+        "f<T, 'a>(a &'a T) => a",
+        FaultTag::LifetimeAfterTypeParameter,
+    );
 }
 
 #[test]
 fn static_cannot_be_declared() {
-    assert_fault("f<'static>(a int) => a", "StaticLifetimeDeclared");
+    assert_fault("f<'static>(a int) => a", FaultTag::StaticLifetimeDeclared);
 }
 
 #[test]
@@ -100,6 +104,6 @@ fn static_and_anonymous_lifetimes_parse_without_a_declaration() {
 
 #[test]
 fn a_lifetime_needs_something_to_name() {
-    assert!(!faults_of("f<'a>(a &'a) {}").is_empty());
-    assert!(!faults_of("f<'a>(a ['a]u8) {}").is_empty());
+    assert_fault("f<'a>(a &'a) {}", FaultTag::ExpectedType);
+    assert_fault("f<'a>(a ['a]u8) {}", FaultTag::ExpectedArrayLength);
 }

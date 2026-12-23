@@ -1,16 +1,14 @@
 use crate::file::*;
 use ast::{AstContext, CrateId, Language, visualize::file_to_code};
-use utils::{
-    collections::shared_str::SharedStrFactory,
-    fault::{DisplayErrorMode, Faultable},
-    span::FileId,
-};
+use ast::{FaultKind, FaultTag};
+use tokenizer::error::{ParseTag, TokenFaultKind};
+use utils::{collections::shared_str::SharedStrFactory, span::FileId};
 
 pub(super) struct Parsed {
     pub(super) code: String,
-    pub(super) faults: Vec<String>,
-    /// The variant names of the faults (`ReservedKeyword`, `MisplacedDoc`, ..).
-    pub(super) kinds: Vec<String>,
+    pub(super) faults: Vec<FaultTag>,
+    /// The tags of the number and string faults of the lexer (`Token` in `faults`).
+    pub(super) literals: Vec<ParseTag>,
     pub(super) items: usize,
 }
 
@@ -35,40 +33,36 @@ pub(super) fn parse_as(language: Language, source: &str) -> Parsed {
     let krate = context.root_crate();
     Parsed {
         code: file_to_code(krate, &file),
-        faults: krate
+        faults: krate.faults.iter().map(|fault| fault.kind.tag()).collect(),
+        literals: krate
             .faults
             .iter()
-            .map(|fault| {
-                fault
-                    .to_display(context.sources(), DisplayErrorMode::NONE)
-                    .to_string()
+            .filter_map(|fault| match &fault.kind {
+                FaultKind::Token(TokenFaultKind::ParseNumber(error)) => Some(error.tag()),
+                _ => None,
             })
-            .collect(),
-
-        kinds: krate
-            .faults
-            .iter()
-            .map(|fault| variant_name(&fault.kind))
             .collect(),
         items: file.items.len(),
     }
 }
 
-fn variant_name(kind: &ast::FaultKind) -> String {
-    let debug = format!("{kind:?}");
-    let end = debug
-        .find(|ch: char| !ch.is_alphanumeric())
-        .unwrap_or(debug.len());
-    debug[..end].to_string()
-}
-
-/// Asserts that the file has a fault of the variant `kind`.
-pub(super) fn assert_fault(source: &str, kind: &str) {
+/// Asserts that the file has a fault of the tag `tag`.
+pub(super) fn assert_fault(source: &str, tag: FaultTag) {
     let parsed = parse(source);
     assert!(
-        parsed.kinds.iter().any(|found| found == kind),
-        "{source:?}: expected {kind}, got {:?}",
-        parsed.kinds
+        parsed.faults.contains(&tag),
+        "{source:?}: expected {tag}, got {:?}",
+        parsed.faults
+    );
+}
+
+/// Asserts that the lexer reported a literal fault of the tag `tag` (`BadSuffix`, ..).
+pub(super) fn assert_literal_fault(source: &str, tag: ParseTag) {
+    let parsed = parse(source);
+    assert!(
+        parsed.literals.contains(&tag),
+        "{source:?}: expected {tag}, got {:?}",
+        parsed.literals
     );
 }
 
@@ -79,7 +73,7 @@ pub(super) fn ok(source: &str) -> String {
     parsed.code
 }
 
-pub(super) fn faults_of(source: &str) -> Vec<String> {
+pub(super) fn faults_of(source: &str) -> Vec<FaultTag> {
     parse(source).faults
 }
 
@@ -168,9 +162,9 @@ fn if_else_chains() {
     ok("f() { if a { } else { } }");
     ok("f() { if a { } else if b { } else if c { } else { } }");
     ok("f() { x := if a { 1 } else { 2 }\n }");
-    assert!(!faults_of("f() { if { } }").is_empty());
-    assert!(!faults_of("f() { if a b := 1 }").is_empty());
-    assert!(!faults_of("f() { if a { } else }").is_empty());
+    assert_fault("f() { if { } }", FaultTag::ExpectedExactToken);
+    assert_fault("f() { if a b := 1 }", FaultTag::ExpectedExactToken);
+    assert_fault("f() { if a { } else }", FaultTag::ExpectedExactToken);
 }
 
 #[test]
@@ -184,7 +178,7 @@ fn for_loops() {
     ok("f() { for (a, b) in pairs { } }");
     ok("f() { for i in 0..10 { } }");
     ok("f() { for a < b { } }");
-    assert!(!faults_of("f() { for el in { } }").is_empty());
+    assert_fault("f() { for el in { } }", FaultTag::ExpectedExactToken);
 }
 
 #[test]
@@ -200,7 +194,7 @@ fn limit_is_a_fault_but_the_loop_still_parses() {
     // the block is the head here, not an endless loop
     let parsed = parse("f() { for { x } limit 100 { }\n y := 1 }");
     assert_eq!(parsed.faults.len(), 1, "{:?}", parsed.faults);
-    assert!(parsed.faults[0].contains("limit"));
+    assert!(parsed.faults[0] == FaultTag::Unsupported);
     assert!(parsed.code.contains("y := 1"));
 }
 
@@ -216,13 +210,10 @@ fn a_block_in_front_of_the_body_is_the_head() {
 #[test]
 fn unsupported_primaries_are_one_fault_each() {
     {
-        let (source, needle) = (
-            "f() { x := List<int>.new()\n }",
-            "static member of a generic type",
-        );
+        let (source, needle) = ("f() { x := List<int>.new()\n }", FaultTag::Unsupported);
         let faults = faults_of(source);
         assert_eq!(faults.len(), 1, "{source}: {faults:?}");
-        assert!(faults[0].contains(needle), "{source}: {faults:?}");
+        assert_eq!(faults[0], needle, "{source}");
     }
 }
 
@@ -257,17 +248,20 @@ fn list_literals_follow_the_newline_and_comma_rules() {
     ok("f() { a := (\n 1,\n 2\n,)\n }");
     let faults = faults_of("f() { a := [1,\n 2\n]\n }");
     assert_eq!(faults.len(), 1, "{faults:?}");
-    assert!(faults_of("f() { a := [1 2] }")[0].contains("`,`"));
-    assert!(!faults_of("f() { a := [1, 2 }").is_empty());
+    assert_eq!(
+        faults_of("f() { a := [1 2] }")[0],
+        FaultTag::ExpectedOneOfTokens
+    );
+    assert_fault("f() { a := [1, 2 }", FaultTag::ExpectedExactToken);
 }
 
 #[test]
 fn odd_tuples_are_faults() {
     // `.x` is not a variant (lowercase), and a named tuple names every field
     let faults = faults_of("f() { a := .x }");
-    assert!(faults[0].contains("after `.`"), "{faults:?}");
-    assert!(!faults_of("f() { a := (id: 1, 2) }").is_empty());
-    assert!(!faults_of("f() { a := (1 2) }").is_empty());
+    assert!(faults[0] == FaultTag::ExpectedExactToken, "{faults:?}");
+    assert_fault("f() { a := (id: 1, 2) }", FaultTag::ExpectedIdent);
+    assert_fault("f() { a := (1 2) }", FaultTag::ExpectedOneOfTokens);
     // `(1)` is grouping, `()` is the none value
     let code = ok("f() { a := (1)\n b := ()\n }");
     assert!(code.contains("a := 1"), "{code}");
@@ -306,8 +300,8 @@ fn struct_literals_nest_and_are_operands() {
 fn rest_must_be_last_and_only_once() {
     let faults = faults_of("f() { a := Data{.., x} }");
     assert_eq!(faults.len(), 1, "{faults:?}");
-    assert!(faults[0].contains("last entry"), "{faults:?}");
-    assert!(!faults_of("f() { a := Data{.., ..} }").is_empty());
+    assert!(faults[0] == FaultTag::RestNotLast, "{faults:?}");
+    assert_fault("f() { a := Data{.., ..} }", FaultTag::RestNotLast);
 }
 
 #[test]
@@ -370,9 +364,7 @@ fn generic_arguments_need_a_call_or_a_literal_after_them() {
     let faults = faults_of("f() { a := List<int>.new() }");
     assert_eq!(faults.len(), 1, "{faults:?}");
     // `<>` is never empty
-    assert!(!faults_of("f() { a := f<>(1) }").is_empty());
-    let faults = faults_of("f() { a := obj.f<int>\n }");
-    assert!(faults.iter().all(|f| !f.is_empty()));
+    assert_fault("f() { a := f<>(1) }", FaultTag::EmptyTypeArguments);
 }
 
 #[test]
@@ -402,7 +394,7 @@ fn tuple_fields_are_named_by_position() {
     }
     let faults = faults_of("f() { a := t.0.1 }");
     assert_eq!(faults.len(), 1, "{faults:?}");
-    assert!(faults[0].contains("(t.0).1"), "{faults:?}");
+    assert!(faults[0] == FaultTag::ChainedTupleIndex, "{faults:?}");
     ok("f() { a := (t.0).1 }");
 }
 
@@ -434,7 +426,7 @@ fn a_struct_literal_in_a_head_asks_for_parentheses_and_keeps_the_statement() {
     let parsed = parse("f() { if a == Data{y} { b := 1 }\n c := 2 }");
     assert_eq!(parsed.faults.len(), 1, "{:?}", parsed.faults);
     assert!(
-        parsed.faults[0].contains("needs parentheses"),
+        parsed.faults[0] == FaultTag::StructLiteralInHead,
         "{:?}",
         parsed.faults
     );
@@ -450,7 +442,7 @@ fn a_struct_literal_in_a_head_asks_for_parentheses_and_keeps_the_statement() {
 fn a_lexer_fault_is_not_reported_a_second_time_by_the_parser() {
     let faults = faults_of("f() { a := 0x\n }");
     assert_eq!(faults.len(), 1, "{faults:?}");
-    assert!(faults[0].contains("after `0x`"), "{faults:?}");
+    assert_literal_fault("f() { a := 0x\n }", ParseTag::NoDigitsAfterPrefix);
 }
 
 #[test]
@@ -475,7 +467,7 @@ fn a_jump_arm_ends_at_the_line_and_cannot_take_a_value() {
     assert!(code.contains("0 => return"), "{code}");
     assert!(code.contains("1 => 2"), "{code}");
     // a jump is not an operand
-    assert!(!faults_of("f() { x := 1 + return }").is_empty());
+    assert_fault("f() { x := 1 + return }", FaultTag::ExpectedExactToken);
 }
 
 #[test]
@@ -573,7 +565,7 @@ fn holds_and_invariants_follow_the_fields() {
     // the `::` on the line after the invariants still belongs to the type
     ok("struct P(a int)\n    invariant a > 0\n::impl AutoCopy{}");
     // without an invariant a `::` on a new line is not a method block
-    assert!(!faults_of("struct P(a int)\n::impl AutoCopy{}").is_empty());
+    assert_fault("struct P(a int)\n::impl AutoCopy{}", FaultTag::ExpectedItem);
     ok("enum Mode(A, B) holds fs");
 }
 
@@ -627,7 +619,7 @@ fn traits_take_generics_and_supertraits() {
         code.contains("pub trait Combine<T>: Clone + Eq {"),
         "{code}"
     );
-    assert!(!faults_of("trait A: { }").is_empty());
+    assert_fault("trait A: { }", FaultTag::ExpectedType);
 }
 
 #[test]
@@ -651,12 +643,12 @@ fn generators_print_back() {
 fn bad_generators_are_faults() {
     // an expression followed by `=>` has no pattern
     let faults = faults_of("f() { a := [for 3 => 0] }");
-    assert!(
-        faults.iter().any(|fault| fault.contains("generator head")),
-        "{faults:?}"
+    assert!(faults.contains(&FaultTag::MissingForPattern), "{faults:?}");
+    assert_fault("f() { a := [for x in xs] }", FaultTag::ExpectedExactToken);
+    assert_fault(
+        "f() { a := [for x in xs => ] }",
+        FaultTag::ExpectedExactToken,
     );
-    assert!(!faults_of("f() { a := [for x in xs] }").is_empty());
-    assert!(!faults_of("f() { a := [for x in xs => ] }").is_empty());
 }
 
 #[test]
@@ -704,8 +696,11 @@ fn closure_parameters_may_be_destructures_or_span_lines() {
 
 #[test]
 fn bad_closures_are_faults() {
-    for source in ["f() { a := Fn{} }", "f() { a := Fn{a, => a} }"] {
-        assert!(!faults_of(source).is_empty(), "{source}");
+    for (source, kind) in [
+        ("f() { a := Fn{} }", FaultTag::EmptyClosure),
+        ("f() { a := Fn{a, => a} }", FaultTag::DanglingClosureComma),
+    ] {
+        assert_fault(source, kind);
     }
     // `Fn` is an ordinary name without a brace touching it
     ok("f() { a := Fn\n }");
@@ -718,9 +713,7 @@ fn a_payload_item_takes_attributes() {
     assert!(code.contains("Pair(#[from] A, B),"), "{code}");
     let faults = faults_of("enum Shape (Rect(#[from] w int, h int))");
     assert!(
-        faults
-            .iter()
-            .any(|fault| fault.contains("takes no attribute")),
+        faults.contains(&FaultTag::NamedPayloadAttribute),
         "{faults:?}"
     );
 }
@@ -728,14 +721,10 @@ fn a_payload_item_takes_attributes() {
 #[test]
 fn enum_payload_fields_are_all_named_or_none() {
     let parsed = parse("enum Shape (Rect(w int, int))");
-    let faults: Vec<_> = parsed
-        .faults
-        .iter()
-        .map(|fault| fault.to_string())
-        .collect();
     assert!(
-        faults.iter().any(|fault| fault.contains("payload fields")),
-        "{faults:?}"
+        parsed.faults.contains(&FaultTag::MixedPayloadFields),
+        "{:?}",
+        parsed.faults
     );
 }
 
@@ -802,9 +791,11 @@ fn impls_print_back() {
 
 #[test]
 fn bad_impls_are_faults() {
-    for source in ["Data::impl() {}", "Data::impl(Debug) { x() {} }"] {
-        let parsed = parse(source);
-        assert!(!parsed.faults.is_empty(), "{source}");
+    for (source, kind) in [
+        ("Data::impl() {}", FaultTag::EmptyStackedImpl),
+        ("Data::impl(Debug) { x() {} }", FaultTag::StackedImplBody),
+    ] {
+        assert_fault(source, kind);
     }
 }
 
@@ -867,7 +858,7 @@ fn cast_uses() {
 fn a_cast_use_needs_the_dot_and_the_paren_to_touch() {
     // not a cast, and a tuple literal cannot follow an operand: faults, but no hang
     for source in ["f() => int .(x)", "f() => int. (x)"] {
-        assert!(!faults_of(source).is_empty(), "{source}");
+        assert_fault(source, FaultTag::ExpectedStatementEnd);
     }
 }
 
@@ -875,7 +866,7 @@ fn a_cast_use_needs_the_dot_and_the_paren_to_touch() {
 fn a_cast_takes_at_most_one_value() {
     let faults = faults_of("f() => int.(1, 2)");
     assert_eq!(faults.len(), 1, "{faults:?}");
-    assert!(faults[0].contains("one value"));
+    assert!(faults[0] == FaultTag::CastValueCount);
 }
 
 #[test]
@@ -923,7 +914,7 @@ fn faults_do_not_hide_later_items() {
 fn lexer_faults_and_parser_faults_land_in_the_crate() {
     // `#` is not a token: the lexer reports it, the parser still finishes the file
     let parsed = parse("f() { a := 1 }\ng() { b := # }");
-    assert!(!parsed.faults.is_empty());
+    assert_eq!(parsed.faults, [FaultTag::ExpectedExactToken]);
     assert!(parsed.code.contains("f() none"));
 }
 
@@ -939,16 +930,11 @@ fn all_items_of_a_file_are_returned_in_order() {
 fn deep_nesting_is_a_fault_not_a_stack_overflow() {
     let source = format!("f() => {}1{}", "(".repeat(5000), ")".repeat(5000));
     let faults = faults_of(&source);
-    assert!(
-        faults
-            .iter()
-            .any(|fault| fault.contains("nested too deeply")),
-        "{faults:?}"
-    );
+    assert!(faults.contains(&FaultTag::NestedTooDeeply), "{faults:?}");
 
     let source = format!("f() {}{}", "{ if a ".repeat(2000), "}".repeat(2000));
     let faults = faults_of(&source);
-    assert!(!faults.is_empty());
+    assert!(faults.contains(&FaultTag::NestedTooDeeply));
 }
 
 #[test]
@@ -1002,7 +988,7 @@ fn a_public_group_import_makes_every_path_public() {
 
 #[test]
 fn a_visibility_on_an_import_must_be_followed_by_a_path() {
-    assert_fault("pub import", "InvalidInImport");
+    assert_fault("pub import", FaultTag::InvalidInImport);
 }
 
 #[test]
@@ -1013,7 +999,7 @@ fn a_generic_parameter_may_have_a_default() {
     assert!(code.contains("Pair<A, B = A>"), "{code}");
     let code = ok("f<T: Display = int>(v T) {}");
     assert!(code.contains("<T: Display = int>"), "{code}");
-    assert!(!faults_of("struct S<T =>(a T)").is_empty());
+    assert_fault("struct S<T =>(a T)", FaultTag::ExpectedOneOfTokens);
 }
 
 #[test]
@@ -1041,7 +1027,7 @@ fn a_broken_statement_does_not_lose_the_function_or_the_next_item() {
     // review P1: recovery used to take the block's `}` for the closer of the stray `(`
     let parsed = parse("main() {\n x := ) (\n}\nnext() {}");
 
-    assert!(!parsed.kinds.is_empty());
+    assert_eq!(parsed.faults, [FaultTag::ExpectedExactToken]);
     assert_eq!(parsed.items, 2, "{}", parsed.code);
     assert!(parsed.code.contains("next()"), "{}", parsed.code);
 }
@@ -1050,17 +1036,23 @@ fn a_broken_statement_does_not_lose_the_function_or_the_next_item() {
 fn a_stray_closer_in_the_arguments_does_not_end_the_function() {
     let parsed = parse("main() {\n f(a, [b }\n}\nnext() {}");
 
-    assert!(!parsed.kinds.is_empty());
+    assert_eq!(
+        parsed.faults,
+        [
+            FaultTag::ExpectedExactToken,
+            FaultTag::ExpectedExactToken,
+            FaultTag::ExpectedItem
+        ]
+    );
     assert_eq!(parsed.items, 2, "{}", parsed.code);
 }
 
 #[test]
 fn a_brace_in_a_condition_is_never_a_variant_block() {
     // review P2 / GRAMMAR 5.4 (O102): the `{` is the block of the `if`
-    assert!(
-        !parse("main() {\n if opt.Some{it > 0}.else{ false } { go() }\n}")
-            .kinds
-            .is_empty()
+    assert_fault(
+        "main() {\n if opt.Some{it > 0}.else{ false } { go() }\n}",
+        FaultTag::ExpectedStatementEnd,
     );
 
     let field = parse("main() {\n if c == Color.Red{ go() }\n}");
@@ -1102,8 +1094,8 @@ fn a_contract_may_use_a_variant_block_and_still_ends_at_the_body() {
 #[test]
 fn mut_on_a_function_is_a_fault_at_every_level() {
     // O118: the modifiers of a function are `const` and `unsafe`
-    assert_fault("mut add() {}", "MutOnFunction");
-    assert_fault("pub mut add() {}", "MutOnFunction");
-    assert_fault("f() {\n mut g() {}\n}", "MutOnFunction");
+    assert_fault("mut add() {}", FaultTag::MutOnFunction);
+    assert_fault("pub mut add() {}", FaultTag::MutOnFunction);
+    assert_fault("f() {\n mut g() {}\n}", FaultTag::MutOnFunction);
     assert!(faults_of("const add() => 1").is_empty());
 }

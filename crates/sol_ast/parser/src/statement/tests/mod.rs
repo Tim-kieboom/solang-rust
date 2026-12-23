@@ -1,12 +1,13 @@
 mod pattern;
 use crate::statement::*;
+use ast::FaultTag;
 
 use crate::HasCursor;
 use crate::tests::{Run, run};
 
 struct Outcome {
     shown: String,
-    faults: Vec<String>,
+    faults: Vec<FaultTag>,
     left: String,
 }
 
@@ -21,7 +22,7 @@ fn parse_statement(source: &str) -> Outcome {
     });
     Outcome {
         shown: result.unwrap_or_else(|Abort| "<abort>".to_string()),
-        faults: faults.iter().map(|fault| fault.kind.to_string()).collect(),
+        faults: faults.iter().map(|fault| fault.kind.tag()).collect(),
         left,
     }
 }
@@ -37,7 +38,7 @@ fn parse_block(source: &str) -> Outcome {
     });
     Outcome {
         shown: result.unwrap_or_else(|_| "<abort>".to_string()),
-        faults: faults.iter().map(|fault| fault.kind.to_string()).collect(),
+        faults: faults.iter().map(|fault| fault.kind.tag()).collect(),
         left,
     }
 }
@@ -57,16 +58,12 @@ fn ok_block(source: &str) -> String {
     outcome.shown
 }
 
-/// A statement that aborts with exactly one fault containing `needle`.
-fn fails_statement(source: &str, needle: &str) {
+/// A statement that aborts with exactly one fault of the kind `kind`.
+fn fails_statement(source: &str, kind: FaultTag) {
     let outcome = parse_statement(source);
     assert_eq!(outcome.shown, "<abort>", "{source}");
     assert_eq!(outcome.faults.len(), 1, "{source}: {:?}", outcome.faults);
-    assert!(
-        outcome.faults[0].contains(needle),
-        "{source}: {:?}",
-        outcome.faults
-    );
+    assert!(outcome.faults[0] == kind, "{source}: {:?}", outcome.faults);
 }
 
 #[test]
@@ -87,9 +84,9 @@ fn declarations() {
 
 #[test]
 fn declaration_errors() {
-    fails_statement("a :=", "`an expression`");
-    fails_statement("a := 1 2", "newline or `;`");
-    fails_statement("a int = 1", "expected");
+    fails_statement("a :=", FaultTag::ExpectedExactToken);
+    fails_statement("a := 1 2", FaultTag::ExpectedStatementEnd);
+    fails_statement("a int = 1", FaultTag::ExpectedStatementEnd);
 }
 
 #[test]
@@ -97,7 +94,7 @@ fn visibility_on_a_local_is_a_fault_but_the_statement_still_parses() {
     let outcome = parse_statement("pub a := 1");
     assert_eq!(outcome.shown, "(declare pub a 1)");
     assert_eq!(outcome.faults.len(), 1);
-    assert!(outcome.faults[0].contains("visibility"));
+    assert!(outcome.faults[0] == FaultTag::VisibilityNotAllowed);
 }
 
 #[test]
@@ -118,11 +115,11 @@ fn globals_must_be_const() {
 
     let Run { result, faults, .. } = global("mut g := 1");
     assert!(result.is_err());
-    assert!(faults[0].kind.to_string().contains("cannot be `mut`"));
+    assert!(faults[0].kind.tag() == FaultTag::GlobalMutable);
 
     let Run { result, faults, .. } = global("g := 1");
     assert!(result.is_err());
-    assert!(faults[0].kind.to_string().contains("must be `const`"));
+    assert!(faults[0].kind.tag() == FaultTag::GlobalNotConst);
 }
 
 #[test]
@@ -152,11 +149,11 @@ fn compound_assignments_share_the_place() {
 
 #[test]
 fn assignment_errors() {
-    fails_statement("1 = 2", "must be a variable");
-    fails_statement("f(x) = 1", "must be a variable");
-    fails_statement("a + b = 1", "must be a variable");
-    fails_statement("a.b := 1", "`:=`");
-    fails_statement("a =", "`an expression`");
+    fails_statement("1 = 2", FaultTag::InvalidAssignTarget);
+    fails_statement("f(x) = 1", FaultTag::InvalidAssignTarget);
+    fails_statement("a + b = 1", FaultTag::InvalidAssignTarget);
+    fails_statement("a.b := 1", FaultTag::DeclareTargetNotPattern);
+    fails_statement("a =", FaultTag::ExpectedExactToken);
 }
 
 #[test]
@@ -178,7 +175,7 @@ fn expression_statements() {
     assert_eq!(ok_statement("x"), "(expr x)");
     assert_eq!(ok_block("{ x; }"), "{(expr; x)}");
     assert_eq!(ok_statement("a.m(1)"), "(expr (call m a 1))");
-    fails_statement("a b", "newline or `;`");
+    fails_statement("a b", FaultTag::ExpectedStatementEnd);
 }
 
 #[test]
@@ -248,7 +245,7 @@ fn a_semicolon_after_the_last_expression_of_a_block_is_valid() {
 fn a_semicolon_at_the_end_of_a_line_is_a_fault() {
     let outcome = parse_block("{\n a();\n b()\n}");
     assert_eq!(outcome.faults.len(), 1, "{:?}", outcome.faults);
-    assert!(outcome.faults[0].contains("only allowed between"));
+    assert!(outcome.faults[0] == FaultTag::MisplacedSemicolon);
     // the statements are kept
     assert_eq!(outcome.shown, "{(expr; (call a)) (expr (call b))}");
 
@@ -270,7 +267,7 @@ fn a_semicolon_that_is_not_followed_by_a_statement_is_a_fault() {
 fn empty_statements_are_faults() {
     let outcome = parse_block("{ a := 1;; }");
     assert_eq!(outcome.faults.len(), 1);
-    assert!(outcome.faults[0].contains("empty statement"));
+    assert!(outcome.faults[0] == FaultTag::EmptyStatement);
     assert_eq!(outcome.shown, "{(declare a 1)}");
 
     let outcome = parse_block("{ ; }");
@@ -322,7 +319,7 @@ fn nested_functions_are_statements() {
 fn visibility_on_a_nested_function_is_a_fault_but_it_still_parses() {
     let outcome = parse_block("{ pub inner() {} }");
     assert_eq!(outcome.faults.len(), 1);
-    assert!(outcome.faults[0].contains("visibility"));
+    assert!(outcome.faults[0] == FaultTag::VisibilityNotAllowed);
     assert_eq!(outcome.shown, "{(fn pub mut inner() none {})}");
 }
 

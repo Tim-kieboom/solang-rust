@@ -56,7 +56,7 @@ UPDATE_SNAPSHOTS=1 cargo test -p compiler    # accept changed snapshots, then re
 ## Conventions in this codebase
 
 - **Faults have names**, the ones in GRAMMAR.md (`DuplicateItem`, `ShadowedName`, ..). Each stage has its own fault type; the driver wraps them in `CompileFault`.
-- **Tests name the fault kind, never the message.** Every checker gets positive and negative cases.
+- **Tests name the fault kind, never the message.** Every checker gets positive and negative cases. A fault kind has a typed tag: `fault.kind.tag() == FaultTag::PositionalAfterNamed` (`FaultTag`, `TokenFaultTag`, `ParseTag`, generated next to the enum by `define_tagged_enum!`); parser tests use `assert_fault(src, FaultTag::..)` and `fails(src, FaultTag::..)`, never a `contains("..")` on a message.
 - **Every stage has a printer** built on `utils::visualize` (`Writer`, the `Visualize` trait) that writes sol syntax; tests compare printouts.
 - **Snapshots** live in `crates/compiler/src/tests/snapshots/`. Never accept a changed snapshot without reading the diff.
 - **A `testMol` package the parser cannot handle yet is hidden** by renaming it to `.name`, not deleted or rewritten.

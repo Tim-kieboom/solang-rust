@@ -1,6 +1,7 @@
 //! Assignment statements keep their operator (GRAMMAR 4.2): `a += 1` is not rewritten to `a = a + 1`.
 
-use super::file::{faults_of, ok};
+use super::file::{assert_fault, ok};
+use ast::FaultTag;
 
 fn body(statement: &str) -> String {
     ok(&format!("f() {{ {statement} }}"))
@@ -40,11 +41,11 @@ fn the_value_is_a_whole_expression() {
 
 #[test]
 fn a_compound_operator_needs_a_place_on_the_left() {
-    assert!(!faults_of("f() { 1 += 2 }").is_empty());
-    assert!(!faults_of("f() { g() += 2 }").is_empty());
+    assert_fault("f() { 1 += 2 }", FaultTag::InvalidAssignTarget);
+    assert_fault("f() { g() += 2 }", FaultTag::InvalidAssignTarget);
 }
 
 #[test]
 fn a_compound_operator_needs_a_value() {
-    assert!(!faults_of("f() { x += }").is_empty());
+    assert_fault("f() { x += }", FaultTag::ExpectedExactToken);
 }

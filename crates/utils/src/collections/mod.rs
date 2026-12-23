@@ -5,6 +5,8 @@ pub mod bimap;
 mod bimap_tests;
 pub mod bitflags;
 pub mod define_enum;
+#[cfg(test)]
+mod define_tagged_enum_tests;
 pub mod id_arena;
 #[cfg(test)]
 mod id_arena_tests;

@@ -4,10 +4,11 @@ mod import;
 
 use crate::item::*;
 use crate::tests::{Run, run};
+use ast::FaultTag;
 
 struct Outcome {
     shown: Vec<String>,
-    faults: Vec<String>,
+    faults: Vec<FaultTag>,
     left: String,
 }
 
@@ -25,7 +26,7 @@ fn parse_file(source: &str) -> Outcome {
     });
     Outcome {
         shown: result,
-        faults: faults.iter().map(|fault| fault.kind.to_string()).collect(),
+        faults: faults.iter().map(|fault| fault.kind.tag()).collect(),
         left,
     }
 }
@@ -79,12 +80,12 @@ fn several_items_on_one_line_need_a_semicolon() {
 fn globals_that_are_not_const_are_faults() {
     let outcome = parse_file("mut g := 1\nf() {}");
     assert_eq!(outcome.faults.len(), 1);
-    assert!(outcome.faults[0].contains("cannot be `mut`"));
+    assert!(outcome.faults[0] == FaultTag::GlobalMutable);
     assert_eq!(outcome.shown, ["(fn mut f() none {})"]);
 
     let outcome = parse_file("g := 1\nf() {}");
     assert_eq!(outcome.faults.len(), 1);
-    assert!(outcome.faults[0].contains("must be `const`"));
+    assert!(outcome.faults[0] == FaultTag::GlobalNotConst);
     assert_eq!(outcome.shown, ["(fn mut f() none {})"]);
 }
 
@@ -106,7 +107,7 @@ fn a_statement_at_the_top_level_is_a_fault() {
         let outcome = parse_file(&format!("{source}\nf() {{}}"));
         assert_eq!(outcome.faults.len(), 1, "{source}: {:?}", outcome.faults);
         assert!(
-            outcome.faults[0].contains("expected an item"),
+            outcome.faults[0] == FaultTag::ExpectedItem,
             "{source}: {:?}",
             outcome.faults
         );
@@ -133,7 +134,7 @@ fn a_fault_inside_an_item_does_not_hide_the_next_item() {
 #[test]
 fn faults_in_a_body_do_not_hide_the_following_items() {
     let outcome = parse_file("f() {\n a := \n b := 1 2\n}\ng() {}");
-    assert!(!outcome.faults.is_empty());
+    assert_eq!(outcome.faults, [FaultTag::ExpectedStatementEnd]);
     assert!(
         outcome.shown.contains(&"(fn mut g() none {})".to_string()),
         "{:?}",

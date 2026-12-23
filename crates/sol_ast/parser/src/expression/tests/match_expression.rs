@@ -2,11 +2,12 @@ use crate::HasCursor;
 use crate::expression::match_expression::*;
 use crate::support::Abort;
 use crate::tests::{Run, run, show, show_match_pattern};
+use ast::FaultTag;
 use tokenizer::token::{TokenKind, keyword::Keyword};
 
 struct Outcome {
     shown: String,
-    faults: Vec<String>,
+    faults: Vec<FaultTag>,
     left: String,
 }
 
@@ -37,7 +38,7 @@ fn parse(source: &str) -> Outcome {
     });
     Outcome {
         shown: result.unwrap_or_else(|_| "<abort>".to_string()),
-        faults: faults.iter().map(|fault| fault.kind.to_string()).collect(),
+        faults: faults.iter().map(|fault| fault.kind.tag()).collect(),
         left,
     }
 }
@@ -155,14 +156,14 @@ fn a_missing_arrow_or_body_is_a_fault() {
 fn two_arms_on_one_line_need_a_comma() {
     let outcome = parse("match x { 1 => a 2 => b }");
     assert_eq!(outcome.faults.len(), 1, "{:?}", outcome.faults);
-    assert!(outcome.faults[0].contains("`,` or a newline"));
+    assert!(outcome.faults[0] == FaultTag::ExpectedMatchArmEnd);
 }
 
 #[test]
 fn range_errors() {
     let outcome = parse("match x { 1..= => a }");
     assert_eq!(outcome.faults.len(), 1, "{:?}", outcome.faults);
-    assert!(outcome.faults[0].contains("needs an end"));
+    assert!(outcome.faults[0] == FaultTag::InclusiveRangeWithoutEnd);
 
     let outcome = parse("match x { ..a => a }");
     assert_eq!(outcome.faults.len(), 1);
@@ -177,7 +178,7 @@ fn range_errors() {
 fn empty_arms_are_faults() {
     let outcome = parse("match x { , 1 => a }");
     assert_eq!(outcome.faults.len(), 1);
-    assert!(outcome.faults[0].contains("cannot be empty"));
+    assert!(outcome.faults[0] == FaultTag::EmptyMatchArm);
     assert_eq!(outcome.shown, "x [1 => a]");
 }
 
@@ -199,7 +200,7 @@ fn match_needs_a_subject_and_braces() {
     ] {
         let outcome = parse(source);
         assert_eq!(outcome.shown, "<abort>", "{source}");
-        assert!(!outcome.faults.is_empty(), "{source}");
+        assert_eq!(outcome.faults, [FaultTag::ExpectedExactToken], "{source}");
     }
 }
 
@@ -229,12 +230,7 @@ fn nesting_is_limited() {
         ")".repeat(3000)
     );
     let outcome = parse(&source);
-    assert!(
-        outcome
-            .faults
-            .iter()
-            .any(|fault| fault.contains("nested too deeply"))
-    );
+    assert!(outcome.faults.contains(&FaultTag::NestedTooDeeply));
 }
 
 #[test]
@@ -280,7 +276,7 @@ fn binding_at_reference_and_mut_patterns() {
 fn a_rest_pattern_must_be_last() {
     let outcome = parse("match x { .A(.., b) => 1 }");
     assert!(
-        outcome.faults.iter().any(|fault| fault.contains("last")),
+        outcome.faults.contains(&FaultTag::RestNotLast),
         "{:?}",
         outcome.faults
     );
@@ -303,10 +299,7 @@ fn slice_patterns() {
     }
     let outcome = parse("match x { [.., a, ..] => 1 }");
     assert!(
-        outcome
-            .faults
-            .iter()
-            .any(|fault| fault.contains("at most one")),
+        outcome.faults.contains(&FaultTag::TwoSliceRests),
         "{:?}",
         outcome.faults
     );

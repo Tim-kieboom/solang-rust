@@ -2,6 +2,7 @@
 //! `Fn{weak w => ..}` and `sol { }`. It is read in `.gol` files only.
 
 use super::file::{faults_of, parse_as};
+use ast::FaultTag;
 use ast::Language;
 
 fn gol(source: &str) -> String {
@@ -18,8 +19,8 @@ fn gol(source: &str) -> String {
     parsed.code
 }
 
-fn sol_kinds(source: &str) -> Vec<String> {
-    parse_as(Language::Sol, source).kinds
+fn sol_kinds(source: &str) -> Vec<FaultTag> {
+    parse_as(Language::Sol, source).faults
 }
 
 #[test]
@@ -97,7 +98,7 @@ fn gol_syntax_in_a_sol_file_is_a_fault() {
         "f() { g(Fn{weak w => w}) }",
     ] {
         assert!(
-            sol_kinds(source).iter().any(|kind| kind == "GolOnly"),
+            sol_kinds(source).contains(&FaultTag::GolOnly),
             "{source}: {:?}",
             sol_kinds(source)
         );

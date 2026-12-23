@@ -1,6 +1,7 @@
 //! Attributes and doc comments (GRAMMAR 5.11). The parser keeps the name and the argument tokens.
 
 use super::file::{assert_fault, faults_of, ok};
+use ast::FaultTag;
 
 #[test]
 fn an_attribute_goes_in_front_of_a_function() {
@@ -87,21 +88,21 @@ fn an_item_in_the_middle_of_a_file_takes_attributes() {
 
 #[test]
 fn an_attribute_is_not_allowed_before_an_expression() {
-    assert_fault("f() { x := #[inline] 1 }", "MisplacedAttribute");
-    assert_fault("f() { #[inline] 1 + 2 }", "MisplacedAttribute");
+    assert_fault("f() { x := #[inline] 1 }", FaultTag::MisplacedAttribute);
+    assert_fault("f() { #[inline] 1 + 2 }", FaultTag::MisplacedAttribute);
 }
 
 #[test]
 fn a_malformed_attribute_is_a_fault() {
-    assert!(!faults_of("#[inline\nf() {}").is_empty());
-    assert!(!faults_of("#[]\nf() {}").is_empty());
-    assert!(!faults_of("#[x(a]\nf() {}").is_empty());
-    assert!(!faults_of("#[x]").is_empty());
+    assert_fault("#[inline\nf() {}", FaultTag::ExpectedExactToken);
+    assert_fault("#[]\nf() {}", FaultTag::ExpectedExactToken);
+    assert_fault("#[x(a]\nf() {}", FaultTag::ExpectedExactToken);
+    assert_fault("#[x]", FaultTag::ExpectedItem);
 }
 
 #[test]
 fn an_inner_attribute_must_come_first() {
-    assert_fault("f() {}\n#![inline]", "MisplacedInnerAttribute");
+    assert_fault("f() {}\n#![inline]", FaultTag::MisplacedInnerAttribute);
 }
 
 #[test]
@@ -146,13 +147,13 @@ fn four_slashes_are_a_plain_comment() {
 
 #[test]
 fn a_doc_before_an_expression_is_misplaced() {
-    assert_fault("f() { ///x\n 1 }", "MisplacedDoc");
-    assert_fault("f() { x := ///x\n 1 }", "MisplacedDoc");
+    assert_fault("f() { ///x\n 1 }", FaultTag::MisplacedDoc);
+    assert_fault("f() { x := ///x\n 1 }", FaultTag::MisplacedDoc);
 }
 
 #[test]
 fn a_dangling_doc_at_the_end_of_a_file_is_a_fault() {
-    assert_fault("f() {}\n///nothing follows", "MisplacedDoc");
+    assert_fault("f() {}\n///nothing follows", FaultTag::MisplacedDoc);
 }
 
 #[test]

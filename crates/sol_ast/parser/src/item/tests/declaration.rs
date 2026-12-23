@@ -1,11 +1,12 @@
 use crate::item::declaration::*;
 use crate::support::Abort;
 use crate::tests::{Run, run, word_after_visibility};
+use ast::FaultTag;
 
 struct Outcome {
     shown: Vec<String>,
     failed: bool,
-    faults: Vec<String>,
+    faults: Vec<FaultTag>,
     left: String,
 }
 
@@ -36,7 +37,7 @@ fn parse(source: &str) -> Outcome {
     Outcome {
         failed: result.is_err(),
         shown: result.unwrap_or_default(),
-        faults: faults.iter().map(|fault| fault.kind.to_string()).collect(),
+        faults: faults.iter().map(|fault| fault.kind.tag()).collect(),
         left,
     }
 }
@@ -52,11 +53,11 @@ fn ok(source: &str) -> Vec<String> {
     outcome.shown
 }
 
-fn fails(source: &str, needle: &str) {
+fn fails(source: &str, kind: FaultTag) {
     let outcome = parse(source);
     assert!(outcome.failed, "{source}: {:?}", outcome.shown);
     assert!(
-        outcome.faults.iter().any(|fault| fault.contains(needle)),
+        outcome.faults.contains(&kind),
         "{source}: {:?}",
         outcome.faults
     );
@@ -133,13 +134,13 @@ fn struct_methods() {
 
 #[test]
 fn struct_errors() {
-    fails("struct", "expected ident");
-    fails("struct S", "expected");
-    fails("struct (a int)", "expected ident");
-    fails("struct S(a int", "expected");
-    fails("struct S<>(a int)", "empty");
-    fails("struct S(a int)::", "expected");
-    fails("struct S(a int) b", "newline or `;`");
+    fails("struct", FaultTag::ExpectedIdent);
+    fails("struct S", FaultTag::ExpectedExactToken);
+    fails("struct (a int)", FaultTag::ExpectedIdent);
+    fails("struct S(a int", FaultTag::ExpectedExactToken);
+    fails("struct S<>(a int)", FaultTag::EmptyGenericParameters);
+    fails("struct S(a int)::", FaultTag::ExpectedExactToken);
+    fails("struct S(a int) b", FaultTag::ExpectedStatementEnd);
 }
 
 #[test]
@@ -151,7 +152,7 @@ fn struct_field_errors_skip_the_field_only() {
     let outcome = parse("struct S(mut a int, b int)");
     assert_eq!(outcome.shown, ["(struct S b:int)"]);
     assert_eq!(outcome.faults.len(), 1);
-    assert!(outcome.faults[0].contains("`(crate)` or `(this)`"));
+    assert!(outcome.faults[0] == FaultTag::ExpectedWriteVisibility);
 }
 
 #[test]
@@ -198,11 +199,11 @@ fn union_methods() {
 fn union_errors() {
     // the example of the grammar: newline before `)` without a trailing comma
     let outcome = parse("union Shape(Circle(int\n))");
-    assert!(!outcome.faults.is_empty());
-    fails("union", "expected ident");
-    fails("union U", "expected");
-    fails("union U(A", "expected");
-    fails("union U(A(int)", "expected");
+    assert_eq!(outcome.faults, [FaultTag::NewlineBeforeCloser]);
+    fails("union", FaultTag::ExpectedIdent);
+    fails("union U", FaultTag::ExpectedExactToken);
+    fails("union U(A", FaultTag::ExpectedExactToken);
+    fails("union U(A(int)", FaultTag::ExpectedExactToken);
 }
 
 #[test]
@@ -219,12 +220,12 @@ fn a_bad_variant_is_skipped_and_the_rest_kept() {
     // an unclosed variant ends at the enclosing `)`: the variant is dropped, the union survives
     let outcome = parse("union U(R{w int)");
     assert_eq!(outcome.shown, ["(union U )"]);
-    assert!(!outcome.faults.is_empty());
+    assert_eq!(outcome.faults, [FaultTag::ExpectedExactToken]);
 
     // a broken method is skipped, the struct and the other methods survive
     let outcome = parse("struct S(a int)::{ f( }");
     assert_eq!(outcome.shown, ["(struct S a:int)"]);
-    assert!(!outcome.faults.is_empty());
+    assert_eq!(outcome.faults, [FaultTag::ExpectedExactToken]);
 }
 
 #[test]
@@ -256,11 +257,11 @@ fn enum_methods() {
 
 #[test]
 fn enum_errors() {
-    fails("enum", "expected ident");
-    fails("enum E", "expected");
-    fails("enum E as", "expected type");
-    fails("enum E as u8", "expected");
-    fails("enum E(A", "expected");
+    fails("enum", FaultTag::ExpectedIdent);
+    fails("enum E", FaultTag::ExpectedExactToken);
+    fails("enum E as", FaultTag::ExpectedType);
+    fails("enum E as u8", FaultTag::ExpectedExactToken);
+    fails("enum E(A", FaultTag::ExpectedExactToken);
     let outcome = parse("enum E(A = , B)");
     assert_eq!(outcome.shown, ["(enum E B)"]);
     assert_eq!(outcome.faults.len(), 1, "{:?}", outcome.faults);
@@ -307,12 +308,12 @@ fn trait_methods_can_be_generic() {
 
 #[test]
 fn trait_errors() {
-    fails("trait", "expected ident");
-    fails("trait T", "expected");
-    fails("trait T {", "expected");
-    fails("trait T { a(&this) int", "expected");
-    fails("trait T { } x", "newline or `;`");
-    fails("trait { }", "expected ident");
+    fails("trait", FaultTag::ExpectedIdent);
+    fails("trait T", FaultTag::ExpectedExactToken);
+    fails("trait T {", FaultTag::ExpectedExactToken);
+    fails("trait T { a(&this) int", FaultTag::ExpectedExactToken);
+    fails("trait T { } x", FaultTag::ExpectedStatementEnd);
+    fails("trait { }", FaultTag::ExpectedIdent);
 }
 
 #[test]
@@ -365,6 +366,6 @@ fn type_declarations() {
 
 #[test]
 fn type_declarations_fail() {
-    fails("type Id uint", ":=");
-    fails("type := uint", "ident");
+    fails("type Id uint", FaultTag::ExpectedExactToken);
+    fails("type := uint", FaultTag::ExpectedIdent);
 }

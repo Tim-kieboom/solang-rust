@@ -2,12 +2,13 @@
 //! the `)` needs a trailing comma, and one bad item does not lose the others (review, Major).
 
 use super::file::{assert_fault, faults_of, ok};
+use ast::FaultTag;
 
 fn body(source: &str) -> String {
     ok(&format!("f() {{\n x := {source}\n}}"))
 }
 
-fn fault_in(source: &str, kind: &str) {
+fn fault_in(source: &str, kind: FaultTag) {
     assert_fault(&format!("f() {{\n x := {source}\n}}"), kind);
 }
 
@@ -24,8 +25,8 @@ fn tuples_and_named_tuples_still_parse() {
 
 #[test]
 fn a_newline_before_the_closer_needs_a_trailing_comma() {
-    fault_in("(1,\n 2\n)", "NewlineBeforeCloser");
-    fault_in("(id: 1,\n name: 2\n)", "NewlineBeforeCloser");
+    fault_in("(1,\n 2\n)", FaultTag::NewlineBeforeCloser);
+    fault_in("(id: 1,\n name: 2\n)", FaultTag::NewlineBeforeCloser);
 }
 
 #[test]

@@ -2,10 +2,11 @@ mod match_expression;
 
 use crate::tests::{Run, run, show};
 use crate::{HasCursor, expression::*};
+use ast::FaultTag;
 use ast::{AssignOperator, BinaryOperatorKind, Fault};
 
 /// Parses `src` as an expression: the s-expression, what is left, and the fault messages.
-fn parse(src: &str) -> (String, String, Vec<String>) {
+fn parse(src: &str) -> (String, String, Vec<FaultTag>) {
     let Run {
         result,
         faults,
@@ -21,8 +22,8 @@ fn parse(src: &str) -> (String, String, Vec<String>) {
     )
 }
 
-fn messages(fault: &Fault) -> String {
-    fault.kind.to_string()
+fn messages(fault: &Fault) -> FaultTag {
+    fault.kind.tag()
 }
 
 /// Parses `src` expecting no fault and nothing left over.
@@ -33,12 +34,12 @@ fn ok(src: &str) -> String {
     shown
 }
 
-/// Parses `src` expecting an `Abort` and exactly one fault containing `needle`.
-fn fails(src: &str, needle: &str) {
+/// Parses `src` expecting an `Abort` and exactly one fault of the kind `kind`.
+fn fails(src: &str, kind: FaultTag) {
     let (shown, _, faults) = parse(src);
     assert_eq!(shown, "<abort>", "{src}");
     assert_eq!(faults.len(), 1, "{src}: {faults:?}");
-    assert!(faults[0].contains(needle), "{src}: {faults:?}");
+    assert!(faults[0] == kind, "{src}: {faults:?}");
 }
 
 #[test]
@@ -88,9 +89,9 @@ fn root_is_an_ordinary_operator_above_power() {
 
 #[test]
 fn comparisons_do_not_chain() {
-    fails("a < b < c", "cannot be chained");
-    fails("a == b == c", "cannot be chained");
-    fails("a < b == c", "cannot be chained");
+    fails("a < b < c", FaultTag::ChainedOperator);
+    fails("a == b == c", FaultTag::ChainedOperator);
+    fails("a < b == c", FaultTag::ChainedOperator);
     assert_eq!(ok("(a < b) == c"), "(== (< a b) c)");
     assert_eq!(ok("a < b && b < c"), "(&& (< a b) (< b c))");
 }
@@ -133,8 +134,8 @@ fn negative_literals() {
 #[test]
 fn negative_literal_range() {
     assert_eq!(ok("-9223372036854775808"), "-9223372036854775808");
-    fails("-9223372036854775809", "out of range");
-    fails("-18446744073709551615", "out of range");
+    fails("-9223372036854775809", FaultTag::IntegerOutOfRange);
+    fails("-18446744073709551615", FaultTag::IntegerOutOfRange);
     assert_eq!(ok("9223372036854775809"), "9223372036854775809"); // positive u64 is fine
 }
 
@@ -169,7 +170,7 @@ fn calls_and_arguments() {
 fn argument_errors() {
     let (_, _, faults) = parse("f(1, a: 2, 3)");
     assert_eq!(faults.len(), 1, "{faults:?}");
-    assert!(faults[0].contains("positional"));
+    assert!(faults[0] == FaultTag::PositionalAfterNamed);
     // missing comma, and a newline before the closer without a trailing comma
     let (_, _, faults) = parse("f(1 2)");
     assert_eq!(faults.len(), 1);
@@ -266,10 +267,10 @@ fn ranges_in_an_index() {
 
 #[test]
 fn range_errors() {
-    fails("a..b..c", "cannot be chained");
-    fails("1..=", "needs an end");
-    fails("..=", "needs an end");
-    fails("a[]", "cannot be empty");
+    fails("a..b..c", FaultTag::ChainedRange);
+    fails("1..=", FaultTag::InclusiveRangeWithoutEnd);
+    fails("..=", FaultTag::InclusiveRangeWithoutEnd);
+    fails("a[]", FaultTag::EmptyIndex);
 }
 
 #[test]
@@ -291,8 +292,8 @@ fn a_block_is_not_a_range_end() {
 
 #[test]
 fn missing_operands_are_one_fault() {
-    fails("", "`an expression`");
-    fails("+", "`an expression`");
+    fails("", FaultTag::ExpectedExactToken);
+    fails("+", FaultTag::ExpectedExactToken);
     let (_, _, faults) = parse("a +");
     assert_eq!(faults.len(), 1);
     let (_, _, faults) = parse("-");
@@ -384,7 +385,7 @@ fn deep_nesting_is_a_fault_not_a_stack_overflow() {
             assert!(
                 faults
                     .iter()
-                    .any(|f| f.kind.to_string().contains("too deeply"))
+                    .any(|f| f.kind.tag() == FaultTag::NestedTooDeeply)
             );
         }
     }
@@ -429,7 +430,7 @@ fn is_tests_a_pattern() {
 
 #[test]
 fn is_does_not_chain_with_comparisons() {
-    fails("a is None is None", "chained");
+    fails("a is None is None", FaultTag::ChainedOperator);
 }
 
 #[test]
@@ -445,7 +446,7 @@ fn a_trailing_rest_argument_follows_named_ones() {
     // the `..` closes the list: no `,` is asked for before the `)` on the next line
     assert_eq!(ok("This(\n a:,\n ..\n)"), "(call This a:a (.. _ _))");
     let (_, _, faults) = parse("Data(a: 1, 2)");
-    assert!(faults[0].contains("positional"), "{faults:?}");
+    assert!(faults[0] == FaultTag::PositionalAfterNamed, "{faults:?}");
 }
 
 #[test]
@@ -473,7 +474,7 @@ fn a_struct_update_is_last_and_single() {
         "Data(a: 1, ..other, ..more)",
     ] {
         let (_, _, faults) = parse(src);
-        assert!(!faults.is_empty(), "{src} must be a fault");
+        assert_eq!(faults, [FaultTag::UpdateNotLast], "{src}");
     }
 }
 

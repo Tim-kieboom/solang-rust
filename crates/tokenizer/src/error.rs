@@ -1,6 +1,7 @@
 use std::num::{ParseFloatError, ParseIntError};
 
 use thiserror::Error;
+use utils::define_tagged_enum;
 use utils::{
     fault::{FaultMode, Faultable},
     span::Span,
@@ -17,57 +18,61 @@ pub struct TokenFault {
     pub backtrace: utils::fault::Backtrace,
 }
 
-#[derive(Debug, Clone, Error, serde::Serialize, serde::Deserialize)]
-pub enum TokenFaultKind {
-    #[error("{0}")]
-    Utf8(Box<str>),
-    #[error("{0}")]
-    ParseNumber(#[from] ParseError),
-    #[error("`{0}` is invalid token")]
-    InvalidToken(Box<str>),
-    #[error("the source is not valid UTF-8")]
-    InvalidUtf8,
-    #[error("a lone carriage return: lines end with `\\n` or `\\r\\n`")]
-    BareCarriageReturn,
-    #[error("NUL character in the source")]
-    NulInSource,
-    #[error(
-        "bidirectional control character U+{0:04X} can make code read differently from how it parses"
-    )]
-    BidiControl(u32),
-    #[error("identifiers are ASCII only, found `{0}`")]
-    NonAsciiIdentifier(char),
+define_tagged_enum! {
+    #[derive(Debug, Clone, Error, serde::Serialize, serde::Deserialize)]
+    pub enum TokenFaultKind => TokenFaultTag {
+        #[error("{0}")]
+        Utf8(Box<str>),
+        #[error("{0}")]
+        ParseNumber(#[from] ParseError),
+        #[error("`{0}` is invalid token")]
+        InvalidToken(Box<str>),
+        #[error("the source is not valid UTF-8")]
+        InvalidUtf8,
+        #[error("a lone carriage return: lines end with `\\n` or `\\r\\n`")]
+        BareCarriageReturn,
+        #[error("NUL character in the source")]
+        NulInSource,
+        #[error(
+            "bidirectional control character U+{0:04X} can make code read differently from how it parses"
+        )]
+        BidiControl(u32),
+        #[error("identifiers are ASCII only, found `{0}`")]
+        NonAsciiIdentifier(char),
+    }
 }
 
-#[derive(Debug, Clone, Error, serde::Serialize, serde::Deserialize)]
-pub enum ParseError {
-    #[error("float can not have muliple decimal points")]
-    MoreThenOneDot,
-    #[error("expected digit after decimal point")]
-    NoDigitAfterDot,
-    #[error("expected digits after `0x`, `0b` or `0o`")]
-    NoDigitsAfterPrefix,
-    #[error("`{0}` is not a valid number suffix here")]
-    BadSuffix(Box<str>),
-    #[error("unterminated string literal")]
-    UnterminatedString,
-    #[error("unterminated char literal")]
-    UnterminatedChar,
-    #[error("unknown escape sequence: \\{0}")]
-    UnknownEscapeInString(char),
-    #[error("`\\u{{..}}` needs 1 to 6 hex digits in braces that form a Unicode scalar value")]
-    BadUnicodeEscape,
-    #[error("`\\x{0:X}` is above `\\x7F`: only byte strings allow it")]
-    HexEscapeOutOfRange(u32),
-    #[error("`{0}` is not ASCII: a byte string holds ASCII or `\\xHH` escapes")]
-    NonAsciiInByteString(char),
-    #[error("unexpected end escape sequence")]
-    UnexpectedEndEscapeInString,
+define_tagged_enum! {
+    #[derive(Debug, Clone, Error, serde::Serialize, serde::Deserialize)]
+    pub enum ParseError => ParseTag {
+        #[error("float can not have muliple decimal points")]
+        MoreThenOneDot,
+        #[error("expected digit after decimal point")]
+        NoDigitAfterDot,
+        #[error("expected digits after `0x`, `0b` or `0o`")]
+        NoDigitsAfterPrefix,
+        #[error("`{0}` is not a valid number suffix here")]
+        BadSuffix(Box<str>),
+        #[error("unterminated string literal")]
+        UnterminatedString,
+        #[error("unterminated char literal")]
+        UnterminatedChar,
+        #[error("unknown escape sequence: \\{0}")]
+        UnknownEscapeInString(char),
+        #[error("`\\u{{..}}` needs 1 to 6 hex digits in braces that form a Unicode scalar value")]
+        BadUnicodeEscape,
+        #[error("`\\x{0:X}` is above `\\x7F`: only byte strings allow it")]
+        HexEscapeOutOfRange(u32),
+        #[error("`{0}` is not ASCII: a byte string holds ASCII or `\\xHH` escapes")]
+        NonAsciiInByteString(char),
+        #[error("unexpected end escape sequence")]
+        UnexpectedEndEscapeInString,
 
-    #[error("{0}")]
-    Float(Box<str>),
-    #[error("{0}")]
-    Int(Box<str>),
+        #[error("{0}")]
+        Float(Box<str>),
+        #[error("{0}")]
+        Int(Box<str>),
+    }
 }
 
 impl From<std::str::Utf8Error> for TokenFaultKind {
