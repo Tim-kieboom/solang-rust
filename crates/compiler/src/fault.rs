@@ -19,8 +19,12 @@ pub enum DriverFaultKind {
     #[error("{0}")]
     Io(#[from] PathError),
 
-    #[error("a crate needs a `main.sol` or a `lib.sol` in its `src` folder")]
+    #[error("a crate needs a `main` or a `lib` file (`.sol` or `.gol`) in its `src` folder")]
     MissingCrateRoot,
+
+    /// `.sol` and `.gol` files in one package (GOL.md 1, `MixedPackage`).
+    #[error("`{}` has `.sol` and `.gol` files: move the sol files into a package of their own", .0.display())]
+    MixedPackage(std::path::PathBuf),
 }
 
 #[derive(Debug, Clone)]

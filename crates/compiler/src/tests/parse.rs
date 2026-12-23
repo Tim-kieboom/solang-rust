@@ -317,3 +317,16 @@ fn a_parsed_crate_is_collected_with_its_packages_and_faults() {
     let wrapped = CompileFault::from(compiler.faults[0].clone());
     assert!(wrapped.message().contains("helper"), "{wrapped}");
 }
+
+#[test]
+fn a_mixed_package_is_a_fault_and_both_files_are_parsed() {
+    let krate = TemporaryCrate::new();
+    krate
+        .file("src/main.sol", "main() {}")
+        .file("src/net/a.sol", "one() {}")
+        .file("src/net/b.gol", "two() {}");
+
+    let outcome = run(&krate, Mode::Normal);
+    assert!(outcome.has_driver_fault(|kind| matches!(kind, DriverFaultKind::MixedPackage(_))));
+    assert_eq!(outcome.names(&krate).len(), 3);
+}

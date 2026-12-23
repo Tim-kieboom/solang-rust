@@ -320,3 +320,68 @@ fn a_missing_tests_folder_is_not_an_error_in_test_mode() {
     assert!(discovery.unreadable.is_empty());
     assert_eq!(discovery.files.len(), 1);
 }
+
+#[test]
+fn gol_files_are_found_and_carry_their_language() {
+    let krate = TemporaryCrate::new();
+    krate
+        .file("src/b.gol", "")
+        .file("src/main.gol", "")
+        .file("src/a.gol", "");
+
+    let discovery = discover(&DiskFileSystem, krate.path(), Mode::Normal);
+    assert_eq!(
+        krate.relative(discovery.files.iter().map(|file| &file.path)),
+        ["src/main.gol", "src/a.gol", "src/b.gol"]
+    );
+    assert!(
+        discovery
+            .files
+            .iter()
+            .all(|file| file.language == ast::Language::Gol)
+    );
+    assert!(discovery.has_root_file);
+}
+
+#[test]
+fn main_and_lib_of_either_language_come_first_and_are_roots() {
+    let krate = TemporaryCrate::new();
+    krate.file("src/a.gol", "").file("src/lib.gol", "");
+
+    let discovery = discover(&DiskFileSystem, krate.path(), Mode::Normal);
+    assert!(discovery.has_root_file);
+    assert_eq!(
+        krate.relative(discovery.files.iter().map(|file| &file.path)),
+        ["src/lib.gol", "src/a.gol"]
+    );
+}
+
+#[test]
+fn a_package_with_both_languages_is_reported_once() {
+    let krate = TemporaryCrate::new();
+    krate
+        .file("src/main.sol", "")
+        .file("src/net/a.sol", "")
+        .file("src/net/b.gol", "")
+        .file("src/net/c.gol", "");
+
+    let discovery = discover(&DiskFileSystem, krate.path(), Mode::Normal);
+    let mixed: Vec<String> = discovery
+        .mixed
+        .iter()
+        .map(|package| package.to_string_lossy().replace('\\', "/"))
+        .collect();
+    assert_eq!(mixed, ["src/net"]);
+}
+
+#[test]
+fn packages_of_different_languages_are_not_mixed() {
+    let krate = TemporaryCrate::new();
+    krate.file("src/main.sol", "").file("src/fast/a.gol", "");
+
+    assert!(
+        discover(&DiskFileSystem, krate.path(), Mode::Normal)
+            .mixed
+            .is_empty()
+    );
+}

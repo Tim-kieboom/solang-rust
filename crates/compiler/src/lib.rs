@@ -2,8 +2,8 @@
 //! definitions and checks the imports.
 //!
 //! The layout of a crate is fixed (GRAMMAR 2.1): a crate folder holds `src/` and, next to it, `tests/`. Every
-//! folder under them is a package, and every `.sol` file in a folder belongs to that package. `src/` is the
-//! root package and needs a `main.sol` or a `lib.sol`.
+//! folder under them is a package, and every `.sol` or `.gol` file in a folder belongs to that package. `src/` is the
+//! root package and needs a `main` or a `lib` file.
 
 mod discover;
 mod fault;

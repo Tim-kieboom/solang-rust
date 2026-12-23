@@ -22,6 +22,7 @@ pub struct ParsedFile {
     pub path: PathBuf,
     /// The package folder relative to the crate folder, see [`crate::SourceFile`].
     pub package: PathBuf,
+    pub language: ast::Language,
     pub source: Vec<u8>,
     pub file: ast::File,
 }
@@ -50,6 +51,10 @@ pub(crate) fn parse_crate_with(
 
     for error in discovery.unreadable {
         parsed.report(faults, error);
+    }
+
+    for package in discovery.mixed {
+        parsed.report(faults, DriverFaultKind::MixedPackage(package));
     }
 
     if !discovery.has_root_file {
@@ -82,6 +87,7 @@ pub(crate) fn parse_crate_with(
                 id,
                 path: source_file.path,
                 package: source_file.package,
+                language: source_file.language,
                 source,
                 file,
             }),

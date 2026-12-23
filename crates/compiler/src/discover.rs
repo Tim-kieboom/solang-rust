@@ -1,10 +1,10 @@
 //! Finds the source files of a crate in a [`FileSystem`].
 //!
 //! The walk is deterministic: the entries of a folder are sorted by name, files come before subfolders, and in
-//! the root package `main.sol` and `lib.sol` come first. Symlinks are never followed, folders that start with a
-//! `.` are skipped, and a folder without `.sol` files is not a package.
+//! the root package `main` and `lib` (`.sol` or `.gol`) come first. Symlinks are never followed, folders that start
+//! with a `.` are skipped, and a folder without `.sol` or `.gol` files is not a package.
 
-use ast::PathError;
+use ast::{Language, PathError};
 use std::{
     ffi::OsStr,
     io,
@@ -13,10 +13,10 @@ use std::{
 
 use crate::file_system::{EntryKind, FileSystem};
 
-const SOURCE_EXTENSION: &str = "sol";
 const SOURCE_FOLDER: &str = "src";
 const TESTS_FOLDER: &str = "tests";
-const ROOT_FILES: [&str; 2] = ["main.sol", "lib.sol"];
+/// `main` and `lib` are the roots, in this order, in either language.
+const ROOT_NAMES: [&str; 2] = ["main", "lib"];
 const TEST_PREFIX: &str = "test_";
 const BENCH_PREFIX: &str = "bench_";
 
@@ -29,13 +29,14 @@ pub enum Mode {
     Test,
 }
 
-/// One `.sol` file and the package it belongs to.
+/// One `.sol` or `.gol` file and the package it belongs to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SourceFile {
     pub path: PathBuf,
     /// The folder of the file, relative to the crate folder: `src` for the root package, `src/net` and
     /// `tests` for the others.
     pub package: PathBuf,
+    pub language: Language,
 }
 
 /// What the walk found.
@@ -44,8 +45,10 @@ pub(crate) struct Discovery {
     pub(crate) files: Vec<SourceFile>,
     /// Folders that could not be read; the walk went on without them.
     pub(crate) unreadable: Vec<PathError>,
-    /// The root package has a `main.sol` or a `lib.sol`.
+    /// The root package has a `main` or a `lib` file.
     pub(crate) has_root_file: bool,
+    /// Packages that hold both `.sol` and `.gol` files (`MixedPackage`, GOL.md 1), once each.
+    pub(crate) mixed: Vec<PathBuf>,
 }
 
 /// The files of the crate in `crate_folder`, in parse order: `src/` first, then `tests/` (only in test mode).
@@ -110,18 +113,29 @@ fn walk(
         }
     };
 
-    files.retain(|path| is_source(path) && !is_skipped(path, mode));
+    files.retain(|path| language_of(path).is_some() && !is_skipped(path, mode));
     let at_root = root == Root::Source && package == Path::new(SOURCE_FOLDER);
     if at_root {
         // `main.sol` and `lib.sol` first, in that order
         files.sort_by_key(|path| root_rank(path));
     }
 
+    let mut languages = vec![];
     for path in files {
+        let Some(language) = language_of(&path) else {
+            continue;
+        };
+        if !languages.contains(&language) {
+            languages.push(language);
+        }
         discovery.files.push(SourceFile {
             path,
             package: package.to_path_buf(),
+            language,
         });
+    }
+    if languages.len() > 1 {
+        discovery.mixed.push(package.to_path_buf());
     }
 
     folders.retain(|path| !is_hidden(path));
@@ -161,8 +175,8 @@ fn read_sorted(
     Ok((files, folders))
 }
 
-fn is_source(path: &Path) -> bool {
-    path.extension() == Some(OsStr::new(SOURCE_EXTENSION))
+fn language_of(path: &Path) -> Option<Language> {
+    Language::from_extension(path.extension().and_then(OsStr::to_str)?)
 }
 
 fn is_hidden(path: &Path) -> bool {
@@ -180,16 +194,19 @@ fn is_skipped(path: &Path, mode: Mode) -> bool {
 }
 
 fn is_root_file(path: &Path) -> bool {
-    ROOT_FILES.contains(&file_name(path).as_str())
+    root_rank(path) < ROOT_NAMES.len()
 }
 
-/// `main.sol` is 0, `lib.sol` is 1 and every other file is 2, so a stable sort keeps the name order.
+/// `main` is 0, `lib` is 1 and every other file is 2, so a stable sort keeps the name order.
 fn root_rank(path: &Path) -> usize {
-    let name = file_name(path);
-    ROOT_FILES
+    let stem = path
+        .file_stem()
+        .map(|stem| stem.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    ROOT_NAMES
         .iter()
-        .position(|root| *root == name)
-        .unwrap_or(ROOT_FILES.len())
+        .position(|root| *root == stem)
+        .unwrap_or(ROOT_NAMES.len())
 }
 
 fn file_name(path: &Path) -> String {
