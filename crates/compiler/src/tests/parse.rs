@@ -65,7 +65,7 @@ fn each_file_gets_its_own_id_and_its_path_is_registered() {
         .file("src/b.sol", "");
 
     let outcome = run(&krate, Mode::Normal);
-    let files = &outcome.compiler.ast_context.root_crate().files;
+    let files = outcome.compiler.ast_context.sources();
     for parsed in &outcome.parsed.files {
         assert_eq!(parsed.file.id, parsed.id);
         let registered = files.get(parsed.id).expect("registered");

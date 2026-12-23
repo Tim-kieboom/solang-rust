@@ -15,6 +15,7 @@ mod visualize;
 
 use ast::{AstContext, Crate, CrateId, Visibility};
 use collect::{DefId, DefKind, DefMapBuilder, NewDefinition, PackageIndex, Viewer};
+use utils::span::SourceMap;
 use utils::{
     collections::shared_str::SharedStr,
     span::{FileId, Span, SpanLine},
@@ -54,12 +55,12 @@ impl World {
         let app = AstContext::new().root();
         let std = another_crate();
 
-        let mut app_files = Crate::new(app);
-        let main_file = app_files.insert_file("src/main.sol");
-        let shapes_a = app_files.insert_file("src/shapes/a.sol");
-        let shapes_b = app_files.insert_file("src/shapes/b.sol");
-        let net_file = app_files.insert_file("src/net/tcp.sol");
-        let tests_file = app_files.insert_file("tests/t.sol");
+        let mut files = SourceMap::new();
+        let main_file = files.insert("src/main.sol");
+        let shapes_a = files.insert("src/shapes/a.sol");
+        let shapes_b = files.insert("src/shapes/b.sol");
+        let net_file = files.insert("src/net/tcp.sol");
+        let tests_file = files.insert("tests/t.sol");
 
         let mut builder = DefMapBuilder::new(app, SharedStr::new("app"));
         let app_root = builder.package("src".as_ref());
@@ -189,8 +190,7 @@ impl World {
         let (app_map, faults) = builder.finish();
         assert!(faults.is_empty(), "{faults:?}");
 
-        let mut std_files = Crate::new(std);
-        let std_file = std_files.insert_file("src/prelude/prelude.sol");
+        let std_file = files.insert("src/prelude/prelude.sol");
         let mut builder = DefMapBuilder::new(std, SharedStr::new("std"));
         builder.package("src".as_ref());
         let prelude = builder.package("src/prelude".as_ref());

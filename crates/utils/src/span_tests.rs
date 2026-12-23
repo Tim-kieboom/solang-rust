@@ -1,14 +1,20 @@
-use std::{path::Path, sync::Arc};
+use crate::span::{FileId, SourceMap, Span, SpanLine};
 
-use crate::{
-    collections::id_arena::IdArena,
-    span::{FileId, Span, SpanLine},
-};
-
-fn file() -> (IdArena<FileId, Arc<Path>>, FileId) {
-    let mut files = IdArena::new();
-    let id = files.alloc(Arc::from(Path::new("src/main.mol")));
+fn file() -> (SourceMap, FileId) {
+    let mut files = SourceMap::new();
+    let id = files.insert("src/main.mol");
     (files, id)
+}
+
+#[test]
+fn every_inserted_file_gets_its_own_id() {
+    let mut files = SourceMap::new();
+    let a = files.insert("a/main.sol");
+    let b = files.insert("b/main.sol");
+
+    assert_ne!(a, b);
+    assert!(!a.is_error() && !b.is_error());
+    assert!(files.get(b).is_ok_and(|path| path.ends_with("b/main.sol")));
 }
 
 fn span(path: FileId, start: (usize, usize), end: (usize, usize)) -> Span {

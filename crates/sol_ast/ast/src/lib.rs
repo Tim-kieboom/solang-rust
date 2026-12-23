@@ -10,7 +10,6 @@ mod lifetime;
 mod mol_type;
 mod statement;
 pub mod visualize;
-use std::{path::Path, sync::Arc};
 
 pub use crate::attribute::*;
 pub use crate::declaration::*;
@@ -28,7 +27,7 @@ use utils::ids::IdAlloc;
 use utils::{
     collections::{array::Arr, id_arena::IdArena, shared_str::SharedStr},
     impl_sol_ids,
-    span::{FileId, Span},
+    span::{FileId, SourceMap, Span},
 };
 
 impl_sol_ids!(PackageId, CrateId);
@@ -42,13 +41,16 @@ pub struct Spanned<T> {
 pub struct AstContext {
     root: CrateId,
     crates: IdArena<CrateId, Crate>,
+    /// Every file of every crate, `std` included: a `FileId` is global (see [`SourceMap`]).
+    sources: SourceMap,
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Crate {
     pub id: CrateId,
     pub root: PackageId,
-    pub files: IdArena<FileId, Arc<Path>>,
+    /// The files of this crate, as ids into the context's [`SourceMap`].
+    pub files: Vec<FileId>,
     pub packages: IdArena<PackageId, Package>,
 
     pub expressions: IdArena<ExpressionId, Expression>,
@@ -129,12 +131,6 @@ impl Crate {
             ..Self::default()
         }
     }
-
-    /// Registers a file of the crate. `full_path` is the path the diagnostics show, already canonical (see
-    /// the compiler's `FileSystem`); the file is not touched.
-    pub fn insert_file(&mut self, full_path: impl Into<std::path::PathBuf>) -> FileId {
-        self.files.alloc(full_path.into().into())
-    }
 }
 
 impl Default for Crate {
@@ -174,6 +170,7 @@ impl AstContext {
         let mut this = Self {
             root: CrateId::ERROR,
             crates: IdArena::new(),
+            sources: SourceMap::new(),
         };
         this.root = this.add_crate(Crate::new);
         this
@@ -204,6 +201,24 @@ impl AstContext {
             .get_mut(id)
             .map_err(FaultKind::from)
             .map_err(|kind| Fault::new_error(kind, Span::new_error()))
+    }
+
+    /// Registers a file of the crate. `full_path` is the path the diagnostics show, already canonical (see
+    /// the compiler's `FileSystem`); the file is not touched. The id is unique in the whole context.
+    pub fn insert_file(
+        &mut self,
+        krate: CrateId,
+        full_path: impl Into<std::path::PathBuf>,
+    ) -> Result<FileId> {
+        let id = self.sources.insert(full_path);
+        self.get_crate_mut(krate)?.files.push(id);
+        Ok(id)
+    }
+
+    /// The paths of every file of every crate, for showing faults.
+    #[inline]
+    pub fn sources(&self) -> &SourceMap {
+        &self.sources
     }
 
     #[inline]

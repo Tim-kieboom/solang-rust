@@ -112,8 +112,7 @@ fn a_resolve_fault_is_shown_with_its_file() {
         ("src/net/client.sol", "pub connect() {}"),
     ]);
 
-    let shown =
-        checked.faults[0].display(&checked.context.root_crate().files, DisplayErrorMode::NONE);
+    let shown = checked.faults[0].display(checked.context.sources(), DisplayErrorMode::NONE);
 
     assert!(shown.contains("main.sol"), "{shown}");
     assert!(shown.contains("missing"), "{shown}");

@@ -7,18 +7,12 @@ mod path;
 mod visualize;
 mod walk;
 
-use std::{
-    path::{Path, PathBuf},
-    sync::Arc,
-};
+use std::path::{Path, PathBuf};
 
 use ast::{AstContext, Crate, CrateId, Visibility};
 use utils::{
-    collections::{
-        id_arena::IdArena,
-        shared_str::{SharedStr, SharedStrFactory},
-    },
-    span::{FileId, Span, SpanLine},
+    collections::shared_str::{SharedStr, SharedStrFactory},
+    span::{FileId, SourceMap, Span, SpanLine},
 };
 
 use crate::{DefId, DefKind, DefMap, DefMapBuilder, NewDefinition, PackageIndex, Viewer};
@@ -27,7 +21,7 @@ use crate::{DefId, DefKind, DefMap, DefMapBuilder, NewDefinition, PackageIndex, 
 pub(crate) struct Fixture {
     pub(crate) builder: DefMapBuilder,
     pub(crate) krate: CrateId,
-    files: Crate,
+    files: SourceMap,
 }
 
 impl Fixture {
@@ -36,12 +30,12 @@ impl Fixture {
         Self {
             builder: DefMapBuilder::new(krate, SharedStr::new("app")),
             krate,
-            files: Crate::new(krate),
+            files: SourceMap::new(),
         }
     }
 
     pub(crate) fn file(&mut self, name: &str) -> FileId {
-        self.files.insert_file(name)
+        self.files.insert(name)
     }
 
     pub(crate) fn package(&mut self, folder: &str) -> PackageIndex {
@@ -117,7 +111,7 @@ pub(crate) fn viewer(krate: CrateId, package: PackageIndex, file: FileId) -> Vie
 pub(crate) struct Collected {
     pub(crate) map: DefMap,
     pub(crate) faults: Vec<crate::CollectFault>,
-    files: IdArena<FileId, Arc<Path>>,
+    files: SourceMap,
 }
 
 impl Collected {
@@ -141,7 +135,9 @@ pub(crate) fn collect_all(sources: &[(&str, &str)]) -> Collected {
 
     let mut files = vec![];
     for (path, text) in sources {
-        let id = context.root_crate_mut().insert_file(*path);
+        let id = context
+            .insert_file(crate_id, *path)
+            .expect("the root crate exists");
         let file = parser::parse_file(text.as_bytes(), id, crate_id, &mut context, &mut factory)
             .unwrap_or_else(|fault| panic!("{path} does not parse: {fault:?}"));
         files.push((PathBuf::from(path), file));
@@ -157,6 +153,6 @@ pub(crate) fn collect_all(sources: &[(&str, &str)]) -> Collected {
     Collected {
         map,
         faults,
-        files: context.root_crate().files.clone(),
+        files: context.sources().clone(),
     }
 }

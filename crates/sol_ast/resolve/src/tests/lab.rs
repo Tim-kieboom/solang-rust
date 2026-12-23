@@ -1,9 +1,10 @@
 //! A tiny way to write a crate for a test: packages, files, definitions and imports, no parser.
 
 use std::path::Path;
+use utils::span::SourceMap;
 
 use ast::{
-    AstContext, Crate, CrateId, Import, ImportItem, ImportRoot, ImportTarget, TypeNode, Visibility,
+    AstContext, CrateId, Import, ImportItem, ImportRoot, ImportTarget, TypeNode, Visibility,
 };
 use collect::{DefId, DefKind, DefMap, DefMapBuilder, NewDefinition, PackageIndex, Viewer};
 use tokenizer::token::Ident;
@@ -18,7 +19,7 @@ use crate::Crates;
 pub(crate) struct Lab {
     pub(crate) krate: CrateId,
     builder: DefMapBuilder,
-    files: Crate,
+    files: SourceMap,
 }
 
 impl Lab {
@@ -26,7 +27,7 @@ impl Lab {
         Self {
             krate,
             builder: DefMapBuilder::new(krate, SharedStr::new(name)),
-            files: Crate::new(krate),
+            files: SourceMap::new(),
         }
     }
 
@@ -35,7 +36,7 @@ impl Lab {
     }
 
     pub(crate) fn file(&mut self, path: &str) -> FileId {
-        self.files.insert_file(path)
+        self.files.insert(path)
     }
 
     pub(crate) fn define(

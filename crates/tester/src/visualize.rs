@@ -2,7 +2,11 @@ use std::path::Path;
 
 use ast::AstContext;
 use collect::DefMap;
-use utils::{collections::shared_str::SharedStrFactory, fault::Faultable};
+use utils::{
+    collections::shared_str::SharedStrFactory,
+    fault::Faultable,
+    span::{FileId, SourceMap},
+};
 
 use crate::error::{MolFault, MolFaultKind, MolResult};
 
@@ -11,10 +15,16 @@ const TOKENS_OUTPUT: &str = "visualize/tokens.solc";
 const COLLECT_OUTPUT: &str = "visualize/collect.solc";
 const RESOLVE_OUTPUT: &str = "visualize/resolve.solc";
 
-pub fn collect(out: &Path, def_map: &DefMap, krate: &ast::Crate) -> MolResult {
-    let code = collect::visualize::map_to_code(def_map, |id| {
-        krate.files.force_get(id).to_string_lossy().to_string()
-    });
+/// The path of a file for the printouts.
+fn path_text(sources: &SourceMap, id: FileId) -> String {
+    sources
+        .get(id)
+        .map(|path| path.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+pub fn collect(out: &Path, def_map: &DefMap, sources: &SourceMap) -> MolResult {
+    let code = collect::visualize::map_to_code(def_map, |id| path_text(sources, id));
     write_output(out, COLLECT_OUTPUT, &code)?;
     println!("collect as code written to {COLLECT_OUTPUT}");
     Ok(())
@@ -24,11 +34,9 @@ pub fn resolve(
     out: &Path,
     crates: &compiler::Crates,
     krate_id: ast::CrateId,
-    krate: &ast::Crate,
+    sources: &SourceMap,
 ) -> MolResult {
-    let code = compiler::imports_to_code(crates, krate_id, |id| {
-        krate.files.force_get(id).to_string_lossy().to_string()
-    });
+    let code = compiler::imports_to_code(crates, krate_id, |id| path_text(sources, id));
     write_output(out, RESOLVE_OUTPUT, &code)?;
     println!("resolve as code written to {RESOLVE_OUTPUT}");
     Ok(())

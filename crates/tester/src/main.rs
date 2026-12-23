@@ -33,8 +33,8 @@ fn main() {
 
     let mut compiler = Compiler::new(COMPILER_MODE);
     if let Err(err) = run(&mut compiler, &package) {
-        let krate = compiler.ast_context().root_crate();
-        eprintln!("{}", err.to_display(&krate.files, ERROR_MODE))
+        let sources = compiler.ast_context().sources();
+        eprintln!("{}", err.to_display(sources, ERROR_MODE))
     }
 }
 
@@ -51,24 +51,19 @@ fn run(compiler: &mut Compiler, package: &str) -> MolResult {
     let root = compiler.ast_context().root();
     let resolved = compiler.resolve(def_map.clone(), root);
 
-    let krate = compiler.ast_context().root_crate();
+    let sources = compiler.ast_context().sources();
     for fault in compiler.faults() {
-        eprintln!("{}", fault.display(&krate.files, ERROR_MODE));
+        eprintln!("{}", fault.display(sources, ERROR_MODE));
     }
-    write_fault_log(&out, compiler, &krate.files)?;
+    write_fault_log(&out, compiler, sources)?;
     let _attached = resolved?;
 
     visualize::tokens(&out, &parsed, compiler.shared_str_factory_mut())?;
 
     let context = compiler.ast_context();
     visualize::ast(&out, &parsed, context)?;
-    visualize::collect(&out, &def_map, context.root_crate())?;
-    visualize::resolve(
-        &out,
-        compiler.crates(),
-        context.root(),
-        context.root_crate(),
-    )?;
+    visualize::collect(&out, &def_map, context.sources())?;
+    visualize::resolve(&out, compiler.crates(), context.root(), context.sources())?;
 
     println!(
         "{} files parsed, {} definitions collected, {} faults",
@@ -81,11 +76,7 @@ fn run(compiler: &mut Compiler, package: &str) -> MolResult {
 
 /// `output/faults.log`: every fault of the run, without colour. The file exists only when there are faults;
 /// a clean run removes the one an earlier run left.
-fn write_fault_log(
-    out: &Path,
-    compiler: &Compiler,
-    files: &utils::collections::id_arena::IdArena<utils::span::FileId, std::sync::Arc<Path>>,
-) -> MolResult {
+fn write_fault_log(out: &Path, compiler: &Compiler, files: &utils::span::SourceMap) -> MolResult {
     let log = out.join("faults.log");
     if compiler.faults().is_empty() {
         let _ = std::fs::remove_file(&log);

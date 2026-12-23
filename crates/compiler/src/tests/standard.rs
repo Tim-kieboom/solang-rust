@@ -50,9 +50,9 @@ fn the_files_of_std_are_known_to_the_crate_of_std() {
     let standard = compiler.load_standard().expect("loads");
 
     let krate = compiler.ast_context().get_crate(standard).expect("crate");
-    assert!(krate.files.iter().count() >= 2);
+    assert!(krate.files.len() >= 2);
     assert_eq!(
-        compiler.ast_context().root_crate().files.iter().count(),
+        compiler.ast_context().root_crate().files.len(),
         0,
         "the crate that is compiled does not get them"
     );
@@ -159,4 +159,30 @@ fn the_comparison_traits_are_in_the_prelude() {
         let standard = compiler.crates().by_name("std").expect("std");
         assert_eq!(id.krate, standard.krate());
     }
+}
+
+#[test]
+fn a_file_id_names_one_file_in_std_and_in_the_crate_that_is_compiled() {
+    // review AR1: ids used to be per crate, so a fault of `std` pointed at a file of the user crate
+    let mut compiler = Compiler::new(Mode::Normal);
+    let standard = compiler.load_standard().expect("loads");
+
+    let mut file_system = MemoryFileSystem::new();
+    file_system.file("<crate>/src/main.sol", "main() {}");
+    let parsed = compiler.parse_with(Path::new("<crate>"), &file_system);
+
+    let context = compiler.ast_context();
+    let std_files = &context.get_crate(standard).expect("std").files;
+    let own_files: Vec<_> = parsed.files.iter().map(|file| file.id).collect();
+    assert!(!std_files.is_empty() && !own_files.is_empty());
+    for id in &own_files {
+        assert!(!std_files.contains(id), "{id:?} is a file of both crates");
+    }
+
+    let path_of = |id| context.sources().get(id).expect("registered").to_owned();
+    assert!(
+        path_of(std_files[0]).ends_with("src/lib.sol") || path_of(std_files[0]).ends_with(".sol")
+    );
+    assert!(path_of(own_files[0]).ends_with("src/main.sol"));
+    assert!(!path_of(std_files[0]).ends_with("src/main.sol"));
 }

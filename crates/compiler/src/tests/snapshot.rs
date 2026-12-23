@@ -91,7 +91,7 @@ fn the_def_map_of_the_simple_package() {
     let map = compiler.collect(&parsed, CRATE_NAME);
     assert!(compiler.faults.is_empty(), "{:?}", compiler.faults);
 
-    let files = &compiler.ast_context.root_crate().files;
+    let files = compiler.ast_context.sources();
     let prefix = format!("{VIRTUAL_ROOT}/");
     let text = collect::visualize::map_to_code(&map, |file| {
         let path = files

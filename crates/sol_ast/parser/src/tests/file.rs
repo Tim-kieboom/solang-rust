@@ -40,7 +40,7 @@ pub(super) fn parse_as(language: Language, source: &str) -> Parsed {
             .iter()
             .map(|fault| {
                 fault
-                    .to_display(&krate.files, DisplayErrorMode::NONE)
+                    .to_display(context.sources(), DisplayErrorMode::NONE)
                     .to_string()
             })
             .collect(),

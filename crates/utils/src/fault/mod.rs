@@ -1,15 +1,13 @@
 mod backtace;
 pub use crate::fault::backtace::*;
 
-use std::{fmt::Display, marker::PhantomData, path::Path, sync::Arc};
+use std::{fmt::Display, marker::PhantomData, path::Path};
 
 use serde::ser::Error;
 
 use crate::{
-    bitflags,
-    collections::id_arena::IdArena,
-    colors, define_str_enum,
-    span::{FileId, Span},
+    bitflags, colors, define_str_enum,
+    span::{SourceMap, Span},
 };
 
 pub trait Faultable<T: Display>: Sized {
@@ -38,7 +36,7 @@ pub trait Faultable<T: Display>: Sized {
 
     fn to_display<'a>(
         &'a self,
-        files: &'a IdArena<FileId, Arc<Path>>,
+        files: &'a SourceMap,
         mode: DisplayErrorMode,
     ) -> DisplayFault<'a, T, Self> {
         DisplayFault {
@@ -71,7 +69,7 @@ bitflags! {
 
 pub struct DisplayFault<'a, T: std::fmt::Display, F: Faultable<T>> {
     error: &'a F,
-    files: &'a IdArena<FileId, Arc<Path>>,
+    files: &'a SourceMap,
     mode: DisplayErrorMode,
     _t: PhantomData<T>,
 }

@@ -1,16 +1,15 @@
 //! The faults of the whole compiler. Every stage has a fault type of its own (the parser's is [`ast::Fault`]);
 //! [`CompileFault`] wraps them so that one list can hold them all, and the driver's own faults live here.
 
-use std::{fmt::Display, path::Path, sync::Arc};
+use std::fmt::Display;
 
 use ast::PathError;
 use collect::CollectFault;
 use resolve::ResolveFault;
 use thiserror::Error;
 use utils::{
-    collections::id_arena::IdArena,
     fault::{Backtrace, DisplayErrorMode, FaultMode, Faultable},
-    span::{FileId, Span},
+    span::Span,
 };
 
 /// What went wrong while looking for the files of a crate.
@@ -104,7 +103,7 @@ impl CompileFault {
     }
 
     /// The fault as it is shown to the user, with the file and the line when the span has them.
-    pub fn display(&self, files: &IdArena<FileId, Arc<Path>>, mode: DisplayErrorMode) -> String {
+    pub fn display(&self, files: &utils::span::SourceMap, mode: DisplayErrorMode) -> String {
         match self {
             Self::Driver(fault) => fault.to_display(files, mode).to_string(),
             Self::Parse(fault) => fault.to_display(files, mode).to_string(),

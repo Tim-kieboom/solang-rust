@@ -77,10 +77,9 @@ pub(crate) fn parse_crate_with(
                 continue;
             }
         };
-        let Ok(krate) = context.get_crate_mut(crate_id) else {
+        let Ok(id) = context.insert_file(crate_id, full_path) else {
             continue;
         };
-        let id = krate.insert_file(full_path);
 
         match parser::parse_file_as(
             source_file.language,

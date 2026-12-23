@@ -1,13 +1,50 @@
 use std::{fmt::Display, path::Path, sync::Arc};
 
-use crate::{collections::id_arena::IdArena, impl_sol_ids};
+use crate::{
+    collections::id_arena::{IdArena, IdArenaError},
+    impl_sol_ids,
+};
 
 impl_sol_ids!(FileId);
+
+/// Every source file of one compilation, `std` and the user crates alike. A [`FileId`] is an index into it, so a
+/// [`Span`] names its file without saying which crate it is in. The driver owns the one map.
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct SourceMap {
+    files: IdArena<FileId, Arc<Path>>,
+}
+
+impl SourceMap {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Registers a file. `path` is the path the diagnostics show; the file is not touched.
+    pub fn insert(&mut self, path: impl Into<std::path::PathBuf>) -> FileId {
+        self.files.alloc(path.into().into())
+    }
+
+    pub fn get(&self, id: FileId) -> Result<&Arc<Path>, IdArenaError<FileId>> {
+        self.files.get(id)
+    }
+
+    pub fn len(&self) -> usize {
+        self.files.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.files.is_empty()
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = (FileId, &Arc<Path>)> {
+        self.files.iter()
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct SpanDisplayPath<'a> {
     pub span: Span,
-    pub files: &'a IdArena<FileId, Arc<Path>>,
+    pub files: &'a SourceMap,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -63,10 +100,7 @@ impl Span {
         }
     }
 
-    pub fn display_with_span<'a>(
-        &self,
-        files: &'a IdArena<FileId, Arc<Path>>,
-    ) -> SpanDisplayPath<'a> {
+    pub fn display_with_span<'a>(&self, files: &'a SourceMap) -> SpanDisplayPath<'a> {
         SpanDisplayPath { span: *self, files }
     }
 

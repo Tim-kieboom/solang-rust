@@ -102,8 +102,7 @@ fn a_crate_in_memory_is_parsed_with_virtual_paths() {
     assert!(faults.is_empty());
 
     let registered = context
-        .root_crate()
-        .files
+        .sources()
         .get(parsed.files[1].id)
         .expect("registered");
     assert_eq!(&**registered, Path::new("<crate>/src/a.sol"));
