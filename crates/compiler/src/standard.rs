@@ -11,11 +11,15 @@ pub(crate) const STANDARD_FOLDER: &str = "<std>";
 /// The name collect and resolve know the crate by.
 pub(crate) const STANDARD_NAME: &str = "std";
 
-const FILES: [(&str, &str); 8] = [
+const FILES: [(&str, &str); 9] = [
     ("src/lib.sol", include_str!("../standard/src/lib.sol")),
     (
         "src/prelude/prelude.sol",
         include_str!("../standard/src/prelude/prelude.sol"),
+    ),
+    (
+        "src/cmp/cmp.sol",
+        include_str!("../standard/src/cmp/cmp.sol"),
     ),
     (
         "src/env/env.sol",

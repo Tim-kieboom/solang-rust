@@ -104,7 +104,7 @@ fn std_has_the_packages_the_samples_import() {
 
     let map = compiler.crates().by_name("std").expect("std");
     let root = map.root_package().expect("root");
-    for package in ["env", "fs", "http", "io", "json", "time"] {
+    for package in ["cmp", "env", "fs", "http", "io", "json", "time"] {
         assert!(
             map.child_package(root, package).is_some(),
             "std.{package} is missing"
@@ -128,4 +128,35 @@ fn imports_of_the_std_stubs_resolve() {
     compiler.resolve(map, root).expect("registers");
 
     assert!(compiler.faults().is_empty(), "{:?}", compiler.faults());
+}
+
+#[test]
+fn the_comparison_traits_are_in_the_prelude() {
+    let mut compiler = Compiler::new(Mode::Normal);
+    compiler.load_standard().expect("loads");
+
+    let mut file_system = MemoryFileSystem::new();
+    file_system.file("<crate>/src/main.sol", "main() {}");
+    let parsed = compiler.parse_with(Path::new("<crate>"), &file_system);
+    let map = compiler.collect(&parsed, "app");
+    let viewer = Viewer {
+        krate: map.krate(),
+        package: map.root_package().expect("root"),
+        file: parsed.files[0].id,
+    };
+    let root = compiler.ast_context().root();
+    compiler.resolve(map, root).expect("registers");
+
+    let span = Span::new_line(viewer.file, SpanLine { line: 0, offset: 0 });
+    for name in ["PartialEq", "PartialOrd"] {
+        let found = Resolver::new(compiler.crates())
+            .lookup_name(&viewer, Slot::Type, name, span)
+            .expect("no fault");
+
+        let Some(Res::Definition(id)) = found else {
+            panic!("{name} is not found: {found:?}");
+        };
+        let standard = compiler.crates().by_name("std").expect("std");
+        assert_eq!(id.krate, standard.krate());
+    }
 }

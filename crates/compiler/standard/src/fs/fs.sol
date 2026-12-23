@@ -2,9 +2,7 @@
 
 import crate.io.IoError
 
-pub struct File(path str)
-
-File::{
+pub struct File(path str)::{
     pub create(path &str) Res<This, IoError> => Err(.Other("std.fs is a stub"))
 
     pub open(path &str) Res<This, IoError> => Err(.Other("std.fs is a stub"))
@@ -13,5 +11,4 @@ File::{
 }
 
 pub readToString(path &str) Res<str, IoError> => Err(.Other("std.fs is a stub"))
-
 pub exists(path &str) bool => false

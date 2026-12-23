@@ -2,14 +2,10 @@
 
 pub struct Duration(nanos u64)
 
-pub struct Instant(nanos u64)
-
-pub struct SystemTime(nanos u64)
-
-Instant::{
+pub struct Instant(nanos u64)::{
     pub now() This => This(nanos: 0)
 }
 
-SystemTime::{
+pub struct SystemTime(nanos u64)::{
     pub now() This => This(nanos: 0)
 }

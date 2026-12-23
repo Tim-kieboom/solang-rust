@@ -4,6 +4,7 @@
 add(a int, b int) int => a + b
 
 pub main() {
+    preludeFunction := max(1, 2)
     total := add(1, 2)
     pair := (total, 4)
 }
