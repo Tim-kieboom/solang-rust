@@ -23,7 +23,7 @@ pub use ::resolve::visualize::imports_to_code;
 use ::resolve::{Attached, Resolver};
 use ast::{AstContext, Crate, CrateId};
 pub use discover::{Mode, SourceFile};
-pub use fault::{CompileFault, DriverFault, DriverFaultKind};
+pub use fault::{CompileFault, DriverFault, DriverFaultKind, DriverFaultTag};
 pub use file_system::{DiskFileSystem, Entry, EntryKind, FileSystem, MemoryFileSystem};
 pub use parse::{ParsedCrate, ParsedFile};
 use resolve::{ResolveFault, ResolveFaultKind};

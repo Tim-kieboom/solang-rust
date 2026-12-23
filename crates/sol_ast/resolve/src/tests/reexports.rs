@@ -4,7 +4,7 @@ use utils::span::FileId;
 
 use super::lab::{Lab, Root, crates_of, first_crate, import_glob, import_items, look_up};
 use super::{a_third_crate, another_crate, line};
-use crate::{Crates, Res, ResolveFaultKind, Slot};
+use crate::{Crates, Res, ResolveFaultKind, ResolveFaultTag, Slot};
 
 /// A `lib` crate with a `parser` package whose `Parser` is `pub(crate)` in `parser/detail`, and an app crate
 /// that imports from it. `reexport` writes the import in `parser/api.sol`.
@@ -118,7 +118,7 @@ fn a_private_import_is_no_re_export() {
     let fault =
         look_up(&library.crates, &library.app, Slot::Type, "Parser").expect_err("not exported");
 
-    assert!(matches!(fault.kind, ResolveFaultKind::UnknownItem { .. }));
+    assert!(fault.kind.tag() == ResolveFaultTag::UnknownItem);
 }
 
 #[test]
@@ -144,7 +144,7 @@ fn a_pub_crate_re_export_is_hidden_from_other_crates() {
     let fault =
         look_up(&library.crates, &library.app, Slot::Type, "Parser").expect_err("crate only");
 
-    assert!(matches!(fault.kind, ResolveFaultKind::PrivateItem { .. }));
+    assert!(fault.kind.tag() == ResolveFaultTag::PrivateItem);
 }
 
 #[test]

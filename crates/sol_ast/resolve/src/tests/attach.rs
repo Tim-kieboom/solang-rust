@@ -10,7 +10,7 @@ use super::another_crate;
 use super::lab::{
     Lab, Root, crates_of, first_crate, import_glob, import_items, standard, standard_with,
 };
-use crate::{Crates, Owner, ResolveFault, ResolveFaultKind, Resolver};
+use crate::{Crates, Owner, ResolveFault, ResolveFaultKind, ResolveFaultTag, Resolver};
 
 fn custom(name: &str) -> TypeNode {
     TypeNode::Custom(SharedStr::new(name))
@@ -307,10 +307,7 @@ fn a_function_is_no_type_to_attach_to() {
 
     let (_attached, faults) = attach(&crates, s.krate);
 
-    assert!(matches!(
-        &faults[0].kind,
-        ResolveFaultKind::UnresolvedType { .. }
-    ));
+    assert!(faults[0].kind.tag() == ResolveFaultTag::UnresolvedType);
 }
 
 #[test]
@@ -420,10 +417,7 @@ fn a_package_visible_method_of_a_primitive_is_an_orphan() {
 
     let (_attached, faults) = attach(&crates, s.krate);
 
-    assert!(matches!(
-        &faults[0].kind,
-        ResolveFaultKind::OrphanMethod { .. }
-    ));
+    assert!(faults[0].kind.tag() == ResolveFaultTag::OrphanMethod);
 }
 
 #[test]

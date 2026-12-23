@@ -7,23 +7,26 @@ use ast::PathError;
 use collect::CollectFault;
 use resolve::ResolveFault;
 use thiserror::Error;
+use utils::define_tagged_enum;
 use utils::{
     fault::{Backtrace, DisplayErrorMode, FaultMode, Faultable},
     span::Span,
 };
 
-/// What went wrong while looking for the files of a crate.
-#[derive(Debug, Clone, Error)]
-pub enum DriverFaultKind {
-    #[error("{0}")]
-    Io(#[from] PathError),
+define_tagged_enum! {
+    /// What went wrong while looking for the files of a crate.
+    #[derive(Debug, Clone, Error)]
+    pub enum DriverFaultKind => DriverFaultTag {
+        #[error("{0}")]
+        Io(#[from] PathError),
 
-    #[error("a crate needs a `main` or a `lib` file (`.sol` or `.gol`) in its `src` folder")]
-    MissingCrateRoot,
+        #[error("a crate needs a `main` or a `lib` file (`.sol` or `.gol`) in its `src` folder")]
+        MissingCrateRoot,
 
-    /// `.sol` and `.gol` files in one package (GOL.md 1, `MixedPackage`).
-    #[error("`{}` has `.sol` and `.gol` files: move the sol files into a package of their own", .0.display())]
-    MixedPackage(std::path::PathBuf),
+        /// `.sol` and `.gol` files in one package (GOL.md 1, `MixedPackage`).
+        #[error("`{}` has `.sol` and `.gol` files: move the sol files into a package of their own", .0.display())]
+        MixedPackage(std::path::PathBuf),
+    }
 }
 
 #[derive(Debug, Clone)]

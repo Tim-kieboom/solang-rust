@@ -1,7 +1,7 @@
 use collect::Namespace;
 
 use super::{World, line, raw_path};
-use crate::{PathRoot, Res, ResolveFaultKind, Resolver};
+use crate::{PathRoot, Res, ResolveFaultKind, ResolveFaultTag, Resolver};
 
 fn names(path: &crate::ResolvedPath) -> Vec<String> {
     path.tail
@@ -172,7 +172,7 @@ fn extern_without_a_name_is_no_path() {
 
     let fault = value(&world, PathRoot::Extern, &[]).expect_err("needs a crate name");
 
-    assert!(matches!(fault.kind, ResolveFaultKind::PathNotValue));
+    assert!(fault.kind.tag() == ResolveFaultTag::PathNotValue);
 }
 
 // ---- packages and items ----

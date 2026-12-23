@@ -1,4 +1,5 @@
 use thiserror::Error;
+use utils::define_tagged_enum;
 use utils::{
     fault::{Backtrace, FaultMode, Faultable},
     span::Span,
@@ -6,36 +7,38 @@ use utils::{
 
 use crate::AddCrateError;
 
-#[derive(Debug, Clone, Error)]
-pub enum ResolveFaultKind {
-    #[error("{0}")]
-    AddCrate(AddCrateError),
-    #[error("`{name}` is not a dependency of this crate")]
-    UnknownCrate { name: Box<str> },
-    #[error("there is no package `{name}` here")]
-    UnknownPackage { name: Box<str> },
-    #[error("there is no item `{name}` here")]
-    UnknownItem { name: Box<str> },
-    #[error("`{name}` is private and cannot be used from here")]
-    PrivateItem { name: Box<str> },
-    #[error("a crate or a package is no value: name an item of it")]
-    PathNotValue,
-    #[error("`{name}` is not defined here and no import or the prelude brings it in")]
-    UnknownName { name: Box<str> },
-    #[error("`{name}` is brought in by more than one glob import: import the one you mean by name")]
-    AmbiguousName { name: Box<str> },
-    #[error(
-        "a method of `{receiver}` is not this crate's to add: make it `pub(crate)` or private, or define it in the crate of `{receiver}`"
-    )]
-    OrphanMethod { receiver: Box<str> },
-    #[error("there is no type `{name}` here to add this method to: import it")]
-    UnresolvedType { name: Box<str> },
-    #[error(
-        "`{name}` is also a method of `{receiver}` in the standard library: this one is used here, rename it if you did not mean to replace the standard one"
-    )]
-    ShadowsStandardMethod { receiver: Box<str>, name: Box<str> },
-    #[error("importing `{name}` leads back to this import without ever reaching a declaration")]
-    ImportCycle { name: Box<str> },
+define_tagged_enum! {
+    #[derive(Debug, Clone, Error)]
+    pub enum ResolveFaultKind => ResolveFaultTag {
+        #[error("{0}")]
+        AddCrate(AddCrateError),
+        #[error("`{name}` is not a dependency of this crate")]
+        UnknownCrate { name: Box<str> },
+        #[error("there is no package `{name}` here")]
+        UnknownPackage { name: Box<str> },
+        #[error("there is no item `{name}` here")]
+        UnknownItem { name: Box<str> },
+        #[error("`{name}` is private and cannot be used from here")]
+        PrivateItem { name: Box<str> },
+        #[error("a crate or a package is no value: name an item of it")]
+        PathNotValue,
+        #[error("`{name}` is not defined here and no import or the prelude brings it in")]
+        UnknownName { name: Box<str> },
+        #[error("`{name}` is brought in by more than one glob import: import the one you mean by name")]
+        AmbiguousName { name: Box<str> },
+        #[error(
+            "a method of `{receiver}` is not this crate's to add: make it `pub(crate)` or private, or define it in the crate of `{receiver}`"
+        )]
+        OrphanMethod { receiver: Box<str> },
+        #[error("there is no type `{name}` here to add this method to: import it")]
+        UnresolvedType { name: Box<str> },
+        #[error(
+            "`{name}` is also a method of `{receiver}` in the standard library: this one is used here, rename it if you did not mean to replace the standard one"
+        )]
+        ShadowsStandardMethod { receiver: Box<str>, name: Box<str> },
+        #[error("importing `{name}` leads back to this import without ever reaching a declaration")]
+        ImportCycle { name: Box<str> },
+    }
 }
 
 #[derive(Debug, Clone)]

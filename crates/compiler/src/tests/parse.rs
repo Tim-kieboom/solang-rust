@@ -1,4 +1,7 @@
-use crate::{CompileFault, Compiler, DriverFaultKind, Mode, ParsedCrate, tests::TemporaryCrate};
+use crate::{
+    CompileFault, Compiler, DriverFaultKind, DriverFaultTag, Mode, ParsedCrate,
+    tests::TemporaryCrate,
+};
 
 struct Outcome {
     compiler: Compiler,
@@ -137,7 +140,7 @@ fn a_crate_without_a_root_file_is_a_fault() {
     krate.file("src/helper.sol", "one() {}");
 
     let outcome = run(&krate, Mode::Normal);
-    assert!(outcome.has_driver_fault(|kind| matches!(kind, DriverFaultKind::MissingCrateRoot)));
+    assert!(outcome.has_driver_fault(|kind| kind.tag() == DriverFaultTag::MissingCrateRoot));
     // the files are still parsed
     assert_eq!(outcome.names(&krate), ["src/helper.sol"]);
 }
@@ -150,7 +153,7 @@ fn a_crate_with_only_a_lib_or_only_a_main_has_a_root() {
 
         let outcome = run(&krate, Mode::Normal);
         assert!(
-            !outcome.has_driver_fault(|kind| matches!(kind, DriverFaultKind::MissingCrateRoot)),
+            !outcome.has_driver_fault(|kind| kind.tag() == DriverFaultTag::MissingCrateRoot),
             "{root}"
         );
     }
@@ -176,7 +179,7 @@ fn test_files_do_not_count_as_a_root_file() {
         .file("tests/main.sol", "");
 
     let outcome = run(&krate, Mode::Test);
-    assert!(outcome.has_driver_fault(|kind| matches!(kind, DriverFaultKind::MissingCrateRoot)));
+    assert!(outcome.has_driver_fault(|kind| kind.tag() == DriverFaultTag::MissingCrateRoot));
 }
 
 #[test]
@@ -186,7 +189,7 @@ fn a_missing_src_folder_is_two_faults_and_no_files() {
 
     assert!(outcome.parsed.files.is_empty());
     assert!(outcome.has_driver_fault(|kind| matches!(kind, DriverFaultKind::Io(_))));
-    assert!(outcome.has_driver_fault(|kind| matches!(kind, DriverFaultKind::MissingCrateRoot)));
+    assert!(outcome.has_driver_fault(|kind| kind.tag() == DriverFaultTag::MissingCrateRoot));
 }
 
 #[test]
@@ -269,7 +272,7 @@ fn an_empty_crate_folder_with_an_empty_src_is_only_a_missing_root() {
     let outcome = run(&krate, Mode::Normal);
     assert!(outcome.parsed.files.is_empty());
     assert_eq!(outcome.faults().len(), 1);
-    assert!(outcome.has_driver_fault(|kind| matches!(kind, DriverFaultKind::MissingCrateRoot)));
+    assert!(outcome.has_driver_fault(|kind| kind.tag() == DriverFaultTag::MissingCrateRoot));
 }
 
 #[test]

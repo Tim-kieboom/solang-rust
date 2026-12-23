@@ -2,7 +2,7 @@ use ast::Visibility::{Private, Pub};
 use collect::DefKind;
 
 use super::lab::{Root, import_glob, import_items, look_up, standard, standard_with};
-use crate::{Res, ResolveFaultKind, Slot};
+use crate::{Res, ResolveFaultKind, ResolveFaultTag, Slot};
 
 fn definition(id: collect::DefId) -> Option<Res> {
     Some(Res::Definition(id))
@@ -232,7 +232,7 @@ fn an_explicit_re_export_through_a_glob_that_never_reaches_a_declaration_is_an_i
 
     let fault = look_up(&crates, &from, Slot::Value, "y").expect_err("a cycle");
 
-    assert!(matches!(fault.kind, ResolveFaultKind::ImportCycle { .. }));
+    assert!(fault.kind.tag() == ResolveFaultTag::ImportCycle);
 }
 
 #[test]

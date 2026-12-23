@@ -10,7 +10,7 @@ use utils::collections::shared_str::SharedStr;
 
 use super::lab::{Root, Standard, import_items, standard_with};
 use super::raw_path;
-use crate::{Attached, Crates, PathRoot, Res, ResolveFaultKind, Resolver};
+use crate::{Attached, Crates, PathRoot, Res, ResolveFaultTag, Resolver};
 
 fn custom(name: &str) -> TypeNode {
     TypeNode::Custom(SharedStr::new(name))
@@ -161,7 +161,7 @@ fn an_attached_method_without_a_modifier_is_visible_in_its_package_and_not_in_an
     .expect_err("private");
 
     assert_eq!(inside.res, Res::Definition(method));
-    assert!(matches!(outside.kind, ResolveFaultKind::PrivateItem { .. }));
+    assert!(outside.kind.tag() == ResolveFaultTag::PrivateItem);
 }
 
 #[test]

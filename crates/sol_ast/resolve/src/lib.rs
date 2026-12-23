@@ -19,7 +19,7 @@ pub mod visualize;
 
 pub use attach::{Attached, Attachment, Owner};
 pub use crates::{AddCrateError, Crates};
-pub use fault::{ResolveFault, ResolveFaultKind};
+pub use fault::{ResolveFault, ResolveFaultKind, ResolveFaultTag};
 pub use path::{PathRoot, PathSegment, RawPath, ResolvedPath, Resolver};
 pub use res::Res;
 pub use resolution::{BindingResolution, ImportResolution, ResolvedImport, SlotResolution};

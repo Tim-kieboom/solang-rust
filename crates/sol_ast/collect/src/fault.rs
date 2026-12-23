@@ -1,4 +1,5 @@
 use thiserror::Error;
+use utils::define_tagged_enum;
 use utils::{
     fault::{Backtrace, FaultMode, Faultable},
     span::Span,
@@ -24,23 +25,25 @@ impl Display for ClashingDeclaration {
     }
 }
 
-#[derive(Debug, Clone, Error)]
-pub enum CollectFaultKind {
-    #[error(
-        "the {namespace} `{name}` is defined twice in this package (first at {first}); both can be seen from one file"
-    )]
-    DuplicateItem {
-        name: Box<str>,
-        namespace: Namespace,
-        first: Span,
-    },
-    #[error(
-        "`{name}` is a package of this package and also an {declared}: a name is a package or an item, never both"
-    )]
-    PackageItemClash {
-        name: Box<str>,
-        declared: ClashingDeclaration,
-    },
+define_tagged_enum! {
+    #[derive(Debug, Clone, Error)]
+    pub enum CollectFaultKind => CollectFaultTag {
+        #[error(
+            "the {namespace} `{name}` is defined twice in this package (first at {first}); both can be seen from one file"
+        )]
+        DuplicateItem {
+            name: Box<str>,
+            namespace: Namespace,
+            first: Span,
+        },
+        #[error(
+            "`{name}` is a package of this package and also an {declared}: a name is a package or an item, never both"
+        )]
+        PackageItemClash {
+            name: Box<str>,
+            declared: ClashingDeclaration,
+        },
+    }
 }
 
 #[derive(Debug, Clone)]

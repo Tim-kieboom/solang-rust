@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use ast::AstContext;
 
 use crate::{
-    CompileFault, Compiler, DriverFaultKind, MemoryFileSystem, Mode, ParsedCrate,
+    CompileFault, Compiler, DriverFaultKind, DriverFaultTag, MemoryFileSystem, Mode, ParsedCrate,
     discover::discover,
 };
 
@@ -138,7 +138,7 @@ fn a_crate_without_a_root_file_is_a_fault_in_memory_too() {
     assert!(
         faults
             .iter()
-            .any(|fault| matches!(fault.kind, DriverFaultKind::MissingCrateRoot))
+            .any(|fault| fault.kind.tag() == DriverFaultTag::MissingCrateRoot)
     );
 }
 

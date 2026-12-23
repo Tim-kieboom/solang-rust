@@ -4,7 +4,7 @@ use super::lab::{
     Lab, Root, crates_of, first_crate, import_glob, import_items, import_path, standard,
 };
 use super::line;
-use crate::{ResolveFaultKind, Resolver};
+use crate::{ResolveFaultKind, ResolveFaultTag, Resolver};
 
 #[test]
 fn a_good_set_of_imports_has_no_faults() {
@@ -88,14 +88,8 @@ fn a_private_import_and_a_missing_package_are_reported_each_once() {
     let faults = Resolver::new(&crates).check_imports(s.krate);
 
     assert_eq!(faults.len(), 2, "{faults:?}");
-    assert!(matches!(
-        faults[0].kind,
-        ResolveFaultKind::PrivateItem { .. }
-    ));
-    assert!(matches!(
-        faults[1].kind,
-        ResolveFaultKind::UnknownPackage { .. }
-    ));
+    assert!(faults[0].kind.tag() == ResolveFaultTag::PrivateItem);
+    assert!(faults[1].kind.tag() == ResolveFaultTag::UnknownPackage);
 }
 
 #[test]
@@ -117,10 +111,7 @@ fn an_unknown_crate_is_reported() {
 
     let faults = Resolver::new(&crates).check_imports(s.krate);
 
-    assert!(matches!(
-        faults[0].kind,
-        ResolveFaultKind::UnknownCrate { .. }
-    ));
+    assert!(faults[0].kind.tag() == ResolveFaultTag::UnknownCrate);
 }
 
 #[test]
@@ -149,7 +140,7 @@ fn each_import_of_a_cycle_is_reported() {
     assert!(
         faults
             .iter()
-            .all(|fault| matches!(fault.kind, ResolveFaultKind::ImportCycle { .. }))
+            .all(|fault| fault.kind.tag() == ResolveFaultTag::ImportCycle)
     );
 }
 
