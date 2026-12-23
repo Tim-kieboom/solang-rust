@@ -104,7 +104,7 @@ fn std_has_the_packages_the_samples_import() {
 
     let map = compiler.crates().by_name("std").expect("std");
     let root = map.root_package().expect("root");
-    for package in ["env", "fs", "io", "time"] {
+    for package in ["env", "fs", "http", "io", "json", "time"] {
         assert!(
             map.child_package(root, package).is_some(),
             "std.{package} is missing"
@@ -120,7 +120,7 @@ fn imports_of_the_std_stubs_resolve() {
     let mut file_system = MemoryFileSystem::new();
     file_system.file(
         "<crate>/src/main.sol",
-        "import (\n std.env\n std.fs.File\n std.io.IoError\n std.time.SystemTime\n)\nmain() {}",
+        "import (\n std.env\n std.fs.File\n std.http.{Server, Request, Response}\n std.io.IoError\n std.json\n std.time.SystemTime\n)\nmain() {}",
     );
     let parsed = compiler.parse_with(Path::new("<crate>"), &file_system);
     let map = compiler.collect(&parsed, "app");

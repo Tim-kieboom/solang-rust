@@ -58,17 +58,17 @@ Rules that caught mistakes while writing:
 
 Open, from this sample:
 - Handlers run as plain spawns on one thread, which is what makes `Store` usable from every handler without
-  `Sync`. That is the `http` crate's choice here; a server that spreads connections over threads would need
+  `Sync`. That is `std.http`'s choice here; a server that spreads connections over threads would need
   `Sync.(store)` and lose per-field access. GOL.md does not yet say how a library declares which it does.
 - `Sol.(body)` is free only if the server hands over a unique buffer; whether a request body from a sol
   crate arrives in gol without a copy is GOL.md's open layout question.
 
 ## Assumed APIs
 
-- `http` (a sol crate): `Server.bind(addr) Res<Server, IoError>` (async), `post`/`get(path, handler)`,
+- `std.http` (stubbed in `crates/compiler/standard`): `Server.bind(addr) Res<Server, IoError>` (async), `post`/`get(path, handler)`,
   `run()` (async), `Request.param(name) ?str`, `Request.body() str`, `Response.text(status, body)`,
   `Response.json(status, body)`, `Response.status(code)`.
-- `json.toString(&value) Res<str, JsonError>` (SERDE.md 5).
+- `std.json`: `toString(&value) Res<str, JsonError>` (SERDE.md 5).
 - Prelude: `str.stripSuffix(&str) ?&str`, `Iterator.position`, `[dyn]T.sortUnstable()`, `sortBy`,
   `Ordering.then`, `StringBuilder.push(&str)` / `build()`, `SystemTime.now()` with `Display`,
   `File.create`, `writeAll(&str)`, `eprintln`, `Sync.lock(Fn(&mut T) R) R`.

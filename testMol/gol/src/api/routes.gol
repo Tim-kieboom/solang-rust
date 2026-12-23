@@ -1,14 +1,14 @@
 // HTTP routes.
 //
-// The `http` crate runs every connection as a plain `spawn` on the server task's thread, so handlers
+// `std.http` runs every connection as a plain `spawn` on the server task's thread, so handlers
 // share the `Store` freely: it is a `shared` object, not `Sync`. Only the upload worker leaves this
 // thread, and the store handles that itself.
 
 import (
     crate.store.{Store, UploadFault}
     crate.live.Dashboard
-    http.{Server, Request, Response}
-    json
+    std.http.{Server, Request, Response}
+    std.json
 )
 
 pub(crate) routes(server Server, store Store) {

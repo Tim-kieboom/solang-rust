@@ -6,7 +6,7 @@
 
 import (
     crate.{store.Store, api.routes}
-    http.Server
+    std.http.Server
     std.env
 )
 
