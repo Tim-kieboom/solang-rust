@@ -308,8 +308,7 @@ pub(crate) fn postfix<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
 
 /// At `.` or `->`: whether a variant block follows, `.Name{` or `.else{` with the `{` touching the name.
 fn variant_block_follows(cursor: &mut FaultCursor) -> bool {
-    let name = cursor.nth(1).clone();
-    let is_name = match &name.kind {
+    let is_name = match &cursor.nth(1).kind {
         TokenKind::Ident(ident) => ident.starts_with_capital(),
         TokenKind::Keyword(Keyword::Else) => true,
         _ => false,
@@ -317,7 +316,7 @@ fn variant_block_follows(cursor: &mut FaultCursor) -> bool {
 
     is_name
         && cursor.nth(2).kind == TokenKind::Symbol(Symbol::CurlyOpen)
-        && cursor.nth(2).touches(&name)
+        && cursor.touches_nth(1, 2)
 }
 
 /// `.Name{..}`, `->Name{..}` or `.else{..}`, at the `.` or `->` (GRAMMAR 5.8).

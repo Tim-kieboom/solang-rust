@@ -169,6 +169,12 @@ impl<'src, 'a, F: From<TokenFault>> Cursor<'src, 'a, F> {
         self.buf.nth(n)
     }
 
+    /// Token `later` starts exactly where token `earlier` ends (both are lookahead indices, `0` is current).
+    pub fn touches_nth(&mut self, earlier: usize, later: usize) -> bool {
+        let end = self.buf.nth(earlier).span.end;
+        self.buf.nth(later).span.start == end
+    }
+
     /// If the current token opens `(`, `[` or `{`, the lookahead index `n` such that `nth(n)` is its matching
     /// closer. `None` when the current token is not an opener or the file ends first.
     ///

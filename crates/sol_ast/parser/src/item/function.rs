@@ -44,7 +44,8 @@ pub(crate) fn function<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     let modifier = function_modifier(parser.cursor());
     let is_async = parser.cursor().eat(&TokenKind::Keyword(Keyword::Async));
     let name = expect_ident(parser.cursor())?;
-    function_rest(parser, start, visibility, modifier, is_async, name, None)
+    let head = Head::new(start, visibility, modifier, is_async);
+    function_rest(parser, head, name, None)
 }
 
 /// `[vis] [mod] Type :: name [generics] ([this,] params) [type] [where] body`
@@ -58,15 +59,8 @@ pub(crate) fn method<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     let receiver = ty(parser)?;
     expect_symbol(parser.cursor(), Symbol::ColonColon)?;
     let name = expect_ident(parser.cursor())?;
-    function_rest(
-        parser,
-        start,
-        visibility,
-        modifier,
-        is_async,
-        name,
-        Some(receiver),
-    )
+    let head = Head::new(start, visibility, modifier, is_async);
+    function_rest(parser, head, name, Some(receiver))
 }
 
 /// `Type :: { [vis] [mod] name(...) ... }`: every member is a method of `Type`. A member that fails is skipped
@@ -557,27 +551,42 @@ fn method_block_item<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     }
 
     let name = expect_ident(parser.cursor())?;
-    function_rest(
-        parser,
-        start,
-        visibility,
-        modifier,
-        is_async,
-        name,
-        Some(receiver.clone()),
-    )
+    let head = Head::new(start, visibility, modifier, is_async);
+    function_rest(parser, head, name, Some(receiver.clone()))
+}
+
+/// What comes before the name of a function: the start of the statement and its prefixes.
+struct Head {
+    start: Span,
+    visibility: Visibility,
+    modifier: TypeModifier,
+    is_async: bool,
+}
+
+impl Head {
+    fn new(start: Span, visibility: Visibility, modifier: TypeModifier, is_async: bool) -> Self {
+        Self {
+            start,
+            visibility,
+            modifier,
+            is_async,
+        }
+    }
 }
 
 /// Everything after the name. `receiver` is the type of a method.
 fn function_rest<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     parser: &mut P,
-    start: Span,
-    visibility: Visibility,
-    modifier: TypeModifier,
-    is_async: bool,
+    head: Head,
     name: Ident,
     receiver: Option<TypeNode>,
 ) -> AbortResult<StatementId> {
+    let Head {
+        start,
+        visibility,
+        modifier,
+        is_async,
+    } = head;
     let mut signature = signature_rest(parser, visibility, modifier, name, receiver)?;
     signature.is_async = is_async;
     let body = function_body(parser)?;

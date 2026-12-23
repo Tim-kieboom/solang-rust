@@ -256,16 +256,13 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
             return false;
         }
 
-        let and = cursor.token().clone();
-        let dot = cursor.nth(1).clone();
-        let open = cursor.nth(2).clone();
-        dot.kind == TokenKind::Symbol(Symbol::Dot)
-            && dot.touches(&and)
+        cursor.nth(1).kind == TokenKind::Symbol(Symbol::Dot)
+            && cursor.touches_nth(0, 1)
             && matches!(
-                open.kind,
+                cursor.nth(2).kind,
                 TokenKind::Symbol(Symbol::RoundOpen | Symbol::SquareOpen)
             )
-            && open.touches(&dot)
+            && cursor.touches_nth(1, 2)
     }
 
     /// The name was just consumed.

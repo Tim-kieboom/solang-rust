@@ -446,11 +446,9 @@ fn at_pattern_literal(cursor: &mut FaultCursor) -> bool {
     match cursor.kind() {
         TokenKind::Literal(_) | TokenKind::Keyword(Keyword::True | Keyword::False) => true,
         TokenKind::Symbol(Symbol::Sub) => {
-            let minus = cursor.token().clone();
-            let number = cursor.nth(1);
-            number.touches(&minus)
+            cursor.touches_nth(0, 1)
                 && matches!(
-                    number.kind,
+                    cursor.nth(1).kind,
                     TokenKind::Literal(Literal::Uint(_) | Literal::Float(_))
                 )
         }

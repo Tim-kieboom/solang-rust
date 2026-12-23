@@ -8,7 +8,7 @@ use crate::FaultCursor;
 use crate::ty::starts_type;
 
 use super::cast_starts_at;
-use tokenizer::token::{Token, TokenKind, keyword::Keyword, symbol::Symbol};
+use tokenizer::token::{TokenKind, keyword::Keyword, symbol::Symbol};
 
 /// What the statement at the current token is. Modifiers, visibility and attributes are skipped to decide;
 /// the production itself parses them.
@@ -332,8 +332,8 @@ fn is_weak_prefix(cursor: &mut FaultCursor, i: usize) -> bool {
         return false;
     }
 
-    let next = cursor.nth(i + 1).kind.clone();
-    starts_type(&next) && !matches!(next, TokenKind::Symbol(Symbol::Lesser))
+    let next = &cursor.nth(i + 1).kind;
+    starts_type(next) && !matches!(next, TokenKind::Symbol(Symbol::Lesser))
 }
 
 /// `Fn(`, `FnMut(` or `FnOnce(` at `i`, with the `(` touching the name.
@@ -346,9 +346,7 @@ fn is_function_type(cursor: &mut FaultCursor, i: usize) -> bool {
         return false;
     }
 
-    let name = cursor.nth(i).clone();
-    let open = cursor.nth(i + 1);
-    open.kind == TokenKind::Symbol(Symbol::RoundOpen) && open.touches(&name)
+    is_symbol(cursor, i + 1, Symbol::RoundOpen) && cursor.touches_nth(i, i + 1)
 }
 
 /// `Fn(A, B) [R]` at `i`: the result type is there when a type starts on the same line.
@@ -367,9 +365,8 @@ fn skip_named_type(cursor: &mut FaultCursor, mut i: usize) -> Option<usize> {
     i += 1;
     // a `.` that touches the next name belongs to the path
     while is_symbol(cursor, i, Symbol::Dot) {
-        let dot = cursor.nth(i).clone();
-        let next = cursor.nth(i + 1);
-        if !matches!(next.kind, TokenKind::Ident(_)) || !next.touches(&dot) {
+        let named = matches!(cursor.nth(i + 1).kind, TokenKind::Ident(_));
+        if !named || !cursor.touches_nth(i, i + 1) {
             break;
         }
 
@@ -463,6 +460,5 @@ fn touches_previous(cursor: &mut FaultCursor, i: usize) -> bool {
         return cursor.touches_prev();
     }
 
-    let prev: Token = cursor.nth(i - 1).clone();
-    cursor.nth(i).touches(&prev)
+    cursor.touches_nth(i - 1, i)
 }
