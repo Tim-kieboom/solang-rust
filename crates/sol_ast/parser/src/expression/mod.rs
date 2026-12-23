@@ -377,7 +377,7 @@ pub(crate) fn jump_expression<'source, 'sinks, P: ExpressionHost<'source, 'sinks
     let label = try_lifetime(cursor);
     let value = if !at_statement_end(cursor) && starts_expression(cursor.kind()) {
         if token.kind == CONTINUE {
-            return Err(fault_here(cursor, FaultKind::ConinueWithValue));
+            return Err(fault_here(cursor, FaultKind::ContinueWithValue));
         }
 
         Some(expression(parser)?)

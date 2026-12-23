@@ -93,7 +93,7 @@ pub fn write_output(out: &Path, path: &str, content: &str) -> MolResult {
     if let Some(folder) = pathbuf.parent()
         && let Err(err) = std::fs::create_dir_all(folder)
     {
-        return Err(ast::PathError::new(err, pathbuf).into());
+        return Err(compiler::PathError::new(err, pathbuf).into());
     }
-    std::fs::write(&pathbuf, content).map_err(|err| ast::PathError::new(err, pathbuf).into())
+    std::fs::write(&pathbuf, content).map_err(|err| compiler::PathError::new(err, pathbuf).into())
 }

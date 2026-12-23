@@ -73,16 +73,14 @@ impl DefMapBuilder {
             crate::Namespace::Type => SegmentKind::Type,
             crate::Namespace::Value => SegmentKind::Value,
         };
-        let id = self.push(new.clone(), None, path.child(segment, new.name.clone()));
+        let (package, name) = (new.package, new.name.clone());
+        let id = self.push(new, None, path.child(segment, name.clone()));
 
         self.map
             .names
-            .entry(NameKey {
-                package: new.package,
-                namespace,
-            })
+            .entry(NameKey { package, namespace })
             .or_default()
-            .entry(new.name)
+            .entry(name)
             .or_default()
             .push(id);
         id

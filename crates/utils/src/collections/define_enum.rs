@@ -148,7 +148,7 @@ macro_rules! define_symbols {
             }
 
             /// Returns the [`Symbol`] corresponding to this variant (const-time).
-            pub const fn as_symbool(&self) -> Symbol {
+            pub const fn as_symbol(&self) -> Symbol {
                 match self {
                     $( $enum_name::$name => $symkind, )*
                 }
@@ -163,7 +163,7 @@ macro_rules! define_symbols {
             }
 
             /// Returns the variant corresponding to a [`Symbol`], if any matches (const-time).
-            pub const fn from_symbool(k: Symbol) -> Option<Self> {
+            pub const fn from_symbol(k: Symbol) -> Option<Self> {
                 match k {
                     $( $symkind => Some($enum_name::$name), )*
                     _ => None,
@@ -212,14 +212,14 @@ macro_rules! define_symbols {
             }
 
             /// Returns the [`Symbol`] corresponding to this variant (const-time).
-            pub const fn as_symbool(&self) -> Symbol {
+            pub const fn as_symbol(&self) -> Symbol {
                 match self {
                     $( $enum_name::$name => $symkind, )*
                 }
             }
 
             /// Returns the variant corresponding to a [`Symbol`], if any matches (const-time).
-            pub const fn from_symbool(k: Symbol) -> Option<Self> {
+            pub const fn from_symbol(k: Symbol) -> Option<Self> {
                 match k {
                     $( $symkind => Some($enum_name::$name), )*
                     _ => None,

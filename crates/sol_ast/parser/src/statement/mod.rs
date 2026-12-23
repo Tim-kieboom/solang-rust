@@ -12,7 +12,6 @@ pub(crate) use pattern::{binding_pattern, declare_pattern, modifier};
 
 use ast::{
     BodyId, Declare, ExpressionId, FaultKind, Spanned, StatementId, StatementKind, TypeModifier,
-    Visibility,
 };
 use tokenizer::token::{Ident, TokenKind, keyword::Keyword, symbol::Symbol};
 use utils::collections::array::Arr;
@@ -124,7 +123,6 @@ pub(crate) fn declare<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     let span = start.combine(parser.span_of(right));
     let declare = Declare {
         attributes: Arr::new(),
-        is_public: visibility != Visibility::Private,
         right,
         pattern,
         visibility,

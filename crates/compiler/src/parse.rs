@@ -3,7 +3,9 @@
 
 use std::path::{Path, PathBuf};
 
-use ast::{AstContext, CrateId, PathError};
+use ast::{AstContext, CrateId};
+
+use crate::fault::PathError;
 use utils::{
     collections::shared_str::SharedStrFactory,
     fault::Faultable,

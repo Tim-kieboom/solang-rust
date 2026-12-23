@@ -45,7 +45,6 @@ pub enum StatementKind {
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Declare {
     pub attributes: Arr<Attribute>,
-    pub is_public: bool,
     pub right: ExpressionId,
     pub pattern: DeclarePattern,
     pub visibility: Visibility,
@@ -302,7 +301,6 @@ impl Declare {
     pub fn new(kind: DeclareKind, right: ExpressionId) -> Self {
         Self {
             attributes: Arr::new(),
-            is_public: false,
             right,
             pattern: DeclarePattern {
                 kind,
@@ -325,11 +323,6 @@ impl Declare {
 
     pub fn apply_modifier(mut self, value: TypeModifier) -> Self {
         self.pattern.modifier = value;
-        self
-    }
-
-    pub fn apply_ispublic(mut self, value: bool) -> Self {
-        self.is_public = value;
         self
     }
 }

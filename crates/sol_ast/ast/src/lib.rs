@@ -126,10 +126,13 @@ impl<T> Spanned<T> {
 
 impl Crate {
     pub fn new(id: CrateId) -> Self {
-        Self {
+        let mut this = Self {
             id,
             ..Self::default()
-        }
+        };
+        let root = this.root;
+        this.packages.force_get_mut(root).crate_id = id;
+        this
     }
 }
 
@@ -154,7 +157,7 @@ impl Default for Crate {
             crate_id: CrateId::ERROR,
         });
 
-        this.packages.force_get_mut(id).id = id;
+        this.root = id;
         this
     }
 }

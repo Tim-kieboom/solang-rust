@@ -154,7 +154,8 @@ impl DefMap {
         &self.imports
     }
 
-    /// The impl blocks, in id order. They are in no namespace.
+    /// The impl blocks, in id order. They are in no namespace. Collect does not record the impl blocks of a
+    /// parsed file yet (`walk` skips them), so this is empty for a crate built by [`crate::collect`].
     pub fn impls(&self) -> &[DefId] {
         &self.impls
     }

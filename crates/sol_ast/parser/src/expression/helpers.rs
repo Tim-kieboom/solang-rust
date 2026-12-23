@@ -67,7 +67,7 @@ pub(crate) trait ExpressionHost<'source, 'sinks>: HasCursor<'source, 'sinks> {
 /// parser calls this after parsing a place expression.
 pub(crate) fn assign_operator(kind: &TokenKind) -> Option<AssignOperator> {
     match kind {
-        TokenKind::Symbol(symbol) => AssignOperator::from_symbool(*symbol),
+        TokenKind::Symbol(symbol) => AssignOperator::from_symbol(*symbol),
         _ => None,
     }
 }

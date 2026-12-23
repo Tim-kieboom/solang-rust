@@ -4,7 +4,9 @@
 //! the root package `main` and `lib` (`.sol` or `.gol`) come first. Symlinks are never followed, folders that start
 //! with a `.` are skipped, and a folder without `.sol` or `.gol` files is not a package.
 
-use ast::{Language, PathError};
+use ast::Language;
+
+use crate::fault::PathError;
 use std::{
     ffi::OsStr,
     io,

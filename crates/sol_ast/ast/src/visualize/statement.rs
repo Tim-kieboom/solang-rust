@@ -1,5 +1,5 @@
 use crate::{
-    Declare, DeclareKind, DeclarePattern, Statement, StatementKind, TypeModifier, Visibility,
+    Declare, DeclareKind, DeclarePattern, Statement, StatementKind, TypeModifier,
     visualize::{Visualize, Visualizer, declaration::visibility},
 };
 
@@ -51,11 +51,7 @@ impl Visualize<Visualizer<'_>> for Statement {
 impl Visualize<Visualizer<'_>> for Declare {
     fn visualize(&self, v: &mut Visualizer<'_>) {
         v.attributes(&self.attributes);
-        // `is_public` alone (a hand built tree) still prints as `pub`
-        match self.visibility {
-            Visibility::Private if self.is_public => v.write("pub "),
-            other => visibility(v, other),
-        }
+        visibility(v, self.visibility);
 
         // exhaustive on purpose
         match self.pattern.modifier {

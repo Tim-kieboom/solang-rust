@@ -1,9 +1,8 @@
 //! The faults of the whole compiler. Every stage has a fault type of its own (the parser's is [`ast::Fault`]);
 //! [`CompileFault`] wraps them so that one list can hold them all, and the driver's own faults live here.
 
-use std::fmt::Display;
+use std::{fmt::Display, path::PathBuf};
 
-use ast::PathError;
 use collect::CollectFault;
 use resolve::ResolveFault;
 use thiserror::Error;
@@ -12,6 +11,23 @@ use utils::{
     fault::{Backtrace, DisplayErrorMode, FaultMode, Faultable},
     span::Span,
 };
+
+/// An I/O error and the path it happened at.
+#[derive(Debug, Clone, Error)]
+#[error("error: {io_error} at path: {path:?}")]
+pub struct PathError {
+    pub path: PathBuf,
+    pub io_error: Box<str>,
+}
+
+impl PathError {
+    pub fn new(io: std::io::Error, path: impl Into<PathBuf>) -> Self {
+        Self {
+            io_error: io.to_string().into_boxed_str(),
+            path: path.into(),
+        }
+    }
+}
 
 define_tagged_enum! {
     /// What went wrong while looking for the files of a crate.

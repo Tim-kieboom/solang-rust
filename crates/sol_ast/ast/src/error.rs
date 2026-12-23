@@ -1,5 +1,3 @@
-use std::{fmt::Display, path::PathBuf};
-
 use thiserror::Error;
 use tokenizer::{
     error::TokenFault,
@@ -14,29 +12,7 @@ use utils::{
 
 use crate::{StatementTag, TypeModifier};
 
-pub enum TryError<E, N> {
-    Error(E),
-    NotValue(N),
-}
-
 pub type Result<T = ()> = std::result::Result<T, Fault>;
-pub type TryResult<T = (), N = Fault, E = Fault> = std::result::Result<T, TryError<E, N>>;
-
-#[allow(non_snake_case)]
-pub const fn TryOk<T, N, E>(value: T) -> TryResult<T, N, E> {
-    Ok(value)
-}
-
-#[allow(non_snake_case)]
-pub const fn TryNotValue<T, N>(err: N) -> TryResult<T, N> {
-    Err(TryError::NotValue(err))
-}
-
-#[allow(non_snake_case)]
-pub const fn TryErr<T, E, N>(fault: E) -> TryResult<T, N, E> {
-    Err(TryError::Error(fault))
-}
-
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Fault {
     pub span: Span,
@@ -61,10 +37,10 @@ define_tagged_enum! {
         #[error("expected: `{}` but found: `{}`", expected, found)]
         ExpectedExactToken { expected: Box<str>, found: Box<str> },
 
-        #[error("expected on of: [`{expected}`] but found: `{found}`")]
+        #[error("expected one of: [`{expected}`] but found: `{found}`")]
         ExpectedOneOfTokens { expected: Box<str>, found: Box<str> },
 
-        #[error("'{0}' should be a assign symbool")]
+        #[error("'{0}' should be an assign symbol")]
         ExpectedAssignSymbol(TokenKind),
 
         #[error("{0}")]
@@ -207,7 +183,7 @@ define_tagged_enum! {
         GlobalNotConst,
 
         #[error("`continue` cannot carry a value")]
-        ConinueWithValue,
+        ContinueWithValue,
 
         #[error("the left side of `:=` must be a name or a tuple pattern")]
         DeclareTargetNotPattern,
@@ -317,15 +293,7 @@ define_tagged_enum! {
         #[error("internal error mutex failed: {0}")]
         Mutex(Box<str>),
 
-        #[error("not yet implemented: {0}")]
-        Todo(String),
     }
-}
-
-#[derive(Debug, Clone, Error, serde::Serialize, serde::Deserialize)]
-pub struct PathError {
-    pub path: PathBuf,
-    pub io_error: Box<str>,
 }
 
 impl<T> From<std::sync::PoisonError<T>> for FaultKind {
@@ -378,149 +346,5 @@ impl Faultable<FaultKind> for Fault {
             #[cfg(debug_assertions)]
             backtrace: utils::fault::Backtrace::capture_or_empty(),
         }
-    }
-}
-
-/// Utility trait for converting `TryResult` to `Result<Option>` where None if NotValue.
-pub trait ResultTryOk<T, E> {
-    /// Utility trait for converting `TryResult` to `Result<Option>` where None if NotValue.
-    fn try_ok(self) -> std::result::Result<Option<T>, E>;
-}
-
-/// Utility trait for converting `Result` to `TryResult`.
-pub trait ResultTryErr<T, E> {
-    /// Utility trait for converting `Result` to `TryResult`.
-    fn try_err(self) -> TryResult<T, E>;
-}
-
-/// Utility trait for converting `Result` to `TryResult`.
-pub trait ResultTryErrWith<T, E1> {
-    /// Utility trait for converting `Result` to `TryResult`.
-    fn try_err_with(self, func: impl FnOnce(E1) -> Fault) -> TryResult<T>;
-}
-
-/// Utility trait for converting `Result` to `TryResult`.
-pub trait ResultTryNotValue<T, N, E> {
-    /// Utility trait for converting `Result` to `TryResult`.
-    fn try_not_value(self) -> TryResult<T, N, E>;
-}
-
-/// Utility trait for converting `Result` to `TryResult`.
-pub trait ResultTryNotValueWith<T, N, E> {
-    /// Utility trait for converting `Result` to `TryResult`.
-    fn try_not_value_with(self, func: impl FnOnce(E) -> N) -> TryResult<T, N, E>;
-}
-
-/// Utility trait for merging `TryResult` to `SolResult`.
-pub trait ToResult<T, E> {
-    /// Utility trait for merging `TryResult` to `SolResult`.
-    fn merge_to_result(self) -> std::result::Result<T, E>;
-}
-
-pub trait ResultTryMapErr<T, N, E1, E2> {
-    fn map_try_err(self, func: impl FnOnce(E1) -> E2) -> TryResult<T, N, E2>;
-}
-
-pub trait ResultTryMapNotValue<T, N1, N2, E> {
-    fn map_try_not_value(self, func: impl FnOnce(N1) -> N2) -> TryResult<T, N2, E>;
-}
-
-impl<T, E1> ResultTryErrWith<T, E1> for std::result::Result<T, E1> {
-    fn try_err_with(self, func: impl FnOnce(E1) -> Fault) -> TryResult<T> {
-        match self {
-            Ok(v) => TryOk(v),
-            Err(err) => TryErr(func(err)),
-        }
-    }
-}
-
-impl<T, N, E1, E2> ResultTryMapErr<T, N, E1, E2> for TryResult<T, N, E1> {
-    fn map_try_err(self, func: impl FnOnce(E1) -> E2) -> TryResult<T, N, E2> {
-        match self {
-            Ok(v) => Ok(v),
-            Err(TryError::Error(err)) => Err(TryError::Error(func(err))),
-            Err(TryError::NotValue(err)) => Err(TryError::NotValue(err)),
-        }
-    }
-}
-
-impl<T, N1, N2, E> ResultTryMapNotValue<T, N1, N2, E> for TryResult<T, N1, E> {
-    fn map_try_not_value(self, func: impl FnOnce(N1) -> N2) -> TryResult<T, N2, E> {
-        match self {
-            Ok(v) => Ok(v),
-            Err(TryError::Error(err)) => Err(TryError::Error(err)),
-            Err(TryError::NotValue(err)) => Err(TryError::NotValue(func(err))),
-        }
-    }
-}
-
-impl<T, E1, E2> ToResult<T, E1> for TryResult<T, E1, E2>
-where
-    E1: From<E2>,
-{
-    fn merge_to_result(self) -> std::result::Result<T, E1> {
-        match self {
-            Ok(val) => Ok(val),
-            Err(TryError::Error(err)) => Err(err.into()),
-            Err(TryError::NotValue(err)) => Err(err),
-        }
-    }
-}
-
-impl<T, N, E> ResultTryNotValue<T, N, E> for std::result::Result<T, E>
-where
-    N: From<E>,
-{
-    fn try_not_value(self) -> TryResult<T, N, E> {
-        match self {
-            Ok(val) => TryOk(val),
-            Err(err) => Err(TryError::NotValue(err.into())),
-        }
-    }
-}
-
-impl<T, N, E> ResultTryNotValueWith<T, N, E> for std::result::Result<T, E> {
-    fn try_not_value_with(self, func: impl FnOnce(E) -> N) -> TryResult<T, N, E> {
-        match self {
-            Ok(val) => TryOk(val),
-            Err(err) => Err(TryError::NotValue(func(err))),
-        }
-    }
-}
-
-impl<T, E, N> ResultTryOk<T, E> for TryResult<T, N, E> {
-    fn try_ok(self) -> std::result::Result<Option<T>, E> {
-        match self {
-            Ok(ok) => Ok(Some(ok)),
-            Err(TryError::Error(err)) => Err(err),
-            Err(TryError::NotValue(_)) => Ok(None),
-        }
-    }
-}
-
-impl<T, E1, E2> ResultTryErr<T, E2> for std::result::Result<T, E1>
-where
-    Fault: From<E1>,
-{
-    fn try_err(self) -> TryResult<T, E2> {
-        match self {
-            Ok(val) => TryOk(val),
-            Err(err) => TryErr(err.into()),
-        }
-    }
-}
-
-impl PathError {
-    pub fn new(io: std::io::Error, path: impl Into<PathBuf>) -> Self {
-        Self {
-            io_error: io.to_string().into_boxed_str(),
-            path: path.into(),
-        }
-    }
-}
-
-impl Display for PathError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        format_args!("error: {} at path: {:?}", self.io_error, self.path).fmt(f)
     }
 }
