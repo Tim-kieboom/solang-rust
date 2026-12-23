@@ -7,7 +7,7 @@ mod expression;
 mod import;
 mod language;
 mod lifetime;
-mod mol_type;
+mod node_type;
 mod statement;
 pub mod visualize;
 
@@ -18,7 +18,7 @@ pub use crate::expression::*;
 pub use crate::import::*;
 pub use crate::language::*;
 pub use crate::lifetime::*;
-pub use crate::mol_type::*;
+pub use crate::node_type::*;
 pub use crate::statement::*;
 
 use utils::define_str_enum;

@@ -2,7 +2,7 @@ use crate::span::{FileId, SourceMap, Span, SpanLine};
 
 fn file() -> (SourceMap, FileId) {
     let mut files = SourceMap::new();
-    let id = files.insert("src/main.mol");
+    let id = files.insert("src/main.sol");
     (files, id)
 }
 
@@ -163,7 +163,7 @@ fn display_with_span_prefixes_the_file_path() {
         .display_with_span(&files)
         .to_string();
 
-    assert_eq!(shown, "src/main.mol:3:7 - 12");
+    assert_eq!(shown, "src/main.sol:3:7 - 12");
 }
 
 #[test]

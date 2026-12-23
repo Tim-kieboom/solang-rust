@@ -3,7 +3,7 @@
 mod error;
 mod visualize;
 
-use crate::error::MolResult;
+use crate::error::CompileResult;
 use compiler::Compiler;
 use std::{
     path::{Path, PathBuf},
@@ -12,7 +12,7 @@ use std::{
 use utils::fault::DisplayErrorMode;
 
 const COMPILER_MODE: compiler::Mode = compiler::Mode::Test;
-static MOL_PROJECT_PATH: LazyLock<PathBuf> =
+static TEST_PROJECTS_PATH: LazyLock<PathBuf> =
     LazyLock::new(|| PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../testMol")));
 
 /// The package of `testMol/` to compile when none is named on the command line.
@@ -38,9 +38,9 @@ fn main() {
     }
 }
 
-fn run(compiler: &mut Compiler, package: &str) -> MolResult {
+fn run(compiler: &mut Compiler, package: &str) -> CompileResult {
     // canonical, so the `// file` headers do not show `crates/tester/../../testMol`
-    let folder = MOL_PROJECT_PATH.join(package);
+    let folder = TEST_PROJECTS_PATH.join(package);
     let project = folder.canonicalize().unwrap_or(folder);
 
     // the printouts and `faults.log` live in the package, in `<package>/output`
@@ -78,7 +78,11 @@ fn run(compiler: &mut Compiler, package: &str) -> MolResult {
 
 /// `output/faults.log`: every fault of the run, without colour. The file exists only when there are faults;
 /// a clean run removes the one an earlier run left.
-fn write_fault_log(out: &Path, compiler: &Compiler, files: &utils::span::SourceMap) -> MolResult {
+fn write_fault_log(
+    out: &Path,
+    compiler: &Compiler,
+    files: &utils::span::SourceMap,
+) -> CompileResult {
     let log = out.join("faults.log");
     if compiler.faults().is_empty() {
         let _ = std::fs::remove_file(&log);

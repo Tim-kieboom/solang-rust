@@ -138,13 +138,6 @@ impl Definition {
     /// too. Package indexes only mean something inside one crate, so a viewer of another crate sees `pub` items
     /// only.
     pub fn is_visible_to(&self, viewer: &Viewer) -> bool {
-        let same_crate = self.id.krate == viewer.krate;
-        match self.visibility {
-            Visibility::Private | Visibility::PubThis => {
-                same_crate && self.package == viewer.package
-            }
-            Visibility::PubCrate => same_crate,
-            Visibility::Pub => true,
-        }
+        viewer.can_see(self.visibility, self.id.krate, self.package)
     }
 }

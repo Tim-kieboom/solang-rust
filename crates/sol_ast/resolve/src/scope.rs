@@ -132,12 +132,8 @@ fn reexport_visible(
     package: PackageIndex,
     viewer: &Viewer,
 ) -> bool {
-    match visibility {
-        Visibility::Private => false,
-        Visibility::PubThis => viewer.krate == krate && viewer.package == package,
-        Visibility::PubCrate => viewer.krate == krate,
-        Visibility::Pub => true,
-    }
+    // a private import re-exports nothing; the rest is the one rule of visibility
+    visibility != Visibility::Private && viewer.can_see(visibility, krate, package)
 }
 
 /// The `pub import`s of a package: what it offers other packages.

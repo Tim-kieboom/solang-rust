@@ -7,7 +7,7 @@ use utils::{
     span::{FileId, SourceMap},
 };
 
-use crate::error::MolResult;
+use crate::error::CompileResult;
 
 const AST_OUTPUT: &str = "visualize/ast.solc";
 const TOKENS_OUTPUT: &str = "visualize/tokens.solc";
@@ -22,7 +22,7 @@ fn path_text(sources: &SourceMap, id: FileId) -> String {
         .unwrap_or_default()
 }
 
-pub fn collect(out: &Path, def_map: &DefMap, sources: &SourceMap) -> MolResult {
+pub fn collect(out: &Path, def_map: &DefMap, sources: &SourceMap) -> CompileResult {
     let code = collect::visualize::map_to_code(def_map, |id| path_text(sources, id));
     write_output(out, COLLECT_OUTPUT, &code)?;
     println!("collect as code written to {COLLECT_OUTPUT}");
@@ -34,7 +34,7 @@ pub fn resolve(
     crates: &compiler::Crates,
     krate_id: ast::CrateId,
     sources: &SourceMap,
-) -> MolResult {
+) -> CompileResult {
     let code = compiler::imports_to_code(crates, krate_id, |id| path_text(sources, id));
     write_output(out, RESOLVE_OUTPUT, &code)?;
     println!("resolve as code written to {RESOLVE_OUTPUT}");
@@ -42,7 +42,7 @@ pub fn resolve(
 }
 
 /// Every file, one after the other, each behind a `// file` line with its package and path.
-pub fn ast(out: &Path, parsed: &compiler::ParsedCrate, context: &AstContext) -> MolResult {
+pub fn ast(out: &Path, parsed: &compiler::ParsedCrate, context: &AstContext) -> CompileResult {
     let mut code = String::new();
     for parsed_file in &parsed.files {
         code.push_str(&file_header(parsed_file));
@@ -62,14 +62,12 @@ pub fn tokens(
     out: &Path,
     parsed: &compiler::ParsedCrate,
     factory: &mut SharedStrFactory,
-) -> MolResult {
+) -> CompileResult {
     let mut faults: Vec<compiler::CompileFault> = vec![];
     let mut token_dump = String::new();
     for parsed_file in &parsed.files {
         token_dump.push_str(&file_header(parsed_file));
-        let mut tokens =
-            tokenizer::tokens(&parsed_file.source, parsed_file.id, factory, &mut faults)?;
-        let list = tokens.to_list(factory, &mut faults)?;
+        let list = tokenizer::tokens(&parsed_file.source, parsed_file.id, factory, &mut faults);
         token_dump.push_str(&tokenizer::visualize::tokens_to_code(&list));
         token_dump.push('\n');
     }
@@ -88,7 +86,7 @@ fn file_header(parsed_file: &compiler::ParsedFile) -> String {
 }
 
 /// Writes `content` to `path` inside the package's output folder.
-pub fn write_output(out: &Path, path: &str, content: &str) -> MolResult {
+pub fn write_output(out: &Path, path: &str, content: &str) -> CompileResult {
     let pathbuf = out.join(path);
     if let Some(folder) = pathbuf.parent()
         && let Err(err) = std::fs::create_dir_all(folder)

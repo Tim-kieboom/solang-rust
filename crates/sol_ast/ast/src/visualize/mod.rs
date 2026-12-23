@@ -19,7 +19,7 @@ mod import;
 pub use declaration::visibility as write_visibility;
 pub use import::write_import;
 mod literal;
-mod mol_type;
+mod node_type;
 mod statement;
 #[cfg(test)]
 mod tests;

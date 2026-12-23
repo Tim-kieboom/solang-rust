@@ -3,7 +3,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use ast::{CrateId, Import, TypeNode};
+use ast::{CrateId, Import, TypeNode, Visibility};
 use utils::{collections::shared_str::SharedStr, span::FileId};
 
 use crate::{DefId, DefKind, DefPath, Definition, Namespace};
@@ -26,6 +26,21 @@ pub struct Viewer {
     pub krate: CrateId,
     pub package: PackageIndex,
     pub file: FileId,
+}
+
+impl Viewer {
+    /// Can this viewer use something of `visibility` that belongs to `package` of `krate`? The one rule of
+    /// visibility (GRAMMAR 2: no modifier is the package, there is no file level); resolve calls it for
+    /// re-exports too. `PubThis` is the leftover of `pub(this)` (O132) and means the package. Package indexes
+    /// only mean something inside one crate, so a viewer of another crate sees `pub` only.
+    pub fn can_see(&self, visibility: Visibility, krate: CrateId, package: PackageIndex) -> bool {
+        let same_crate = self.krate == krate;
+        match visibility {
+            Visibility::Private | Visibility::PubThis => same_crate && self.package == package,
+            Visibility::PubCrate => same_crate,
+            Visibility::Pub => true,
+        }
+    }
 }
 
 /// An `import` as the parser read it. Collect keeps it as it is; resolving it is the next stage. Imports are per

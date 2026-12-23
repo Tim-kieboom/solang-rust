@@ -41,7 +41,6 @@ fn class(kind: &TokenKind) -> &'static str {
     match kind {
         TokenKind::Invalid(_) => "invalid",
         TokenKind::EndFile => "end-of-file",
-        TokenKind::EndLine => "end-of-line",
         TokenKind::Ident(_) => "identifier",
         TokenKind::Symbol(_) => "symbol",
         TokenKind::Keyword(_) => "keyword",

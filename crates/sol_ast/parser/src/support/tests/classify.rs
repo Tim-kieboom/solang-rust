@@ -397,6 +397,41 @@ fn skip_type_covers_every_type_the_parser_starts() {
     }
 }
 
+/// `starts_type` and `skip_type` are two copies of "what is a type" (review AR2): they must agree on the first
+/// token of every type, and on tokens that are no type.
+#[test]
+fn starts_type_agrees_with_skip_type() {
+    // `async Fn(..)` starts with a keyword `starts_type` does not know: known gap, see TODO.md
+    for ty in [
+        "int",
+        "Point",
+        "?int",
+        "&int",
+        "&&int",
+        "*int",
+        "**int",
+        "(int, int)",
+        "[3]int",
+        "dyn A",
+        "impl A",
+        "Fn(int) int",
+        "weak Node",
+    ] {
+        let starts = with(ty, |c| crate::starts_type(c.kind()));
+        assert!(starts, "starts_type must accept `{ty}`");
+        assert!(
+            with(ty, |c| skip_type(c, 0).is_some()),
+            "skip_type on `{ty}`"
+        );
+    }
+
+    for not_a_type in ["1", "}", "=>", "return", "if", "+", "\"s\"", ",", ")"] {
+        let starts = with(not_a_type, |c| crate::starts_type(c.kind()));
+        let skips = with(not_a_type, |c| skip_type(c, 0).is_some());
+        assert!(!starts && !skips, "`{not_a_type}` is no type");
+    }
+}
+
 #[test]
 fn a_declare_with_a_double_prefix_type_is_a_declare() {
     assert_eq!(start("x &&int := y"), Declare);

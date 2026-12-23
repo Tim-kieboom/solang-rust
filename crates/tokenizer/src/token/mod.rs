@@ -39,9 +39,6 @@ impl Token {
 pub enum TokenKind {
     Invalid(char),
     EndFile,
-    /// Legacy. The lexer never produces this; only the legacy `TokenStream` adapter synthesizes it from
-    /// [`Token::nl_before`] for the old parser. Delete together with the old parser.
-    EndLine,
     Ident(Ident),
     Symbol(Symbol),
     Keyword(Keyword),
@@ -162,7 +159,6 @@ impl Display for Ident {
 impl Display for TokenKind {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            TokenKind::EndLine => format_args!("\\n").fmt(f),
             TokenKind::EndFile => format_args!("<end of file>").fmt(f),
             TokenKind::Invalid(ch) => format_args!("Invalid({ch})").fmt(f),
             TokenKind::Ident(ident) => format_args!("{}", ident).fmt(f),
