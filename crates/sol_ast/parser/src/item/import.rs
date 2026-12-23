@@ -24,7 +24,7 @@ pub(crate) fn import<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
 ) -> AbortResult {
     let visibility = visibility(parser.cursor())?;
     let first_new = imports.len();
-    parser.cursor().bump(); // `import`
+    parser.cursor().bump_keyword(Keyword::Import);
 
     let result = if parser.cursor().at_symbol(Symbol::RoundOpen) {
         import_many(parser, imports)
@@ -46,7 +46,7 @@ fn import_many<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
     parser: &mut P,
     imports: &mut Vec<Import>,
 ) -> AbortResult<()> {
-    parser.cursor().bump(); // `(`
+    parser.cursor().bump_symbol(Symbol::RoundOpen);
     let mut progress = Progress::new(parser.cursor());
     loop {
         let cursor = parser.cursor();

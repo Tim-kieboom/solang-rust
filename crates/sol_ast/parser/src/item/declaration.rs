@@ -30,7 +30,7 @@ pub(crate) fn struct_declaration<'source, 'sinks, P: StatementHost<'source, 'sin
 ) -> AbortResult {
     let start = parser.cursor().span();
     let visibility = visibility(parser.cursor())?;
-    parser.cursor().bump(); // `struct`
+    parser.cursor().bump_keyword(Keyword::Struct);
     let name = expect_ident(parser.cursor())?;
     let generics = generics_definition(parser)?;
     let (view, lifetimes) = view_definition(parser)?;
@@ -80,7 +80,7 @@ pub(crate) fn union_declaration<'source, 'sinks, P: StatementHost<'source, 'sink
 ) -> AbortResult {
     let start = parser.cursor().span();
     let visibility = visibility(parser.cursor())?;
-    parser.cursor().bump(); // `union`
+    parser.cursor().bump_keyword(Keyword::Union);
     let name = expect_ident(parser.cursor())?;
     let variants = list(parser, Symbol::RoundOpen, Symbol::RoundClose, union_variant)?;
 
@@ -101,7 +101,7 @@ pub(crate) fn enum_declaration<'source, 'sinks, P: StatementHost<'source, 'sinks
 ) -> AbortResult {
     let start = parser.cursor().span();
     let visibility = visibility(parser.cursor())?;
-    parser.cursor().bump(); // `enum`
+    parser.cursor().bump_keyword(Keyword::Enum);
     let name = expect_ident(parser.cursor())?;
     let generics = generics_definition(parser)?;
     let (view, lifetimes) = view_definition(parser)?;
@@ -245,7 +245,7 @@ fn declaration_tail<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
         let test_only = parser.cursor().at_symbol(Symbol::Dot)
             && matches!(&parser.cursor().nth(1).kind, TokenKind::Ident(word) if word.as_str() == "test");
         if test_only {
-            parser.cursor().bump(); // `.`
+            parser.cursor().bump_symbol(Symbol::Dot);
             parser.cursor().bump(); // `test`
         }
 
@@ -322,7 +322,7 @@ pub(crate) fn type_declaration<'source, 'sinks, P: StatementHost<'source, 'sinks
 ) -> AbortResult {
     let start = parser.cursor().span();
     let visibility = visibility(parser.cursor())?;
-    parser.cursor().bump(); // `type`
+    parser.cursor().bump_keyword(Keyword::Type);
     let name = expect_ident(parser.cursor())?;
     let generics = generics_definition(parser)?;
     let (view, lifetimes) = view_definition(parser)?;
@@ -362,7 +362,7 @@ pub(crate) fn trait_declaration<'source, 'sinks, P: StatementHost<'source, 'sink
 ) -> AbortResult {
     let start = parser.cursor().span();
     let visibility = visibility(parser.cursor())?;
-    parser.cursor().bump(); // `trait`
+    parser.cursor().bump_keyword(Keyword::Trait);
     let name = expect_ident(parser.cursor())?;
     let receiver = TypeNode::Custom(name.str.clone());
     let generics = generics_definition(parser)?;

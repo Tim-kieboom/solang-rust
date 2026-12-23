@@ -134,7 +134,7 @@ fn is_test<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
     parser: &mut P,
     value: ExpressionId,
 ) -> AbortResult<ExpressionId> {
-    parser.cursor().bump(); // `is`
+    parser.cursor().bump_keyword(Keyword::Is);
     let cursor = parser.cursor();
     // `not` is only special directly after `is`
     let negated = matches!(cursor.kind(), TokenKind::Ident(name) if name.as_str() == "not")
@@ -565,7 +565,7 @@ fn member<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
     parser: &mut P,
     base: ExpressionId,
 ) -> AbortResult<ExpressionId> {
-    parser.cursor().bump(); // `.`
+    parser.cursor().bump_symbol(Symbol::Dot);
     let token = parser.cursor().bump();
     let base_span = parser.span_of(base);
 
@@ -641,7 +641,7 @@ fn index<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
     parser: &mut P,
     base: ExpressionId,
 ) -> AbortResult<ExpressionId> {
-    parser.cursor().bump(); // `[`
+    parser.cursor().bump_symbol(Symbol::SquareOpen);
     if parser.cursor().at_symbol(Symbol::SquareClose) {
         return Err(fault_here(parser.cursor(), FaultKind::EmptyIndex));
     }
@@ -674,7 +674,7 @@ fn argument<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
 
     if let Some(name) = name {
         parser.cursor().bump(); // the name
-        parser.cursor().bump(); // `:`
+        parser.cursor().bump_symbol(Symbol::Colon);
         *order = ArgumentOrder::Named;
         // `name:` alone is `name: name` (GRAMMAR 5.7)
         let cursor = parser.cursor();

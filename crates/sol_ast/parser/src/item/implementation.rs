@@ -24,7 +24,7 @@ pub(crate) fn impl_definition<'source, 'sinks, P: StatementHost<'source, 'sinks>
     receiver: &TypeNode,
 ) -> AbortResult<StatementId> {
     let start = parser.cursor().span();
-    parser.cursor().bump(); // `impl`
+    parser.cursor().bump_keyword(Keyword::Impl);
 
     let mut declaration = ImplDeclaration {
         attributes: Arr::new(),
@@ -88,7 +88,7 @@ fn single<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
         return Ok(());
     }
 
-    parser.cursor().bump(); // `{`
+    parser.cursor().bump_symbol(Symbol::CurlyOpen);
     let receiver = declaration.receiver.clone();
     let mut members = vec![];
     let mut associated_types = vec![];
@@ -123,7 +123,7 @@ fn single<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
 fn associated_type<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     parser: &mut P,
 ) -> Result<AssociatedTypeImpl, Abort> {
-    parser.cursor().bump(); // `type`
+    parser.cursor().bump_keyword(Keyword::Type);
     let name = expect_ident(parser.cursor())?;
     expect_symbol(parser.cursor(), Symbol::Declare)?;
     let ty = ty(parser)?;

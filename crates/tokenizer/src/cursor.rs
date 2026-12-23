@@ -6,7 +6,7 @@ use utils::{
 use crate::{
     buffer::TokenBuffer,
     error::TokenFault,
-    token::{Doc, Token, TokenKind, symbol::Symbol},
+    token::{Doc, Token, TokenKind, keyword::Keyword, symbol::Symbol},
 };
 
 pub struct DocsPosition(usize);
@@ -107,6 +107,27 @@ impl<'src, 'a, F: From<TokenFault>> Cursor<'src, 'a, F> {
     /// Consumes the current token. Never moves past `EndFile`.
     pub fn bump(&mut self) -> Token {
         self.buf.bump()
+    }
+
+    /// Consumes the current token, which the caller has already checked is `expected`. In release this is
+    /// `bump`; in debug it asserts the token, so a wrong assumption is caught at the call site.
+    pub fn bump_expect(&mut self, expected: &TokenKind) -> Token {
+        debug_assert!(
+            self.at(expected),
+            "bump_expect: expected {expected:?}, found {:?}",
+            self.kind()
+        );
+        self.bump()
+    }
+
+    /// [`Cursor::bump_expect`] for a symbol.
+    pub fn bump_symbol(&mut self, symbol: Symbol) -> Token {
+        self.bump_expect(&TokenKind::Symbol(symbol))
+    }
+
+    /// [`Cursor::bump_expect`] for a keyword.
+    pub fn bump_keyword(&mut self, keyword: Keyword) -> Token {
+        self.bump_expect(&TokenKind::Keyword(keyword))
     }
 
     /// Consumes the current token if it is `kind`.
@@ -349,6 +370,23 @@ mod tests {
             assert!(matches!(c.kind(), TokenKind::Ident(_)));
             assert!(c.prev_span().is_none());
             assert!(!c.touches_prev());
+        });
+    }
+
+    #[test]
+    fn bump_expect_consumes_the_expected_token() {
+        with("+ b", |c| {
+            c.bump_symbol(Symbol::Add);
+            assert!(matches!(c.kind(), TokenKind::Ident(_)));
+        });
+    }
+
+    #[test]
+    #[cfg(debug_assertions)]
+    #[should_panic(expected = "bump_expect")]
+    fn bump_expect_asserts_in_debug_when_the_token_differs() {
+        with("a b", |c| {
+            c.bump_symbol(Symbol::Add);
         });
     }
 

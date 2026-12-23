@@ -1,6 +1,7 @@
 use crate::HasCursor;
 use crate::item::import::*;
-use crate::tests::{Run, run};
+use crate::support::Abort;
+use crate::tests::{Run, run, word_after_visibility};
 use ast::{Import, ImportRoot, ImportTarget, Visibility};
 
 /// `crate.a.b`, `.net.*`, `ext.a.{this, x as y}`, ` as alias`: one import in a compact form.
@@ -53,6 +54,9 @@ fn parse(source: &str) -> Outcome {
         left,
     } = run(source, |parser| {
         let mut imports = vec![];
+        if word_after_visibility(source) != "import" {
+            return Err(Abort);
+        }
         import(parser, &mut imports).map(|_| imports)
     });
     Outcome {

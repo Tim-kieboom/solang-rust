@@ -178,7 +178,7 @@ fn contracts<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     while let Some(kind) = contract_start(parser.cursor()) {
         parser.cursor().bump();
         if kind == ContractKind::RequiresDebug {
-            parser.cursor().bump(); // `.`
+            parser.cursor().bump_symbol(Symbol::Dot);
             parser.cursor().bump(); // `debug`
         }
 
@@ -228,7 +228,7 @@ pub(crate) fn visibility_restriction(cursor: &mut FaultCursor) -> AbortResult<Op
         return Ok(None);
     }
 
-    cursor.bump(); // `(`
+    cursor.bump_symbol(Symbol::RoundOpen);
     let visibility = match cursor.bump().kind {
         TokenKind::Keyword(Keyword::Crate) => Visibility::PubCrate,
         TokenKind::Keyword(Keyword::This) => Visibility::PubThis,
@@ -312,7 +312,7 @@ pub(crate) fn where_clause<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     parser: &mut P,
     generics: &mut [Generic],
 ) -> AbortResult<()> {
-    parser.cursor().bump(); // `where`
+    parser.cursor().bump_keyword(Keyword::Where);
     loop {
         let name_span = parser.cursor().span();
         let name = expect_ident(parser.cursor())?;
@@ -380,40 +380,40 @@ pub(super) fn this_parameter(cursor: &mut FaultCursor) -> Option<ParameterThis> 
     let third = get_type(&cursor.nth(3).kind);
     match (base, first, second, third) {
         (THIS, ..) => {
-            cursor.bump(); // `this`
+            cursor.bump_keyword(Keyword::This);
             return Some(ParameterThis { ty, lifetime: None });
         }
         (REF, THIS, ..) => {
-            cursor.bump(); // `&`
-            cursor.bump(); // `this`
+            cursor.bump_symbol(Symbol::And);
+            cursor.bump_keyword(Keyword::This);
             Some(ParameterThis {
                 ty: ty.add(ThisType::HAS_REF),
                 lifetime: None,
             })
         }
         (REF, LIFETIME, THIS, ..) => {
-            cursor.bump(); // `&`
+            cursor.bump_symbol(Symbol::And);
             let lifetime = try_lifetime(cursor);
-            cursor.bump(); // `this`
+            cursor.bump_keyword(Keyword::This);
             Some(ParameterThis {
                 ty: ty.add(ThisType::HAS_REF),
                 lifetime,
             })
         }
         (REF, MUT, THIS, ..) => {
-            cursor.bump(); // `&`
-            cursor.bump(); // `mut`
-            cursor.bump(); // 'this'
+            cursor.bump_symbol(Symbol::And);
+            cursor.bump_keyword(Keyword::Mut);
+            cursor.bump_keyword(Keyword::This);
             Some(ParameterThis {
                 ty: ty.add(ThisType::HAS_REF | ThisType::HAS_MUT),
                 lifetime: None,
             })
         }
         (REF, LIFETIME, MUT, THIS) => {
-            cursor.bump(); // `&`
+            cursor.bump_symbol(Symbol::And);
             let lifetime = try_lifetime(cursor);
-            cursor.bump(); // `mut`
-            cursor.bump(); // 'this'
+            cursor.bump_keyword(Keyword::Mut);
+            cursor.bump_keyword(Keyword::This);
             Some(ParameterThis {
                 ty: ty.add(ThisType::HAS_REF | ThisType::HAS_MUT),
                 lifetime,

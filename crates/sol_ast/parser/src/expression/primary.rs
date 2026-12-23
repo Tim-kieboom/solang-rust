@@ -125,7 +125,7 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
         }
 
         if self.at_view_cast() {
-            self.cursor.bump(); // `&`
+            self.cursor.bump_symbol(Symbol::And);
             let inner = Box::new(TypeNode::Custom(name.str));
             let ty = TypeNode::View {
                 inner,
@@ -335,7 +335,7 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
     #[inline(never)]
     fn cast_of(&mut self, ty: TypeNode, start: utils::span::Span) -> AbortResult<ExpressionId> {
         if self.at_array_cast_use() {
-            self.cursor.bump(); // `.`
+            self.cursor.bump_symbol(Symbol::Dot);
             if self.cursor.nth(1).kind == TokenKind::Keyword(Keyword::For) {
                 let generator = self.bracketed_generator()?;
                 let kind = ExpressionKind::GeneratorCast { ty, generator };
@@ -362,8 +362,8 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
 
     /// `.( [value] )` after the type name: converts `value` into the type, or makes its default value.
     fn cast_use(&mut self, ty: TypeNode, start: utils::span::Span) -> AbortResult<ExpressionId> {
-        self.cursor.bump(); // `.`
-        self.cursor.bump(); // `(`
+        self.cursor.bump_symbol(Symbol::Dot);
+        self.cursor.bump_symbol(Symbol::RoundOpen);
         let value = if self.cursor.eat_symbol(Symbol::RoundClose) {
             None
         } else {
@@ -399,8 +399,8 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
     /// `[for [i,] el in xs => body]` or `[for xs]`, at the `[`.
     #[inline(never)]
     fn bracketed_generator(&mut self) -> AbortResult<ast::Generator> {
-        self.cursor.bump(); // `[`
-        self.cursor.bump(); // `for`
+        self.cursor.bump_symbol(Symbol::SquareOpen);
+        self.cursor.bump_keyword(Keyword::For);
         let generator = if self.foreach_head_follows() {
             let ForKind::Foreach {
                 index,
@@ -561,7 +561,7 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
 
     /// `if condition block [else (if | block)]`, at the `if`.
     fn if_expression(&mut self) -> AbortResult<If> {
-        self.cursor.bump(); // `if`
+        self.cursor.bump_keyword(Keyword::If);
         let condition = self.with_struct_literals(StructLiterals::Forbidden, expression)?;
         let then = block(self)?;
 
@@ -586,7 +586,7 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
 
     /// `for [head] [limit expression] block`, at the `for`.
     fn for_expression(&mut self) -> AbortResult<For> {
-        self.cursor.bump(); // `for`
+        self.cursor.bump_keyword(Keyword::For);
 
         let kind = if self.at_endless_loop_head() {
             ForKind::Loop

@@ -1,5 +1,8 @@
+use crate::HasCursor;
 use crate::expression::match_expression::*;
+use crate::support::Abort;
 use crate::tests::{Run, run, show, show_match_pattern};
+use tokenizer::token::{TokenKind, keyword::Keyword};
 
 struct Outcome {
     shown: String,
@@ -13,6 +16,9 @@ fn parse(source: &str) -> Outcome {
         faults,
         left,
     } = run(source, |parser| {
+        if !parser.cursor().at(&TokenKind::Keyword(Keyword::Match)) {
+            return Err(Abort);
+        }
         match_expression(parser).map(|node| {
             let mut parts = vec![show(&parser.exprs, node.subject)];
             for arm in node.arms.iter() {

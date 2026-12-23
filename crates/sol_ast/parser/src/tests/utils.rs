@@ -830,3 +830,21 @@ fn this_parameter_text(signature: &ast::InnerFunctionSignature) -> Option<String
     };
     Some(format!("{reference}{mutable}this"))
 }
+
+/// The first word of `source` after an optional visibility (`pub`, `pub(crate)`): the keyword an item
+/// parser must be called at. Harnesses use it so a truncated source never calls a parser it does not belong to.
+pub fn word_after_visibility(source: &str) -> &str {
+    let mut rest = source.trim_start();
+    if let Some(after) = rest.strip_prefix("pub") {
+        rest = after.trim_start();
+        if rest.starts_with('(') {
+            // an unclosed `pub(crate` ends at the first space
+            let end = rest.find([')', ' ']).map_or(rest.len(), |at| at + 1);
+            rest = &rest[end..];
+        }
+    }
+    rest.trim_start()
+        .split(|c: char| !c.is_alphanumeric() && c != '_')
+        .next()
+        .unwrap_or("")
+}

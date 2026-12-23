@@ -296,9 +296,9 @@ fn tuple_item<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
     Ok(TupleItem::Named(TupleField { name, ty }))
 }
 
-/// `[3]T`, `[_]T`, `[]T`, `[&]T`, `[&mut]T`, `[dyn]T`
+/// `[3]T`, `[_]T`, `[..]T`, `[]T`, `[&]T`, `[&mut]T`, `[dyn]T`
 fn array<'source, 'sinks, P: HasCursor<'source, 'sinks>>(parser: &mut P) -> AbortResult<TypeNode> {
-    parser.cursor().bump(); // `[`
+    parser.cursor().bump_symbol(Symbol::SquareOpen);
     let mut lifetime = None;
     let kind = match parser.cursor().kind().clone() {
         TokenKind::Symbol(Symbol::SquareClose) => ArrayKind::NoLen,

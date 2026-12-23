@@ -1,5 +1,6 @@
 use crate::item::declaration::*;
-use crate::tests::{Run, run};
+use crate::support::Abort;
+use crate::tests::{Run, run, word_after_visibility};
 
 struct Outcome {
     shown: Vec<String>,
@@ -16,16 +17,14 @@ fn parse(source: &str) -> Outcome {
         left,
     } = run(source, |parser| {
         let mut declare = vec![];
-        if source.contains("struct ") {
-            struct_declaration(parser, &mut declare)
-        } else if source.contains("union ") {
-            union_declaration(parser, &mut declare)
-        } else if source.contains("type ") {
-            type_declaration(parser, &mut declare)
-        } else if source.contains("trait ") {
-            trait_declaration(parser, &mut declare)
-        } else {
-            enum_declaration(parser, &mut declare)
+        // each entry point is called at its own keyword, as the real dispatcher does
+        match word_after_visibility(source) {
+            "struct" => struct_declaration(parser, &mut declare),
+            "union" => union_declaration(parser, &mut declare),
+            "type" => type_declaration(parser, &mut declare),
+            "trait" => trait_declaration(parser, &mut declare),
+            "enum" => enum_declaration(parser, &mut declare),
+            _ => Err(Abort),
         }
         .map(|_| {
             declare

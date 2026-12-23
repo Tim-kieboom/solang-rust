@@ -29,7 +29,7 @@ use super::expression;
 pub(crate) fn match_expression<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
     parser: &mut P,
 ) -> AbortResult<Match> {
-    parser.cursor().bump(); // `match`
+    parser.cursor().bump_keyword(Keyword::Match);
     let subject = parser.with_struct_literals(StructLiterals::Forbidden, expression)?;
     expect_symbol(parser.cursor(), Symbol::CurlyOpen)?;
     let arms = parser.with_struct_literals(StructLiterals::Allowed, match_arms);
@@ -259,7 +259,7 @@ fn prefixed_pattern<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
         return Ok(Spanned::new(kind, span_since(parser.cursor(), start)));
     }
 
-    cursor.bump(); // `&`
+    cursor.bump_symbol(Symbol::And);
     let mutable = cursor.eat(&TokenKind::Keyword(Keyword::Mut));
     let pattern = Box::new(alternative(parser)?);
     let kind = MatchPatternKind::Ref { mutable, pattern };
@@ -320,7 +320,7 @@ fn pattern_fields<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
         }
 
         let name = expect_ident(parser.cursor())?;
-        parser.cursor().bump(); // `:`
+        parser.cursor().bump_symbol(Symbol::Colon);
         let cursor = parser.cursor();
         let bare = cursor.at_symbol(Symbol::Comma) || cursor.at_symbol(Symbol::RoundClose);
         let pattern = if bare {
