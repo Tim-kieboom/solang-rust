@@ -138,9 +138,8 @@ fn reexport_visible(
 
 /// The `pub import`s of a package: what it offers other packages.
 fn reexports(map: &DefMap, package: PackageIndex) -> impl Iterator<Item = &ImportRecord> {
-    map.imports().iter().filter(move |record| {
-        record.package == package && record.import.visibility != Visibility::Private
-    })
+    map.imports_in(package)
+        .filter(|record| record.import.visibility != Visibility::Private)
 }
 
 pub(crate) struct Lookup<'crates> {
@@ -186,9 +185,8 @@ impl<'crates> Lookup<'crates> {
         }
 
         let records = || {
-            map.imports()
-                .iter()
-                .filter(|record| record.file == from.file && record.package == from.package)
+            map.imports_in(from.package)
+                .filter(|record| record.file == from.file)
         };
 
         for record in records() {

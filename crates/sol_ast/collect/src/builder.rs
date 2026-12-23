@@ -30,6 +30,7 @@ impl DefMapBuilder {
                 packages: vec![],
                 definitions: vec![],
                 imports: vec![],
+                imports_by_package: HashMap::new(),
                 impls: vec![],
                 unattached: vec![],
                 names: HashMap::new(),
@@ -157,6 +158,12 @@ impl DefMapBuilder {
     }
 
     pub fn add_import(&mut self, package: PackageIndex, file: FileId, import: Import) {
+        let index = self.map.imports.len();
+        self.map
+            .imports_by_package
+            .entry(package)
+            .or_default()
+            .push(index);
         self.map.imports.push(ImportRecord {
             package,
             file,

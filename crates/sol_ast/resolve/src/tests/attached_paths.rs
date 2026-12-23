@@ -165,23 +165,6 @@ fn an_attached_method_without_a_modifier_is_visible_in_its_package_and_not_in_an
 }
 
 #[test]
-fn a_variant_wins_over_an_attached_method_of_the_same_name() {
-    let (crates, s, method, attached) = with_method("Shape", "Circle", Pub);
-
-    let resolved = resolve(
-        &crates,
-        &attached,
-        s.viewer_main(),
-        PathRoot::Name,
-        &["Shape", "Circle"],
-    )
-    .expect("resolves");
-
-    assert_eq!(resolved.res, Res::Definition(s.circle));
-    assert_ne!(resolved.res, Res::Definition(method));
-}
-
-#[test]
 fn what_follows_an_attached_method_is_the_tail() {
     let (crates, s, method, attached) = with_method("Point", "length", Pub);
 

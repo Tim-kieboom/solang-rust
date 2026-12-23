@@ -36,6 +36,10 @@ define_tagged_enum! {
             "`{name}` is also a method of `{receiver}` in the standard library: this one is used here, rename it if you did not mean to replace the standard one"
         )]
         ShadowsStandardMethod { receiver: Box<str>, name: Box<str> },
+        /// A member of a type that is written in another package of its crate, with the name of one it has already
+        /// (O147: `DuplicateItem` covers members; collect checks the ones of one package).
+        #[error("`{name}` is already a member of this type")]
+        DuplicateItem { name: Box<str>, first: Box<Span> },
         #[error("importing `{name}` leads back to this import without ever reaching a declaration")]
         ImportCycle { name: Box<str> },
     }

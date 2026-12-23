@@ -217,3 +217,16 @@ fn disk_lists_a_symlink_as_a_link_and_skips_other_entries() {
         ]
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn disk_does_not_call_a_link_to_a_folder_a_folder() {
+    use std::os::unix::fs::symlink;
+
+    let krate = TemporaryCrate::new();
+    krate.file("real/inner.sol", "");
+    symlink(krate.path().join("real"), krate.path().join("link")).expect("symlink");
+
+    assert!(DiskFileSystem.is_folder(&krate.path().join("real")));
+    assert!(!DiskFileSystem.is_folder(&krate.path().join("link")));
+}

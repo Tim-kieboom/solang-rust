@@ -13,8 +13,13 @@ impl FileSystem for DiskFileSystem {
     fn list(&self, folder: &Path) -> io::Result<Vec<Entry>> {
         let mut entries = vec![];
         for entry in fs::read_dir(folder)? {
-            let entry = entry?;
-            let file_type = entry.file_type()?;
+            // one entry that cannot be read (removed meanwhile, no permission) is not the whole folder
+            let Ok(entry) = entry else {
+                continue;
+            };
+            let Ok(file_type) = entry.file_type() else {
+                continue;
+            };
 
             let kind = if file_type.is_symlink() {
                 EntryKind::Link
@@ -39,7 +44,8 @@ impl FileSystem for DiskFileSystem {
     }
 
     fn is_folder(&self, path: &Path) -> bool {
-        path.is_dir()
+        // a link to a folder is not a folder: links are never followed (see `discover`)
+        fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_dir())
     }
 
     fn canonicalize(&self, path: &Path) -> io::Result<PathBuf> {

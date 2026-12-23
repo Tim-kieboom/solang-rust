@@ -727,3 +727,83 @@ fn an_alias_that_leads_back_to_itself_is_unresolved_not_an_endless_loop() {
 
     assert!(faults[0].kind.tag() == ResolveFaultTag::UnresolvedType);
 }
+
+fn two_methods(first: &str, second: &str) -> Vec<ResolveFault> {
+    let (crates, s, _) = standard_with(vec![], |lab, s| {
+        lab.import(
+            s.root,
+            s.other,
+            import_items(
+                s.other,
+                1,
+                Private,
+                Root::Crate,
+                &["shapes"],
+                &[("Point", None)],
+            ),
+        );
+        for name in [first, second] {
+            lab.unattached(
+                custom("Point"),
+                "Point",
+                DefKind::Method,
+                name,
+                s.root,
+                s.other,
+                Pub,
+            );
+        }
+    });
+
+    attach(&crates, s.krate).1
+}
+
+#[test]
+fn a_method_repeated_on_a_type_of_another_package_is_a_duplicate_item() {
+    let faults = two_methods("length", "length");
+
+    assert_eq!(faults.len(), 1, "{:?}", faults);
+    assert_eq!(faults[0].kind.tag(), ResolveFaultTag::DuplicateItem);
+}
+
+#[test]
+fn two_methods_with_different_names_on_a_type_of_another_package_are_fine() {
+    assert!(two_methods("length", "width").is_empty());
+}
+
+#[test]
+fn a_method_with_the_name_of_a_variant_of_a_type_of_another_package_is_a_duplicate_item() {
+    let (crates, s, _) = standard_with(vec![], |lab, s| {
+        lab.import(
+            s.root,
+            s.other,
+            import_items(
+                s.other,
+                1,
+                Private,
+                Root::Crate,
+                &["shapes"],
+                &[("Shape", None)],
+            ),
+        );
+        lab.unattached(
+            custom("Shape"),
+            "Shape",
+            DefKind::Method,
+            "Circle",
+            s.root,
+            s.other,
+            Pub,
+        );
+    });
+
+    let faults = attach(&crates, s.krate).1;
+
+    assert_eq!(
+        faults.len(),
+        1,
+        "{:?}",
+        faults.iter().map(|f| f.kind.tag()).collect::<Vec<_>>()
+    );
+    assert_eq!(faults[0].kind.tag(), ResolveFaultTag::DuplicateItem);
+}

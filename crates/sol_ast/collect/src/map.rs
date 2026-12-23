@@ -83,6 +83,8 @@ pub struct DefMap {
     pub(crate) packages: Vec<Package>,
     pub(crate) definitions: Vec<Definition>,
     pub(crate) imports: Vec<ImportRecord>,
+    /// Indexes into `imports`, per package, so a lookup does not read the imports of every other package.
+    pub(crate) imports_by_package: HashMap<PackageIndex, Vec<usize>>,
     pub(crate) impls: Vec<DefId>,
     pub(crate) unattached: Vec<UnattachedMember>,
     pub(crate) names: HashMap<NameKey, HashMap<SharedStr, Vec<DefId>>>,
@@ -167,6 +169,15 @@ impl DefMap {
 
     pub fn imports(&self) -> &[ImportRecord] {
         &self.imports
+    }
+
+    /// The imports written in `package`, in source order.
+    pub fn imports_in(&self, package: PackageIndex) -> impl Iterator<Item = &ImportRecord> {
+        self.imports_by_package
+            .get(&package)
+            .into_iter()
+            .flatten()
+            .map(|index| &self.imports[*index])
     }
 
     /// The impl blocks, in id order. They are in no namespace. Collect does not record the impl blocks of a

@@ -122,6 +122,16 @@ impl<'crates> Resolver<'crates> {
             };
             match self.attach_one(map, definition, unattached) {
                 Ok((attachment, receiver)) => {
+                    if let Some(first) =
+                        earlier_member(map, &attached, &attachment.owner, definition)
+                    {
+                        let kind = ResolveFaultKind::DuplicateItem {
+                            name: definition.name.to_string().into_boxed_str(),
+                            first: Box::new(first.span),
+                        };
+                        faults.push(ResolveFault::new_error(kind, definition.span).into());
+                        continue;
+                    }
                     if let Some((standard_map, standard_attached)) = standard {
                         let shadowed = self.standard_methods(
                             standard_map,
@@ -353,4 +363,32 @@ fn receiver_text(definition: &Definition) -> Option<String> {
         .filter(|segment| segment.kind != SegmentKind::Package)
         .map(|segment| segment.name.to_string())
         .filter(|text| !text.is_empty())
+}
+
+/// The member of `owner` that `definition` repeats: one this crate attached before, or (for a type of this crate)
+/// one the type has in its own package. Fields and casts have no name to clash with (a field and a method of one name
+/// is `FieldMethodClash`, later).
+fn earlier_member<'map>(
+    map: &'map DefMap,
+    attached: &Attached,
+    owner: &Owner,
+    definition: &Definition,
+) -> Option<&'map Definition> {
+    if definition.kind == DefKind::Cast {
+        return None;
+    }
+
+    let own: &[DefId] = match owner {
+        Owner::Definition(id) if id.krate == map.krate() => map.members_of(*id),
+        _ => &[],
+    };
+    own.iter()
+        .copied()
+        .chain(attached.members_of(owner))
+        .filter_map(|id| map.definition(id))
+        .find(|member| {
+            member.id != definition.id
+                && member.name == definition.name
+                && !matches!(member.kind, DefKind::Cast | DefKind::Field)
+        })
 }
