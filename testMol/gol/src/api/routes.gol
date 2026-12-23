@@ -30,7 +30,7 @@ async upload(store Store, req Request) Response {
             200, 
             json.toString(&report.summary).Err{ 
                 return Response.status(500) 
-            }
+            },
         ),   
         Err(.BadLine(fault)) => Response.text(422, f"{fault}"),
         Err(.UnknownSite(name:)) => Response.text(404, f"no site `{name}`"),
