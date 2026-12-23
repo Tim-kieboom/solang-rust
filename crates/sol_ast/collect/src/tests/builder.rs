@@ -277,6 +277,7 @@ fn imports_are_kept_with_their_file_and_package() {
     let package = fixture.package("src");
     let file = fixture.file("src/main.sol");
     let import = Import {
+        attributes: Default::default(),
         visibility: Visibility::Private,
         root: ImportRoot::Crate,
         segments: Arr::new(),

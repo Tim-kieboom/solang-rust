@@ -21,12 +21,13 @@ pub(crate) use import::import;
 use ast::{Attribute, FaultKind, Import, StatementId};
 use tokenizer::token::DocKind;
 use tokenizer::token::keyword::Keyword;
-use utils::span::Span;
+use utils::{collections::array::Arr, span::Span};
 
 use crate::statement::{DeclareScope, declare};
 use crate::{
     Abort, AbortResult, FaultCursor, Progress, Scope, StatementHost, StatementStart,
-    at_inner_attribute, attribute, attributes, fault_at, fault_here, recover_item, statement_start,
+    at_inner_attribute, attribute, attributes, fault_at, fault_here, recover_item, report_unplaced,
+    statement_start,
 };
 
 #[inline]
@@ -53,9 +54,19 @@ pub(crate) fn item<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     let written = leading_attributes(parser)?;
 
     let before = items.statements.len();
+    let imports_before = items.imports.len();
     item_without_docs(parser, items)?;
     if let Some(first) = items.statements.get(before) {
-        parser.add_attributes(*first, written);
+        if !parser.add_attributes(*first, written.clone()) {
+            report_unplaced(parser, &written);
+        }
+    } else if items.imports.len() == imports_before {
+        report_unplaced(parser, &written);
+    } else {
+        // an `import` is not a statement: each import it makes carries the attributes
+        for import in &mut items.imports[imports_before..] {
+            import.attributes = Arr::from_vec(written.clone());
+        }
     }
 
     Ok(())

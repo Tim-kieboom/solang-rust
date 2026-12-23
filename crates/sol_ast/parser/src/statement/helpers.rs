@@ -9,7 +9,7 @@ use utils::{
     span::Span,
 };
 
-use crate::{AbortResult, ExpressionHost, FaultCursor, fault_here};
+use crate::{AbortResult, ExpressionHost, FaultCursor, fault_at, fault_here};
 
 pub(super) const PUB: TokenKind = TokenKind::Keyword(Keyword::Pub);
 
@@ -146,4 +146,23 @@ pub(super) fn is_place(kind: &ExpressionKind) -> bool {
             | ExpressionKind::Index { .. }
             | ExpressionKind::Deref(_)
     )
+}
+
+/// Reports the first of `written` as a fault: the item or statement after it cannot carry attributes (an
+/// expression, an `import`, ..), and an attribute is never dropped without a word. A doc is
+/// `MisplacedDoc`, anything else `MisplacedAttribute`.
+pub(crate) fn report_unplaced<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
+    parser: &mut P,
+    written: &[Attribute],
+) {
+    let Some(first) = written.first() else {
+        return;
+    };
+
+    let kind = if first.is_doc() {
+        FaultKind::MisplacedDoc
+    } else {
+        FaultKind::MisplacedAttribute
+    };
+    _ = fault_at(parser.cursor(), kind, first.span);
 }

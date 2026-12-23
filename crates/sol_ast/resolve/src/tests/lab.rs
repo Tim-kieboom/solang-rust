@@ -167,6 +167,7 @@ fn import(
     alias: Option<&str>,
 ) -> Import {
     Import {
+        attributes: Default::default(),
         visibility,
         root: import_root(file, root, at),
         segments: Arr::from_vec(path.iter().map(|name| ident(file, name, at)).collect()),

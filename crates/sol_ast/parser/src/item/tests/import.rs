@@ -346,6 +346,7 @@ fn the_visibility_does_not_leak_into_the_imports_before_it() {
     let Run { result, .. } = run("import crate.b", |parser| {
         let mut imports = vec![];
         let before = ast::Import {
+            attributes: utils::collections::array::Arr::new(),
             visibility: Visibility::Pub,
             root: ImportRoot::Crate,
             segments: utils::collections::array::Arr::new(),

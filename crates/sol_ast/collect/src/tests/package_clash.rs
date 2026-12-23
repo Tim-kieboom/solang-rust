@@ -26,6 +26,7 @@ fn import(
         .map(|first| first.span)
         .unwrap_or_else(Span::new_error);
     Import {
+        attributes: Default::default(),
         visibility: Visibility::Private,
         root,
         segments: Arr::from_vec(segments),

@@ -198,6 +198,7 @@ fn import_chain<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
         && !nested.is_empty();
     if !only_nested {
         imports.push(Import {
+            attributes: Arr::new(),
             visibility: Visibility::Private,
             root,
             segments: Arr::from_vec(segments),

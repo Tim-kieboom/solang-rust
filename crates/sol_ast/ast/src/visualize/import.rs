@@ -5,6 +5,7 @@ use crate::{
 
 impl Visualize<Visualizer<'_>> for Import {
     fn visualize(&self, v: &mut Visualizer<'_>) {
+        v.attributes(&self.attributes);
         write_import(v, self);
     }
 }

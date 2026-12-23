@@ -1,10 +1,13 @@
 use tokenizer::token::Ident;
 
-use crate::Visibility;
+use crate::{Attribute, Visibility};
 use utils::{collections::array::Arr, span::Span};
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Import {
+    /// `#[if(test)] import ..` (GRAMMAR 5.11): the attributes and docs in front of it. An `import (..)` with
+    /// several paths is several imports, and each carries them.
+    pub attributes: Arr<Attribute>,
     /// `pub import ..` re-exports the path: who can see it through this package.
     pub visibility: Visibility,
     pub root: ImportRoot,

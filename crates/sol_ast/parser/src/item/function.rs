@@ -22,7 +22,7 @@ use crate::{
 
 pub(crate) use super::function_helpers::*;
 use super::implementation::impl_definition;
-use crate::{StructLiterals, leading_attributes};
+use crate::{StructLiterals, leading_attributes, report_unplaced};
 
 /// A function that is not a method: `[vis] [mod] name [generics] (params) [type] [where] body`.
 pub(crate) fn function<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
@@ -520,7 +520,10 @@ pub(crate) fn method_block_member<'source, 'sinks, P: StatementHost<'source, 'si
 ) -> AbortResult<StatementId> {
     let attributes = leading_attributes(parser)?;
     let member = method_block_item(parser, receiver)?;
-    parser.add_attributes(member, attributes);
+    if !parser.add_attributes(member, attributes.clone()) {
+        report_unplaced(parser, &attributes);
+    }
+
     Ok(member)
 }
 

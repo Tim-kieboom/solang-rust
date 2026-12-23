@@ -162,3 +162,27 @@ fn comments_between_attributes_are_ignored() {
         "#[a]\n#[b]\nf() none {}"
     );
 }
+
+#[test]
+fn an_import_takes_attributes_and_docs() {
+    // GRAMMAR 5.11 (`#[if(test)] import ..`, O30): they were dropped without a word
+    assert_eq!(
+        ok("#[if(test)]\nimport crate.a\nf() {}"),
+        "#[if(test)]\nimport crate.a\nf() none {}"
+    );
+    assert_eq!(
+        ok("#[x]\nimport crate.a.{b, c}\nf() {}"),
+        "#[x]\nimport crate.a.{b, c}\nf() none {}"
+    );
+    // a group of paths is several imports, and each carries the attributes
+    assert_eq!(
+        ok("#[x]\nimport (\n crate.a\n crate.b\n)\nf() {}"),
+        "#[x]\nimport crate.a\n#[x]\nimport crate.b\nf() none {}"
+    );
+    assert!(faults_of("/// docs\nimport std.io\nf() {}").is_empty());
+}
+
+#[test]
+fn an_import_without_an_attribute_is_fine() {
+    assert!(faults_of("import std.io\nf() {}").is_empty());
+}

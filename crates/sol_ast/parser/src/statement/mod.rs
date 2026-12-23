@@ -50,16 +50,8 @@ pub(crate) fn statement<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
 
     let written = leading_attributes(parser)?;
     let id = parser.nested(parse)?;
-    if let Some(first) = written.first() {
-        let kind = if first.is_doc() {
-            FaultKind::MisplacedDoc
-        } else {
-            FaultKind::MisplacedAttribute
-        };
-        let span = first.span;
-        if !parser.add_attributes(id, written) {
-            _ = fault_at(parser.cursor(), kind, span);
-        }
+    if !written.is_empty() && !parser.add_attributes(id, written.clone()) {
+        report_unplaced(parser, &written);
     }
 
     Ok(id)

@@ -116,6 +116,7 @@ impl Builder {
     fn import(&mut self, root: ImportRoot, segments: &[&str], target: ImportTarget) -> Import {
         let segments: Vec<Ident> = segments.iter().map(|s| self.ident(s)).collect();
         Import {
+            attributes: Default::default(),
             visibility: Visibility::Private,
             root,
             segments: Arr::from_vec(segments),
