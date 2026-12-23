@@ -134,6 +134,89 @@ fn the_same_item_through_two_globs_is_not_ambiguous() {
     assert_eq!(found.expect("resolves"), definition(s.area));
 }
 
+// ---- re-exported globs (review R1, R2) ----
+
+/// A package `hub` whose `pub import`s are `exports`, imported by name into `main`: `import .hub.{connect}`.
+/// `net` and `shapes` each define a `connect`; the result is what `connect` means to `main`.
+fn through_hub(
+    exports: impl FnOnce(
+        &mut super::lab::Lab,
+        &super::lab::Standard,
+        collect::PackageIndex,
+        utils::span::FileId,
+    ),
+) -> (crate::Crates, super::lab::Standard, collect::DefId) {
+    let (crates, s, own) = standard_with(vec![], |lab, s| {
+        let own = lab.define(DefKind::Function, "connect", s.shapes, s.b, Pub);
+        let hub = lab.package("src/hub");
+        let file = lab.file("src/hub/h.sol");
+        exports(lab, s, hub, file);
+        lab.import(
+            s.root,
+            s.main,
+            import_items(
+                s.main,
+                1,
+                Private,
+                Root::Crate,
+                &["hub"],
+                &[("connect", None)],
+            ),
+        );
+        own
+    });
+    (crates, s, own)
+}
+
+#[test]
+fn a_re_exported_explicit_name_wins_over_a_re_exported_glob_written_before_it() {
+    let (crates, s, own) = through_hub(|lab, s, hub, file| {
+        lab.import(hub, file, import_glob(file, 1, Pub, Root::Crate, &["net"]));
+        lab.import(
+            hub,
+            file,
+            import_items(file, 2, Pub, Root::Crate, &["shapes"], &[("connect", None)]),
+        );
+        let _ = s;
+    });
+
+    let found = look_up(&crates, &s.viewer_main(), Slot::Value, "connect");
+
+    assert_eq!(found.expect("resolves"), definition(own));
+    assert_ne!(definition(own), definition(s.connect));
+}
+
+#[test]
+fn two_re_exported_globs_with_different_items_of_one_name_are_ambiguous() {
+    let (crates, s, _) = through_hub(|lab, _, hub, file| {
+        lab.import(hub, file, import_glob(file, 1, Pub, Root::Crate, &["net"]));
+        lab.import(
+            hub,
+            file,
+            import_glob(file, 2, Pub, Root::Crate, &["shapes"]),
+        );
+    });
+
+    let found = look_up(&crates, &s.viewer_main(), Slot::Value, "connect");
+
+    assert_eq!(
+        found.expect_err("ambiguous").kind.tag(),
+        ResolveFaultTag::AmbiguousName
+    );
+}
+
+#[test]
+fn the_same_item_through_two_re_exported_globs_is_not_ambiguous() {
+    let (crates, s, _) = through_hub(|lab, _, hub, file| {
+        lab.import(hub, file, import_glob(file, 1, Pub, Root::Crate, &["net"]));
+        lab.import(hub, file, import_glob(file, 2, Pub, Root::Crate, &["net"]));
+    });
+
+    let found = look_up(&crates, &s.viewer_main(), Slot::Value, "connect");
+
+    assert_eq!(found.expect("resolves"), definition(s.connect));
+}
+
 // ---- cycles ----
 
 /// Packages `a` and `b` that re-export from each other.

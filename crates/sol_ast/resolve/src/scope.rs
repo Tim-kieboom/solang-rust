@@ -279,16 +279,15 @@ impl<'crates> Lookup<'crates> {
             hidden |= !named.is_empty();
         }
 
-        for record in map
-            .imports()
-            .iter()
-            .filter(|record| record.package == package)
-        {
-            let visibility = record.import.visibility;
-            if visibility == Visibility::Private {
-                continue;
-            }
-            let visible = reexport_visible(visibility, map.krate(), package, viewer);
+        let records = || {
+            map.imports().iter().filter(|record| {
+                record.package == package && record.import.visibility != Visibility::Private
+            })
+        };
+
+        // an explicit re-export beats a glob re-export, wherever each is written
+        for record in records() {
+            let visible = reexport_visible(record.import.visibility, map.krate(), package, viewer);
             let importer = viewer_of(record, map.krate());
 
             for binding in explicit_bindings(&record.import) {
@@ -302,14 +301,31 @@ impl<'crates> Lookup<'crates> {
                     hidden = true;
                 }
             }
+        }
 
-            if matches!(record.import.target, ImportTarget::Glob) && visible {
-                let (target_map, target) = self.glob_target(&importer, record)?;
-                match self.exported(target_map, target, slot, name, &importer, Edge::Glob, span)? {
-                    Found::Res(res) => return Ok(Found::Res(res)),
-                    Found::Hidden => hidden = true,
-                    Found::Missing => {}
-                }
+        // then the globs: two different items of one name are ambiguous, as in `scope`
+        let mut through_globs: Vec<Res> = vec![];
+        for record in records() {
+            let visible = reexport_visible(record.import.visibility, map.krate(), package, viewer);
+            if !matches!(record.import.target, ImportTarget::Glob) || !visible {
+                continue;
+            }
+            let importer = viewer_of(record, map.krate());
+            let (target_map, target) = self.glob_target(&importer, record)?;
+            match self.exported(target_map, target, slot, name, &importer, Edge::Glob, span)? {
+                Found::Res(res) if !through_globs.contains(&res) => through_globs.push(res),
+                Found::Res(_) | Found::Missing => {}
+                Found::Hidden => hidden = true,
+            }
+        }
+        match through_globs.as_slice() {
+            [] => {}
+            [only] => return Ok(Found::Res(*only)),
+            _ => {
+                return Err(fault(
+                    ResolveFaultKind::AmbiguousName { name: boxed(name) },
+                    span,
+                ));
             }
         }
 
