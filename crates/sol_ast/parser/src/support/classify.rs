@@ -241,6 +241,8 @@ fn skip_prefix(cursor: &mut FaultCursor) -> Option<usize> {
                 }
             }
             TokenKind::Keyword(Keyword::Mut | Keyword::Const) => i += 1,
+            // `async name(..)`; `async Fn{..}` is classified as an expression after the prefix
+            TokenKind::Keyword(Keyword::Async) => i += 1,
             _ => return Some(i),
         }
     }

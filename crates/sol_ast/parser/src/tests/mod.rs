@@ -1,4 +1,5 @@
 mod assignment;
+mod asynchronous;
 mod attributes;
 mod continuation;
 mod destructuring;

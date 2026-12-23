@@ -52,6 +52,9 @@ impl<'a> Visualizer<'a> {
             crate::TypeModifier::Immut => self.write("immut "),
             crate::TypeModifier::Comptime => self.write("const "),
         }
+        if signature.is_async {
+            self.write("async ");
+        }
 
         // `int.name(this, a int)` for methods, `name(a int)` otherwise
         let mut this = ParameterThis::default();

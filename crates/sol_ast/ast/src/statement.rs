@@ -65,6 +65,8 @@ pub struct InnerFunctionSignature {
     pub name: Ident,
     pub kind: FunctionKind,
     pub modifier: TypeModifier,
+    /// `async name(..)` (GRAMMAR 5.22)
+    pub is_async: bool,
     /// `<'a, 'b: 'a, T>`: the lifetimes come first
     pub lifetimes: Arr<LifetimeParameter>,
     pub generics: Arr<Generic>,

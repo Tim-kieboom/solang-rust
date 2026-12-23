@@ -105,6 +105,22 @@ impl Visualize<Visualizer<'_>> for Expression {
                 v.operand(*value);
                 v.write("?");
             }
+            ExpressionKind::Await(value) => {
+                v.operand(*value);
+                v.write(".await");
+            }
+            ExpressionKind::Task { blocking, body } => {
+                v.write(if *blocking { "task.blocking " } else { "task " });
+                v.body(*body);
+            }
+            ExpressionKind::Spawn { parallel, body } => {
+                v.write(if *parallel {
+                    "spawn.parallel "
+                } else {
+                    "spawn "
+                });
+                v.body(*body);
+            }
             ExpressionKind::Variant { name, args } => {
                 v.write(".");
                 v.write(name.as_str());
@@ -151,7 +167,18 @@ impl Visualize<Visualizer<'_>> for Expression {
                 v.generator(generator);
                 v.write("]");
             }
-            ExpressionKind::Closure { params, body } => {
+            ExpressionKind::Closure {
+                params,
+                body,
+                is_async,
+                is_move,
+            } => {
+                if *is_async {
+                    v.write("async ");
+                }
+                if *is_move {
+                    v.write("move ");
+                }
                 v.write("Fn");
                 v.closure_block(params.as_deref(), *body);
             }
@@ -623,6 +650,7 @@ impl<'a> Visualizer<'a> {
             ExpressionKind::Is { value, .. } => self.has_bare_struct_literal(*value),
             ExpressionKind::Deref(value)
             | ExpressionKind::Try(value)
+            | ExpressionKind::Await(value)
             | ExpressionKind::Copy(value) => self.has_bare_struct_literal(*value),
             ExpressionKind::Field { target, .. } | ExpressionKind::Index { target, .. } => {
                 self.has_bare_struct_literal(*target)

@@ -434,6 +434,7 @@ fn function_with_visibility(
             return_type,
             generics: Arr::new(),
             modifier: TypeModifier::Mut,
+            is_async: false,
             parameters: Arr::from_vec(parameter),
             visibility,
         }

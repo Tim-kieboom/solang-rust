@@ -127,6 +127,22 @@ pub enum ExpressionKind {
     Closure {
         params: Option<Arr<crate::DeclarePattern>>,
         body: BodyId,
+        /// `async Fn{..}` (GRAMMAR 5.22)
+        is_async: bool,
+        /// `move Fn{..}` (GRAMMAR 5.25)
+        is_move: bool,
+    },
+    /// `value.await` (GRAMMAR 5.22)
+    Await(ExpressionId),
+    /// `task { .. }` and `task.blocking { .. }`: a structured scope (GRAMMAR 5.22)
+    Task {
+        blocking: bool,
+        body: BodyId,
+    },
+    /// `spawn { .. }` and `spawn.parallel { .. }`: concurrent work, the value is a `Task<T>` (GRAMMAR 5.22)
+    Spawn {
+        parallel: bool,
+        body: BodyId,
     },
     /// `(1, "a")`, or `(1,)`
     Tuple(Arr<ExpressionId>),

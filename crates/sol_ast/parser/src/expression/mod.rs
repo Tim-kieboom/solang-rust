@@ -45,6 +45,9 @@ pub(crate) fn starts_expression(kind: &TokenKind) -> bool {
                 | Keyword::If
                 | Keyword::For
                 | Keyword::Match
+                | Keyword::Async
+                | Keyword::Task
+                | Keyword::Spawn
         ),
         TokenKind::Symbol(symbol) => matches!(
             symbol,
@@ -257,6 +260,17 @@ pub(crate) fn postfix<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
             Symbol::Dot if at_variant_block => variant_access(parser, base, false)?,
             Symbol::ThinArrow if at_variant_block => variant_access(parser, base, true)?,
             Symbol::Dot => {
+                if cursor.nth(1).kind == TokenKind::Keyword(Keyword::Await) {
+                    let start = parser.span_of(base);
+                    parser.cursor().bump_symbol(Symbol::Dot);
+                    let end = parser.cursor().bump_keyword(Keyword::Await).span;
+                    base = parser.alloc_expression(Spanned::new(
+                        ExpressionKind::Await(base),
+                        start.combine(end),
+                    ));
+                    continue;
+                }
+
                 let follows = &cursor.nth(1).kind;
                 let is_member = matches!(
                     follows,

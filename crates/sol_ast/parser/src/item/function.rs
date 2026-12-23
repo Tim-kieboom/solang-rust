@@ -41,8 +41,9 @@ pub(crate) fn function<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     }
 
     let modifier = function_modifier(parser.cursor());
+    let is_async = parser.cursor().eat(&TokenKind::Keyword(Keyword::Async));
     let name = expect_ident(parser.cursor())?;
-    function_rest(parser, start, visibility, modifier, name, None)
+    function_rest(parser, start, visibility, modifier, is_async, name, None)
 }
 
 /// `[vis] [mod] Type :: name [generics] ([this,] params) [type] [where] body`
@@ -52,10 +53,19 @@ pub(crate) fn method<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     let start = parser.cursor().span();
     let visibility = visibility(parser.cursor())?;
     let modifier = function_modifier(parser.cursor());
+    let is_async = parser.cursor().eat(&TokenKind::Keyword(Keyword::Async));
     let receiver = ty(parser)?;
     expect_symbol(parser.cursor(), Symbol::ColonColon)?;
     let name = expect_ident(parser.cursor())?;
-    function_rest(parser, start, visibility, modifier, name, Some(receiver))
+    function_rest(
+        parser,
+        start,
+        visibility,
+        modifier,
+        is_async,
+        name,
+        Some(receiver),
+    )
 }
 
 /// `Type :: { [vis] [mod] name(...) ... }`: every member is a method of `Type`. A member that fails is skipped
@@ -161,6 +171,7 @@ pub(crate) fn signature_rest<'source, 'sinks, P: StatementHost<'source, 'sinks>>
         name,
         kind,
         modifier,
+        is_async: false,
         generics: Arr::from_vec(generics),
         parameters: Arr::from_vec(parameters),
         return_type,
@@ -508,6 +519,7 @@ pub(crate) fn method_block_member<'source, 'sinks, P: StatementHost<'source, 'si
     let start = parser.cursor().span();
     let visibility = visibility(parser.cursor())?;
     let modifier = function_modifier(parser.cursor());
+    let is_async = parser.cursor().eat(&TokenKind::Keyword(Keyword::Async));
 
     if cast_starts_at(parser.cursor(), 0) {
         return cast_rest(parser, start, visibility, modifier, receiver.clone());
@@ -519,6 +531,7 @@ pub(crate) fn method_block_member<'source, 'sinks, P: StatementHost<'source, 'si
         start,
         visibility,
         modifier,
+        is_async,
         name,
         Some(receiver.clone()),
     )
@@ -530,10 +543,12 @@ fn function_rest<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     start: Span,
     visibility: Visibility,
     modifier: TypeModifier,
+    is_async: bool,
     name: Ident,
     receiver: Option<TypeNode>,
 ) -> AbortResult<StatementId> {
     let mut signature = signature_rest(parser, visibility, modifier, name, receiver)?;
+    signature.is_async = is_async;
     let body = function_body(parser)?;
     finish_statement(parser.cursor())?;
 
@@ -593,6 +608,7 @@ fn cast_rest<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
             ty: receiver.clone(),
         },
         modifier,
+        is_async: false,
         generics: Arr::from_vec(vec![]),
         parameters: Arr::from_vec(parameters),
         return_type: receiver,

@@ -92,6 +92,8 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
                 let binding = ExpressionKind::Binding(VariablePattern::Variable(name));
                 Ok(self.alloc_kind(binding, span))
             }
+            Keyword::Async => self.nested(|parser| parser.async_closure()),
+            Keyword::Task | Keyword::Spawn => self.nested(|parser| parser.scope_block(keyword)),
             Keyword::If => self.nested(|parser| {
                 let condition = parser.if_expression()?;
                 Ok(parser.alloc_kind(ExpressionKind::If(condition), parser.span_from(span)))
@@ -117,7 +119,13 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
         }
 
         if name.as_str() == "Fn" && self.at_closure_block() {
-            return self.closure(start);
+            return self.closure(start, false, false);
+        }
+
+        // `move Fn{..}`: `move` is a word of its own only in front of `Fn{`
+        if name.as_str() == "move" && self.at_closure_after_name("Fn") {
+            self.cursor.bump();
+            return self.closure(start, false, true);
         }
 
         if self.at_cast_use() || self.at_array_cast_use() {
@@ -143,10 +151,91 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
     }
 
     /// `Fn{ [params =>] body }`, after the `Fn`.
-    fn closure(&mut self, start: utils::span::Span) -> AbortResult<ExpressionId> {
+    fn closure(
+        &mut self,
+        start: utils::span::Span,
+        is_async: bool,
+        is_move: bool,
+    ) -> AbortResult<ExpressionId> {
         let (params, body) = self.closure_block()?;
         let params = params.map(Arr::from_vec);
-        let kind = ExpressionKind::Closure { params, body };
+        let kind = ExpressionKind::Closure {
+            params,
+            body,
+            is_async,
+            is_move,
+        };
+        Ok(self.alloc_kind(kind, self.span_from(start)))
+    }
+
+    /// The current token is the name `name` and a touching `{` follows it.
+    fn at_closure_after_name(&mut self, name: &str) -> bool {
+        let at_name =
+            matches!(self.cursor.kind(), TokenKind::Ident(ident) if ident.as_str() == name);
+        at_name
+            && {
+                let open = self.cursor.nth(1);
+                open.kind == TokenKind::Symbol(Symbol::CurlyOpen)
+            }
+            && {
+                let name_end = self.cursor.span().end;
+                self.cursor.nth(1).span.start == name_end
+            }
+    }
+
+    /// `async [move] Fn{..}`, at the `async`.
+    #[inline(never)]
+    fn async_closure(&mut self) -> AbortResult<ExpressionId> {
+        let start = self.cursor.span();
+        self.cursor.bump_keyword(Keyword::Async);
+        let mut is_move = false;
+        if matches!(self.cursor.kind(), TokenKind::Ident(ident) if ident.as_str() == "move") {
+            self.cursor.bump();
+            is_move = true;
+        }
+
+        if !self.at_closure_after_name("Fn") {
+            return Err(expected(&mut self.cursor, "`Fn{` after `async`"));
+        }
+
+        self.cursor.bump();
+        self.closure(start, true, is_move)
+    }
+
+    /// `task { }`, `task.blocking { }`, `spawn { }`, `spawn.parallel { }`, at the keyword.
+    #[inline(never)]
+    fn scope_block(&mut self, keyword: Keyword) -> AbortResult<ExpressionId> {
+        let start = self.cursor.span();
+        self.cursor.bump_keyword(keyword);
+        let word = if keyword == Keyword::Task {
+            "blocking"
+        } else {
+            "parallel"
+        };
+
+        let mut flagged = false;
+        if self.cursor.eat_symbol(Symbol::Dot) {
+            match self.cursor.kind().clone() {
+                TokenKind::Ident(name) if name.as_str() == word => {
+                    self.cursor.bump();
+                    flagged = true;
+                }
+                _ => return Err(expected(&mut self.cursor, word)),
+            }
+        }
+
+        let body = block(self)?;
+        let kind = if keyword == Keyword::Task {
+            ExpressionKind::Task {
+                blocking: flagged,
+                body,
+            }
+        } else {
+            ExpressionKind::Spawn {
+                parallel: flagged,
+                body,
+            }
+        };
         Ok(self.alloc_kind(kind, self.span_from(start)))
     }
 
