@@ -67,7 +67,7 @@ pub(crate) trait ExpressionHost<'source, 'sinks>: HasCursor<'source, 'sinks> {
 /// parser calls this after parsing a place expression.
 pub(crate) fn assign_operator(kind: &TokenKind) -> Option<AssignOperator> {
     match kind {
-        TokenKind::Symbol(symbol) => AssignOperator::from_symbol(*symbol),
+        TokenKind::Symbol(symbol) => symbol.as_str().parse().ok(),
         _ => None,
     }
 }
@@ -81,7 +81,11 @@ pub(crate) fn binary_operator(kind: &TokenKind) -> Option<BinaryOperatorKind> {
         _ => return None,
     };
 
-    BinaryOperatorKind::from_symbol(*symbol).filter(|op| !op.is_range())
+    symbol
+        .as_str()
+        .parse::<BinaryOperatorKind>()
+        .ok()
+        .filter(|op| !op.is_range())
 }
 
 /// Where a call's argument list is: named arguments must follow all positional ones.

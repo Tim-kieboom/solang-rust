@@ -119,7 +119,12 @@ fn import_path<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
             cursor.bump();
             ImportRoot::External(name)
         }
-        other => return Err(fault_here(cursor, FaultKind::InvalidInImport(other))),
+        other => {
+            return Err(fault_here(
+                cursor,
+                FaultKind::InvalidInImport(other.to_string().into()),
+            ));
+        }
     };
 
     import_chain(parser, root, vec![], start, imports)
@@ -306,6 +311,9 @@ fn group_item<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
             group.items.push(ImportItem { name, alias });
             Ok(())
         }
-        other => Err(fault_here(cursor, FaultKind::InvalidInImport(other))),
+        other => Err(fault_here(
+            cursor,
+            FaultKind::InvalidInImport(other.to_string().into()),
+        )),
     }
 }

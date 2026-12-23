@@ -418,11 +418,6 @@ impl BinaryOperatorKind {
         matches!(self, Self::Range | Self::RangeInclusive)
     }
 
-    /// The operator spelled by `symbol`, if it is one (the single token -> operator table).
-    pub fn from_symbol(symbol: tokenizer::token::symbol::Symbol) -> Option<Self> {
-        symbol.as_str().parse().ok()
-    }
-
     /// keeps its numaric type so `u8 + u8 -> u8`
     pub fn is_numaric(self) -> bool {
         self.is_arithmetic() || self.is_bitwise()

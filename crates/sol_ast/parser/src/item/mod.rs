@@ -85,7 +85,9 @@ pub(crate) fn item_list<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     // the start of the file: `//!` docs and `#![..]` attributes, in any order
     loop {
         if let Some(doc) = parser.cursor().pop_doc_inner_only() {
-            items.attributes.push(doc.into());
+            items
+                .attributes
+                .push(Attribute::doc(doc.text, doc.kind, doc.span));
             continue;
         }
 

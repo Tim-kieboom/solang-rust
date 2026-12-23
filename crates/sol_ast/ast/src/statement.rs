@@ -1,9 +1,6 @@
 use std::sync::Arc;
 
-use tokenizer::token::symbol::Symbol;
-use utils::{
-    bitflags, collections::array::Arr, define_str_enum, define_symbols, impl_sol_ids, span::Span,
-};
+use utils::{bitflags, collections::array::Arr, define_str_enum, impl_sol_ids, span::Span};
 use vocab::Ident;
 
 use crate::{
@@ -214,53 +211,27 @@ pub struct Parameter {
     pub default: Option<ExpressionId>,
 }
 
-define_symbols!(
-
-    /// Assignment operators for variable assignment and modification.
-    ///
-    /// These operators are used to assign values to variables, with various
-    /// compound assignment forms.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-    pub enum AssignType {
-        /// Declaration assignment (`:=`).
-        Declaration => ":=", Symbol::Declare,
-
-        /// Simple assignment (`=`).
-        Assign => "=", Symbol::Assign,
-        AddAssign => "+=", Symbol::AddAssign,
-        SubAssign => "-=", Symbol::SubAssign,
-        MulAssign => "*=", Symbol::MulAssign,
-        DivAssign => "/=", Symbol::DivAssign,
-        ModAssign => "%=", Symbol::RemAssign,
-        BitAndAssign => "&=", Symbol::AndAssign,
-        BitOrAssign => "|=", Symbol::OrAssign,
-        BitXorAssign => "^=", Symbol::XorAssign,
-        ShiftLeftAssign => "<<=", Symbol::ShiftLeftAssign,
-        ShiftRightAssign => ">>=", Symbol::ShiftRightAssign,
-    }
-);
-
-define_symbols! {
+define_str_enum! {
     /// `=` and the compound assignments. The parser keeps the operator instead of desugaring `a += b`.
     #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
     pub enum AssignOperator {
-        Assign => "=", Symbol::Assign,
-        Add => "+=", Symbol::AddAssign,
-        Sub => "-=", Symbol::SubAssign,
-        Mul => "*=", Symbol::MulAssign,
-        Div => "/=", Symbol::DivAssign,
-        Rem => "%=", Symbol::RemAssign,
-        And => "&=", Symbol::AndAssign,
-        Or => "|=", Symbol::OrAssign,
-        Xor => "^=", Symbol::XorAssign,
-        ShiftLeft => "<<=", Symbol::ShiftLeftAssign,
-        ShiftRight => ">>=", Symbol::ShiftRightAssign,
-        AddWrap => "+%=", Symbol::AddWrapAssign,
-        SubWrap => "-%=", Symbol::SubWrapAssign,
-        MulWrap => "*%=", Symbol::MulWrapAssign,
-        AddSat => "+|=", Symbol::AddSatAssign,
-        SubSat => "-|=", Symbol::SubSatAssign,
-        MulSat => "*|=", Symbol::MulSatAssign,
+        Assign => "=",
+        Add => "+=",
+        Sub => "-=",
+        Mul => "*=",
+        Div => "/=",
+        Rem => "%=",
+        And => "&=",
+        Or => "|=",
+        Xor => "^=",
+        ShiftLeft => "<<=",
+        ShiftRight => ">>=",
+        AddWrap => "+%=",
+        SubWrap => "-%=",
+        MulWrap => "*%=",
+        AddSat => "+|=",
+        SubSat => "-|=",
+        MulSat => "*|=",
     }
 }
 

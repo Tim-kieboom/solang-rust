@@ -1,8 +1,8 @@
 //! Attributes: `#[name]`, `#[name(arguments)]` and the inner form `#![name]` (GRAMMAR 5.11). The parser keeps
 //! the name and the argument tokens; what an attribute means is for a later stage.
 
-use ast::Attribute;
-use tokenizer::token::{DocKind, Token, TokenKind, symbol::Symbol};
+use ast::{Attribute, AttributeToken, AttributeTokenKind};
+use tokenizer::token::{DocKind, TokenKind, symbol::Symbol};
 use utils::{
     collections::{array::Arr, shared_str::SharedStr},
     span::Span,
@@ -70,7 +70,7 @@ fn attribute_name(cursor: &mut FaultCursor) -> AbortResult<SharedStr> {
 }
 
 /// The tokens between the parentheses, brackets inside them balanced. The `(` is the current token.
-fn attribute_arguments(cursor: &mut FaultCursor) -> AbortResult<Arr<Token>> {
+fn attribute_arguments(cursor: &mut FaultCursor) -> AbortResult<Arr<AttributeToken>> {
     let closer = cursor.matching_close().filter(|&closer| {
         matches!(
             cursor.nth(closer).kind,
@@ -82,7 +82,29 @@ fn attribute_arguments(cursor: &mut FaultCursor) -> AbortResult<Arr<Token>> {
     };
 
     cursor.bump();
-    let tokens = (1..closer).map(|_| cursor.bump()).collect();
+    let mut tokens = Vec::with_capacity(closer.saturating_sub(1));
+    for _ in 1..closer {
+        let token = cursor.bump();
+        let text = cursor.factory_mut().get_shared_str(&token.kind.to_string());
+        tokens.push(AttributeToken::new(
+            attribute_token_kind(token.kind),
+            text,
+            token.span,
+        ));
+    }
+
     cursor.bump();
     Ok(Arr::from_vec(tokens))
+}
+
+fn attribute_token_kind(kind: TokenKind) -> AttributeTokenKind {
+    match kind {
+        TokenKind::Ident(_) => AttributeTokenKind::Ident,
+        TokenKind::Literal(literal) => AttributeTokenKind::Literal(literal),
+        TokenKind::Symbol(Symbol::RoundOpen | Symbol::SquareOpen) => AttributeTokenKind::Open,
+        TokenKind::Symbol(Symbol::RoundClose | Symbol::SquareClose) => AttributeTokenKind::Close,
+        TokenKind::Symbol(Symbol::Comma) => AttributeTokenKind::Comma,
+        TokenKind::Symbol(Symbol::Dot) => AttributeTokenKind::Dot,
+        _ => AttributeTokenKind::Other,
+    }
 }

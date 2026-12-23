@@ -28,7 +28,7 @@ fn ident(p: &mut Host) -> AbortResult<String> {
             Ok(ident.str.to_string())
         }
         other => {
-            let kind = FaultKind::ExpectedIdent(other);
+            let kind = FaultKind::ExpectedIdent(other.to_string().into());
             let span = p.cur.span();
             Err(p.cur.faults_mut().error(kind, span))
         }

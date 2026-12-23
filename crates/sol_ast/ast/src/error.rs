@@ -1,8 +1,5 @@
 use thiserror::Error;
-use tokenizer::{
-    error::TokenFault,
-    token::{TokenKind, keyword::Keyword, symbol::Symbol},
-};
+use tokenizer::error::TokenFault;
 use utils::define_tagged_enum;
 use utils::{
     collections::id_arena::{ArenaId, IdArenaError},
@@ -29,7 +26,7 @@ define_tagged_enum! {
         Token(#[from] tokenizer::error::TokenFaultKind),
 
         #[error("expected ident got `{0}`")]
-        ExpectedIdent(TokenKind),
+        ExpectedIdent(Box<str>),
 
         #[error("ident invalid here")]
         InvalidForIdent,
@@ -41,20 +38,20 @@ define_tagged_enum! {
         ExpectedOneOfTokens { expected: Box<str>, found: Box<str> },
 
         #[error("'{0}' should be an assign symbol")]
-        ExpectedAssignSymbol(TokenKind),
+        ExpectedAssignSymbol(Box<str>),
 
         #[error("{0}")]
         IdArena(Box<str>),
 
         #[error("`{0}` invalid in import")]
-        InvalidInImport(TokenKind),
+        InvalidInImport(Box<str>),
         #[error("invalid import path")]
         InvalidImportPath,
         #[error("an import group cannot be empty")]
         EmptyImportGroup,
 
         #[error("'{0}' should be ':='")]
-        InvalidAssignSymbol(TokenKind),
+        InvalidAssignSymbol(Box<str>),
 
         #[error("`{0}` is not a valid operator")]
         InvalidOperator(Box<str>),
@@ -66,7 +63,7 @@ define_tagged_enum! {
         InvalidExpressionStart(Box<str>),
 
         #[error("can not have `{0}` in expression")]
-        KeywordNotAllowedInExpression(Keyword),
+        KeywordNotAllowedInExpression(Box<str>),
 
         #[error("unexpected end of file while parsing expression")]
         UnexpectedEndOfFileInExpression,
@@ -96,7 +93,7 @@ define_tagged_enum! {
         ExpectedPatternStart(Box<str>),
 
         #[error("`{0}` is invalid")]
-        InvalidSymbolHere(Symbol),
+        InvalidSymbolHere(Box<str>),
 
         #[error("expected type")]
         ExpectedType,

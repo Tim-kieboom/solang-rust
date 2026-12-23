@@ -1,4 +1,3 @@
-use tokenizer::token::{DocKind, Ident, Literal, LiteralString, internal_type::InternalType};
 use utils::{
     collections::{
         array::Arr,
@@ -6,14 +5,15 @@ use utils::{
     },
     span::{FileId, Span},
 };
+use vocab::{DocKind, Ident, InternalType, Literal, LiteralString};
 
 use crate::{
-    Argument, AssignOperator, Asyncness, Attribute, Body, BodyId, Crate, Declare, DeclareKind,
-    Expression, ExpressionId, ExpressionKind, File, Function, FunctionKind, Generic, GenericType,
-    GenericTypeKind, If, IfBranch, Import, ImportItem, ImportRoot, ImportTarget,
-    InnerFunctionSignature, Lifetime, LifetimeParameter, Mutable, Parameter, RestMarker, Spanned,
-    Statement, StatementId, StatementKind, StructDeclaration, StructField, ThisType, TypeModifier,
-    TypeNode, ViewKind, Visibility,
+    Argument, AssignOperator, Asyncness, Attribute, AttributeToken, AttributeTokenKind, Body,
+    BodyId, Crate, Declare, DeclareKind, Expression, ExpressionId, ExpressionKind, File, Function,
+    FunctionKind, Generic, GenericType, GenericTypeKind, If, IfBranch, Import, ImportItem,
+    ImportRoot, ImportTarget, InnerFunctionSignature, Lifetime, LifetimeParameter, Mutable,
+    Parameter, RestMarker, Spanned, Statement, StatementId, StatementKind, StructDeclaration,
+    StructField, ThisType, TypeModifier, TypeNode, ViewKind, Visibility,
     visualize::{Visualize, Visualizer, crate_to_code, file_to_code},
 };
 
@@ -225,13 +225,7 @@ fn plain_attribute(b: &mut Builder, name: &str, arguments: Option<Vec<&str>>) ->
     attribute.arguments = arguments.map(|names| {
         let tokens = names
             .into_iter()
-            .map(|argument| {
-                let ident = b.ident(argument);
-                tokenizer::token::Token::new(
-                    tokenizer::token::TokenKind::Ident(ident),
-                    Span::new_error(),
-                )
-            })
+            .map(|argument| word(b, argument))
             .collect();
         Arr::from_vec(tokens)
     });
@@ -266,16 +260,19 @@ impl Builder {
     }
 }
 
-fn tokens_of(
-    b: &mut Builder,
-    kinds: Vec<tokenizer::token::TokenKind>,
-) -> Arr<tokenizer::token::Token> {
-    let tokens = kinds
-        .into_iter()
-        .map(|kind| tokenizer::token::Token::new(kind, Span::new_error()))
-        .collect();
-    let _ = b;
+fn tokens_of(tokens: Vec<AttributeToken>) -> Arr<AttributeToken> {
     Arr::from_vec(tokens)
+}
+
+/// An identifier argument.
+fn word(b: &mut Builder, text: &str) -> AttributeToken {
+    let ident = b.ident(text);
+    AttributeToken::new(AttributeTokenKind::Ident, ident.str, Span::new_error())
+}
+
+/// An argument that is a symbol, such as `,` or `(`.
+fn punct(kind: AttributeTokenKind, text: &str) -> AttributeToken {
+    AttributeToken::new(kind, SharedStr::new(text), Span::new_error())
 }
 
 mod attributes;

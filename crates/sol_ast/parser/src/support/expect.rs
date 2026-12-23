@@ -88,7 +88,7 @@ pub(crate) fn expect_ident(cursor: &mut FaultCursor) -> AbortResult<Ident> {
         return Err(Abort);
     }
 
-    let kind = FaultKind::ExpectedIdent(cursor.kind().clone());
+    let kind = FaultKind::ExpectedIdent(cursor.kind().to_string().into());
     let span = cursor.span();
     Err(cursor.faults_mut().error(kind, span))
 }

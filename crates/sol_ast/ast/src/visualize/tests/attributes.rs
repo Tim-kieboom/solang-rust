@@ -104,30 +104,26 @@ fn the_question_mark_attribute_has_no_arguments() {
 
 #[test]
 fn attribute_arguments_print_without_a_space_before_a_comma() {
-    use tokenizer::token::{TokenKind, symbol::Symbol};
-
     let mut b = Builder::new();
-    let debug = TokenKind::Ident(b.ident("Debug"));
-    let clone = TokenKind::Ident(b.ident("Clone"));
-    let inner = TokenKind::Ident(b.ident("debug"));
-    let name = TokenKind::Ident(b.ident("if"));
+    let debug = word(&mut b, "Debug");
+    let clone = word(&mut b, "Clone");
+    let inner = word(&mut b, "debug");
+    let name = word(&mut b, "if");
 
     let mut list = Attribute::new(SharedStr::new("derive"), Span::new_error());
-    list.arguments = Some(tokens_of(
-        &mut b,
-        vec![debug, TokenKind::Symbol(Symbol::Comma), clone],
-    ));
+    list.arguments = Some(tokens_of(vec![
+        debug,
+        punct(AttributeTokenKind::Comma, ","),
+        clone,
+    ]));
 
     let mut nested = Attribute::new(SharedStr::new("when"), Span::new_error());
-    nested.arguments = Some(tokens_of(
-        &mut b,
-        vec![
-            name,
-            TokenKind::Symbol(Symbol::RoundOpen),
-            inner,
-            TokenKind::Symbol(Symbol::RoundClose),
-        ],
-    ));
+    nested.arguments = Some(tokens_of(vec![
+        name,
+        punct(AttributeTokenKind::Open, "("),
+        inner,
+        punct(AttributeTokenKind::Close, ")"),
+    ]));
 
     let mut buffer = Visualizer::new(&b.krate);
     list.visualize(&mut buffer);
