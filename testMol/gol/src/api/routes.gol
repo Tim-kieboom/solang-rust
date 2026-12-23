@@ -66,7 +66,7 @@ reportsCsv(store Store, req Request) Response {
     
     // an O(1) copy: a stable snapshot while the loop runs
     reports := site.reports                     
-    body := strict {
+    body := sol {
 
         mut out := StringBuilder.()
         out.push("at,requests,errors,p50_ms,p99_ms\n")

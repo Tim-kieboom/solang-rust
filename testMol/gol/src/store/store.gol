@@ -67,7 +67,7 @@ pub(crate) shared struct Store(
         }
         
         // a plain value into sol: O(1) when the body buffer is unique
-        text := Strict.(body)                       
+        text := Sol.(body)                       
         
         // a `Sync` handle may cross threads; `this` (a `Store`) may not
         metrics := this.metrics                     

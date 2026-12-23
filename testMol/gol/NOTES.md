@@ -19,10 +19,10 @@ GET  /metrics                    uploads and lines, counted by the upload worker
 |---|---|---|
 | `src/main.gol` | gol | `async main`, string literals as `str`, `->Err{..}?` |
 | `src/model/model.gol` | gol | `shared struct` (`Account`, `Site`), a `weak` back link, a plain value (`Report`) holding a sol struct, methods taking `this` |
-| `src/store/store.gol` | gol | `Sync.(..)` on a fresh value, copying a `Sync` handle into `spawn.parallel`, `Strict.(body)` into sol, `#[from]` on a sol fault, `.Some{..}` as a statement |
+| `src/store/store.gol` | gol | `Sync.(..)` on a fresh value, copying a `Sync` handle into `spawn.parallel`, `Sol.(body)` into sol, `#[from]` on a sol fault, `.Some{..}` as a statement |
 | `src/store/test_store.gol` | gol | identity (`same`), shared objects seen through two handles, copy-on-write arrays as values |
 | `src/live/feed.gol` | gol | callbacks in a field, a weak capture `Fn{weak dash, report => ..}`, `Drop` (`File`) on a shared type, the `StrongCaptureCycle` it avoids |
-| `src/api/routes.gol` | gol | async closures as handlers, a `strict { }` block building CSV in a sol `StringBuilder` over a gol slice |
+| `src/api/routes.gol` | gol | async closures as handlers, a `sol { }` block building CSV in a sol `StringBuilder` over a gol slice |
 | `src/fast/parse.sol` | sol | zero-copy parsing into a view type `Line&`, an `as &str` enum, a lifetime introduced by first use (`field<I: Iterator<Item = &'a str>>`, O140) |
 | `src/fast/stats.sol` | sol | in-place sorting, a `Map<&str, u64>` keyed by views, `[&mut]u64` filled from gol, `.copy` only for the top paths |
 | `src/fast/test_fast.sol` | sol | ordinary sol tests |
@@ -35,9 +35,9 @@ GET  /metrics                    uploads and lines, counted by the upload worker
   request handling. None of it names a lifetime, and none of it would be faster in sol in a way that matters.
 - **sol** for the per-line work of an upload: parsing borrows the text instead of copying a path per line,
   summarising sorts a plain `[dyn]u32` in place and counts with view keys.
-- **`strict { }`** for one loop in gol code where the copy-on-write checks of a growing string would add up.
+- **`sol { }`** for one loop in gol code where the copy-on-write checks of a growing string would add up.
 
-The crossings, all from GOL.md 7: `analyse(&text)` passes a slice, `Strict.(body)` hands the request body to
+The crossings, all from GOL.md 7: `analyse(&text)` passes a slice, `Sol.(body)` hands the request body to
 sol (O(1): the body is unique), sol's `Analysis` comes back as a gol value, and `site.record(.., &analysis.buckets)`
 passes a gol array back as a sol slice.
 
@@ -60,7 +60,7 @@ Open, from this sample:
 - Handlers run as plain spawns on one thread, which is what makes `Store` usable from every handler without
   `Sync`. That is the `http` crate's choice here; a server that spreads connections over threads would need
   `Sync.(store)` and lose per-field access. GOL.md does not yet say how a library declares which it does.
-- `Strict.(body)` is free only if the server hands over a unique buffer; whether a request body from a sol
+- `Sol.(body)` is free only if the server hands over a unique buffer; whether a request body from a sol
   crate arrives in gol without a copy is GOL.md's open layout question.
 
 ## Assumed APIs

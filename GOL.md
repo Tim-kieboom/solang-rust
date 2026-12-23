@@ -3,7 +3,7 @@
 gol is the reference-counted sibling of sol. It shares sol's syntax core (GRAMMAR.md) and its library, but replaces
 borrow checking with **value semantics and reference types**, the split Swift makes between `struct` and `class`.
 A gol programmer never writes a lifetime, never sees a move error for an ordinary value, and reaches for sol
-(`.sol` packages, `strict { }` blocks) only where speed matters.
+(`.sol` packages, `sol { }` blocks) only where speed matters.
 
 Status: designed in one grill session (2026-12-21), nothing implemented. Every gol feature is defined by its
 **lowering to sol** (section 9): gol is a front end over the sol compiler, not a second backend.
@@ -16,8 +16,8 @@ Status: designed in one grill session (2026-12-21), nothing implemented. Every g
 - Imports, visibility (package default, `pub(crate)`, `pub`), generics, traits, enums, variant chains, casts, limited types,
   `async` and the error model (`Res`, `?`, `#[pass]`) are **sol's, unchanged**.
 - What gol adds: `shared struct` / `shared enum`, `weak` fields, weak captures `Fn{weak x => ..}`, `same()`, `Sync<T>`,
-  `Strict<T>` and `strict { }`. What gol removes: lifetimes, view types (`Lexer&`), and the borrow errors of plain values.
-- sol code can be pasted into a `strict { }` block unchanged and means what it means in sol.
+  `Sol<T>` and `sol { }`. What gol removes: lifetimes, view types (`Lexer&`), and the borrow errors of plain values.
+- sol code can be pasted into a `sol { }` block unchanged and means what it means in sol.
 
 ## 2. Values
 
@@ -98,13 +98,13 @@ shared struct Site(name str, account weak Account)
   only** (`x` was created here and not passed anywhere); otherwise it is `NotProvablyUnique` with the hint
   `Sync.tryFrom(x)`, which checks the counts at run time and gives `Res<Sync<T>, NotUnique>`.
 - Plain values (copy-on-write buffers included) are `Send` when unique; moving one into `spawn.parallel` converts it as
-  `Strict.(..)` does (section 7).
+  `Sol.(..)` does (section 7).
 
-## 6. `strict { }`: sol inside gol
+## 6. `sol { }`: sol inside gol
 
 ```
 countWords(text str) uint {
-    strict {
+    sol {
         mut n := 0
         for word in text.split(' ') { if !word.isEmpty() { n += 1 } }      // sol: views into `text`, no copies
         n
@@ -112,7 +112,9 @@ countWords(text str) uint {
 }
 ```
 
-- A `strict { }` block is **sol code** in a gol function: sol's rules, sol's layouts, sol's error messages.
+- A `sol { }` block is **sol code** in a gol function: sol's rules, sol's layouts, sol's error messages.
+- **`sol` is a keyword in gol** (not in sol), and `Sol<T>` is a gol prelude type: the block and the type name the language they hold. The word `strict` belongs only to the
+  strictness levels (GRAMMAR 12), which gol shares.
 - It sees every gol local and behaves like an **inline sol function** called with them: the boundary rules of section 7
   apply to each local it uses, and its value comes back to gol like a sol return value.
 
@@ -121,8 +123,8 @@ countWords(text str) uint {
 | crossing | rule |
 |---|---|
 | `&x`, `&mut x` to a sol slice or reference | free: a copy-on-write buffer stores its elements contiguously, a slice is a pointer and a length. `&mut` makes the buffer unique first (a copy only if shared). |
-| a plain value (copy-on-write arrays, `str`) by value into sol | `Strict.(v)`: always succeeds, O(1) when the buffer is unique, a copy when shared |
-| a shared object by value into sol | `Strict.(o)`: `o` and every shared object it reaches must be provably unique in this function (`NotProvablyUnique`), else `Strict.tryFrom(o) Res<Strict<T>, NotUnique>` |
+| a plain value (copy-on-write arrays, `str`) by value into sol | `Sol.(v)`: always succeeds, O(1) when the buffer is unique, a copy when shared |
+| a shared object by value into sol | `Sol.(o)`: `o` and every shared object it reaches must be provably unique in this function (`NotProvablyUnique`), else `Sol.tryFrom(o) Res<Sol<T>, NotUnique>` |
 | a sol return value into gol | converted to gol layouts (an owned `[dyn]T` becomes a copy-on-write buffer) |
 | a sol view returned into gol (`parse(&text) [dyn]Line&`) | a **local** value: gol checks inside the function that the source is not changed or dropped while the view is used (`SourceChangedWhileViewed`), and the view may not escape (`RefEscapes`) |
 | shared objects inside slices passed to sol | allowed: they are plain sol `Rc` values, and sol code that keeps one keeps a count, which the collector respects |
@@ -140,7 +142,7 @@ report(body str) Summary {
 ## 8. Errors
 
 gol has its own fault names, and **no gol message mentions a lifetime or a borrow**. Each one starts with the fix.
-Inside `strict { }` the sol messages appear unchanged.
+Inside `sol { }` the sol messages appear unchanged.
 
 | fault | when | the message leads with |
 |---|---|---|
@@ -148,7 +150,7 @@ Inside `strict { }` the sol messages appear unchanged.
 | `SourceChangedWhileViewed` | a buffer is changed or dropped while a sol view into it is used | "finish with `lines` first, or `.copy` what you need" |
 | `MutIterOverSharedField` | `&mut` iteration over a field of a shared object with plain elements | "make `Item` shared, or iterate by index" |
 | `SharedReceiver` | `&this` / `&mut this` on a shared type | "write `this`" |
-| `NotProvablyUnique` | `Strict.(o)` / `Sync.(o)` not provable in this function | "use `Strict.tryFrom(o)`" |
+| `NotProvablyUnique` | `Sol.(o)` / `Sync.(o)` not provable in this function | "use `Sol.tryFrom(o)`" |
 | `DropInCycle` | a shared type with `Drop` that can form a cycle | "make one link `weak`" |
 | `StrongCaptureCycle` | a stored closure strongly captures an object that reaches the field | "capture it weakly: `Fn{weak w => ..}`" |
 | `NotSync` | a `spawn.parallel` shares a value that is not `Sync` | "use `spawn`, or wrap it with `Sync.(..)`" |
@@ -165,7 +167,7 @@ Inside `strict { }` the sol messages appear unchanged.
 | a captured `mut` variable | `Rc<Cell<T>>` / `Rc<RefCell<T>>` |
 | `Fn{weak w => body}` | a closure holding `Weak<_W>` that upgrades at entry and returns `?R` |
 | `Sync<T>` | `Arc<Mutex<_T>>` |
-| `Strict<T>` | the sol value itself (`_T` unwrapped from its `Rc`, buffers in sol layout) |
+| `Sol<T>` | the sol value itself (`_T` unwrapped from its `Rc`, buffers in sol layout) |
 | plain `spawn` / `spawn.parallel` | the same, sol has both (O141) |
 | the cycle collector | a runtime component linked into crates that have gol packages |
 
@@ -185,8 +187,8 @@ Inside `strict { }` the sol messages appear unchanged.
 - **G3** Reference types are chosen per declaration (`shared struct`), like a Swift `class`.
 - **G4** Field access on shared objects is per field, per access.
 - **G5** `&` iteration reads a snapshot; `&mut` iteration over a shared object's field needs shared elements.
-- **G6** `Sync.(x)` consumes, checked at compile time in the function body only; `Sync.tryFrom` / `Strict.tryFrom` check at run time.
-  `Strict<T>` and `strict { }` are the way into sol. Casts are written `T.(x)`, as everywhere in sol.
+- **G6** `Sync.(x)` consumes, checked at compile time in the function body only; `Sync.tryFrom` / `Sol.tryFrom` check at run time.
+  `Sol<T>` and `sol { }` are the way into sol. Casts are written `T.(x)`, as everywhere in sol.
 - **G7** Cycles: collector by default, `weak` as the opt-in.
 - **G8** Plain values copy (Swift's struct/class split); references do not escape their function.
 - **G9** `[dyn]T`, `str` and maps are copy-on-write buffers in gol.
@@ -195,9 +197,10 @@ Inside `strict { }` the sol messages appear unchanged.
 - **G12** No cycles through types with `Drop`; the hint is `weak`.
 - **G13** Captured `mut` variables are boxed; weak captures `Fn{weak w => ..}` upgrade once at entry and give `?R`;
   `Fn() ?none` fits `Fn()`.
-- **G14** Slices cross the boundary freely; owned values need `Strict.(..)`.
+- **G14** Slices cross the boundary freely; owned values need `Sol.(..)`.
 - **G15** Async is sol's; `spawn` interleaves and `spawn.parallel` is explicit, in both languages (sol O141).
-- **G16** `strict { }` sees all gol locals, like an inline sol function.
+- **G16** `sol { }` sees all gol locals, like an inline sol function.
 - **G17** gol has its own fault names; no message mentions lifetimes or borrows.
 - **G18** (from the `testMol/gol` sample) A string literal is a `str` in gol; closure fields are left out of the `DropInCycle` type check,
   because a stored closure is checked by its actual captures.
+- **G19** The way into sol is spelled `sol { }`, `Sol<T>`, `Sol.(o)` and `Sol.tryFrom(o)` (was `strict { }` and `Strict<T>`), so `strict` means only the strictness levels; `sol` is a gol keyword (6).
