@@ -13,13 +13,13 @@ pub struct Server(address str)::{
 
 pub struct Response(code u16, text str)::{
     
-    pub param(this, name &str) ?str => None
-    pub body(this) str => this.text
+    pub status(code u16) This => This(code:, text: "")
+    pub text(code u16, body str) This => This(code:, text: body)
+    pub json(code u16, body str) This => This(code:, text: body)
 }
 
 pub struct Request(target str, text str)::{
     
-    pub status(code u16) This => This(code:, text: "")
-    pub text(code u16, body str) This => This(code:, text: body)
-    pub json(code u16, body str) This => This(code:, text: body)
+    pub param(this, name &str) ?str => None
+    pub body(this) str => this.text
 }

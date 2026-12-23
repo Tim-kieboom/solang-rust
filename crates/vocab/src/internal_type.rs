@@ -1,7 +1,7 @@
 use utils::define_str_enum;
 
 define_str_enum! {
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum InternalType {
         None => "none",
         Uint => "uint",

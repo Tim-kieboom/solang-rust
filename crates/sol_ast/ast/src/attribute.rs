@@ -10,7 +10,7 @@ use vocab::{DocKind, Literal, LiteralString};
 /// `#[name]`, `#[name(args)]` or, with `inner`, `#![name(args)]`.
 ///
 /// A doc comment is the attribute `doc` with one string argument ([`Attribute::doc`]).
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Attribute {
     /// `#![..]` and `//!` apply to the enclosing file, `#[..]` and `///` to what follows.
     pub kind: DocKind,
@@ -23,7 +23,7 @@ pub struct Attribute {
 
 /// One token of the arguments of an attribute: its spelling and the little the printer and `doc_text` need
 /// to know about it. The tree does not hold lexer tokens.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct AttributeToken {
     pub kind: AttributeTokenKind,
     /// The token as it is written, `Debug`, `,`, `"text"`.
@@ -38,7 +38,7 @@ impl AttributeToken {
 }
 
 /// The shapes that decide how arguments are spaced when they are printed.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum AttributeTokenKind {
     Ident,
     Literal(Literal),

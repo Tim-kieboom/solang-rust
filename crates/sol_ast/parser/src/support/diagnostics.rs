@@ -1,5 +1,6 @@
 use crate::{Fault, FaultKind};
-use utils::{fault::Faultable, span::Span};
+use faults::Faultable;
+use utils::span::Span;
 
 /// Zero-sized marker: "a fault was already recorded, unwind to a recovery point".
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -5,6 +5,7 @@ members = [
     "crates/tester",
     "crates/tokenizer",
     "crates/vocab",
+    "crates/faults",
     "crates/compiler",
     "crates/sol_ast/*", 
 ]
@@ -18,5 +19,3 @@ authors = ["Tim Kieboom"]
 
 [workspace.dependencies]
 thiserror = "2.0.21"
-serde_json = "1.0.154"
-serde = { version = "1.0.229", features = ["derive", "rc"] }

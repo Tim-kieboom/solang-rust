@@ -10,7 +10,7 @@ use std::hash::Hash;
 ///
 /// This structure maintains two mappings: key → value and value → key.
 /// Both directions support efficient lookup operations.
-#[derive(Debug, Clone, serde::Deserialize)]
+#[derive(Debug, Clone)]
 pub struct BiMap<K: VecMapIndex, V: Hash + PartialEq + Eq> {
     key_to_value: VecMap<K, V>,
     value_to_key: HashMap<V, K>,
@@ -106,18 +106,5 @@ where
             key_to_value: Default::default(),
             value_to_key: Default::default(),
         }
-    }
-}
-
-impl<K, V> serde::Serialize for BiMap<K, V>
-where
-    K: serde::Serialize + VecMapIndex + IdAlloc + Copy,
-    V: serde::Serialize + Hash + Clone + PartialEq + Eq,
-{
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: serde::Serializer,
-    {
-        self.key_to_value.serialize(serializer)
     }
 }

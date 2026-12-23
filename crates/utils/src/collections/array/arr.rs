@@ -12,7 +12,7 @@ use std::ops::{
 /// [`RcArr`](crate::collections::array::RcArr) instead when the same array
 /// value is genuinely cloned/shared across multiple owners; reach for `Vec`
 /// when the list is mutated (`push`/`pop`) after its initial construction.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Arr<T>(Box<[T]>);
 impl<T> Arr<T> {
     /// Creates a new, empty `Arr` with no allocation.

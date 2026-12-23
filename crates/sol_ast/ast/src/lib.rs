@@ -22,19 +22,19 @@ pub use crate::statement::*;
 use utils::define_str_enum;
 use utils::ids::IdAlloc;
 use utils::{
-    collections::{array::Arr, id_arena::IdArena, shared_str::SharedStr},
+    collections::{array::Arr, id_arena::IdArena},
     impl_sol_ids,
     span::{FileId, SourceMap, Span},
 };
 
-impl_sol_ids!(PackageId, CrateId);
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+impl_sol_ids!(CrateId);
+#[derive(Debug, Clone, PartialEq)]
 pub struct Spanned<T> {
     pub kind: T,
     pub span: Span,
 }
 
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone)]
 pub struct AstContext {
     root: CrateId,
     crates: IdArena<CrateId, Crate>,
@@ -42,13 +42,11 @@ pub struct AstContext {
     sources: SourceMap,
 }
 
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone)]
 pub struct Crate {
     pub(crate) id: CrateId,
-    pub(crate) root: PackageId,
     /// The files of this crate, as ids into the context's [`SourceMap`].
     pub(crate) files: Vec<FileId>,
-    pub(crate) packages: IdArena<PackageId, Package>,
 
     pub(crate) expressions: IdArena<ExpressionId, Expression>,
     pub(crate) statements: IdArena<StatementId, Statement>,
@@ -57,15 +55,7 @@ pub struct Crate {
     pub(crate) bodies: IdArena<BodyId, Body>,
 }
 
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub struct Package {
-    pub id: PackageId,
-    pub crate_id: CrateId,
-    pub name: SharedStr,
-    pub files: Arr<File>,
-}
-
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone)]
 pub struct File {
     pub id: FileId,
     /// `#![..]` and `//!` at the top of the file.
@@ -75,7 +65,7 @@ pub struct File {
 }
 
 define_str_enum! {
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub enum TypeModifier {
         /// is mutable
         Mut => "mut",
@@ -95,7 +85,7 @@ impl TypeModifier {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Mutable {
     Mut,
     Immut,
@@ -123,7 +113,7 @@ impl Mutable {
 }
 
 /// Whether a range reaches its end: `a..b` or `a..=b`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum RangeKind {
     Exclusive,
     Inclusive,
@@ -149,7 +139,7 @@ impl RangeKind {
 }
 
 /// `async` in front of a function, a closure or a function type.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Asyncness {
     Sync,
     Async,
@@ -170,28 +160,28 @@ impl Asyncness {
 }
 
 /// How a closure takes what it uses: by reference, or `move`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Capture {
     Borrow,
     Move,
 }
 
 /// `task { .. }` or `task.blocking { .. }`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TaskKind {
     Scoped,
     Blocking,
 }
 
 /// `spawn { .. }` or `spawn.parallel { .. }`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SpawnKind {
     Concurrent,
     Parallel,
 }
 
 /// `struct Lexer&(..)`: a view type, or an ordinary one.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ViewKind {
     Plain,
     View,
@@ -204,7 +194,7 @@ impl ViewKind {
 }
 
 /// `type A := B` is another name for `B`, `type A := distinct B` is a type of its own.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum AliasKind {
     Alias,
     Distinct,
@@ -217,28 +207,28 @@ impl AliasKind {
 }
 
 /// `impl const Len ..`: the whole impl is compile time, or not.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Constness {
     Runtime,
     Const,
 }
 
 /// `value.Variant{..}` matches the variant, `value->Variant{..}` maps its payload.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum VariantMode {
     Match,
     Map,
 }
 
 /// `invariant cond`, or `invariant.test cond` (checked only under `sol test`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum InvariantKind {
     Always,
     TestOnly,
 }
 
 /// A trailing `..` in a struct literal or a pattern: the fields that are not listed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum RestMarker {
     Absent,
     Present,
@@ -259,7 +249,7 @@ impl RestMarker {
 }
 
 /// `value is pattern` or `value is not pattern`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum IsKind {
     Is,
     IsNot,
@@ -286,16 +276,8 @@ impl Crate {
         self.id
     }
 
-    pub fn root(&self) -> PackageId {
-        self.root
-    }
-
     pub fn files(&self) -> &[FileId] {
         &self.files
-    }
-
-    pub fn packages(&self) -> &IdArena<PackageId, Package> {
-        &self.packages
     }
 
     pub fn expressions(&self) -> &IdArena<ExpressionId, Expression> {
@@ -329,38 +311,24 @@ impl Crate {
     }
 
     pub fn new(id: CrateId) -> Self {
-        let mut this = Self {
+        Self {
             id,
             ..Self::default()
-        };
-        let root = this.root;
-        this.packages.force_get_mut(root).crate_id = id;
-        this
+        }
     }
 }
 
 impl Default for Crate {
     fn default() -> Self {
-        let mut this = Self {
+        Self {
             id: IdAlloc::error(),
-            root: IdAlloc::error(),
             files: Default::default(),
-            packages: Default::default(),
             expressions: Default::default(),
             statements: Default::default(),
             functions: Default::default(),
             types: Default::default(),
             bodies: Default::default(),
-        };
-        let id = this.packages.alloc_new(|id| Package {
-            id,
-            name: SharedStr::new("."),
-            files: Arr::new(),
-            crate_id: CrateId::ERROR,
-        });
-
-        this.root = id;
-        this
+        }
     }
 }
 

@@ -144,7 +144,7 @@ fn first_literal(src: &str) -> crate::token::Literal {
 }
 
 /// Lexes `src` completely and returns every fault with its mode.
-fn all_faults(src: &[u8]) -> Vec<(TokenFaultKind, utils::fault::FaultMode)> {
+fn all_faults(src: &[u8]) -> Vec<(TokenFaultKind, faults::FaultMode)> {
     let mut lexer = TestLexer::new(src);
     for _ in 0..1000 {
         if matches!(lexer.next().kind, crate::token::TokenKind::EndFile) {

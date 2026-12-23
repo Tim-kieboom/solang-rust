@@ -1,7 +1,7 @@
 use crate::collections::{vec_map::VecMapIndex, vec_set::VecSet};
 
 // Simple index type for testing
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct TestIndex(usize);
 impl VecMapIndex for TestIndex {
     fn new_index(value: usize) -> Self {
@@ -102,13 +102,4 @@ fn test_vecset_intersection_empty() {
 
     assert_eq!(set1.intersection(&set2).count(), 0);
     assert_eq!(set2.intersection(&set1).count(), 0);
-}
-
-#[test]
-fn test_vecset_serde() {
-    let map = TestSet::from_vec(vec![(TestIndex(0)), (TestIndex(1)), (TestIndex(10))]);
-    let json = serde_json::to_value(&map).unwrap();
-    let new_map: TestSet = serde_json::from_value(json).unwrap();
-
-    assert_eq!(map, new_map)
 }

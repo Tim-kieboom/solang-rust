@@ -9,7 +9,7 @@ impl_sol_ids!(FileId);
 
 /// Every source file of one compilation, `std` and the user crates alike. A [`FileId`] is an index into it, so a
 /// [`Span`] names its file without saying which crate it is in. The driver owns the one map.
-#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Default)]
 pub struct SourceMap {
     files: IdArena<FileId, Arc<Path>>,
     /// The text of the files that were registered with it: faults are shown from here, never from the disk.
@@ -62,14 +62,14 @@ pub struct SpanDisplayPath<'a> {
     pub files: &'a SourceMap,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Span {
     pub path: FileId,
     pub start: SpanLine,
     pub end: SpanLine,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SpanLine {
     pub line: usize,
     pub offset: usize,

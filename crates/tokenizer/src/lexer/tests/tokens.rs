@@ -90,7 +90,7 @@ fn a_tuple_field_must_stay_on_the_line_of_its_operand() {
 
 #[test]
 fn bidi_controls_are_a_warning_in_text_and_a_fault_outside() {
-    use utils::fault::FaultMode;
+    use faults::FaultMode;
     let in_comment = all_faults("// a \u{202E} b\nx".as_bytes());
     assert!(matches!(
         in_comment.as_slice(),

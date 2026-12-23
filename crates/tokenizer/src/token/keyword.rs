@@ -1,7 +1,7 @@
 use utils::{Precedence, define_str_enum};
 
 define_str_enum! {
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub enum Keyword {
         As => "as",                 Precedence::new(0),
         This => "this",             Precedence::new(0),

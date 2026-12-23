@@ -1,16 +1,14 @@
 //! The faults of the whole compiler. Every stage has a fault type of its own (the parser's is [`parser::Fault`]);
 //! [`CompileFault`] wraps them so that one list can hold them all, and the driver's own faults live here.
 
+use faults::{Backtrace, DisplayErrorMode, FaultMode, Faultable};
 use std::{fmt::Display, path::PathBuf};
 
 use collect::CollectFault;
 use resolve::ResolveFault;
 use thiserror::Error;
 use utils::define_tagged_enum;
-use utils::{
-    fault::{Backtrace, DisplayErrorMode, FaultMode, Faultable},
-    span::Span,
-};
+use utils::span::Span;
 
 /// An I/O error and the path it happened at.
 #[derive(Debug, Clone, Error)]

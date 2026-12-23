@@ -1,6 +1,6 @@
 use crate::collections::vec_map::*;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct TestIndex(usize);
 impl VecMapIndex for TestIndex {
     fn new_index(value: usize) -> Self {
@@ -415,17 +415,4 @@ fn test_entry_grows_vector() {
     map.entry(TestIndex(5)).or_insert(1);
     assert_eq!(map.slots(), 6);
     assert_eq!(map.get(TestIndex(5)), Some(&1));
-}
-
-#[test]
-fn test_serde() {
-    let map = TestMap::<i32>::from_vec(vec![
-        (TestIndex(0), 1),
-        (TestIndex(1), 2),
-        (TestIndex(10), 3),
-    ]);
-    let json = serde_json::to_value(&map).unwrap();
-    let new_map: TestMap<i32> = serde_json::from_value(json).unwrap();
-
-    assert_eq!(map, new_map)
 }

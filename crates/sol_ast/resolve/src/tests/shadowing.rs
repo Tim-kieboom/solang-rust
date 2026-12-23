@@ -6,7 +6,8 @@ use ast::{
     Visibility::{Private, Pub},
 };
 use collect::{DefId, DefKind, DefMap};
-use utils::{collections::shared_str::SharedStr, fault::FaultMode};
+use faults::FaultMode;
+use utils::collections::shared_str::SharedStr;
 use vocab::InternalType;
 
 use super::another_crate;

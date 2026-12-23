@@ -6,7 +6,7 @@ license.workspace = true
 authors.workspace = true
 
 [dependencies]
-serde = { workspace = true }
+faults = { path = "../faults" }
 thiserror = { workspace = true }
 utils = {path = "../utils"}
 vocab = { path = "../vocab" }

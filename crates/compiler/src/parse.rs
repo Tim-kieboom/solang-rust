@@ -1,6 +1,7 @@
 //! Parses every file of a crate. One bad file never stops the others: every problem becomes a fault of the
 //! crate and the walk goes on.
 
+use faults::Faultable;
 use std::path::{Path, PathBuf};
 
 use ast::{AstContext, CrateId};
@@ -8,7 +9,6 @@ use ast::{AstContext, CrateId};
 use crate::fault::PathError;
 use utils::{
     collections::shared_str::SharedStrFactory,
-    fault::Faultable,
     span::{FileId, Span},
 };
 

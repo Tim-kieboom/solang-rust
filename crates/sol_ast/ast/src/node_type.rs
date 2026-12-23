@@ -8,7 +8,7 @@ use utils::{
 
 impl_sol_ids!(TypeNodeId);
 
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TypeNode {
     /// A named type without arguments: `Data`.
     Custom(SharedStr),
@@ -62,7 +62,7 @@ pub enum TypeNode {
     },
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GenericTypeKind {
     Type(TypeNode),
     Lifetime(Lifetime),
@@ -73,13 +73,13 @@ pub enum GenericTypeKind {
     },
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TupleField {
     pub name: Ident,
     pub ty: TypeNode,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ArrayKind {
     /// `[3]int`
     Fixed(u64),

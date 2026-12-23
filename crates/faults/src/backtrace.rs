@@ -1,12 +1,12 @@
 use backtrace::Backtrace as BtBacktrace;
 use std::{fmt::Display, path::Path};
 
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone)]
 pub struct Backtrace {
     pub symbols: Box<[Symbol]>,
 }
 
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone)]
 pub struct Symbol {
     pub colno: Option<u32>,
     pub lineno: Option<u32>,

@@ -92,13 +92,74 @@ fn the_def_map_of_the_simple_package() {
     assert!(compiler.faults.is_empty(), "{:?}", compiler.faults);
 
     let files = compiler.ast_context.sources();
-    let prefix = format!("{VIRTUAL_ROOT}/");
-    let text = collect::visualize::map_to_code(&map, |file| {
-        let path = files
-            .get(file)
-            .map(|path| path.to_string_lossy().into_owned());
-        let path = path.unwrap_or_default();
-        path.strip_prefix(&prefix).unwrap_or(&path).to_string()
-    });
+    let text = collect::visualize::map_to_code(&map, |file| file_name(files, file));
     assert_snapshot("simple_def_map", &text);
+}
+
+/// A file as the snapshots write it: relative to the virtual root, so no machine shows in the text.
+fn file_name(files: &utils::span::SourceMap, file: utils::span::FileId) -> String {
+    let prefix = format!("{VIRTUAL_ROOT}/");
+    let path = files
+        .get(file)
+        .map(|path| path.to_string_lossy().into_owned());
+    let path = path.unwrap_or_default();
+    path.strip_prefix(&prefix).unwrap_or(&path).to_string()
+}
+
+#[test]
+fn the_ast_of_the_simple_package() {
+    let file_system = simple_package();
+    let mut compiler = Compiler::new(Mode::Test);
+    let parsed = compiler.parse_with(Path::new(VIRTUAL_ROOT), &file_system);
+    assert!(compiler.faults.is_empty(), "{:?}", compiler.faults);
+
+    let files = compiler.ast_context.sources();
+    let mut text = String::new();
+    for parsed_file in parsed.files() {
+        text.push_str(&format!("// file {}\n", file_name(files, parsed_file.id())));
+        text.push_str(&ast::visualize::file_to_code(
+            compiler.ast_context.root_crate(),
+            parsed_file.file(),
+        ));
+        text.push('\n');
+    }
+    assert_snapshot("simple_ast", &text);
+}
+
+#[test]
+fn the_imports_of_the_simple_package_resolve() {
+    let file_system = simple_package();
+    let mut compiler = Compiler::new(Mode::Test);
+    compiler.load_standard().expect("std loads");
+    let parsed = compiler.parse_with(Path::new(VIRTUAL_ROOT), &file_system);
+    let map = compiler.collect(&parsed, CRATE_NAME);
+    let krate = compiler.resolve(map).expect("the crate is added");
+
+    let files = compiler.ast_context.sources();
+    let text = crate::imports_to_code(compiler.crates(), krate, |file| file_name(files, file));
+    assert_snapshot("simple_resolve", &text);
+}
+
+#[test]
+fn the_imports_of_a_crate_with_packages_and_std() {
+    let mut file_system = MemoryFileSystem::new();
+    file_system
+        .file(
+            format!("{VIRTUAL_ROOT}/src/main.sol"),
+            "import crate.net.Client\nimport crate.net.{connect, missing}\nimport std.io.IoError\nimport crate.nowhere.Thing\nmain() {}",
+        )
+        .file(
+            format!("{VIRTUAL_ROOT}/src/net/client.sol"),
+            "pub struct Client(id int)\npub connect() {}\nsecret() {}",
+        );
+
+    let mut compiler = Compiler::new(Mode::Test);
+    compiler.load_standard().expect("std loads");
+    let parsed = compiler.parse_with(Path::new(VIRTUAL_ROOT), &file_system);
+    let map = compiler.collect(&parsed, CRATE_NAME);
+    let krate = compiler.resolve(map).expect("the crate is added");
+
+    let files = compiler.ast_context.sources();
+    let text = crate::imports_to_code(compiler.crates(), krate, |file| file_name(files, file));
+    assert_snapshot("packages_resolve", &text);
 }

@@ -10,14 +10,13 @@ pub use vocab::{
     DocKind, Ident, InternalType, Literal, LiteralString, NumberValue, StringKind, SuffixedNumber,
 };
 
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Token {
     pub kind: TokenKind,
     pub span: Span,
     /// `true` when at least one newline sits between the previous token and this one.
     ///
     /// Newlines are not tokens: the lexer folds them into this flag (see `docs/GRAMMAR.md`, 1.0).
-    #[serde(default)]
     pub nl_before: bool,
 }
 impl Token {
@@ -35,7 +34,7 @@ impl Token {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum TokenKind {
     Invalid(char),
     EndFile,
@@ -60,7 +59,7 @@ pub struct Doc {
     pub text: SharedStr,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DocComment {
     /// `//!` documents the enclosing item, `///` the next one.
     pub kind: DocKind,

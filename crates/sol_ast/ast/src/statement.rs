@@ -13,7 +13,7 @@ impl_sol_ids!(StatementId, FunctionId);
 
 pub type Statement = Spanned<StatementKind>;
 
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone)]
 pub enum StatementKind {
     //import data is in File
     Import,
@@ -40,7 +40,7 @@ pub enum StatementKind {
     Impl(ImplDeclaration),
 }
 
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone)]
 pub struct Declare {
     pub attributes: Arr<Attribute>,
     pub right: ExpressionId,
@@ -48,14 +48,14 @@ pub struct Declare {
     pub visibility: Visibility,
 }
 
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone)]
 pub struct Function {
     pub signature: FunctionSignature,
     pub body: BodyId,
 }
 
 pub type FunctionSignature = Arc<InnerFunctionSignature>;
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone)]
 pub struct InnerFunctionSignature {
     pub span: Span,
     pub attributes: Arr<Attribute>,
@@ -75,13 +75,13 @@ pub struct InnerFunctionSignature {
 }
 
 /// `requires cond`, `requires.debug cond`, `ensures cond` (GRAMMAR 10.2).
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone)]
 pub struct Contract {
     pub kind: ContractKind,
     pub condition: ExpressionId,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ContractKind {
     Requires,
     /// `requires.debug`: off in release builds
@@ -89,7 +89,7 @@ pub enum ContractKind {
     Ensures,
 }
 
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone)]
 pub enum Generic {
     /// `<T>` or `<T: Trait + 'a>`.
     Type(GenericType),
@@ -97,7 +97,7 @@ pub enum Generic {
     Lifetime(Lifetime),
 }
 
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone)]
 pub struct GenericType {
     pub name: Ident,
     /// `<T: A + B>` and `where T: A + B` both end up here.
@@ -108,7 +108,7 @@ pub struct GenericType {
     pub default: Option<TypeNode>,
 }
 
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone)]
 pub enum FunctionKind {
     Normal,
     Method {
@@ -122,14 +122,14 @@ pub enum FunctionKind {
     },
 }
 
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct DeclarePattern {
     pub kind: DeclareKind,
     pub ty: Option<TypeNode>,
     pub modifier: TypeModifier,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Visibility {
     #[default]
     Private,
@@ -138,7 +138,7 @@ pub enum Visibility {
     PubCrate,
 }
 
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum DeclareKind {
     Discard,
     Variable(Ident),
@@ -164,20 +164,20 @@ pub enum DeclareKind {
 
 /// One field of a constructor or named tuple pattern: `pattern` (positional, no name), `name:` (binds a
 /// variable called `name`) or `name: pattern`.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct FieldPattern {
     pub name: Option<Ident>,
     pub pattern: Option<DeclarePattern>,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ParameterThis {
     pub ty: ThisType,
     pub lifetime: Option<Lifetime>,
 }
 
 bitflags! {
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub struct ThisType: u8 {
         /// example if equals `int.func()`
         NONE = 0,
@@ -202,7 +202,7 @@ impl ThisType {
     }
 }
 
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone)]
 pub struct Parameter {
     pub attributes: Arr<Attribute>,
     pub mutable: Mutable,
@@ -213,7 +213,7 @@ pub struct Parameter {
 
 define_str_enum! {
     /// `=` and the compound assignments. The parser keeps the operator instead of desugaring `a += b`.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub enum AssignOperator {
         Assign => "=",
         Add => "+=",
@@ -300,7 +300,7 @@ impl Declare {
 }
 
 define_str_enum! {
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub enum StatementTag {
         Import => "Import",
         Declare => "Variable Declaration",

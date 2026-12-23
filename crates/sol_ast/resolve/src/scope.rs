@@ -6,11 +6,12 @@
 //! itself through explicit imports is an [`ImportCycle`](ResolveFaultKind::ImportCycle); through globs it just adds
 //! nothing, so mutual glob re-exports are fine.
 
+use faults::Faultable;
 use std::collections::HashSet;
 
 use ast::{CrateId, Import, ImportRoot, ImportTarget, Visibility};
 use collect::{DefMap, ImportRecord, Namespace, PackageIndex, Viewer};
-use utils::{collections::shared_str::SharedStr, fault::Faultable, span::Span};
+use utils::{collections::shared_str::SharedStr, span::Span};
 use vocab::Ident;
 
 use crate::{

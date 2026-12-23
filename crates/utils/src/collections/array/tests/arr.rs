@@ -116,11 +116,3 @@ fn equality_compares_by_contents() {
     assert_eq!(a, b);
     assert_ne!(a, c);
 }
-
-#[test]
-fn serde_round_trips_through_json() {
-    let arr = Arr::from_vec(vec![1, 2, 3]);
-    let json = serde_json::to_value(&arr).unwrap();
-    let round_tripped: Arr<i32> = serde_json::from_value(json).unwrap();
-    assert_eq!(arr, round_tripped);
-}

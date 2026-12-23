@@ -1,24 +1,22 @@
+use faults::{Backtrace, FaultMode, Faultable};
 use thiserror::Error;
 use tokenizer::error::TokenFault;
 use utils::define_tagged_enum;
-use utils::{
-    fault::{Backtrace, FaultMode, Faultable},
-    span::Span,
-};
+use utils::span::Span;
 
 use ast::{StatementTag, TypeModifier};
 
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone)]
 pub struct Fault {
     pub span: Span,
     pub kind: FaultKind,
     pub mode: FaultMode,
     #[cfg(debug_assertions)]
-    pub backtrace: utils::fault::Backtrace,
+    pub backtrace: faults::Backtrace,
 }
 
 define_tagged_enum! {
-    #[derive(Debug, Clone, Error, serde::Serialize, serde::Deserialize)]
+    #[derive(Debug, Clone, Error)]
     pub enum FaultKind => FaultTag {
         #[error("{0}")]
         Token(#[from] tokenizer::error::TokenFaultKind),
@@ -287,10 +285,11 @@ define_tagged_enum! {
 
 impl From<TokenFault> for Fault {
     fn from(value: TokenFault) -> Self {
+        let (span, mode, kind) = value.into_parts();
         Self {
-            mode: value.mode,
-            span: value.span,
-            kind: value.kind.into(),
+            mode,
+            span,
+            kind: kind.into(),
             #[cfg(debug_assertions)]
             backtrace: Backtrace::capture_or_empty(),
         }
@@ -311,7 +310,7 @@ impl Faultable<FaultKind> for Fault {
     }
 
     #[cfg(debug_assertions)]
-    fn backtrace(&self) -> &utils::fault::Backtrace {
+    fn backtrace(&self) -> &faults::Backtrace {
         &self.backtrace
     }
 
@@ -321,7 +320,7 @@ impl Faultable<FaultKind> for Fault {
             kind,
             mode,
             #[cfg(debug_assertions)]
-            backtrace: utils::fault::Backtrace::capture_or_empty(),
+            backtrace: faults::Backtrace::capture_or_empty(),
         }
     }
 }

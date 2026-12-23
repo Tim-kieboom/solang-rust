@@ -14,7 +14,7 @@ use crate::{
     ImportRoot, ImportTarget, InnerFunctionSignature, Lifetime, LifetimeParameter, Mutable,
     Parameter, RestMarker, Spanned, Statement, StatementId, StatementKind, StructDeclaration,
     StructField, ThisType, TypeModifier, TypeNode, ViewKind, Visibility,
-    visualize::{Visualize, Visualizer, crate_to_code, file_to_code},
+    visualize::{Visualize, Visualizer, file_to_code},
 };
 
 /// Builds small trees by hand.

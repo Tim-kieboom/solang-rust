@@ -1,9 +1,7 @@
 //! Showing a fault: the preview comes from the [`SourceMap`], never from the disk.
 
-use crate::{
-    fault::{Backtrace, DisplayErrorMode, FaultMode, Faultable},
-    span::{SourceMap, Span, SpanLine},
-};
+use crate::{Backtrace, DisplayErrorMode, FaultMode, Faultable};
+use utils::span::{SourceMap, Span, SpanLine};
 
 struct Fault {
     kind: String,
@@ -42,7 +40,7 @@ impl Faultable<String> for Fault {
     }
 }
 
-fn at(line: usize, from: usize, to: usize, file: crate::span::FileId) -> Fault {
+fn at(line: usize, from: usize, to: usize, file: utils::span::FileId) -> Fault {
     let span = Span {
         path: file,
         start: SpanLine { line, offset: from },

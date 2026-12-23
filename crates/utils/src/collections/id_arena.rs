@@ -16,7 +16,7 @@ pub enum IdArenaError<Id: ArenaId> {
     NotFound(Id),
 }
 
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone)]
 pub struct IdArena<Id: ArenaId, T> {
     ids: IdGenerator<Id>,
     nodes: VecMap<Id, T>,

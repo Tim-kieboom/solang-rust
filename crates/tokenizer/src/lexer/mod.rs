@@ -2,11 +2,11 @@ mod number;
 mod string_char;
 mod symbol;
 
+use faults::{FaultMode, Faultable};
 use std::str::FromStr;
 
 use utils::{
     collections::shared_str::SharedStrFactory,
-    fault::{FaultMode, Faultable},
     span::{FileId, Span, SpanLine},
 };
 

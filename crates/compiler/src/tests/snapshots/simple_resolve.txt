@@ -1,0 +1,6 @@
+// crate testMol (1 imports)
+
+// package src/simple (simple)
+
+// file src/simple/attributes.sol
+import crate.NAME                           // NAME = error: there is no item `NAME` here

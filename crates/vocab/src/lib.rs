@@ -12,7 +12,7 @@ use utils::{
 
 pub use internal_type::InternalType;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DocKind {
     /// `//!`: code doc is owned by, documents of the enclosing item
     Inner,
@@ -20,7 +20,7 @@ pub enum DocKind {
     Node,
 }
 
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Literal {
     Int(i64),
     Uint(u128),
@@ -34,13 +34,13 @@ pub enum Literal {
     Bytes(Box<[u8]>),
 }
 
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct SuffixedNumber {
     pub value: NumberValue,
     pub suffix: InternalType,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum NumberValue {
     Uint(u128),
     /// A negated literal: `-5i8`.
@@ -48,7 +48,7 @@ pub enum NumberValue {
     Float(f64),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LiteralString {
     pub kind: StringKind,
     /// The text with escapes resolved. For [`StringKind::Format`] and [`StringKind::FormatArgs`] it is the raw
@@ -56,7 +56,7 @@ pub struct LiteralString {
     pub str: SharedStr,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StringKind {
     Plain,
     /// `f".."`: builds a `String`.
@@ -73,7 +73,7 @@ impl LiteralString {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ident {
     pub span: Span,
     pub str: SharedStr,

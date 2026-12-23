@@ -1,10 +1,11 @@
+use faults::Faultable;
 use std::{
     collections::HashMap,
     path::{Component, Path},
 };
 
 use ast::{CrateId, Import, ImportRoot, ImportTarget, TypeNode};
-use utils::{collections::shared_str::SharedStr, fault::Faultable, span::FileId};
+use utils::{collections::shared_str::SharedStr, span::FileId};
 use vocab::Ident;
 
 use crate::{

@@ -1,9 +1,7 @@
+use faults::{Backtrace, FaultMode, Faultable};
 use thiserror::Error;
 use utils::define_tagged_enum;
-use utils::{
-    fault::{Backtrace, FaultMode, Faultable},
-    span::Span,
-};
+use utils::span::Span;
 
 use std::fmt::Display;
 

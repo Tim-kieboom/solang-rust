@@ -1,5 +1,5 @@
 use ast::Visibility;
-use utils::fault::Faultable;
+use faults::Faultable;
 
 use super::{Fixture, NewDefinitionExt, definition, line};
 use crate::{CollectFaultKind, DefKind, Namespace};

@@ -1,25 +1,30 @@
+use faults::{FaultMode, Faultable};
 use std::num::{ParseFloatError, ParseIntError};
 
 use thiserror::Error;
 use utils::define_tagged_enum;
-use utils::{
-    fault::{FaultMode, Faultable},
-    span::Span,
-};
+use utils::span::Span;
 
 pub type TokenResult<T = ()> = Result<T, TokenFault>;
 
 #[derive(Debug, Clone)]
 pub struct TokenFault {
-    pub span: Span,
-    pub mode: FaultMode,
-    pub kind: TokenFaultKind,
+    pub(crate) span: Span,
+    pub(crate) mode: FaultMode,
+    pub(crate) kind: TokenFaultKind,
     #[cfg(debug_assertions)]
-    pub backtrace: utils::fault::Backtrace,
+    pub(crate) backtrace: faults::Backtrace,
+}
+
+impl TokenFault {
+    /// The span, the mode and the kind, for a stage that wraps the fault in a fault of its own.
+    pub fn into_parts(self) -> (Span, FaultMode, TokenFaultKind) {
+        (self.span, self.mode, self.kind)
+    }
 }
 
 define_tagged_enum! {
-    #[derive(Debug, Clone, Error, serde::Serialize, serde::Deserialize)]
+    #[derive(Debug, Clone, Error)]
     pub enum TokenFaultKind => TokenFaultTag {
         #[error("{0}")]
         Utf8(Box<str>),
@@ -43,7 +48,7 @@ define_tagged_enum! {
 }
 
 define_tagged_enum! {
-    #[derive(Debug, Clone, Error, serde::Serialize, serde::Deserialize)]
+    #[derive(Debug, Clone, Error)]
     pub enum ParseError => ParseTag {
         #[error("float can not have muliple decimal points")]
         MoreThanOneDot,
@@ -109,7 +114,7 @@ impl Faultable<TokenFaultKind> for TokenFault {
     }
 
     #[cfg(debug_assertions)]
-    fn backtrace(&self) -> &utils::fault::Backtrace {
+    fn backtrace(&self) -> &faults::Backtrace {
         &self.backtrace
     }
 
@@ -119,7 +124,7 @@ impl Faultable<TokenFaultKind> for TokenFault {
             mode,
             kind,
             #[cfg(debug_assertions)]
-            backtrace: utils::fault::Backtrace::capture_or_empty(),
+            backtrace: faults::Backtrace::capture_or_empty(),
         }
     }
 }

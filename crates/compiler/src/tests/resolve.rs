@@ -3,8 +3,8 @@
 use std::path::Path;
 
 use ast::AstContext;
+use faults::DisplayErrorMode;
 use resolve::{ResolveFault, ResolveFaultKind, Resolver};
-use utils::fault::DisplayErrorMode;
 
 use crate::{CompileFault, Compiler, Crates, MemoryFileSystem, Mode};
 
@@ -99,7 +99,7 @@ fn a_resolve_fault_has_the_mode_the_span_and_the_message_of_its_stage() {
     ]);
     let fault = &checked.faults[0];
 
-    assert_eq!(fault.mode(), utils::fault::FaultMode::Error);
+    assert_eq!(fault.mode(), faults::FaultMode::Error);
     assert_eq!(fault.span().start.line, 1);
     assert!(fault.message().contains("missing"), "{}", fault.message());
     assert_eq!(fault.to_string(), fault.message());

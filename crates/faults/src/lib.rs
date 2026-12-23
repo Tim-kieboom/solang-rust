@@ -1,9 +1,11 @@
-mod backtace;
-pub use crate::fault::backtace::*;
+mod backtrace;
+pub use crate::backtrace::*;
+#[cfg(test)]
+mod tests;
 
 use std::{fmt::Display, marker::PhantomData, path::Path};
 
-use crate::{
+use utils::{
     bitflags, colors, define_str_enum,
     span::{SourceMap, Span},
 };
@@ -13,7 +15,7 @@ pub trait Faultable<T: Display>: Sized {
     fn span(&self) -> &Span;
     fn mode(&self) -> &FaultMode;
     #[cfg(debug_assertions)]
-    fn backtrace(&self) -> &crate::fault::Backtrace;
+    fn backtrace(&self) -> &crate::Backtrace;
 
     fn new_fault(kind: T, span: Span, mode: FaultMode) -> Self;
     fn new_error(kind: impl Into<T>, span: Span) -> Self {
@@ -47,7 +49,7 @@ pub trait Faultable<T: Display>: Sized {
 }
 
 define_str_enum! {
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub enum FaultMode {
         Warning => "Warning",
         Error => "Error",

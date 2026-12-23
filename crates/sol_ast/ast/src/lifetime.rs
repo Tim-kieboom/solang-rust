@@ -4,7 +4,7 @@ use utils::collections::array::Arr;
 use vocab::Ident;
 
 /// `'a`, `'_` or `'static`: the name is written without the quote.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Lifetime {
     pub name: Ident,
 }
@@ -29,7 +29,7 @@ impl Lifetime {
 }
 
 /// One entry of the lifetime part of a generic parameter list: `'a` or `'b: 'a`.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LifetimeParameter {
     pub lifetime: Lifetime,
     /// `'b: 'a + 'c`: the lifetimes that `lifetime` outlives.

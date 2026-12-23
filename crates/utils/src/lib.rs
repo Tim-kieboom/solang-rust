@@ -1,6 +1,5 @@
 pub mod collections;
 pub mod colors;
-pub mod fault;
 pub mod ids;
 pub mod span;
 pub mod visualize;
@@ -8,9 +7,7 @@ pub mod visualize;
 #[cfg(test)]
 mod tests;
 
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
-)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Precedence(u8);
 impl Precedence {
     /// The minimum precedence level.
@@ -35,7 +32,7 @@ impl Precedence {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LoopState {
     None,
     Break,

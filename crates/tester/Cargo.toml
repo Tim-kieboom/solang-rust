@@ -6,8 +6,7 @@ license.workspace = true
 authors.workspace = true
 
 [dependencies]
-serde = { workspace = true }
-serde_json = { workspace = true }
+faults = { path = "../faults" }
 thiserror = { workspace = true }
 utils = { path = "../utils" }
 tokenizer = { path = "../tokenizer" }

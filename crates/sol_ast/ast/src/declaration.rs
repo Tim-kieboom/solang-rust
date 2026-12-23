@@ -11,7 +11,7 @@ use crate::{
 
 /// `struct Data<T>(text str, mut(crate) value int = 1)`
 /// Whether a declared type is a plain value or a reference type (GOL.md 3).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Semantics {
     /// `struct`, `enum`: copied where sol would move
     #[default]
@@ -20,7 +20,7 @@ pub enum Semantics {
     Shared,
 }
 
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone)]
 pub struct StructDeclaration {
     pub attributes: Arr<Attribute>,
     pub visibility: Visibility,
@@ -40,21 +40,21 @@ pub struct StructDeclaration {
 }
 
 /// `invariant cond`, or `invariant.test cond` (checked only under `sol test`).
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone)]
 pub struct Invariant {
     pub kind: InvariantKind,
     pub condition: ExpressionId,
 }
 
 /// `law name(params) { .. }` in a trait (GRAMMAR 10.5, a proposal).
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone)]
 pub struct Law {
     pub name: Ident,
     pub parameters: Arr<crate::Parameter>,
     pub body: BodyId,
 }
 
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone)]
 pub struct StructField {
     pub attributes: Arr<Attribute>,
     /// Who can read the field (`pub`, `pub(crate)`, ...).
@@ -67,7 +67,7 @@ pub struct StructField {
 }
 
 /// `union Shape(Empty, Circle(int), Rect{w int, h int})`
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone)]
 pub struct UnionDeclaration {
     pub attributes: Arr<Attribute>,
     pub visibility: Visibility,
@@ -75,7 +75,7 @@ pub struct UnionDeclaration {
     pub variants: Arr<UnionVariant>,
 }
 
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone)]
 pub struct UnionVariant {
     pub attributes: Arr<Attribute>,
     pub name: Ident,
@@ -83,13 +83,13 @@ pub struct UnionVariant {
 }
 
 /// One unnamed item of a tuple-like payload, with the attributes in front of it (`#[from] LexFault`).
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone)]
 pub struct PayloadItem {
     pub attributes: Arr<Attribute>,
     pub ty: TypeNode,
 }
 
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone)]
 pub enum VariantKind {
     /// `Empty`
     Unit,
@@ -100,7 +100,7 @@ pub enum VariantKind {
 }
 
 /// `enum Color as u8 (Red = 1, Green)`
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone)]
 pub struct EnumDeclaration {
     pub attributes: Arr<Attribute>,
     pub visibility: Visibility,
@@ -119,7 +119,7 @@ pub struct EnumDeclaration {
     pub invariants: Arr<Invariant>,
 }
 
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone)]
 pub struct EnumVariant {
     pub attributes: Arr<Attribute>,
     pub name: Ident,
@@ -129,7 +129,7 @@ pub struct EnumVariant {
 }
 
 /// `trait Name { method signatures, with or without a default body }`
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone)]
 pub struct TraitDeclaration {
     pub attributes: Arr<Attribute>,
     pub visibility: Visibility,
@@ -141,7 +141,7 @@ pub struct TraitDeclaration {
     pub laws: Arr<Law>,
 }
 
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone)]
 pub struct TraitMethod {
     /// A method whose receiver type is the trait.
     pub signature: FunctionSignature,
@@ -150,7 +150,7 @@ pub struct TraitMethod {
 }
 
 /// `type Id := uint`, `type Meters := distinct f64`, `type Percent := u8 limit 0..=100` (GRAMMAR 2.10)
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone)]
 pub struct TypeAliasDeclaration {
     pub attributes: Arr<Attribute>,
     pub visibility: Visibility,
@@ -167,7 +167,7 @@ pub struct TypeAliasDeclaration {
 
 /// `impl Display { .. }`, `impl const Len len(&this) uint => ..`, `impl(Debug, Clone) {}` inside a method
 /// block or after a declaration (GRAMMAR 2.3).
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone)]
 pub struct ImplDeclaration {
     pub attributes: Arr<Attribute>,
     /// The type the block belongs to.
@@ -184,7 +184,7 @@ pub struct ImplDeclaration {
     pub members: Arr<crate::StatementId>,
 }
 
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone)]
 pub struct AssociatedTypeImpl {
     pub name: Ident,
     pub ty: TypeNode,

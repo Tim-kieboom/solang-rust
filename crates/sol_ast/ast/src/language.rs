@@ -1,7 +1,5 @@
 /// The language of a source file (GOL.md 1): sol and gol share a syntax core, a package is all one or all the other.
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, Hash, Default, serde::Serialize, serde::Deserialize,
-)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum Language {
     #[default]
     Sol,

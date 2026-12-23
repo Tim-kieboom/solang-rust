@@ -3,7 +3,7 @@ use vocab::Ident;
 use crate::{Attribute, Visibility};
 use utils::{collections::array::Arr, span::Span};
 
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone)]
 pub struct Import {
     /// `#[if(test)] import ..` (GRAMMAR 5.11): the attributes and docs in front of it. An `import (..)` with
     /// several paths is several imports, and each carries them.
@@ -17,7 +17,7 @@ pub struct Import {
     pub span: Span,
 }
 
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone)]
 pub enum ImportRoot {
     /// `import crate.net`
     Crate,
@@ -27,13 +27,13 @@ pub enum ImportRoot {
     External(Ident),
 }
 
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone)]
 pub struct ImportItem {
     pub name: Ident,
     pub alias: Option<Ident>,
 }
 
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone)]
 pub enum ImportTarget {
     // import crate.net.*
     Glob,

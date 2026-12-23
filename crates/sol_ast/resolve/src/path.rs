@@ -1,6 +1,7 @@
 use ast::CrateId;
 use collect::{DefId, DefKind, DefMap, Namespace, PackageIndex, Viewer};
-use utils::{collections::shared_str::SharedStr, fault::Faultable, span::Span};
+use faults::Faultable;
+use utils::{collections::shared_str::SharedStr, span::Span};
 
 use crate::scope::{Ask, Edge, Found, Lookup};
 use crate::{Attached, Crates, ImportResolution, Owner, Res, ResolveFault, ResolveFaultKind, Slot};

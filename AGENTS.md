@@ -18,7 +18,8 @@ This repository is the sol compiler, written in Rust (edition 2024).
 | `crates/sol_ast/resolve` | imports, paths and attached members over `DefMap`s |
 | `crates/compiler` | the `Compiler` driver (finds `.sol` and `.gol` files, `MixedPackage`) (parse, collect, resolve), `CompileFault`, `FileSystem`, the prelude loader; snapshot tests |
 | `crates/tester` | the default binary: runs the compiler over `testMol/` and writes printouts to `testMol/<package>/output/visualize/*.solc`, plus `output/faults.log` when there are faults |
-| `crates/utils` | spans, ids, faults (`Faultable`, `DisplayErrorMode`) and the shared printer (`utils::visualize`) |
+| `crates/utils` | collections, spans, ids, colours and the shared printer (`utils::visualize`) |
+| `crates/faults` | the fault machinery: `Faultable`, `FaultMode`, `DisplayErrorMode`, `Backtrace` (the only crate with a `backtrace` dependency) |
 | `testMol/` | sample sol crates (`sol` is the calc sample, `tally`; `compiler` is a scratch package agents may edit to try the compiler) and a gol one (`gol`): the finish line, not test fixtures to edit |
 
 ## Which document decides

@@ -1,4 +1,5 @@
 mod bimap;
+mod bitflags;
 mod define_tagged_enum;
 mod id_arena;
 mod shared_str;

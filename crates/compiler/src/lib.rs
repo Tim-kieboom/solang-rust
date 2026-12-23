@@ -15,6 +15,7 @@ mod standard;
 #[cfg(test)]
 mod tests;
 
+use faults::Faultable;
 use std::{collections::HashMap, path::Path};
 
 use ::collect::{DefMap, SourceUnit, collect_crate};
@@ -27,7 +28,7 @@ pub use fault::{CompileFault, DriverFault, DriverFaultKind, DriverFaultTag, Path
 pub use file_system::{DiskFileSystem, Entry, EntryKind, FileSystem, MemoryFileSystem};
 pub use parse::{ParsedCrate, ParsedFile};
 use resolve::{ResolveFault, ResolveFaultKind};
-use utils::{collections::shared_str::SharedStrFactory, fault::Faultable};
+use utils::collections::shared_str::SharedStrFactory;
 
 pub struct Compiler {
     mode: Mode,

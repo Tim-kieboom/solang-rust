@@ -28,23 +28,6 @@ use crate::{BodyId, Crate, ExpressionId, File, FunctionId, StatementId, TypeNode
 
 pub use utils::visualize::{Visualize, Writer};
 
-/// Prints every package and file of the crate.
-pub fn crate_to_code(krate: &Crate) -> String {
-    let mut v = Visualizer::new(krate);
-    for (_, package) in krate.packages.iter() {
-        v.write("// package ");
-        v.write(&package.name);
-        v.newline();
-        for file in package.files.iter() {
-            v.write(&format!("// file {:?}", file.id));
-            v.newline();
-            file.visualize(&mut v);
-            v.newline();
-        }
-    }
-    v.finish()
-}
-
 /// Prints one file (its imports first, then its items).
 pub fn file_to_code(krate: &Crate, file: &File) -> String {
     let mut v = Visualizer::new(krate);

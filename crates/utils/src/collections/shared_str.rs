@@ -1,6 +1,6 @@
 use std::{borrow::Borrow, collections::HashSet, ops::Deref, sync::Arc};
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct SharedStr(Arc<str>);
 impl Borrow<str> for SharedStr {
     fn borrow(&self) -> &str {

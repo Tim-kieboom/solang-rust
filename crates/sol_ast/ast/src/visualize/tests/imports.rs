@@ -89,19 +89,3 @@ fn import_statement_in_items_is_not_printed_twice() {
 
     assert_eq!(file_to_code(&b.krate, &file), "import crate.net\n");
 }
-
-#[test]
-fn crate_to_code_labels_the_package_and_file() {
-    let mut b = Builder::new();
-    let one = b.uint(1);
-    let item = b.expr_stmt(one, false);
-    let file = b.file(vec![], vec![item]);
-    let package = b.krate.packages.iter().next().expect("default package").0;
-    b.krate.packages.force_get_mut(package).files = Arr::from_vec(vec![file]);
-
-    let printed = crate_to_code(&b.krate);
-
-    assert!(printed.starts_with("// package ."), "{printed}");
-    assert!(printed.contains("// file "), "{printed}");
-    assert!(printed.contains("\n1\n"), "{printed}");
-}

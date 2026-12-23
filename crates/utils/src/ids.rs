@@ -10,8 +10,7 @@ macro_rules! impl_sol_ids {
             #[derive(
                 Debug, Clone, Copy, Hash,
                 PartialEq, Eq,
-                PartialOrd, Ord,
-                serde::Serialize, serde::Deserialize
+                PartialOrd, Ord
             )]
             pub struct $ty(usize);
 
@@ -78,7 +77,7 @@ pub trait IdAlloc: Clone {
 ///
 /// Each generator instance produces a monotonically increasing
 /// sequence of IDs of a single type.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone)]
 pub struct IdGenerator<Id: IdAlloc> {
     current: Id,
 }

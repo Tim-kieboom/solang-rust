@@ -1,4 +1,3 @@
-mod fault;
 mod span;
 mod visualize;
 

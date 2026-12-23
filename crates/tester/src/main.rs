@@ -5,12 +5,12 @@ mod visualize;
 
 use crate::error::CompileResult;
 use compiler::Compiler;
+use faults::DisplayErrorMode;
 use std::process::ExitCode;
 use std::{
     path::{Path, PathBuf},
     sync::LazyLock,
 };
-use utils::fault::DisplayErrorMode;
 
 const COMPILER_MODE: compiler::Mode = compiler::Mode::Test;
 static TEST_PROJECTS_PATH: LazyLock<PathBuf> =

@@ -21,7 +21,7 @@ use ast::{CrateId, TypeNode, Visibility};
 use collect::{
     DefId, DefKind, DefMap, Definition, Namespace, SegmentKind, UnattachedMember, Viewer,
 };
-use utils::fault::Faultable;
+use faults::Faultable;
 use vocab::InternalType;
 
 use crate::{Res, ResolveFault, ResolveFaultKind, Resolver, Slot};

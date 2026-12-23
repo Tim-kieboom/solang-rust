@@ -10,7 +10,7 @@ impl_sol_ids!(ExpressionId, BodyId);
 
 pub type Expression = Spanned<ExpressionKind>;
 
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum ExpressionKind {
     /// none literal `()`
     None,
@@ -160,7 +160,7 @@ pub enum ExpressionKind {
 }
 
 /// The `for` of a generator, without its brackets. The shorthand `for xs` has no `element` and no `body`.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Generator {
     pub index: Option<DeclarePattern>,
     pub element: Option<DeclarePattern>,
@@ -170,13 +170,13 @@ pub struct Generator {
 
 /// One `name: value` entry of a struct or named tuple literal. `value` is `None` for the shorthand `name`,
 /// which takes the value of the variable with that name.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct FieldValue {
     pub name: Ident,
     pub value: Option<ExpressionId>,
 }
 
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct StructLiteral {
     pub name: Ident,
     /// `Point<int>{..}`: the type arguments, empty when none are written
@@ -186,20 +186,20 @@ pub struct StructLiteral {
     pub rest: RestMarker,
 }
 
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct If {
     pub condition: ExpressionId,
     pub then: BodyId,
     pub branch: Option<IfBranch>,
 }
 
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum IfBranch {
     If(Box<If>),
     Else(BodyId),
 }
 
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct For {
     /// `'outer: for ..`
     pub label: Option<Lifetime>,
@@ -207,7 +207,7 @@ pub struct For {
     pub body: BodyId,
 }
 
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 #[allow(clippy::large_enum_variant)] // `Foreach` is rare and boxing its patterns would touch every consumer
 pub enum ForKind {
     Loop,
@@ -220,13 +220,13 @@ pub enum ForKind {
 }
 
 /// `match subject { pattern [if guard] => body, ... }`
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Match {
     pub subject: ExpressionId,
     pub arms: Arr<MatchArm>,
 }
 
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct MatchArm {
     pub pattern: MatchPattern,
     pub guard: Option<ExpressionId>,
@@ -236,7 +236,7 @@ pub struct MatchArm {
 
 pub type MatchPattern = Spanned<MatchPatternKind>;
 
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum MatchPatternKind {
     /// `_`
     Wildcard,
@@ -281,7 +281,7 @@ pub enum MatchPatternKind {
 }
 
 /// One slot of a slice pattern.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum SlicePattern {
     Item(MatchPattern),
     /// `..` or `..rest`
@@ -289,7 +289,7 @@ pub enum SlicePattern {
 }
 
 /// `(x, y: 0, ..)`: the parenthesised part of a variant or struct pattern.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct PatternFields {
     pub fields: Arr<PatternField>,
     /// the trailing `..`
@@ -297,26 +297,26 @@ pub struct PatternFields {
 }
 
 /// `pattern` (positional), `name:` (binds `name`) or `name: pattern`.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct PatternField {
     pub name: Option<Ident>,
     pub pattern: Option<MatchPattern>,
 }
 
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Body {
     pub id: BodyId,
     pub span: Span,
     pub statements: Arr<StatementId>,
 }
 
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum VariablePattern {
     Discard,
     Variable(Ident),
 }
 
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Argument {
     pub name: Option<Ident>,
     pub value: ExpressionId,
@@ -330,7 +330,7 @@ impl Argument {
 
 pub type UnaryOperator = Spanned<UnaryOperatorKind>;
 define_str_enum! {
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub enum UnaryOperatorKind {
         Negative => "-",            Precedence::new(11),
         Not => "!",                 Precedence::new(11),
@@ -339,7 +339,7 @@ define_str_enum! {
 
 pub type BinaryOperator = Spanned<BinaryOperatorKind>;
 define_str_enum! {
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub enum BinaryOperatorKind {
         Add => "+",                 Precedence::new(9),
         Sub => "-",                 Precedence::new(9),

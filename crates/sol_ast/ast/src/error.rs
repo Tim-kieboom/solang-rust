@@ -5,7 +5,7 @@ pub type Result<T = ()> = std::result::Result<T, Error>;
 
 /// A failure of the context itself: an id that names no crate. The faults of the source text belong to
 /// the stages that read it (the parser's are `parser::Fault`).
-#[derive(Debug, Clone, Error, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Error)]
 pub enum Error {
     #[error("{0}")]
     IdArena(Box<str>),

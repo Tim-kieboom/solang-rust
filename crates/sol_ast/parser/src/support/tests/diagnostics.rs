@@ -1,5 +1,6 @@
 use crate::{Fault, FaultKind};
-use utils::{fault::FaultMode, span::Span};
+use faults::FaultMode;
+use utils::span::Span;
 
 use crate::support::diagnostics::*;
 
