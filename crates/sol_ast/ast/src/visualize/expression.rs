@@ -105,6 +105,10 @@ impl Visualize<Visualizer<'_>> for Expression {
                 v.operand(*value);
                 v.write("?");
             }
+            ExpressionKind::SolBlock(body) => {
+                v.write("sol ");
+                v.body(*body);
+            }
             ExpressionKind::Await(value) => {
                 v.operand(*value);
                 v.write(".await");
@@ -168,6 +172,7 @@ impl Visualize<Visualizer<'_>> for Expression {
                 v.write("]");
             }
             ExpressionKind::Closure {
+                weak,
                 params,
                 body,
                 is_async,
@@ -180,7 +185,7 @@ impl Visualize<Visualizer<'_>> for Expression {
                     v.write("move ");
                 }
                 v.write("Fn");
-                v.closure_block(params.as_deref(), *body);
+                v.closure_block(weak, params.as_deref(), *body);
             }
             ExpressionKind::Copy(value) => {
                 v.operand(*value);
@@ -342,7 +347,12 @@ impl Visualizer<'_> {
     }
 
     /// The `{..}` of a closure: `{it.f()}` without parameters, `{a, b => ..}` with them, `{=> ..}` with none.
-    fn closure_block(&mut self, params: Option<&[crate::DeclarePattern]>, body: crate::BodyId) {
+    fn closure_block(
+        &mut self,
+        weak: &[tokenizer::token::Ident],
+        params: Option<&[crate::DeclarePattern]>,
+        body: crate::BodyId,
+    ) {
         let statements: Vec<_> = match self.krate.bodies.get(body) {
             Ok(body) => body.statements.iter().copied().collect(),
             Err(_) => return self.unprinted(&format!("missing {body:?}")),
@@ -350,13 +360,24 @@ impl Visualizer<'_> {
 
         self.braces(|v| {
             if let Some(params) = params {
-                for (index, param) in params.iter().enumerate() {
+                for (index, name) in weak.iter().enumerate() {
                     if index != 0 {
+                        v.write(", ");
+                    }
+                    v.write("weak ");
+                    v.write(name.as_str());
+                }
+                for (index, param) in params.iter().enumerate() {
+                    if index != 0 || !weak.is_empty() {
                         v.write(", ");
                     }
                     super::statement::pattern_item(v, param);
                 }
-                v.write(if params.is_empty() { "=>" } else { " =>" });
+                v.write(if params.is_empty() && weak.is_empty() {
+                    "=>"
+                } else {
+                    " =>"
+                });
                 v.newline();
             }
 

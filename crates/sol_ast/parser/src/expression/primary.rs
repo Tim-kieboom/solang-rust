@@ -118,6 +118,15 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
             return Ok(self.alloc_kind(ExpressionKind::Binding(VariablePattern::Discard), start));
         }
 
+        // `sol { .. }`: sol code in a gol function; `sol` is an ordinary name in sol
+        if name.as_str() == "sol"
+            && self.language() == ast::Language::Gol
+            && self.cursor.at_symbol(Symbol::CurlyOpen)
+        {
+            let body = block(self)?;
+            return Ok(self.alloc_kind(ExpressionKind::SolBlock(body), self.span_from(start)));
+        }
+
         if name.as_str() == "Fn" && self.at_closure_block() {
             return self.closure(start, false, false);
         }
@@ -157,9 +166,10 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
         is_async: bool,
         is_move: bool,
     ) -> AbortResult<ExpressionId> {
-        let (params, body) = self.closure_block()?;
+        let crate::ClosureParts { weak, params, body } = self.closure_block()?;
         let params = params.map(Arr::from_vec);
         let kind = ExpressionKind::Closure {
+            weak: Arr::from_vec(weak),
             params,
             body,
             is_async,

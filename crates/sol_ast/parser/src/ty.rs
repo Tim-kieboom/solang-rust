@@ -47,6 +47,9 @@ fn parse_type<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
             parser.cursor().bump();
             Ok(TypeNode::Internal(internal))
         }
+        TokenKind::Ident(_) if at_weak_type(parser) => weak_type(parser),
+        TokenKind::Ident(_) if at_function_type(parser) => function_type(parser, false),
+        TokenKind::Keyword(Keyword::Async) => async_function_type(parser),
         TokenKind::Ident(ident) => {
             parser.cursor().bump();
             named_type(parser, ident)
@@ -94,6 +97,87 @@ fn named_type<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
 ) -> AbortResult<TypeNode> {
     let named = named(parser, name)?;
     view_use(parser, named)
+}
+
+/// `Fn(`, `FnMut(` or `FnOnce(` with the `(` touching the name: a function type (GRAMMAR 3.2).
+fn at_function_type<'source, 'sinks, P: HasCursor<'source, 'sinks>>(parser: &mut P) -> bool {
+    let cursor = parser.cursor();
+    let is_fn = matches!(
+        cursor.kind(),
+        TokenKind::Ident(word) if matches!(word.as_str(), "Fn" | "FnMut" | "FnOnce")
+    );
+    let name_end = cursor.span().end;
+    let open = cursor.nth(1);
+    is_fn && open.kind == TokenKind::Symbol(Symbol::RoundOpen) && open.span.start == name_end
+}
+
+/// `async Fn(A) R`, at the `async`.
+#[inline(never)]
+fn async_function_type<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
+    parser: &mut P,
+) -> AbortResult<TypeNode> {
+    parser.cursor().bump_keyword(Keyword::Async);
+    if !at_function_type(parser) {
+        return Err(fault_here(parser.cursor(), FaultKind::ExpectedType));
+    }
+
+    function_type(parser, true)
+}
+
+/// `Fn(A, B) [R]`, at the `Fn`. The result type is there when a type starts on the same line.
+#[inline(never)]
+fn function_type<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
+    parser: &mut P,
+    is_async: bool,
+) -> AbortResult<TypeNode> {
+    let TokenKind::Ident(word) = parser.cursor().bump().kind else {
+        return Err(fault_here(parser.cursor(), FaultKind::ExpectedType));
+    };
+
+    let params = list(parser, Symbol::RoundOpen, Symbol::RoundClose, ty)?;
+    let cursor = parser.cursor();
+    let ret = if !cursor.endline_before() && starts_type(cursor.kind()) {
+        Some(Box::new(ty(parser)?))
+    } else {
+        None
+    };
+
+    Ok(TypeNode::Function {
+        kind: word.str,
+        is_async,
+        params: Arr::from_vec(params),
+        ret,
+    })
+}
+
+/// `weak T` (GOL.md 3): the word `weak` followed, on the same line, by the start of a type. Anything else
+/// (`weak` alone, `weak<int>`, `weak.x`) is a type that is called `weak`.
+fn at_weak_type<'source, 'sinks, P: HasCursor<'source, 'sinks>>(parser: &mut P) -> bool {
+    let cursor = parser.cursor();
+    let is_weak = matches!(cursor.kind(), TokenKind::Ident(word) if word.as_str() == "weak");
+    if !is_weak || cursor.nth(1).nl_before {
+        return false;
+    }
+
+    let next = cursor.nth(1).kind.clone();
+    starts_type(&next) && !matches!(next, TokenKind::Symbol(Symbol::Lesser))
+}
+
+/// `weak T`, at the `weak`. A fault in a sol file, where it still parses.
+#[inline(never)]
+fn weak_type<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
+    parser: &mut P,
+) -> AbortResult<TypeNode> {
+    let word = parser.cursor().bump();
+    if parser.language() != ast::Language::Gol {
+        let _ = fault_at(
+            parser.cursor(),
+            FaultKind::GolOnly("weak".into()),
+            word.span,
+        );
+    }
+
+    Ok(TypeNode::Weak(Box::new(ty(parser)?)))
 }
 
 /// `?T`, at the `?`.

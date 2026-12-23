@@ -436,6 +436,17 @@ pub fn show_type(ty: &TypeNode) -> String {
             )
         }
         TypeNode::Pointer(inner) => format!("*{}", show_type(inner)),
+        TypeNode::Function {
+            kind, params, ret, ..
+        } => format!(
+            "{}({}){}",
+            &**kind,
+            params.iter().map(show_type).collect::<Vec<_>>().join(","),
+            ret.as_ref()
+                .map(|ret| format!(" {}", show_type(ret)))
+                .unwrap_or_default()
+        ),
+        TypeNode::Weak(inner) => format!("weak {}", show_type(inner)),
         TypeNode::Option(inner) => format!("?{}", show_type(inner)),
         TypeNode::View { inner, lifetimes } => {
             let lifetimes: Vec<_> = lifetimes
@@ -502,7 +513,7 @@ impl<'src, 'a> ExpressionHost<'src, 'a> for Host<'src, 'a> {
         self.exprs.force_get(id).span
     }
 
-    fn closure_block(&mut self) -> AbortResult<(Option<Vec<ast::DeclarePattern>>, ast::BodyId)> {
+    fn closure_block(&mut self) -> AbortResult<crate::ClosureParts> {
         Err(crate::support::fault_here(
             &mut self.cur,
             ast::FaultKind::ExpectedItem,

@@ -24,7 +24,7 @@ mod support;
 mod tests;
 mod ty;
 
-pub use file::{FileParser, parse_file};
+pub use file::{FileParser, parse_file, parse_file_as};
 type FaultCursor<'source, 'sinks> = tokenizer::Cursor<'source, 'sinks, ast::Fault>;
 
 pub(crate) use expression::*;

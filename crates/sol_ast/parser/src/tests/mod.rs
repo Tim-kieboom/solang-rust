@@ -4,6 +4,7 @@ mod attributes;
 mod continuation;
 mod destructuring;
 mod file;
+mod gol;
 mod labels;
 mod lifetimes;
 mod literals;

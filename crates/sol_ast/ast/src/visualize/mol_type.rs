@@ -43,6 +43,33 @@ impl Visualize<Visualizer<'_>> for TypeNode {
                 v.write("*");
                 v.ty(inner);
             }
+            TypeNode::Function {
+                kind,
+                is_async,
+                params,
+                ret,
+            } => {
+                if *is_async {
+                    v.write("async ");
+                }
+                v.write(kind);
+                v.write("(");
+                for (index, param) in params.iter().enumerate() {
+                    if index != 0 {
+                        v.write(", ");
+                    }
+                    v.ty(param);
+                }
+                v.write(")");
+                if let Some(ret) = ret {
+                    v.write(" ");
+                    v.ty(ret);
+                }
+            }
+            TypeNode::Weak(inner) => {
+                v.write("weak ");
+                v.ty(inner);
+            }
             TypeNode::Option(inner) => {
                 v.write("?");
                 v.ty(inner);

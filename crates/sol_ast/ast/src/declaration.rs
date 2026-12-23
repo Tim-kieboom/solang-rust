@@ -10,10 +10,22 @@ use crate::{
 };
 
 /// `struct Data<T>(text str, mut(crate) value int = 1)`
+/// Whether a declared type is a plain value or a reference type (GOL.md 3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub enum Semantics {
+    /// `struct`, `enum`: copied where sol would move
+    #[default]
+    Value,
+    /// `shared struct`, `shared enum`: every value is a handle to one object
+    Shared,
+}
+
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct StructDeclaration {
     pub attributes: Arr<Attribute>,
     pub visibility: Visibility,
+    /// `struct` is a value, `shared struct` a reference type (GOL.md 3, gol only)
+    pub semantics: Semantics,
     pub name: Ident,
     /// `struct Pair&['a, 'b](..)`: the named lifetimes of a view type.
     pub lifetimes: Arr<LifetimeParameter>,
@@ -92,6 +104,8 @@ pub enum VariantKind {
 pub struct EnumDeclaration {
     pub attributes: Arr<Attribute>,
     pub visibility: Visibility,
+    /// `enum` is a value, `shared enum` a reference type (GOL.md 3, gol only)
+    pub semantics: Semantics,
     pub name: Ident,
     pub lifetimes: Arr<LifetimeParameter>,
     pub generics: Arr<Generic>,

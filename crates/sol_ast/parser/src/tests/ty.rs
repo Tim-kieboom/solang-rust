@@ -248,3 +248,12 @@ fn an_associated_type_binding_is_a_generic_argument() {
         "impl Iterator<Item=int>"
     );
 }
+
+#[test]
+fn function_types() {
+    assert_eq!(parse("Fn(int) bool"), "Fn(int) bool");
+    assert_eq!(parse("Fn(Report)"), "Fn(Report)");
+    assert_eq!(parse("FnMut(&T, int) ?none"), "FnMut(&T,int) ?none");
+    assert_eq!(parse("[dyn]Fn(Report)"), "[dyn]Fn(Report)");
+    assert_eq!(parse("async Fn(int) str"), "Fn(int) str");
+}

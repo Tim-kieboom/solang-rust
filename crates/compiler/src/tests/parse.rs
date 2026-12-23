@@ -330,3 +330,18 @@ fn a_mixed_package_is_a_fault_and_both_files_are_parsed() {
     assert!(outcome.has_driver_fault(|kind| matches!(kind, DriverFaultKind::MixedPackage(_))));
     assert_eq!(outcome.names(&krate).len(), 3);
 }
+
+#[test]
+fn a_gol_file_is_parsed_as_gol_and_a_sol_file_as_sol() {
+    let source = "shared struct Site(name str)\n";
+
+    let gol = TemporaryCrate::new();
+    gol.file("src/main.gol", "main() {}")
+        .file("src/model.gol", source);
+    assert!(run(&gol, Mode::Normal).faults().is_empty());
+
+    let sol = TemporaryCrate::new();
+    sol.file("src/main.sol", "main() {}")
+        .file("src/model.sol", source);
+    assert!(!run(&sol, Mode::Normal).faults().is_empty());
+}

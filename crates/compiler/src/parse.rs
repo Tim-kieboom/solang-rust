@@ -82,7 +82,14 @@ pub(crate) fn parse_crate_with(
         };
         let id = krate.insert_file(full_path);
 
-        match parser::parse_file(&source, id, crate_id, context, factory) {
+        match parser::parse_file_as(
+            source_file.language,
+            &source,
+            id,
+            crate_id,
+            context,
+            factory,
+        ) {
             Ok(file) => parsed.files.push(ParsedFile {
                 id,
                 path: source_file.path,

@@ -30,6 +30,7 @@ pub(crate) fn struct_declaration<'source, 'sinks, P: StatementHost<'source, 'sin
 ) -> AbortResult {
     let start = parser.cursor().span();
     let visibility = visibility(parser.cursor())?;
+    let semantics = semantics_word(parser);
     parser.cursor().bump_keyword(Keyword::Struct);
     let name = expect_ident(parser.cursor())?;
     let generics = generics_definition(parser)?;
@@ -62,6 +63,7 @@ pub(crate) fn struct_declaration<'source, 'sinks, P: StatementHost<'source, 'sin
     let kind = StatementKind::Struct(StructDeclaration {
         attributes: Arr::new(),
         visibility,
+        semantics,
         name,
         lifetimes: Arr::from_vec(lifetimes),
         generics: Arr::from_vec(generics),
@@ -71,6 +73,29 @@ pub(crate) fn struct_declaration<'source, 'sinks, P: StatementHost<'source, 'sin
         invariants: Arr::from_vec(tail.invariants),
     });
     finish_declaration(parser, start, kind, &receiver, statements, has_invariants)
+}
+
+/// The `shared` of `shared struct` and `shared enum` (GOL.md 3), consumed when it is there: `Shared`, else
+/// `Value`. A fault in a sol file, where the declaration still parses.
+fn semantics_word<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
+    parser: &mut P,
+) -> ast::Semantics {
+    let cursor = parser.cursor();
+    let at_shared = matches!(cursor.kind(), TokenKind::Ident(word) if word.as_str() == "shared")
+        && matches!(
+            cursor.nth(1).kind,
+            TokenKind::Keyword(Keyword::Struct | Keyword::Enum)
+        );
+    if !at_shared {
+        return ast::Semantics::Value;
+    }
+
+    let span = cursor.bump().span;
+    if parser.language() != ast::Language::Gol {
+        let _ = fault_at(parser.cursor(), FaultKind::GolOnly("shared".into()), span);
+    }
+
+    ast::Semantics::Shared
 }
 
 /// `[vis] union Name ( variants ) [:: { methods }]`, at `pub` or `union`.
@@ -101,6 +126,7 @@ pub(crate) fn enum_declaration<'source, 'sinks, P: StatementHost<'source, 'sinks
 ) -> AbortResult {
     let start = parser.cursor().span();
     let visibility = visibility(parser.cursor())?;
+    let semantics = semantics_word(parser);
     parser.cursor().bump_keyword(Keyword::Enum);
     let name = expect_ident(parser.cursor())?;
     let generics = generics_definition(parser)?;
@@ -134,6 +160,7 @@ pub(crate) fn enum_declaration<'source, 'sinks, P: StatementHost<'source, 'sinks
     let kind = StatementKind::Enum(EnumDeclaration {
         attributes: Arr::new(),
         visibility,
+        semantics,
         name,
         lifetimes: Arr::from_vec(lifetimes),
         generics: Arr::from_vec(generics),

@@ -184,13 +184,14 @@ pub(crate) fn variant_block<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
 /// are `None` for the implicit `it`, and empty for `{=> body}`.
 pub(crate) fn closure_block<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     parser: &mut P,
-) -> AbortResult<(Option<Vec<ast::DeclarePattern>>, BodyId)> {
+) -> AbortResult<crate::ClosureParts> {
     parser.nested(|parser| {
         let open = expect_symbol(parser.cursor(), Symbol::CurlyOpen)?;
-        let params = if closure_params_follow(parser.cursor()) {
-            Some(closure_params(parser)?)
+        let (weak, params) = if closure_params_follow(parser.cursor()) {
+            let weak = weak_captures(parser)?;
+            (weak, Some(closure_params(parser)?))
         } else {
-            None
+            (vec![], None)
         };
 
         if parser.cursor().at_symbol(Symbol::CurlyClose) {
@@ -202,8 +203,41 @@ pub(crate) fn closure_block<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
         });
         let close = expect_symbol(parser.cursor(), Symbol::CurlyClose)?;
         let body = parser.alloc_body(statements, open.span.combine(close.span));
-        Ok((params, body))
+        Ok(crate::ClosureParts { weak, params, body })
     })
+}
+
+/// `weak a, weak b,` in front of the parameters of a closure (GOL.md 4). Gol only: in a sol file `weak` is a
+/// parameter name like any other, so a use there is a fault but the rest still parses.
+fn weak_captures<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
+    parser: &mut P,
+) -> AbortResult<Vec<tokenizer::token::Ident>> {
+    let mut weak = vec![];
+    while at_weak_capture(parser.cursor()) {
+        let word = parser.cursor().bump();
+        if parser.language() != ast::Language::Gol {
+            let kind = FaultKind::GolOnly("weak".into());
+            let _ = crate::fault_at(parser.cursor(), kind, word.span);
+        }
+
+        weak.push(crate::expect_ident(parser.cursor())?);
+        if !parser.cursor().eat_symbol(Symbol::Comma) {
+            break;
+        }
+    }
+
+    Ok(weak)
+}
+
+/// `weak name` followed by `,` or `=>`.
+fn at_weak_capture(cursor: &mut crate::FaultCursor) -> bool {
+    let at_weak = matches!(cursor.kind(), TokenKind::Ident(word) if word.as_str() == "weak");
+    at_weak
+        && matches!(cursor.nth(1).kind, TokenKind::Ident(_))
+        && matches!(
+            cursor.nth(2).kind,
+            TokenKind::Symbol(Symbol::Comma | Symbol::Arrow)
+        )
 }
 
 /// Whether a `=>` follows before the closure body starts: one at the top level of the braces (a `=>` inside

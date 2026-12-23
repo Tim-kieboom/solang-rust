@@ -971,6 +971,7 @@ fn struct_fields_print_their_attributes() {
         default: None,
     };
     let declaration = StructDeclaration {
+        semantics: crate::Semantics::Value,
         attributes: Arr::new(),
         visibility: Visibility::Private,
         name: b.ident("S"),
@@ -1006,6 +1007,7 @@ fn a_struct_prints_lifetime_parameters_and_reference_fields() {
         default: None,
     };
     let declaration = StructDeclaration {
+        semantics: crate::Semantics::Value,
         attributes: Arr::new(),
         visibility: Visibility::Private,
         name: b.ident("View"),
@@ -1391,6 +1393,7 @@ fn an_enum_with_a_representation_keeps_the_space_before_the_variants() {
     let mut b = Builder::new();
     let representation = b.internal(InternalType::U8);
     let with = crate::EnumDeclaration {
+        semantics: crate::Semantics::Value,
         attributes: Arr::new(),
         visibility: Visibility::Private,
         name: b.ident("Color"),
@@ -1403,6 +1406,7 @@ fn an_enum_with_a_representation_keeps_the_space_before_the_variants() {
         invariants: Arr::new(),
     };
     let without = crate::EnumDeclaration {
+        semantics: crate::Semantics::Value,
         attributes: Arr::new(),
         visibility: Visibility::Private,
         name: b.ident("Mode"),

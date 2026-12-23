@@ -21,6 +21,11 @@ pub(crate) trait HasCursor<'source, 'sinks> {
     /// The recursion guard of this parse.
     fn depth(&mut self) -> &mut Depth;
 
+    /// The language of the file: gol adds a few forms to sol's syntax.
+    fn language(&self) -> ast::Language {
+        ast::Language::Sol
+    }
+
     /// Runs `f` one nesting level deeper. Beyond `MAX_DEPTH` it records "nested too deeply" and returns
     /// `Abort` without running `f`. Wrap every recursive production (`expr`, `ty`, `block`) in this.
     fn nested<T>(&mut self, f: impl FnOnce(&mut Self) -> AbortResult<T>) -> AbortResult<T>
@@ -58,7 +63,22 @@ pub(crate) fn list<'source, 'sinks, P, T>(
     parser: &mut P,
     open: Symbol,
     close: Symbol,
+    item: impl FnMut(&mut P) -> AbortResult<T>,
+) -> AbortResult<Vec<T>>
+where
+    P: HasCursor<'source, 'sinks>,
+{
+    list_ending(parser, open, close, item, || false)
+}
+
+/// [`list`] where an item can end the list by itself: when `ends_list()` is true after an item (a `..` rest
+/// marker), the newline rule does not ask for a `,` after it.
+pub(crate) fn list_ending<'source, 'sinks, P, T>(
+    parser: &mut P,
+    open: Symbol,
+    close: Symbol,
     mut item: impl FnMut(&mut P) -> AbortResult<T>,
+    ends_list: impl Fn() -> bool,
 ) -> AbortResult<Vec<T>>
 where
     P: HasCursor<'source, 'sinks>,
@@ -96,7 +116,7 @@ where
             Err(Abort) => recover_list(parser.cursor(), close),
         }
 
-        after_separator = separator(parser.cursor(), close);
+        after_separator = separator(parser.cursor(), close) || ends_list();
         progress.ensure(parser.cursor());
     }
 }

@@ -24,6 +24,7 @@ use utils::{Precedence, collections::array::Arr, span::Span};
 
 use crate::{
     AbortResult, FaultCursor, Report, at_statement_end, fault_at, generic_args_follow, list,
+    list_ending,
     support::{expect_symbol, expected, fault_here},
     try_lifetime,
     ty::generic_arguments_type_only,
@@ -348,10 +349,15 @@ pub(crate) fn call_args<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
     parser: &mut P,
 ) -> AbortResult<Arr<Argument>> {
     let mut order = ArgumentOrder::Positional;
+    let rest = std::cell::Cell::new(false);
     let args = parser.with_struct_literals(StructLiterals::Allowed, |parser| {
-        list(parser, Symbol::RoundOpen, Symbol::RoundClose, |parser| {
-            argument(parser, &mut order)
-        })
+        list_ending(
+            parser,
+            Symbol::RoundOpen,
+            Symbol::RoundClose,
+            |parser| argument(parser, &mut order, &rest),
+            || rest.get(),
+        )
     })?;
     Ok(Arr::from_vec(args))
 }
@@ -675,6 +681,7 @@ fn index<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
 fn argument<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
     parser: &mut P,
     order: &mut ArgumentOrder,
+    rest: &std::cell::Cell<bool>,
 ) -> AbortResult<Argument> {
     let cursor = parser.cursor();
     let name = match cursor.kind().clone() {
@@ -719,6 +726,7 @@ fn argument<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
             inclusive: false,
         };
         let value = parser.alloc_expression(Spanned::new(kind, span));
+        rest.set(true);
         return Ok(Argument { name: None, value });
     }
 

@@ -141,6 +141,9 @@ pub enum FaultKind {
     )]
     MisplacedSemicolon,
 
+    #[error("`{0}` is gol syntax: use it in a `.gol` file")]
+    GolOnly(Box<str>),
+
     #[error("`{0}` is a reserved word and cannot be used as a name")]
     ReservedKeyword(Box<str>),
 

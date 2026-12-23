@@ -1,5 +1,5 @@
 use crate::file::*;
-use ast::{AstContext, CrateId, visualize::file_to_code};
+use ast::{AstContext, CrateId, Language, visualize::file_to_code};
 use utils::{
     collections::shared_str::SharedStrFactory,
     fault::{DisplayErrorMode, Faultable},
@@ -15,10 +15,15 @@ pub(super) struct Parsed {
 }
 
 pub(super) fn parse(source: &str) -> Parsed {
+    parse_as(Language::Sol, source)
+}
+
+pub(super) fn parse_as(language: Language, source: &str) -> Parsed {
     let mut context = AstContext::new();
     let crate_id = context.root();
     let mut factory = SharedStrFactory::new();
-    let file = parse_file(
+    let file = parse_file_as(
+        language,
         source.as_bytes(),
         FileId::ERROR,
         crate_id,

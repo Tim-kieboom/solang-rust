@@ -14,6 +14,14 @@ pub(crate) enum StructLiterals {
     Forbidden,
 }
 
+/// The parts of a closure block: `{ weak w, params => body }`.
+pub(crate) struct ClosureParts {
+    pub(crate) weak: Vec<Ident>,
+    /// `None` for the implicit `it`, empty for `{=> body}`.
+    pub(crate) params: Option<Vec<DeclarePattern>>,
+    pub(crate) body: BodyId,
+}
+
 /// What the expression helpers need from the parser.
 pub(crate) trait ExpressionHost<'source, 'sinks>: HasCursor<'source, 'sinks> {
     fn alloc_expression(&mut self, expression: Expression) -> ExpressionId;
@@ -29,7 +37,7 @@ pub(crate) trait ExpressionHost<'source, 'sinks>: HasCursor<'source, 'sinks> {
 
     /// The block of a closure (GRAMMAR 5.10), at the `{`: `{ body }` or `{ params => body }`. The parameters
     /// are `None` for the implicit `it`.
-    fn closure_block(&mut self) -> AbortResult<(Option<Vec<DeclarePattern>>, BodyId)>;
+    fn closure_block(&mut self) -> AbortResult<ClosureParts>;
 
     /// Runs `f` with struct literals allowed or not. They are not allowed in the head of an `if`, `for` or
     /// `match` (`if x {` is not a struct literal), and allowed again inside any bracket. A host without

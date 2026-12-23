@@ -3,7 +3,7 @@
 
 use ast::{
     AstContext, Body, BodyId, CrateId, Expression, ExpressionId, ExpressionKind, File, Function,
-    FunctionId, Statement, StatementId,
+    FunctionId, Language, Statement, StatementId,
 };
 use tokenizer::Cursor;
 use utils::{
@@ -27,6 +27,18 @@ pub fn parse_file(
     context: &mut AstContext,
     factory: &mut SharedStrFactory,
 ) -> ast::Result<File> {
+    parse_file_as(Language::Sol, source, file, crate_id, context, factory)
+}
+
+/// [`parse_file`] for a file of `language`: gol adds `shared`, `weak` and `sol { }` to sol's syntax (GOL.md).
+pub fn parse_file_as(
+    language: Language,
+    source: &[u8],
+    file: FileId,
+    crate_id: CrateId,
+    context: &mut AstContext,
+    factory: &mut SharedStrFactory,
+) -> ast::Result<File> {
     // the fields are borrowed separately: the cursor writes faults while the parser fills the arenas
     let ast::Crate {
         expressions,
@@ -40,6 +52,7 @@ pub fn parse_file(
     let mut parser = FileParser {
         cursor: Cursor::new(source, file, factory, faults),
         depth: Depth::new(),
+        language,
         struct_literals: StructLiterals::Allowed,
         expressions,
         statements,
@@ -60,6 +73,7 @@ pub fn parse_file(
 pub struct FileParser<'source, 'sinks> {
     pub(crate) cursor: FaultCursor<'source, 'sinks>,
     pub(crate) depth: Depth,
+    language: Language,
     struct_literals: StructLiterals,
     pub(crate) expressions: &'sinks mut IdArena<ExpressionId, Expression>,
     pub(crate) statements: &'sinks mut IdArena<StatementId, Statement>,
@@ -94,6 +108,10 @@ impl<'source, 'sinks> HasCursor<'source, 'sinks> for FileParser<'source, 'sinks>
     fn depth(&mut self) -> &mut Depth {
         &mut self.depth
     }
+
+    fn language(&self) -> Language {
+        self.language
+    }
 }
 
 impl<'source, 'sinks> ExpressionHost<'source, 'sinks> for FileParser<'source, 'sinks> {
@@ -113,7 +131,7 @@ impl<'source, 'sinks> ExpressionHost<'source, 'sinks> for FileParser<'source, 's
         crate::statement::variant_block(self)
     }
 
-    fn closure_block(&mut self) -> AbortResult<(Option<Vec<ast::DeclarePattern>>, BodyId)> {
+    fn closure_block(&mut self) -> AbortResult<crate::ClosureParts> {
         crate::statement::closure_block(self)
     }
 

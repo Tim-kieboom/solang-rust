@@ -96,6 +96,9 @@ impl Visualize<Visualizer<'_>> for StructDeclaration {
     fn visualize(&self, v: &mut Visualizer<'_>) {
         v.attributes(&self.attributes);
         visibility(v, self.visibility);
+        if self.semantics == crate::Semantics::Shared {
+            v.write("shared ");
+        }
         v.write("struct ");
         v.write(self.name.as_str());
         generics(v, &[], &self.generics);
@@ -207,6 +210,9 @@ impl Visualize<Visualizer<'_>> for EnumDeclaration {
     fn visualize(&self, v: &mut Visualizer<'_>) {
         v.attributes(&self.attributes);
         visibility(v, self.visibility);
+        if self.semantics == crate::Semantics::Shared {
+            v.write("shared ");
+        }
         v.write("enum ");
         v.write(self.name.as_str());
         generics(v, &[], &self.generics);

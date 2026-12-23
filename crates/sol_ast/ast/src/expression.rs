@@ -125,6 +125,8 @@ pub enum ExpressionKind {
     /// `Fn{it + 1}`, `Fn{a, b => a + b}`, `Fn{=> 1}` (GRAMMAR 5.10). `params` is `None` for the implicit
     /// `it` (no `=>`), and empty for `Fn{=> ..}`.
     Closure {
+        /// `Fn{weak w, x => ..}`: the weak captures, before the parameters (GOL.md 4), gol only
+        weak: Arr<Ident>,
         params: Option<Arr<crate::DeclarePattern>>,
         body: BodyId,
         /// `async Fn{..}` (GRAMMAR 5.22)
@@ -132,6 +134,8 @@ pub enum ExpressionKind {
         /// `move Fn{..}` (GRAMMAR 5.25)
         is_move: bool,
     },
+    /// `sol { .. }`: sol code inside a gol function (GOL.md 6), gol only
+    SolBlock(BodyId),
     /// `value.await` (GRAMMAR 5.22)
     Await(ExpressionId),
     /// `task { .. }` and `task.blocking { .. }`: a structured scope (GRAMMAR 5.22)

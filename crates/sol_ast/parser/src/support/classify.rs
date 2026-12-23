@@ -218,6 +218,11 @@ pub(crate) fn generic_args_follow(cursor: &mut FaultCursor) -> bool {
 fn skip_prefix(cursor: &mut FaultCursor) -> Option<usize> {
     let mut i = 0;
     loop {
+        if is_shared_word(cursor, i) {
+            i += 1;
+            continue;
+        }
+
         match cursor.nth(i).kind {
             TokenKind::Symbol(Symbol::Hash) => {
                 if !is_symbol(cursor, i + 1, Symbol::SquareOpen) {
@@ -246,6 +251,15 @@ fn skip_prefix(cursor: &mut FaultCursor) -> Option<usize> {
             _ => return Some(i),
         }
     }
+}
+
+/// `shared` in front of `struct` or `enum` (gol): a contextual word, an ordinary name anywhere else.
+fn is_shared_word(cursor: &mut FaultCursor, i: usize) -> bool {
+    matches!(&cursor.nth(i).kind, TokenKind::Ident(word) if word.as_str() == "shared")
+        && matches!(
+            cursor.nth(i + 1).kind,
+            TokenKind::Keyword(Keyword::Struct | Keyword::Enum)
+        )
 }
 
 /// Index of the token after the type starting at lookahead index `i`, without parsing it.

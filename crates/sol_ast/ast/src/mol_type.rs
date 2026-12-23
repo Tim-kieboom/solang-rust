@@ -28,6 +28,16 @@ pub enum TypeNode {
     },
     /// `*T`
     Pointer(Box<TypeNode>),
+    /// `Fn(int) bool`, `FnMut(&T) bool`, `async Fn(A) R` (GRAMMAR 3.2): a function type or bound.
+    Function {
+        /// `Fn`, `FnMut` or `FnOnce`
+        kind: SharedStr,
+        is_async: bool,
+        params: Arr<TypeNode>,
+        ret: Option<Box<TypeNode>>,
+    },
+    /// `weak T`: a reference that does not keep its object alive (GOL.md 3), gol only
+    Weak(Box<TypeNode>),
     /// `?T`, sugar for `Option<T>`
     Option(Box<TypeNode>),
     /// A type that borrows (GRAMMAR 3.1): `Lexer&` (no lifetimes: all elided), `Lexer&'a`, `Pair&['a, 'b]`.

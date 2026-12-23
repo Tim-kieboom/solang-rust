@@ -442,6 +442,8 @@ fn a_trailing_rest_argument_follows_named_ones() {
     // `Data(text:, value: 2, ..)`: the left-out fields take their defaults (GRAMMAR 5.7)
     assert_eq!(ok("This(email:, ..)"), "(call This email:email (.. _ _))");
     assert_eq!(ok("Data(a: 1, b: 2, ..)"), "(call Data a:1 b:2 (.. _ _))");
+    // the `..` closes the list: no `,` is asked for before the `)` on the next line
+    assert_eq!(ok("This(\n a:,\n ..\n)"), "(call This a:a (.. _ _))");
     let (_, _, faults) = parse("Data(a: 1, 2)");
     assert!(faults[0].contains("positional"), "{faults:?}");
 }
