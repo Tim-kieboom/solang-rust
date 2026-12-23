@@ -21,7 +21,7 @@ pub struct Package {
 }
 
 /// Who is asking: what a name can be seen from is decided by the file, the package and the crate.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Viewer {
     pub krate: CrateId,
     pub package: PackageIndex,

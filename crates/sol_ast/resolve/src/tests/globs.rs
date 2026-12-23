@@ -252,6 +252,55 @@ fn cycle_project(
 }
 
 #[test]
+fn a_name_that_no_glob_re_exports_is_not_searched_along_every_path() {
+    use super::lab::{Lab, crates_of, first_crate};
+    const PACKAGES: usize = 8;
+
+    // every package globs every other one: without memoisation a missing name visits every simple path
+    let mut lab = Lab::new(first_crate(), "app");
+    let root = lab.package("src");
+    let main = lab.file("src/main.sol");
+    let packages: Vec<_> = (0..PACKAGES)
+        .map(|index| {
+            let package = lab.package(&format!("src/p{index}"));
+            (index, package, lab.file(&format!("src/p{index}/f.sol")))
+        })
+        .collect();
+    for &(index, package, file) in &packages {
+        for &(other, _, _) in packages.iter().filter(|(other, ..)| *other != index) {
+            let path = format!("p{other}");
+            lab.import(
+                package,
+                file,
+                import_glob(file, other, Pub, Root::Crate, &[&path]),
+            );
+        }
+    }
+    lab.import(
+        root,
+        main,
+        import_glob(main, 1, Private, Root::Crate, &["p0"]),
+    );
+    let viewer = lab.viewer(root, main);
+    let crates = crates_of(vec![lab.finish()]);
+
+    let mut lookup = crate::scope::Lookup::new(&crates);
+    let found = lookup.scope(
+        &viewer,
+        Slot::Value,
+        "nothing",
+        super::line(viewer.file, 99),
+    );
+
+    assert_eq!(found.expect("resolves"), None);
+    assert!(
+        lookup.visits() <= PACKAGES * PACKAGES,
+        "{} package visits",
+        lookup.visits()
+    );
+}
+
+#[test]
 fn mutual_glob_re_exports_are_legal() {
     let (crates, from, viewer_a, from_b) = cycle_project(
         |lab, package, file| {

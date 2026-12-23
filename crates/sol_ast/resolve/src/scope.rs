@@ -6,6 +6,8 @@
 //! itself through explicit imports is an [`ImportCycle`](ResolveFaultKind::ImportCycle); through globs it just adds
 //! nothing, so mutual glob re-exports are fine.
 
+use std::collections::HashSet;
+
 use ast::{CrateId, Import, ImportRoot, ImportTarget, Visibility};
 use collect::{DefMap, ImportRecord, Namespace, PackageIndex, Viewer};
 use tokenizer::token::Ident;
@@ -129,10 +131,18 @@ fn reexport_visible(
     }
 }
 
+/// The `pub import`s of a package: what it offers other packages.
+fn reexports(map: &DefMap, package: PackageIndex) -> impl Iterator<Item = &ImportRecord> {
+    map.imports().iter().filter(move |record| {
+        record.package == package && record.import.visibility != Visibility::Private
+    })
+}
+
 pub(crate) struct Lookup<'crates> {
     crates: &'crates Crates,
     /// The (package, slot, name) lookups in progress, to notice one that comes back to itself.
     stack: Vec<Key>,
+    visits: usize,
 }
 
 impl<'crates> Lookup<'crates> {
@@ -140,7 +150,14 @@ impl<'crates> Lookup<'crates> {
         Self {
             crates,
             stack: vec![],
+            visits: 0,
         }
+    }
+
+    /// How many packages a glob search looked into so far, for the tests.
+    #[cfg(test)]
+    pub(crate) fn visits(&self) -> usize {
+        self.visits
     }
 
     /// The meaning of `name` in `slot` as written in the file of `from`: an item of its package, an explicit
@@ -260,6 +277,7 @@ impl<'crates> Lookup<'crates> {
         result
     }
 
+    /// The package's own items and explicit re-exports, then what its glob re-exports reach.
     fn exported_unguarded(
         &mut self,
         map: &'crates DefMap,
@@ -269,55 +287,13 @@ impl<'crates> Lookup<'crates> {
         viewer: &Viewer,
         span: Span,
     ) -> Result<Found, ResolveFault> {
-        let mut hidden = false;
-
-        if let Some(namespace) = slot.namespace() {
-            let named = map.named(package, namespace, name);
-            if let Some(id) = map.lookup(package, namespace, name, viewer).first() {
-                return Ok(Found::Res(Res::Definition(*id)));
-            }
-            hidden |= !named.is_empty();
+        let direct = self.direct(map, package, slot, name, viewer)?;
+        if matches!(direct, Found::Res(_)) {
+            return Ok(direct);
         }
+        let mut hidden = direct == Found::Hidden;
 
-        let records = || {
-            map.imports().iter().filter(|record| {
-                record.package == package && record.import.visibility != Visibility::Private
-            })
-        };
-
-        // an explicit re-export beats a glob re-export, wherever each is written
-        for record in records() {
-            let visible = reexport_visible(record.import.visibility, map.krate(), package, viewer);
-            let importer = viewer_of(record, map.krate());
-
-            for binding in explicit_bindings(&record.import) {
-                if &*binding.bound.str != name {
-                    continue;
-                }
-                if let Some(res) = self.bind(&importer, record, &binding, slot)? {
-                    if visible {
-                        return Ok(Found::Res(res));
-                    }
-                    hidden = true;
-                }
-            }
-        }
-
-        // then the globs: two different items of one name are ambiguous, as in `scope`
-        let mut through_globs: Vec<Res> = vec![];
-        for record in records() {
-            let visible = reexport_visible(record.import.visibility, map.krate(), package, viewer);
-            if !matches!(record.import.target, ImportTarget::Glob) || !visible {
-                continue;
-            }
-            let importer = viewer_of(record, map.krate());
-            let (target_map, target) = self.glob_target(&importer, record)?;
-            match self.exported(target_map, target, slot, name, &importer, Edge::Glob, span)? {
-                Found::Res(res) if !through_globs.contains(&res) => through_globs.push(res),
-                Found::Res(_) | Found::Missing => {}
-                Found::Hidden => hidden = true,
-            }
-        }
+        let through_globs = self.through_globs(map, package, slot, name, viewer, &mut hidden)?;
         match through_globs.as_slice() {
             [] => {}
             [only] => return Ok(Found::Res(*only)),
@@ -334,6 +310,114 @@ impl<'crates> Lookup<'crates> {
         } else {
             Found::Missing
         })
+    }
+
+    /// What `package` itself has under `name`: an item, or an explicit `pub import` (which beats a glob one,
+    /// wherever each is written).
+    fn direct(
+        &mut self,
+        map: &'crates DefMap,
+        package: PackageIndex,
+        slot: Slot,
+        name: &str,
+        viewer: &Viewer,
+    ) -> Result<Found, ResolveFault> {
+        let mut hidden = false;
+
+        if let Some(namespace) = slot.namespace() {
+            let named = map.named(package, namespace, name);
+            if let Some(id) = map.lookup(package, namespace, name, viewer).first() {
+                return Ok(Found::Res(Res::Definition(*id)));
+            }
+            hidden |= !named.is_empty();
+        }
+
+        for record in reexports(map, package) {
+            let visible = reexport_visible(record.import.visibility, map.krate(), package, viewer);
+            let importer = viewer_of(record, map.krate());
+
+            for binding in explicit_bindings(&record.import) {
+                if &*binding.bound.str != name {
+                    continue;
+                }
+                if let Some(res) = self.bind(&importer, record, &binding, slot)? {
+                    if visible {
+                        return Ok(Found::Res(res));
+                    }
+                    hidden = true;
+                }
+            }
+        }
+
+        Ok(if hidden {
+            Found::Hidden
+        } else {
+            Found::Missing
+        })
+    }
+
+    /// The distinct items `name` reaches through the glob re-exports of `package`, following globs of globs.
+    /// Each package is searched once, however many paths lead to it (review R3): the answer is the union over
+    /// everything reachable, so the order and the number of paths do not matter. A package with the name of its
+    /// own does not pass its globs on.
+    fn through_globs(
+        &mut self,
+        map: &'crates DefMap,
+        package: PackageIndex,
+        slot: Slot,
+        name: &str,
+        viewer: &Viewer,
+        hidden: &mut bool,
+    ) -> Result<Vec<Res>, ResolveFault> {
+        let mut hits: Vec<Res> = vec![];
+        let mut seen: HashSet<(CrateId, PackageIndex, Viewer)> = HashSet::new();
+        seen.insert((map.krate(), package, *viewer));
+        let mut pending = self.glob_targets(map, package, viewer)?;
+
+        while let Some((target_map, target, importer)) = pending.pop() {
+            if !seen.insert((target_map.krate(), target, importer)) {
+                continue;
+            }
+            let key = (target_map.krate(), target, slot, SharedStr::new(name));
+            if self.stack.contains(&key) {
+                continue;
+            }
+
+            self.visits += 1;
+            self.stack.push(key);
+            let direct = self.direct(target_map, target, slot, name, &importer);
+            self.stack.pop();
+
+            match direct? {
+                Found::Res(res) if !hits.contains(&res) => hits.push(res),
+                Found::Res(_) => {}
+                Found::Hidden => *hidden = true,
+                Found::Missing => {
+                    pending.extend(self.glob_targets(target_map, target, &importer)?);
+                }
+            }
+        }
+        Ok(hits)
+    }
+
+    /// The packages the `pub import .x.*`s of `package` that `viewer` can see point at, with the file that imports.
+    fn glob_targets(
+        &mut self,
+        map: &'crates DefMap,
+        package: PackageIndex,
+        viewer: &Viewer,
+    ) -> Result<Vec<(&'crates DefMap, PackageIndex, Viewer)>, ResolveFault> {
+        let mut targets = vec![];
+        for record in reexports(map, package) {
+            let visible = reexport_visible(record.import.visibility, map.krate(), package, viewer);
+            if !matches!(record.import.target, ImportTarget::Glob) || !visible {
+                continue;
+            }
+            let importer = viewer_of(record, map.krate());
+            let (target_map, target) = self.glob_target(&importer, record)?;
+            targets.push((target_map, target, importer));
+        }
+        Ok(targets)
     }
 
     /// What one name of an explicit import means in `slot`, as seen from the importing file `from`.
