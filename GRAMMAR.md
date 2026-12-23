@@ -25,7 +25,7 @@ FARGS     = 'fstr"' ... '"'                          [later]  same body as FSTRI
                                                        (`f""` is Rust's `format!`, `fstr""` is `format_args!`)
 FSTRING   = 'f"' ... '"'                        [later]  `{expr}` or `{expr:spec}` inside; `{{` and `}}` are literal braces; string literals may nest inside `{}`; `spec` is raw text up to `}` (`{x:?}` debug)
 LIFETIME  = '\'' IDENT        (not closed by a second `'`; `'_` and `'static` included)
-COMMENT   = '//' to end of line | '/*' ... '*/'
+COMMENT   = '//' to end of line | '/*' ... '*/'       // block comments nest; a missing `*/` is `UnterminatedComment` (O144)
 DOC       = '///' to end of line | '//!' to end of line          // doc comments, kept as tokens (see 5.11)
 ```
 
@@ -34,7 +34,9 @@ Otherwise it starts a char literal (`'a'`, `'\n'`). So `&'a int` is a lifetime a
 character of lookahead. `'static`, `'_` and `'This` (a view type's lifetime, 3.1) are reserved lifetime names and cannot be declared.
 
 A `.` belongs to a number only if a digit follows it, so `1..3` is `1` `..` `3`. Tuple indexing (`t.0`, `t.0.1`) is lexed as `.` followed by INT; `0.1` after a `.` is a FLOAT token that the parser splits into two indexes. Comments produce no tokens; a `//` comment
-ends at its newline, and a `/* */` comment that contains a newline counts as a newline for `nl_before`.
+ends at its newline, and a `/* */` comment that contains a newline counts as a newline for `nl_before`. Block comments nest
+(`/* a /* b */ c */` is one comment). A `/*` without its matching `*/` is `UnterminatedComment`, reported at the `/*`; the comment
+runs to `EndFile` (there is no line to recover at, unlike `UnterminatedString`).
 
 Keywords: `as this crate where limit import pub mut copy const true false if for else match in is break return continue`
 (plus `struct enum trait impl dyn type distinct unsafe extern` once those rules land; they must become keywords).
@@ -101,6 +103,8 @@ A statement **ends** at a `;`, at a `}` that closes the enclosing block, at `End
      Tuples are written `(a, b)`, so they do not start with `.` and have no such problem.
    - before a **binary-only** operator, one that has no prefix form: `||` `&&` `|` `^` `/` `%` `<<` `>>` `==` `!=` `<` `<=` `>` `>=` `**`.
      Operators that also have a prefix form (`-` `+` `*` `&` `!` `..`) are never continued from the next line.
+     `**` and `&&` stay binary-only here even though the parser splits them into two prefix operators inside a line (`unary`, 5; O145):
+     a line that starts with `**` or `&&` always continues the previous one. A statement that starts with a double deref is written `*(*p) = 3`.
    - after a binary operator or `=` `:=` `=>` (an operator cannot end a statement)
 4. A newline is **required** (or `;`, or the end of the block) after every statement.
 5. `else` and `where` may be on the next line (`}\nelse`, `)\nwhere T: Copy`); inside a `where` clause a newline after `,` is ignored like in any list.
@@ -167,6 +171,8 @@ An import path names folders, never files (`crate.net.{Tcp}` is the folder `src/
 **Visibility has three levels:** no modifier = **the package** (every file of the folder), `pub(crate)` = the whole crate, `pub` = everyone.
 There is no file level: how a package is split into files never changes what is visible, so splitting or merging files never needs a modifier changed.
 Two items with the same name in one package are a fault (`DuplicateItem`); there is no overloading. A helper that only one function needs can be a nested function (4.5).
+The same holds for **members**, per owner (O147): two fields, two variants or two trait items of one name are `DuplicateItem`, and so are two methods of one name on one type,
+also when they sit in different method blocks or files. A variant and a method of one name on one enum are `DuplicateItem` too (`E.A` could be either); a field and a method are `FieldMethodClash` (5.26).
 Imports are not items: an import without `pub`/`pub(crate)` binds its names in the importing file only (2.1).
 
 **Packages have no visibility.** Every package (folder) of a crate can be named from anywhere, also from other crates (`extern.lib.parser.detail`); only items carry visibility, so there is
@@ -348,6 +354,8 @@ A stacked impl is shorthand: `impl(A, B) {}` means `impl A{}  impl B{}`, each ch
 
 A method block may be written for a type declared in **another package of the same crate** (its methods are visible per their own `vis`, and the duplicate-name rule of "Packages" still applies);
 across crates only a trait impl is allowed when the trait or the type belongs to the current crate (Rust's orphan rule).
+The orphan rule looks **through plain aliases** (O148): `type Local := extern.lib.Foreign` is still `Foreign`, so a method block or trait impl on `Local` is judged as one on `Foreign`
+(`OrphanMethod`). A `distinct` type (2.10) is a new type of this crate and may take any method or impl.
 
 Constructors are ordinary **static** functions (no `this` parameter) called `Type.name(args)` (5.3): `Parser.make(src, file)`. There is no `new` method;
 `This.(x)` is the single-argument cast/constructor (2.4) and `This.()` the default one.
@@ -981,7 +989,7 @@ ok   parse(src &str) { src := src.trim(); .. }        // the same for parameters
 ok   x := 1; if ready { x := "one"; show(x) }  // an inner block hides `x`; after the block `x` is the int again
 err  x := 1; x := 2                            // ShadowedName: same scope
 err  ty := ty(parser)?                         // ShadowedName: `ty` is a function of the package
-err  Wrapper(inner) := wrapped                 // struct fields are always named: write `Wrapper(inner:) := wrapped`
+err  Wrapper(inner) := wrapped                 // PositionalStructPattern (checker, O146): struct fields are always named, write `Wrapper(inner:) := wrapped`
 err  a int = 1                   // a declare must use :=
 err  a := 1 2                    // trailing tokens
 err  mut d u8                    // no deferred declarations
@@ -1077,7 +1085,7 @@ precedences in the AST crate; there is exactly one definition of it (see section
 ```
 expr        = binary
 binary      = unary (binop unary)*                       // Pratt, table above
-unary       = ('-' | '!' | '&' | '&' 'mut' | '*') unary | postfix
+unary       = ('-' | '!' | '&' | '&' 'mut' | '*') unary | postfix      // in prefix position the token `**` is split into `*` `*` and `&&` into `&` `&` (as `>>` is split in generics, O145)
 postfix     = primary ( call | index | '.' IDENT [call] | '.' INT | '.' 'copy' | '.' 'type' | '.' 'else' block | '->' IDENT block | '?' )*      // `t.0`, `t.0.1`
 index       = '[' expr ']'                              // expr may be a range, see 5.9
 attribute   = '#' '[' IDENT [ '(' sep(expr, ',') ')' ] ']'      // see 5.11 for the places it may appear
@@ -1881,6 +1889,7 @@ err  Conn(socket:) := conn                          // moving the field out of a
 - **Exhaustiveness.** A `match` must cover every value of the scrutinee: a missing case is `NonExhaustiveMatch` and names the first uncovered pattern. Integers, `char` and `str` need a `_` arm (or a range that covers the type). An arm that can never match because earlier arms cover it is the warning `UnreachableArm`.
   A `const match` (5.13) must also be exhaustive, over the compile-time value.
 - **Irrefutable bindings.** `:=` and parameters accept irrefutable patterns only (tuple, named tuple, struct, slice of fixed length): `(a, b) := pair`, `Point(x:, y:) := p`. A refutable pattern is `RefutableBinding`; use `x is pattern`, a `match`, or `.else{..}` (5.8) instead.
+  A struct pattern names every field it binds (`Point(x:, y:)`, `Point(x: px, ..)`); a positional one (`Point(a, b)`) is `PositionalStructPattern`, in every pattern position (O146).
 
 ```
 ok   'outer: for row in rows { for cell in row { if cell == 0 { break 'outer } } }
@@ -1889,6 +1898,7 @@ err  for x in xs { break 'missing }                       // UnknownLabel
 err  'a: for x in xs { 'a: for y in ys { } }              // ShadowedLabel
 err  match n { 0 => 1 }                                    // NonExhaustiveMatch: `_` is missing
 err  Some(x) := maybe                                      // RefutableBinding
+err  Point(a, b) := p                                      // PositionalStructPattern: write `Point(x: a, y: b) := p`
 ```
 
 ### 5.18 trait objects and variance [later]
@@ -2391,7 +2401,9 @@ Statements that begin with an identifier are the hard part. The parser **never b
 4. **`type '::' ...`** (a type followed by `::`): method definition or method block (2.3).
 5. **`IDENT '(' ... ')'`**: scan to the matching `)` (token level, balanced, no parsing). Look at the token after it:
    - `:=` : if the IDENT starts with a **lowercase** letter, a declare with a tuple type (`var (int, int) := ...`); if it starts with an **uppercase** letter
-     it is a struct destructure `Run(result:, ..) := run()` (every field named; `Wrapper(x) := w` is a fault, there are no tuple structs). An uppercase path (`crate.a.Run(..) :=`) is scanned the same way.
+     it is a declare whose pattern starts with a type or variant name: `Run(result:, ..) := run()`. The parser accepts the full pattern grammar here, because it cannot tell
+     a struct from a variant (`Wrapper(x)` and `Some(x)` look alike); the checker rejects a positional field on a struct (`Wrapper(x) := w` is `PositionalStructPattern`, there are
+     no tuple structs) and a variant pattern (`Some(x) := opt` is `RefutableBinding`), O146. An uppercase path (`crate.a.Run(..) :=`) is scanned the same way.
    - `{` or `=>` or `where` or a type-start (and then `{`/`=>`): **function definition**
    - anything else (terminator, operator, `.`, `)`...): **call expression**
 5b. **`IDENT '<'` that touches** (a generic function definition or a generic call): scan to the balanced `>`; the scan alphabet is the type-like tokens of 5.2 **plus**
@@ -2722,10 +2734,15 @@ Early questions (all decided):
 - **O141** *Interleaved `spawn`, explicit `spawn.parallel` (5.22):* a plain `spawn` is concurrent, not parallel: the spawns of one `task { }` are driven with the code around them as part of the enclosing future (Rust's `join!`), on one thread, taking turns at `.await`, so they need no `Send`/`Sync` (an `Rc` or `Cell` may be shared). `spawn.parallel { }` runs on a worker thread with the old `Send`/`Sync` rules. Same `Task<T>`, same structured rules. Chosen while designing gol (reference-counted sibling of sol) so that `spawn` means the same in both languages and the common case needs no thread-safety bounds; CPU-heavy work is written `spawn.parallel`.
 - **O142** *Rust spellings (7.1):* a Rust spelling (`fn`, `let`, `x: T`, `-> T`, `|x| e`, `impl T for X`, `X::f()`, `as`, macros, `Vec`/`Option`/`String`, `.unwrap()`, ..) is a hard fault, `RustSpelling`, and the parser continues as if it were the sol spelling. `fn let loop while self Self use mod` become reserved words that sol never uses, so the hint always fires. Each table entry has a **safe** fix (same meaning, syntax only) or a **suggested** one (a guess or a change in meaning, `e as T` included); `sol fix` applies the safe ones, `sol fix --suggested` both, `sol check --json` lists both. Names are hinted only at lookup, when the name does not resolve. `sol fix` never renames a definition; snake_case names are the lint `RustStyleName`. Chosen so agents trained on Rust get one-step corrections; the tables are also the Rust-to-sol page of the agent reference.
 - **O143** *Operators bound in the prelude (5.15):* the prelude marks the method each operator calls with `#[operator("<")]` on a trait method, so the operator table is sol source instead of a table in the compiler. `std` only (`OperatorOutsideStd`); trait methods only (`OperatorNotOnTraitMethod`); a token of the 5.15 table as a string (`UnknownOperator`); one method per operator (`DuplicateOperator`); a missing binding is `MissingLangItem`, reported lazily. `<` `<=` `>` `>=` now call `lt` `le` `gt` `ge` (defaults over `partialCmp`, overridable for speed) and `!=` calls `ne`, as in Rust. Not a user feature: a general `#[alias]` would let any method take an operator, so a `PartialOrd` bound would no longer say what `<` does.
+- **O144** *Unterminated block comment (1):* block comments nest (as the lexer already does); a `/*` without its matching `*/` is `UnterminatedComment`, reported at the `/*`, and the comment runs to `EndFile`. Before, the rest of the file vanished without a fault. Found by the code review (docs/review.md, T3).
+- **O145** *`**` and `&&` at the start of a line (1.2, 5):* they stay binary-only for the newline rule, so a line that starts with them continues the previous one; inside a line, in prefix position, the parser splits them into two prefix operators (`**p` is `*(*p)`, `&&x` is `&(&x)`), the way `>>` is split in generics. A statement that starts with a double deref is written `*(*p) = 3`. Found by the code review (P6).
+- **O146** *Positional struct patterns are a checker fault (4.1, 5.17, 6):* the parser accepts `Name(a, b)` in every pattern position, because a struct and a variant look alike; the checker reports a positional field on a struct as `PositionalStructPattern` (struct fields are always named, there are no tuple structs) and a variant in a `:=` as `RefutableBinding`. Classifier rule 5 no longer reads as a syntax rule.
+- **O147** *`DuplicateItem` covers members (2, 2.3):* per owner, two fields, variants, trait items or methods of one name are `DuplicateItem`, also across method blocks and files; a variant and a method of one name on one enum too. A field and a method stay `FieldMethodClash`. Checked eagerly in collect, like items.
+- **O148** *The orphan rule looks through plain aliases (2.3, 2.10):* a plain `type` is the same type, so a method block or trait impl on an alias of a foreign type is judged as one on that type (`OrphanMethod`); `distinct` is the way to a local type that takes any method.
 
 **Open, to discuss later:**
 
-Decided: O1 to O142. The sample crate `testMol` (a calculator: lexer, Pratt parser, evaluator; never compiled) exercises the core; what it raised is decided in O137 to O139.
+Decided: O1 to O148. The sample crate `testMol` (a calculator: lexer, Pratt parser, evaluator; never compiled) exercises the core; what it raised is decided in O137 to O139.
 
 - Contracts, laws and property tests (C1 to C16) are a proposal in section 10, not yet decided.
 - Capabilities (K1 to K10: capability values, `holds` on types, grants for the five escape hatches, a sandboxed `build.sol`) are a proposal in section 11, not yet decided.
