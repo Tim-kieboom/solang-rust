@@ -147,21 +147,17 @@ pub enum DeclareKind {
     Variable(Ident),
     /// `(a, mut b)`
     Tuple(Arr<DeclarePattern>),
-    /// `Wrapper(inner)`, `Triple(first, ..)`: a tuple struct or variant (the name starts uppercase)
-    TupleStruct {
-        name: Ident,
-        fields: Arr<DeclarePattern>,
-        /// a trailing `..`
-        rest: bool,
-    },
-    /// `Run{result, faults: found, ..}` or `Wrapper<int>{inner}`
-    Struct {
+    /// `Run(result:, faults: found, ..)`, `Wrapper<int>(inner:)`, `Pair(left, right)`, `Triple(first, ..)`: a struct,
+    /// variant or constant name (it starts uppercase) with its fields. A field is named (`name:`,
+    /// `name: pattern`) or positional; whether the name takes which is for the checker (GRAMMAR 5.6).
+    Constructor {
         name: Ident,
         generics: Arr<TypeNode>,
         fields: Arr<FieldPattern>,
+        /// a trailing `..`
         rest: bool,
     },
-    /// `{id, name: n, ..}`
+    /// `(id:, name: n, ..)`: every field is named
     NamedTuple {
         fields: Arr<FieldPattern>,
         rest: bool,
@@ -169,10 +165,11 @@ pub enum DeclareKind {
     // todo array de/contructor `[a, b]` or `[a, ...]` or `List.[a, ...]`
 }
 
-/// `name` (binds a variable called `name`) or `name: pattern` in a struct or named tuple pattern.
+/// One field of a constructor or named tuple pattern: `pattern` (positional, no name), `name:` (binds a
+/// variable called `name`) or `name: pattern`.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct FieldPattern {
-    pub name: Ident,
+    pub name: Option<Ident>,
     pub pattern: Option<DeclarePattern>,
 }
 

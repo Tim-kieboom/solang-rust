@@ -407,3 +407,13 @@ fn a_function_returning_a_double_prefix_type_is_a_function() {
     assert_eq!(start("f() &&int { q }"), Function);
     assert_eq!(start("f() Fn(int) int { q }"), Function);
 }
+
+#[test]
+fn destructures_use_parentheses_and_a_leading_brace_is_a_block() {
+    // review P5, O117
+    assert_eq!(start("Run(result:, ..) := run()"), Declare);
+    assert_eq!(start("Wrapper<int>(inner:) := w"), Declare);
+    assert_eq!(start("(id:, name: n) := p"), Declare);
+    assert_eq!(start("{a, b} := t"), Expression);
+    assert_eq!(start("Run{result} := t"), Expression);
+}

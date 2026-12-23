@@ -354,14 +354,7 @@ pub fn show_pattern(pattern: &DeclarePattern) -> String {
             let items: Vec<_> = items.iter().map(show_pattern).collect();
             format!("({})", items.join(","))
         }
-        DeclareKind::TupleStruct { name, fields, rest } => {
-            let mut items: Vec<_> = fields.iter().map(show_pattern).collect();
-            if *rest {
-                items.push("..".to_string());
-            }
-            format!("{}({})", name.as_str(), items.join(","))
-        }
-        DeclareKind::Struct {
+        DeclareKind::Constructor {
             name,
             generics,
             fields,
@@ -392,15 +385,17 @@ pub fn show_pattern(pattern: &DeclarePattern) -> String {
 fn show_field_patterns(fields: &[ast::FieldPattern], rest: bool) -> String {
     let mut items: Vec<_> = fields
         .iter()
-        .map(|field| match &field.pattern {
-            Some(pattern) => format!("{}:{}", field.name.as_str(), show_pattern(pattern)),
-            None => field.name.as_str().to_string(),
+        .map(|field| match (&field.name, &field.pattern) {
+            (Some(name), Some(pattern)) => format!("{}:{}", name.as_str(), show_pattern(pattern)),
+            (Some(name), None) => format!("{}:", name.as_str()),
+            (None, Some(pattern)) => show_pattern(pattern),
+            (None, None) => String::new(),
         })
         .collect();
     if rest {
         items.push("..".to_string());
     }
-    format!("{{{}}}", items.join(","))
+    format!("({})", items.join(","))
 }
 
 pub fn show_type(ty: &TypeNode) -> String {
@@ -748,6 +743,7 @@ pub fn show_match_pattern(pattern: &ast::MatchPattern) -> String {
                 show_match_pattern(pattern)
             )
         }
+        MatchPatternKind::NamedTuple(fields) => show_pattern_fields(fields),
         MatchPatternKind::Path {
             leading_dot,
             segments,
@@ -756,26 +752,30 @@ pub fn show_match_pattern(pattern: &ast::MatchPattern) -> String {
             let path: Vec<_> = segments.iter().map(|segment| segment.as_str()).collect();
             let mut out = format!("{}{}", if *leading_dot { "." } else { "" }, path.join("."));
             if let Some(fields) = fields {
-                let mut items: Vec<String> = fields
-                    .fields
-                    .iter()
-                    .map(|field| match (&field.name, &field.pattern) {
-                        (Some(name), Some(pattern)) => {
-                            format!("{}: {}", name.as_str(), show_match_pattern(pattern))
-                        }
-                        (Some(name), None) => format!("{}:", name.as_str()),
-                        (None, Some(pattern)) => show_match_pattern(pattern),
-                        (None, None) => String::new(),
-                    })
-                    .collect();
-                if fields.rest {
-                    items.push("..".to_string());
-                }
-                out += &format!("({})", items.join(", "));
+                out += &show_pattern_fields(fields);
             }
             out
         }
     }
+}
+
+fn show_pattern_fields(fields: &ast::PatternFields) -> String {
+    let mut items: Vec<String> = fields
+        .fields
+        .iter()
+        .map(|field| match (&field.name, &field.pattern) {
+            (Some(name), Some(pattern)) => {
+                format!("{}: {}", name.as_str(), show_match_pattern(pattern))
+            }
+            (Some(name), None) => format!("{}:", name.as_str()),
+            (None, Some(pattern)) => show_match_pattern(pattern),
+            (None, None) => String::new(),
+        })
+        .collect();
+    if fields.rest {
+        items.push("..".to_string());
+    }
+    format!("({})", items.join(", "))
 }
 
 impl<'src, 'a> HasCursor<'src, 'a> for Host<'src, 'a> {

@@ -91,21 +91,7 @@ impl Visualize<Visualizer<'_>> for DeclarePattern {
                 }
                 v.write(")");
             }
-            DeclareKind::TupleStruct { name, fields, rest } => {
-                v.write(name.as_str());
-                v.write("(");
-                for (index, item) in fields.iter().enumerate() {
-                    if index > 0 {
-                        v.write(", ");
-                    }
-                    pattern_item(v, item);
-                }
-                if *rest {
-                    v.write(if fields.is_empty() { ".." } else { ", .." });
-                }
-                v.write(")");
-            }
-            DeclareKind::Struct {
+            DeclareKind::Constructor {
                 name,
                 generics,
                 fields,
@@ -134,21 +120,26 @@ pub(super) fn pattern_item(v: &mut Visualizer<'_>, item: &DeclarePattern) {
     }
 }
 
-/// `{a, b: pattern, ..}`
+/// `(a, name:, other: pattern, ..)`
 fn field_patterns(v: &mut Visualizer<'_>, fields: &[crate::FieldPattern], rest: bool) {
-    v.write("{");
+    v.write("(");
     for (index, field) in fields.iter().enumerate() {
         if index > 0 {
             v.write(", ");
         }
-        v.write(field.name.as_str());
+        if let Some(name) = &field.name {
+            v.write(name.as_str());
+            v.write(":");
+            if field.pattern.is_some() {
+                v.write(" ");
+            }
+        }
         if let Some(pattern) = &field.pattern {
-            v.write(": ");
             pattern_item(v, pattern);
         }
     }
     if rest {
         v.write(if fields.is_empty() { ".." } else { ", .." });
     }
-    v.write("}");
+    v.write(")");
 }

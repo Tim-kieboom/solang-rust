@@ -297,6 +297,9 @@ pub enum FaultKind {
     #[error("`..` must be the last entry of a struct literal")]
     RestNotLast,
 
+    #[error("a struct update `..` or `..base` must be the last argument, and there is only one")]
+    UpdateNotLast,
+
     #[error("`t.0.1` reads as a number: write `(t.0).1`")]
     ChainedTupleIndex,
 

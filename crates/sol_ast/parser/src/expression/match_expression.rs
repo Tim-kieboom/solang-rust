@@ -4,7 +4,7 @@
 //! match      = 'match' expression '{' arm* '}'
 //! arm        = pattern [ 'if' expression ] '=>' expression ( ',' | newline )
 //! pattern    = alternative ( '|' alternative )*
-//! alternative = '_' | IDENT | literal | range | '(' sep(pattern, ',') ')'
+//! alternative = '_' | IDENT | literal | range | '(' sep(pattern, ',') ')' | '(' sep(IDENT ':' [pattern], ',') ')'
 //! range      = literal ( '..' | '..=' ) [ literal ]  |  ( '..' | '..=' ) literal
 //! ```
 
@@ -417,6 +417,16 @@ fn tuple<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
     parser: &mut P,
 ) -> AbortResult<MatchPattern> {
     let start = parser.cursor().span();
+    // `(id:, name: n)` starts with `IDENT ':'`: a named tuple
+    let cursor = parser.cursor();
+    if matches!(cursor.nth(1).kind, TokenKind::Ident(_))
+        && cursor.nth(2).kind == TokenKind::Symbol(Symbol::Colon)
+    {
+        let fields = pattern_fields(parser)?;
+        let span = span_since(parser.cursor(), start);
+        return Ok(Spanned::new(MatchPatternKind::NamedTuple(fields), span));
+    }
+
     let mut items = list(parser, Symbol::RoundOpen, Symbol::RoundClose, match_pattern)?;
     if items.len() == 1
         && let Some(only) = items.pop()

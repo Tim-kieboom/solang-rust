@@ -251,6 +251,9 @@ fn variant_and_struct_patterns() {
         "Run(result:, faults:, ..)",
         ".Symbol(.Plus | .Minus)",
         ".Let(name:, value:)",
+        "(id:, name: n)",
+        "(id:, ..)",
+        "(x:, y: 0)",
     ];
     for case in cases {
         assert_eq!(

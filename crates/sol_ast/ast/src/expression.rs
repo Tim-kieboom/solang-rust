@@ -249,6 +249,8 @@ pub enum MatchPatternKind {
     },
     /// `(a, 1)`, `()`
     Tuple(Arr<MatchPattern>),
+    /// `(id:, name: n, ..)`: a named tuple, every field named
+    NamedTuple(PatternFields),
     /// `[]`, `[a, b]`, `[first, ..rest]`, `[.., last]` (GRAMMAR 5.6)
     Slice(Arr<SlicePattern>),
     /// `a | b | c`

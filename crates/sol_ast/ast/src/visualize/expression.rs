@@ -594,30 +594,10 @@ impl Visualize<Visualizer<'_>> for MatchPattern {
                     v.write(segment.as_str());
                 }
                 if let Some(fields) = fields {
-                    v.write("(");
-                    let mut first = true;
-                    for field in fields.fields.iter() {
-                        if !first {
-                            v.write(", ");
-                        }
-                        first = false;
-                        if let Some(name) = &field.name {
-                            v.write(name.as_str());
-                            v.write(":");
-                            if field.pattern.is_some() {
-                                v.write(" ");
-                            }
-                        }
-                        if let Some(pattern) = &field.pattern {
-                            pattern.visualize(v);
-                        }
-                    }
-                    if fields.rest {
-                        v.write(if first { ".." } else { ", .." });
-                    }
-                    v.write(")");
+                    pattern_fields(v, fields);
                 }
             }
+            MatchPatternKind::NamedTuple(fields) => pattern_fields(v, fields),
             MatchPatternKind::Or(items) => {
                 for (index, item) in items.iter().enumerate() {
                     if index != 0 {
@@ -628,6 +608,32 @@ impl Visualize<Visualizer<'_>> for MatchPattern {
             }
         }
     }
+}
+
+/// `(a, name:, other: pattern, ..)`
+fn pattern_fields(v: &mut Visualizer<'_>, fields: &crate::PatternFields) {
+    v.write("(");
+    let mut first = true;
+    for field in fields.fields.iter() {
+        if !first {
+            v.write(", ");
+        }
+        first = false;
+        if let Some(name) = &field.name {
+            v.write(name.as_str());
+            v.write(":");
+            if field.pattern.is_some() {
+                v.write(" ");
+            }
+        }
+        if let Some(pattern) = &field.pattern {
+            pattern.visualize(v);
+        }
+    }
+    if fields.rest {
+        v.write(if first { ".." } else { ", .." });
+    }
+    v.write(")");
 }
 
 impl Visualize<Visualizer<'_>> for Body {

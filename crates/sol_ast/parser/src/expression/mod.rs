@@ -351,14 +351,16 @@ pub(crate) fn call_args<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
     parser: &mut P,
 ) -> AbortResult<Arr<Argument>> {
     let mut order = ArgumentOrder::Positional;
-    let rest = std::cell::Cell::new(false);
+    // set by a struct update (`..` or `..base`): nothing may follow it
+    let update = std::cell::Cell::new(false);
     let args = parser.with_struct_literals(StructLiterals::Allowed, |parser| {
         list_ending(
             parser,
             Symbol::RoundOpen,
             Symbol::RoundClose,
-            |parser| argument(parser, &mut order, &rest),
-            || rest.get(),
+            |parser| argument(parser, &mut order, &update),
+            // after the update no `,` is asked for before a `)` on the next line
+            || update.get(),
         )
     })?;
     Ok(Arr::from_vec(args))
@@ -683,7 +685,7 @@ fn index<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
 fn argument<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
     parser: &mut P,
     order: &mut ArgumentOrder,
-    rest: &std::cell::Cell<bool>,
+    update: &std::cell::Cell<bool>,
 ) -> AbortResult<Argument> {
     let cursor = parser.cursor();
     let name = match cursor.kind().clone() {
@@ -696,6 +698,10 @@ fn argument<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
     };
 
     if let Some(name) = name {
+        if update.get() {
+            return Err(fault_here(parser.cursor(), FaultKind::UpdateNotLast));
+        }
+
         parser.cursor().bump(); // the name
         parser.cursor().bump_symbol(Symbol::Colon);
         *order = ArgumentOrder::Named;
@@ -719,16 +725,25 @@ fn argument<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
     }
 
     let start = parser.cursor().span();
-    // `..` alone, last: the left-out fields take their defaults, `Data(text:, ..)` (GRAMMAR 5.7)
-    if *order == ArgumentOrder::Named && at_rest_marker(parser.cursor()) {
-        let span = parser.cursor().bump().span;
-        let kind = ExpressionKind::Range {
-            start: None,
-            end: None,
-            inclusive: false,
+    // a struct update after the named arguments: `..` fills from the declared defaults, `..base` from the value
+    // of `base` (GRAMMAR 5.7, 5.36); it is the last argument
+    if *order == ArgumentOrder::Named && parser.cursor().at_symbol(Symbol::Range) {
+        if update.get() {
+            return Err(fault_here(parser.cursor(), FaultKind::UpdateNotLast));
+        }
+
+        update.set(true);
+        let value = if at_update_end(parser.cursor()) {
+            let span = parser.cursor().bump().span;
+            let kind = ExpressionKind::Range {
+                start: None,
+                end: None,
+                inclusive: false,
+            };
+            parser.alloc_expression(Spanned::new(kind, span))
+        } else {
+            expression(parser)?
         };
-        let value = parser.alloc_expression(Spanned::new(kind, span));
-        rest.set(true);
         return Ok(Argument { name: None, value });
     }
 
@@ -741,8 +756,8 @@ fn argument<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
     Ok(Argument { name: None, value })
 }
 
-/// A `..` followed by the end of the argument list.
-fn at_rest_marker(cursor: &mut FaultCursor) -> bool {
+/// A `..` that stands alone: followed by `,` or the `)`.
+fn at_update_end(cursor: &mut FaultCursor) -> bool {
     cursor.at_symbol(Symbol::Range)
         && matches!(
             cursor.nth(1).kind,

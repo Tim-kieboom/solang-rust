@@ -3,11 +3,13 @@
 //! ```text
 //! declare_pattern = [modifier] pattern [type]
 //! pattern         = IDENT | '_'
-//!                 | '(' sep(pattern, ',') ')'                          // tuple
-//!                 | UPPER_IDENT '(' ( '..' | sep(pattern, ',') [',' '..'] ) ')'   // tuple struct, variant
-//!                 | UPPER_IDENT [generics] '{' sep(IDENT [':' pattern], ',') [',' '..'] '}'   // struct
-//!                 | '{' sep(IDENT [':' pattern], ',') [',' '..'] '}'  // named tuple
+//!                 | '(' sep(pattern, ',') ')'                                   // tuple
+//!                 | '(' sep(IDENT ':' [pattern], ',') [',' '..'] ')'            // named tuple: `(id:, name: n)`
+//!                 | UPPER_IDENT [generics] '(' ( '..' | sep(field, ',') [',' '..'] ) ')'   // `Run(result:, ..)`, `Pair(a, b)`
+//! field           = pattern | IDENT ':' [pattern]
 //! ```
+//!
+//! A leading `{` is never a pattern: at the start of a statement it is a block (GRAMMAR 6, rule 7).
 //!
 //! A name followed by `(` is a destructure when it starts with an uppercase letter and a variable with a
 //! tuple type (`pair (int, int) := ..`) when it starts lowercase (GRAMMAR 6, rule 5). `const` in front
@@ -87,12 +89,7 @@ fn pattern_inner<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
         }
         TokenKind::Symbol(Symbol::RoundOpen) => {
             reject_modifier(parser, modifier)?;
-            tuple(parser)?
-        }
-        TokenKind::Symbol(Symbol::CurlyOpen) => {
-            reject_modifier(parser, modifier)?;
-            let (fields, rest) = field_patterns(parser)?;
-            DeclareKind::NamedTuple { fields, rest }
+            tuple_or_named_tuple(parser)?
         }
         other => {
             let span = parser.cursor().span();
@@ -146,7 +143,7 @@ fn constructor_follows(cursor: &mut FaultCursor, name: &Ident, modifier: TypeMod
     }
 
     match cursor.nth(1).kind {
-        TokenKind::Symbol(Symbol::RoundOpen | Symbol::CurlyOpen) => true,
+        TokenKind::Symbol(Symbol::RoundOpen) => true,
         TokenKind::Symbol(Symbol::Lesser) => {
             let name = cursor.token().clone();
             cursor.nth(1).touches(&name)
@@ -155,29 +152,39 @@ fn constructor_follows(cursor: &mut FaultCursor, name: &Ident, modifier: TypeMod
     }
 }
 
-/// After the name: `(..)` tuple struct, `{..}` struct, `<..>{..}` generic struct.
+/// After the name: `(fields)` or `<..>(fields)`. A field is named (`name:`, `name: pattern`) or positional.
 fn constructor<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
     parser: &mut P,
     name: Ident,
 ) -> AbortResult<DeclareKind> {
-    if parser.cursor().at_symbol(Symbol::RoundOpen) {
-        let (fields, rest) = tuple_fields(parser)?;
-        return Ok(DeclareKind::TupleStruct { name, fields, rest });
-    }
-
     let generics = if parser.cursor().at_symbol(Symbol::Lesser) {
         generic_arguments_type_only(parser)?
     } else {
         Arr::new()
     };
 
-    let (fields, rest) = field_patterns(parser)?;
-    Ok(DeclareKind::Struct {
+    let (fields, rest) = field_patterns(parser, FieldNames::Optional)?;
+    Ok(DeclareKind::Constructor {
         name,
         generics,
         fields,
         rest,
     })
+}
+
+/// `(a, mut b, _)` is a tuple, `(id:, name: n)` a named tuple: it starts with `IDENT ':'` (GRAMMAR 5.6).
+fn tuple_or_named_tuple<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
+    parser: &mut P,
+) -> AbortResult<DeclareKind> {
+    let cursor = parser.cursor();
+    let named = matches!(cursor.nth(1).kind, TokenKind::Ident(_))
+        && cursor.nth(2).kind == TokenKind::Symbol(Symbol::Colon);
+    if !named {
+        return tuple(parser);
+    }
+
+    let (fields, rest) = field_patterns(parser, FieldNames::Required)?;
+    Ok(DeclareKind::NamedTuple { fields, rest })
 }
 
 /// `(a, mut b, _)`: a pattern per element.
@@ -200,10 +207,20 @@ fn element<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
     pattern(parser, TypeAnnotation::Forbidden)
 }
 
-/// `(a, b)` or `(a, ..)` or `(..)` after a name. At least one field or the `..`.
-fn tuple_fields<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
+/// Whether a field has to start with `name:`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FieldNames {
+    /// a constructor: `Run(result:, ..)` or `Pair(a, b)`
+    Optional,
+    /// a named tuple: `(id:, name: n)`
+    Required,
+}
+
+/// `(a, name:, other: pattern, ..)`, at the `(`. At least one field or the `..`.
+fn field_patterns<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
     parser: &mut P,
-) -> AbortResult<(Arr<DeclarePattern>, bool)> {
+    names: FieldNames,
+) -> AbortResult<(Arr<FieldPattern>, bool)> {
     let open_span = parser.cursor().span();
     let mut rest = false;
     let items = list(parser, Symbol::RoundOpen, Symbol::RoundClose, |parser| {
@@ -216,7 +233,7 @@ fn tuple_fields<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
             return Ok(None);
         }
 
-        element(parser).map(Some)
+        field(parser, names).map(Some)
     })?;
 
     if items.is_empty() {
@@ -228,37 +245,33 @@ fn tuple_fields<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
     Ok((fields, rest))
 }
 
-/// `{a, b: pattern, ..}`, at the `{`.
-fn field_patterns<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
+/// `pattern`, `name:` or `name: pattern`.
+fn field<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
     parser: &mut P,
-) -> AbortResult<(Arr<FieldPattern>, bool)> {
-    let open_span = parser.cursor().span();
-    let mut rest = false;
-    let items = list(parser, Symbol::CurlyOpen, Symbol::CurlyClose, |parser| {
-        if rest {
-            return Err(fault_here(parser.cursor(), FaultKind::RestNotLast));
+    names: FieldNames,
+) -> AbortResult<FieldPattern> {
+    let cursor = parser.cursor();
+    let named = matches!(cursor.kind(), TokenKind::Ident(_))
+        && cursor.nth(1).kind == TokenKind::Symbol(Symbol::Colon);
+    if !named {
+        if names == FieldNames::Required {
+            return Err(fault_here(parser.cursor(), FaultKind::PositionalAfterNamed));
         }
 
-        if parser.cursor().eat_symbol(Symbol::Range) {
-            rest = true;
-            return Ok(None);
-        }
-
-        let name = expect_ident(parser.cursor())?;
-        let pattern = if parser.cursor().eat_symbol(Symbol::Colon) {
-            Some(element(parser)?)
-        } else {
-            None
-        };
-
-        Ok(Some(FieldPattern { name, pattern }))
-    })?;
-
-    if items.is_empty() {
-        let kind = FaultKind::EmptyConstructorPattern;
-        return Err(fault_at(parser.cursor(), kind, open_span));
+        let pattern = Some(element(parser)?);
+        return Ok(FieldPattern {
+            name: None,
+            pattern,
+        });
     }
 
-    let fields = items.into_iter().flatten().collect();
-    Ok((fields, rest))
+    let name = expect_ident(parser.cursor())?;
+    parser.cursor().bump_symbol(Symbol::Colon);
+    let cursor = parser.cursor();
+    let bare = cursor.at_symbol(Symbol::Comma) || cursor.at_symbol(Symbol::RoundClose);
+    let pattern = if bare { None } else { Some(element(parser)?) };
+    Ok(FieldPattern {
+        name: Some(name),
+        pattern,
+    })
 }

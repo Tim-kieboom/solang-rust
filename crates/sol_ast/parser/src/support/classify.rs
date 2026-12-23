@@ -51,9 +51,9 @@ pub(crate) fn statement_start(cursor: &mut FaultCursor) -> StatementStart {
         return method_kind(cursor, after + 1);
     }
 
-    // rule 7: `{id, name: n} := ..` is a named tuple destructure, any other `{` is a block or a literal
+    // rule 7: a leading `{` is always a block
     if is_symbol(cursor, i, Symbol::CurlyOpen) {
-        return tuple_start(cursor, i);
+        return StatementStart::Expression;
     }
 
     if is_symbol(cursor, i, Symbol::RoundOpen) {
@@ -86,7 +86,7 @@ fn keyword_start(keyword: Keyword) -> StatementStart {
     }
 }
 
-/// `(a, b) := ...` and `{a, b} := ...` are declarations; any other `(` or `{` starts an expression. `open` is
+/// `(a, b) := ...` and `(id:, name:) := ...` are declarations; any other `(` starts an expression. `open` is
 /// the index of the bracket.
 fn tuple_start(cursor: &mut FaultCursor, open: usize) -> StatementStart {
     match cursor.matching_close_from(open) {
@@ -116,26 +116,6 @@ fn name_start(cursor: &mut FaultCursor, i: usize) -> StatementStart {
             {
                 after_parens(cursor, close + 1)
             }
-            // `Wrapper<int>{inner} := ..`
-            Some(close)
-                if is_symbol(cursor, close + 1, Symbol::CurlyOpen)
-                    && touches_previous(cursor, close + 1) =>
-            {
-                match cursor.matching_close_from(close + 1) {
-                    Some(end) if is_symbol(cursor, end + 1, Symbol::Declare) => {
-                        StatementStart::Declare
-                    }
-                    _ => StatementStart::Expression,
-                }
-            }
-            _ => StatementStart::Expression,
-        };
-    }
-
-    // rule 8: `Run{result, ..} := ..`, a struct destructure; any other `Name {` is a literal or a head
-    if is_symbol(cursor, i, Symbol::CurlyOpen) {
-        return match cursor.matching_close_from(i) {
-            Some(close) if is_symbol(cursor, close + 1, Symbol::Declare) => StatementStart::Declare,
             _ => StatementStart::Expression,
         };
     }

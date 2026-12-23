@@ -449,6 +449,35 @@ fn a_trailing_rest_argument_follows_named_ones() {
 }
 
 #[test]
+fn a_struct_update_takes_the_other_fields_from_a_value() {
+    // review P5, GRAMMAR 5.7 and 5.36: `..base` is the last argument
+    assert_eq!(
+        ok("Data(text:, ..other)"),
+        "(call Data text:text (.. _ other))"
+    );
+    assert_eq!(
+        ok("Data(a: 1, ..base.copy)"),
+        "(call Data a:1 (.. _ (copy base)))"
+    );
+    let (_, _, faults) = parse("Data(a: 1, ..other)");
+    assert!(faults.is_empty(), "{faults:?}");
+}
+
+#[test]
+fn a_struct_update_is_last_and_single() {
+    // review P5: `Data(a: 1, .., b: 2)` was accepted
+    for src in [
+        "Data(a: 1, .., b: 2)",
+        "Data(a: 1, ..other, b: 2)",
+        "Data(a: 1, .., ..other)",
+        "Data(a: 1, ..other, ..more)",
+    ] {
+        let (_, _, faults) = parse(src);
+        assert!(!faults.is_empty(), "{src} must be a fault");
+    }
+}
+
+#[test]
 fn overflow_operators_bind_like_their_base_operator() {
     assert_eq!(ok("a +% b *% c"), "(+% a (*% b c))");
     assert_eq!(ok("a +| b -| c"), "(-| (+| a b) c)");

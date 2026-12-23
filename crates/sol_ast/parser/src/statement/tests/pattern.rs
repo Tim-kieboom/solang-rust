@@ -17,14 +17,7 @@ fn show(pattern: &DeclarePattern) -> String {
             let items: Vec<_> = items.iter().map(show).collect();
             format!("({})", items.join(", "))
         }
-        DeclareKind::TupleStruct { name, fields, rest } => {
-            let mut items: Vec<_> = fields.iter().map(show).collect();
-            if *rest {
-                items.push("..".to_string());
-            }
-            format!("{}({})", name.as_str(), items.join(", "))
-        }
-        DeclareKind::Struct {
+        DeclareKind::Constructor {
             name,
             generics,
             fields,
@@ -49,15 +42,17 @@ fn show(pattern: &DeclarePattern) -> String {
 fn show_fields(fields: &[ast::FieldPattern], rest: bool) -> String {
     let mut items: Vec<_> = fields
         .iter()
-        .map(|field| match &field.pattern {
-            Some(pattern) => format!("{}: {}", field.name.as_str(), show(pattern)),
-            None => field.name.as_str().to_string(),
+        .map(|field| match (&field.name, &field.pattern) {
+            (Some(name), Some(pattern)) => format!("{}: {}", name.as_str(), show(pattern)),
+            (Some(name), None) => format!("{}:", name.as_str()),
+            (None, Some(pattern)) => show(pattern),
+            (None, None) => String::new(),
         })
         .collect();
     if rest {
         items.push("..".to_string());
     }
-    format!("{{{}}}", items.join(", "))
+    format!("({})", items.join(", "))
 }
 
 fn declare(src: &str) -> (String, String) {
@@ -234,11 +229,14 @@ fn an_uppercase_name_before_brackets_is_a_destructure() {
         ("Triple(first, ..) := x", "Triple(first, ..)"),
         ("Unit(..) := x", "Unit(..)"),
         (
-            "Run{result, faults: found, ..} := x",
-            "Run{result, faults: found, ..}",
+            "Run(result:, faults: found, ..) := x",
+            "Run(result:, faults: found, ..)",
         ),
-        ("Wrapper<int>{inner} := x", "Wrapper<..>{inner}"),
-        ("{id, name: n} := x", "{id, name: n}"),
+        ("Wrapper<int>(inner:) := x", "Wrapper<..>(inner:)"),
+        ("(id:, name: n) := x", "(id:, name: n)"),
+        ("(id:, ..) := x", "(id:, ..)"),
+        // the parser takes both kinds of field; whether the type has named ones is for the checker
+        ("Rect(w, h: v) := x", "Rect(w, h: v)"),
     ] {
         let Run {
             result,
@@ -284,6 +282,7 @@ fn an_empty_constructor_pattern_is_a_fault() {
         r.faults[0].kind,
         FaultKind::EmptyConstructorPattern
     ));
+    // a leading `{` is a block, never a pattern (GRAMMAR 6, rule 7)
     fails("{} := x");
 }
 
@@ -294,7 +293,7 @@ fn mut_in_front_of_a_constructor_pattern_is_a_fault() {
         r.faults[0].kind,
         FaultKind::MutOnConstructorPattern
     ));
-    fails("mut {a} := x");
+    fails("mut (id:) := x");
 }
 
 #[test]

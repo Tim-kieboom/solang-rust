@@ -275,16 +275,17 @@ fn collect_names(pattern: &DeclarePattern, names: &mut Vec<Ident>) {
     match &pattern.kind {
         DeclareKind::Discard => {}
         DeclareKind::Variable(name) => names.push(name.clone()),
-        DeclareKind::Tuple(items) | DeclareKind::TupleStruct { fields: items, .. } => {
+        DeclareKind::Tuple(items) => {
             for item in items.iter() {
                 collect_names(item, names);
             }
         }
-        DeclareKind::Struct { fields, .. } | DeclareKind::NamedTuple { fields, .. } => {
+        DeclareKind::Constructor { fields, .. } | DeclareKind::NamedTuple { fields, .. } => {
             for field in fields.iter() {
-                match &field.pattern {
-                    Some(inner) => collect_names(inner, names),
-                    None => names.push(field.name.clone()),
+                match (&field.pattern, &field.name) {
+                    (Some(inner), _) => collect_names(inner, names),
+                    (None, Some(name)) => names.push(name.clone()),
+                    (None, None) => {}
                 }
             }
         }
