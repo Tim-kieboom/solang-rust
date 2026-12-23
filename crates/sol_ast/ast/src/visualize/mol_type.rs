@@ -115,6 +115,7 @@ impl Visualize<Visualizer<'_>> for TypeNode {
                         v.write("]");
                     }
                     ArrayKind::Dynamic => v.write("[dyn]"),
+                    ArrayKind::Unsized => v.write("[..]"),
                 }
                 v.ty(element);
             }

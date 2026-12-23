@@ -98,6 +98,9 @@ pub struct TraitDeclaration {
     pub attributes: Arr<Attribute>,
     pub visibility: Visibility,
     pub name: Ident,
+    pub generics: Arr<Generic>,
+    /// `trait Combine: Clone + Eq`
+    pub supertraits: Arr<TypeNode>,
     pub methods: Arr<TraitMethod>,
 }
 

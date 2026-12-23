@@ -22,6 +22,7 @@ use crate::{
 
 pub(crate) use super::function_helpers::*;
 use super::implementation::impl_definition;
+use crate::leading_attributes;
 
 /// A function that is not a method: `[vis] [mod] name [generics] (params) [type] [where] body`.
 pub(crate) fn function<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
@@ -424,6 +425,12 @@ fn parameters<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
 fn parameter<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     parser: &mut P,
 ) -> AbortResult<Parameter> {
+    let attributes = Arr::from_vec(leading_attributes(parser)?);
+    let mutable = if parser.cursor().eat(&TokenKind::Keyword(Keyword::Mut)) {
+        Mutable::Mut
+    } else {
+        Mutable::Immut
+    };
     let name = expect_ident(parser.cursor())?;
     let ty = ty(parser)?;
     let default = if parser.cursor().eat_symbol(Symbol::Assign) {
@@ -433,8 +440,8 @@ fn parameter<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     };
 
     Ok(Parameter {
-        attributes: Arr::new(),
-        mutable: Mutable::Immut,
+        attributes,
+        mutable,
         name,
         ty,
         default,

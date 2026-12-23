@@ -78,4 +78,6 @@ pub enum ArrayKind {
     MutRefSlice,
     /// `[dyn]int`
     Dynamic,
+    /// `[..]int`: unsized, only behind a pointer (GRAMMAR 3.3)
+    Unsized,
 }

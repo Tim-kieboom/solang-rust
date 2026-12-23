@@ -483,6 +483,7 @@ pub fn show_type(ty: &TypeNode) -> String {
                     if lifetime.is_empty() { "mut" } else { " mut" }
                 ),
                 ArrayKind::Dynamic => "dyn".to_string(),
+                ArrayKind::Unsized => "..".to_string(),
             };
             format!("[{kind}]{}", show_type(element))
         }

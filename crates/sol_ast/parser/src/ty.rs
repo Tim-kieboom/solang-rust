@@ -116,7 +116,7 @@ fn opaque<'source, 'sinks, P: HasCursor<'source, 'sinks>>(parser: &mut P) -> Abo
 }
 
 /// `bound + bound ...` after `dyn` or `impl`: one or more traits.
-fn bounds<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
+pub(crate) fn bounds<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
     parser: &mut P,
 ) -> AbortResult<Arr<TypeNode>> {
     let mut bounds = vec![ty(parser)?];
@@ -316,6 +316,10 @@ fn array<'source, 'sinks, P: HasCursor<'source, 'sinks>>(parser: &mut P) -> Abor
         TokenKind::Keyword(Keyword::Dyn) => {
             parser.cursor().bump();
             ArrayKind::Dynamic
+        }
+        TokenKind::Symbol(Symbol::Range) => {
+            parser.cursor().bump();
+            ArrayKind::Unsized
         }
         TokenKind::Symbol(Symbol::And) => {
             parser.cursor().bump();

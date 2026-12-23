@@ -536,6 +536,31 @@ fn enum_payloads_print_back() {
 }
 
 #[test]
+fn parameters_take_mut_and_attributes() {
+    let code = ok("f(mut h u64, #[x] b [&]u8, c int = 1) {}");
+    assert!(code.contains("f(mut h u64, #[x]\n"), "{code}");
+    assert!(code.contains("mut h u64"), "{code}");
+    assert!(code.contains("b [&]u8"), "{code}");
+}
+
+#[test]
+fn unsized_slice_types_print_back() {
+    let code = ok("f(a &[..]u8) {}\ng() { x := [..]u8.(&s) }");
+    assert!(code.contains("a &[..]u8"), "{code}");
+    assert!(code.contains("[..]u8.(&s)"), "{code}");
+}
+
+#[test]
+fn traits_take_generics_and_supertraits() {
+    let code = ok("pub trait Combine<T>: Clone + Eq {\n unit() This\n}");
+    assert!(
+        code.contains("pub trait Combine<T>: Clone + Eq {"),
+        "{code}"
+    );
+    assert!(!faults_of("trait A: { }").is_empty());
+}
+
+#[test]
 fn generators_print_back() {
     let code = ok(
         "f() {\n a := [for s in lex(x) => s.token]\n b := List.[for i, el in list => (i, el)]\n c := [dyn]&str.[for line.split(\",\")]\n d := []u8.[for _ in 3 => 0]\n e := [for 4]\n g := [for el in xs => [for y in el => y]]\n}",

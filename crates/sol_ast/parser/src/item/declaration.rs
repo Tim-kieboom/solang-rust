@@ -305,6 +305,12 @@ pub(crate) fn trait_declaration<'source, 'sinks, P: StatementHost<'source, 'sink
     parser.cursor().bump(); // `trait`
     let name = expect_ident(parser.cursor())?;
     let receiver = TypeNode::Custom(name.str.clone());
+    let generics = generics_definition(parser)?;
+    let supertraits = if parser.cursor().eat_symbol(Symbol::Colon) {
+        crate::ty::bounds(parser)?
+    } else {
+        Arr::new()
+    };
     expect_symbol(parser.cursor(), Symbol::CurlyOpen)?;
 
     let mut methods = vec![];
@@ -332,6 +338,8 @@ pub(crate) fn trait_declaration<'source, 'sinks, P: StatementHost<'source, 'sink
         attributes: Arr::new(),
         visibility,
         name,
+        generics: Arr::from_vec(generics),
+        supertraits,
         methods: Arr::from_vec(methods),
     };
 

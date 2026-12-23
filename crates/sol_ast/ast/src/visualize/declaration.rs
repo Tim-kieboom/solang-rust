@@ -244,6 +244,11 @@ impl Visualize<Visualizer<'_>> for TraitDeclaration {
         visibility(v, self.visibility);
         v.write("trait ");
         v.write(self.name.as_str());
+        generics(v, &[], &self.generics);
+        for (index, supertrait) in self.supertraits.iter().enumerate() {
+            v.write(if index == 0 { ": " } else { " + " });
+            v.ty(supertrait);
+        }
         if self.methods.is_empty() {
             v.write(" {}");
             return;
