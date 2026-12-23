@@ -1,3 +1,7 @@
+mod fault;
+mod span;
+mod visualize;
+
 use crate::{LoopState, Precedence};
 
 #[test]

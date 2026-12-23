@@ -11,10 +11,6 @@
 
 use std::fmt::Write;
 
-#[cfg(test)]
-#[path = "visualize_tests.rs"]
-mod tests;
-
 /// Where the code of a line ends and its comment starts, so the comments line up.
 pub const COMMENT_COLUMN: usize = 44;
 

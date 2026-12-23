@@ -17,14 +17,14 @@ use crate::{
     },
 };
 
-pub struct LexerSnapshot {
+pub(crate) struct LexerSnapshot {
     offset: usize,
     current: char,
     span_line: SpanLine,
 }
 
 #[derive(Debug, Clone)]
-pub struct Lexer<'src> {
+pub(crate) struct Lexer<'src> {
     file: FileId,
     offset: usize,
     current: char,
@@ -56,7 +56,7 @@ impl<'src> Lexer<'src> {
         }
     }
 
-    pub fn save_snapshot(&self) -> LexerSnapshot {
+    pub(crate) fn save_snapshot(&self) -> LexerSnapshot {
         LexerSnapshot {
             offset: self.offset,
             current: self.current,
@@ -64,7 +64,7 @@ impl<'src> Lexer<'src> {
         }
     }
 
-    pub fn load_snapshot(&mut self, snapshot: LexerSnapshot) {
+    pub(crate) fn load_snapshot(&mut self, snapshot: LexerSnapshot) {
         self.offset = snapshot.offset;
         self.current = snapshot.current;
         self.span_line = snapshot.span_line;
@@ -245,10 +245,6 @@ impl<'src> Lexer<'src> {
             text: str_factory.get_shared_str(text),
         };
         Ok(self.new_token(TokenKind::DocComment(doc), start_position))
-    }
-
-    pub fn is_end(&self) -> bool {
-        self.offset >= self.source.len()
     }
 
     fn get_sub_str<'a>(&self, sub: &'a [u8], span: SpanLine) -> TokenResult<&'a str> {

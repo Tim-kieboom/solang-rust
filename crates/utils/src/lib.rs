@@ -7,10 +7,6 @@ pub mod span;
 pub mod visualize;
 
 #[cfg(test)]
-mod fault_tests;
-#[cfg(test)]
-mod span_tests;
-#[cfg(test)]
 mod tests;
 
 #[derive(

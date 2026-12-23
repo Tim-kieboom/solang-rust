@@ -37,7 +37,7 @@ impl VecMapIndex for usize {
 /// Internally, the structure stores a `Vec<Option<T>>`, expanding as needed.
 #[derive(Debug, Clone)]
 pub struct VecMap<I: VecMapIndex, T> {
-    pub vec: Vec<Option<T>>,
+    pub(crate) vec: Vec<Option<T>>,
     _marker: PhantomData<I>,
 }
 impl<I: VecMapIndex, T> VecMap<I, T> {

@@ -18,7 +18,7 @@ use crate::{
 /// There is no snapshot/restore: tokens only leave the buffer by being consumed.
 ///
 /// Lexical errors never stop lexing: the fault is pushed to `faults` and an `Invalid` token takes its place.
-pub struct TokenBuffer<'src, 'a, F: From<TokenFault>> {
+pub(crate) struct TokenBuffer<'src, 'a, F: From<TokenFault>> {
     lexer: Lexer<'src>,
     factory: &'a mut SharedStrFactory,
     faults: &'a mut Vec<F>,
