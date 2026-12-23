@@ -43,7 +43,7 @@ fn an_imported_type_starts_a_path() {
 
     let resolved = resolve(
         &crates,
-        s.from_main(),
+        s.viewer_main(),
         PathRoot::Name,
         &["Shape", "Circle"],
         Namespace::Value,
@@ -64,7 +64,7 @@ fn an_imported_package_starts_a_path() {
 
     let resolved = resolve(
         &crates,
-        s.from_main(),
+        s.viewer_main(),
         PathRoot::Name,
         &["queue", "push"],
         Namespace::Value,
@@ -92,14 +92,14 @@ fn a_name_alone_is_looked_up_in_the_namespace_asked_for() {
 
     let of_type = resolve(
         &crates,
-        s.from_main(),
+        s.viewer_main(),
         PathRoot::Name,
         &["Point"],
         Namespace::Type,
     );
     let of_value = resolve(
         &crates,
-        s.from_main(),
+        s.viewer_main(),
         PathRoot::Name,
         &["Point"],
         Namespace::Value,
@@ -134,7 +134,7 @@ fn what_cannot_be_decided_stays_as_the_tail() {
 
     let resolved = resolve(
         &crates,
-        s.from_main(),
+        s.viewer_main(),
         PathRoot::Name,
         &["Point", "origin"],
         Namespace::Value,
@@ -148,7 +148,7 @@ fn what_cannot_be_decided_stays_as_the_tail() {
 #[test]
 fn a_package_without_an_import_is_an_unknown_name() {
     let (crates, s) = standard(|_, _| {});
-    let from = s.from_main();
+    let from = s.viewer_main();
 
     let fault = resolve(
         &crates,
@@ -173,7 +173,7 @@ fn a_definition_of_the_package_starts_a_path() {
 
     let resolved = resolve(
         &crates,
-        s.from_main(),
+        s.viewer_main(),
         PathRoot::Name,
         &["Local"],
         Namespace::Type,
@@ -221,14 +221,14 @@ fn a_child_package_is_a_name_only_in_the_file_that_imported_it() {
 
     let imported = resolve(
         &crates,
-        s.from_main(),
+        s.viewer_main(),
         PathRoot::Name,
         &["net", "connect"],
         Namespace::Value,
     );
     let not_imported = resolve(
         &crates,
-        s.from_other(),
+        s.viewer_other(),
         PathRoot::Name,
         &["net", "connect"],
         Namespace::Value,

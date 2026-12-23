@@ -1,15 +1,7 @@
-use std::{
-    borrow::Borrow,
-    collections::HashSet,
-    ops::Deref,
-    sync::{Arc, LazyLock},
-};
+use std::{borrow::Borrow, collections::HashSet, ops::Deref, sync::Arc};
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct SharedStr(Arc<str>);
-impl SharedStr {
-    pub const EMPTY: LazyLock<SharedStr> = LazyLock::new(|| SharedStr(Arc::from("")));
-}
 impl Borrow<str> for SharedStr {
     fn borrow(&self) -> &str {
         &self.0
@@ -46,6 +38,6 @@ impl SharedStrFactory {
 
         let shared = SharedStr::new(string);
         self.store.insert(shared.clone());
-        return shared;
+        shared
     }
 }

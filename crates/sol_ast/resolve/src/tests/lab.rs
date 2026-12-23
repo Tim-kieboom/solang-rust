@@ -65,6 +65,7 @@ impl Lab {
     }
 
     /// A method or cast whose receiver is no type of its own package, written as `text`.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn unattached(
         &mut self,
         receiver: TypeNode,
@@ -261,7 +262,7 @@ pub(crate) struct Standard {
 }
 
 impl Standard {
-    pub(crate) fn from_main(&self) -> Viewer {
+    pub(crate) fn viewer_main(&self) -> Viewer {
         Viewer {
             krate: self.krate,
             package: self.root,
@@ -269,7 +270,7 @@ impl Standard {
         }
     }
 
-    pub(crate) fn from_other(&self) -> Viewer {
+    pub(crate) fn viewer_other(&self) -> Viewer {
         Viewer {
             krate: self.krate,
             package: self.root,
@@ -277,7 +278,7 @@ impl Standard {
         }
     }
 
-    pub(crate) fn from_a(&self) -> Viewer {
+    pub(crate) fn viewer_a(&self) -> Viewer {
         Viewer {
             krate: self.krate,
             package: self.shapes,

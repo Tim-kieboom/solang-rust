@@ -7,10 +7,10 @@ use crate::{
 };
 
 /// Longest symbol is in bytes (`<<=`, `>>=`, `...`).
-const MAX_SYMBOL_LEN: LazyLock<usize> = LazyLock::new(|| {
+static MAX_SYMBOL_LEN: LazyLock<usize> = LazyLock::new(|| {
     Symbol::STRING_VALUES
         .iter()
-        .map(|str| str.as_bytes().len())
+        .map(|str| str.len())
         .max()
         .unwrap_or(0)
 });

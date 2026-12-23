@@ -314,7 +314,7 @@ fn a_parsed_crate_is_collected_with_its_packages_and_faults() {
         .expect("root");
     assert_eq!(map.named(root, Namespace::Value, "helper").len(), 2);
 
-    let wrapped = CompileFault::from(compiler.faults[0].clone());
+    let wrapped = compiler.faults[0].clone();
     assert!(wrapped.message().contains("helper"), "{wrapped}");
 }
 

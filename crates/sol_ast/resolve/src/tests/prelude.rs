@@ -46,8 +46,8 @@ fn a_prelude_name_needs_no_import() {
     let (std, max, swap, _, _) = std_map();
     let (crates, s, ()) = standard_with(vec![std], |_, _| {});
 
-    let direct = look_up(&crates, &s.from_main(), Slot::Value, "max");
-    let re_exported = look_up(&crates, &s.from_main(), Slot::Value, "swap");
+    let direct = look_up(&crates, &s.viewer_main(), Slot::Value, "max");
+    let re_exported = look_up(&crates, &s.viewer_main(), Slot::Value, "swap");
 
     assert_eq!(direct.expect("resolves"), Some(Res::Definition(max)));
     assert_eq!(re_exported.expect("resolves"), Some(Res::Definition(swap)));
@@ -70,7 +70,7 @@ fn a_definition_of_the_package_shadows_the_prelude() {
         lab.define(DefKind::Function, "max", s.root, s.main, Private)
     });
 
-    let found = look_up(&crates, &s.from_main(), Slot::Value, "max");
+    let found = look_up(&crates, &s.viewer_main(), Slot::Value, "max");
 
     assert_eq!(found.expect("resolves"), Some(Res::Definition(own)));
 }
@@ -90,7 +90,7 @@ fn an_import_shadows_the_prelude() {
         lab.import(s.root, s.main, import);
     });
 
-    let found = look_up(&crates, &s.from_main(), Slot::Value, "max");
+    let found = look_up(&crates, &s.viewer_main(), Slot::Value, "max");
 
     assert_eq!(found.expect("resolves"), Some(Res::Definition(s.area)));
 }
@@ -112,8 +112,8 @@ fn the_prelude_is_reachable_by_an_explicit_import_when_a_local_shadows_it() {
         own
     });
 
-    let local = look_up(&crates, &s.from_main(), Slot::Value, "max");
-    let explicit = look_up(&crates, &s.from_main(), Slot::Value, "primitiveMax");
+    let local = look_up(&crates, &s.viewer_main(), Slot::Value, "max");
+    let explicit = look_up(&crates, &s.viewer_main(), Slot::Value, "primitiveMax");
 
     assert_eq!(local.expect("resolves"), Some(Res::Definition(own)));
     assert_eq!(explicit.expect("resolves"), Some(Res::Definition(max)));
@@ -123,7 +123,7 @@ fn the_prelude_is_reachable_by_an_explicit_import_when_a_local_shadows_it() {
 fn without_a_std_crate_there_is_no_prelude() {
     let (crates, s, ()) = standard_with(vec![], |_, _| {});
 
-    let found = look_up(&crates, &s.from_main(), Slot::Value, "max");
+    let found = look_up(&crates, &s.viewer_main(), Slot::Value, "max");
 
     assert_eq!(found.expect("resolves"), None);
     let _ = (first_crate(), line(s.main, 1));

@@ -23,7 +23,7 @@ fn an_imported_item_is_found_in_the_file_that_imports_it() {
         lab.import(s.root, s.main, import);
     });
 
-    let found = look_up(&crates, &s.from_main(), Slot::Value, "area");
+    let found = look_up(&crates, &s.viewer_main(), Slot::Value, "area");
 
     assert_eq!(found.expect("resolves"), definition(s.area));
 }
@@ -42,7 +42,7 @@ fn an_import_is_per_file() {
         lab.import(s.root, s.main, import);
     });
 
-    let found = look_up(&crates, &s.from_other(), Slot::Value, "area");
+    let found = look_up(&crates, &s.viewer_other(), Slot::Value, "area");
 
     assert_eq!(found.expect("resolves"), None);
 }
@@ -61,8 +61,8 @@ fn an_alias_replaces_the_name() {
         lab.import(s.root, s.main, import);
     });
 
-    let by_alias = look_up(&crates, &s.from_main(), Slot::Value, "surface");
-    let by_name = look_up(&crates, &s.from_main(), Slot::Value, "area");
+    let by_alias = look_up(&crates, &s.viewer_main(), Slot::Value, "surface");
+    let by_name = look_up(&crates, &s.viewer_main(), Slot::Value, "area");
 
     assert_eq!(by_alias.expect("resolves"), definition(s.area));
     assert_eq!(by_name.expect("resolves"), None);
@@ -82,8 +82,8 @@ fn an_imported_name_binds_in_every_namespace_it_exists_in() {
         lab.import(s.root, s.main, import);
     });
 
-    let of_type = look_up(&crates, &s.from_main(), Slot::Type, "Point");
-    let of_value = look_up(&crates, &s.from_main(), Slot::Value, "Point");
+    let of_type = look_up(&crates, &s.viewer_main(), Slot::Type, "Point");
+    let of_value = look_up(&crates, &s.viewer_main(), Slot::Value, "Point");
 
     assert_eq!(of_type.expect("resolves"), definition(s.point_type));
     assert_eq!(of_value.expect("resolves"), definition(s.point_function));
@@ -96,7 +96,7 @@ fn a_path_import_binds_an_item_by_its_last_name() {
         lab.import(s.root, s.main, import);
     });
 
-    let found = look_up(&crates, &s.from_main(), Slot::Value, "area");
+    let found = look_up(&crates, &s.viewer_main(), Slot::Value, "area");
 
     assert_eq!(found.expect("resolves"), definition(s.area));
 }
@@ -108,8 +108,8 @@ fn a_path_import_binds_a_package_as_a_package() {
         lab.import(s.root, s.main, import);
     });
 
-    let as_package = look_up(&crates, &s.from_main(), Slot::Package, "queue");
-    let as_value = look_up(&crates, &s.from_main(), Slot::Value, "queue");
+    let as_package = look_up(&crates, &s.viewer_main(), Slot::Package, "queue");
+    let as_value = look_up(&crates, &s.viewer_main(), Slot::Value, "queue");
 
     let package = Res::Package {
         krate: s.krate,
@@ -133,7 +133,7 @@ fn a_path_import_with_an_alias_binds_the_alias() {
         lab.import(s.root, s.main, import);
     });
 
-    let found = look_up(&crates, &s.from_main(), Slot::Package, "jobs");
+    let found = look_up(&crates, &s.viewer_main(), Slot::Package, "jobs");
 
     let package = Res::Package {
         krate: s.krate,
@@ -152,8 +152,8 @@ fn a_group_can_import_a_package_and_its_items() {
         lab.import(s.shapes, s.a, items);
     });
 
-    let package = look_up(&crates, &s.from_a(), Slot::Package, "net");
-    let item = look_up(&crates, &s.from_a(), Slot::Value, "connect");
+    let package = look_up(&crates, &s.viewer_a(), Slot::Package, "net");
+    let item = look_up(&crates, &s.viewer_a(), Slot::Value, "connect");
 
     assert_eq!(
         package.expect("resolves"),
@@ -196,7 +196,7 @@ fn a_local_import_reaches_a_child_package() {
         lab.import(s.root, s.main, import);
     });
 
-    let found = look_up(&crates, &s.from_main(), Slot::Value, "connect");
+    let found = look_up(&crates, &s.viewer_main(), Slot::Value, "connect");
 
     assert_eq!(found.expect("resolves"), definition(s.connect));
 }
@@ -217,7 +217,7 @@ fn a_definition_of_the_package_comes_before_an_import() {
         own
     });
 
-    let found = look_up(&crates, &s.from_main(), Slot::Value, "area");
+    let found = look_up(&crates, &s.viewer_main(), Slot::Value, "area");
 
     assert_eq!(found.expect("resolves"), definition(own));
 }
@@ -236,7 +236,7 @@ fn importing_a_private_item_of_another_file_is_a_private_item() {
         lab.import(s.root, s.main, import);
     });
 
-    let fault = look_up(&crates, &s.from_main(), Slot::Value, "hidden").expect_err("private");
+    let fault = look_up(&crates, &s.viewer_main(), Slot::Value, "hidden").expect_err("private");
 
     assert!(
         matches!(fault.kind, ResolveFaultKind::PrivateItem { ref name } if &**name == "hidden")
@@ -259,7 +259,7 @@ fn importing_a_missing_item_is_an_unknown_item() {
         lab.import(s.root, s.main, import);
     });
 
-    let fault = look_up(&crates, &s.from_main(), Slot::Value, "nothing").expect_err("missing");
+    let fault = look_up(&crates, &s.viewer_main(), Slot::Value, "nothing").expect_err("missing");
 
     assert!(
         matches!(fault.kind, ResolveFaultKind::UnknownItem { ref name } if &**name == "nothing")
@@ -281,7 +281,7 @@ fn importing_through_a_missing_package_is_an_unknown_package() {
         lab.import(s.root, s.main, import);
     });
 
-    let fault = look_up(&crates, &s.from_main(), Slot::Value, "f").expect_err("missing");
+    let fault = look_up(&crates, &s.viewer_main(), Slot::Value, "f").expect_err("missing");
 
     assert!(
         matches!(fault.kind, ResolveFaultKind::UnknownPackage { ref name } if &**name == "nowhere")
@@ -302,7 +302,8 @@ fn importing_from_a_crate_that_is_not_a_dependency_is_an_unknown_crate() {
         lab.import(s.root, s.main, import);
     });
 
-    let fault = look_up(&crates, &s.from_main(), Slot::Value, "parse").expect_err("missing crate");
+    let fault =
+        look_up(&crates, &s.viewer_main(), Slot::Value, "parse").expect_err("missing crate");
 
     assert!(
         matches!(fault.kind, ResolveFaultKind::UnknownCrate { ref name } if &**name == "serde")
@@ -314,7 +315,7 @@ fn importing_from_a_crate_that_is_not_a_dependency_is_an_unknown_crate() {
 fn a_name_that_nothing_binds_is_none() {
     let (crates, s) = standard(|_, _| {});
 
-    let found = look_up(&crates, &s.from_main(), Slot::Value, "whatever");
+    let found = look_up(&crates, &s.viewer_main(), Slot::Value, "whatever");
 
     assert_eq!(found.expect("resolves"), None);
     let _: &Standard = &s;

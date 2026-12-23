@@ -26,7 +26,7 @@ fn value(
     root: PathRoot,
     segments: &[&str],
 ) -> Result<crate::ResolvedPath, crate::ResolveFault> {
-    resolve(world, world.from_main(), root, segments, Namespace::Value)
+    resolve(world, world.viewer_main(), root, segments, Namespace::Value)
 }
 
 // ---- roots ----
@@ -47,7 +47,7 @@ fn crate_this_alone_is_the_package_of_the_viewer() {
 
     let resolved = resolve(
         &world,
-        world.from_shapes_a(),
+        world.viewer_shapes_a(),
         PathRoot::ThisPackage,
         &[],
         Namespace::Value,
@@ -92,7 +92,7 @@ fn crate_this_starts_at_the_package_of_the_viewer() {
 
     let from_root = resolve(
         &world,
-        world.from_main(),
+        world.viewer_main(),
         PathRoot::ThisPackage,
         &["net", "connect"],
         Namespace::Value,
@@ -100,7 +100,7 @@ fn crate_this_starts_at_the_package_of_the_viewer() {
     .expect("resolves");
     let from_shapes = resolve(
         &world,
-        world.from_shapes_a(),
+        world.viewer_shapes_a(),
         PathRoot::ThisPackage,
         &["deep"],
         Namespace::Value,
@@ -123,7 +123,7 @@ fn crate_this_does_not_see_a_package_of_a_sibling() {
 
     let fault = resolve(
         &world,
-        world.from_shapes_a(),
+        world.viewer_shapes_a(),
         PathRoot::ThisPackage,
         &["net", "connect"],
         Namespace::Value,
@@ -149,7 +149,7 @@ fn extern_starts_at_the_crate_named_by_its_first_segment() {
 #[test]
 fn an_unknown_extern_crate_is_reported_at_its_name() {
     let world = World::new();
-    let from = world.from_main();
+    let from = world.viewer_main();
 
     let fault = resolve(
         &world,
@@ -199,7 +199,7 @@ fn the_tests_folder_is_a_package_of_the_root() {
 #[test]
 fn a_missing_package_before_more_segments_is_an_unknown_package() {
     let world = World::new();
-    let from = world.from_main();
+    let from = world.viewer_main();
 
     let fault = value(&world, PathRoot::Crate, &["nowhere", "f"]).expect_err("no such package");
 
@@ -212,7 +212,7 @@ fn a_missing_package_before_more_segments_is_an_unknown_package() {
 #[test]
 fn a_missing_last_segment_is_an_unknown_item_at_that_segment() {
     let world = World::new();
-    let from = world.from_main();
+    let from = world.viewer_main();
 
     let fault = value(&world, PathRoot::Crate, &["shapes", "nothing"]).expect_err("no such item");
 
@@ -225,7 +225,7 @@ fn a_missing_last_segment_is_an_unknown_item_at_that_segment() {
 #[test]
 fn the_last_segment_picks_the_namespace_it_is_asked_for() {
     let world = World::new();
-    let from = world.from_main();
+    let from = world.viewer_main();
 
     let of_type = resolve(
         &world,
@@ -251,7 +251,7 @@ fn the_last_segment_picks_the_namespace_it_is_asked_for() {
 #[test]
 fn a_type_is_no_value_and_a_function_is_no_type() {
     let world = World::new();
-    let from = world.from_main();
+    let from = world.viewer_main();
 
     let type_as_value = resolve(
         &world,
@@ -294,7 +294,7 @@ fn a_name_before_members_is_looked_up_as_a_type_first() {
 #[test]
 fn a_private_item_is_a_private_item_from_another_file() {
     let world = World::new();
-    let from = world.from_main();
+    let from = world.viewer_main();
 
     let fault = value(&world, PathRoot::Crate, &["shapes", "hidden"]).expect_err("private");
 
@@ -310,14 +310,14 @@ fn a_private_item_is_found_from_its_own_file_and_not_from_its_neighbour() {
 
     let own = resolve(
         &world,
-        world.from_shapes_a(),
+        world.viewer_shapes_a(),
         PathRoot::Crate,
         &["shapes", "hidden"],
         Namespace::Value,
     );
     let neighbour = resolve(
         &world,
-        world.from_shapes_b(),
+        world.viewer_shapes_b(),
         PathRoot::Crate,
         &["shapes", "hidden"],
         Namespace::Value,
@@ -336,7 +336,7 @@ fn a_pub_this_item_is_private_from_another_package() {
 
     let from_package = resolve(
         &world,
-        world.from_shapes_b(),
+        world.viewer_shapes_b(),
         PathRoot::Crate,
         &["shapes", "internal"],
         Namespace::Value,
@@ -456,7 +456,7 @@ fn what_follows_a_member_is_the_tail() {
 #[test]
 fn the_tail_keeps_the_spans_of_its_segments() {
     let world = World::new();
-    let from = world.from_main();
+    let from = world.viewer_main();
 
     let resolved = value(&world, PathRoot::Crate, &["shapes", "Vec2", "size"]).expect("resolves");
 

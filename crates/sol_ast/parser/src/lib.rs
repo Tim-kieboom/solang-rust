@@ -1,3 +1,5 @@
+// `Fault` carries a span, a kind and a debug backtrace: boxing it would touch every `?` of the parser, and the error path is cold.
+#![allow(clippy::result_large_err)]
 #![cfg_attr(
     not(test),
     deny(clippy::unwrap_used, clippy::todo, clippy::unreachable)

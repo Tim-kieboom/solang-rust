@@ -1,3 +1,5 @@
+// `Fault` carries a span, a kind and a debug backtrace: boxing it would touch every `?` of the parser, and the error path is cold.
+#![allow(clippy::result_large_err)]
 //! The front door of the compiler: it finds the source files of a crate, parses all of them, collects the
 //! definitions and checks the imports.
 //!

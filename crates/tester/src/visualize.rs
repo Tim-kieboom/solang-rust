@@ -83,12 +83,12 @@ fn file_header(parsed_file: &compiler::ParsedFile) -> String {
 /// Writes `content` to `path` inside the package's output folder.
 pub fn write_output(out: &Path, path: &str, content: &str) -> MolResult {
     let pathbuf = out.join(path);
-    if let Some(folder) = pathbuf.parent() {
-        if let Err(err) = std::fs::create_dir_all(folder) {
-            return Err(MolFault::new_empty_span(MolFaultKind::Reader(
-                ast::PathError::new(err, pathbuf),
-            )));
-        }
+    if let Some(folder) = pathbuf.parent()
+        && let Err(err) = std::fs::create_dir_all(folder)
+    {
+        return Err(MolFault::new_empty_span(MolFaultKind::Reader(
+            ast::PathError::new(err, pathbuf),
+        )));
     }
     std::fs::write(&pathbuf, content).map_err(|err| {
         MolFault::new_empty_span(MolFaultKind::Reader(ast::PathError::new(err, pathbuf)))

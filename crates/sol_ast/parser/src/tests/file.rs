@@ -215,10 +215,11 @@ fn a_block_in_front_of_the_body_is_the_head() {
 
 #[test]
 fn unsupported_primaries_are_one_fault_each() {
-    for (source, needle) in [(
-        "f() { x := List<int>.new()\n }",
-        "static member of a generic type",
-    )] {
+    {
+        let (source, needle) = (
+            "f() { x := List<int>.new()\n }",
+            "static member of a generic type",
+        );
         let faults = faults_of(source);
         assert_eq!(faults.len(), 1, "{source}: {faults:?}");
         assert!(faults[0].contains(needle), "{source}: {faults:?}");

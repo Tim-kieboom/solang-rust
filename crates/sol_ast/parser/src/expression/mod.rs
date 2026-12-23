@@ -23,8 +23,7 @@ use tokenizer::token::{
 use utils::{Precedence, collections::array::Arr, span::Span};
 
 use crate::{
-    AbortResult, FaultCursor, Report, at_statement_end, fault_at, generic_args_follow, list,
-    list_ending,
+    AbortResult, FaultCursor, Report, at_statement_end, fault_at, generic_args_follow, list_ending,
     support::{expect_symbol, expected, fault_here},
     try_lifetime,
     ty::generic_arguments_type_only,

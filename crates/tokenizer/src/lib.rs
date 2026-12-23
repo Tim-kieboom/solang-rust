@@ -181,10 +181,10 @@ impl<'src> TokenStream<'src> {
         // `faults` is shared with the caller, so only a fault added by this call counts as a lexical error
         let before = faults.len();
         let token = lexer.next(factory, faults);
-        if faults.len() > before {
-            if let Some(fault) = faults.pop() {
-                return Err(fault);
-            }
+        if faults.len() > before
+            && let Some(fault) = faults.pop()
+        {
+            return Err(fault);
         }
 
         if token.nl_before {

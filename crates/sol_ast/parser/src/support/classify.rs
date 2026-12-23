@@ -236,10 +236,10 @@ fn skip_prefix(cursor: &mut FaultCursor) -> Option<usize> {
                 // `pub(crate)` / `pub(this)`
                 let restricted = is_symbol(cursor, i, Symbol::RoundOpen)
                     && is_symbol(cursor, i + 2, Symbol::RoundClose)
-                    && match &cursor.nth(i + 1).kind {
-                        TokenKind::Keyword(Keyword::Crate | Keyword::This) => true,
-                        _ => false,
-                    };
+                    && matches!(
+                        &cursor.nth(i + 1).kind,
+                        TokenKind::Keyword(Keyword::Crate | Keyword::This)
+                    );
 
                 if restricted {
                     i += 3;

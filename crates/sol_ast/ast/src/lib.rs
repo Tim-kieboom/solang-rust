@@ -1,3 +1,5 @@
+// `Fault` carries a span, a kind and a debug backtrace: boxing it would touch every `?` of the parser, and the error path is cold.
+#![allow(clippy::result_large_err)]
 mod attribute;
 mod declaration;
 mod error;
@@ -122,9 +124,10 @@ impl<T> Spanned<T> {
 
 impl Crate {
     pub fn new(id: CrateId) -> Self {
-        let mut this = Self::default();
-        this.id = id;
-        this
+        Self {
+            id,
+            ..Self::default()
+        }
     }
 
     /// Registers a file of the crate. `full_path` is the path the diagnostics show, already canonical (see
@@ -157,6 +160,12 @@ impl Default for Crate {
 
         this.packages.force_get_mut(id).id = id;
         this
+    }
+}
+
+impl Default for AstContext {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

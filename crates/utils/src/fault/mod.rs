@@ -144,7 +144,7 @@ fn display_message<T: Display>(
 ) -> std::fmt::Result {
     let (tag_color, msg_color, default) = if mode.contains(DisplayErrorMode::WITH_COLOR) {
         (
-            severity_color(&error.mode()),
+            severity_color(error.mode()),
             colors::BRIGHT_BLUE,
             colors::DEFAULT,
         )
@@ -221,7 +221,7 @@ fn display_snippet(f: &mut std::fmt::Formatter<'_>, span: &Span, path: &Path) ->
         let begin = format!("{}.", span.start.line.saturating_sub(1));
         let len = (begin.len() as i64 - begin_space.len() as i64).unsigned_abs() as usize;
         let spaces = " ".repeat(len);
-        write!(f, "{spaces}{begin}│ {}\n", line)?;
+        writeln!(f, "{spaces}{begin}│ {}", line)?;
     }
 
     for (i, line) in span_lines.iter().enumerate() {
@@ -230,21 +230,21 @@ fn display_snippet(f: &mut std::fmt::Formatter<'_>, span: &Span, path: &Path) ->
         let len = (begin.len() as i64 - begin_space.len() as i64).unsigned_abs() as usize;
         let spaces = " ".repeat(len);
 
-        write!(f, "{spaces}{begin}│ {}\n", line)?;
+        writeln!(f, "{spaces}{begin}│ {}", line)?;
 
         if i == 0 {
             let start_col = span.start.offset.max(1);
             let span_len = span.end.offset.max(1).saturating_sub(start_col);
             let spaces_before = " ".repeat(start_col.saturating_sub(1));
             let carets = "^".repeat(span_len);
-            write!(f, "{begin_space}│ {spaces_before}{carets}\n")?;
+            writeln!(f, "{begin_space}│ {spaces_before}{carets}")?;
         } else if i < span_lines.len().saturating_sub(1) {
             let carets = "^".repeat(line.len());
-            write!(f, "{begin_space}│ {carets}\n")?;
+            writeln!(f, "{begin_space}│ {carets}")?;
         } else {
             let end_col = span.end.offset.max(1);
             let carets = "^".repeat(end_col.saturating_sub(1).max(1));
-            write!(f, "{begin_space}│ {carets}\n")?;
+            writeln!(f, "{begin_space}│ {carets}")?;
         }
     }
 
@@ -252,10 +252,10 @@ fn display_snippet(f: &mut std::fmt::Formatter<'_>, span: &Span, path: &Path) ->
         let begin = format!("{}.", span.end.line + 1);
         let len = (begin.len() as i64 - begin_space.len() as i64).unsigned_abs() as usize;
         let spaces = " ".repeat(len);
-        write!(f, "{spaces}{begin}│ {}\n", line)?;
+        writeln!(f, "{spaces}{begin}│ {}", line)?;
     }
 
-    write!(f, "{begin_space}└──{:─<1$}\n", "", max_len)?;
+    writeln!(f, "{begin_space}└──{:─<1$}", "", max_len)?;
     Ok(())
 }
 

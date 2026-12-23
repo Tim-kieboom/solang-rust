@@ -33,11 +33,7 @@ impl<'src> Lexer<'src> {
         }
 
         let mut is_float = false;
-        loop {
-            let Some(peek) = self.peek_char() else {
-                break;
-            };
-
+        while let Some(peek) = self.peek_char() {
             if is_digit(peek) {
                 self.next_char(faults);
                 continue;
@@ -101,14 +97,14 @@ impl<'src> Lexer<'src> {
         let value = if is_float {
             let float = raw_number
                 .parse::<f64>()
-                .map_err(|err| ParseError::from(err))
+                .map_err(ParseError::from)
                 .map_err(|err| self.new_error(err, start_postion))?;
 
             NumberValue::Float(float)
         } else {
             let uint = raw_number
                 .parse::<u128>()
-                .map_err(|err| ParseError::from(err))
+                .map_err(ParseError::from)
                 .map_err(|err| self.new_error(err, start_postion))?;
 
             NumberValue::Uint(uint)

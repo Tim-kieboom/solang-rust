@@ -20,7 +20,7 @@ fn parse_statement(source: &str) -> Outcome {
         statement(parser).map(|id| parser.show_statement(id))
     });
     Outcome {
-        shown: result.unwrap_or_else(|Abort| format!("<abort>")),
+        shown: result.unwrap_or_else(|Abort| "<abort>".to_string()),
         faults: faults.iter().map(|fault| fault.kind.to_string()).collect(),
         left,
     }

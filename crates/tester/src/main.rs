@@ -1,3 +1,5 @@
+// `Fault` carries a span, a kind and a debug backtrace: boxing it would touch every `?` of the parser, and the error path is cold.
+#![allow(clippy::result_large_err)]
 mod error;
 mod visualize;
 
@@ -10,7 +12,7 @@ use std::{
 use utils::fault::{DisplayErrorMode, Faultable};
 
 const COMPILER_MODE: compiler::Mode = compiler::Mode::Test;
-const MOL_PROJECT_PATH: LazyLock<PathBuf> =
+static MOL_PROJECT_PATH: LazyLock<PathBuf> =
     LazyLock::new(|| PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../testMol")));
 
 /// The package of `testMol/` to compile when none is named on the command line.

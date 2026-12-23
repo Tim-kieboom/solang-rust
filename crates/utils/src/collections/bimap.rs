@@ -64,10 +64,10 @@ where
             self.value_to_key.remove(&old_value);
         }
 
-        if let Some(old_key) = self.value_to_key.insert(value, key) {
-            if old_key.index() != key.index() {
-                self.key_to_value.remove(old_key);
-            }
+        if let Some(old_key) = self.value_to_key.insert(value, key)
+            && old_key.index() != key.index()
+        {
+            self.key_to_value.remove(old_key);
         }
     }
 

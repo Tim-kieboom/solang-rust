@@ -205,6 +205,7 @@ pub struct For {
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[allow(clippy::large_enum_variant)] // `Foreach` is rare and boxing its patterns would touch every consumer
 pub enum ForKind {
     Loop,
     While(ExpressionId),
@@ -428,51 +429,51 @@ impl BinaryOperatorKind {
     }
 
     pub fn is_arithmetic(self) -> bool {
-        match self {
+        matches!(
+            self,
             BinaryOperatorKind::Add
-            | BinaryOperatorKind::Sub
-            | BinaryOperatorKind::Mul
-            | BinaryOperatorKind::Div
-            | BinaryOperatorKind::Rem
-            | BinaryOperatorKind::AddWrap
-            | BinaryOperatorKind::SubWrap
-            | BinaryOperatorKind::MulWrap
-            | BinaryOperatorKind::AddSat
-            | BinaryOperatorKind::SubSat
-            | BinaryOperatorKind::MulSat => true,
-            _ => false,
-        }
+                | BinaryOperatorKind::Sub
+                | BinaryOperatorKind::Mul
+                | BinaryOperatorKind::Div
+                | BinaryOperatorKind::Rem
+                | BinaryOperatorKind::AddWrap
+                | BinaryOperatorKind::SubWrap
+                | BinaryOperatorKind::MulWrap
+                | BinaryOperatorKind::AddSat
+                | BinaryOperatorKind::SubSat
+                | BinaryOperatorKind::MulSat
+        )
     }
 
     pub fn is_bitwise(self) -> bool {
-        match self {
+        matches!(
+            self,
             BinaryOperatorKind::Or
-            | BinaryOperatorKind::And
-            | BinaryOperatorKind::Xor
-            | BinaryOperatorKind::ShiftLeft
-            | BinaryOperatorKind::ShiftRight => true,
-            _ => false,
-        }
+                | BinaryOperatorKind::And
+                | BinaryOperatorKind::Xor
+                | BinaryOperatorKind::ShiftLeft
+                | BinaryOperatorKind::ShiftRight
+        )
     }
 
     pub fn is_relational(self) -> bool {
-        match self {
+        matches!(
+            self,
             BinaryOperatorKind::Eq
-            | BinaryOperatorKind::NotEq
-            | BinaryOperatorKind::Lesser
-            | BinaryOperatorKind::Greater
-            | BinaryOperatorKind::LesserEQ
-            | BinaryOperatorKind::GreaterEq => true,
-            _ => false,
-        }
+                | BinaryOperatorKind::NotEq
+                | BinaryOperatorKind::Lesser
+                | BinaryOperatorKind::Greater
+                | BinaryOperatorKind::LesserEQ
+                | BinaryOperatorKind::GreaterEq
+        )
     }
 
     pub fn is_logical(&self) -> bool {
-        match self {
+        matches!(
+            self,
             BinaryOperatorKind::LogicalAnd
-            | BinaryOperatorKind::LogicalOr
-            | BinaryOperatorKind::Implies => true,
-            _ => false,
-        }
+                | BinaryOperatorKind::LogicalOr
+                | BinaryOperatorKind::Implies
+        )
     }
 }

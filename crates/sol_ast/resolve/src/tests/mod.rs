@@ -242,7 +242,7 @@ impl World {
         }
     }
 
-    pub(crate) fn from_main(&self) -> Viewer {
+    pub(crate) fn viewer_main(&self) -> Viewer {
         Viewer {
             krate: self.app,
             package: self.app_root,
@@ -250,7 +250,7 @@ impl World {
         }
     }
 
-    pub(crate) fn from_shapes_a(&self) -> Viewer {
+    pub(crate) fn viewer_shapes_a(&self) -> Viewer {
         Viewer {
             krate: self.app,
             package: self.shapes,
@@ -258,7 +258,7 @@ impl World {
         }
     }
 
-    pub(crate) fn from_shapes_b(&self) -> Viewer {
+    pub(crate) fn viewer_shapes_b(&self) -> Viewer {
         Viewer {
             krate: self.app,
             package: self.shapes,

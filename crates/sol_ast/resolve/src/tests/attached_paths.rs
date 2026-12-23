@@ -82,7 +82,7 @@ fn an_attached_method_is_a_member_of_its_type() {
     let resolved = resolve(
         &crates,
         &attached,
-        s.from_main(),
+        s.viewer_main(),
         PathRoot::Name,
         &["Point", "length"],
     )
@@ -99,7 +99,7 @@ fn an_attached_method_is_found_from_a_full_path_too() {
     let resolved = resolve(
         &crates,
         &attached,
-        s.from_main(),
+        s.viewer_main(),
         PathRoot::Crate,
         &["shapes", "Point", "length"],
     )
@@ -114,7 +114,7 @@ fn without_the_attached_members_the_method_stays_in_the_tail() {
     let path = raw_path(s.main, PathRoot::Name, &["Point", "length"]);
 
     let resolved = Resolver::new(&crates)
-        .resolve_path(&s.from_main(), &path, Namespace::Value)
+        .resolve_path(&s.viewer_main(), &path, Namespace::Value)
         .expect("resolves");
 
     assert_eq!(resolved.res, Res::Definition(s.point_type));
@@ -128,7 +128,7 @@ fn a_method_of_another_type_is_not_a_member() {
     let resolved = resolve(
         &crates,
         &attached,
-        s.from_main(),
+        s.viewer_main(),
         PathRoot::Name,
         &["Point", "length"],
     )
@@ -145,7 +145,7 @@ fn a_private_attached_method_is_only_visible_where_it_is_written() {
     let inside = resolve(
         &crates,
         &attached,
-        s.from_other(),
+        s.viewer_other(),
         PathRoot::Name,
         &["Point", "length"],
     )
@@ -153,7 +153,7 @@ fn a_private_attached_method_is_only_visible_where_it_is_written() {
     let outside = resolve(
         &crates,
         &attached,
-        s.from_main(),
+        s.viewer_main(),
         PathRoot::Name,
         &["Point", "length"],
     )
@@ -170,7 +170,7 @@ fn a_variant_wins_over_an_attached_method_of_the_same_name() {
     let resolved = resolve(
         &crates,
         &attached,
-        s.from_main(),
+        s.viewer_main(),
         PathRoot::Name,
         &["Shape", "Circle"],
     )
@@ -187,7 +187,7 @@ fn what_follows_an_attached_method_is_the_tail() {
     let resolved = resolve(
         &crates,
         &attached,
-        s.from_main(),
+        s.viewer_main(),
         PathRoot::Name,
         &["Point", "length", "more"],
     )

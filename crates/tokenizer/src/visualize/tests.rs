@@ -66,7 +66,7 @@ fn each_class_has_its_own_name() {
 
     let classes: Vec<&str> = comments(&text)
         .iter()
-        .map(|comment| comment.split(' ').last().unwrap_or(""))
+        .map(|comment| comment.split(' ').next_back().unwrap_or(""))
         .collect();
     assert_eq!(
         classes,

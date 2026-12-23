@@ -37,10 +37,10 @@ Run inside the dev shell (`nix develop`, or direnv with `.envrc`); it provides c
 
 ```bash
 cargo build
-cargo test                                   # every crate
+cargo test --workspace                         # every crate (plain `cargo test` runs only the tester, which has no tests)
 cargo test -p parser                         # one crate: parser, collect, resolve, compiler, tokenizer, utils
 cargo run                                    # the tester over testMol/; printouts in testMol/<package>/output/
-cargo clippy --all-targets
+cargo clippy --workspace --all-targets
 cargo fmt
 UPDATE_SNAPSHOTS=1 cargo test -p compiler    # accept changed snapshots, then read their diff before committing
 ```
@@ -50,7 +50,7 @@ UPDATE_SNAPSHOTS=1 cargo test -p compiler    # accept changed snapshots, then re
 - **Slice by slice** (`TODO.md`, details in the pipeline plan). Add syntax to the parser only when a slice needs it, with the failing test first.
 - **When an item is done, move it from `TODO.md` to `TODO-DONE.md`** (newest first, with the date and the commit). Do not tick it in place.
 - **One stage per commit.** Messages start with the area, lower case, as in the recent history: `resolve: ..`, `collect: ..`, `parser: ..`, `compiler: ..`, `tester: ..`.
-- Before a commit: `cargo test`, `cargo clippy --all-targets` and `cargo fmt` pass.
+- Before a commit: `cargo test --workspace`, `cargo clippy --workspace --all-targets` and `cargo fmt` pass.
 - Rust style: `docs/Guideline PROMPT CODE.md` (narrowest visibility, borrow over clone, small functions, early returns).
 
 ## Conventions in this codebase

@@ -814,7 +814,7 @@ where
     let mut fields = vec![];
     loop {
         let name = expect_ident(parser.cursor())?;
-        crate::expect_symbol(parser.cursor(), Symbol::Colon).map_err(|abort| abort)?;
+        crate::expect_symbol(parser.cursor(), Symbol::Colon)?;
         let at_end = parser.cursor().at_symbol(Symbol::Comma)
             || parser.cursor().at_symbol(Symbol::RoundClose);
         let value = if at_end {

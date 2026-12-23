@@ -124,7 +124,7 @@ impl Visualize<Visualizer<'_>> for Generic {
                 default,
             }) => {
                 v.write(name.as_str());
-                v.bounds(&bounds, &lifetime_bounds);
+                v.bounds(bounds, lifetime_bounds);
                 if let Some(default) = default {
                     v.write(" = ");
                     v.ty(default);

@@ -231,10 +231,10 @@ fn contract_start(cursor: &mut FaultCursor) -> Option<ContractKind> {
 /// it belongs to what comes next (`pub (int, int) a`).
 pub(crate) fn visibility_restriction(cursor: &mut FaultCursor) -> AbortResult<Option<Visibility>> {
     let restricted = cursor.at_symbol(Symbol::RoundOpen)
-        && match &cursor.nth(1).kind {
-            TokenKind::Keyword(Keyword::Crate | Keyword::This) => true,
-            _ => false,
-        };
+        && matches!(
+            &cursor.nth(1).kind,
+            TokenKind::Keyword(Keyword::Crate | Keyword::This)
+        );
     if !restricted {
         return Ok(None);
     }
@@ -392,14 +392,14 @@ pub(super) fn this_parameter(cursor: &mut FaultCursor) -> Option<ParameterThis> 
 
     let ty = ThisType::HAS_THIS;
 
-    let base = get_type(&cursor.kind());
+    let base = get_type(cursor.kind());
     let first = get_type(&cursor.nth(1).kind);
     let second = get_type(&cursor.nth(2).kind);
     let third = get_type(&cursor.nth(3).kind);
     match (base, first, second, third) {
         (THIS, ..) => {
             cursor.bump_keyword(Keyword::This);
-            return Some(ParameterThis { ty, lifetime: None });
+            Some(ParameterThis { ty, lifetime: None })
         }
         (REF, THIS, ..) => {
             cursor.bump_symbol(Symbol::And);
