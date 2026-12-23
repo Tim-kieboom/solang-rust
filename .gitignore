@@ -2,6 +2,10 @@
 /docs/*
 !/docs/compiler-pipeline-plan.md
 !/docs/PRELUDE.md
+!/docs/GRAMMAR.md
+!/docs/GOL.md
+!/docs/TODO.md
+!/docs/TODO-DONE.md
 /testMol/*/output
 /testMol/test_syntax
 .trcode

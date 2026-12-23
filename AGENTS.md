@@ -22,13 +22,13 @@ This repository is the sol compiler, written in Rust (edition 2024).
 
 ## Which document decides
 
-1. **`GRAMMAR.md`** decides the language: syntax, meaning and fault names (sections 1 to 9 are the core, frozen for v0; 10 to 12 are proposals, do not build them).
+1. **`docs/GRAMMAR.md`** decides the language: syntax, meaning and fault names (sections 1 to 9 are the core, frozen for v0; 10 to 12 are proposals, do not build them).
 2. **`docs/compiler-pipeline-plan.md`** decides how the stages work and in which slice each piece is built.
 3. **`docs/PRELUDE.md`** lists the prelude and the `std` packages.
-4. **`TODO.md`** is what to build next.
+4. **`docs/TODO.md`** is what to build next.
 
-**Do not edit `GRAMMAR.md`, `GOL.md` or the proposals.** Language design happens in a separate session. When the grammar is unclear,
-contradicts itself or seems wrong for the implementation, add the question to `TODO.md` under "Design questions found while implementing",
+**Do not edit `docs/GRAMMAR.md`, `docs/GOL.md` or the proposals.** Language design happens in a separate session. When the grammar is unclear,
+contradicts itself or seems wrong for the implementation, add the question to `docs/TODO.md` under "Design questions found while implementing",
 build nothing on a guess, and carry on with something else.
 
 ## Commands
@@ -47,15 +47,15 @@ UPDATE_SNAPSHOTS=1 cargo test -p compiler    # accept changed snapshots, then re
 
 ## How to work
 
-- **Slice by slice** (`TODO.md`, details in the pipeline plan). Add syntax to the parser only when a slice needs it, with the failing test first.
-- **When an item is done, move it from `TODO.md` to `TODO-DONE.md`** (newest first, with the date and the commit). Do not tick it in place.
+- **Slice by slice** (`docs/TODO.md`, details in the pipeline plan). Add syntax to the parser only when a slice needs it, with the failing test first.
+- **When an item is done, move it from `docs/TODO.md` to `docs/TODO-DONE.md`** (newest first, with the date and the commit). Do not tick it in place.
 - **One stage per commit.** Messages start with the area, lower case, as in the recent history: `resolve: ..`, `collect: ..`, `parser: ..`, `compiler: ..`, `tester: ..`.
 - Before a commit: `cargo test --workspace`, `cargo clippy --workspace --all-targets` and `cargo fmt` pass.
 - Rust style: `docs/Guideline PROMPT CODE.md` (narrowest visibility, borrow over clone, small functions, early returns).
 
 ## Conventions in this codebase
 
-- **Faults have names**, the ones in GRAMMAR.md (`DuplicateItem`, `ShadowedName`, ..). Each stage has its own fault type; the driver wraps them in `CompileFault`.
+- **Faults have names**, the ones in docs/GRAMMAR.md (`DuplicateItem`, `ShadowedName`, ..). Each stage has its own fault type; the driver wraps them in `CompileFault`.
 - **Tests name the fault kind, never the message.** Every checker gets positive and negative cases. A fault kind has a typed tag: `fault.kind.tag() == FaultTag::PositionalAfterNamed` (`FaultTag`, `TokenFaultTag`, `ParseTag`, generated next to the enum by `define_tagged_enum!`); parser tests use `assert_fault(src, FaultTag::..)` and `fails(src, FaultTag::..)`, never a `contains("..")` on a message.
 - **Every stage has a printer** built on `utils::visualize` (`Writer`, the `Visualize` trait) that writes sol syntax; tests compare printouts.
 - **Snapshots** live in `crates/compiler/src/tests/snapshots/`. Never accept a changed snapshot without reading the diff.
@@ -78,4 +78,4 @@ When writing `.sol` code (tests, samples, the prelude), do not write Rust. A Rus
 | `match` with `if let` | `match`, `is`, and variant blocks `.Some{ .. }` / `.Err{ .. }` (GRAMMAR 5.8) |
 | `self`, `Self`, `loop`, `while` | `this`, `This`, `for { }`, `for cond { }` |
 
-When unsure, find a construct in `testMol/sol` or `GRAMMAR.md` and copy its shape.
+When unsure, find a construct in `testMol/sol` or `docs/GRAMMAR.md` and copy its shape.
