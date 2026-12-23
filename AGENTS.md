@@ -1,0 +1,81 @@
+# AGENTS.md
+
+Instructions for coding agents that implement the sol compiler in this repository. Read this first; it points to the long documents
+instead of repeating them. Keep it short: whoever changes a rule here changes it in the same commit as the work.
+
+## What this is
+
+**sol** is a borrow-checked language (Rust's model, its own syntax). **gol** is its reference-counted sibling, designed but not built.
+This repository is the sol compiler, written in Rust (edition 2024).
+
+| path | holds |
+|---|---|
+| `crates/tokenizer` | the lexer and tokens |
+| `crates/sol_ast/ast` | the syntax tree |
+| `crates/sol_ast/parser` | the parser; its tests are in `src/tests/` |
+| `crates/sol_ast/collect` | the `DefMap`: every definition of a crate, by package and namespace |
+| `crates/sol_ast/resolve` | imports, paths and attached members over `DefMap`s |
+| `crates/compiler` | the `Compiler` driver (parse, collect, resolve), `CompileFault`, `FileSystem`, the prelude loader; snapshot tests |
+| `crates/tester` | the default binary: runs the compiler over `testMol/` and writes printouts to `testMol/output/visualize/*.solc` |
+| `crates/utils` | spans, ids, faults (`Faultable`, `DisplayErrorMode`) and the shared printer (`utils::visualize`) |
+| `testMol/` | sample sol crates (`sol` is the calc sample, `tally`) and a gol one (`gol`): the finish line, not test fixtures to edit |
+
+## Which document decides
+
+1. **`GRAMMAR.md`** decides the language: syntax, meaning and fault names (sections 1 to 9 are the core, frozen for v0; 10 to 12 are proposals, do not build them).
+2. **`docs/compiler-pipeline-plan.md`** decides how the stages work and in which slice each piece is built.
+3. **`docs/PRELUDE.md`** lists the prelude and the `std` packages.
+4. **`TODO.md`** is what to build next.
+
+**Do not edit `GRAMMAR.md`, `GOL.md` or the proposals.** Language design happens in a separate session. When the grammar is unclear,
+contradicts itself or seems wrong for the implementation, add the question to `TODO.md` under "Design questions found while implementing",
+build nothing on a guess, and carry on with something else.
+
+## Commands
+
+Run inside the dev shell (`nix develop`, or direnv with `.envrc`); it provides cargo, clippy, rustfmt and LLVM 18.
+
+```bash
+cargo build
+cargo test                                   # every crate
+cargo test -p parser                         # one crate: parser, collect, resolve, compiler, tokenizer, utils
+cargo run                                    # the tester over testMol/; printouts in testMol/output/visualize/
+cargo clippy --all-targets
+cargo fmt
+UPDATE_SNAPSHOTS=1 cargo test -p compiler    # accept changed snapshots, then read their diff before committing
+```
+
+## How to work
+
+- **Slice by slice** (`TODO.md`, details in the pipeline plan). Add syntax to the parser only when a slice needs it, with the failing test first.
+- **When an item is done, move it from `TODO.md` to `TODO-DONE.md`** (newest first, with the date and the commit). Do not tick it in place.
+- **One stage per commit.** Messages start with the area, lower case, as in the recent history: `resolve: ..`, `collect: ..`, `parser: ..`, `compiler: ..`, `tester: ..`.
+- Before a commit: `cargo test`, `cargo clippy --all-targets` and `cargo fmt` pass.
+- Rust style: `docs/Guideline PROMPT CODE.md` (narrowest visibility, borrow over clone, small functions, early returns).
+
+## Conventions in this codebase
+
+- **Faults have names**, the ones in GRAMMAR.md (`DuplicateItem`, `ShadowedName`, ..). Each stage has its own fault type; the driver wraps them in `CompileFault`.
+- **Tests name the fault kind, never the message.** Every checker gets positive and negative cases.
+- **Every stage has a printer** built on `utils::visualize` (`Writer`, the `Visualize` trait) that writes sol syntax; tests compare printouts.
+- **Snapshots** live in `crates/compiler/src/tests/snapshots/`. Never accept a changed snapshot without reading the diff.
+- **A `testMol` package the parser cannot handle yet is hidden** by renaming it to `.name`, not deleted or rewritten.
+
+## sol is not Rust
+
+When writing `.sol` code (tests, samples, the prelude), do not write Rust. A Rust spelling is a hard fault in sol (GRAMMAR 7.1).
+
+| Rust | sol |
+|---|---|
+| `fn add(a: i32, b: i32) -> i32 { a + b }` | `add(a int, b int) int => a + b` |
+| `let x = 1;` / `let mut x = 1;` | `x := 1` / `mut x := 1` (no semicolons) |
+| `snake_case` functions and locals | `camelCase`; types `PascalCase`, constants `UPPER_CASE` |
+| `x as u8`, `String::from(s)` | `u8.(x)` (casts are `T.(x)`), `s.copy` |
+| `Option<T>`, `Some(x)`, `None` | `?T`, `Some(x)`, `None` |
+| `Vec<T>`, `&[T]` | `[dyn]T`, `[&]T` |
+| `impl Trait for Point { .. }` | `Point::impl Trait { .. }` |
+| `\|x\| x + 1` | `Fn{x => x + 1}` |
+| `match` with `if let` | `match`, `is`, and variant blocks `.Some{ .. }` / `.Err{ .. }` (GRAMMAR 5.8) |
+| `self`, `Self`, `loop`, `while` | `this`, `This`, `for { }`, `for cond { }` |
+
+When unsure, find a construct in `testMol/sol` or `GRAMMAR.md` and copy its shape.

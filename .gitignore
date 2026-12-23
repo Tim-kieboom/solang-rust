@@ -1,5 +1,7 @@
 /target
-/docs
+/docs/*
+!/docs/compiler-pipeline-plan.md
+!/docs/PRELUDE.md
 /testMol/output
 /testMol/test_syntax
 .trcode

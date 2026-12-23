@@ -1,0 +1,32 @@
+# Done
+
+Items move here from [TODO.md](TODO.md) when they are finished: newest first, with the date and the commit.
+
+## Implementation
+
+### Slice 1: fizzbuzz (started early)
+- 2026-12-20 `dbb074a` Resolve: `ShadowsStandardMethod`, a method of this crate that shadows a std method of the same type
+- 2026-12-20 `97f1a6d` `Compiler` struct (parse, collect, resolve) replaces the free functions
+- 2026-12-20 `2792d5d` Resolve: attaching members (`attach_members`, `OrphanMethod`, `UnresolvedType`)
+- 2026-12-20 `23ae4b3` Resolve: lazy import resolution (explicit imports, globs, re-exports, cycles, prelude), `check_imports`; collect: `PackageItemClash`
+- 2026-12-20 `da0e4df` Resolve: the path walk over `DefMap`s (crate, `crate.this`, extern roots, packages, items, members)
+
+### Slice 0: collect and the front door
+- 2026-12-19 `4e72c64` The `DefMap` printer and its snapshot test
+- 2026-12-19 `ea3abe2` Collect: the walker that fills the `DefMap` from parsed files
+- 2026-12-19 `afbbc61` Collect: the `DefMap` model with the `DuplicateItem` check
+- 2026-12-19 `91f540f` `FileSystem` trait (disk and in-memory); discover and `parse_crate` over it
+- 2026-12-19 `f3da78a` `CompileFault` plumbing
+
+### Parser
+- 2026-12-19 `5a849e0` Destructuring in declarations and `for` patterns
+- 2026-12-19 `8cef6c2` A line starting with a binary-only operator continues the previous line
+- 2026-12-19 `7c40141` `parse_crate` walks `src/` (and `tests/` in test mode)
+
+## Design
+
+- 2026-12-23 `9ec2647` gol: every sol crate usable from gol (G20 to G26)
+- 2026-12-23 `68d2adb` gol: the way into sol is spelled `sol { }` and `Sol<T>` (G19)
+- 2026-12-23 `656694b` Strictness is opt-in (S20)
+- 2026-12-21 `13d1b05` gol designed (G1 to G18) with the `testMol/gol` sample
+- Up to 2026-12-23 The core of GRAMMAR.md, sections 1 to 9 (O1 to O142), frozen for v0

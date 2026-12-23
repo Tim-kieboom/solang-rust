@@ -1,0 +1,73 @@
+# TODO
+
+What is left to build and decide for sol (and later gol). When an item is done, **move it to [TODO-DONE.md](TODO-DONE.md)**
+with the date and the commit; do not tick it here. The full plan for each slice is in `docs/compiler-pipeline-plan.md`
+(gitignored, local only); the language is `GRAMMAR.md`, gol is `GOL.md`, the prelude `docs/PRELUDE.md`.
+
+**The core (GRAMMAR sections 1 to 9) is frozen for v0.** Change it only when the implementation finds a real problem,
+and record the change as the next O-decision (O143 onwards).
+
+## Implementation: sol, slice by slice
+
+Each slice ends with a running program and tests. The parser grows when a slice needs new syntax, failing tests first.
+
+### Slice 0: collect and the front door
+- [ ] The embedded prelude loader (virtual paths `<prelude>/io.sol`); in progress in the implementation session (`standard.rs`)
+- [ ] `Target { pointer_width, endianness }`
+
+### Slice 1: fizzbuzz
+- [ ] The HIR model and its printer
+- [ ] Resolve of bodies (locals, paths in expressions) on top of the import and member resolution that exists
+- [ ] Typeck for non-generic code: builtin operators, literal defaults
+- [ ] Lower to MIR, layout
+- [ ] The interpreter with the `write` host function; prelude `println` and `printInt` in sol; builtin `Ptr<u8>`
+- [ ] `extern "C"` blocks in the parser
+- [ ] Tests: fizzbuzz output; rejected programs (unknown name, mismatched operands, wrong argument count) by fault kind
+
+### Slice 2: traits and operators
+- [ ] `impl` blocks, trait definitions with default bodies, generic parameters and bounds
+- [ ] Trait resolution; operators through impls (the builtin path stays as the fast path)
+- [ ] Associated types; generics with monomorphization
+
+### Slice 3: ownership
+- [ ] Moves, borrows and lifetimes on generic MIR: view types (O133, O138, O140), elision rule 4 (O135), reborrow coercion (O139)
+- [ ] Drop elaboration, unwinding, `Drop`
+- [ ] Tests: mostly rejected programs
+
+### Slice 4: compile time
+- [ ] `const if/for/match`, `X.type`, `#[implicit]` in the parser
+- [ ] Const evaluation on the interpreter with fuel; reflection data; implicit traits; template checking
+
+### Slice 5: LLVM
+- [ ] Backend from concrete MIR and the shared layout
+- [ ] Differential tests: every slice 1 to 4 program runs on the interpreter and as an executable with the same output
+
+### Later
+- [ ] Closures and captures, iterators
+- [ ] Async: `task`, `spawn`, `spawn.parallel`, async closures
+- [ ] Concurrency, FFI, `unsafe`
+- [ ] Patterns (`is`, slice patterns), type aliases, limited types
+- [ ] Rust-spelling faults and fixes (O142): the two tables, `sol fix`, `sol fix --suggested`, `sol check --json`
+- [ ] `Sol.toml` driven multi-crate builds
+
+## Finish line for v0
+
+- [ ] `testMol/sol` (the calc sample) compiles and its tests pass
+- [ ] `testMol/tally` compiles without sections 10 to 12 (or with them, if they are accepted by then)
+
+## Parked, and until when
+
+- [ ] **Contracts (GRAMMAR 10), capabilities (11), strictness levels (12):** decide after slice 3 runs; the borrow checker
+  will change what is cheap to check. Prune them when deciding (the simplicity score).
+- [ ] **gol (GOL.md):** start after slice 3 runs; gol lowers onto sol, so the borrow checker's lessons change its lowering first.
+- [ ] **gol: generics across the boundary** (GOL.md 11): whether a generic gol function can be called from sol, and how a sol
+  generic instantiated with a `shared` type is laid out. Decide when gol starts.
+- [ ] **gol: the collector, `Sync<T>` locking, `gol explain`** (GOL.md 11): when gol starts.
+- [ ] **The agent reference page** (GRAMMAR 9, open list): once `testMol` compiles and passes.
+- [ ] **std packages beyond the prelude** (docs/PRELUDE.md 8): drafted when a sample needs them.
+
+## Design questions found while implementing
+
+Add them here as they come up; each one leaves as an O-decision in GRAMMAR.md (and moves to TODO-DONE.md).
+
+- (none yet)
