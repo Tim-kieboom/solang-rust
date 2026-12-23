@@ -5,6 +5,9 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 ## Implementation
 
 ### Slice 1: fizzbuzz (started early)
+- 2026-12-23 `87194f0` Design question answered (O148): a method on a plain alias is judged and attached as one on the type it names; `distinct` is a local type
+- 2026-12-23 `cea7d24` Design question answered (O147): two members of one owner with one name are a `DuplicateItem`
+- 2026-12-23 `6d0b37f` Design questions answered (O144, O145): `UnterminatedComment`; `**` and `&&` at the start of a line continue the previous line
 - 2026-12-20 `dbb074a` Resolve: `ShadowsStandardMethod`, a method of this crate that shadows a std method of the same type
 - 2026-12-20 `97f1a6d` `Compiler` struct (parse, collect, resolve) replaces the free functions
 - 2026-12-20 `2792d5d` Resolve: attaching members (`attach_members`, `OrphanMethod`, `UnresolvedType`)
