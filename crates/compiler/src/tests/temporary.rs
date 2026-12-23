@@ -42,7 +42,10 @@ impl TemporaryCrate {
     }
 
     /// `relative` of every path, with `/` as the separator, for comparing in tests.
-    pub(crate) fn relative(&self, paths: impl IntoIterator<Item = impl AsRef<Path>>) -> Vec<String> {
+    pub(crate) fn relative(
+        &self,
+        paths: impl IntoIterator<Item = impl AsRef<Path>>,
+    ) -> Vec<String> {
         paths
             .into_iter()
             .map(|path| {

@@ -9,6 +9,7 @@ mod discover;
 mod fault;
 mod file_system;
 mod parse;
+mod standard;
 #[cfg(test)]
 mod tests;
 
@@ -18,7 +19,7 @@ use ::collect::{DefMap, SourceUnit, collect_crate};
 pub use ::resolve::Crates;
 pub use ::resolve::visualize::imports_to_code;
 use ::resolve::{Attached, Resolver};
-use ast::{AstContext, CrateId};
+use ast::{AstContext, Crate, CrateId};
 pub use discover::{Mode, SourceFile};
 pub use fault::{CompileFault, DriverFault, DriverFaultKind};
 pub use file_system::{DiskFileSystem, Entry, EntryKind, FileSystem, MemoryFileSystem};
@@ -70,40 +71,69 @@ impl Compiler {
         project: impl AsRef<Path>,
         file_system: &impl FileSystem,
     ) -> ParsedCrate {
-        let known = self.ast_context.root_crate().faults.len();
+        let root = self.ast_context.root();
+        self.parse_crate(root, project.as_ref(), file_system)
+    }
+
+    pub fn collect(&mut self, parsed: &ParsedCrate, crate_name: &str) -> DefMap {
+        let krate = self.ast_context.root_crate();
+        collect_into(krate, parsed, crate_name, &mut self.faults)
+    }
+
+    /// Loads the embedded crate `std` as a crate of its own: parsed, collected and registered in [`Crates`]. Load it
+    /// before the crate that is compiled is resolved, the prelude of `std` is in the scope of every file.
+    pub fn load_standard(&mut self) -> Result<CrateId, CompileFault> {
+        let file_system = standard::standard_file_system();
+        let krate = self.ast_context.add_crate(Crate::new);
+
+        let parsed = self.parse_crate(krate, Path::new(standard::STANDARD_FOLDER), &file_system);
+        let standard = self.ast_context.get_crate(krate)?;
+        let def_map = collect_into(standard, &parsed, standard::STANDARD_NAME, &mut self.faults);
+        self.add_crate(def_map)?;
+        Ok(krate)
+    }
+
+    fn parse_crate(
+        &mut self,
+        krate: CrateId,
+        project: &Path,
+        file_system: &impl FileSystem,
+    ) -> ParsedCrate {
+        let known = self.crate_faults(krate).len();
         let parsed = parse::parse_crate_with(
             file_system,
-            project.as_ref(),
+            project,
             self.mode,
+            krate,
             &mut self.ast_context,
             &mut self.factory,
             &mut self.faults,
         );
 
         // the parser writes its faults into the crate, the compiler reports them with the others
-        let parser_faults = &self.ast_context.root_crate().faults[known..];
+        let parser_faults = self.crate_faults(krate)[known..].to_vec();
         self.faults
-            .extend(parser_faults.iter().cloned().map(CompileFault::from));
+            .extend(parser_faults.into_iter().map(CompileFault::from));
         parsed
     }
 
-    pub fn collect(&mut self, parsed: &ParsedCrate, crate_name: &str) -> DefMap {
-        let units = parsed.files.iter().map(|file| SourceUnit {
-            package: &file.package,
-            file: &file.file,
-        });
-        let (def, collect_faults) = collect_crate(self.ast_context.root_crate(), crate_name, units);
-        self.faults
-            .extend(collect_faults.into_iter().map(CompileFault::from));
-        def
+    fn crate_faults(&self, krate: CrateId) -> &[ast::Fault] {
+        self.ast_context
+            .get_crate(krate)
+            .map(|krate| krate.faults.as_slice())
+            .unwrap_or_default()
     }
 
-    pub fn resolve(&mut self, def_map: DefMap, krate: CrateId) -> Result<Attached, CompileFault> {
+    fn add_crate(&mut self, def_map: DefMap) -> Result<(), CompileFault> {
         self.crates.add(def_map).map_err(|err| {
             CompileFault::Resolve(ResolveFault::new_empty_span(ResolveFaultKind::AddCrate(
                 err,
             )))
-        })?;
+        })
+    }
+
+    pub fn resolve(&mut self, def_map: DefMap, krate: CrateId) -> Result<Attached, CompileFault> {
+        self.add_crate(def_map)?;
 
         let resolver = Resolver::new(&self.crates);
         self.faults.extend(
@@ -115,4 +145,19 @@ impl Compiler {
 
         Ok(resolver.attach_members(krate, &mut self.faults))
     }
+}
+
+fn collect_into(
+    krate: &Crate,
+    parsed: &ParsedCrate,
+    crate_name: &str,
+    faults: &mut Vec<CompileFault>,
+) -> DefMap {
+    let units = parsed.files.iter().map(|file| SourceUnit {
+        package: &file.package,
+        file: &file.file,
+    });
+    let (def, collect_faults) = collect_crate(krate, crate_name, units);
+    faults.extend(collect_faults.into_iter().map(CompileFault::from));
+    def
 }

@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use ast::{AstContext, PathError};
+use ast::{AstContext, CrateId, PathError};
 use utils::{
     collections::shared_str::SharedStrFactory,
     fault::Faultable,
@@ -40,12 +40,12 @@ pub(crate) fn parse_crate_with(
     file_system: &impl FileSystem,
     crate_folder: &Path,
     mode: Mode,
+    crate_id: CrateId,
     context: &mut AstContext,
     factory: &mut SharedStrFactory,
     faults: &mut Vec<CompileFault>,
 ) -> ParsedCrate {
     let discovery = discover(file_system, crate_folder, mode);
-    let crate_id = context.root();
     let mut parsed = ParsedCrate::default();
 
     for error in discovery.unreadable {
@@ -72,7 +72,10 @@ pub(crate) fn parse_crate_with(
                 continue;
             }
         };
-        let id = context.root_crate_mut().insert_file(full_path);
+        let Ok(krate) = context.get_crate_mut(crate_id) else {
+            continue;
+        };
+        let id = krate.insert_file(full_path);
 
         match parser::parse_file(&source, id, crate_id, context, factory) {
             Ok(file) => parsed.files.push(ParsedFile {
@@ -82,7 +85,11 @@ pub(crate) fn parse_crate_with(
                 source,
                 file,
             }),
-            Err(fault) => context.root_crate_mut().faults.push(fault),
+            Err(fault) => {
+                if let Ok(krate) = context.get_crate_mut(crate_id) {
+                    krate.faults.push(fault);
+                }
+            }
         }
     }
 

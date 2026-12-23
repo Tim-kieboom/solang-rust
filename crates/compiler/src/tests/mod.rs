@@ -4,6 +4,7 @@ mod memory;
 mod parse;
 mod resolve;
 mod snapshot;
+mod standard;
 mod temporary;
 
 pub(crate) use temporary::TemporaryCrate;

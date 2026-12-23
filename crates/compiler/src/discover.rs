@@ -65,9 +65,10 @@ pub(crate) fn discover(
         Root::Source,
         &mut discovery,
     );
-    discovery.has_root_file = discovery.files.iter().any(|file| {
-        file.package == Path::new(SOURCE_FOLDER) && is_root_file(&file.path)
-    });
+    discovery.has_root_file = discovery
+        .files
+        .iter()
+        .any(|file| file.package == Path::new(SOURCE_FOLDER) && is_root_file(&file.path));
 
     if mode == Mode::Test {
         let tests = crate_folder.join(TESTS_FOLDER);
@@ -128,7 +129,14 @@ fn walk(
         let Some(name) = child.file_name() else {
             continue;
         };
-        walk(file_system, &child, &package.join(name), mode, root, discovery);
+        walk(
+            file_system,
+            &child,
+            &package.join(name),
+            mode,
+            root,
+            discovery,
+        );
     }
 }
 

@@ -58,7 +58,12 @@ fn a_main_or_lib_in_a_subfolder_is_an_ordinary_file() {
 
     assert_eq!(
         paths(&krate, Mode::Normal),
-        ["src/lib.sol", "src/net/a.sol", "src/net/main.sol", "src/net/z.sol"]
+        [
+            "src/lib.sol",
+            "src/net/a.sol",
+            "src/net/main.sol",
+            "src/net/z.sol"
+        ]
     );
 }
 
@@ -224,10 +229,7 @@ fn a_folder_without_sol_files_is_no_package_but_its_subfolders_are_walked() {
         .file("src/outer/deep/inner.sol", "")
         .folder("src/nothing");
 
-    assert_eq!(
-        packages(&krate, Mode::Normal),
-        ["src", "src/outer/deep"]
-    );
+    assert_eq!(packages(&krate, Mode::Normal), ["src", "src/outer/deep"]);
 }
 
 #[test]
@@ -254,7 +256,11 @@ fn symlinks_are_not_followed() {
 
     // a loop to the parent, a link to a folder outside, and a link to a file
     symlink(krate.path().join("src"), krate.path().join("src/real/loop")).expect("symlink");
-    symlink(krate.path().join("outside"), krate.path().join("src/linked")).expect("symlink");
+    symlink(
+        krate.path().join("outside"),
+        krate.path().join("src/linked"),
+    )
+    .expect("symlink");
     symlink(
         krate.path().join("outside/secret.sol"),
         krate.path().join("src/alias.sol"),
