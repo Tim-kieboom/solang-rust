@@ -31,7 +31,9 @@ pub enum TokenFaultKind {
     BareCarriageReturn,
     #[error("NUL character in the source")]
     NulInSource,
-    #[error("bidirectional control character U+{0:04X} can make code read differently from how it parses")]
+    #[error(
+        "bidirectional control character U+{0:04X} can make code read differently from how it parses"
+    )]
     BidiControl(u32),
     #[error("identifiers are ASCII only, found `{0}`")]
     NonAsciiIdentifier(char),

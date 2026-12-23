@@ -990,7 +990,7 @@ fn a_tuple_field_must_stay_on_the_line_of_its_operand() {
 fn new_keywords_primitives_and_symbols_are_recognized() {
     assert_eq!(
         lex("is type new"),
-        vec![T::Keyword("is"), T::Keyword("type"), T::Keyword("new")]
+        vec![T::Keyword("is"), T::Keyword("type"), id("new")]
     );
     assert_eq!(lex("a -> b"), vec![id("a"), T::Symbol("->"), id("b")]);
     assert_eq!(lex("x @ y"), vec![id("x"), T::Symbol("@"), id("y")]);

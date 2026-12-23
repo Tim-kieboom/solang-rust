@@ -41,7 +41,6 @@ define_str_enum! {
         Unsafe => "unsafe",         Precedence::new(0),
         Undefined => "undefined",   Precedence::new(0),
         Extern => "extern",         Precedence::new(0),
-        New => "new",               Precedence::new(0),
 
         // reserved for later; the parser reports their use
         Task => "task",             Precedence::new(0),
