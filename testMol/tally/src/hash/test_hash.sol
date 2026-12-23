@@ -1,4 +1,4 @@
-// `hash` is `critical`, but test files are checked at `standard` at most (S14): assertions panic by design.
+// `hash` is `critical`, but test files are checked at the default (S14): assertions panic by design.
 
 #[test]
 emptyInputIsTheOffset() {

@@ -7,23 +7,23 @@ crate tests the proposals as much as sol. It is **not compiled**.
 
 ## Layout and levels
 
-The crate's floor is `relaxed` (`Sol.toml`); a package above it states its level on the first line of each of its files, `#![strict(critical)]` (12.2, S13). Test files are checked at `standard` at most (S14).
+`Sol.toml` has no `[strict]`, so the crate is at the default (S20); a package above it states its level on the first line of each of its files, `#![strict(critical)]` (12.2, S13). Test files are checked at the default (S14).
 
 | file | package | level | what it shows |
 |---|---|---|---|
-| `src/lib.sol` | root | `relaxed` | `pub import` re-exports, a doc test, the table of levels |
+| `src/lib.sol` | root | default | `pub import` re-exports, a doc test, the table of levels |
 | `src/money/money.sol` | `money` | `critical` | `+?` in code and in contracts, slice patterns instead of `w[0]`, a limited type that makes `/` safe, an `unreachable` with a message where the proving rules cannot see a guard, contracts on every `pub` function |
-| `src/money/test_money.sol` | `money` | `standard` | example and property tests (test files: `standard` at most) |
+| `src/money/test_money.sol` | `money` | default | example and property tests (test files: the default) |
 | `src/hash/hash.sol` | `hash` | `critical` | FNV-1a with `*%`, where wrapping *is* the algorithm; `fingerprint` covered by a property test instead of a contract |
-| `src/hash/test_hash.sol` | `hash` | `standard` | the published test vector, and `#[property(covers: ..)]` (12.7) |
+| `src/hash/test_hash.sol` | `hash` | default | the published test vector, and `#[property(covers: ..)]` (12.7) |
 | `src/ledger/ledger.sol` | `ledger` | `careful` | stacked invariants, `invariant.test`, `unreachable` with messages, `+?` in `Totals.add`; `const` only where contracts need it |
-| `src/ledger/test_ledger.sol` | `ledger` | `standard` | a hand-written `Arbitrary` where the derived one would reject almost everything |
-| `src/period/period.sol` | `period` | `standard` | invariants, `impl const Ord`, a binary search whose `ensures` is the linear scan |
-| `src/period/test_period.sol` | `period` | `standard` | property tests on a type generated through its `pub` API |
-| `src/combine/combine.sol` | `combine` | `standard` | a trait with four `law`s over a partial operation |
-| `src/export/export.sol` | `export` | `relaxed` | `CsvExport(dir Dir) holds fs`; `a[i]` and an unchecked `- 1`, which `careful` would reject |
-| `src/export/test_export.sol` | `export` | `relaxed` | tests that take a temporary `Dir` from the harness (11.5) |
-| `tests/test_tally.sol` | black box | `relaxed` | the public API |
+| `src/ledger/test_ledger.sol` | `ledger` | default | a hand-written `Arbitrary` where the derived one would reject almost everything |
+| `src/period/period.sol` | `period` | default | invariants, `impl const Ord`, a binary search whose `ensures` is the linear scan |
+| `src/period/test_period.sol` | `period` | default | property tests on a type generated through its `pub` API |
+| `src/combine/combine.sol` | `combine` | default | a trait with four `law`s over a partial operation |
+| `src/export/export.sol` | `export` | default | `CsvExport(dir Dir) holds fs`; `a[i]` and an unchecked `- 1`, which `careful` would reject |
+| `src/export/test_export.sol` | `export` | default | tests that take a temporary `Dir` from the harness (11.5) |
+| `tests/test_tally.sol` | black box | default | the public API |
 
 ## Strictness: what writing it turned up
 
@@ -38,7 +38,7 @@ Each problem below is folded into GRAMMAR.md section 12 as a draft decision; the
 | 5 | `CouldBeConst` as an error made nearly every function `const` | **S17**: `CouldBeConst` stays a warning; `ledger` keeps `const` only where contracts and invariants need it |
 | 6 | one `careful` package forces `overflow = "panic"` on the crate's profiles | **S18**: restrictions that check `Sol.toml` apply crate-wide; stated in 12.1 |
 | 7 | a plain `+` in an `ensures` is rejected too, and `+?` read better there | **S19**: stated in 12.4 |
-| 8 | test files need `.Err{panic}` and `a[i]` | **S14**: test and bench files are checked at `standard` at most |
+| 8 | test files need `.Err{panic}` and `a[i]` | **S14**: test and bench files are checked at the default |
 | 9 | `critical` cost nothing where wrapping is the algorithm (`hash` with `*%`) | no change |
 
 ## Contracts: what writing it turned up

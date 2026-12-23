@@ -4,8 +4,7 @@ kind = "lib"            # src/lib.sol
 version = "0.1.0"
 edition = "2026"
 
-[strict]
-level = "relaxed"       # the crate's floor (GRAMMAR 12.2); packages above it say so on the first line of each file (S13)
+# No `[strict]`: the crate is at the default (GRAMMAR 12.2, S20); `money`, `hash` and `ledger` raise themselves on their first line (S13).
 
 [profile.release]
 overflow = "panic"      # `ledger` is `careful`, whose `releaseOverflowPanics` checks every profile (12.3)

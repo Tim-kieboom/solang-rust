@@ -1,5 +1,5 @@
 // Example tests pin a few cases; property tests let the contracts do the checking (GRAMMAR 10.6).
-// `money` is `critical`, but test files are checked at `standard` at most (S14).
+// `money` is `critical`, but test files are checked at the default (S14).
 
 // Not `parts`: a helper with that name would be hidden by `split`'s parameter (ShadowedName).
 partsOf(n u32) Parts => Parts.tryFrom(n).None{ panic(f"bad part count {n}") }

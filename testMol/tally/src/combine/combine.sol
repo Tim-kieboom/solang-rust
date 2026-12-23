@@ -1,4 +1,3 @@
-#![strict(standard)]
 // Values that add up: totals per currency (`ledger.Totals`) and unions of periods (`period.PeriodSet`).
 //
 // The laws are the point of this trait (GRAMMAR 10.5): `sol test` runs each of them as a property
