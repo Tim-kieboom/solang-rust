@@ -239,7 +239,7 @@ fn a_method_in_another_file_of_the_package_belongs_to_the_type() {
 }
 
 #[test]
-fn a_type_private_to_another_file_cannot_be_given_methods() {
+fn a_type_without_a_modifier_can_be_given_methods_from_another_file_of_its_package() {
     let (map, _) = collect(&[
         ("src/types.sol", "struct Counter(count uint)"),
         (
@@ -248,9 +248,9 @@ fn a_type_private_to_another_file_cannot_be_given_methods() {
         ),
     ]);
 
-    assert_eq!(map.unattached().len(), 1);
+    assert!(map.unattached().is_empty());
     let counter = only(&map, Namespace::Type, "Counter");
-    assert_eq!(map.members_of(counter).len(), 1, "only its field");
+    assert_eq!(map.members_of(counter).len(), 2, "its field and `reset`");
 }
 
 #[test]
@@ -381,10 +381,14 @@ fn a_name_defined_in_two_files_of_a_package_is_a_fault() {
 }
 
 #[test]
-fn private_helpers_with_one_name_in_two_files_are_fine() {
+fn helpers_without_a_modifier_with_one_name_in_two_files_clash() {
     let (_, faults) = collect(&[("src/a.sol", "helper() {}"), ("src/b.sol", "helper() {}")]);
 
-    assert!(faults.is_empty(), "{faults:?}");
+    assert_eq!(faults.len(), 1, "{faults:?}");
+    assert!(matches!(
+        &faults[0].kind,
+        CollectFaultKind::DuplicateItem { name, .. } if &**name == "helper"
+    ));
 }
 
 #[test]

@@ -51,7 +51,7 @@ fn an_unknown_name_finds_nothing() {
 }
 
 #[test]
-fn a_private_item_is_only_seen_from_its_own_file() {
+fn an_item_without_a_modifier_is_seen_from_every_file_of_its_package() {
     let mut fixture = Fixture::new();
     let package = fixture.package("src");
     let own = fixture.file("src/a.sol");
@@ -69,14 +69,15 @@ fn a_private_item_is_only_seen_from_its_own_file() {
         ),
         [helper]
     );
-    assert!(
+    // no modifier is the package: the other file of the folder sees it too (GRAMMAR 2, O132)
+    assert_eq!(
         map.lookup(
             package,
             Namespace::Value,
             "helper",
             &viewer(krate, package, neighbour)
-        )
-        .is_empty()
+        ),
+        [helper]
     );
 }
 

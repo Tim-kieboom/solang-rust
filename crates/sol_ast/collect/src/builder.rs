@@ -224,23 +224,18 @@ fn duplicate_items(map: &DefMap) -> Vec<CollectFault> {
 
     for (key, names) in &map.names {
         for ids in names.values().filter(|ids| ids.len() > 1) {
-            for (position, id) in ids.iter().enumerate().skip(1) {
+            for id in ids.iter().skip(1) {
                 let later = &map.definitions[id.index as usize];
-                let clash = ids[..position]
-                    .iter()
-                    .map(|earlier| &map.definitions[earlier.index as usize])
-                    .find(|earlier| sees_each_other(map, earlier, later));
-
-                if let Some(first) = clash {
-                    faults.push(CollectFault::new_error(
-                        CollectFaultKind::DuplicateItem {
-                            name: later.name.to_string().into_boxed_str(),
-                            namespace: key.namespace,
-                            first: first.span,
-                        },
-                        later.span,
-                    ));
-                }
+                // one package is one namespace: every file sees every item (no modifier is the package)
+                let first = &map.definitions[ids[0].index as usize];
+                faults.push(CollectFault::new_error(
+                    CollectFaultKind::DuplicateItem {
+                        name: later.name.to_string().into_boxed_str(),
+                        namespace: key.namespace,
+                        first: first.span,
+                    },
+                    later.span,
+                ));
             }
         }
     }
@@ -357,14 +352,4 @@ fn denotes_child_package(import: &Import, path: &[&str], package: &Package, chil
             .zip(&package.names)
             .all(|(a, b)| *a == &**b)
         && absolute[own] == child
-}
-
-/// Two definitions of one name clash when one of them can be seen from the file of the other.
-fn sees_each_other(map: &DefMap, first: &Definition, second: &Definition) -> bool {
-    let viewer = |definition: &Definition| Viewer {
-        krate: map.krate,
-        package: definition.package,
-        file: definition.file,
-    };
-    first.is_visible_to(&viewer(second)) || second.is_visible_to(&viewer(first))
 }

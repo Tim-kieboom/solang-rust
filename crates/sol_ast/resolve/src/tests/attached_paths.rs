@@ -139,13 +139,14 @@ fn a_method_of_another_type_is_not_a_member() {
 }
 
 #[test]
-fn a_private_attached_method_is_only_visible_where_it_is_written() {
+fn an_attached_method_without_a_modifier_is_visible_in_its_package_and_not_in_another() {
     let (crates, s, method, attached) = with_method("Point", "length", Private);
 
+    // written in `other.sol`, seen from the whole package (`main.sol` too), not from another package
     let inside = resolve(
         &crates,
         &attached,
-        s.viewer_other(),
+        s.viewer_main(),
         PathRoot::Name,
         &["Point", "length"],
     )
@@ -153,7 +154,7 @@ fn a_private_attached_method_is_only_visible_where_it_is_written() {
     let outside = resolve(
         &crates,
         &attached,
-        s.viewer_main(),
+        s.viewer_a(),
         PathRoot::Name,
         &["Point", "length"],
     )

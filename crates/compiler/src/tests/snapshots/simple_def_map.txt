@@ -56,8 +56,8 @@ pub Meters::This.()                         // #173 testMol.simple.Meters::This#
 Meters::value()                             // #174 testMol.simple.Meters::value :15
 
 // file src/simple/constructors.sol
-arrays()                                    // #29 testMol.simple.arrays :3
-tuples()                                    // #30 testMol.simple.tuples :17
+arrayLiterals()                             // #29 testMol.simple.arrayLiterals :3
+tupleLiterals()                             // #30 testMol.simple.tupleLiterals :17
 namedTuples()                               // #31 testMol.simple.namedTuples :23
 structLiterals()                            // #32 testMol.simple.structLiterals :28
 
@@ -72,7 +72,7 @@ declarations()                              // #37 testMol.simple.declarations :
 
 // file src/simple/destructuring.sol
 declare()                                   // #38 testMol.simple.declare :3
-loops()                                     // #39 testMol.simple.loops#1 :8
+destructuringLoops()                        // #39 testMol.simple.destructuringLoops :8
 
 // file src/simple/docs.sol
 documented()                                // #40 testMol.simple.documented :11
@@ -157,7 +157,7 @@ formats()                                   // #95 testMol.simple.formats :57
 
 // file src/simple/match.sol
 literalsAndRanges()                         // #96 testMol.simple.literalsAndRanges :3
-tuples()                                    // #97 testMol.simple.tuples#1 :16
+tuplePatterns()                             // #97 testMol.simple.tuplePatterns :16
 emptyMatch()                                // #98 testMol.simple.emptyMatch :26
 asOperand()                                 // #99 testMol.simple.asOperand :27
 noTrailingComma()                           // #100 testMol.simple.noTrailingComma :28
@@ -208,7 +208,7 @@ continuation()                              // #116 testMol.simple.continuation 
 nested()                                    // #117 testMol.simple.nested :4
 
 // file src/simple/slices.sol
-arrays()                                    // #118 testMol.simple.arrays#1 :3
+arrays()                                    // #118 testMol.simple.arrays :3
 
 // file src/simple/structs.sol
 struct Point(                               // #119 testMol.simple.Point :3
@@ -290,4 +290,4 @@ construction()                              // #170 testMol.simple.construction 
 // names
 //   src value: main
 //   src/simple type: Bag, Color, Compact, Counter, Data, Describe, Documented, DocumentedEnum, Flag, Forms, Holder, Letter, Level, Line, Meters, Mode, Parsed, Plain, Point, Secret, Shape, Symbol, Tagged, Tagged3, Token, Visible, Wide, Wrapper
-//   src/simple value: COMPUTED, CRATE_NAME, DOCUMENTED, MAX, NAMES, PACKAGE_ID, TABLE, addBlock, addExpression, addTail, alsoOuter, arithmetic, arrays, asOperand, assignments, bits, calls, chained, comparisons, conditions, construction, continuation, continued, declarations, declare, dereference, documented, elseOnNextLine, emptyMatch, formats, functionsAsValues, generics, global, identityInt, ignored, ignoredWithReason, inBodies, inlined, jumps, labels, limit_value, literalsAndRanges, logic, longSignature, loops, main, methods, mixed, namedTuples, nested, noTrailingComma, numbers, numbersLex, outer, panics, panicsWithMessage, passAround, postfix, prefix, ranges, separated, stacked, structLiterals, texts, tokens, tuples, useCasts, useEnums, useLifetimes, visibleConst, visibleToEveryone, visibleToTheCrate, visibleToThePackage
+//   src/simple value: COMPUTED, CRATE_NAME, DOCUMENTED, MAX, NAMES, PACKAGE_ID, TABLE, addBlock, addExpression, addTail, alsoOuter, arithmetic, arrayLiterals, arrays, asOperand, assignments, bits, calls, chained, comparisons, conditions, construction, continuation, continued, declarations, declare, dereference, destructuringLoops, documented, elseOnNextLine, emptyMatch, formats, functionsAsValues, generics, global, identityInt, ignored, ignoredWithReason, inBodies, inlined, jumps, labels, limit_value, literalsAndRanges, logic, longSignature, loops, main, methods, mixed, namedTuples, nested, noTrailingComma, numbers, numbersLex, outer, panics, panicsWithMessage, passAround, postfix, prefix, ranges, separated, stacked, structLiterals, texts, tokens, tupleLiterals, tuplePatterns, useCasts, useEnums, useLifetimes, visibleConst, visibleToEveryone, visibleToTheCrate, visibleToThePackage

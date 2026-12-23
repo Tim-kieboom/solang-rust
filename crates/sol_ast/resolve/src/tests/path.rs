@@ -292,7 +292,7 @@ fn a_name_before_members_is_looked_up_as_a_type_first() {
 // ---- privacy ----
 
 #[test]
-fn a_private_item_is_a_private_item_from_another_file() {
+fn an_item_without_a_modifier_is_private_to_another_package() {
     let world = World::new();
     let from = world.viewer_main();
 
@@ -305,7 +305,7 @@ fn a_private_item_is_a_private_item_from_another_file() {
 }
 
 #[test]
-fn a_private_item_is_found_from_its_own_file_and_not_from_its_neighbour() {
+fn an_item_without_a_modifier_is_found_from_every_file_of_its_package() {
     let world = World::new();
 
     let own = resolve(
@@ -324,10 +324,10 @@ fn a_private_item_is_found_from_its_own_file_and_not_from_its_neighbour() {
     );
 
     assert_eq!(own.expect("own file").res, Res::Definition(world.hidden));
-    assert!(matches!(
-        neighbour.expect_err("neighbour").kind,
-        ResolveFaultKind::PrivateItem { .. }
-    ));
+    assert_eq!(
+        neighbour.expect("neighbour").res,
+        Res::Definition(world.hidden)
+    );
 }
 
 #[test]

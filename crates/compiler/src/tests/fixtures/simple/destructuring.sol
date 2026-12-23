@@ -5,7 +5,7 @@ declare() {
     Wrapper(inner) := wrapped
 }
 
-loops() {
+destructuringLoops() {
     for (index, value) in pairs { }
     for index, (left, right) in pairs { }
     for mut value in values { }

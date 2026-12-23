@@ -13,7 +13,7 @@ literalsAndRanges(count int) int {
     }
 }
 
-tuples(pair (int, int)) int {
+tuplePatterns(pair (int, int)) int {
     return match pair {
         (0, _) => 1,
         (x, 1..5) => x,

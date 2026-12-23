@@ -1,6 +1,6 @@
 //! Literals that build values (GRAMMAR 5.7): arrays, tuples, named tuples and struct literals.
 
-arrays() {
+arrayLiterals() {
     numbers := [1, 2, 3]
     nested := [[1, 2], [3]]
     empty []int := []
@@ -14,7 +14,7 @@ arrays() {
     length := [1, 2, 3].len()
 }
 
-tuples() {
+tupleLiterals() {
     unit := ()
     grouped := (1)
     first := pair.0

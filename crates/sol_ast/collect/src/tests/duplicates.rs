@@ -43,7 +43,7 @@ fn the_message_names_the_item_and_the_namespace() {
 }
 
 #[test]
-fn two_private_items_in_different_files_do_not_clash() {
+fn two_items_without_a_modifier_in_different_files_clash() {
     let mut fixture = Fixture::new();
     let package = fixture.package("src");
     let first = fixture.file("src/a.sol");
@@ -52,7 +52,11 @@ fn two_private_items_in_different_files_do_not_clash() {
     fixture.define(definition(DefKind::Function, "helper", package, second));
     let (_, faults) = fixture.finish();
 
-    assert!(faults.is_empty(), "{faults:?}");
+    assert_eq!(faults.len(), 1, "{faults:?}");
+    assert!(matches!(
+        &faults[0].kind,
+        CollectFaultKind::DuplicateItem { name, .. } if &**name == "helper"
+    ));
 }
 
 #[test]
