@@ -3,11 +3,21 @@
 
 use crate::{Res, ResolveFault, Slot};
 
+/// The place of an import in [`DefMap::imports`](collect::DefMap::imports).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ImportIndex(pub(crate) usize);
+
+impl ImportIndex {
+    /// The import this index names in `map`, the map it was made for.
+    pub fn record(self, map: &collect::DefMap) -> &collect::ImportRecord {
+        &map.imports()[self.0]
+    }
+}
+
 /// What one import of a crate resolved to.
 #[derive(Debug, Clone)]
 pub struct ImportResolution {
-    /// The index of the import in [`DefMap::imports`](collect::DefMap::imports).
-    pub record: usize,
+    pub record: ImportIndex,
     pub resolved: ResolvedImport,
 }
 

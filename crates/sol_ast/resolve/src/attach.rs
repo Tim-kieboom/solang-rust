@@ -43,7 +43,7 @@ pub struct Attachment {
     pub owner: Owner,
 }
 
-/// The unattached members of one crate, attached, and the faults of the ones that could not be.
+/// The unattached members of one crate that found their owner. The ones that could not are faults, reported next to it.
 #[derive(Debug, Clone, Default)]
 pub struct Attached {
     attachments: Vec<Attachment>,
@@ -169,7 +169,11 @@ impl<'crates> Resolver<'crates> {
         definition: &Definition,
         unattached: &UnattachedMember,
     ) -> Result<(Attachment, String), ResolveFault> {
-        let (owner, label, own_type) = self.owner_of(map, definition, &unattached.receiver)?;
+        let Receiver {
+            owner,
+            label,
+            own_type,
+        } = self.owner_of(map, definition, &unattached.receiver)?;
 
         let may_extend = own_type
             || &**map.crate_name() == STANDARD_CRATE
@@ -199,7 +203,7 @@ impl<'crates> Resolver<'crates> {
         map: &DefMap,
         definition: &Definition,
         receiver: &TypeNode,
-    ) -> Result<(Owner, String, bool), ResolveFault> {
+    ) -> Result<Receiver, ResolveFault> {
         let home = Home {
             map,
             package: definition.package,
@@ -217,19 +221,29 @@ impl<'crates> Resolver<'crates> {
         home: Home<'_>,
         receiver: &TypeNode,
         depth: usize,
-    ) -> Result<(Owner, String, bool), ResolveFault> {
+    ) -> Result<Receiver, ResolveFault> {
         match receiver {
-            TypeNode::Internal(primitive) => Ok((
-                Owner::Primitive(*primitive),
-                primitive.as_str().to_string(),
-                false,
-            )),
+            TypeNode::Internal(primitive) => Ok(Receiver {
+                owner: Owner::Primitive(*primitive),
+                label: primitive.as_str().to_string(),
+                own_type: false,
+            }),
             TypeNode::Custom(name) | TypeNode::Generic { name, .. } => {
                 self.named_owner(member_krate, definition, home, name, depth)
             }
             _ => {
-                let text = receiver_text(definition);
-                Ok((Owner::Structural(text.clone().into()), text, false))
+                // a receiver whose text is unknown must not share an owner with another one
+                let text = receiver_text(definition).ok_or_else(|| {
+                    let kind = ResolveFaultKind::UnresolvedType {
+                        name: "this receiver".into(),
+                    };
+                    ResolveFault::new_error(kind, definition.span)
+                })?;
+                Ok(Receiver {
+                    owner: Owner::Structural(text.clone().into()),
+                    label: text,
+                    own_type: false,
+                })
             }
         }
     }
@@ -241,7 +255,7 @@ impl<'crates> Resolver<'crates> {
         home: Home<'_>,
         name: &str,
         depth: usize,
-    ) -> Result<(Owner, String, bool), ResolveFault> {
+    ) -> Result<Receiver, ResolveFault> {
         let viewer = Viewer {
             krate: home.map.krate(),
             package: home.package,
@@ -286,12 +300,21 @@ impl<'crates> Resolver<'crates> {
             return self.owner_in(member_krate, definition, alias_home, &target.ty, depth + 1);
         }
 
-        Ok((
-            Owner::Definition(id),
-            found.name.to_string(),
-            id.krate == member_krate,
-        ))
+        Ok(Receiver {
+            owner: Owner::Definition(id),
+            label: found.name.to_string(),
+            own_type: id.krate == member_krate,
+        })
     }
+}
+
+/// What the receiver of a member names.
+struct Receiver {
+    owner: Owner,
+    /// How a message calls it.
+    label: String,
+    /// Does it belong to the crate of the member?
+    own_type: bool,
 }
 
 /// The file a type is written in: its names are looked up from there.
@@ -306,7 +329,7 @@ struct Home<'map> {
 const MAX_ALIAS_DEPTH: usize = 16;
 
 /// The receiver of a member as its path has it: `[]u8` for `app.[]u8::head`.
-fn receiver_text(definition: &Definition) -> String {
+fn receiver_text(definition: &Definition) -> Option<String> {
     let segments = &definition.path.segments;
     segments
         .len()
@@ -314,5 +337,5 @@ fn receiver_text(definition: &Definition) -> String {
         .and_then(|at| segments.get(at))
         .filter(|segment| segment.kind != SegmentKind::Package)
         .map(|segment| segment.name.to_string())
-        .unwrap_or_default()
+        .filter(|text| !text.is_empty())
 }

@@ -52,11 +52,18 @@ fn a_resolution_points_at_its_import_record() {
 
     let resolutions = Resolver::new(&crates).import_resolutions(s.krate);
 
-    let records: Vec<usize> = resolutions
+    let map = crates.get(s.krate).expect("crate");
+    let files: Vec<_> = resolutions
         .iter()
-        .map(|resolution| resolution.record)
+        .map(|resolution| resolution.record.record(map).import.span)
         .collect();
-    assert_eq!(records, [0, 1]);
+    assert_eq!(
+        files,
+        map.imports()
+            .iter()
+            .map(|r| r.import.span)
+            .collect::<Vec<_>>()
+    );
 }
 
 #[test]

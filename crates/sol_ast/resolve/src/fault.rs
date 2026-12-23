@@ -8,7 +8,7 @@ use utils::{
 use crate::AddCrateError;
 
 define_tagged_enum! {
-    #[derive(Debug, Clone, Error)]
+    #[derive(Debug, Clone, PartialEq, Eq, Error)]
     pub enum ResolveFaultKind => ResolveFaultTag {
         #[error("{0}")]
         AddCrate(AddCrateError),

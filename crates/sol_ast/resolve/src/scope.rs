@@ -14,7 +14,7 @@ use tokenizer::token::Ident;
 use utils::{collections::shared_str::SharedStr, fault::Faultable, span::Span};
 
 use crate::{
-    BindingResolution, Crates, ImportResolution, Res, ResolveFault, ResolveFaultKind,
+    BindingResolution, Crates, ImportIndex, ImportResolution, Res, ResolveFault, ResolveFaultKind,
     ResolvedImport, SlotResolution,
 };
 
@@ -201,7 +201,10 @@ impl<'crates> Lookup<'crates> {
             if !matches!(record.import.target, ImportTarget::Glob) {
                 continue;
             }
-            let (target_map, target) = self.glob_target(from, record)?;
+            // a glob that names nothing is reported by `check_imports`; it brings in no names, and no fault here
+            let Ok((target_map, target)) = self.glob_target(from, record) else {
+                continue;
+            };
             let found = self.exported(target_map, target, slot, name, from, Edge::Glob, span)?;
             if let Found::Res(res) = found
                 && !through_globs.contains(&res)
@@ -340,11 +343,13 @@ impl<'crates> Lookup<'crates> {
                 if &*binding.bound.str != name {
                     continue;
                 }
-                if let Some(res) = self.bind(&importer, record, &binding, slot)? {
-                    if visible {
-                        return Ok(Found::Res(res));
-                    }
+                // not bound for a viewer who cannot use it: a broken re-export is not that viewer's fault
+                if !visible {
                     hidden = true;
+                    continue;
+                }
+                if let Some(res) = self.bind(&importer, record, &binding, slot)? {
+                    return Ok(Found::Res(res));
                 }
             }
         }
@@ -372,7 +377,7 @@ impl<'crates> Lookup<'crates> {
         let mut hits: Vec<Res> = vec![];
         let mut seen: HashSet<(CrateId, PackageIndex, Viewer)> = HashSet::new();
         seen.insert((map.krate(), package, *viewer));
-        let mut pending = self.glob_targets(map, package, viewer)?;
+        let mut pending = self.glob_targets(map, package, viewer);
 
         while let Some((target_map, target, importer)) = pending.pop() {
             if !seen.insert((target_map.krate(), target, importer)) {
@@ -393,7 +398,7 @@ impl<'crates> Lookup<'crates> {
                 Found::Res(_) => {}
                 Found::Hidden => *hidden = true,
                 Found::Missing => {
-                    pending.extend(self.glob_targets(target_map, target, &importer)?);
+                    pending.extend(self.glob_targets(target_map, target, &importer));
                 }
             }
         }
@@ -406,7 +411,7 @@ impl<'crates> Lookup<'crates> {
         map: &'crates DefMap,
         package: PackageIndex,
         viewer: &Viewer,
-    ) -> Result<Vec<(&'crates DefMap, PackageIndex, Viewer)>, ResolveFault> {
+    ) -> Vec<(&'crates DefMap, PackageIndex, Viewer)> {
         let mut targets = vec![];
         for record in reexports(map, package) {
             let visible = reexport_visible(record.import.visibility, map.krate(), package, viewer);
@@ -414,10 +419,11 @@ impl<'crates> Lookup<'crates> {
                 continue;
             }
             let importer = viewer_of(record, map.krate());
-            let (target_map, target) = self.glob_target(&importer, record)?;
-            targets.push((target_map, target, importer));
+            if let Ok((target_map, target)) = self.glob_target(&importer, record) {
+                targets.push((target_map, target, importer));
+            }
         }
-        Ok(targets)
+        targets
     }
 
     /// What one name of an explicit import means in `slot`, as seen from the importing file `from`.
@@ -603,7 +609,7 @@ impl<'crates> Lookup<'crates> {
                 continue;
             }
             resolutions.push(ImportResolution {
-                record: index,
+                record: ImportIndex(index),
                 resolved,
             });
         }
@@ -618,16 +624,16 @@ impl<'crates> Lookup<'crates> {
             .flat_map(to_resolve_faults)
             .collect();
 
+        // equal faults can be far apart in the list unless the kind is part of the sort key
         faults.sort_by_key(|fault| {
             (
                 fault.span.path,
                 fault.span.start.line,
                 fault.span.start.offset,
+                fault.kind.tag(),
             )
         });
-        faults.dedup_by(|later, earlier| {
-            later.span == earlier.span && later.kind.to_string() == earlier.kind.to_string()
-        });
+        faults.dedup_by(|later, earlier| later.span == earlier.span && later.kind == earlier.kind);
         faults
     }
 }

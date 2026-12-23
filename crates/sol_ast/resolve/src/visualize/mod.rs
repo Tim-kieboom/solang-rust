@@ -42,7 +42,7 @@ pub fn imports_to_code(
     for package in map.packages() {
         let in_package: Vec<&ImportResolution> = resolutions
             .iter()
-            .filter(|resolution| map.imports()[resolution.record].package == package.index)
+            .filter(|resolution| resolution.record.record(map).package == package.index)
             .collect();
         if in_package.is_empty() {
             continue;
@@ -68,7 +68,7 @@ pub fn imports_to_code(
             writer.newline();
 
             for resolution in &in_package {
-                let record = &map.imports()[resolution.record];
+                let record = &resolution.record.record(map);
                 if record.file != file {
                     continue;
                 }
@@ -86,7 +86,7 @@ pub fn imports_to_code(
 fn files_of(map: &DefMap, resolutions: &[&ImportResolution]) -> Vec<FileId> {
     let mut files: Vec<FileId> = resolutions
         .iter()
-        .map(|resolution| map.imports()[resolution.record].file)
+        .map(|resolution| resolution.record.record(map).file)
         .collect();
     files.sort();
     files.dedup();

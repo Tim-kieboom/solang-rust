@@ -50,11 +50,13 @@ fn a_glob_names_a_package_that_exists() {
         );
     });
 
-    let fault =
-        look_up(&crates, &s.viewer_main(), Slot::Value, "anything").expect_err("missing package");
+    // a name is not lost to the broken glob; the glob itself is reported by `check_imports`
+    let found = look_up(&crates, &s.viewer_main(), Slot::Value, "anything");
+    let faults = crate::Resolver::new(&crates).check_imports(s.krate);
 
+    assert_eq!(found.expect("no fault"), None);
     assert!(
-        matches!(fault.kind, ResolveFaultKind::UnknownPackage { ref name } if &**name == "nowhere")
+        matches!(&faults[0].kind, ResolveFaultKind::UnknownPackage { name } if &**name == "nowhere")
     );
 }
 
@@ -398,4 +400,58 @@ fn a_re_export_chain_that_reaches_a_declaration_is_no_cycle() {
         chained.expect("resolves"),
         Some(Res::Definition(_))
     ));
+}
+
+// ---- a broken glob (review, resolve Minor) ----
+
+#[test]
+fn a_glob_of_a_package_that_does_not_exist_does_not_break_the_other_names() {
+    let (crates, s) = standard(|lab, s| {
+        lab.import(
+            s.root,
+            s.main,
+            import_glob(s.main, 1, Private, Root::Crate, &["nowhere"]),
+        );
+        lab.import(
+            s.root,
+            s.main,
+            import_glob(s.main, 2, Private, Root::Crate, &["shapes"]),
+        );
+    });
+
+    let found = look_up(&crates, &s.viewer_main(), Slot::Value, "area");
+    let faults = crate::Resolver::new(&crates).check_imports(s.krate);
+
+    assert_eq!(found.expect("resolves"), definition(s.area));
+    // the broken glob is still reported, once, where it is written
+    assert_eq!(faults.len(), 1, "{faults:?}");
+    assert_eq!(faults[0].kind.tag(), ResolveFaultTag::UnknownPackage);
+}
+
+#[test]
+fn a_broken_pub_import_the_viewer_cannot_see_does_not_leak_its_fault() {
+    use ast::Visibility::PubThis;
+
+    let (crates, s, _) = through_hub(|lab, _, hub, file| {
+        // only the package `hub` may use this re-export, and it points nowhere
+        lab.import(
+            hub,
+            file,
+            import_items(
+                file,
+                1,
+                PubThis,
+                Root::Crate,
+                &["nowhere"],
+                &[("connect", None)],
+            ),
+        );
+    });
+
+    let found = look_up(&crates, &s.viewer_main(), Slot::Value, "connect");
+
+    assert_eq!(
+        found.expect_err("private").kind.tag(),
+        ResolveFaultTag::PrivateItem
+    );
 }

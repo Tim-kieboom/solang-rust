@@ -147,7 +147,14 @@ impl<'a> Resolver<'a> {
                         });
                     }
                     Res::Crate(krate) => {
-                        let map = self.crates.get(krate).unwrap_or(current);
+                        let map = self.crates.get(krate).ok_or_else(|| {
+                            fault(
+                                ResolveFaultKind::UnknownCrate {
+                                    name: "this crate".into(),
+                                },
+                                first.span,
+                            )
+                        })?;
                         (map, map.root_package(), rest, true)
                     }
                 }

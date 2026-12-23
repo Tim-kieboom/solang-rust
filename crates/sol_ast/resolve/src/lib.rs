@@ -22,5 +22,7 @@ pub use crates::{AddCrateError, Crates};
 pub use fault::{ResolveFault, ResolveFaultKind, ResolveFaultTag};
 pub use path::{PathRoot, PathSegment, RawPath, ResolvedPath, Resolver};
 pub use res::Res;
-pub use resolution::{BindingResolution, ImportResolution, ResolvedImport, SlotResolution};
+pub use resolution::{
+    BindingResolution, ImportIndex, ImportResolution, ResolvedImport, SlotResolution,
+};
 pub use scope::Slot;

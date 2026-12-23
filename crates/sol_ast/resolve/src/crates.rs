@@ -8,7 +8,7 @@ pub struct Crates {
     maps: Vec<DefMap>,
 }
 
-#[derive(Debug, Clone, Error)]
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum AddCrateError {
     #[error("there already is a crate called `{0}`")]
     DuplicateName(Box<str>),
