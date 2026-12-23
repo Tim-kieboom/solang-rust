@@ -193,7 +193,7 @@ fn contracts<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
             parser.cursor().bump(); // `debug`
         }
 
-        let condition = parser.with_struct_literals(StructLiterals::Forbidden, expression)?;
+        let condition = parser.with_struct_literals(StructLiterals::Contract, expression)?;
         all.push(Contract { kind, condition });
     }
 

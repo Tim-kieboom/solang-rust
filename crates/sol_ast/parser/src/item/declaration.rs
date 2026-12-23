@@ -276,7 +276,8 @@ fn declaration_tail<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
             parser.cursor().bump(); // `test`
         }
 
-        let condition = parser.with_struct_literals(StructLiterals::Forbidden, expression)?;
+        // no block follows an invariant, so a variant block (`.Some{..}`) belongs to it
+        let condition = parser.with_struct_literals(StructLiterals::Allowed, expression)?;
         tail.invariants.push(Invariant {
             test_only,
             condition,

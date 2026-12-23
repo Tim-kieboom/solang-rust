@@ -249,12 +249,15 @@ pub(crate) fn postfix<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
     mut base: ExpressionId,
 ) -> AbortResult<ExpressionId> {
     loop {
+        // in the head of an `if`, `for` or `match` a `{` is the block of the statement: a variant block needs
+        // parentheses there
+        let in_body = parser.in_body();
         let cursor = parser.cursor();
         let same_line = !cursor.endline_before();
         let TokenKind::Symbol(symbol) = cursor.kind().clone() else {
             return Ok(base);
         };
-        let at_variant_block = variant_block_follows(cursor);
+        let at_variant_block = in_body && variant_block_follows(cursor);
 
         base = match symbol {
             Symbol::Dot if at_variant_block => variant_access(parser, base, false)?,

@@ -12,6 +12,9 @@ pub(crate) enum StructLiterals {
     Allowed,
     /// In the head of an `if`, `for` or `match`, where `name {` starts the body.
     Forbidden,
+    /// In a contract clause (`requires`, `ensures`): the body block may follow on the same line, so no struct
+    /// literal, but nothing continues from a `{` that is not the body, so a variant block (`.Some{..}`) is fine.
+    Contract,
 }
 
 /// The parts of a closure block: `{ weak w, params => body }`.
@@ -38,6 +41,12 @@ pub(crate) trait ExpressionHost<'source, 'sinks>: HasCursor<'source, 'sinks> {
     /// The block of a closure (GRAMMAR 5.10), at the `{`: `{ body }` or `{ params => body }`. The parameters
     /// are `None` for the implicit `it`.
     fn closure_block(&mut self) -> AbortResult<ClosureParts>;
+
+    /// False in the head of an `if`, `for` or `match`, where a `{` is the block of the statement and never
+    /// continues the expression (GRAMMAR 5.4, O102). A host without conditions is always in a body.
+    fn in_body(&self) -> bool {
+        true
+    }
 
     /// Runs `f` with struct literals allowed or not. They are not allowed in the head of an `if`, `for` or
     /// `match` (`if x {` is not a struct literal), and allowed again inside any bracket. A host without

@@ -135,6 +135,10 @@ impl<'source, 'sinks> ExpressionHost<'source, 'sinks> for FileParser<'source, 's
         crate::statement::closure_block(self)
     }
 
+    fn in_body(&self) -> bool {
+        self.struct_literals != StructLiterals::Forbidden
+    }
+
     fn with_struct_literals<T>(
         &mut self,
         literals: StructLiterals,

@@ -1033,3 +1033,48 @@ fn a_stray_closer_in_the_arguments_does_not_end_the_function() {
     assert!(!parsed.kinds.is_empty());
     assert_eq!(parsed.items, 2, "{}", parsed.code);
 }
+
+#[test]
+fn a_brace_in_a_condition_is_never_a_variant_block() {
+    // review P2 / GRAMMAR 5.4 (O102): the `{` is the block of the `if`
+    assert!(
+        !parse("main() {\n if opt.Some{it > 0}.else{ false } { go() }\n}")
+            .kinds
+            .is_empty()
+    );
+
+    let field = parse("main() {\n if c == Color.Red{ go() }\n}");
+    assert!(field.faults.is_empty(), "{:?}", field.faults);
+    assert!(field.code.contains("Color.Red"), "{}", field.code);
+
+    let looped = parse("main() {\n for xs.Some{ go() }\n}");
+    assert!(looped.faults.is_empty(), "{:?}", looped.faults);
+}
+
+#[test]
+fn a_variant_block_in_parentheses_in_a_condition_is_one() {
+    let code = ok("main() {\n if (opt.Some{it > 0}.else{ false }) { go() }\n}");
+
+    assert!(code.contains(".Some{"), "{code}");
+}
+
+#[test]
+fn a_variant_block_in_a_body_or_in_brackets_inside_a_condition_is_still_one() {
+    ok("main() {\n x := opt.Some{it}.else{ 0 }\n}");
+    ok("main() {\n if f(opt.Some{it}.else{ 0 }) > 1 { go() }\n}");
+}
+
+#[test]
+fn an_invariant_may_use_a_variant_block() {
+    // no block follows an invariant, so the `{` is not the one of a condition (tally uses this)
+    ok("struct Ledger(total int)\n    invariant sumOf(total).Some{it.isZero()}.else{false}\n");
+}
+
+#[test]
+fn a_contract_may_use_a_variant_block_and_still_ends_at_the_body() {
+    let code = ok(
+        "f(a int) int\n    requires a > 0\n    ensures result.Some{it > 0}.else{ false }\n{\n    a\n}",
+    );
+
+    assert!(code.contains("ensures"), "{code}");
+}
