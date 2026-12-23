@@ -620,42 +620,51 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
     }
 
     /// `()`, `(expression)`, a tuple `(a, b)` / `(a,)` or a named tuple `(id: 1, name:)`, at the `(`.
+    /// The items are a bracket list: a newline before the `)` needs a trailing comma and a bad item is
+    /// skipped on its own.
     fn parenthesized(&mut self) -> AbortResult<ExpressionId> {
-        let start = self.cursor.bump().span;
-        if self.cursor.eat_symbol(Symbol::RoundClose) {
+        let start = self.cursor.span();
+        if self.cursor.nth(1).kind == TokenKind::Symbol(Symbol::RoundClose) {
+            self.cursor.bump();
+            self.cursor.bump();
             return Ok(self.alloc_kind(ExpressionKind::None, self.span_from(start)));
         }
 
         if self.at_named_tuple_field() {
-            let fields = self.with_struct_literals(StructLiterals::Allowed, named_tuple_fields)?;
+            let fields = self.with_struct_literals(StructLiterals::Allowed, |parser| {
+                list(
+                    parser,
+                    Symbol::RoundOpen,
+                    Symbol::RoundClose,
+                    named_tuple_field,
+                )
+            })?;
             let kind = ExpressionKind::NamedTuple(Arr::from_vec(fields));
             return Ok(self.alloc_kind(kind, self.span_from(start)));
         }
 
-        let first = self.with_struct_literals(StructLiterals::Allowed, expression)?;
-        if !self.cursor.at_symbol(Symbol::Comma) {
-            crate::expect_symbol(&mut self.cursor, Symbol::RoundClose)?;
-            return Ok(first);
+        let mut comma = false;
+        let mut items = self.with_struct_literals(StructLiterals::Allowed, |parser| {
+            list(parser, Symbol::RoundOpen, Symbol::RoundClose, |parser| {
+                let item = expression(parser)?;
+                comma |= parser.cursor().at_symbol(Symbol::Comma);
+                Ok(item)
+            })
+        })?;
+
+        // `(a)` is grouping; a comma makes it a tuple, `(a,)` included
+        if let (false, 1) = (comma, items.len()) {
+            return Ok(items.remove(0));
         }
 
-        let mut items = vec![first];
-        while self.cursor.eat_symbol(Symbol::Comma) {
-            if self.cursor.at_symbol(Symbol::RoundClose) {
-                break;
-            }
-
-            items.push(self.with_struct_literals(StructLiterals::Allowed, expression)?);
-        }
-
-        crate::expect_symbol(&mut self.cursor, Symbol::RoundClose)?;
         let kind = ExpressionKind::Tuple(Arr::from_vec(items));
         Ok(self.alloc_kind(kind, self.span_from(start)))
     }
 
-    /// An `IDENT :` at the cursor: the first field of a named tuple (the token `:`, not `:=`).
+    /// An `IDENT :` after the `(` at the cursor: the first field of a named tuple (the token `:`, not `:=`).
     fn at_named_tuple_field(&mut self) -> bool {
-        matches!(self.cursor.kind(), TokenKind::Ident(_))
-            && self.cursor.nth(1).kind == TokenKind::Symbol(Symbol::Colon)
+        matches!(self.cursor.nth(1).kind, TokenKind::Ident(_))
+            && self.cursor.nth(2).kind == TokenKind::Symbol(Symbol::Colon)
     }
 
     /// `if condition block [else (if | block)]`, at the `if`.
@@ -806,30 +815,20 @@ fn binding(name: Ident) -> ExpressionKind {
     ExpressionKind::Binding(VariablePattern::Variable(name))
 }
 
-/// The fields of a named tuple after its `(`, up to and including the `)`: `name: value` or `name:`.
-fn named_tuple_fields<'source, 'sinks, P>(parser: &mut P) -> AbortResult<Vec<FieldValue>>
+/// One field of a named tuple: `name: value` or `name:`.
+fn named_tuple_field<'source, 'sinks, P>(parser: &mut P) -> AbortResult<FieldValue>
 where
     P: ExpressionHost<'source, 'sinks>,
 {
-    let mut fields = vec![];
-    loop {
-        let name = expect_ident(parser.cursor())?;
-        crate::expect_symbol(parser.cursor(), Symbol::Colon)?;
-        let at_end = parser.cursor().at_symbol(Symbol::Comma)
-            || parser.cursor().at_symbol(Symbol::RoundClose);
-        let value = if at_end {
-            None
-        } else {
-            Some(expression(parser)?)
-        };
-        fields.push(FieldValue { name, value });
-        if !parser.cursor().eat_symbol(Symbol::Comma)
-            || parser.cursor().at_symbol(Symbol::RoundClose)
-        {
-            break;
-        }
-    }
+    let name = expect_ident(parser.cursor())?;
+    crate::expect_symbol(parser.cursor(), Symbol::Colon)?;
+    let at_end =
+        parser.cursor().at_symbol(Symbol::Comma) || parser.cursor().at_symbol(Symbol::RoundClose);
+    let value = if at_end {
+        None
+    } else {
+        Some(expression(parser)?)
+    };
 
-    crate::expect_symbol(parser.cursor(), Symbol::RoundClose)?;
-    Ok(fields)
+    Ok(FieldValue { name, value })
 }

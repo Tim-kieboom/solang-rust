@@ -9,6 +9,7 @@ mod labels;
 mod lifetimes;
 mod literals;
 mod reserved;
+mod tuples;
 mod ty;
 mod utils;
 pub use crate::tests::utils::*;
