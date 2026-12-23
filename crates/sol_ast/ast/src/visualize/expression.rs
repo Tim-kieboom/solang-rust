@@ -212,11 +212,11 @@ impl Visualize<Visualizer<'_>> for Expression {
                 if *mutable {
                     v.write("mut ");
                 }
-                v.expression(*left);
+                v.prefix_operand(*left);
             }
             ExpressionKind::Deref(left) => {
                 v.write("*");
-                v.expression(*left);
+                v.prefix_operand(*left);
             }
             ExpressionKind::Array(items) => {
                 v.write("[");
@@ -693,6 +693,24 @@ impl<'a> Visualizer<'a> {
         }
     }
 
+    /// The operand of `&` or `*`: a prefix operator on a prefix operator needs no parentheses (`&&b`, `**p`).
+    fn prefix_operand(&mut self, id: ExpressionId) {
+        let is_prefix = self.krate.expressions.get(id).is_ok_and(|node| {
+            matches!(
+                node.kind,
+                ExpressionKind::Unary { .. }
+                    | ExpressionKind::Ref { .. }
+                    | ExpressionKind::Deref(_)
+            )
+        });
+
+        if is_prefix {
+            self.expression(id);
+        } else {
+            self.operand(id);
+        }
+    }
+
     /// An operand of an operator or call. Nested operators get parentheses so the
     /// precedence the parser chose is visible in the output.
     pub(super) fn operand(&mut self, id: ExpressionId) {
@@ -702,6 +720,11 @@ impl<'a> Visualizer<'a> {
                 ExpressionKind::Binary { .. }
                     | ExpressionKind::Unary { .. }
                     | ExpressionKind::Is { .. }
+                    | ExpressionKind::Ref { .. }
+                    | ExpressionKind::Deref(_)
+                    | ExpressionKind::Range { .. }
+                    | ExpressionKind::Return(_)
+                    | ExpressionKind::Break { .. }
             )
         });
 
