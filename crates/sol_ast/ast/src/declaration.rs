@@ -21,6 +21,25 @@ pub struct StructDeclaration {
     /// `struct Lexer&(..)`: a view type, with one hidden lifetime unless `lifetimes` names them.
     pub view: bool,
     pub fields: Arr<StructField>,
+    /// `holds fs, clock` (GRAMMAR 11.2, a proposal)
+    pub holds: Arr<Ident>,
+    /// `invariant expr` clauses (GRAMMAR 10.4, a proposal)
+    pub invariants: Arr<Invariant>,
+}
+
+/// `invariant cond`, or `invariant.test cond` (checked only under `sol test`).
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct Invariant {
+    pub test_only: bool,
+    pub condition: ExpressionId,
+}
+
+/// `law name(params) { .. }` in a trait (GRAMMAR 10.5, a proposal).
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct Law {
+    pub name: Ident,
+    pub parameters: Arr<crate::Parameter>,
+    pub body: BodyId,
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -81,6 +100,9 @@ pub struct EnumDeclaration {
     /// The type of the values (`as u8`).
     pub representation: Option<TypeNode>,
     pub variants: Arr<EnumVariant>,
+    /// `holds fs` (GRAMMAR 11.2, a proposal)
+    pub holds: Arr<Ident>,
+    pub invariants: Arr<Invariant>,
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -102,6 +124,7 @@ pub struct TraitDeclaration {
     /// `trait Combine: Clone + Eq`
     pub supertraits: Arr<TypeNode>,
     pub methods: Arr<TraitMethod>,
+    pub laws: Arr<Law>,
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]

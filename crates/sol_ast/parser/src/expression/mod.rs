@@ -127,7 +127,7 @@ pub(crate) fn binary<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
 }
 
 /// `is` binds like the comparison operators (GRAMMAR 5, level 3) and is not chainable.
-const IS_PRECEDENCE: Precedence = Precedence::new(3);
+const IS_PRECEDENCE: Precedence = Precedence::new(4);
 
 /// `value is [not] pattern`, at the `is`. The right side is a pattern, not an expression (GRAMMAR 5.6).
 fn is_test<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(

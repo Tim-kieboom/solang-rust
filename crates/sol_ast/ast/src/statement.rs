@@ -70,7 +70,24 @@ pub struct InnerFunctionSignature {
     pub generics: Arr<Generic>,
     pub parameters: Arr<Parameter>,
     pub return_type: TypeNode,
+    /// `requires` / `ensures` clauses in front of the body (GRAMMAR 10.2, a proposal)
+    pub contracts: Arr<Contract>,
     pub visibility: Visibility,
+}
+
+/// `requires cond`, `requires.debug cond`, `ensures cond` (GRAMMAR 10.2).
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct Contract {
+    pub kind: ContractKind,
+    pub condition: ExpressionId,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum ContractKind {
+    Requires,
+    /// `requires.debug`: off in release builds
+    RequiresDebug,
+    Ensures,
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -237,6 +254,12 @@ define_symbols! {
         Xor => "^=", Symbol::XorAssign,
         ShiftLeft => "<<=", Symbol::ShiftLeftAssign,
         ShiftRight => ">>=", Symbol::ShiftRightAssign,
+        AddWrap => "+%=", Symbol::AddWrapAssign,
+        SubWrap => "-%=", Symbol::SubWrapAssign,
+        MulWrap => "*%=", Symbol::MulWrapAssign,
+        AddSat => "+|=", Symbol::AddSatAssign,
+        SubSat => "-|=", Symbol::SubSatAssign,
+        MulSat => "*|=", Symbol::MulSatAssign,
     }
 }
 
@@ -255,6 +278,12 @@ impl AssignOperator {
             Self::Xor => Some(BinaryOperatorKind::Xor),
             Self::ShiftLeft => Some(BinaryOperatorKind::ShiftLeft),
             Self::ShiftRight => Some(BinaryOperatorKind::ShiftRight),
+            Self::AddWrap => Some(BinaryOperatorKind::AddWrap),
+            Self::SubWrap => Some(BinaryOperatorKind::SubWrap),
+            Self::MulWrap => Some(BinaryOperatorKind::MulWrap),
+            Self::AddSat => Some(BinaryOperatorKind::AddSat),
+            Self::SubSat => Some(BinaryOperatorKind::SubSat),
+            Self::MulSat => Some(BinaryOperatorKind::MulSat),
         }
     }
 }

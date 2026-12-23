@@ -500,6 +500,24 @@ impl Visualize<Visualizer<'_>> for MatchPattern {
                 }
                 v.write(")");
             }
+            MatchPatternKind::Slice(items) => {
+                v.write("[");
+                for (index, item) in items.iter().enumerate() {
+                    if index != 0 {
+                        v.write(", ");
+                    }
+                    match item {
+                        crate::SlicePattern::Item(pattern) => pattern.visualize(v),
+                        crate::SlicePattern::Rest(name) => {
+                            v.write("..");
+                            if let Some(name) = name {
+                                v.write(name.as_str());
+                            }
+                        }
+                    }
+                }
+                v.write("]");
+            }
             MatchPatternKind::MutBinding(name) => {
                 v.write("mut ");
                 v.write(name.as_str());

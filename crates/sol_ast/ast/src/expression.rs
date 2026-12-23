@@ -228,6 +228,8 @@ pub enum MatchPatternKind {
     },
     /// `(a, 1)`, `()`
     Tuple(Arr<MatchPattern>),
+    /// `[]`, `[a, b]`, `[first, ..rest]`, `[.., last]` (GRAMMAR 5.6)
+    Slice(Arr<SlicePattern>),
     /// `a | b | c`
     Or(Arr<MatchPattern>),
     /// `mut name`
@@ -250,6 +252,14 @@ pub enum MatchPatternKind {
         segments: Arr<Ident>,
         fields: Option<PatternFields>,
     },
+}
+
+/// One slot of a slice pattern.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub enum SlicePattern {
+    Item(MatchPattern),
+    /// `..` or `..rest`
+    Rest(Option<Ident>),
 }
 
 /// `(x, y: 0, ..)`: the parenthesised part of a variant or struct pattern.
@@ -296,8 +306,8 @@ pub type UnaryOperator = Spanned<UnaryOperatorKind>;
 define_str_enum! {
     #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
     pub enum UnaryOperatorKind {
-        Negative => "-",            Precedence::new(10),
-        Not => "!",                 Precedence::new(10),
+        Negative => "-",            Precedence::new(11),
+        Not => "!",                 Precedence::new(11),
     }
 }
 
@@ -305,29 +315,44 @@ pub type BinaryOperator = Spanned<BinaryOperatorKind>;
 define_str_enum! {
     #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
     pub enum BinaryOperatorKind {
-        Add => "+",                 Precedence::new(8),
-        Sub => "-",                 Precedence::new(8),
-        Mul => "*",                 Precedence::new(9),
-        Pow => "**",                Precedence::new(10),
-        Div => "/",                 Precedence::new(9),
-        Rem => "%",                 Precedence::new(9),
-        Root => "</",               Precedence::new(11),
+        Add => "+",                 Precedence::new(9),
+        Sub => "-",                 Precedence::new(9),
+        Mul => "*",                 Precedence::new(10),
+        Pow => "**",                Precedence::new(11),
+        Div => "/",                 Precedence::new(10),
+        Rem => "%",                 Precedence::new(10),
+        Root => "</",               Precedence::new(12),
 
-        And => "&",                 Precedence::new(6),
-        Or => "|",                  Precedence::new(4),
-        Xor => "^",                 Precedence::new(5),
-        ShiftLeft => "<<",          Precedence::new(7),
-        ShiftRight => ">>",         Precedence::new(7),
+        // overflow operators (GRAMMAR 12.4): the precedence of the base operator
+        AddWrap => "+%",            Precedence::new(9),
+        SubWrap => "-%",            Precedence::new(9),
+        MulWrap => "*%",            Precedence::new(10),
+        AddSat => "+|",             Precedence::new(9),
+        SubSat => "-|",             Precedence::new(9),
+        MulSat => "*|",             Precedence::new(10),
+        AddChecked => "+?",         Precedence::new(9),
+        SubChecked => "-?",         Precedence::new(9),
+        MulChecked => "*?",         Precedence::new(10),
+        DivChecked => "/?",         Precedence::new(10),
+        RemChecked => "%?",         Precedence::new(10),
 
-        Eq => "==",                 Precedence::new(3),
-        NotEq => "!=",              Precedence::new(3),
-        Lesser => "<",              Precedence::new(3),
-        Greater => ">",             Precedence::new(3),
-        LesserEQ => "<=",           Precedence::new(3),
-        GreaterEq => ">=",          Precedence::new(3),
+        And => "&",                 Precedence::new(7),
+        Or => "|",                  Precedence::new(5),
+        Xor => "^",                 Precedence::new(6),
+        ShiftLeft => "<<",          Precedence::new(8),
+        ShiftRight => ">>",         Precedence::new(8),
 
-        LogicalAnd => "&&",         Precedence::new(2),
-        LogicalOr => "||",          Precedence::new(1),
+        Eq => "==",                 Precedence::new(4),
+        NotEq => "!=",              Precedence::new(4),
+        Lesser => "<",              Precedence::new(4),
+        Greater => ">",             Precedence::new(4),
+        LesserEQ => "<=",           Precedence::new(4),
+        GreaterEq => ">=",          Precedence::new(4),
+
+        LogicalAnd => "&&",         Precedence::new(3),
+        LogicalOr => "||",          Precedence::new(2),
+        // `a implies b` (GRAMMAR 10.2): between `||` and ranges, right-associative
+        Implies => "implies",       Precedence::new(1),
         Range => "..",              Precedence::new(0),
         RangeInclusive => "..=",    Precedence::new(0),
     }
@@ -356,7 +381,7 @@ pub enum Assoc {
 impl BinaryOperatorKind {
     pub fn assoc(self) -> Assoc {
         match self {
-            Self::Pow => Assoc::Right,
+            Self::Pow | Self::Implies => Assoc::Right,
             Self::Range | Self::RangeInclusive => Assoc::None,
             _ if self.is_relational() => Assoc::None,
             _ => Assoc::Left,
@@ -388,7 +413,13 @@ impl BinaryOperatorKind {
             | BinaryOperatorKind::Sub
             | BinaryOperatorKind::Mul
             | BinaryOperatorKind::Div
-            | BinaryOperatorKind::Rem => true,
+            | BinaryOperatorKind::Rem
+            | BinaryOperatorKind::AddWrap
+            | BinaryOperatorKind::SubWrap
+            | BinaryOperatorKind::MulWrap
+            | BinaryOperatorKind::AddSat
+            | BinaryOperatorKind::SubSat
+            | BinaryOperatorKind::MulSat => true,
             _ => false,
         }
     }
@@ -418,7 +449,9 @@ impl BinaryOperatorKind {
 
     pub fn is_logical(&self) -> bool {
         match self {
-            BinaryOperatorKind::LogicalAnd | BinaryOperatorKind::LogicalOr => true,
+            BinaryOperatorKind::LogicalAnd
+            | BinaryOperatorKind::LogicalOr
+            | BinaryOperatorKind::Implies => true,
             _ => false,
         }
     }

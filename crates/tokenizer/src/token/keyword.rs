@@ -34,6 +34,7 @@ define_str_enum! {
         Continue => "continue",     Precedence::new(0),
 
         Is => "is",                 Precedence::new(0),
+        Implies => "implies",       Precedence::new(0),
         Type => "type",             Precedence::new(0),
         Distinct => "distinct",     Precedence::new(0),
         Impl => "impl",             Precedence::new(0),

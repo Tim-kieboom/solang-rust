@@ -1,5 +1,7 @@
 use ast::{AssignOperator, BinaryOperatorKind, BodyId, DeclarePattern, Expression, ExpressionId};
-use tokenizer::token::{Ident, TokenKind, internal_type::InternalType, symbol::Symbol};
+use tokenizer::token::{
+    Ident, TokenKind, internal_type::InternalType, keyword::Keyword, symbol::Symbol,
+};
 use utils::span::Span;
 
 use crate::{AbortResult, HasCursor};
@@ -56,8 +58,10 @@ pub(crate) fn assign_operator(kind: &TokenKind) -> Option<AssignOperator> {
 /// The binary operator at `kind`, if any. Ranges are not binary operators here (they have optional
 /// operands and no chaining, see [`expression`]).
 pub(crate) fn binary_operator(kind: &TokenKind) -> Option<BinaryOperatorKind> {
-    let TokenKind::Symbol(symbol) = kind else {
-        return None;
+    let symbol = match kind {
+        TokenKind::Symbol(symbol) => symbol,
+        TokenKind::Keyword(Keyword::Implies) => return Some(BinaryOperatorKind::Implies),
+        _ => return None,
     };
 
     BinaryOperatorKind::from_symbol(*symbol).filter(|op| !op.is_range())

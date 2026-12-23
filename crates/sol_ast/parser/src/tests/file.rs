@@ -536,6 +536,70 @@ fn enum_payloads_print_back() {
 }
 
 #[test]
+fn contracts_print_back_one_clause_per_line() {
+    let code = ok(
+        "pub split(total int, parts int) [dyn]int\n    requires total >= 0\n    requires.debug parts > 0\n    ensures result.len() == parts\n    ensures result is Some(m) implies m == old(total)\n{\n    total\n}",
+    );
+    for line in [
+        "requires total >= 0\n",
+        "requires.debug parts > 0\n",
+        "ensures result.len() == parts\n",
+        "ensures (result is Some(m)) implies (m == old(total))\n",
+    ] {
+        assert!(code.contains(line), "{line}\n{code}");
+    }
+    assert!(code.contains("\n{\n"), "{code}");
+}
+
+#[test]
+fn holds_and_invariants_follow_the_fields() {
+    let code = ok(
+        "pub struct Store(dir Dir) holds fs\npub struct App(a Store, b Clock) holds fs, clock\nstruct Period(start int, end int)\n    invariant start < end\n    invariant.test start != 0\n::{ len(&this) int => 1 }",
+    );
+    assert!(
+        code.contains("pub struct Store(\n    dir Dir,\n) holds fs"),
+        "{code}"
+    );
+    assert!(code.contains(") holds fs, clock"), "{code}");
+    assert!(code.contains("    invariant start < end\n"), "{code}");
+    assert!(code.contains("    invariant.test start != 0"), "{code}");
+    assert!(code.contains("Period::len(&this) int"), "{code}");
+    // the `::` on the line after the invariants still belongs to the type
+    ok("struct P(a int)\n    invariant a > 0\n::impl AutoCopy{}");
+    // without an invariant a `::` on a new line is not a method block
+    assert!(!faults_of("struct P(a int)\n::impl AutoCopy{}").is_empty());
+    ok("enum Mode(A, B) holds fs");
+}
+
+#[test]
+fn trait_laws_print_back() {
+    let code = ok(
+        "trait Combine {\n unit() This\n law leftUnit(a This) { assert(a == a) }\n law commutative(a This, b This) { assert(a == b implies b == a) }\n}",
+    );
+    assert!(code.contains("law leftUnit(a This) {"), "{code}");
+    assert!(code.contains("law commutative(a This, b This) {"), "{code}");
+    // `law` is an ordinary method name when it is called
+    ok("trait T { law() int }");
+}
+
+#[test]
+fn contracts_on_methods_and_required_trait_methods() {
+    let code = ok(
+        "Stack::push(&mut this, x int)\n    ensures this.len() == old(this.len()) + 1\n{ }\ntrait T {\n push(&mut this, x int)\n     requires x > 0\n}",
+    );
+    assert!(
+        code.contains("ensures this.len() == (old(this.len()) + 1)"),
+        "{code}"
+    );
+    assert!(code.contains("requires x > 0"), "{code}");
+}
+
+#[test]
+fn a_function_named_like_a_clause_is_still_a_function() {
+    ok("requires() { }\nf() { ensures(1) }");
+}
+
+#[test]
 fn parameters_take_mut_and_attributes() {
     let code = ok("f(mut h u64, #[x] b [&]u8, c int = 1) {}");
     assert!(code.contains("f(mut h u64, #[x]\n"), "{code}");

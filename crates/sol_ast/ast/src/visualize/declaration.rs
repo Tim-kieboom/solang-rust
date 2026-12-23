@@ -1,6 +1,7 @@
 use crate::{
-    EnumDeclaration, Generic, ImplDeclaration, Lifetime, LifetimeParameter, StructDeclaration,
-    TraitDeclaration, TypeAliasDeclaration, TypeNode, UnionDeclaration, VariantKind, Visibility,
+    EnumDeclaration, Generic, ImplDeclaration, Invariant, Lifetime, LifetimeParameter,
+    StructDeclaration, TraitDeclaration, TypeAliasDeclaration, TypeNode, UnionDeclaration,
+    VariantKind, Visibility,
     visualize::{Visualize, Visualizer, Writer},
 };
 
@@ -126,6 +127,7 @@ impl Visualize<Visualizer<'_>> for StructDeclaration {
             v.newline();
         }
         v.write(")");
+        declaration_tail(v, &self.holds, &self.invariants);
     }
 }
 
@@ -175,6 +177,30 @@ impl Visualize<Visualizer<'_>> for UnionDeclaration {
         }
         v.write(")");
     }
+}
+
+/// ` holds fs, clock` and one `invariant` line each, after the `)` of a struct or enum.
+fn declaration_tail(
+    v: &mut Visualizer<'_>,
+    holds: &[tokenizer::token::Ident],
+    invariants: &[Invariant],
+) {
+    for (index, kind) in holds.iter().enumerate() {
+        v.write(if index == 0 { " holds " } else { ", " });
+        v.write(kind.as_str());
+    }
+
+    v.indented(|v| {
+        for invariant in invariants {
+            v.newline();
+            v.write(if invariant.test_only {
+                "invariant.test "
+            } else {
+                "invariant "
+            });
+            v.expression(invariant.condition);
+        }
+    });
 }
 
 impl Visualize<Visualizer<'_>> for EnumDeclaration {
@@ -235,6 +261,7 @@ impl Visualize<Visualizer<'_>> for EnumDeclaration {
             v.newline();
         }
         v.write(")");
+        declaration_tail(v, &self.holds, &self.invariants);
     }
 }
 
@@ -249,7 +276,7 @@ impl Visualize<Visualizer<'_>> for TraitDeclaration {
             v.write(if index == 0 { ": " } else { " + " });
             v.ty(supertrait);
         }
-        if self.methods.is_empty() {
+        if self.methods.is_empty() && self.laws.is_empty() {
             v.write(" {}");
             return;
         }
@@ -263,9 +290,29 @@ impl Visualize<Visualizer<'_>> for TraitDeclaration {
 
                 v.signature(&method.signature, false);
                 if let Some(body) = method.body {
-                    v.write(" ");
+                    v.before_body(&method.signature.contracts);
                     v.body(body);
+                } else {
+                    v.contract_lines(&method.signature.contracts);
                 }
+            }
+
+            for (index, law) in self.laws.iter().enumerate() {
+                if index != 0 || !self.methods.is_empty() {
+                    v.newline();
+                }
+
+                v.write("law ");
+                v.write(law.name.as_str());
+                v.write("(");
+                for (index, parameter) in law.parameters.iter().enumerate() {
+                    if index != 0 {
+                        v.write(", ");
+                    }
+                    parameter.visualize(v);
+                }
+                v.write(") ");
+                v.body(law.body);
             }
         });
     }

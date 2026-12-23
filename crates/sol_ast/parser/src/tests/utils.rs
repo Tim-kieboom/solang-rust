@@ -707,6 +707,18 @@ pub fn show_match_pattern(pattern: &ast::MatchPattern) -> String {
             let items: Vec<_> = items.iter().map(show_match_pattern).collect();
             format!("({})", items.join(", "))
         }
+        MatchPatternKind::Slice(items) => {
+            let items: Vec<_> = items
+                .iter()
+                .map(|item| match item {
+                    ast::SlicePattern::Item(pattern) => show_match_pattern(pattern),
+                    ast::SlicePattern::Rest(name) => {
+                        format!("..{}", name.as_ref().map_or("", |name| name.as_str()))
+                    }
+                })
+                .collect();
+            format!("[{}]", items.join(", "))
+        }
         MatchPatternKind::Or(items) => {
             let items: Vec<_> = items.iter().map(show_match_pattern).collect();
             items.join(" | ")

@@ -17,6 +17,26 @@ define_str_enum! {
         ShiftLeft => "<<",
         ShiftRight => ">>",
 
+        // overflow operators (GRAMMAR 12.4): wrapping, saturating, checked
+        AddWrap => "+%",
+        SubWrap => "-%",
+        MulWrap => "*%",
+        AddSat => "+|",
+        SubSat => "-|",
+        MulSat => "*|",
+        AddChecked => "+?",
+        SubChecked => "-?",
+        MulChecked => "*?",
+        DivChecked => "/?",
+        RemChecked => "%?",
+
+        AddWrapAssign => "+%=",
+        SubWrapAssign => "-%=",
+        MulWrapAssign => "*%=",
+        AddSatAssign => "+|=",
+        SubSatAssign => "-|=",
+        MulSatAssign => "*|=",
+
         AddAssign => "+=",
         SubAssign => "-=",
         MulAssign => "*=",

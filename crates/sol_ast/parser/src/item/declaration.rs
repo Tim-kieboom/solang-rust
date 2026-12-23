@@ -3,10 +3,10 @@
 //! Each parser returns the declaration statement followed by the methods of its block.
 
 use ast::{
-    EnumDeclaration, EnumVariant, FaultKind, GenericType, GenericTypeKind, LifetimeParameter,
-    PayloadItem, Spanned, StatementId, StatementKind, StructDeclaration, StructField,
-    TraitDeclaration, TraitMethod, TupleField, TypeAliasDeclaration, TypeNode, UnionDeclaration,
-    UnionVariant, VariantKind, Visibility,
+    EnumDeclaration, EnumVariant, FaultKind, GenericType, GenericTypeKind, Invariant, Law,
+    LifetimeParameter, PayloadItem, Spanned, StatementId, StatementKind, StructDeclaration,
+    StructField, TraitDeclaration, TraitMethod, TupleField, TypeAliasDeclaration, TypeNode,
+    UnionDeclaration, UnionVariant, VariantKind, Visibility,
 };
 use std::sync::Arc;
 
@@ -14,9 +14,10 @@ use tokenizer::token::{Ident, TokenKind, keyword::Keyword, symbol::Symbol};
 use utils::{collections::array::Arr, span::Span};
 
 use crate::{
-    Abort, AbortResult, Progress, Scope, StatementHost, expect_ident, expect_symbol, expression,
-    fault_at, fault_here, finish_statement, function_modifier, generics_definition,
-    item::function::{signature_rest, span_since},
+    Abort, AbortResult, Progress, Scope, StatementHost, StructLiterals, expect_ident,
+    expect_symbol, expression, fault_at, fault_here, finish_statement, function_modifier,
+    generics_definition,
+    item::function::{parameter, signature_rest, span_since},
     leading_attributes, list, method_block_body, recover_item, starts_type,
     statement::{arrow_body, block},
     try_lifetime, ty, visibility, visibility_restriction,
@@ -34,6 +35,7 @@ pub(crate) fn struct_declaration<'source, 'sinks, P: StatementHost<'source, 'sin
     let generics = generics_definition(parser)?;
     let (view, lifetimes) = view_definition(parser)?;
     let fields = list(parser, Symbol::RoundOpen, Symbol::RoundClose, struct_field)?;
+    let tail = declaration_tail(parser)?;
 
     let mut receiver_arguments = Vec::new();
     for generic in &generics {
@@ -56,6 +58,7 @@ pub(crate) fn struct_declaration<'source, 'sinks, P: StatementHost<'source, 'sin
         }
     };
 
+    let has_invariants = !tail.invariants.is_empty();
     let kind = StatementKind::Struct(StructDeclaration {
         attributes: Arr::new(),
         visibility,
@@ -64,8 +67,10 @@ pub(crate) fn struct_declaration<'source, 'sinks, P: StatementHost<'source, 'sin
         generics: Arr::from_vec(generics),
         view,
         fields: Arr::from_vec(fields),
+        holds: Arr::from_vec(tail.holds),
+        invariants: Arr::from_vec(tail.invariants),
     });
-    finish_declaration(parser, start, kind, &receiver, statements)
+    finish_declaration(parser, start, kind, &receiver, statements, has_invariants)
 }
 
 /// `[vis] union Name ( variants ) [:: { methods }]`, at `pub` or `union`.
@@ -86,7 +91,7 @@ pub(crate) fn union_declaration<'source, 'sinks, P: StatementHost<'source, 'sink
         name,
         variants: Arr::from_vec(variants),
     });
-    finish_declaration(parser, start, kind, &receiver, statements)
+    finish_declaration(parser, start, kind, &receiver, statements, false)
 }
 
 /// `[vis] enum Name [as type] ( Variant [= value], ... ) [:: { methods }]`, at `pub` or `enum`.
@@ -123,7 +128,9 @@ pub(crate) fn enum_declaration<'source, 'sinks, P: StatementHost<'source, 'sinks
         })
     })?;
 
+    let tail = declaration_tail(parser)?;
     let receiver = TypeNode::Custom(name.str.clone());
+    let has_invariants = !tail.invariants.is_empty();
     let kind = StatementKind::Enum(EnumDeclaration {
         attributes: Arr::new(),
         visibility,
@@ -133,8 +140,10 @@ pub(crate) fn enum_declaration<'source, 'sinks, P: StatementHost<'source, 'sinks
         view,
         representation,
         variants: Arr::from_vec(variants),
+        holds: Arr::from_vec(tail.holds),
+        invariants: Arr::from_vec(tail.invariants),
     });
-    finish_declaration(parser, start, kind, &receiver, statements)
+    finish_declaration(parser, start, kind, &receiver, statements, has_invariants)
 }
 /// The payload of an enum variant (GRAMMAR 2.7), at the token after its name: nothing, `(types)` or
 /// `(name type, ..)`. An item is a field when an identifier is followed by something that starts a type;
@@ -207,6 +216,57 @@ fn enum_payload<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
         Item::Plain(_) => None,
     });
     Ok(VariantKind::Named(Arr::from_vec(fields.collect())))
+}
+
+/// What stands between the `)` of a struct or enum and its method block: `holds fs, clock` and
+/// `invariant cond` clauses (GRAMMAR 11.2 and 10.4, proposals).
+#[derive(Default)]
+struct DeclarationTail {
+    holds: Vec<Ident>,
+    invariants: Vec<Invariant>,
+}
+
+fn declaration_tail<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
+    parser: &mut P,
+) -> AbortResult<DeclarationTail> {
+    let mut tail = DeclarationTail::default();
+    if contextual_word(parser.cursor(), "holds") && !parser.cursor().endline_before() {
+        parser.cursor().bump();
+        loop {
+            tail.holds.push(expect_ident(parser.cursor())?);
+            if !parser.cursor().eat_symbol(Symbol::Comma) {
+                break;
+            }
+        }
+    }
+
+    while contextual_word(parser.cursor(), "invariant") {
+        parser.cursor().bump();
+        let test_only = parser.cursor().at_symbol(Symbol::Dot)
+            && matches!(&parser.cursor().nth(1).kind, TokenKind::Ident(word) if word.as_str() == "test");
+        if test_only {
+            parser.cursor().bump(); // `.`
+            parser.cursor().bump(); // `test`
+        }
+
+        let condition = parser.with_struct_literals(StructLiterals::Forbidden, expression)?;
+        tail.invariants.push(Invariant {
+            test_only,
+            condition,
+        });
+    }
+
+    Ok(tail)
+}
+
+/// The cursor is on the identifier `word` and what follows is not a call, label or assignment: a contextual
+/// keyword.
+fn contextual_word(cursor: &mut crate::FaultCursor, word: &str) -> bool {
+    matches!(cursor.kind(), TokenKind::Ident(name) if name.as_str() == word)
+        && !matches!(
+            cursor.nth(1).kind,
+            TokenKind::Symbol(Symbol::RoundOpen | Symbol::Colon | Symbol::Declare | Symbol::Assign)
+        )
 }
 
 /// The `&` of a view type after its name and generics, with its named lifetimes: `&` or `&['a, 'b: 'a]`
@@ -314,6 +374,7 @@ pub(crate) fn trait_declaration<'source, 'sinks, P: StatementHost<'source, 'sink
     expect_symbol(parser.cursor(), Symbol::CurlyOpen)?;
 
     let mut methods = vec![];
+    let mut laws = vec![];
     let mut progress = Progress::new(parser.cursor());
     loop {
         let cursor = parser.cursor();
@@ -322,9 +383,16 @@ pub(crate) fn trait_declaration<'source, 'sinks, P: StatementHost<'source, 'sink
         }
 
         let position = cursor.position();
-        match trait_method(parser, &receiver) {
-            Ok(method) => methods.push(method),
-            Err(Abort) => recover_item(parser.cursor(), Scope::Block, position, |_| true),
+        if at_law(parser.cursor()) {
+            match law(parser) {
+                Ok(item) => laws.push(item),
+                Err(Abort) => recover_item(parser.cursor(), Scope::Block, position, |_| true),
+            }
+        } else {
+            match trait_method(parser, &receiver) {
+                Ok(method) => methods.push(method),
+                Err(Abort) => recover_item(parser.cursor(), Scope::Block, position, |_| true),
+            }
         }
 
         progress.ensure(parser.cursor());
@@ -341,6 +409,7 @@ pub(crate) fn trait_declaration<'source, 'sinks, P: StatementHost<'source, 'sink
         generics: Arr::from_vec(generics),
         supertraits,
         methods: Arr::from_vec(methods),
+        laws: Arr::from_vec(laws),
     };
 
     let trait_ = Spanned::new(StatementKind::Trait(declaration), span);
@@ -428,12 +497,15 @@ fn finish_declaration<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     kind: StatementKind,
     receiver: &TypeNode,
     statements: &mut Vec<StatementId>,
+    after_invariant: bool,
 ) -> AbortResult {
     // `statements` is shared with the earlier items of the file: the declaration goes in front of its own
     // methods, which are added after this index
     let declaration_index = statements.len();
     let cursor = parser.cursor();
-    if !cursor.endline_before() && cursor.eat_symbol(Symbol::ColonColon) {
+    // after `invariant` clauses the `::` may start the next line (GRAMMAR 10.4)
+    let on_line = !cursor.endline_before() || after_invariant;
+    if on_line && cursor.eat_symbol(Symbol::ColonColon) {
         method_block_body(parser, receiver, statements)?
     };
 
@@ -472,6 +544,26 @@ fn trait_method<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     signature.span = span_since(parser, start);
     Ok(TraitMethod {
         signature: Arc::new(signature),
+        body,
+    })
+}
+
+/// `law` followed by a name: a law item of a trait (GRAMMAR 10.5, a proposal).
+fn at_law(cursor: &mut crate::FaultCursor) -> bool {
+    matches!(cursor.kind(), TokenKind::Ident(name) if name.as_str() == "law")
+        && matches!(cursor.nth(1).kind, TokenKind::Ident(_))
+}
+
+/// `law name(params) { body }`, at the `law`.
+fn law<'source, 'sinks, P: StatementHost<'source, 'sinks>>(parser: &mut P) -> AbortResult<Law> {
+    parser.cursor().bump(); // `law`
+    let name = expect_ident(parser.cursor())?;
+    let parameters = list(parser, Symbol::RoundOpen, Symbol::RoundClose, parameter)?;
+    let body = block(parser)?;
+    finish_statement(parser.cursor())?;
+    Ok(Law {
+        name,
+        parameters: Arr::from_vec(parameters),
         body,
     })
 }

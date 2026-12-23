@@ -10,7 +10,7 @@
 
 use ast::{
     ExpressionId, ExpressionKind, FaultKind, Match, MatchArm, MatchPattern, MatchPatternKind,
-    PatternField, PatternFields, Spanned,
+    PatternField, PatternFields, SlicePattern, Spanned,
 };
 use tokenizer::token::{Literal, TokenKind, keyword::Keyword, symbol::Symbol};
 use utils::{collections::array::Arr, span::Span};
@@ -201,6 +201,7 @@ fn alternative<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
             prefixed_pattern(parser, start)
         }
         TokenKind::Symbol(Symbol::RoundOpen) => tuple(parser),
+        TokenKind::Symbol(Symbol::SquareOpen) => slice(parser),
         TokenKind::Symbol(Symbol::Range | Symbol::RangeInclusive) => {
             open_start_range(cursor, start)
         }
@@ -374,6 +375,41 @@ fn literal_or_range(cursor: &mut FaultCursor, start: Span) -> AbortResult<MatchP
         inclusive,
     };
     Ok(Spanned::new(kind, span_since(cursor, start)))
+}
+
+/// `[a, b]`, `[first, ..rest]`, `[.., last]`, `[]`, at the `[`.
+#[inline(never)]
+fn slice<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
+    parser: &mut P,
+) -> AbortResult<MatchPattern> {
+    let start = parser.cursor().span();
+    let mut rests = 0;
+    let items = list(parser, Symbol::SquareOpen, Symbol::SquareClose, |parser| {
+        if !parser.cursor().eat_symbol(Symbol::Range) {
+            return Ok(SlicePattern::Item(match_pattern(parser)?));
+        }
+
+        rests += 1;
+        if rests > 1 {
+            return Err(fault_here(parser.cursor(), FaultKind::TwoSliceRests));
+        }
+
+        let cursor = parser.cursor();
+        let name = match cursor.kind().clone() {
+            TokenKind::Ident(name) if cursor.touches_prev() && !is_discard(&name) => {
+                cursor.bump();
+                Some(name)
+            }
+            _ => None,
+        };
+        Ok(SlicePattern::Rest(name))
+    })?;
+
+    let span = span_since(parser.cursor(), start);
+    Ok(Spanned::new(
+        MatchPatternKind::Slice(Arr::from_vec(items)),
+        span,
+    ))
 }
 
 /// `(a, b)`, `()`; a single pattern in parentheses is just that pattern (grouping, as in `(1 | 2)`).

@@ -10,12 +10,39 @@ use crate::{
 impl Visualize<Visualizer<'_>> for Function {
     fn visualize(&self, v: &mut Visualizer<'_>) {
         v.signature(&self.signature, true);
-        v.write(" ");
+        v.before_body(&self.signature.contracts);
         v.body(self.body);
     }
 }
 
 impl<'a> Visualizer<'a> {
+    /// What stands between a signature and its body: a space, or one clause per line and the body on its own
+    /// line when there are contracts.
+    pub(super) fn before_body(&mut self, contracts: &[crate::Contract]) {
+        if contracts.is_empty() {
+            self.write(" ");
+            return;
+        }
+
+        self.contract_lines(contracts);
+        self.newline();
+    }
+
+    /// One indented line per clause, after a signature.
+    pub(super) fn contract_lines(&mut self, contracts: &[crate::Contract]) {
+        self.indented(|v| {
+            for contract in contracts {
+                v.newline();
+                v.write(match contract.kind {
+                    crate::ContractKind::Requires => "requires ",
+                    crate::ContractKind::RequiresDebug => "requires.debug ",
+                    crate::ContractKind::Ensures => "ensures ",
+                });
+                v.expression(contract.condition);
+            }
+        });
+    }
+
     /// `name(a int) ret`, with `Type.` in front for a method when `with_receiver`.
     pub(super) fn signature(&mut self, signature: &InnerFunctionSignature, with_receiver: bool) {
         self.attributes(&signature.attributes);

@@ -216,6 +216,9 @@ pub enum FaultKind {
     #[error("a generator head needs a pattern: write `for _ in n =>`")]
     MissingForPattern,
 
+    #[error("a slice pattern has at most one `..`")]
+    TwoSliceRests,
+
     #[error("a closure parameter list does not end with a comma")]
     DanglingClosureComma,
 

@@ -436,3 +436,41 @@ fn is_does_not_chain_with_comparisons() {
 fn a_named_argument_without_a_value_takes_the_variable() {
     assert_eq!(ok("This(src:, pos: 0)"), "(call This src:src pos:0)");
 }
+
+#[test]
+fn overflow_operators_bind_like_their_base_operator() {
+    assert_eq!(ok("a +% b *% c"), "(+% a (*% b c))");
+    assert_eq!(ok("a +| b -| c"), "(-| (+| a b) c)");
+    assert_eq!(ok("a +? b == c"), "(== (+? a b) c)");
+    assert_eq!(ok("a /? b %? c"), "(%? (/? a b) c)");
+    assert_eq!(ok("a * b +? c"), "(+? (* a b) c)");
+}
+
+#[test]
+fn overflow_assignments_are_assign_operators() {
+    for (symbol, operator) in [
+        (Symbol::AddWrapAssign, AssignOperator::AddWrap),
+        (Symbol::SubWrapAssign, AssignOperator::SubWrap),
+        (Symbol::MulWrapAssign, AssignOperator::MulWrap),
+        (Symbol::AddSatAssign, AssignOperator::AddSat),
+        (Symbol::SubSatAssign, AssignOperator::SubSat),
+        (Symbol::MulSatAssign, AssignOperator::MulSat),
+    ] {
+        assert_eq!(
+            assign_operator(&tokenizer::token::TokenKind::Symbol(symbol)),
+            Some(operator)
+        );
+    }
+}
+
+#[test]
+fn implies_is_right_associative_and_below_or() {
+    assert_eq!(ok("a implies b implies c"), "(implies a (implies b c))");
+    assert_eq!(ok("a || b implies c && d"), "(implies (|| a b) (&& c d))");
+    assert_eq!(
+        ok("a is Some(_) implies b == c"),
+        "(implies (is a Some(_)) (== b c))"
+    );
+    // a line may start with it, like `&&`
+    assert_eq!(ok("a\n  implies b"), "(implies a b)");
+}

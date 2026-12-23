@@ -17,9 +17,10 @@ Each slice ends with a running program and tests. The parser grows when a slice 
   did not parse before). `tally` and `gol` still fail (`cargo run -- sol|tally|gol`). Done: `type .. limit`, view types and `&` declarations,
   enum payloads (with `#[from]` on an item), `?T` / `dyn` / `impl` / path types, `::impl` and `impl(A, B) {}`, variant and struct patterns,
   `is [not]`, variant chains, `.Variant(..)`, `name:` arguments, array and `<T>` casts, tuple `(a, b)` and named tuple `(id: 1)` literals,
-  `Fn{..}` closures, `[for ..]` generators, `new` as an ordinary name. Also done for `tally`: `mut` and attributes on parameters, `[..]T` slices, generics and supertraits on `trait`. Left: the `tally` faults that are
-  all proposal syntax (GRAMMAR 10-12, not built: `requires` / `ensures` / `invariant` / `law`, `holds`, `*%` and `+?`), and the `gol` forms
-  (`sol { }`, `f"..."` strings, `&expr.method()[..]`), `move Fn{..}` and `async Fn{..}`. The old struct literal `Data{..}` and `union` still exist in the parser and AST: remove them once
+  `Fn{..}` closures, `[for ..]` generators, `new` as an ordinary name. Also done for `tally` (`cargo run -- tally`: 0 faults): `mut` and attributes on parameters, `[..]T` slices, generics and supertraits on `trait`,
+  slice patterns, and the proposal syntax of GRAMMAR 10 to 12, parse only (nothing checks it): `requires` / `requires.debug` / `ensures`,
+  `invariant` / `invariant.test`, `law`, `holds`, `implies`, the overflow operators `+% +| +? /? %?` and their assignments. Binary precedence was
+  renumbered by one to fit `implies` between `||` and ranges. Left: the `gol` forms (`sol { }`, `f"..."` strings, `&expr.method()[..]`), `move Fn{..}` and `async Fn{..}`. The old struct literal `Data{..}` and `union` still exist in the parser and AST: remove them once
   nothing uses them.
 - [ ] The embedded prelude loader (virtual paths `<prelude>/io.sol`); in progress in the implementation session (`standard.rs`)
 - [ ] `Target { pointer_width, endianness }`

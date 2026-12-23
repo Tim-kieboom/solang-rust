@@ -425,6 +425,7 @@ fn function_with_visibility(
     let body = b.body(body);
     let id = b.krate.functions.alloc(Function {
         signature: InnerFunctionSignature {
+            contracts: Arr::new(),
             span: Span::new_error(),
             attributes: Arr::new(),
             lifetimes: Arr::new(),
@@ -976,6 +977,8 @@ fn struct_fields_print_their_attributes() {
         generics: Arr::new(),
         view: false,
         fields: Arr::from_vec(vec![field]),
+        holds: Arr::new(),
+        invariants: Arr::new(),
     };
     let stmt = b.stmt(StatementKind::Struct(declaration));
 
@@ -1009,6 +1012,8 @@ fn a_struct_prints_lifetime_parameters_and_reference_fields() {
         generics: Arr::new(),
         view: true,
         fields: Arr::from_vec(vec![field]),
+        holds: Arr::new(),
+        invariants: Arr::new(),
     };
     let stmt = b.stmt(StatementKind::Struct(declaration));
 
@@ -1393,6 +1398,8 @@ fn an_enum_with_a_representation_keeps_the_space_before_the_variants() {
         view: false,
         representation: Some(representation),
         variants: Arr::new(),
+        holds: Arr::new(),
+        invariants: Arr::new(),
     };
     let without = crate::EnumDeclaration {
         attributes: Arr::new(),
@@ -1403,6 +1410,8 @@ fn an_enum_with_a_representation_keeps_the_space_before_the_variants() {
         view: false,
         representation: None,
         variants: Arr::new(),
+        holds: Arr::new(),
+        invariants: Arr::new(),
     };
     let with = b.stmt(StatementKind::Enum(with));
     let without = b.stmt(StatementKind::Enum(without));

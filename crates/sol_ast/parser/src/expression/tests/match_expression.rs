@@ -276,3 +276,29 @@ fn a_rest_pattern_must_be_last() {
         outcome.faults
     );
 }
+
+#[test]
+fn slice_patterns() {
+    for case in [
+        "[]",
+        "[a, b]",
+        "[first, ..rest]",
+        "[.., last]",
+        "[a, .., b]",
+        "[.Some(x), _]",
+    ] {
+        assert_eq!(
+            ok(&format!("match x {{ {case} => a }}")),
+            format!("x [{case} => a]")
+        );
+    }
+    let outcome = parse("match x { [.., a, ..] => 1 }");
+    assert!(
+        outcome
+            .faults
+            .iter()
+            .any(|fault| fault.contains("at most one")),
+        "{:?}",
+        outcome.faults
+    );
+}

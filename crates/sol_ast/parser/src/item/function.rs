@@ -1,9 +1,9 @@
 //! Functions, methods and their pieces (GRAMMAR 2.2, 2.3): visibility, modifiers, generics, parameters.
 
 use ast::{
-    BodyId, FaultKind, Function, FunctionKind, Generic, GenericType, InnerFunctionSignature,
-    Lifetime, Mutable, Parameter, ParameterThis, Spanned, StatementId, StatementKind, ThisType,
-    TypeModifier, TypeNode, Visibility,
+    BodyId, Contract, ContractKind, FaultKind, Function, FunctionKind, Generic, GenericType,
+    InnerFunctionSignature, Lifetime, Mutable, Parameter, ParameterThis, Spanned, StatementId,
+    StatementKind, ThisType, TypeModifier, TypeNode, Visibility,
 };
 use tokenizer::token::{
     Ident, TokenKind, internal_type::InternalType, keyword::Keyword, symbol::Symbol,
@@ -22,7 +22,7 @@ use crate::{
 
 pub(crate) use super::function_helpers::*;
 use super::implementation::impl_definition;
-use crate::leading_attributes;
+use crate::{StructLiterals, leading_attributes};
 
 /// A function that is not a method: `[vis] [mod] name [generics] (params) [type] [where] body`.
 pub(crate) fn function<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
@@ -148,6 +148,7 @@ pub(crate) fn signature_rest<'source, 'sinks, P: StatementHost<'source, 'sinks>>
         where_clause(parser, &mut generics)?;
     }
 
+    let contracts = contracts(parser)?;
     let kind = match receiver {
         Some(ty) => FunctionKind::Method { ty, this },
         None => FunctionKind::Normal,
@@ -163,8 +164,56 @@ pub(crate) fn signature_rest<'source, 'sinks, P: StatementHost<'source, 'sinks>>
         generics: Arr::from_vec(generics),
         parameters: Arr::from_vec(parameters),
         return_type,
+        contracts: Arr::from_vec(contracts),
         visibility,
     })
+}
+
+/// `requires cond`, `requires.debug cond` and `ensures cond`, one clause after the other (GRAMMAR 10.2). The
+/// words are contextual: a clause starts with one of them followed by neither `(` nor `:`.
+fn contracts<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
+    parser: &mut P,
+) -> AbortResult<Vec<Contract>> {
+    let mut all = vec![];
+    while let Some(kind) = contract_start(parser.cursor()) {
+        parser.cursor().bump();
+        if kind == ContractKind::RequiresDebug {
+            parser.cursor().bump(); // `.`
+            parser.cursor().bump(); // `debug`
+        }
+
+        let condition = parser.with_struct_literals(StructLiterals::Forbidden, expression)?;
+        all.push(Contract { kind, condition });
+    }
+
+    Ok(all)
+}
+
+/// The kind of the clause that starts at the cursor, if one does.
+fn contract_start(cursor: &mut FaultCursor) -> Option<ContractKind> {
+    let TokenKind::Ident(name) = cursor.kind().clone() else {
+        return None;
+    };
+
+    let kind = match name.as_str() {
+        "requires" => ContractKind::Requires,
+        "ensures" => ContractKind::Ensures,
+        _ => return None,
+    };
+
+    let next = cursor.nth(1).kind.clone();
+    if kind == ContractKind::Requires
+        && next == TokenKind::Symbol(Symbol::Dot)
+        && matches!(&cursor.nth(2).kind, TokenKind::Ident(word) if word.as_str() == "debug")
+    {
+        return Some(ContractKind::RequiresDebug);
+    }
+
+    let is_call_or_label = matches!(
+        next,
+        TokenKind::Symbol(Symbol::RoundOpen | Symbol::Colon | Symbol::Declare | Symbol::Assign)
+    );
+    (!is_call_or_label).then_some(kind)
 }
 
 /// `(crate)` or `(this)`, after `pub` or `mut`. `None` (nothing consumed) when the `(` is not one of those:
@@ -422,7 +471,7 @@ fn parameters<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
 }
 
 /// `name type` or `name type = default`
-fn parameter<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
+pub(crate) fn parameter<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     parser: &mut P,
 ) -> AbortResult<Parameter> {
     let attributes = Arr::from_vec(leading_attributes(parser)?);
@@ -547,6 +596,7 @@ fn cast_rest<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
         generics: Arr::from_vec(vec![]),
         parameters: Arr::from_vec(parameters),
         return_type: receiver,
+        contracts: Arr::new(),
         visibility,
     };
 
