@@ -36,7 +36,7 @@ pub fn collect_crate<'a>(
 ) -> (DefMap, Vec<CollectFault>) {
     let mut walker = Walker {
         krate,
-        builder: DefMapBuilder::new(krate.id, SharedStr::new(crate_name)),
+        builder: DefMapBuilder::new(krate.id(), SharedStr::new(crate_name)),
         methods: vec![],
     };
 
@@ -70,7 +70,7 @@ impl Walker<'_> {
         }
 
         for id in unit.file.items.iter() {
-            let Ok(statement) = self.krate.statements.get(*id) else {
+            let Ok(statement) = self.krate.statements().get(*id) else {
                 continue;
             };
 
@@ -164,7 +164,7 @@ impl Walker<'_> {
     }
 
     fn function(&mut self, id: ast::FunctionId, at: Place) {
-        let Ok(function) = self.krate.functions.get(id) else {
+        let Ok(function) = self.krate.functions().get(id) else {
             return;
         };
 

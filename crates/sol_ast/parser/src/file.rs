@@ -40,14 +40,13 @@ pub fn parse_file_as(
     factory: &mut SharedStrFactory,
 ) -> ast::Result<File> {
     // the fields are borrowed separately: the cursor writes faults while the parser fills the arenas
-    let ast::Crate {
+    let ast::CrateParts {
         expressions,
         statements,
         functions,
         bodies,
         faults,
-        ..
-    } = context.get_crate_mut(crate_id)?;
+    } = context.get_crate_mut(crate_id)?.parts_mut();
 
     let mut parser = FileParser {
         cursor: Cursor::new(source, file, factory, faults),

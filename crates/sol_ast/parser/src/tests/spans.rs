@@ -30,12 +30,12 @@ fn run(source: &str) -> Run {
     let krate = context.root_crate();
     Run {
         faults: krate
-            .faults
+            .faults()
             .iter()
             .map(|fault| (fault.kind.tag(), fault.span))
             .collect(),
         expressions: krate
-            .expressions
+            .expressions()
             .iter()
             .map(|(_, expression)| (expression.kind.clone(), expression.span))
             .collect(),

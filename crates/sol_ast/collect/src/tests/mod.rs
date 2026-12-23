@@ -143,7 +143,7 @@ pub(crate) fn collect_all(sources: &[(&str, &str)]) -> Collected {
             .unwrap_or_else(|fault| panic!("{path} does not parse: {fault:?}"));
         files.push((PathBuf::from(path), file));
     }
-    let parse_faults = &context.root_crate().faults;
+    let parse_faults = &context.root_crate().faults();
     assert!(parse_faults.is_empty(), "{parse_faults:?}");
 
     let units = files.iter().map(|(path, file)| crate::SourceUnit {

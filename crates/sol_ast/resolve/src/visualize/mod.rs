@@ -42,13 +42,13 @@ pub fn imports_to_code(
     for package in map.packages() {
         let in_package: Vec<&ImportResolution> = resolutions
             .iter()
-            .filter(|resolution| resolution.record.record(map).package == package.index)
+            .filter(|resolution| resolution.record.record(map).package == package.index())
             .collect();
         if in_package.is_empty() {
             continue;
         }
 
-        let names: Vec<&str> = package.names.iter().map(|name| &**name).collect();
+        let names: Vec<&str> = package.names().iter().map(|name| &**name).collect();
         let shown = if names.is_empty() {
             "(root)".to_string()
         } else {
@@ -57,7 +57,7 @@ pub fn imports_to_code(
         writer.newline();
         writer.write(&format!(
             "// package {} {}",
-            package.folder.display(),
+            package.folder().display(),
             shown
         ));
         writer.newline();
@@ -137,7 +137,7 @@ fn res_text(crates: &Crates, slot: Slot, res: Res) -> String {
             let crate_name = crate_name(crates, krate);
             let names = crates
                 .get(krate)
-                .map(|map| map.package(package).names.join("."))
+                .map(|map| map.package(package).names().join("."))
                 .unwrap_or_default();
             match names.is_empty() {
                 true => format!("package {crate_name}"),
@@ -145,7 +145,7 @@ fn res_text(crates: &Crates, slot: Slot, res: Res) -> String {
             }
         }
         Res::Definition(id) => match crates.definition(id) {
-            Some(definition) => format!("{} {}", slot_word(slot), definition.path),
+            Some(definition) => format!("{} {}", slot_word(slot), definition.path()),
             None => format!("{} {id:?}", slot_word(slot)),
         },
     }

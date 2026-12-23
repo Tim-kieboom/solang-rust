@@ -20,19 +20,19 @@ use crate::{
 /// A file that was read and parsed (it may still have faults, they are in the crate).
 #[derive(Debug, Clone)]
 pub struct ParsedFile {
-    pub id: FileId,
-    pub path: PathBuf,
+    pub(crate) id: FileId,
+    pub(crate) path: PathBuf,
     /// The package folder relative to the crate folder, see [`crate::SourceFile`].
-    pub package: PathBuf,
-    pub language: ast::Language,
-    pub source: Vec<u8>,
-    pub file: ast::File,
+    pub(crate) package: PathBuf,
+    pub(crate) language: ast::Language,
+    pub(crate) source: Vec<u8>,
+    pub(crate) file: ast::File,
 }
 
 /// Every file that could be read, in parse order.
 #[derive(Debug, Clone, Default)]
 pub struct ParsedCrate {
-    pub files: Vec<ParsedFile>,
+    pub(crate) files: Vec<ParsedFile>,
 }
 
 /// Finds and parses the crate in `crate_folder` of `file_system`: its `src/` and, in [`Mode::Test`], its `tests/`.
@@ -104,7 +104,7 @@ pub(crate) fn parse_crate_with(
             }),
             Err(fault) => {
                 if let Ok(krate) = context.get_crate_mut(crate_id) {
-                    krate.faults.push(fault);
+                    krate.push_fault(fault);
                 }
             }
         }
@@ -113,7 +113,38 @@ pub(crate) fn parse_crate_with(
     parsed
 }
 
+impl ParsedFile {
+    pub fn id(&self) -> FileId {
+        self.id
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// The package folder relative to the crate folder, see [`crate::SourceFile`].
+    pub fn package(&self) -> &Path {
+        &self.package
+    }
+
+    pub fn language(&self) -> ast::Language {
+        self.language
+    }
+
+    pub fn source(&self) -> &[u8] {
+        &self.source
+    }
+
+    pub fn file(&self) -> &ast::File {
+        &self.file
+    }
+}
+
 impl ParsedCrate {
+    pub fn files(&self) -> &[ParsedFile] {
+        &self.files
+    }
+
     fn report(&mut self, faults: &mut Vec<CompileFault>, kind: impl Into<DriverFaultKind>) {
         faults.push(DriverFault::new_error(kind, Span::new_error()).into());
     }

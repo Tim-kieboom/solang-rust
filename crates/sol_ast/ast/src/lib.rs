@@ -47,19 +47,19 @@ pub struct AstContext {
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Crate {
-    pub id: CrateId,
-    pub root: PackageId,
+    pub(crate) id: CrateId,
+    pub(crate) root: PackageId,
     /// The files of this crate, as ids into the context's [`SourceMap`].
-    pub files: Vec<FileId>,
-    pub packages: IdArena<PackageId, Package>,
+    pub(crate) files: Vec<FileId>,
+    pub(crate) packages: IdArena<PackageId, Package>,
 
-    pub expressions: IdArena<ExpressionId, Expression>,
-    pub statements: IdArena<StatementId, Statement>,
-    pub functions: IdArena<FunctionId, Function>,
-    pub types: IdArena<TypeNodeId, TypeNode>,
-    pub bodies: IdArena<BodyId, Body>,
+    pub(crate) expressions: IdArena<ExpressionId, Expression>,
+    pub(crate) statements: IdArena<StatementId, Statement>,
+    pub(crate) functions: IdArena<FunctionId, Function>,
+    pub(crate) types: IdArena<TypeNodeId, TypeNode>,
+    pub(crate) bodies: IdArena<BodyId, Body>,
 
-    pub faults: Vec<Fault>,
+    pub(crate) faults: Vec<Fault>,
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -276,7 +276,79 @@ impl<T> Spanned<T> {
     }
 }
 
+/// The parts of a [`Crate`] the parser fills while it reads a file, borrowed separately because the cursor
+/// writes faults while the parser allocates nodes. This is the only way to change a crate's nodes; after
+/// parsing, a crate is read through its accessors.
+pub struct CrateParts<'a> {
+    pub expressions: &'a mut IdArena<ExpressionId, Expression>,
+    pub statements: &'a mut IdArena<StatementId, Statement>,
+    pub functions: &'a mut IdArena<FunctionId, Function>,
+    pub bodies: &'a mut IdArena<BodyId, Body>,
+    pub faults: &'a mut Vec<Fault>,
+}
+
 impl Crate {
+    pub fn id(&self) -> CrateId {
+        self.id
+    }
+
+    pub fn root(&self) -> PackageId {
+        self.root
+    }
+
+    pub fn files(&self) -> &[FileId] {
+        &self.files
+    }
+
+    pub fn packages(&self) -> &IdArena<PackageId, Package> {
+        &self.packages
+    }
+
+    pub fn expressions(&self) -> &IdArena<ExpressionId, Expression> {
+        &self.expressions
+    }
+
+    pub fn statements(&self) -> &IdArena<StatementId, Statement> {
+        &self.statements
+    }
+
+    pub fn functions(&self) -> &IdArena<FunctionId, Function> {
+        &self.functions
+    }
+
+    pub fn types(&self) -> &IdArena<TypeNodeId, TypeNode> {
+        &self.types
+    }
+
+    pub fn bodies(&self) -> &IdArena<BodyId, Body> {
+        &self.bodies
+    }
+
+    pub fn faults(&self) -> &[Fault] {
+        &self.faults
+    }
+
+    /// Records a fault of this crate (the driver adds the ones that are not about a token or a node).
+    pub fn push_fault(&mut self, fault: Fault) {
+        self.faults.push(fault);
+    }
+
+    /// Hands the faults over to the driver, which keeps them with the other stages' faults.
+    pub fn take_faults(&mut self) -> Vec<Fault> {
+        std::mem::take(&mut self.faults)
+    }
+
+    /// The arenas the parser fills, see [`CrateParts`].
+    pub fn parts_mut(&mut self) -> CrateParts<'_> {
+        CrateParts {
+            expressions: &mut self.expressions,
+            statements: &mut self.statements,
+            functions: &mut self.functions,
+            bodies: &mut self.bodies,
+            faults: &mut self.faults,
+        }
+    }
+
     pub fn new(id: CrateId) -> Self {
         let mut this = Self {
             id,

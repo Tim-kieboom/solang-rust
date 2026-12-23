@@ -39,9 +39,9 @@ fn a_definition_is_found_through_its_crate() {
     let world = World::new();
 
     let max = world.crates.definition(world.max).expect("max");
-    assert_eq!(&*max.name, "max");
+    assert_eq!(&**max.name(), "max");
     let area = world.crates.definition(world.area).expect("area");
-    assert_eq!(&*area.name, "area");
+    assert_eq!(&**area.name(), "area");
 }
 
 #[test]

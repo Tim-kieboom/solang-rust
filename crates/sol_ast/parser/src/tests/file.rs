@@ -33,9 +33,13 @@ pub(super) fn parse_as(language: Language, source: &str) -> Parsed {
     let krate = context.root_crate();
     Parsed {
         code: file_to_code(krate, &file),
-        faults: krate.faults.iter().map(|fault| fault.kind.tag()).collect(),
+        faults: krate
+            .faults()
+            .iter()
+            .map(|fault| fault.kind.tag())
+            .collect(),
         literals: krate
-            .faults
+            .faults()
             .iter()
             .filter_map(|fault| match &fault.kind {
                 FaultKind::Token(TokenFaultKind::ParseNumber(error)) => Some(error.tag()),
@@ -98,7 +102,7 @@ fn imports_go_to_the_file_not_to_the_items() {
     let file = parse_file(source, FileId::ERROR, crate_id, &mut context, &mut factory).unwrap();
     assert_eq!(file.imports.len(), 3);
     assert_eq!(file.items.len(), 1);
-    assert!(context.root_crate().faults.is_empty());
+    assert!(context.root_crate().faults().is_empty());
 }
 
 #[test]
@@ -487,9 +491,9 @@ fn type_declarations_are_items_followed_by_their_methods() {
         b"struct S(a int)::{ f(&this) => 1 }\nunion U(A, B(int))\nenum E as u8 (X = 1, Y)\ng() {}";
     let file = parse_file(source, FileId::ERROR, crate_id, &mut context, &mut factory).unwrap();
     assert!(
-        context.root_crate().faults.is_empty(),
+        context.root_crate().faults().is_empty(),
         "{:?}",
-        context.root_crate().faults
+        context.root_crate().faults()
     );
     // struct, its method, union, enum, g
     assert_eq!(file.items.len(), 5);

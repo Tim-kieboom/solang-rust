@@ -126,10 +126,10 @@ impl<'crates> Resolver<'crates> {
                         earlier_member(map, &attached, &attachment.owner, definition)
                     {
                         let kind = ResolveFaultKind::DuplicateItem {
-                            name: definition.name.to_string().into_boxed_str(),
-                            first: Box::new(first.span),
+                            name: definition.name().to_string().into_boxed_str(),
+                            first: Box::new(first.span()),
                         };
-                        faults.push(ResolveFault::new_error(kind, definition.span).into());
+                        faults.push(ResolveFault::new_error(kind, definition.span()).into());
                         continue;
                     }
                     if let Some((standard_map, standard_attached)) = standard {
@@ -139,14 +139,14 @@ impl<'crates> Resolver<'crates> {
                             &attachment.owner,
                         );
                         if shadowed.iter().any(|standard_method| {
-                            standard_method.kind == definition.kind
-                                && standard_method.name == definition.name
+                            standard_method.kind() == definition.kind()
+                                && standard_method.name() == definition.name()
                         }) {
                             let kind = ResolveFaultKind::ShadowsStandardMethod {
                                 receiver: receiver.into_boxed_str(),
-                                name: definition.name.to_string().into_boxed_str(),
+                                name: definition.name().to_string().into_boxed_str(),
                             };
-                            faults.push(ResolveFault::new_warning(kind, definition.span).into());
+                            faults.push(ResolveFault::new_warning(kind, definition.span()).into());
                         }
                     }
                     attached.push(attachment);
@@ -184,7 +184,7 @@ impl<'crates> Resolver<'crates> {
             .copied()
             .chain(attached.members_of(owner))
             .filter_map(|id| standard.definition(id))
-            .filter(|member| matches!(member.kind, DefKind::Method | DefKind::Cast))
+            .filter(|member| matches!(member.kind(), DefKind::Method | DefKind::Cast))
             .collect()
     }
 
@@ -203,14 +203,14 @@ impl<'crates> Resolver<'crates> {
         let may_extend = own_type
             || &**map.crate_name() == STANDARD_CRATE
             || matches!(
-                definition.visibility,
+                definition.visibility(),
                 Visibility::Private | Visibility::PubCrate
             );
         if !may_extend {
             let kind = ResolveFaultKind::OrphanMethod {
                 receiver: label.into_boxed_str(),
             };
-            return Err(ResolveFault::new_error(kind, definition.span));
+            return Err(ResolveFault::new_error(kind, definition.span()));
         }
 
         Ok((
@@ -231,8 +231,8 @@ impl<'crates> Resolver<'crates> {
     ) -> Result<Receiver, ResolveFault> {
         let home = Home {
             map,
-            package: definition.package,
-            file: definition.file,
+            package: definition.package(),
+            file: definition.file(),
         };
         self.owner_in(map.krate(), definition, home, receiver, 0)
     }
@@ -262,7 +262,7 @@ impl<'crates> Resolver<'crates> {
                     let kind = ResolveFaultKind::UnresolvedType {
                         name: "this receiver".into(),
                     };
-                    ResolveFault::new_error(kind, definition.span)
+                    ResolveFault::new_error(kind, definition.span())
                 })?;
                 Ok(Receiver {
                     owner: Owner::Structural(text.clone().into()),
@@ -287,7 +287,7 @@ impl<'crates> Resolver<'crates> {
             file: home.file,
         };
         let found = self
-            .lookup_name(&viewer, Slot::Type, name, definition.span)?
+            .lookup_name(&viewer, Slot::Type, name, definition.span())?
             .and_then(|res| match res {
                 Res::Definition(id) => self.crates.definition(id).map(|found| (id, found)),
                 _ => None,
@@ -295,17 +295,17 @@ impl<'crates> Resolver<'crates> {
 
         let unresolved = || {
             let kind = ResolveFaultKind::UnresolvedType { name: name.into() };
-            ResolveFault::new_error(kind, definition.span)
+            ResolveFault::new_error(kind, definition.span())
         };
         let Some((id, found)) =
-            found.filter(|(_, found)| found.kind.namespace() == Some(Namespace::Type))
+            found.filter(|(_, found)| found.kind().namespace() == Some(Namespace::Type))
         else {
             return Err(unresolved());
         };
 
         // a plain alias is the type it names, so the orphan rule is judged on that one (GRAMMAR 2.3, O148);
         // a `distinct` type is a type of its own crate. A structural target has no name to attach to here.
-        if found.kind == DefKind::TypeAlias
+        if found.kind() == DefKind::TypeAlias
             && let Some(target) = self
                 .crates
                 .get(id.krate)
@@ -319,15 +319,15 @@ impl<'crates> Resolver<'crates> {
             let map = self.crates.get(id.krate).ok_or_else(unresolved)?;
             let alias_home = Home {
                 map,
-                package: found.package,
-                file: found.file,
+                package: found.package(),
+                file: found.file(),
             };
             return self.owner_in(member_krate, definition, alias_home, &target.ty, depth + 1);
         }
 
         Ok(Receiver {
             owner: Owner::Definition(id),
-            label: found.name.to_string(),
+            label: found.name().to_string(),
             own_type: id.krate == member_krate,
         })
     }
@@ -355,7 +355,7 @@ const MAX_ALIAS_DEPTH: usize = 16;
 
 /// The receiver of a member as its path has it: `[]u8` for `app.[]u8::head`.
 fn receiver_text(definition: &Definition) -> Option<String> {
-    let segments = &definition.path.segments;
+    let segments = &definition.path().segments;
     segments
         .len()
         .checked_sub(2)
@@ -374,7 +374,7 @@ fn earlier_member<'map>(
     owner: &Owner,
     definition: &Definition,
 ) -> Option<&'map Definition> {
-    if definition.kind == DefKind::Cast {
+    if definition.kind() == DefKind::Cast {
         return None;
     }
 
@@ -387,8 +387,8 @@ fn earlier_member<'map>(
         .chain(attached.members_of(owner))
         .filter_map(|id| map.definition(id))
         .find(|member| {
-            member.id != definition.id
-                && member.name == definition.name
-                && !matches!(member.kind, DefKind::Cast | DefKind::Field)
+            member.id() != definition.id()
+                && member.name() == definition.name()
+                && !matches!(member.kind(), DefKind::Cast | DefKind::Field)
         })
 }

@@ -120,19 +120,56 @@ pub struct NewDefinition {
 
 #[derive(Debug, Clone)]
 pub struct Definition {
-    pub id: DefId,
-    pub kind: DefKind,
-    pub name: SharedStr,
-    pub visibility: Visibility,
-    pub package: PackageIndex,
-    pub file: FileId,
-    pub span: Span,
+    pub(crate) id: DefId,
+    pub(crate) kind: DefKind,
+    pub(crate) name: SharedStr,
+    pub(crate) visibility: Visibility,
+    pub(crate) package: PackageIndex,
+    pub(crate) file: FileId,
+    pub(crate) span: Span,
     /// The definition a member belongs to (the struct of a field, the trait of a trait method).
-    pub parent: Option<DefId>,
-    pub path: DefPath,
+    pub(crate) parent: Option<DefId>,
+    pub(crate) path: DefPath,
 }
 
 impl Definition {
+    pub fn id(&self) -> DefId {
+        self.id
+    }
+
+    pub fn kind(&self) -> DefKind {
+        self.kind
+    }
+
+    pub fn name(&self) -> &SharedStr {
+        &self.name
+    }
+
+    pub fn visibility(&self) -> Visibility {
+        self.visibility
+    }
+
+    pub fn package(&self) -> PackageIndex {
+        self.package
+    }
+
+    pub fn file(&self) -> FileId {
+        self.file
+    }
+
+    pub fn span(&self) -> Span {
+        self.span
+    }
+
+    /// The definition a member belongs to (the struct of a field, the trait of a trait method).
+    pub fn parent(&self) -> Option<DefId> {
+        self.parent
+    }
+
+    pub fn path(&self) -> &DefPath {
+        &self.path
+    }
+
     /// No modifier means the package (every file of the folder), `pub(crate)` the crate and `pub` everyone
     /// (GRAMMAR 2: there is no file level). `PubThis` is the leftover of `pub(this)` (O132) and means the package
     /// too. Package indexes only mean something inside one crate, so a viewer of another crate sees `pub` items

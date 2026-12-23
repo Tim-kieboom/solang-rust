@@ -133,7 +133,7 @@ impl Compiler {
         let parser_faults = self
             .ast_context
             .get_crate_mut(krate)
-            .map(|krate| std::mem::take(&mut krate.faults))
+            .map(|krate| krate.take_faults())
             .unwrap_or_default();
         self.faults
             .extend(parser_faults.into_iter().map(CompileFault::from));

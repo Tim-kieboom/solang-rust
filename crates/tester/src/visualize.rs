@@ -44,11 +44,11 @@ pub fn resolve(
 /// Every file, one after the other, each behind a `// file` line with its package and path.
 pub fn ast(out: &Path, parsed: &compiler::ParsedCrate, context: &AstContext) -> CompileResult {
     let mut code = String::new();
-    for parsed_file in &parsed.files {
+    for parsed_file in parsed.files() {
         code.push_str(&file_header(parsed_file));
         code.push_str(&ast::visualize::file_to_code(
             context.root_crate(),
-            &parsed_file.file,
+            parsed_file.file(),
         ));
         code.push('\n');
     }
@@ -65,9 +65,9 @@ pub fn tokens(
 ) -> CompileResult {
     let mut faults: Vec<compiler::CompileFault> = vec![];
     let mut token_dump = String::new();
-    for parsed_file in &parsed.files {
+    for parsed_file in parsed.files() {
         token_dump.push_str(&file_header(parsed_file));
-        let list = tokenizer::tokens(&parsed_file.source, parsed_file.id, factory, &mut faults);
+        let list = tokenizer::tokens(parsed_file.source(), parsed_file.id(), factory, &mut faults);
         token_dump.push_str(&tokenizer::visualize::tokens_to_code(&list));
         token_dump.push('\n');
     }
@@ -80,8 +80,8 @@ pub fn tokens(
 fn file_header(parsed_file: &compiler::ParsedFile) -> String {
     format!(
         "// file {} (package {})\n",
-        parsed_file.path.display(),
-        parsed_file.package.display()
+        parsed_file.path().display(),
+        parsed_file.package().display()
     )
 }
 

@@ -50,9 +50,9 @@ fn the_files_of_std_are_known_to_the_crate_of_std() {
     let standard = compiler.load_standard().expect("loads");
 
     let krate = compiler.ast_context().get_crate(standard).expect("crate");
-    assert!(krate.files.len() >= 2);
+    assert!(krate.files().len() >= 2);
     assert_eq!(
-        compiler.ast_context().root_crate().files.len(),
+        compiler.ast_context().root_crate().files().len(),
         0,
         "the crate that is compiled does not get them"
     );
@@ -169,7 +169,7 @@ fn a_file_id_names_one_file_in_std_and_in_the_crate_that_is_compiled() {
     let parsed = compiler.parse_with(Path::new("<crate>"), &file_system);
 
     let context = compiler.ast_context();
-    let std_files = &context.get_crate(standard).expect("std").files;
+    let std_files = &context.get_crate(standard).expect("std").files();
     let own_files: Vec<_> = parsed.files.iter().map(|file| file.id).collect();
     assert!(!std_files.is_empty() && !own_files.is_empty());
     for id in &own_files {

@@ -296,7 +296,7 @@ fn a_parsed_crate_is_collected_with_its_packages_and_faults() {
     let paths: Vec<String> = map
         .definitions()
         .iter()
-        .map(|definition| definition.path.to_string())
+        .map(|definition| definition.path().to_string())
         .collect();
     assert_eq!(
         paths,
@@ -358,5 +358,12 @@ fn the_faults_of_the_parser_are_kept_in_the_compiler_only() {
     let outcome = run(&krate, Mode::Normal);
 
     assert!(!outcome.faults().is_empty());
-    assert!(outcome.compiler.ast_context.root_crate().faults.is_empty());
+    assert!(
+        outcome
+            .compiler
+            .ast_context
+            .root_crate()
+            .faults()
+            .is_empty()
+    );
 }

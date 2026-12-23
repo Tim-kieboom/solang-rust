@@ -14,10 +14,10 @@ pub struct PackageIndex(pub(crate) u32);
 
 #[derive(Debug, Clone)]
 pub struct Package {
-    pub index: PackageIndex,
-    pub folder: PathBuf,
+    pub(crate) index: PackageIndex,
+    pub(crate) folder: PathBuf,
     /// The folder names below the root package: empty for `src`, `[net]` for `src/net`.
-    pub names: Vec<SharedStr>,
+    pub(crate) names: Vec<SharedStr>,
 }
 
 /// Who is asking: what a name can be seen from is decided by the file, the package and the crate.
@@ -90,6 +90,21 @@ pub struct DefMap {
     pub(crate) names: HashMap<NameKey, HashMap<SharedStr, Vec<DefId>>>,
     pub(crate) members: HashMap<DefId, Vec<DefId>>,
     pub(crate) aliases: HashMap<DefId, AliasTarget>,
+}
+
+impl Package {
+    pub fn index(&self) -> PackageIndex {
+        self.index
+    }
+
+    pub fn folder(&self) -> &Path {
+        &self.folder
+    }
+
+    /// The folder names below the root package: empty for `src`, `[net]` for `src/net`.
+    pub fn names(&self) -> &[SharedStr] {
+        &self.names
+    }
 }
 
 impl DefMap {

@@ -77,7 +77,7 @@ fn run(compiler: &mut Compiler, package: &str) -> CompileResult {
 
     println!(
         "{} files parsed, {} definitions collected, {} faults",
-        parsed.files.len(),
+        parsed.files().len(),
         def_map.definitions().len(),
         compiler.faults().len()
     );

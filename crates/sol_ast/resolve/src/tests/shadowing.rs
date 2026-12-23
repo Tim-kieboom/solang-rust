@@ -98,7 +98,7 @@ fn the_warning_is_at_the_declaration() {
         "abs",
     );
 
-    let declared = crates.definition(method).expect("defined").span;
+    let declared = crates.definition(method).expect("defined").span();
     assert_eq!(faults[0].span, declared);
 }
 

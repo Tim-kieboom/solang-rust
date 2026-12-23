@@ -326,7 +326,7 @@ fn the_fault_is_at_the_member() {
 
     let (_attached, faults) = attach(&crates, s.krate);
 
-    let at = crates.definition(member).expect("defined").span;
+    let at = crates.definition(member).expect("defined").span();
     assert_eq!(faults[0].span, at);
 }
 
@@ -492,7 +492,7 @@ fn a_structural_receiver_follows_the_same_rule() {
     assert_eq!(faults.len(), 1);
     assert_eq!(
         faults[0].span,
-        crates.definition(public).expect("defined").span
+        crates.definition(public).expect("defined").span()
     );
     assert_eq!(
         attached.members_of(&Owner::Structural("[]u8".into())),

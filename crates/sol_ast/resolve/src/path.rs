@@ -255,7 +255,7 @@ impl<'a> Resolver<'a> {
             let Some(definition) = map.definition(current) else {
                 break;
             };
-            if !has_path_members(definition.kind) {
+            if !has_path_members(definition.kind()) {
                 break;
             }
 
@@ -268,10 +268,10 @@ impl<'a> Resolver<'a> {
                 .iter()
                 .chain(&attached)
                 .filter_map(|id| self.crates.definition(*id))
-                .filter(|member| is_path_member(member.kind) && member.name == segment.name)
+                .filter(|member| is_path_member(member.kind()) && *member.name() == segment.name)
                 .collect();
             // a variant is a value of the enum, so it wins over a method of the same name
-            candidates.sort_by_key(|member| member.kind != DefKind::Variant);
+            candidates.sort_by_key(|member| member.kind() != DefKind::Variant);
 
             let Some(first) = candidates.first() else {
                 break;
@@ -279,13 +279,13 @@ impl<'a> Resolver<'a> {
             let Some(visible) = candidates.iter().find(|member| member.is_visible_to(from)) else {
                 return Err(fault(
                     ResolveFaultKind::PrivateItem {
-                        name: first.name.to_string().into_boxed_str(),
+                        name: first.name().to_string().into_boxed_str(),
                     },
                     segment.span,
                 ));
             };
 
-            current = visible.id;
+            current = visible.id();
             used += 1;
         }
 
