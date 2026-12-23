@@ -1,4 +1,4 @@
-use tokenizer::token::{Literal, NumberValue, StringKind, SuffixedNumber};
+use vocab::{Literal, NumberValue, StringKind, SuffixedNumber};
 
 use crate::visualize::{Visualize, Visualizer};
 

@@ -1,11 +1,12 @@
 //! Attributes and doc comments (GRAMMAR 5.11). The parser does not interpret them: the arguments are the
 //! tokens between the parentheses.
 
-use tokenizer::token::{Doc, DocKind, Literal, LiteralString, Token, TokenKind};
+use tokenizer::token::{Doc, Token, TokenKind};
 use utils::{
     collections::{array::Arr, shared_str::SharedStr},
     span::Span,
 };
+use vocab::{DocKind, Literal, LiteralString};
 
 /// `#[name]`, `#[name(args)]` or, with `inner`, `#![name(args)]`.
 ///

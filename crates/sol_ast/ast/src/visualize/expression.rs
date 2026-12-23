@@ -314,7 +314,7 @@ impl Visualizer<'_> {
     }
 
     /// The `{..}` of a variant chain block, with its explicit payload name (`{x => ..}`) when it has one.
-    fn variant_block(&mut self, binding: Option<&tokenizer::token::Ident>, body: crate::BodyId) {
+    fn variant_block(&mut self, binding: Option<&vocab::Ident>, body: crate::BodyId) {
         let statements: Vec<_> = match self.krate.bodies.get(body) {
             Ok(body) => body.statements.iter().copied().collect(),
             Err(_) => return self.unprinted(&format!("missing {body:?}")),
@@ -353,7 +353,7 @@ impl Visualizer<'_> {
     /// The `{..}` of a closure: `{it.f()}` without parameters, `{a, b => ..}` with them, `{=> ..}` with none.
     fn closure_block(
         &mut self,
-        weak: &[tokenizer::token::Ident],
+        weak: &[vocab::Ident],
         params: Option<&[crate::DeclarePattern]>,
         body: crate::BodyId,
     ) {

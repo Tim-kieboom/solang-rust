@@ -1,8 +1,8 @@
 //! Type declarations: `struct`, `union` and `enum` (GRAMMAR 2.6 - 2.8). Their methods (`)::{ ... }`) are
 //! ordinary method functions that follow the declaration in the item list.
 
-use tokenizer::token::Ident;
 use utils::collections::array::Arr;
+use vocab::Ident;
 
 use crate::{
     AliasKind, Attribute, BodyId, Constness, ExpressionId, FunctionSignature, Generic,

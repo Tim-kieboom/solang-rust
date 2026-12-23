@@ -1,9 +1,10 @@
 use std::sync::Arc;
 
-use tokenizer::token::{Ident, symbol::Symbol};
+use tokenizer::token::symbol::Symbol;
 use utils::{
     bitflags, collections::array::Arr, define_str_enum, define_symbols, impl_sol_ids, span::Span,
 };
+use vocab::Ident;
 
 use crate::{
     Attribute, BinaryOperatorKind, BodyId, EnumDeclaration, ExpressionId, ImplDeclaration,

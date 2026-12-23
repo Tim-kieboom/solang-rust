@@ -11,6 +11,7 @@ This repository is the sol compiler, written in Rust (edition 2024).
 | path | holds |
 |---|---|
 | `crates/tokenizer` | the lexer and tokens |
+| `crates/vocab` | the words the lexer and the later stages share: `Ident`, `Literal`, `InternalType`, `DocKind` (collect and resolve depend on this, not on the tokenizer) |
 | `crates/sol_ast/ast` | the syntax tree |
 | `crates/sol_ast/parser` | the parser; its tests are in `src/tests/` |
 | `crates/sol_ast/collect` | the `DefMap`: every definition of a crate, by package and namespace |

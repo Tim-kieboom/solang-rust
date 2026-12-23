@@ -1,7 +1,7 @@
 //! Lifetimes (GRAMMAR 3.1) and loop labels (5.17): both are the `'name` token.
 
-use tokenizer::token::Ident;
 use utils::collections::array::Arr;
+use vocab::Ident;
 
 /// `'a`, `'_` or `'static`: the name is written without the quote.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

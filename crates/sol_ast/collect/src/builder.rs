@@ -4,8 +4,8 @@ use std::{
 };
 
 use ast::{CrateId, Import, ImportRoot, ImportTarget, TypeNode};
-use tokenizer::token::Ident;
 use utils::{collections::shared_str::SharedStr, fault::Faultable, span::FileId};
+use vocab::Ident;
 
 use crate::{
     AliasTarget, ClashingDeclaration, CollectFault, CollectFaultKind, DefId, DefKind, DefMap,

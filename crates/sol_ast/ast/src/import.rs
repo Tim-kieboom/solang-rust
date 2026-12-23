@@ -1,4 +1,4 @@
-use tokenizer::token::Ident;
+use vocab::Ident;
 
 use crate::{Attribute, Visibility};
 use utils::{collections::array::Arr, span::Span};

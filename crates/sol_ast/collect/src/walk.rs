@@ -10,11 +10,11 @@ use ast::{
     Crate, DeclareKind, DeclarePattern, File, FunctionKind, FunctionSignature, StatementKind,
     TypeModifier, TypeNode, Visibility, visualize::Visualizer,
 };
-use tokenizer::token::Ident;
 use utils::{
     collections::shared_str::SharedStr,
     span::{FileId, Span},
 };
+use vocab::Ident;
 
 use crate::{
     CollectFault, DefId, DefKind, DefMap, DefMapBuilder, Namespace, NewDefinition, PackageIndex,

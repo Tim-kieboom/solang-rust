@@ -1,4 +1,4 @@
-use tokenizer::token::{Ident, internal_type::InternalType};
+use vocab::{Ident, InternalType};
 
 use crate::{Asyncness, Lifetime, Mutable};
 use utils::{

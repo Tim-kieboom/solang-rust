@@ -3,8 +3,8 @@ use ast::{
     Visibility::{Private, Pub, PubCrate, PubThis},
 };
 use collect::DefKind;
-use tokenizer::token::internal_type::InternalType;
 use utils::collections::shared_str::SharedStr;
+use vocab::InternalType;
 
 use super::another_crate;
 use super::lab::{

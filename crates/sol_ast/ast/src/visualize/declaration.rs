@@ -183,11 +183,7 @@ impl Visualize<Visualizer<'_>> for UnionDeclaration {
 }
 
 /// ` holds fs, clock` and one `invariant` line each, after the `)` of a struct or enum.
-fn declaration_tail(
-    v: &mut Visualizer<'_>,
-    holds: &[tokenizer::token::Ident],
-    invariants: &[Invariant],
-) {
+fn declaration_tail(v: &mut Visualizer<'_>, holds: &[vocab::Ident], invariants: &[Invariant]) {
     for (index, kind) in holds.iter().enumerate() {
         v.write(if index == 0 { " holds " } else { ", " });
         v.write(kind.as_str());

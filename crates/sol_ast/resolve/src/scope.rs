@@ -10,8 +10,8 @@ use std::collections::HashSet;
 
 use ast::{CrateId, Import, ImportRoot, ImportTarget, Visibility};
 use collect::{DefMap, ImportRecord, Namespace, PackageIndex, Viewer};
-use tokenizer::token::Ident;
 use utils::{collections::shared_str::SharedStr, fault::Faultable, span::Span};
+use vocab::Ident;
 
 use crate::{
     BindingResolution, Crates, ImportIndex, ImportResolution, Res, ResolveFault, ResolveFaultKind,

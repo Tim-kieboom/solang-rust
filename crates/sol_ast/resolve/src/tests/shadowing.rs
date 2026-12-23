@@ -6,8 +6,8 @@ use ast::{
     Visibility::{Private, Pub},
 };
 use collect::{DefId, DefKind, DefMap};
-use tokenizer::token::internal_type::InternalType;
 use utils::{collections::shared_str::SharedStr, fault::FaultMode};
+use vocab::InternalType;
 
 use super::another_crate;
 use super::lab::{Lab, crates_of, standard_with};

@@ -1,5 +1,5 @@
-use tokenizer::token::{Ident, Literal};
 use utils::{Precedence, collections::array::Arr, define_str_enum, impl_sol_ids, span::Span};
+use vocab::{Ident, Literal};
 
 use crate::{
     Asyncness, Capture, DeclarePattern, IsKind, Lifetime, Mutable, RangeKind, RestMarker, Spanned,

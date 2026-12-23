@@ -1,9 +1,9 @@
 use ast::{Import, ImportItem, ImportRoot, ImportTarget, Visibility};
-use tokenizer::token::Ident;
 use utils::{
     collections::{array::Arr, shared_str::SharedStr},
     span::{FileId, Span},
 };
+use vocab::Ident;
 
 use super::{Fixture, NewDefinitionExt, definition, line};
 use crate::{ClashingDeclaration, CollectFaultKind, DefKind};

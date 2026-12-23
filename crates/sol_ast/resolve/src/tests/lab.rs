@@ -7,11 +7,11 @@ use ast::{
     AstContext, CrateId, Import, ImportItem, ImportRoot, ImportTarget, TypeNode, Visibility,
 };
 use collect::{DefId, DefKind, DefMap, DefMapBuilder, NewDefinition, PackageIndex, Viewer};
-use tokenizer::token::Ident;
 use utils::{
     collections::{array::Arr, shared_str::SharedStr},
     span::FileId,
 };
+use vocab::Ident;
 
 use super::line;
 use crate::Crates;
