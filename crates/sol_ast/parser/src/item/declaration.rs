@@ -552,11 +552,13 @@ fn trait_method<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     parser: &mut P,
     receiver: &TypeNode,
 ) -> AbortResult<TraitMethod> {
+    let attributes = Arr::from_vec(leading_attributes(parser)?);
     let start = parser.cursor().span();
     let visibility = visibility(parser.cursor())?;
     let modifier = function_modifier(parser.cursor());
     let name = expect_ident(parser.cursor())?;
     let mut signature = signature_rest(parser, visibility, modifier, name, Some(receiver.clone()))?;
+    signature.attributes = attributes;
 
     let cursor = parser.cursor();
     let body = if cursor.at_symbol(Symbol::CurlyOpen) {

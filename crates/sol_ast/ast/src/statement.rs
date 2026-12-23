@@ -107,6 +107,8 @@ pub struct GenericType {
     pub bounds: Arr<TypeNode>,
     /// `T: 'a`: every reference inside `T` outlives `'a`
     pub lifetime_bounds: Arr<Lifetime>,
+    /// `<R = This>`: the type used when none is given (GRAMMAR 3.1)
+    pub default: Option<TypeNode>,
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]

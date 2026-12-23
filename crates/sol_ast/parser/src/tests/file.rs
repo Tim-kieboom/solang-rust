@@ -983,3 +983,34 @@ fn a_public_group_import_makes_every_path_public() {
 fn a_visibility_on_an_import_must_be_followed_by_a_path() {
     assert_fault("pub import", "InvalidInImport");
 }
+
+#[test]
+fn a_generic_parameter_may_have_a_default() {
+    let code = ok("pub trait PartialEq<Right = This> {\n eq(&this, other &Right) bool\n}");
+    assert!(code.contains("PartialEq<Right = This>"), "{code}");
+    let code = ok("struct Pair<A, B = A>(a A, b B)");
+    assert!(code.contains("Pair<A, B = A>"), "{code}");
+    let code = ok("f<T: Display = int>(v T) {}");
+    assert!(code.contains("<T: Display = int>"), "{code}");
+    assert!(!faults_of("struct S<T =>(a T)").is_empty());
+}
+
+#[test]
+fn trait_methods_take_attributes() {
+    let code = ok(
+        "pub trait P {\n eq(&this, o &int) bool\n #[inline]\n ne(&this, o &int) bool => !this.eq(o)\n}",
+    );
+    assert!(code.contains("#[inline]"), "{code}");
+    let code = ok("Data::{\n #[inline]\n pub len(this) uint => 1\n}");
+    assert!(code.contains("#[inline]"), "{code}");
+}
+
+#[test]
+fn an_operator_attribute_binds_a_trait_method() {
+    // GRAMMAR 5.15 (O143): two attributes on one line, one with a string argument
+    let code = ok(
+        "pub trait PartialOrd<Right = This> {\n partialCmp(&this, other &Right) ?Ordering\n #[inline] #[operator(\"<\")]\n lt(&this, other &Right) bool => this.partialCmp(other) is Some(.Less)\n}",
+    );
+    assert!(code.contains("#[operator(\"<\")]"), "{code}");
+    assert!(code.contains("#[inline]"), "{code}");
+}

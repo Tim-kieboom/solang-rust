@@ -301,10 +301,17 @@ pub(crate) fn generics_definition<'source, 'sinks, P: StatementHost<'source, 'si
             (vec![], vec![])
         };
 
+        let default = if parser.cursor().eat_symbol(Symbol::Assign) {
+            Some(ty(parser)?)
+        } else {
+            None
+        };
+
         Ok(Generic::Type(GenericType {
             name,
             bounds: Arr::from(bounds),
             lifetime_bounds: Arr::from(lifetime_bounds),
+            default,
         }))
     })?;
 
@@ -509,6 +516,16 @@ pub(crate) fn parameter<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
 }
 
 pub(crate) fn method_block_member<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
+    parser: &mut P,
+    receiver: &TypeNode,
+) -> AbortResult<StatementId> {
+    let attributes = leading_attributes(parser)?;
+    let member = method_block_item(parser, receiver)?;
+    parser.add_attributes(member, attributes);
+    Ok(member)
+}
+
+fn method_block_item<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     parser: &mut P,
     receiver: &TypeNode,
 ) -> AbortResult<StatementId> {

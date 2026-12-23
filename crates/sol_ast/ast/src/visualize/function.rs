@@ -121,9 +121,14 @@ impl Visualize<Visualizer<'_>> for Generic {
                 name,
                 bounds,
                 lifetime_bounds,
+                default,
             }) => {
                 v.write(name.as_str());
                 v.bounds(&bounds, &lifetime_bounds);
+                if let Some(default) = default {
+                    v.write(" = ");
+                    v.ty(default);
+                }
             }
             Generic::Lifetime(lifetime) => {
                 v.write("'");

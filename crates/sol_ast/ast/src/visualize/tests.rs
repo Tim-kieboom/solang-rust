@@ -737,6 +737,7 @@ fn function_generics_print_lifetimes_before_type_parameters() {
             name: b.ident("T"),
             bounds: Arr::from_vec(vec![TypeNode::Custom(SharedStr::new("Display"))]),
             lifetime_bounds: Arr::from_vec(vec![b.lifetime("a")]),
+            default: None,
         })]);
     });
 
@@ -755,6 +756,7 @@ fn a_type_parameter_with_only_a_lifetime_bound_prints_it() {
             name: b.ident("T"),
             bounds: Arr::new(),
             lifetime_bounds: Arr::from_vec(vec![b.lifetime("static")]),
+            default: None,
         })]);
     });
 
