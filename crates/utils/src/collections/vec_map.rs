@@ -89,8 +89,8 @@ impl<I: VecMapIndex, T> VecMap<I, T> {
         self.vec.clear();
     }
 
-    /// Returns the current length of the internal vector (including `None` entries).
-    pub fn cap(&self) -> usize {
+    /// The number of slots, empty ones included (one past the highest index ever inserted). Not a capacity.
+    pub fn slots(&self) -> usize {
         self.vec.len()
     }
 
@@ -134,7 +134,7 @@ impl<I: VecMapIndex, T> VecMap<I, T> {
         }
     }
 
-    /// Returns a mutable reference to the value at the given index, if present.
+    /// Returns a shared reference to the value at the given index, inserting the default first if there is none.
     pub fn get_or_default(&mut self, index: I) -> &T
     where
         T: Default,
@@ -168,16 +168,6 @@ impl<I: VecMapIndex, T> VecMap<I, T> {
         self.vec[index.index()]
             .as_mut()
             .expect("entry in VecMap::get_mut_or_default should be Some(_)")
-    }
-
-    /// Extends this map by inserting multiple `(index, value)` pairs from an iterator.
-    pub fn extend<Iter>(&mut self, vec: Iter)
-    where
-        Iter: Iterator<Item = (I, T)>,
-    {
-        for (index, value) in vec {
-            self.insert(index, value);
-        }
     }
 
     /// Removes and returns the value at the specified index, if present.
@@ -457,5 +447,14 @@ where
             vecmap.insert(idx, value);
         }
         Ok(vecmap)
+    }
+}
+
+/// Inserts every `(index, value)` pair, replacing what is at an index already.
+impl<I: VecMapIndex, T> Extend<(I, T)> for VecMap<I, T> {
+    fn extend<Iter: IntoIterator<Item = (I, T)>>(&mut self, pairs: Iter) {
+        for (index, value) in pairs {
+            self.insert(index, value);
+        }
     }
 }

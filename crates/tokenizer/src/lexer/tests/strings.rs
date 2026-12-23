@@ -355,3 +355,14 @@ fn a_fault_is_not_reported_twice_after_an_unterminated_string_rewinds() {
         .count();
     assert_eq!(nul, 1);
 }
+
+#[test]
+fn a_hex_escape_stops_at_the_closing_quote() {
+    // `"\x" b`: one fault for the escape, and the string still ends at its quote, so `b` is lexed after it
+    let faults = lex_faults(r#""\x" b"#);
+    assert_eq!(faults.len(), 1);
+    assert!(matches!(
+        faults[0].kind,
+        TokenFaultKind::ParseNumber(ParseError::UnexpectedEndEscapeInString)
+    ));
+}

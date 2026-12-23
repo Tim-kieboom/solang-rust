@@ -222,3 +222,34 @@ fn std_loaded_twice_is_a_fault_and_the_first_one_stays() {
         Some(first)
     );
 }
+
+/// A new file under `standard/` that is not in the list of `standard.rs` would be silently left out of `std`.
+#[test]
+fn the_embedded_list_of_std_files_is_the_folder() {
+    fn walk(folder: &std::path::Path, base: &std::path::Path, found: &mut Vec<String>) {
+        for entry in std::fs::read_dir(folder).expect("readable folder") {
+            let path = entry.expect("entry").path();
+            if path.is_dir() {
+                walk(&path, base, found);
+            } else if path
+                .extension()
+                .is_some_and(|ext| ext == "sol" || ext == "gol")
+            {
+                let relative = path.strip_prefix(base).expect("inside the base");
+                found.push(relative.to_string_lossy().replace('\\', "/"));
+            }
+        }
+    }
+
+    let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("standard");
+    let mut on_disk = vec![];
+    walk(&base, &base, &mut on_disk);
+    on_disk.sort();
+
+    let mut listed: Vec<String> = crate::standard::file_paths()
+        .into_iter()
+        .map(String::from)
+        .collect();
+    listed.sort();
+    assert_eq!(listed, on_disk);
+}

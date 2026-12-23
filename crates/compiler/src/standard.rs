@@ -41,6 +41,12 @@ const FILES: [(&str, &str); 9] = [
     ),
 ];
 
+/// The paths (below the crate folder) of the embedded files, in the order of [`FILES`].
+#[cfg(test)]
+pub(crate) fn file_paths() -> Vec<&'static str> {
+    FILES.iter().map(|(path, _)| *path).collect()
+}
+
 pub(crate) fn standard_file_system() -> MemoryFileSystem {
     let mut file_system = MemoryFileSystem::new();
     for (path, source) in FILES {

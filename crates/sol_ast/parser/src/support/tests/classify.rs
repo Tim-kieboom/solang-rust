@@ -401,7 +401,6 @@ fn skip_type_covers_every_type_the_parser_starts() {
 /// token of every type, and on tokens that are no type.
 #[test]
 fn starts_type_agrees_with_skip_type() {
-    // `async Fn(..)` starts with a keyword `starts_type` does not know: known gap, see TODO.md
     for ty in [
         "int",
         "Point",

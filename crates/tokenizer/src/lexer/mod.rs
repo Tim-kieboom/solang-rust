@@ -179,13 +179,10 @@ impl<'src> Lexer<'src> {
         }
 
         let end_offset = self.offset;
-        let raw_token = if end_offset == start_offset {
-            self.source[self.offset].to_string().into_boxed_str()
-        } else {
-            self.get_sub_str(&self.source[start_offset..end_offset], start_position)?
-                .to_string()
-                .into_boxed_str()
-        };
+        let raw_token = self
+            .get_sub_str(&self.source[start_offset..end_offset], start_position)?
+            .to_string()
+            .into_boxed_str();
 
         Err(self.new_error(TokenFaultKind::InvalidToken(raw_token), start_position))
     }

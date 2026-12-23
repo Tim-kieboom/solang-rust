@@ -433,6 +433,11 @@ impl<'src> Lexer<'src> {
     ) -> TokenResult<Escape> {
         let mut value = 0_u32;
         for _ in 0..2 {
+            // the closing quote is not a digit and not part of the escape: it still ends the string
+            if self.peek_char() == Some('"') {
+                return Err(self.new_error(ParseError::UnexpectedEndEscapeInString, start_position));
+            }
+
             let Some(ch) = self.next_char(faults) else {
                 return Err(self.new_error(ParseError::UnexpectedEndEscapeInString, start_position));
             };

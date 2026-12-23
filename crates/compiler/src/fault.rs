@@ -36,8 +36,8 @@ define_tagged_enum! {
         #[error("{0}")]
         Io(#[from] PathError),
 
-        #[error("a crate needs a `main` or a `lib` file (`.sol` or `.gol`) in its `src` folder")]
-        MissingCrateRoot,
+        #[error("the crate in `{}` needs a `main` or a `lib` file (`.sol` or `.gol`) in its `src` folder", .0.display())]
+        MissingCrateRoot(std::path::PathBuf),
 
         /// `.sol` and `.gol` files in one package (GOL.md 1, `MixedPackage`).
         #[error("`{}` has `.sol` and `.gol` files: move the sol files into a package of their own", .0.display())]

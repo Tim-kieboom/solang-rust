@@ -60,7 +60,10 @@ pub(crate) fn parse_crate_with(
     }
 
     if !discovery.has_root_file {
-        parsed.report(faults, DriverFaultKind::MissingCrateRoot);
+        parsed.report(
+            faults,
+            DriverFaultKind::MissingCrateRoot(crate_folder.to_path_buf()),
+        );
     }
 
     for source_file in discovery.files {

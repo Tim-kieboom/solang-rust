@@ -25,7 +25,7 @@ pub(crate) fn starts_type(kind: &TokenKind) -> bool {
                     | Symbol::SquareOpen
                     | Symbol::Question
             )
-            | TokenKind::Keyword(Keyword::Dyn | Keyword::Impl)
+            | TokenKind::Keyword(Keyword::Dyn | Keyword::Impl | Keyword::Async)
     )
 }
 
