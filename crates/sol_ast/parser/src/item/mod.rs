@@ -18,6 +18,7 @@ pub(crate) use function::{
 };
 pub(crate) use import::import;
 
+use crate::support::recover_statement;
 use ast::{Attribute, FaultKind, Import, StatementId};
 use tokenizer::token::DocKind;
 use tokenizer::token::keyword::Keyword;
@@ -26,7 +27,7 @@ use utils::{collections::array::Arr, span::Span};
 use crate::statement::{DeclareScope, declare};
 use crate::{
     Abort, AbortResult, FaultCursor, Progress, Scope, StatementHost, StatementStart,
-    at_inner_attribute, attribute, attributes, fault_at, fault_here, recover_item, report_unplaced,
+    at_inner_attribute, attribute, attributes, fault_at, fault_here, report_unplaced,
     statement_start,
 };
 
@@ -102,11 +103,10 @@ pub(crate) fn item_list<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     let mut progress = Progress::new(parser.cursor());
     while !parser.cursor().at_endfile() {
         let start = parser.cursor().position();
-        let is_item_start = true;
         match item(parser, &mut items) {
             Ok(()) => (),
             // every line start at the top level begins an item
-            Err(Abort) => recover_item(parser.cursor(), Scope::File, start, |_| is_item_start),
+            Err(Abort) => recover_statement(parser.cursor(), Scope::File, start),
         }
 
         progress.ensure(parser.cursor());

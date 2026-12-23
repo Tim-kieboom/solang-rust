@@ -1,6 +1,7 @@
 //! `impl` definitions (GRAMMAR 2.3): `impl Trait { .. }`, the compact `impl Trait method(..) => ..`, and the
 //! stacked marker form `impl(A, B) {}`. They sit in a method block or right after a declaration.
 
+use crate::support::recover_statement;
 use ast::{
     AssociatedTypeImpl, FaultKind, ImplDeclaration, Spanned, StatementId, StatementKind,
     TypeModifier, TypeNode,
@@ -13,7 +14,6 @@ use crate::{
     item::function::{
         function_modifier, generics_definition, method_block_member, span_since, where_clause,
     },
-    recover_item,
     statement::finish_statement,
     ty,
 };
@@ -107,7 +107,7 @@ fn single<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
         };
 
         if member.is_err() {
-            recover_item(parser.cursor(), Scope::Block, position, |_| true);
+            recover_statement(parser.cursor(), Scope::Block, position);
         }
 
         progress.ensure(parser.cursor());

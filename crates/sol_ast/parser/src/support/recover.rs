@@ -10,7 +10,7 @@
 use tokenizer::{
     Cursor,
     error::TokenFault,
-    token::{Token, TokenKind, symbol::Symbol},
+    token::{TokenKind, symbol::Symbol},
 };
 
 /// What encloses the list being recovered, i.e. whether a stray `}` is the enclosing block's closer.
@@ -32,18 +32,7 @@ pub(crate) fn recover_statement<F: From<TokenFault>>(
     scope: Scope,
     start: usize,
 ) {
-    skip(cursor, scope, start, |_| true);
-}
-
-/// Recovery in an item list: like [`recover_statement`], but a line start only ends the recovery when
-/// `is_item_start` accepts that token (items may continue on a following line at depth 0).
-pub(crate) fn recover_item<F: From<TokenFault>>(
-    cursor: &mut Cursor<'_, '_, F>,
-    scope: Scope,
-    start: usize,
-    is_item_start: impl Fn(&Token) -> bool,
-) {
-    skip(cursor, scope, start, is_item_start);
+    skip(cursor, scope, start);
 }
 
 /// Recovery in a delimited list: skips to the next `,` or closer at depth 0 and stops **in front of** it.
@@ -67,12 +56,7 @@ pub(crate) fn recover_list<F: From<TokenFault>>(cursor: &mut Cursor<'_, '_, F>, 
     }
 }
 
-fn skip<F: From<TokenFault>>(
-    cursor: &mut Cursor<'_, '_, F>,
-    scope: Scope,
-    start: usize,
-    is_line_start: impl Fn(&Token) -> bool,
-) {
+fn skip<F: From<TokenFault>>(cursor: &mut Cursor<'_, '_, F>, scope: Scope, start: usize) {
     let mut open = Nesting::default();
     while !cursor.at_endfile() {
         // a `}` that does not close a `{` of the broken statement is the enclosing block's: `x := ) (` leaves a
@@ -95,7 +79,7 @@ fn skip<F: From<TokenFault>>(
                 return;
             }
 
-            if consumed_something && cursor.endline_before() && is_line_start(cursor.token()) {
+            if consumed_something && cursor.endline_before() {
                 return;
             }
         }
@@ -167,7 +151,7 @@ fn is_symbol(kind: &TokenKind, symbol: Symbol) -> bool {
     matches!(kind, TokenKind::Symbol(s) if *s == symbol)
 }
 
-fn is_close(kind: &TokenKind) -> bool {
+pub(super) fn is_close(kind: &TokenKind) -> bool {
     matches!(
         kind,
         TokenKind::Symbol(Symbol::RoundClose | Symbol::SquareClose | Symbol::CurlyClose)

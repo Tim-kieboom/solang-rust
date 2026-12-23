@@ -10,6 +10,7 @@ mod lifetimes;
 mod literals;
 mod reserved;
 mod roundtrip;
+mod spans;
 mod tuples;
 mod ty;
 mod utils;

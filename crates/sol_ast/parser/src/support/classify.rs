@@ -10,9 +10,6 @@ use crate::ty::starts_type;
 use super::cast_starts_at;
 use tokenizer::token::{Token, TokenKind, keyword::Keyword, symbol::Symbol};
 
-/// Longest `<`..`>` scan, so a long run of identifiers can never make the scan expensive.
-const MAX_ANGLE_SCAN: usize = 64;
-
 /// What the statement at the current token is. Modifiers, visibility and attributes are skipped to decide;
 /// the production itself parses them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -214,6 +211,7 @@ pub(crate) fn generic_args_follow(cursor: &mut FaultCursor) -> bool {
     };
 
     let next = close + 1;
+    // `{` stays while the old struct literal `Wrapper<int>{ value: 1 }` does (the `simple` fixture uses it)
     let continues = is_symbol(cursor, next, Symbol::RoundOpen)
         || is_symbol(cursor, next, Symbol::CurlyOpen)
         || is_symbol(cursor, next, Symbol::Dot);
@@ -411,7 +409,8 @@ fn skip_view(cursor: &mut FaultCursor, i: usize) -> usize {
 /// `<T: Display + Clone>`).
 fn scan_angle(cursor: &mut FaultCursor, open: usize, bounds: bool) -> Option<usize> {
     let mut depth = 0usize;
-    for i in open..open + MAX_ANGLE_SCAN {
+    // ends at the first token that is not type-like, at the latest at `EndFile`
+    for i in open.. {
         match &cursor.nth(i).kind {
             TokenKind::Symbol(Symbol::Lesser) => depth += 1,
             TokenKind::Symbol(Symbol::Greater) => {

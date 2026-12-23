@@ -91,6 +91,8 @@ pub(super) enum ArgumentOrder {
     Positional,
     /// A named argument was seen, so a positional one is a fault.
     Named,
+    /// A struct update (`..` or `..base`) was seen: it is the last argument, nothing may follow it.
+    Update,
 }
 
 pub(super) fn is_range_operator(kind: &TokenKind) -> bool {

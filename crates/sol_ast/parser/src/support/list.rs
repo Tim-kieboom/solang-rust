@@ -3,11 +3,9 @@
 //! Everything comma-separated (args, params, array/tuple/struct literals, union variants, generics) goes
 //! through [`list`]. If this is right, every list in the language is right.
 
+use super::recover::is_close;
 use ast::{Fault, FaultKind};
-use tokenizer::{
-    Cursor,
-    token::{TokenKind, symbol::Symbol},
-};
+use tokenizer::{Cursor, token::symbol::Symbol};
 
 use crate::{
     Abort, AbortResult, Depth, FaultCursor, Progress, Report, recover_list,
@@ -63,22 +61,31 @@ pub(crate) fn list<'source, 'sinks, P, T>(
     parser: &mut P,
     open: Symbol,
     close: Symbol,
-    item: impl FnMut(&mut P) -> AbortResult<T>,
+    mut item: impl FnMut(&mut P) -> AbortResult<T>,
 ) -> AbortResult<Vec<T>>
 where
     P: HasCursor<'source, 'sinks>,
 {
-    list_ending(parser, open, close, item, || false)
+    list_ending(
+        parser,
+        open,
+        close,
+        &mut (),
+        |parser, _| item(parser),
+        |_| false,
+    )
 }
 
-/// [`list`] where an item can end the list by itself: when `ends_list()` is true after an item (a `..` rest
-/// marker), the newline rule does not ask for a `,` after it.
-pub(crate) fn list_ending<'source, 'sinks, P, T>(
+/// [`list`] with a state the items share (`state`): when `ends_list(state)` is true after an item (a `..` rest
+/// marker), the newline rule does not ask for a `,` after it. The state is a parameter, not captured by both
+/// closures, so that the items can change it.
+pub(crate) fn list_ending<'source, 'sinks, P, T, S>(
     parser: &mut P,
     open: Symbol,
     close: Symbol,
-    mut item: impl FnMut(&mut P) -> AbortResult<T>,
-    ends_list: impl Fn() -> bool,
+    state: &mut S,
+    mut item: impl FnMut(&mut P, &mut S) -> AbortResult<T>,
+    ends_list: impl Fn(&S) -> bool,
 ) -> AbortResult<Vec<T>>
 where
     P: HasCursor<'source, 'sinks>,
@@ -90,13 +97,19 @@ where
     let mut items = vec![];
     // the previous token is the opener or a `,` (what the newline rule asks for)
     let mut after_separator = true;
+    // an item that failed has been reported already; the newline rule adds nothing to that
+    let mut item_failed = false;
     let mut progress = Progress::new(parser.cursor());
 
     loop {
         let cursor = parser.cursor();
         if at_close(cursor, close) {
             // the newline rule is for brackets; a `>` may sit anywhere
-            if cursor.endline_before() && !after_separator && close != Symbol::Greater {
+            if cursor.endline_before()
+                && !after_separator
+                && !item_failed
+                && close != Symbol::Greater
+            {
                 let span = cursor.span();
                 let kind = FaultKind::NewlineBeforeCloser(close.as_str().into());
                 let _ = cursor.faults_mut().error(kind, span);
@@ -106,17 +119,23 @@ where
             return Ok(items);
         }
 
-        if cursor.at_endfile() || is_closer(cursor.kind()) {
+        if cursor.at_endfile() || is_close(cursor.kind()) {
             // unclosed, or an enclosing closer: the list ends here and the caller recovers
             return Err(expected(cursor, close.as_str()));
         }
 
-        match item(parser) {
-            Ok(value) => items.push(value),
-            Err(Abort) => recover_list(parser.cursor(), close),
+        match item(parser, state) {
+            Ok(value) => {
+                items.push(value);
+                item_failed = false;
+            }
+            Err(Abort) => {
+                recover_list(parser.cursor(), close);
+                item_failed = true;
+            }
         }
 
-        after_separator = separator(parser.cursor(), close) || ends_list();
+        after_separator = separator(parser.cursor(), close) || ends_list(state);
         progress.ensure(parser.cursor());
     }
 }
@@ -128,7 +147,7 @@ fn separator(cursor: &mut FaultCursor, close: Symbol) -> bool {
         return true;
     }
 
-    if at_close(cursor, close) || cursor.at_endfile() || is_closer(cursor.kind()) {
+    if at_close(cursor, close) || cursor.at_endfile() || is_close(cursor.kind()) {
         return false;
     }
 
@@ -152,11 +171,4 @@ fn eat_close(cursor: &mut FaultCursor, close: Symbol) {
     } else {
         cursor.bump();
     }
-}
-
-fn is_closer(kind: &TokenKind) -> bool {
-    matches!(
-        kind,
-        TokenKind::Symbol(Symbol::RoundClose | Symbol::SquareClose | Symbol::CurlyClose)
-    )
 }

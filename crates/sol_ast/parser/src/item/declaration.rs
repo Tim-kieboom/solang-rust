@@ -2,6 +2,7 @@
 //!
 //! Each parser returns the declaration statement followed by the methods of its block.
 
+use crate::support::recover_statement;
 use ast::{
     EnumDeclaration, EnumVariant, FaultKind, GenericType, GenericTypeKind, Invariant, Law,
     LifetimeParameter, PayloadItem, Spanned, StatementId, StatementKind, StructDeclaration,
@@ -18,7 +19,7 @@ use crate::{
     expect_symbol, expression, fault_at, fault_here, finish_statement, function_modifier,
     generics_definition,
     item::function::{parameter, signature_rest, span_since},
-    leading_attributes, list, method_block_body, recover_item, starts_type,
+    leading_attributes, list, method_block_body, starts_type,
     statement::{arrow_body, block},
     try_lifetime, ty, visibility, visibility_restriction,
 };
@@ -414,12 +415,12 @@ pub(crate) fn trait_declaration<'source, 'sinks, P: StatementHost<'source, 'sink
         if at_law(parser.cursor()) {
             match law(parser) {
                 Ok(item) => laws.push(item),
-                Err(Abort) => recover_item(parser.cursor(), Scope::Block, position, |_| true),
+                Err(Abort) => recover_statement(parser.cursor(), Scope::Block, position),
             }
         } else {
             match trait_method(parser, &receiver) {
                 Ok(method) => methods.push(method),
-                Err(Abort) => recover_item(parser.cursor(), Scope::Block, position, |_| true),
+                Err(Abort) => recover_statement(parser.cursor(), Scope::Block, position),
             }
         }
 

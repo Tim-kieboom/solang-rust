@@ -1,9 +1,6 @@
 use crate::{FaultCursor, support::recover::*};
 use ast::Fault;
-use tokenizer::{
-    Cursor,
-    token::{Token, TokenKind, keyword::Keyword, symbol::Symbol},
-};
+use tokenizer::{Cursor, token::symbol::Symbol};
 use utils::{collections::shared_str::SharedStrFactory, span::FileId};
 
 fn with<R>(src: &str, f: impl FnOnce(&mut FaultCursor) -> R) -> R {
@@ -128,23 +125,13 @@ fn repeated_recovery_always_reaches_the_end() {
 }
 
 #[test]
-fn item_recovery_continues_over_lines_that_do_not_start_an_item() {
-    let is_pub = |t: &Token| matches!(t.kind, TokenKind::Keyword(Keyword::Pub));
-    with("a b\n c\n pub d", |c| {
-        recover_item(c, Scope::File, 0, is_pub);
-        assert_eq!(rest(c), "pub d");
-    });
-}
-
-#[test]
-fn item_recovery_also_stops_at_the_enclosing_brace_and_semicolon() {
-    let never = |_: &Token| false;
+fn statement_recovery_also_stops_at_the_enclosing_brace_and_semicolon() {
     with("a b }", |c| {
-        recover_item(c, Scope::Block, 0, never);
+        recover_statement(c, Scope::Block, 0);
         assert_eq!(rest(c), "}");
     });
     with("a ; b", |c| {
-        recover_item(c, Scope::File, 0, never);
+        recover_statement(c, Scope::File, 0);
         assert_eq!(rest(c), "b");
     });
 }

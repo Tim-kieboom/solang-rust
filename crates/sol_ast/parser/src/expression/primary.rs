@@ -334,10 +334,10 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
 
     /// `'name: for ...` or `'name: { ... }`
     fn labeled_expression(&mut self, label: Lifetime) -> AbortResult<ExpressionId> {
-        self.cursor.bump();
+        // the label is the start of the expression
+        let start = self.cursor.bump().span;
         const FOR: TokenKind = TokenKind::Keyword(Keyword::For);
 
-        let start = self.cursor.span();
         expect_symbol(&mut self.cursor, Symbol::Colon)?;
 
         if self.cursor.at(&FOR) {
@@ -501,14 +501,7 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
         self.cursor.bump_symbol(Symbol::SquareOpen);
         self.cursor.bump_keyword(Keyword::For);
         let generator = if self.foreach_head_follows() {
-            let ForKind::Foreach {
-                index,
-                element,
-                collection,
-            } = self.foreach_head()?
-            else {
-                return Err(expected(&mut self.cursor, "`in`"));
-            };
+            let (index, element, collection) = self.foreach_head()?;
 
             crate::expect_symbol(&mut self.cursor, Symbol::Arrow)?;
             let body = self.with_struct_literals(StructLiterals::Allowed, expression)?;
@@ -699,7 +692,12 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
         let kind = if self.at_endless_loop_head() {
             ForKind::Loop
         } else if self.foreach_head_follows() {
-            self.foreach_head()?
+            let (index, element, collection) = self.foreach_head()?;
+            ForKind::Foreach {
+                index,
+                element,
+                collection,
+            }
         } else {
             ForKind::While(self.with_struct_literals(StructLiterals::Forbidden, expression)?)
         };
@@ -785,7 +783,9 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
         }
     }
 
-    fn foreach_head(&mut self) -> AbortResult<ForKind> {
+    fn foreach_head(
+        &mut self,
+    ) -> AbortResult<(Option<DeclarePattern>, DeclarePattern, ExpressionId)> {
         let first: DeclarePattern = binding_pattern(self)?;
         let (index, element) = if self.cursor.eat_symbol(Symbol::Comma) {
             (Some(first), binding_pattern(self)?)
@@ -798,11 +798,7 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
         }
 
         let collection = self.with_struct_literals(StructLiterals::Forbidden, expression)?;
-        Ok(ForKind::Foreach {
-            index,
-            element,
-            collection,
-        })
+        Ok((index, element, collection))
     }
 }
 

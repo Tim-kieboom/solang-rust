@@ -129,8 +129,8 @@ pub(crate) fn binary<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
     Ok(left)
 }
 
-/// `is` binds like the comparison operators (GRAMMAR 5, level 3) and is not chainable.
-const IS_PRECEDENCE: Precedence = Precedence::new(4);
+/// `is` binds like the comparison operators (GRAMMAR 5) and is not chainable: one level, taken from the AST table.
+const IS_PRECEDENCE: Precedence = BinaryOperatorKind::Eq.precedence();
 
 /// `value is [not] pattern`, at the `is`. The right side is a pattern, not an expression (GRAMMAR 5.6).
 fn is_test<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
@@ -351,16 +351,15 @@ pub(crate) fn call_args<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
     parser: &mut P,
 ) -> AbortResult<Arr<Argument>> {
     let mut order = ArgumentOrder::Positional;
-    // set by a struct update (`..` or `..base`): nothing may follow it
-    let update = std::cell::Cell::new(false);
     let args = parser.with_struct_literals(StructLiterals::Allowed, |parser| {
         list_ending(
             parser,
             Symbol::RoundOpen,
             Symbol::RoundClose,
-            |parser| argument(parser, &mut order, &update),
-            // after the update no `,` is asked for before a `)` on the next line
-            || update.get(),
+            &mut order,
+            argument,
+            // after a struct update no `,` is asked for before a `)` on the next line
+            |order| *order == ArgumentOrder::Update,
         )
     })?;
     Ok(Arr::from_vec(args))
@@ -387,12 +386,16 @@ pub(crate) fn jump_expression<'source, 'sinks, P: ExpressionHost<'source, 'sinks
         None
     };
 
+    let span = match value {
+        Some(value) => token.span.combine(parser.span_of(value)),
+        None => token.span,
+    };
     let kind = match token.kind {
         BREAK => ExpressionKind::Break { label, value },
         _ => ExpressionKind::Continue { label },
     };
 
-    Ok(Expression::new(kind, token.span))
+    Ok(Expression::new(kind, span))
 }
 
 /// `-` directly followed (no space) by a number: one negative literal. `None` when it is a plain unary minus.
@@ -685,7 +688,6 @@ fn index<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
 fn argument<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
     parser: &mut P,
     order: &mut ArgumentOrder,
-    update: &std::cell::Cell<bool>,
 ) -> AbortResult<Argument> {
     let cursor = parser.cursor();
     let name = match cursor.kind().clone() {
@@ -698,7 +700,7 @@ fn argument<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
     };
 
     if let Some(name) = name {
-        if update.get() {
+        if *order == ArgumentOrder::Update {
             return Err(fault_here(parser.cursor(), FaultKind::UpdateNotLast));
         }
 
@@ -727,12 +729,12 @@ fn argument<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
     let start = parser.cursor().span();
     // a struct update after the named arguments: `..` fills from the declared defaults, `..base` from the value
     // of `base` (GRAMMAR 5.7, 5.36); it is the last argument
-    if *order == ArgumentOrder::Named && parser.cursor().at_symbol(Symbol::Range) {
-        if update.get() {
+    if *order != ArgumentOrder::Positional && parser.cursor().at_symbol(Symbol::Range) {
+        if *order == ArgumentOrder::Update {
             return Err(fault_here(parser.cursor(), FaultKind::UpdateNotLast));
         }
 
-        update.set(true);
+        *order = ArgumentOrder::Update;
         let value = if at_update_end(parser.cursor()) {
             let span = parser.cursor().bump().span;
             let kind = ExpressionKind::Range {
@@ -748,7 +750,7 @@ fn argument<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
     }
 
     let value = expression(parser)?;
-    if *order == ArgumentOrder::Named {
+    if *order != ArgumentOrder::Positional {
         let kind = FaultKind::PositionalAfterNamed;
         return Err(fault_at(parser.cursor(), kind, start));
     }

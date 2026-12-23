@@ -254,9 +254,12 @@ fn the_documented_unspaced_ambiguity_reads_as_a_generic_call() {
 }
 
 #[test]
-fn generics_scan_is_bounded() {
+fn the_generics_scan_has_no_length_limit_and_ends_at_the_end_of_the_file() {
     let long = format!("a<{}>(x)", vec!["b"; 200].join(","));
-    assert!(!generics(&long));
+    assert!(generics(&long));
+
+    let never_closed = format!("a<{}", vec!["b"; 200].join(","));
+    assert!(!generics(&never_closed));
 }
 
 #[test]

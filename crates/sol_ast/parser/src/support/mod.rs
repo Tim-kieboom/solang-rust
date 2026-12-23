@@ -21,4 +21,4 @@ pub(crate) use lifetime::try_lifetime;
 pub(crate) use limits::{Depth, Progress};
 pub(crate) use list::{HasCursor, list, list_ending};
 pub(crate) use names::{cast_starts_at, is_discard, is_this_type};
-pub(crate) use recover::{Scope, recover_item, recover_list, recover_statement};
+pub(crate) use recover::{Scope, recover_list, recover_statement};

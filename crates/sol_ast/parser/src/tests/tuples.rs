@@ -40,3 +40,11 @@ fn a_bad_item_does_not_lose_the_others() {
 fn a_missing_comma_is_one_fault() {
     assert_eq!(faults_of("f() {\n x := (1 2)\n}").len(), 1);
 }
+
+#[test]
+fn a_broken_item_before_a_closer_on_its_own_line_is_one_fault() {
+    // review, Minor: recovery had reported the fault, and `NewlineBeforeCloser` came on top of it
+    let faults = super::file::faults_of("f() { g(1 +\n) }");
+
+    assert_eq!(faults.len(), 1, "{faults:?}");
+}

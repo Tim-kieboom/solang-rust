@@ -262,3 +262,14 @@ fn function_types() {
     assert_eq!(parse("[dyn]Fn(Report)"), "[dyn]Fn(Report)");
     assert_eq!(parse("async Fn(int) str"), "Fn(int) str");
 }
+
+#[test]
+fn a_long_list_of_type_arguments_is_still_a_generic_call() {
+    // review, Minor: the lookahead had a limit of 64 tokens and then read the `<` as a comparison
+    let arguments = vec!["int"; 40].join(", ");
+    let source = format!("f() {{ a := g<{arguments}>(1) }}");
+
+    let code = super::file::ok(&source);
+
+    assert!(code.contains(&format!("g<{arguments}>(1)")), "{code}");
+}

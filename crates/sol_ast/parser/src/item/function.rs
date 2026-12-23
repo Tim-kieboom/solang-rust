@@ -1,5 +1,6 @@
 //! Functions, methods and their pieces (GRAMMAR 2.2, 2.3): visibility, modifiers, generics, parameters.
 
+use crate::support::recover_statement;
 use ast::{
     BodyId, Contract, ContractKind, FaultKind, Function, FunctionKind, Generic, GenericType,
     InnerFunctionSignature, Lifetime, Mutable, Parameter, ParameterThis, Spanned, StatementId,
@@ -13,7 +14,7 @@ use utils::{collections::array::Arr, span::Span};
 use crate::{
     Abort, AbortResult, Progress, Report, Scope, StatementHost, cast_starts_at, expect_ident,
     expect_symbol, expected, expression, fault_at, fault_here, is_this_type, list, modifier,
-    recover_item, starts_type, try_lifetime, ty,
+    starts_type, try_lifetime, ty,
 };
 use crate::{
     FaultCursor,
@@ -112,7 +113,7 @@ pub(crate) fn method_block_body<'source, 'sinks, P: StatementHost<'source, 'sink
         let start_position = cursor.position();
         match method_block_member(parser, receiver) {
             Ok(statement) => statements.push(statement),
-            Err(Abort) => recover_item(parser.cursor(), Scope::Block, start_position, |_| true),
+            Err(Abort) => recover_statement(parser.cursor(), Scope::Block, start_position),
         }
 
         progress.ensure(parser.cursor());
@@ -270,6 +271,7 @@ pub(crate) fn generics_definition<'source, 'sinks, P: StatementHost<'source, 'si
         return Ok(vec![]);
     }
 
+    let opening = parser.cursor().span();
     let mut has_type = false;
     let generics = list(parser, Symbol::Lesser, Symbol::Greater, |parser| {
         if let Some(label) = try_lifetime(parser.cursor()) {
@@ -315,9 +317,11 @@ pub(crate) fn generics_definition<'source, 'sinks, P: StatementHost<'source, 'si
     })?;
 
     if generics.is_empty() {
-        return Err(fault_here(
+        let span = opening.combine(parser.cursor().prev_span().unwrap_or(opening));
+        return Err(fault_at(
             parser.cursor(),
             FaultKind::EmptyGenericParameters,
+            span,
         ));
     }
 
@@ -375,18 +379,23 @@ pub(crate) fn where_clause<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
 
 /// `this`, `&this` or `&mut this`; consumes them and returns the flags, or `None` (nothing consumed).
 pub(super) fn this_parameter(cursor: &mut FaultCursor) -> Option<ParameterThis> {
-    const NONE: i8 = -1;
-    const REF: i8 = 0;
-    const THIS: i8 = 1;
-    const MUT: i8 = 2;
-    const LIFETIME: i8 = 3;
+    /// What a token can be in `&'a mut this`.
+    #[derive(Clone, Copy)]
+    enum Part {
+        Other,
+        Ref,
+        This,
+        Mut,
+        Lifetime,
+    }
+    use Part::{Lifetime as LIFETIME, Mut as MUT, Ref as REF, This as THIS};
 
     let get_type = |kind: &TokenKind| match kind {
-        TokenKind::Symbol(Symbol::And) => REF,
-        TokenKind::Keyword(Keyword::This) => THIS,
-        TokenKind::Keyword(Keyword::Mut) => MUT,
-        TokenKind::Lifetime(_) => LIFETIME,
-        _ => NONE,
+        TokenKind::Symbol(Symbol::And) => Part::Ref,
+        TokenKind::Keyword(Keyword::This) => Part::This,
+        TokenKind::Keyword(Keyword::Mut) => Part::Mut,
+        TokenKind::Lifetime(_) => Part::Lifetime,
+        _ => Part::Other,
     };
 
     let ty = ThisType::HAS_THIS;
@@ -452,11 +461,14 @@ fn parameters<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
         let position = index;
         index += 1;
 
+        let start = parser.cursor().span();
         if let Some(this) = this_parameter(parser.cursor()) {
             if policy == ThisParameter::Forbidden || position != 0 {
-                return Err(fault_here(
+                let span = start.combine(parser.cursor().prev_span().unwrap_or(start));
+                return Err(fault_at(
                     parser.cursor(),
                     FaultKind::ThisNotFirstParameter,
+                    span,
                 ));
             }
             return Ok(ParameterItem::This(this));
