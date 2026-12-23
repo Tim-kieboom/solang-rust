@@ -249,13 +249,12 @@ pub(crate) fn visibility_restriction(cursor: &mut FaultCursor) -> AbortResult<Op
     Ok(Some(visibility))
 }
 
-/// `[mut | const]`. `mut` is the default for a function and is redundant: it is a warning, not a fault.
+/// `[mut | const]`. A function has no `mut` modifier (O118): it is a fault, and the function still parses.
 pub(crate) fn function_modifier(cursor: &mut FaultCursor) -> TypeModifier {
     let span = cursor.span();
     match modifier(cursor) {
         TypeModifier::Mut => {
-            let kind = FaultKind::ExplicitMutInFunction;
-            cursor.faults_mut().warning(kind, span);
+            let _ = cursor.faults_mut().error(FaultKind::MutOnFunction, span);
             TypeModifier::Mut
         }
         TypeModifier::Comptime => TypeModifier::Comptime,

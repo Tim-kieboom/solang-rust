@@ -14,7 +14,9 @@ pub(crate) trait Report {
     #[must_use = "propagate the Abort (`return Err(..)`), or the parser carries on after an error"]
     fn error(&mut self, kind: impl Into<FaultKind>, span: Span) -> Abort;
 
-    /// Records a warning; the parse continues.
+    /// Records a warning; the parse continues. No parser rule warns since O118 made `mut add()` a fault, but
+    /// the channel stays: the grammar has lints (GRAMMAR 4.1, `UnusedBinding`).
+    #[allow(dead_code)]
     fn warning(&mut self, kind: impl Into<FaultKind>, span: Span);
 }
 

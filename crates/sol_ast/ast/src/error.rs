@@ -111,8 +111,8 @@ pub enum FaultKind {
     #[error("'mut' cannot be applied to constructor patterns. use per-field 'mut' instead")]
     MutOnConstructorPattern,
 
-    #[error("explicit 'mut' in function is not needed (functions are always 'mut' by default)")]
-    ExplicitMutInFunction,
+    #[error("a function has no `mut` modifier: its modifiers are `const` and `unsafe`")]
+    MutOnFunction,
 
     #[error("expected variable name, `_`, `(`, or `{{` but found `{0}`")]
     ExpectedPatternStart(Box<str>),

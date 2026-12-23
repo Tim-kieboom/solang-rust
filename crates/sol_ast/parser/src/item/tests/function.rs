@@ -126,12 +126,12 @@ fn visibility_and_modifiers() {
 }
 
 #[test]
-fn mut_on_a_function_is_a_warning_not_a_fault() {
+fn mut_on_a_function_is_a_fault() {
+    // O118: the function modifiers are `const` and `unsafe`; the function itself still parses
     let result = parse_function("mut add(a int) int => a");
     assert_eq!(result.shown, "(fn mut add(a:int) int {(expr a)})");
     assert_eq!(result.faults.len(), 1);
-    assert_eq!(result.faults[0].0, FaultMode::Warning);
-    assert!(result.faults[0].1.contains("not needed"));
+    assert_eq!(result.faults[0].0, FaultMode::Error);
     assert_eq!(result.left, "");
 }
 

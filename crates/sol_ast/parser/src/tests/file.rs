@@ -1078,3 +1078,12 @@ fn a_contract_may_use_a_variant_block_and_still_ends_at_the_body() {
 
     assert!(code.contains("ensures"), "{code}");
 }
+
+#[test]
+fn mut_on_a_function_is_a_fault_at_every_level() {
+    // O118: the modifiers of a function are `const` and `unsafe`
+    assert_fault("mut add() {}", "MutOnFunction");
+    assert_fault("pub mut add() {}", "MutOnFunction");
+    assert_fault("f() {\n mut g() {}\n}", "MutOnFunction");
+    assert!(faults_of("const add() => 1").is_empty());
+}
