@@ -65,10 +65,27 @@ impl Attached {
 }
 
 impl<'crates> Resolver<'crates> {
-    /// Attaches every unattached member of `krate` to what its receiver names.
+    /// Attaches every unattached member of `krate` to what its receiver names. What `std` attached is worked out
+    /// again on every call: a driver that already has it uses [`Resolver::attach_members_with`].
     pub fn attach_members<F: From<ResolveFault>>(
         &self,
         krate: CrateId,
+        faults: &mut Vec<F>,
+    ) -> Attached {
+        let standard = self.standard_attached(krate);
+        self.attach_members_with(
+            krate,
+            standard.as_ref().map(|(_, attached)| attached),
+            faults,
+        )
+    }
+
+    /// [`Resolver::attach_members`] with the result of attaching the members of `std` (`None` for `std` itself, or
+    /// when there is no `std`), so that it is worked out once.
+    pub fn attach_members_with<F: From<ResolveFault>>(
+        &self,
+        krate: CrateId,
+        standard_attached: Option<&Attached>,
         faults: &mut Vec<F>,
     ) -> Attached {
         let mut attached = Attached::default();
@@ -76,7 +93,11 @@ impl<'crates> Resolver<'crates> {
             return attached;
         };
 
-        let standard = self.standard_attached(krate);
+        let standard = self
+            .crates
+            .by_name(STANDARD_CRATE)
+            .filter(|standard| standard.krate() != krate)
+            .zip(standard_attached);
 
         for unattached in map.unattached() {
             let Some(definition) = map.definition(unattached.id) else {
@@ -84,7 +105,7 @@ impl<'crates> Resolver<'crates> {
             };
             match self.attach_one(map, definition, unattached) {
                 Ok((attachment, receiver)) => {
-                    if let Some((standard_map, standard_attached)) = &standard {
+                    if let Some((standard_map, standard_attached)) = standard {
                         let shadowed = self.standard_methods(
                             standard_map,
                             standard_attached,

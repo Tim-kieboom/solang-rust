@@ -48,22 +48,24 @@ fn run(compiler: &mut Compiler, package: &str) -> MolResult {
     compiler.load_standard()?;
     let parsed = compiler.parse(project);
     let def_map = compiler.collect(&parsed, package);
-    let root = compiler.ast_context().root();
-    let resolved = compiler.resolve(def_map.clone(), root);
+    let resolved = compiler.resolve(def_map);
 
     let sources = compiler.ast_context().sources();
     for fault in compiler.faults() {
         eprintln!("{}", fault.display(sources, ERROR_MODE));
     }
     write_fault_log(&out, compiler, sources)?;
-    let _attached = resolved?;
+    let root = resolved?;
 
     visualize::tokens(&out, &parsed, compiler.shared_str_factory_mut())?;
 
     let context = compiler.ast_context();
     visualize::ast(&out, &parsed, context)?;
-    visualize::collect(&out, &def_map, context.sources())?;
-    visualize::resolve(&out, compiler.crates(), context.root(), context.sources())?;
+    let Some(def_map) = compiler.crates().get(root) else {
+        return Ok(());
+    };
+    visualize::collect(&out, def_map, context.sources())?;
+    visualize::resolve(&out, compiler.crates(), root, context.sources())?;
 
     println!(
         "{} files parsed, {} definitions collected, {} faults",

@@ -15,7 +15,7 @@ mod standard;
 #[cfg(test)]
 mod tests;
 
-use std::path::Path;
+use std::{collections::HashMap, path::Path};
 
 use ::collect::{DefMap, SourceUnit, collect_crate};
 pub use ::resolve::Crates;
@@ -35,6 +35,8 @@ pub struct Compiler {
     faults: Vec<CompileFault>,
     factory: SharedStrFactory,
     crates: Crates,
+    /// What each checked crate attached, `std` included: the home of the per-crate results of later stages.
+    attached: HashMap<CrateId, Attached>,
 }
 impl Compiler {
     pub fn new(mode: Mode) -> Self {
@@ -44,6 +46,7 @@ impl Compiler {
             ast_context: AstContext::new(),
             factory: SharedStrFactory::new(),
             crates: Crates::new(),
+            attached: HashMap::new(),
         }
     }
 
@@ -58,6 +61,11 @@ impl Compiler {
 
     pub fn crates(&self) -> &Crates {
         &self.crates
+    }
+
+    /// What `krate` attached to the types it does not own (see [`Attached`]), once the crate was resolved.
+    pub fn attached(&self, krate: CrateId) -> Option<&Attached> {
+        self.attached.get(&krate)
     }
 
     pub fn shared_str_factory_mut(&mut self) -> &mut SharedStrFactory {
@@ -82,8 +90,9 @@ impl Compiler {
         collect_into(krate, parsed, crate_name, &mut self.faults)
     }
 
-    /// Loads the embedded crate `std` as a crate of its own: parsed, collected and registered in [`Crates`]. Load it
-    /// before the crate that is compiled is resolved, the prelude of `std` is in the scope of every file.
+    /// Loads the embedded crate `std` as a crate of its own: parsed, collected, registered in [`Crates`] and checked
+    /// like any other crate. Load it before the crate that is compiled is resolved, the prelude of `std` is in the
+    /// scope of every file.
     pub fn load_standard(&mut self) -> Result<CrateId, CompileFault> {
         let file_system = standard::standard_file_system();
         let krate = self.ast_context.add_crate(Crate::new);
@@ -91,7 +100,7 @@ impl Compiler {
         let parsed = self.parse_crate(krate, Path::new(standard::STANDARD_FOLDER), &file_system);
         let standard = self.ast_context.get_crate(krate)?;
         let def_map = collect_into(standard, &parsed, standard::STANDARD_NAME, &mut self.faults);
-        self.add_crate(def_map)?;
+        self.check_crate(def_map)?;
         Ok(krate)
     }
 
@@ -126,16 +135,15 @@ impl Compiler {
             .unwrap_or_default()
     }
 
-    fn add_crate(&mut self, def_map: DefMap) -> Result<(), CompileFault> {
+    /// Registers a collected crate and checks it: its imports and where its members attach. The one path of every
+    /// crate, `std` included.
+    fn check_crate(&mut self, def_map: DefMap) -> Result<CrateId, CompileFault> {
+        let krate = def_map.krate();
         self.crates.add(def_map).map_err(|err| {
             CompileFault::Resolve(ResolveFault::new_empty_span(ResolveFaultKind::AddCrate(
                 err,
             )))
-        })
-    }
-
-    pub fn resolve(&mut self, def_map: DefMap, krate: CrateId) -> Result<Attached, CompileFault> {
-        self.add_crate(def_map)?;
+        })?;
 
         let resolver = Resolver::new(&self.crates);
         self.faults.extend(
@@ -145,7 +153,20 @@ impl Compiler {
                 .map(CompileFault::from),
         );
 
-        Ok(resolver.attach_members(krate, &mut self.faults))
+        // `std` attached its members when it was loaded: the crates after it reuse that
+        let standard = self
+            .crates
+            .by_name(standard::STANDARD_NAME)
+            .and_then(|standard| self.attached.get(&standard.krate()));
+        let attached = resolver.attach_members_with(krate, standard, &mut self.faults);
+        self.attached.insert(krate, attached);
+        Ok(krate)
+    }
+
+    /// Registers the collected crate and checks its imports and members; read the result with
+    /// [`Compiler::attached`].
+    pub fn resolve(&mut self, def_map: DefMap) -> Result<CrateId, CompileFault> {
+        self.check_crate(def_map)
     }
 }
 

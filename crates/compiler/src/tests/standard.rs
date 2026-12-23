@@ -82,8 +82,7 @@ fn a_name_of_the_prelude_is_in_the_scope_of_the_crate_that_is_compiled() {
         package: map.root_package().expect("root"),
         file: parsed.files[0].id,
     };
-    let root = compiler.ast_context().root();
-    compiler.resolve(map, root).expect("registers");
+    compiler.resolve(map).expect("registers");
 
     let span = Span::new_line(viewer.file, SpanLine { line: 0, offset: 0 });
     let found = Resolver::new(compiler.crates())
@@ -124,8 +123,7 @@ fn imports_of_the_std_stubs_resolve() {
     );
     let parsed = compiler.parse_with(Path::new("<crate>"), &file_system);
     let map = compiler.collect(&parsed, "app");
-    let root = compiler.ast_context().root();
-    compiler.resolve(map, root).expect("registers");
+    compiler.resolve(map).expect("registers");
 
     assert!(compiler.faults().is_empty(), "{:?}", compiler.faults());
 }
@@ -144,8 +142,7 @@ fn the_comparison_traits_are_in_the_prelude() {
         package: map.root_package().expect("root"),
         file: parsed.files[0].id,
     };
-    let root = compiler.ast_context().root();
-    compiler.resolve(map, root).expect("registers");
+    compiler.resolve(map).expect("registers");
 
     let span = Span::new_line(viewer.file, SpanLine { line: 0, offset: 0 });
     for name in ["PartialEq", "PartialOrd"] {
@@ -185,4 +182,31 @@ fn a_file_id_names_one_file_in_std_and_in_the_crate_that_is_compiled() {
     );
     assert!(path_of(own_files[0]).ends_with("src/main.sol"));
     assert!(!path_of(std_files[0]).ends_with("src/main.sol"));
+}
+
+#[test]
+fn std_is_checked_like_any_other_crate_when_it_is_loaded() {
+    // review K2: `std` used to be parsed and collected only, so its import and member faults were never looked for
+    let mut compiler = Compiler::new(Mode::Normal);
+
+    let standard = compiler.load_standard().expect("loads");
+
+    assert!(compiler.attached(standard).is_some());
+    assert!(compiler.faults().is_empty(), "{:?}", compiler.faults());
+}
+
+#[test]
+fn a_resolved_crate_keeps_what_it_attached_in_the_compiler() {
+    let mut compiler = Compiler::new(Mode::Normal);
+    compiler.load_standard().expect("loads");
+
+    let mut file_system = MemoryFileSystem::new();
+    file_system.file("<crate>/src/main.sol", "main() {}");
+    let parsed = compiler.parse_with(Path::new("<crate>"), &file_system);
+    let map = compiler.collect(&parsed, "app");
+
+    let krate = compiler.resolve(map).expect("registers");
+
+    assert_eq!(krate, compiler.ast_context().root());
+    assert!(compiler.attached(krate).is_some());
 }
