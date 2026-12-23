@@ -11,7 +11,7 @@ use utils::{
 };
 
 use crate::{
-    error::{TokenFault, TokenFaultKind, TokenResult},
+    error::{ParseError, TokenFault, TokenFaultKind, TokenResult},
     token::{
         DocComment, DocKind, Ident, Token, TokenKind, internal_type::InternalType, keyword::Keyword,
     },
@@ -297,7 +297,7 @@ impl<'src> Lexer<'src> {
     ///
     /// Returns `(saw_newline, reached_end_of_file)`. When the end of the file was not reached, `self.current`
     /// is the first character of the next token. A `/* */` comment that contains a newline counts as a newline;
-    /// an unterminated block comment ends the file.
+    /// an unterminated block comment is a fault, `UnterminatedComment`, and ends the file.
     fn skip_trivia(&mut self, faults: &mut Vec<impl From<TokenFault>>) -> (bool, bool) {
         let mut newline = false;
         loop {
@@ -313,10 +313,14 @@ impl<'src> Lexer<'src> {
             } else if self.current == '/' && self.peek_char() == Some('*') {
                 // block comments nest: `/* a /* b */ c */`
                 self.in_text = true;
+                let opening = self.current_start();
                 self.next_char(faults); // `*`
                 let mut depth = 1;
                 while depth > 0 {
                     let Some(ch) = self.next_char(faults) else {
+                        // GRAMMAR 1 (O144): reported at the `/*`; the comment runs to the end of the file
+                        let fault = self.new_error(ParseError::UnterminatedComment, opening);
+                        faults.push(fault.into());
                         return (newline, true);
                     };
 

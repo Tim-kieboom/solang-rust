@@ -109,6 +109,17 @@ fn nl_flags(src: &str) -> Vec<bool> {
         .collect()
 }
 
+/// Every fault of `src`, in the order they were reported.
+fn lex_faults(src: &str) -> Vec<crate::error::TokenFault> {
+    let mut lexer = TestLexer::new(src.as_bytes());
+    for _ in 0..10_000 {
+        if matches!(lexer.next().kind, TokenKind::EndFile) {
+            return lexer.faults;
+        }
+    }
+    panic!("lexer did not terminate for {src:?}");
+}
+
 fn lex_err(src: &str) -> TokenFaultKind {
     match try_lex(src) {
         Ok(tokens) => panic!("expected error for {src:?}, got {tokens:?}"),
@@ -682,8 +693,24 @@ fn crlf_counts_one_line() {
 }
 
 #[test]
-fn unterminated_block_comment_ends_the_file() {
-    assert_eq!(lex("a /* never closed"), vec![id("a")]);
+fn an_unterminated_block_comment_is_a_fault_and_runs_to_the_end_of_the_file() {
+    // GRAMMAR 1, O144
+    for source in ["a /* never closed", "a /* x /* nested */ still open", "/*"] {
+        assert!(matches!(
+            lex_err(source),
+            TokenFaultKind::ParseNumber(ParseError::UnterminatedComment)
+        ));
+    }
+    assert_eq!(lex("a /* closed */ b"), vec![id("a"), id("b")]);
+}
+
+#[test]
+fn an_unterminated_block_comment_is_reported_at_its_opening() {
+    let faults = lex_faults("a\n  /* never closed\nb");
+
+    assert_eq!(faults.len(), 1, "{faults:?}");
+    let start = faults[0].span.start;
+    assert_eq!((start.line, start.offset), (2, 2), "{:?}", faults[0].span);
 }
 
 #[test]

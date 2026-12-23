@@ -93,3 +93,19 @@ fn an_unterminated_string_does_not_hide_the_next_line() {
     let faults = faults_of("f() => \"oops\ng() => 1");
     assert_eq!(faults.len(), 1, "{faults:?}");
 }
+
+#[test]
+fn an_unterminated_block_comment_is_a_fault_the_parser_does_not_report_twice() {
+    // GRAMMAR 1, O144
+    assert_literal_fault("f() => 1 /* never closed", ParseTag::UnterminatedComment);
+    assert_eq!(faults_of("f() => 1 /* never closed").len(), 1);
+}
+
+#[test]
+fn a_line_that_starts_with_a_double_deref_continues_the_previous_line() {
+    // GRAMMAR 1.2 rule 3, O145: `**` is binary-only at the start of a line, so this is `a ** p = 3`
+    let source = "f() {\n x := a\n **p = 3\n}";
+    assert_fault(source, FaultTag::ExpectedStatementEnd);
+    ok("f() {\n *(*p) = 3\n}");
+    ok("f() {\n x := **p\n}");
+}

@@ -55,6 +55,8 @@ define_tagged_enum! {
         BadSuffix(Box<str>),
         #[error("unterminated string literal")]
         UnterminatedString,
+        #[error("unterminated block comment: `/*` needs a matching `*/`")]
+        UnterminatedComment,
         #[error("unterminated char literal")]
         UnterminatedChar,
         #[error("unknown escape sequence: \\{0}")]
