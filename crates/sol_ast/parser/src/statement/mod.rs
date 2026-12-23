@@ -232,14 +232,34 @@ fn at_weak_capture(cursor: &mut crate::FaultCursor) -> bool {
         )
 }
 
-/// Whether a `=>` follows before the closure body starts: one at the top level of the braces (a `=>` inside
-/// a nested bracket belongs to a `match` or another closure). The cursor is after the `{`.
+/// Whether the closure has a parameter list: a `=>` at the top level of the braces that comes before the
+/// body starts. A `=>` inside a nested bracket belongs to a `match` or another closure. The cursor is after
+/// the `{`.
+///
+/// The parameters are one list: it never crosses a line unless a `,` ends the line, and it never contains a
+/// declaration. So `Fn{ sq(x int) int => x * x` is a function declared in the body (the first token starts a
+/// function with a lowercase name), and a `=>` on a later line is not the parameter list.
 fn closure_params_follow(cursor: &mut crate::FaultCursor) -> bool {
+    let declares_function = statement_start(cursor) == StatementStart::Function
+        && !matches!(cursor.kind(), TokenKind::Ident(name) if name.starts_with_capital());
+    if declares_function {
+        return false;
+    }
+
     let mut depth = 0usize;
+    let mut after_comma = true;
     for index in 0.. {
-        match &cursor.nth(index).kind {
+        let token = cursor.nth(index);
+        if depth == 0 && token.nl_before && !after_comma {
+            return false;
+        }
+
+        after_comma = false;
+        match &token.kind {
             TokenKind::EndFile => return false,
             TokenKind::Symbol(Symbol::Arrow) if depth == 0 => return true,
+            TokenKind::Symbol(Symbol::Declare | Symbol::SemiColon) if depth == 0 => return false,
+            TokenKind::Symbol(Symbol::Comma) if depth == 0 => after_comma = true,
             TokenKind::Symbol(Symbol::RoundOpen | Symbol::SquareOpen | Symbol::CurlyOpen) => {
                 depth += 1
             }

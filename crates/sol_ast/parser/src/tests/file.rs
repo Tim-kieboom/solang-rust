@@ -683,6 +683,26 @@ fn a_match_inside_a_closure_body_is_not_its_parameter_list() {
 }
 
 #[test]
+fn a_function_declared_in_a_closure_body_is_not_its_parameter_list() {
+    // review, Major: the `=>` of the nested function was taken for the closure's own
+    let code = ok("f() {\n g(Fn{ sq(x int) int => x * x\n sq(it) })\n}");
+    assert!(code.contains("sq(x int) int"), "{code}");
+    assert!(!code.contains("sq(x int) int =>\n"), "{code}");
+    assert!(code.contains("sq(it)"), "{code}");
+    // an `=>` on a later line is never the parameter list
+    let code = ok("f() {\n g(Fn{ a := 1\n h(Fn{y => y}) })\n}");
+    assert!(code.contains("a := 1"), "{code}");
+}
+
+#[test]
+fn closure_parameters_may_be_destructures_or_span_lines() {
+    let code = ok("f() { g(Fn{ Run(result:, ..) => result }) }");
+    assert!(code.contains("Run(result:, ..) =>"), "{code}");
+    let code = ok("f() { g(Fn{ a,\n b => a + b }) }");
+    assert!(code.contains("a, b =>"), "{code}");
+}
+
+#[test]
 fn bad_closures_are_faults() {
     for source in ["f() { a := Fn{} }", "f() { a := Fn{a, => a} }"] {
         assert!(!faults_of(source).is_empty(), "{source}");
