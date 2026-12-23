@@ -321,3 +321,19 @@ fn an_associated_type_binding_in_a_bound_is_a_function() {
     );
     assert_eq!(start("f(it impl Iterator<Item = int>) int { }"), Function);
 }
+
+#[test]
+fn a_type_after_the_parens_needs_a_body_to_be_a_function() {
+    // review P3: `* y` and `& y` start a type, but no body follows, so this is a call in an expression
+    assert_eq!(start("f(x) * y"), Expression);
+    assert_eq!(start("f(x) & y"), Expression);
+    assert_eq!(start("f(x) &mut y"), Expression);
+    assert_eq!(start("f(x) **y"), Expression);
+    assert_eq!(start("f(x) int"), Function);
+
+    assert_eq!(start("f(x) int { }"), Function);
+    assert_eq!(start("f(x) *int => 1"), Function);
+    assert_eq!(start("f(x) int where T: Eq { }"), Function);
+    assert_eq!(start("f(x) int requires x > 0 { }"), Function);
+    assert_eq!(start("f(x) int ensures result > 0 => 1"), Function);
+}

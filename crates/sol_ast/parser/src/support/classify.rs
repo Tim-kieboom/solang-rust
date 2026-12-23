@@ -184,11 +184,38 @@ fn after_parens(cursor: &mut FaultCursor, open: usize) -> StatementStart {
     let is_body =
         is_symbol(cursor, next, Symbol::CurlyOpen) || is_symbol(cursor, next, Symbol::Arrow);
     let is_where = matches!(cursor.nth(next).kind, TokenKind::Keyword(Keyword::Where));
-    if is_body || is_where || skip_type(cursor, next).is_some() {
+    if is_body || is_where || type_then_body(cursor, next) {
         return StatementStart::Function;
     }
 
     StatementStart::Expression
+}
+
+/// Whether a return type starts at `i` and the line is a function: a signature may end after its type
+/// (`add(a int) int`), except when the type starts with `*` or `&`. Those are binary operators too, so
+/// `f(x) * y` is a call and needs a body (`{`, `=>`), a `where` or a contract clause after the type.
+fn type_then_body(cursor: &mut FaultCursor, i: usize) -> bool {
+    let Some(after) = skip_type(cursor, i) else {
+        return false;
+    };
+
+    let ambiguous = matches!(
+        cursor.nth(i).kind,
+        TokenKind::Symbol(Symbol::Mul | Symbol::And | Symbol::LogicalAnd | Symbol::Pow)
+    );
+    if !ambiguous {
+        return true;
+    }
+
+    if is_symbol(cursor, after, Symbol::CurlyOpen) || is_symbol(cursor, after, Symbol::Arrow) {
+        return true;
+    }
+
+    match &cursor.nth(after).kind {
+        TokenKind::Keyword(Keyword::Where) => true,
+        TokenKind::Ident(name) => matches!(name.as_str(), "requires" | "ensures"),
+        _ => false,
+    }
 }
 
 /// Whether `<` at the current token opens type arguments in **expression** position (GRAMMAR 5.2). Call it
