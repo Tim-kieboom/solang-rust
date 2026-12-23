@@ -2708,6 +2708,7 @@ Decided: O1 to O142. The sample crate `testMol` (a calculator: lexer, Pratt pars
 
 - Contracts, laws and property tests (C1 to C16) are a proposal in section 10, not yet decided.
 - Capabilities (K1 to K10: capability values, `holds` on types, grants for the five escape hatches, a sandboxed `build.sol`) are a proposal in section 11, not yet decided.
+- Strictness levels (S1 to S12: four levels as bundles of restrictions, the overflow operators `+% +| +?`, `Finite` iterators, `#[recursionLimit]`) are a proposal in section 12, not yet decided.
 - **Later, once the language is more mature:** write one compact reference page meant for an AI agent's context window (the whole language on a few pages: syntax by example, the Rust-to-sol differences, the fault names), with code samples for code agents to learn from. The `testMol` crates (`sol`, `gol`, `tally`) are the seed of those samples; they must compile and pass first. Sol has no training data, so this page and the samples stand in for it.
 - New questions go here.
 
@@ -3041,3 +3042,145 @@ gol has the same model and the same types; a gol `bin` crate also starts with `a
 - **K8** `build.sol` runs sandboxed; wider access is `build-net` / `build-fs` (11.4).
 - **K9** Tests get a fake `Clock`, a seeded `Rng` and a temporary `Dir` as parameters; real ones need `#[real(..)]` (11.5).
 - **K10** gol shares the model (11.6).
+
+---
+
+## 12. Proposal: strictness levels (not decided)
+
+**Status: a proposal, not part of the grammar.** Nothing in sections 1 to 11 depends on it; the draft decisions are numbered S1 to S12.
+A crate picks how much the compiler rejects: from scripts that want no friction to code that must never hang, never overflow silently and
+never panic by surprise (embedded, finance, or code written by an AI agent that a person has to trust). The overflow operators of 12.4 are new
+syntax for every level and could be accepted on their own.
+
+### 12.1 The rule: a level only rejects
+
+- **A level never changes what code means.** `a + b` means the same at every level; a strict level may reject it, never make it saturate.
+  A program valid at a strict level is valid at every lower one, with the same behaviour.
+- **A level applies to the crate's own source**, like a lint. A `critical` crate can use a `relaxed` library; the dependency keeps its own level, and `sol audit` shows it.
+  There is one language, never a dialect.
+- **Levels are bundles of restrictions.** A restriction is a named check that rejects code (most are lints promoted to errors). A crate takes a level and may **add** restrictions, never remove one,
+  so a level name always guarantees at least its bundle.
+- Rust-spelling faults (O142) and every other fault of sections 1 to 9 are errors at every level; levels only add.
+
+### 12.2 Setting the level
+
+```toml
+[strict]
+level = "careful"                      # relaxed | standard | careful | critical
+add = ["noUnboundedLoop"]              # restrictions on top of the level, never fewer
+exceptions = false                     # optional: no `#[allow]` anywhere in this crate
+```
+
+- **Packages and files only raise.** `#![strict(critical)]` or `#![restrict(noUnboundedLoop)]` at the top of a file (or in every file of a package) raises the level there;
+  anything lower than the crate's is `LowerStrictness`.
+- **Exceptions** are written where they apply and need a reason: `#[allow(UnboundedLoop, reason: "the server's accept loop")]` on an item or a statement.
+  Without a reason it is `AllowWithoutReason`. `sol audit` lists every exception with its reason and location, and the docs show the count ("critical, 3 exceptions").
+  With `exceptions = false` in `Sol.toml`, any `#[allow]` of a restriction is `AllowForbidden`: the level then holds without exception.
+- **Defaults:** sol crates are `standard`, gol crates `relaxed`.
+
+### 12.3 The levels
+
+| restriction | rejects | `relaxed` | `standard` | `careful` | `critical` |
+|---|---|:-:|:-:|:-:|:-:|
+| lints (`RustStyleName`, `LeftoverDbg`, `CouldBeConst`, ..) | what each lint flags | warn | warn | error | error |
+| `noHiddenPanic` | `a[i]` (use `.get(i)`), `todo()`, `unreachable()` and `.Err{panic}` / `.None{ panic(..) }` without a message | | | ✓ | ✓ |
+| `releaseOverflowPanics` | a profile with `overflow = "wrap"`: every profile must have `overflow = "panic"`, so release never wraps silently | | | ✓ | ✓ |
+| `noLossyCast` | `T.lossy(x)` (an exception with a reason allows one) | | | ✓ | ✓ |
+| `explicitOverflow` | `+ - *` on integers that the rules of 12.4 cannot prove; use `+% +\| +?` | | | | ✓ |
+| `noUnboundedLoop` | `for { }`, `for cond { }` and `for x in it` over an iterator that is not `Finite`, without `limit` (12.5) | | | | ✓ |
+| `recursionLimit` | a recursive cycle without `#[recursionLimit(n)]` (12.6) | | | | ✓ |
+| `contracts` | a `pub` function with neither `requires` nor `ensures` (section 10; only if section 10 is accepted) | | | | ✓ |
+
+Not in any level, added by hand: `noAlloc` (embedded; `level = "core"` covers most of it), `noRecursion` (NASA's rule: no recursive cycle at all).
+`unsafe` is already behind a grant (section 11).
+
+### 12.4 Overflow operators and the proving rules
+
+```
+binop      += '+%' | '-%' | '*%'        // wrapping: the low bits, as `wrappingAdd`
+            | '+|' | '-|' | '*|'        // saturating: clamps to MIN / MAX, as `saturatingAdd`
+            | '+?' | '-?' | '*?'        // checked: `?T`, `None` on overflow, as `checkedAdd`
+assign_op  += '+%=' | '-%=' | '*%=' | '+|=' | '-|=' | '*|='      // no `+?=`: the result is an `?T`
+```
+
+- **New tokens**, lexed by maximal munch. None of them can be read another way: `%`, `|` and `?` have no prefix form in expressions, so `a +% b`, `a +| b` and `a +? b` never mean
+  `a + %b`, `a + |b` or `a + ?b`. (An always-panicking `+!` was ruled out: `a +!b` already means `a + (!b)`.)
+- **Precedence** is that of the base operator (`+%` is level 8 with `+`, `*|` level 9 with `*`). They are binary-only, so a line may start with them (1.2, rule 3).
+- **Integers only**, both operands of one type as for `+`. A checked result is an `?T` and is not an operand again: `a +? b +? c` is a type mismatch; write `(a +? b)? +? c`.
+- **Traits:** `WrappingAdd`, `SaturatingAdd`, `CheckedAdd` (and `Sub`, `Mul`), implemented for the integer primitives; a user type may implement them.
+
+```
+ok   hash = hash *% 31 +% u64.(c)
+ok   level := volume +| step
+ok   total := (a +? b)?
+ok   counter +%= 1
+err  x := a +? b +? c                 // `?T +? T`: type mismatch
+```
+
+**Proving rules** for `explicitOverflow`. A plain `+ - *` passes when one of these rules shows it cannot overflow. The rules look at one expression and the types of its operands,
+never at the code around it, so the same program passes or fails with every compiler version; extending the list is a language change.
+
+1. **Constants.** Both operands are literals or `const` values: the compiler computes it (`ConstOverflow` if it does overflow).
+2. **Known ranges.** Each operand has a range from its type or its form, and the result range fits the type. Ranges come from: a literal or constant; the base cast of a limited
+   type (`u8.(p)` with `p Percent` is `0..=100`); a widening cast (`u16.(b)` with `b u8` is `0..=255`); `x % k` and `x & k` for a constant `k`; a `bool` cast. So `u16.(a) + u16.(b)` for two `u8`, and `u8.(p) + u8.(q)` for two `Percent`, pass.
+3. **Loop index plus one.** `i + 1` where `i` is the index of `for i in 0..n`, `for i in 0..=n - 1` or `for i, x in xs`: `i < n`, so `i + 1 <= n` fits.
+4. **Length plus a constant.** `xs.len() + k` for a constant `k <= int.MAX`: a length never exceeds `int.MAX` (allocations are limited to it), so the sum fits in `uint`.
+
+Everything else needs `+% +| +?` or an exception. `-` is only proved by rules 1 and 2 (an index minus one can be below zero).
+
+### 12.5 `Finite` iterators
+
+```
+pub trait Finite: Iterator {}          // prelude; a marker: this iterator ends
+```
+
+- Arrays, slices, ranges with an end, `Map`, `Set`, `str` (chars, bytes, lines) and `Deque` iterate as `Finite`.
+- Adaptors pass it on: `map`, `filter`, `enumerate`, `skip`, `rev`, `peekable` keep it; `chain`, `zip` (either side) and `flatMap` keep it when their inputs are; **`take(n)` makes any iterator finite**.
+  `repeat`, `successors`, `fromFn`, `cycle` and unbounded ranges (`0..`) are not.
+- A user's iterator implements `Finite` as a promise. It is a safe trait: a false promise only makes a loop run longer, never undefined behaviour.
+- Under `noUnboundedLoop`, `for x in it` needs `it: Finite` or a `limit` (`for line in lines() limit 10_000 { }`; past the limit the loop ends with the `limit` semantics of 5.5).
+
+### 12.6 `#[recursionLimit(n)]`
+
+- A **recursive cycle** is a set of functions of the crate that call each other directly (the call graph's strongly connected parts). Calls through `Fn` values, `dyn` and trait objects
+  are not seen, as for capabilities (section 11): they stay opaque.
+- Under the `recursionLimit` restriction every function in a cycle carries `#[recursionLimit(n)]` (`MissingRecursionLimit`); all functions of one cycle state the same `n` (`RecursionLimitMismatch`).
+- The depth is counted per cycle and per thread or task. Past `n` the call panics with `RecursionLimit`, naming the cycle and `n`. The attribute states that panic, so `noHiddenPanic` allows it.
+- The attribute works at every level; the restriction only makes it required.
+
+```
+ok   #[recursionLimit(256)]
+     eval(e &Expr&) f64 => match e { .Num(n) => *n, .Neg(x) => -eval(x), .. }
+err  depth(t &Tree) uint => 1 + t.children.iter().map(Fn{c => depth(c)}).max().None{0}     // under `critical`: MissingRecursionLimit, and the `+` is UnprovenOverflow (use `+?` or `+|`)
+```
+
+### 12.7 Faults
+
+| fault | when |
+|-------|------|
+| `UnprovenOverflow` | `explicitOverflow`: a plain `+ - *` no rule proves |
+| `UnboundedLoop` | `noUnboundedLoop`: a loop without `limit` over no `Finite` iterator |
+| `MissingRecursionLimit`, `RecursionLimitMismatch` | `recursionLimit`: a cycle without the attribute, or with different limits |
+| `HiddenPanic` | `noHiddenPanic`: `a[i]`, `todo()`, a panic without a message |
+| `LossyCast` | `noLossyCast`: `T.lossy(x)` |
+| `ReleaseWraps` | `releaseOverflowPanics`: a profile with `overflow = "wrap"` |
+| `MissingContract` | `contracts`: a `pub` function without `requires` or `ensures` |
+| `LowerStrictness` | a file or package sets a level or restriction set below its crate's |
+| `AllowWithoutReason`, `AllowForbidden` | an `#[allow]` without `reason`, or any `#[allow]` with `exceptions = false` |
+| `ConstOverflow` | a constant expression overflows (at every level) |
+| `RecursionLimit` | (panic) a recursive cycle went deeper than its limit |
+
+### 12.8 Draft decisions
+
+- **S1** A level only rejects, never changes meaning, and applies to the crate's own source (12.1).
+- **S2** Levels are bundles of restrictions; a crate may add restrictions, never remove one (12.1, 12.2).
+- **S3** Files and packages may only raise the level (`LowerStrictness`) (12.2).
+- **S4** Exceptions are `#[allow(X, reason: "..")]`, listed by `sol audit`; `exceptions = false` in `Sol.toml` forbids them (12.2).
+- **S5** Four levels, `relaxed`, `standard`, `careful`, `critical`, with the bundles of 12.3; sol defaults to `standard`, gol to `relaxed`.
+- **S6** Overflow operators `+% -% *%` (wrap), `+| -| *|` (saturate), `+? -? *?` (checked, `?T`), with compound `+%=` and `+|=` (12.4).
+- **S7** `explicitOverflow` rejects a plain operator unless one of four fixed proving rules applies; no flow analysis (12.4).
+- **S8** `releaseOverflowPanics` instead of a level that makes `+` panic: the profile setting carries the meaning, the level only requires it (12.3).
+- **S9** `Finite` marker trait; `take(n)` makes an iterator finite; a non-`Finite` loop needs `limit` under `noUnboundedLoop` (12.5).
+- **S10** `#[recursionLimit(n)]` on every function of a recursive cycle; past it, a `RecursionLimit` panic (12.6).
+- **S11** Calls through closures and `dyn` stay opaque to the cycle check, as to capabilities (12.6).
+- **S12** `contracts` is part of `critical` only if section 10 is accepted (12.3).
