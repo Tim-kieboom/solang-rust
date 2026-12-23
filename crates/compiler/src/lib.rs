@@ -94,6 +94,14 @@ impl Compiler {
     /// like any other crate. Load it before the crate that is compiled is resolved, the prelude of `std` is in the
     /// scope of every file.
     pub fn load_standard(&mut self) -> Result<CrateId, CompileFault> {
+        // before anything is added: a second load must not leave a parsed crate behind
+        if self.crates.by_name(standard::STANDARD_NAME).is_some() {
+            let err = resolve::AddCrateError::DuplicateName(standard::STANDARD_NAME.into());
+            return Err(CompileFault::Resolve(ResolveFault::new_empty_span(
+                ResolveFaultKind::AddCrate(err),
+            )));
+        }
+
         let file_system = standard::standard_file_system();
         let krate = self.ast_context.add_crate(Crate::new);
 

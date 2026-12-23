@@ -60,7 +60,7 @@ impl<'src> Lexer<'src> {
 
             self.next_char(faults); // `.`
             if is_float {
-                let kind = ParseError::MoreThenOneDot;
+                let kind = ParseError::MoreThanOneDot;
                 return Err(self.new_error(kind, start_postion));
             }
 

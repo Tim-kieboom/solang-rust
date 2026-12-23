@@ -403,7 +403,7 @@ where
     where
         S: Serializer,
     {
-        let mut map = serializer.serialize_map(Some(self.vec.len()))?;
+        let mut map = serializer.serialize_map(Some(self.len()))?;
         for (idx, value) in self.entries() {
             map.serialize_entry(&idx, value)?;
         }

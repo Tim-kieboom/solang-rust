@@ -24,3 +24,8 @@ fn loop_state_variants_are_distinct() {
     assert_ne!(LoopState::None, LoopState::Break);
     assert_ne!(LoopState::Break, LoopState::Continue);
 }
+
+#[test]
+fn increment_saturates_instead_of_overflowing() {
+    assert_eq!(Precedence::NONE.increment(), Precedence::NONE);
+}

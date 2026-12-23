@@ -606,4 +606,14 @@ mod tests {
             assert_eq!(c.matching_close(), Some(4));
         });
     }
+
+    #[test]
+    fn a_doc_comment_after_the_position_is_not_lost_by_asking_for_it_too_early() {
+        with("a\n/// doc\nb", |c| {
+            let before = c.docs_position();
+            c.bump(); // a
+            assert!(c.pop_doc_at(&before).is_none());
+            assert!(c.pop_doc_at(&c.docs_position()).is_some());
+        });
+    }
 }

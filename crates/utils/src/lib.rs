@@ -28,7 +28,7 @@ impl Precedence {
     }
 
     pub const fn increment(self) -> Self {
-        Self(self.0 + 1)
+        Self(self.0.saturating_add(1))
     }
 
     pub const fn is_none(self) -> bool {

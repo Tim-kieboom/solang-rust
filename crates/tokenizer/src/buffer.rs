@@ -69,8 +69,7 @@ impl<'src, 'a, F: From<TokenFault>> TokenBuffer<'src, 'a, F> {
         self.lexed - self.buffer.len()
     }
 
-    /// Removes and returns the doc comments in front of the current token (`EndFile` included, so docs that
-    /// dangle at the end of the file are found), in source order.
+    /// The first doc comment that has not been taken yet; it stays.
     pub fn front_doc(&mut self) -> Option<&Doc> {
         self.docs.front().map(|(_, doc)| doc)
     }
@@ -78,8 +77,11 @@ impl<'src, 'a, F: From<TokenFault>> TokenBuffer<'src, 'a, F> {
     /// Pops and returns the doc comment in front of the current token (`EndFile` included, so docs that
     /// dangle at the end of the file are found).
     pub fn pop_front_doc_at(&mut self, position: usize) -> Option<Doc> {
-        let (target, doc) = self.docs.pop_front()?;
-        if target > position { None } else { Some(doc) }
+        if self.docs.front()?.0 > position {
+            return None;
+        }
+
+        self.docs.pop_front().map(|(_, doc)| doc)
     }
 
     /// Pops and returns the doc comment in front of the current token (`EndFile` included, so docs that

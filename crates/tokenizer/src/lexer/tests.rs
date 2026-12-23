@@ -343,7 +343,7 @@ fn magnitude_of_i64_min_is_an_unsigned_literal() {
 fn two_dots_in_number_is_an_error() {
     assert!(matches!(
         lex_err("1.2.3"),
-        TokenFaultKind::ParseNumber(ParseError::MoreThenOneDot)
+        TokenFaultKind::ParseNumber(ParseError::MoreThanOneDot)
     ));
 }
 

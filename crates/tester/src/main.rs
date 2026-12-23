@@ -5,6 +5,7 @@ mod visualize;
 
 use crate::error::CompileResult;
 use compiler::Compiler;
+use std::process::ExitCode;
 use std::{
     path::{Path, PathBuf},
     sync::LazyLock,
@@ -26,16 +27,23 @@ const ERROR_MODE: DisplayErrorMode = DisplayErrorMode::NONE
 /// The same display as the terminal, without colour.
 const LOG_MODE: DisplayErrorMode = DisplayErrorMode::NONE.add(DisplayErrorMode::WITH_PREVIEW);
 
-fn main() {
+fn main() -> ExitCode {
     let package = std::env::args()
         .nth(1)
         .unwrap_or_else(|| DEFAULT_PACKAGE.to_string());
 
     let mut compiler = Compiler::new(COMPILER_MODE);
-    if let Err(err) = run(&mut compiler, &package) {
+    let result = run(&mut compiler, &package);
+    if let Err(err) = &result {
         let sources = compiler.ast_context().sources();
         eprintln!("{}", err.display(sources, ERROR_MODE))
     }
+
+    // scripts and CI read the exit status
+    if result.is_err() || !compiler.faults().is_empty() {
+        return ExitCode::FAILURE;
+    }
+    ExitCode::SUCCESS
 }
 
 fn run(compiler: &mut Compiler, package: &str) -> CompileResult {

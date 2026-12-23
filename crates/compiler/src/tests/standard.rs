@@ -210,3 +210,15 @@ fn a_resolved_crate_keeps_what_it_attached_in_the_compiler() {
     assert_eq!(krate, compiler.ast_context().root());
     assert!(compiler.attached(krate).is_some());
 }
+
+#[test]
+fn std_loaded_twice_is_a_fault_and_the_first_one_stays() {
+    let mut compiler = Compiler::new(Mode::Normal);
+    let first = compiler.load_standard().expect("loads");
+
+    assert!(compiler.load_standard().is_err());
+    assert_eq!(
+        compiler.crates().by_name("std").map(|map| map.krate()),
+        Some(first)
+    );
+}

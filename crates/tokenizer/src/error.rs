@@ -46,7 +46,7 @@ define_tagged_enum! {
     #[derive(Debug, Clone, Error, serde::Serialize, serde::Deserialize)]
     pub enum ParseError => ParseTag {
         #[error("float can not have muliple decimal points")]
-        MoreThenOneDot,
+        MoreThanOneDot,
         #[error("expected digit after decimal point")]
         NoDigitAfterDot,
         #[error("expected digits after `0x`, `0b` or `0o`")]

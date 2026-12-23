@@ -26,6 +26,13 @@ pub(super) struct StringStart {
 }
 
 /// What an escape sequence produced.
+/// What an escaped string may hold: text, or bytes (`b".."`: any `\xHH`, ASCII only).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum StringMode {
+    Text,
+    Bytes,
+}
+
 enum Escape {
     Char(char),
     Byte(u8),
@@ -94,12 +101,14 @@ impl<'src> Lexer<'src> {
         let mut recovery = None;
         let literal = match start.prefix {
             StringPrefix::Plain => {
-                let text = self.scan_escaped(false, start_position, &mut recovery, faults)?;
+                let text =
+                    self.scan_escaped(StringMode::Text, start_position, &mut recovery, faults)?;
                 let text = self.utf8_text(text, start_position)?;
                 Literal::String(LiteralString::new(str_factory.get_shared_str(&text)))
             }
             StringPrefix::Bytes => {
-                let bytes = self.scan_escaped(true, start_position, &mut recovery, faults)?;
+                let bytes =
+                    self.scan_escaped(StringMode::Bytes, start_position, &mut recovery, faults)?;
                 Literal::Bytes(bytes.into_boxed_slice())
             }
             StringPrefix::Raw => {
@@ -141,7 +150,7 @@ impl<'src> Lexer<'src> {
     /// The first bad escape is reported after the closing quote was found, so one bad escape costs one token.
     fn scan_escaped(
         &mut self,
-        bytes: bool,
+        mode: StringMode,
         start: SpanLine,
         recovery: &mut Option<LexerSnapshot>,
         faults: &mut Vec<impl From<TokenFault>>,
@@ -155,12 +164,12 @@ impl<'src> Lexer<'src> {
 
             let result = match ch {
                 '"' => break,
-                '\\' => self.parse_escape(bytes, faults).map(|escape| match escape {
+                '\\' => self.parse_escape(mode, faults).map(|escape| match escape {
                     Escape::Char(ch) => push_char(&mut out, ch),
                     Escape::Byte(byte) => out.push(byte),
                     Escape::Skip => (),
                 }),
-                _ if bytes && !ch.is_ascii() => {
+                _ if mode == StringMode::Bytes && !ch.is_ascii() => {
                     Err(self.new_error(ParseError::NonAsciiInByteString(ch), start))
                 }
                 _ => {
@@ -350,7 +359,7 @@ impl<'src> Lexer<'src> {
         };
 
         let value = if ch == '\\' {
-            match self.parse_escape(false, faults)? {
+            match self.parse_escape(StringMode::Text, faults)? {
                 Escape::Char(value) => value,
                 Escape::Byte(_) | Escape::Skip => {
                     return Err(self.new_error(ParseError::UnterminatedChar, start_position));
@@ -368,10 +377,10 @@ impl<'src> Lexer<'src> {
         Ok(self.new_token(kind, start_position))
     }
 
-    /// After a `\`. `\xHH` above `\x7F` is only a byte in a byte string (`bytes`).
+    /// After a `\`. `\xHH` above `\x7F` is only a byte in a byte string (`StringMode::Bytes`).
     fn parse_escape(
         &mut self,
-        bytes: bool,
+        mode: StringMode,
         faults: &mut Vec<impl From<TokenFault>>,
     ) -> TokenResult<Escape> {
         let start_position = self.current_start();
@@ -387,7 +396,7 @@ impl<'src> Lexer<'src> {
             '\\' => '\\',
             '\'' => '\'',
             '"' => '"',
-            'x' => return self.parse_hex_escape(bytes, start_position, faults),
+            'x' => return self.parse_hex_escape(mode, start_position, faults),
             'u' => return self.parse_unicode_escape(start_position, faults),
             '\n' | '\r' => return Ok(self.skip_line_continuation(ch, faults)),
             _ => return Err(self.new_error(ParseError::UnknownEscapeInString(ch), start_position)),
@@ -418,7 +427,7 @@ impl<'src> Lexer<'src> {
 
     fn parse_hex_escape(
         &mut self,
-        bytes: bool,
+        mode: StringMode,
         start_position: SpanLine,
         faults: &mut Vec<impl From<TokenFault>>,
     ) -> TokenResult<Escape> {
@@ -435,9 +444,9 @@ impl<'src> Lexer<'src> {
             value = value << 4 | digit;
         }
 
-        match (bytes, u8::try_from(value)) {
-            (true, Ok(byte)) => Ok(Escape::Byte(byte)),
-            (false, Ok(byte)) if byte.is_ascii() => Ok(Escape::Char(char::from(byte))),
+        match (mode, u8::try_from(value)) {
+            (StringMode::Bytes, Ok(byte)) => Ok(Escape::Byte(byte)),
+            (StringMode::Text, Ok(byte)) if byte.is_ascii() => Ok(Escape::Char(char::from(byte))),
             _ => Err(self.new_error(ParseError::HexEscapeOutOfRange(value), start_position)),
         }
     }
