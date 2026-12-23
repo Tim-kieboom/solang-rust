@@ -1015,3 +1015,21 @@ fn an_operator_attribute_binds_a_trait_method() {
     assert!(code.contains("#[operator(\"<\")]"), "{code}");
     assert!(code.contains("#[inline]"), "{code}");
 }
+
+#[test]
+fn a_broken_statement_does_not_lose_the_function_or_the_next_item() {
+    // review P1: recovery used to take the block's `}` for the closer of the stray `(`
+    let parsed = parse("main() {\n x := ) (\n}\nnext() {}");
+
+    assert!(!parsed.kinds.is_empty());
+    assert_eq!(parsed.items, 2, "{}", parsed.code);
+    assert!(parsed.code.contains("next()"), "{}", parsed.code);
+}
+
+#[test]
+fn a_stray_closer_in_the_arguments_does_not_end_the_function() {
+    let parsed = parse("main() {\n f(a, [b }\n}\nnext() {}");
+
+    assert!(!parsed.kinds.is_empty());
+    assert_eq!(parsed.items, 2, "{}", parsed.code);
+}

@@ -225,3 +225,35 @@ mod angle_tests {
         assert!(c.at_symbol(Symbol::RoundClose));
     }
 }
+
+#[test]
+fn a_closer_that_does_not_match_the_open_bracket_is_the_enclosing_brace() {
+    // review P1: `x := ) (` leaves a `(` open; the block's `}` must not close it
+    assert_eq!(
+        stmt(") (\n}\nnext", Scope::Block),
+        "}\nnext".replace('\n', " ")
+    );
+    assert_eq!(stmt("a [ b }", Scope::Block), "}");
+}
+
+#[test]
+fn a_matching_closer_still_closes_the_bracket() {
+    assert_eq!(stmt("f( a )\nnext", Scope::Block), "next");
+    assert_eq!(stmt("a { ( b ) }\nnext", Scope::Block), "next");
+}
+
+#[test]
+fn a_mismatched_closer_at_file_scope_is_skipped() {
+    assert_eq!(stmt("( }\nnext", Scope::File), "next");
+}
+
+#[test]
+fn list_recovery_stops_in_front_of_a_brace_that_does_not_close_its_group() {
+    assert_eq!(list("a ( b } c"), "} c");
+}
+
+#[test]
+fn file_scope_keeps_the_outer_bracket_when_an_inner_one_closes() {
+    assert_eq!(stmt("a { ( b ) c }\nnext", Scope::File), "next");
+    assert_eq!(stmt("a { ( b ) c\nnext } d\nlast", Scope::File), "last");
+}

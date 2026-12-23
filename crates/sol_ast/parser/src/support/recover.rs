@@ -53,15 +53,16 @@ pub(crate) fn recover_item<F: From<TokenFault>>(
 /// rest of the file; the list helper decides what a mismatched closer means. It may consume nothing (when
 /// already at `,` or a closer): the list helper consumes the `,` or ends the list, so the loop still moves on.
 pub(crate) fn recover_list<F: From<TokenFault>>(cursor: &mut Cursor<'_, '_, F>, close: Symbol) {
-    let mut depth = 0usize;
+    let mut open = Nesting::default();
     while !cursor.at_endfile() {
         let kind = cursor.kind();
         let at_angle_close = close == Symbol::Greater && cursor.at_closing_angle();
-        if depth == 0 && (is_symbol(kind, Symbol::Comma) || is_close(kind) || at_angle_close) {
+        let at_stop = open.is_empty() && (is_symbol(kind, Symbol::Comma) || at_angle_close);
+        if at_stop || open.is_closer_of_outer(kind) {
             return;
         }
 
-        track_depth(kind, &mut depth);
+        open.track(kind);
         cursor.bump();
     }
 }
@@ -72,9 +73,18 @@ fn skip<F: From<TokenFault>>(
     start: usize,
     is_line_start: impl Fn(&Token) -> bool,
 ) {
-    let mut depth = 0usize;
+    let mut open = Nesting::default();
     while !cursor.at_endfile() {
-        if depth == 0 {
+        // a `}` that does not close a `{` of the broken statement is the enclosing block's: `x := ) (` leaves a
+        // `(` open, and the `}` after it still ends the block
+        if scope == Scope::Block
+            && is_symbol(cursor.kind(), Symbol::CurlyClose)
+            && open.is_closer_of_outer(cursor.kind())
+        {
+            return;
+        }
+
+        if open.is_empty() {
             let consumed_something = cursor.position() > start;
             if scope == Scope::Block && is_symbol(cursor.kind(), Symbol::CurlyClose) {
                 return;
@@ -90,28 +100,71 @@ fn skip<F: From<TokenFault>>(
             }
         }
 
-        track_depth(cursor.kind(), &mut depth);
+        if scope == Scope::File {
+            open.close_innermost_on_mismatch(cursor.kind());
+        }
+        open.track(cursor.kind());
         cursor.bump();
     }
 }
 
-fn track_depth(kind: &TokenKind, depth: &mut usize) {
-    if is_open(kind) {
-        *depth += 1;
-    } else if is_close(kind) {
-        *depth = depth.saturating_sub(1);
+/// The brackets opened by the tokens skipped so far, innermost last. A closer only closes the bracket it matches:
+/// one that matches nothing in the stack is a stray token (or the closer of the enclosing group).
+#[derive(Default)]
+struct Nesting {
+    open: Vec<Symbol>,
+}
+
+impl Nesting {
+    fn is_empty(&self) -> bool {
+        self.open.is_empty()
     }
+
+    fn track(&mut self, kind: &TokenKind) {
+        let TokenKind::Symbol(symbol) = kind else {
+            return;
+        };
+        match symbol {
+            Symbol::RoundOpen | Symbol::SquareOpen | Symbol::CurlyOpen => self.open.push(*symbol),
+            Symbol::RoundClose | Symbol::SquareClose | Symbol::CurlyClose => {
+                // close the innermost bracket of its kind, and the ones opened inside it
+                if let Some(at) = self.open.iter().rposition(|open| closes(*symbol, *open)) {
+                    self.open.truncate(at);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// At file level there is no enclosing group: a closer that matches nothing ends the innermost open bracket,
+    /// so a stray `}` cannot keep the rest of the file skipped.
+    fn close_innermost_on_mismatch(&mut self, kind: &TokenKind) {
+        if self.is_closer_of_outer(kind) {
+            self.open.pop();
+        }
+    }
+
+    /// A `}` with a `(` or `[` open and no `{` of this skip: it belongs to what encloses the skipped tokens.
+    /// With nothing open every closer is one.
+    fn is_closer_of_outer(&self, kind: &TokenKind) -> bool {
+        let TokenKind::Symbol(symbol) = kind else {
+            return false;
+        };
+        is_close(kind) && !self.open.iter().any(|open| closes(*symbol, *open))
+    }
+}
+
+fn closes(closer: Symbol, opener: Symbol) -> bool {
+    matches!(
+        (closer, opener),
+        (Symbol::RoundClose, Symbol::RoundOpen)
+            | (Symbol::SquareClose, Symbol::SquareOpen)
+            | (Symbol::CurlyClose, Symbol::CurlyOpen)
+    )
 }
 
 fn is_symbol(kind: &TokenKind, symbol: Symbol) -> bool {
     matches!(kind, TokenKind::Symbol(s) if *s == symbol)
-}
-
-fn is_open(kind: &TokenKind) -> bool {
-    matches!(
-        kind,
-        TokenKind::Symbol(Symbol::RoundOpen | Symbol::SquareOpen | Symbol::CurlyOpen)
-    )
 }
 
 fn is_close(kind: &TokenKind) -> bool {
