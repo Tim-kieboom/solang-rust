@@ -24,7 +24,7 @@ fn a_name_defined_twice_in_one_file_is_a_fault_at_the_later_one() {
         panic!("a duplicate: {:?}", faults[0].kind());
     };
     assert_eq!(&**name, "helper");
-    assert_eq!(*namespace, Namespace::Value);
+    assert_eq!(*namespace, Some(Namespace::Value));
     assert_eq!(*first, line(file, 3));
 }
 

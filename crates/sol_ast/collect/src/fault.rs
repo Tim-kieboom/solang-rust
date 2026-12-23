@@ -28,12 +28,11 @@ impl Display for ClashingDeclaration {
 define_tagged_enum! {
     #[derive(Debug, Clone, Error)]
     pub enum CollectFaultKind => CollectFaultTag {
-        #[error(
-            "the {namespace} `{name}` is defined twice in this package (first at {first}); both can be seen from one file"
-        )]
+        #[error("the {} `{name}` is defined twice{} (first at {first})", what(*namespace), scope(*namespace))]
         DuplicateItem {
             name: Box<str>,
-            namespace: Namespace,
+            /// `None` for a member (a field, a variant, a method, ..): it has no namespace, its owner is the scope.
+            namespace: Option<Namespace>,
             first: Span,
         },
         #[error(
@@ -43,6 +42,20 @@ define_tagged_enum! {
             name: Box<str>,
             declared: ClashingDeclaration,
         },
+    }
+}
+
+fn what(namespace: Option<Namespace>) -> String {
+    match namespace {
+        Some(namespace) => namespace.to_string(),
+        None => "member".to_string(),
+    }
+}
+
+fn scope(namespace: Option<Namespace>) -> &'static str {
+    match namespace {
+        Some(_) => " in this package; both can be seen from one file",
+        None => " for this owner",
     }
 }
 

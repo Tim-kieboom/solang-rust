@@ -39,7 +39,6 @@ pub(crate) struct World {
     pub(crate) internal: DefId,
     pub(crate) shape: DefId,
     pub(crate) circle: DefId,
-    pub(crate) circle_method: DefId,
     pub(crate) describe: DefId,
     pub(crate) vec2: DefId,
     pub(crate) point_type: DefId,
@@ -98,11 +97,6 @@ impl World {
             shapes_a,
             Visibility::Pub,
         ));
-        // the method comes first: only the rule "a variant wins" can then pick the variant
-        let circle_method = builder.define_member(
-            shape,
-            item(DefKind::Method, "Circle", shapes, shapes_a, Visibility::Pub),
-        );
         let circle = builder.define_member(
             shape,
             item(
@@ -230,7 +224,6 @@ impl World {
             internal,
             shape,
             circle,
-            circle_method,
             describe,
             vec2,
             point_type,

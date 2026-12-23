@@ -381,17 +381,6 @@ fn a_variant_is_a_member_of_its_enum() {
 }
 
 #[test]
-fn a_variant_wins_over_a_method_of_the_same_name() {
-    let world = World::new();
-
-    let resolved =
-        value(&world, PathRoot::Crate, &["shapes", "Shape", "Circle"]).expect("resolves");
-
-    assert_eq!(resolved.res, Res::Definition(world.circle));
-    assert_ne!(resolved.res, Res::Definition(world.circle_method));
-}
-
-#[test]
 fn a_method_is_a_member_of_its_type() {
     let world = World::new();
 

@@ -161,6 +161,7 @@ impl DefMapBuilder {
     pub fn finish(self) -> (DefMap, Vec<CollectFault>) {
         let map = self.map;
         let mut faults = duplicate_items(&map);
+        faults.extend(duplicate_members(&map));
         faults.extend(package_item_clashes(&map));
         sort_by_position(&mut faults);
         (map, faults)
@@ -231,7 +232,7 @@ fn duplicate_items(map: &DefMap) -> Vec<CollectFault> {
                 faults.push(CollectFault::new_error(
                     CollectFaultKind::DuplicateItem {
                         name: later.name.to_string().into_boxed_str(),
-                        namespace: key.namespace,
+                        namespace: Some(key.namespace),
                         first: first.span,
                     },
                     later.span,
@@ -241,6 +242,41 @@ fn duplicate_items(map: &DefMap) -> Vec<CollectFault> {
     }
 
     sort_by_position(&mut faults);
+    faults
+}
+
+/// Two members of one owner with one name (GRAMMAR 2, O147): fields, variants, methods and trait items, whatever
+/// their visibility and wherever they are written. Casts are told apart by their types, not their names.
+/// A field and a method of one name is a different fault, `FieldMethodClash`.
+fn duplicate_members(map: &DefMap) -> Vec<CollectFault> {
+    let mut faults = vec![];
+
+    for members in map.members.values() {
+        let mut first_of: HashMap<(bool, &str), &Definition> = HashMap::new();
+        for id in members {
+            let member = &map.definitions[id.index as usize];
+            if member.kind == DefKind::Cast {
+                continue;
+            }
+
+            // fields have a namespace of their own: a field and a method may share a name here
+            let is_field = member.kind == DefKind::Field;
+            let Some(first) = first_of.insert((is_field, &member.name), member) else {
+                continue;
+            };
+            faults.push(CollectFault::new_error(
+                CollectFaultKind::DuplicateItem {
+                    name: member.name.to_string().into_boxed_str(),
+                    namespace: None,
+                    first: first.span,
+                },
+                member.span,
+            ));
+            // the first one stays the one the later ones are compared with
+            first_of.insert((is_field, &member.name), first);
+        }
+    }
+
     faults
 }
 

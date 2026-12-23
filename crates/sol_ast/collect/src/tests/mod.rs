@@ -1,6 +1,7 @@
 mod builder;
 mod duplicates;
 mod lookup;
+mod members;
 mod package_clash;
 mod packages;
 mod path;
