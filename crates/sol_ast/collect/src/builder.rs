@@ -8,9 +8,9 @@ use tokenizer::token::Ident;
 use utils::{collections::shared_str::SharedStr, fault::Faultable, span::FileId};
 
 use crate::{
-    ClashingDeclaration, CollectFault, CollectFaultKind, DefId, DefKind, DefMap, DefPath,
-    Definition, ImportRecord, Namespace, NewDefinition, Package, PackageIndex, SegmentKind,
-    UnattachedMember, Viewer, map::NameKey,
+    AliasTarget, ClashingDeclaration, CollectFault, CollectFaultKind, DefId, DefKind, DefMap,
+    DefPath, Definition, ImportRecord, Namespace, NewDefinition, Package, PackageIndex,
+    SegmentKind, UnattachedMember, Viewer, map::NameKey,
 };
 
 /// Builds a [`DefMap`]. The caller defines in the order the ids should have: files sorted, items in source order.
@@ -34,6 +34,7 @@ impl DefMapBuilder {
                 unattached: vec![],
                 names: HashMap::new(),
                 members: HashMap::new(),
+                aliases: HashMap::new(),
             },
             path_counts: HashMap::new(),
         }
@@ -98,6 +99,15 @@ impl DefMapBuilder {
         let id = self.push(new, Some(parent), path);
         self.map.members.entry(parent).or_default().push(id);
         id
+    }
+
+    /// What the `type` declaration `alias` names (see [`AliasTarget`]).
+    pub fn define_alias_target(&mut self, alias: DefId, ty: TypeNode, distinct: bool) {
+        assert_eq!(
+            self.map.definitions[alias.index as usize].kind,
+            DefKind::TypeAlias
+        );
+        self.map.aliases.insert(alias, AliasTarget { ty, distinct });
     }
 
     /// The items called `name` in `package` that a viewer in `file` can see, in id order: what a method block

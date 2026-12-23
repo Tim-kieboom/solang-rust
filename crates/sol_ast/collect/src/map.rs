@@ -46,6 +46,14 @@ pub struct UnattachedMember {
     pub receiver: TypeNode,
 }
 
+/// What a `type` declaration names: a plain alias is the same type as its target, a `distinct` one is a new type
+/// (GRAMMAR 2.10). Collect keeps the target as written; the next stage says what it is.
+#[derive(Debug, Clone)]
+pub struct AliasTarget {
+    pub ty: TypeNode,
+    pub distinct: bool,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct NameKey {
     pub(crate) package: PackageIndex,
@@ -64,6 +72,7 @@ pub struct DefMap {
     pub(crate) unattached: Vec<UnattachedMember>,
     pub(crate) names: HashMap<NameKey, HashMap<SharedStr, Vec<DefId>>>,
     pub(crate) members: HashMap<DefId, Vec<DefId>>,
+    pub(crate) aliases: HashMap<DefId, AliasTarget>,
 }
 
 impl DefMap {
@@ -153,6 +162,11 @@ impl DefMap {
     /// The methods and casts that no type of their own package claimed, in id order.
     pub fn unattached(&self) -> &[UnattachedMember] {
         &self.unattached
+    }
+
+    /// What the `type` declaration `alias` names. `None` for anything that is not one.
+    pub fn alias_target(&self, alias: DefId) -> Option<&AliasTarget> {
+        self.aliases.get(&alias)
     }
 
     /// The members of `parent` (fields, variants, methods, ..) in the order they were defined.

@@ -6,6 +6,8 @@
 //! * A primitive, a structural type (`[]u8`, `&T`, ...) and a type of another crate are not this crate's to extend:
 //!   a method on them is an [`OrphanMethod`](ResolveFaultKind::OrphanMethod), except a `Private` or `PubCrate` one
 //!   (it cannot clash with another crate's) and anything written in `std` itself.
+//! * A plain alias is the type it names (`type Local := extern.lib.Foreign`): the rule is judged on `Foreign`, and the
+//!   member is attached to it. A `distinct` type is a type of its own crate and takes any method (O148).
 //! * A receiver that names no type here is [`UnresolvedType`](ResolveFaultKind::UnresolvedType).
 //!
 //! * A member of this crate with the name of a method `std` already has for the same type wins, and a warning
@@ -198,6 +200,24 @@ impl<'crates> Resolver<'crates> {
         definition: &Definition,
         receiver: &TypeNode,
     ) -> Result<(Owner, String, bool), ResolveFault> {
+        let home = Home {
+            map,
+            package: definition.package,
+            file: definition.file,
+        };
+        self.owner_in(map.krate(), definition, home, receiver, 0)
+    }
+
+    /// [`Resolver::owner_of`] for a type written in `home`. `member_krate` is the crate of the member, which
+    /// decides whether the owner is its own: it stays the same while a plain alias is followed into another crate.
+    fn owner_in(
+        &self,
+        member_krate: CrateId,
+        definition: &Definition,
+        home: Home<'_>,
+        receiver: &TypeNode,
+        depth: usize,
+    ) -> Result<(Owner, String, bool), ResolveFault> {
         match receiver {
             TypeNode::Internal(primitive) => Ok((
                 Owner::Primitive(*primitive),
@@ -205,7 +225,7 @@ impl<'crates> Resolver<'crates> {
                 false,
             )),
             TypeNode::Custom(name) | TypeNode::Generic { name, .. } => {
-                self.named_owner(map, definition, name)
+                self.named_owner(member_krate, definition, home, name, depth)
             }
             _ => {
                 let text = receiver_text(definition);
@@ -216,14 +236,16 @@ impl<'crates> Resolver<'crates> {
 
     fn named_owner(
         &self,
-        map: &DefMap,
+        member_krate: CrateId,
         definition: &Definition,
+        home: Home<'_>,
         name: &str,
+        depth: usize,
     ) -> Result<(Owner, String, bool), ResolveFault> {
         let viewer = Viewer {
-            krate: map.krate(),
-            package: definition.package,
-            file: definition.file,
+            krate: home.map.krate(),
+            package: home.package,
+            file: home.file,
         };
         let found = self
             .lookup_name(&viewer, Slot::Type, name, definition.span)?
@@ -232,19 +254,56 @@ impl<'crates> Resolver<'crates> {
                 _ => None,
             });
 
-        match found {
-            Some((id, found)) if found.kind.namespace() == Some(Namespace::Type) => Ok((
-                Owner::Definition(id),
-                found.name.to_string(),
-                id.krate == map.krate(),
-            )),
-            _ => {
-                let kind = ResolveFaultKind::UnresolvedType { name: name.into() };
-                Err(ResolveFault::new_error(kind, definition.span))
+        let unresolved = || {
+            let kind = ResolveFaultKind::UnresolvedType { name: name.into() };
+            ResolveFault::new_error(kind, definition.span)
+        };
+        let Some((id, found)) =
+            found.filter(|(_, found)| found.kind.namespace() == Some(Namespace::Type))
+        else {
+            return Err(unresolved());
+        };
+
+        // a plain alias is the type it names, so the orphan rule is judged on that one (GRAMMAR 2.3, O148);
+        // a `distinct` type is a type of its own crate. A structural target has no name to attach to here.
+        if found.kind == DefKind::TypeAlias
+            && let Some(target) = self
+                .crates
+                .get(id.krate)
+                .and_then(|map| map.alias_target(id))
+            && !target.distinct
+            && !matches!(target.ty, TypeNode::Array { .. })
+        {
+            if depth >= MAX_ALIAS_DEPTH {
+                return Err(unresolved());
             }
+            let map = self.crates.get(id.krate).ok_or_else(unresolved)?;
+            let alias_home = Home {
+                map,
+                package: found.package,
+                file: found.file,
+            };
+            return self.owner_in(member_krate, definition, alias_home, &target.ty, depth + 1);
         }
+
+        Ok((
+            Owner::Definition(id),
+            found.name.to_string(),
+            id.krate == member_krate,
+        ))
     }
 }
+
+/// The file a type is written in: its names are looked up from there.
+#[derive(Clone, Copy)]
+struct Home<'map> {
+    map: &'map DefMap,
+    package: collect::PackageIndex,
+    file: utils::span::FileId,
+}
+
+/// How many plain aliases are followed before the chain is taken for a cycle.
+const MAX_ALIAS_DEPTH: usize = 16;
 
 /// The receiver of a member as its path has it: `[]u8` for `app.[]u8::head`.
 fn receiver_text(definition: &Definition) -> String {

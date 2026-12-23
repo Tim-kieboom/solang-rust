@@ -128,11 +128,16 @@ impl Walker<'_> {
                 // trait impls define nothing: their methods are found through the trait
                 StatementKind::Impl(_) => {}
                 StatementKind::TypeAlias(declaration) => {
-                    self.item(
+                    let id = self.item(
                         DefKind::TypeAlias,
                         &declaration.name,
                         declaration.visibility,
                         at,
+                    );
+                    self.builder.define_alias_target(
+                        id,
+                        declaration.ty.clone(),
+                        declaration.distinct,
                     );
                 }
                 StatementKind::Trait(declaration) => {

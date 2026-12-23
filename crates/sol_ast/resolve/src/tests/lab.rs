@@ -84,6 +84,21 @@ impl Lab {
         )
     }
 
+    /// `type name := target` (or `distinct`) in `package`.
+    pub(crate) fn alias(
+        &mut self,
+        name: &str,
+        target: TypeNode,
+        distinct: bool,
+        package: PackageIndex,
+        file: FileId,
+        visibility: Visibility,
+    ) -> DefId {
+        let id = self.define(DefKind::TypeAlias, name, package, file, visibility);
+        self.builder.define_alias_target(id, target, distinct);
+        id
+    }
+
     pub(crate) fn import(&mut self, package: PackageIndex, file: FileId, import: Import) {
         self.builder.add_import(package, file, import);
     }

@@ -582,3 +582,148 @@ fn members_of_an_owner_without_members_are_empty() {
             .is_empty()
     );
 }
+
+// ---- aliases (GRAMMAR 2.3, O148) ----
+
+/// An app crate with `type Local := target` (plain or `distinct`) and one method on `Local`.
+fn method_on_alias(
+    target: TypeNode,
+    distinct: bool,
+    visibility: ast::Visibility,
+    others: Vec<collect::DefMap>,
+) -> (
+    Crates,
+    crate::scope::Slot,
+    ast::CrateId,
+    collect::DefId,
+    collect::DefId,
+) {
+    let (crates, s, (alias, method)) = standard_with(others, |lab, s| {
+        let alias = lab.alias("Local", target, distinct, s.root, s.other, Private);
+        let method = lab.unattached(
+            custom("Local"),
+            "Local",
+            DefKind::Method,
+            "shout",
+            s.root,
+            s.other,
+            visibility,
+        );
+        (alias, method)
+    });
+    (crates, crate::scope::Slot::Type, s.krate, alias, method)
+}
+
+#[test]
+fn a_public_method_on_an_alias_of_a_foreign_type_is_an_orphan() {
+    let (std, _) = std_with_text();
+    let (crates, _, krate, _, _) = method_on_alias(custom("Text"), false, Pub, vec![std]);
+
+    let (attached, faults) = attach(&crates, krate);
+
+    assert!(attached.attachments().is_empty());
+    assert!(matches!(
+        &faults[0].kind,
+        ResolveFaultKind::OrphanMethod { receiver } if &**receiver == "Text"
+    ));
+}
+
+#[test]
+fn a_private_method_on_an_alias_of_a_foreign_type_is_attached_to_the_foreign_type() {
+    let (std, text) = std_with_text();
+    let (crates, _, krate, _, method) = method_on_alias(custom("Text"), false, Private, vec![std]);
+
+    let (attached, faults) = attach(&crates, krate);
+
+    assert!(faults.is_empty(), "{faults:?}");
+    assert_eq!(attached.members_of(&Owner::Definition(text)), [method]);
+}
+
+#[test]
+fn a_public_method_on_a_distinct_type_is_attached_to_it() {
+    let (std, _) = std_with_text();
+    let (crates, _, krate, alias, method) = method_on_alias(custom("Text"), true, Pub, vec![std]);
+
+    let (attached, faults) = attach(&crates, krate);
+
+    assert!(faults.is_empty(), "{faults:?}");
+    assert_eq!(attached.members_of(&Owner::Definition(alias)), [method]);
+}
+
+#[test]
+fn a_public_method_on_an_alias_of_a_primitive_is_an_orphan() {
+    let (crates, _, krate, _, _) = method_on_alias(primitive(), false, Pub, vec![]);
+
+    let (_, faults) = attach(&crates, krate);
+
+    assert!(matches!(
+        &faults[0].kind,
+        ResolveFaultKind::OrphanMethod { receiver } if &**receiver == "int"
+    ));
+}
+
+#[test]
+fn a_public_method_on_an_alias_of_a_type_of_this_crate_is_attached_to_that_type() {
+    let (crates, s, (mine, method)) = standard_with(vec![], |lab, s| {
+        let target = lab.define(DefKind::Struct, "Mine", s.root, s.other, Private);
+        lab.alias("Alias", custom("Mine"), false, s.root, s.other, Private);
+        let method = lab.unattached(
+            custom("Alias"),
+            "Alias",
+            DefKind::Method,
+            "go",
+            s.root,
+            s.other,
+            Pub,
+        );
+        (target, method)
+    });
+
+    let (attached, faults) = attach(&crates, s.krate);
+
+    assert!(faults.is_empty(), "{faults:?}");
+    assert_eq!(attached.members_of(&Owner::Definition(mine)), [method]);
+}
+
+#[test]
+fn an_alias_of_an_alias_is_followed_to_the_end() {
+    let (std, _) = std_with_text();
+    let (crates, s, _) = standard_with(vec![std], |lab, s| {
+        lab.alias("First", custom("Text"), false, s.root, s.other, Private);
+        lab.alias("Second", custom("First"), false, s.root, s.other, Private);
+        lab.unattached(
+            custom("Second"),
+            "Second",
+            DefKind::Method,
+            "shout",
+            s.root,
+            s.other,
+            Pub,
+        )
+    });
+
+    let (_, faults) = attach(&crates, s.krate);
+
+    assert!(faults[0].kind.tag() == ResolveFaultTag::OrphanMethod);
+}
+
+#[test]
+fn an_alias_that_leads_back_to_itself_is_unresolved_not_an_endless_loop() {
+    let (crates, s, _) = standard_with(vec![], |lab, s| {
+        lab.alias("A", custom("B"), false, s.root, s.other, Private);
+        lab.alias("B", custom("A"), false, s.root, s.other, Private);
+        lab.unattached(
+            custom("A"),
+            "A",
+            DefKind::Method,
+            "go",
+            s.root,
+            s.other,
+            Private,
+        )
+    });
+
+    let (_, faults) = attach(&crates, s.krate);
+
+    assert!(faults[0].kind.tag() == ResolveFaultTag::UnresolvedType);
+}
