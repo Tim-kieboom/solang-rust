@@ -1248,6 +1248,32 @@ fn invalid_utf8_is_one_fault() {
     assert_eq!(invalid, 1);
 }
 
+/// Lexes `source` on its own thread: a lexer that never advances would hang the test run, not fail it.
+fn finishes(source: &'static [u8]) -> bool {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = all_faults(source);
+        let _ = sender.send(());
+    });
+    receiver
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .is_ok()
+}
+
+#[test]
+fn invalid_utf8_after_a_word_or_a_number_does_not_hang_the_lexer() {
+    for source in [
+        &b"ab\xFF"[..],
+        b"x1\xFF y",
+        b"1\xFF",
+        b"0x1\xFF",
+        b"'a\xFF",
+        b"\"s\xFF",
+    ] {
+        assert!(finishes(source), "the lexer hangs on {source:?}");
+    }
+}
+
 #[test]
 fn a_lone_carriage_return_is_a_fault_but_crlf_is_not() {
     assert!(all_faults(b"a\r\nb").is_empty());

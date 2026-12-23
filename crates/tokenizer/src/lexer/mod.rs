@@ -87,8 +87,7 @@ impl<'src> Lexer<'src> {
             }
         }
 
-        let token = self.next_token(str_factory, faults);
-        token
+        self.next_token(str_factory, faults)
     }
 
     /// The whole file must be UTF-8; the fault points at the first bad byte.
@@ -280,8 +279,8 @@ impl<'src> Lexer<'src> {
     fn raw_token(&mut self, faults: &mut Vec<impl From<TokenFault>>) -> TokenResult<&'src str> {
         let start_position = self.current_start();
         let start = self.offset - self.current.len_utf8();
-        while !self.is_end() {
-            let ch = self.peek_char().unwrap_or(self.current);
+        // `peek_char` is `None` at the end and at an invalid byte (already a fault): both end the word
+        while let Some(ch) = self.peek_char() {
             if !is_ident_letter(ch) && !is_digit(ch) {
                 break;
             }
@@ -471,7 +470,7 @@ impl<'src> Lexer<'src> {
 
 #[inline]
 pub(super) fn is_digit(ch: char) -> bool {
-    ch >= '0' && ch <= '9'
+    ch.is_ascii_digit()
 }
 
 #[inline]
