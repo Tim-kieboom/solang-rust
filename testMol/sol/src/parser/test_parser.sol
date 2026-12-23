@@ -24,4 +24,4 @@ emptyArguments() => assertEq(renderFirst("pi()"), "pi()")
 missingParen() => assert(parse("(1 + 2") is Err(.UnexpectedEnd))
 
 #[test]
-lexFaultsPassThrough() { assert(parse("1 # 2") is Err(.Lex(.UnknownChar(at: 2, found: '#'))))
+lexFaultsPassThrough() { assert(parse("1 # 2") is Err(.Lex(.UnknownChar(at: 2, found: '#')))) }

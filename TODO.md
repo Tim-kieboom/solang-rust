@@ -12,6 +12,15 @@ and record the change as the next O-decision (O143 onwards).
 Each slice ends with a running program and tests. The parser grows when a slice needs new syntax, failing tests first.
 
 ### Slice 0: collect and the front door
+- [ ] **Parser catch-up with the grammar (O111 to O142).** The core of `testMol/sol` parses; its only parse fault left is the missing `}` at
+  the end of `test_parser.sol` (a sample bug, see "Design questions"), and the rest of its output is resolve (`std.env`, imports of items that
+  did not parse before). `tally` and `gol` still fail (`cargo run -- sol|tally|gol`). Done: `type .. limit`, view types and `&` declarations,
+  enum payloads (with `#[from]` on an item), `?T` / `dyn` / `impl` / path types, `::impl` and `impl(A, B) {}`, variant and struct patterns,
+  `is [not]`, variant chains, `.Variant(..)`, `name:` arguments, array and `<T>` casts, tuple `(a, b)` and named tuple `(id: 1)` literals,
+  `Fn{..}` closures, `[for ..]` generators, `new` as an ordinary name. Left: the `tally` and `gol` forms (`holds`, contracts `ensures` /
+  `invariant` / `implies`, `trait X: A + B`, `where` on blocks, `sol { }`, `f"..."` strings, `%`, `mut` as a method name, `&expr.method()[..]`),
+  `move Fn{..}` and `async Fn{..}`. The old struct literal `Data{..}` and `union` still exist in the parser and AST: remove them once
+  nothing uses them.
 - [ ] The embedded prelude loader (virtual paths `<prelude>/io.sol`); in progress in the implementation session (`standard.rs`)
 - [ ] `Target { pointer_width, endianness }`
 
@@ -70,4 +79,5 @@ Each slice ends with a running program and tests. The parser grows when a slice 
 
 Add them here as they come up; each one leaves as an O-decision in GRAMMAR.md (and moves to TODO-DONE.md).
 
-- (none yet)
+- `testMol/sol/src/parser/test_parser.sol` ends inside `lexFaultsPassThrough() { assert(..)`: the closing `}` is missing, so the file is a parse fault. Sample files are not edited here; the owner of `testMol` fixes it.
+- GRAMMAR 5.10 lists `err Fn{a b => a}` (missing comma), but `closure_param = pattern [ type ]` makes `a b` a parameter `a` of type `b`, which is legal. The parser takes the typed reading; the `err` example needs another rule (or removal).

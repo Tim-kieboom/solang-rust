@@ -16,9 +16,9 @@ This repository is the sol compiler, written in Rust (edition 2024).
 | `crates/sol_ast/collect` | the `DefMap`: every definition of a crate, by package and namespace |
 | `crates/sol_ast/resolve` | imports, paths and attached members over `DefMap`s |
 | `crates/compiler` | the `Compiler` driver (parse, collect, resolve), `CompileFault`, `FileSystem`, the prelude loader; snapshot tests |
-| `crates/tester` | the default binary: runs the compiler over `testMol/` and writes printouts to `testMol/output/visualize/*.solc` |
+| `crates/tester` | the default binary: runs the compiler over `testMol/` and writes printouts to `testMol/<package>/output/visualize/*.solc`, plus `output/faults.log` when there are faults |
 | `crates/utils` | spans, ids, faults (`Faultable`, `DisplayErrorMode`) and the shared printer (`utils::visualize`) |
-| `testMol/` | sample sol crates (`sol` is the calc sample, `tally`) and a gol one (`gol`): the finish line, not test fixtures to edit |
+| `testMol/` | sample sol crates (`sol` is the calc sample, `tally`; `compiler` is a scratch package agents may edit to try the compiler) and a gol one (`gol`): the finish line, not test fixtures to edit |
 
 ## Which document decides
 
@@ -39,7 +39,7 @@ Run inside the dev shell (`nix develop`, or direnv with `.envrc`); it provides c
 cargo build
 cargo test                                   # every crate
 cargo test -p parser                         # one crate: parser, collect, resolve, compiler, tokenizer, utils
-cargo run                                    # the tester over testMol/; printouts in testMol/output/visualize/
+cargo run                                    # the tester over testMol/; printouts in testMol/<package>/output/
 cargo clippy --all-targets
 cargo fmt
 UPDATE_SNAPSHOTS=1 cargo test -p compiler    # accept changed snapshots, then read their diff before committing

@@ -2,7 +2,6 @@
 
 import (
     crate.{parser.parse, eval.Env, report.Report}
-    std.env
 )
 
 // How many decimals to print: validated once, at the edge, then trusted (GRAMMAR 2.10).
