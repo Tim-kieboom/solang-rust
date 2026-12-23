@@ -230,3 +230,49 @@ fn nesting_is_limited() {
             .any(|fault| fault.contains("nested too deeply"))
     );
 }
+
+#[test]
+fn variant_and_struct_patterns() {
+    let cases = [
+        ".Empty",
+        ".Circle(r)",
+        ".Rect(w:, h:)",
+        ".Rect(w: 0, ..)",
+        ".Field(..)",
+        "Shape.Rect(w:, ..)",
+        "None",
+        "Some(x)",
+        "Run(result:, faults:, ..)",
+        ".Symbol(.Plus | .Minus)",
+        ".Let(name:, value:)",
+    ];
+    for case in cases {
+        assert_eq!(
+            ok(&format!("match x {{ {case} => a }}")),
+            format!("x [{case} => a]")
+        );
+    }
+}
+
+#[test]
+fn binding_at_reference_and_mut_patterns() {
+    assert_eq!(ok("match n { x @ 3..=9 => a }"), "n [x @ 3..=9 => a]");
+    assert_eq!(ok("match n { x @ (1 | 2) => a }"), "n [x @ 1 | 2 => a]");
+    assert_eq!(
+        ok("match o { &Some(n) => n, &None => 0 }"),
+        "o [&Some(n) => n] [&None => 0]"
+    );
+    assert_eq!(ok("match o { &mut x => x }"), "o [&mut x => x]");
+    assert_eq!(ok("match o { Some(mut n) => n }"), "o [Some(mut n) => n]");
+    assert_eq!(ok("match o { | .A | .B => 1 }"), "o [.A | .B => 1]");
+}
+
+#[test]
+fn a_rest_pattern_must_be_last() {
+    let outcome = parse("match x { .A(.., b) => 1 }");
+    assert!(
+        outcome.faults.iter().any(|fault| fault.contains("last")),
+        "{:?}",
+        outcome.faults
+    );
+}

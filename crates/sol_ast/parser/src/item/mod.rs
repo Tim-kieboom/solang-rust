@@ -3,13 +3,14 @@
 mod declaration;
 mod function;
 mod function_helpers;
+mod implementation;
 mod import;
 
 #[cfg(test)]
 mod tests;
 
 pub(crate) use declaration::{
-    enum_declaration, struct_declaration, trait_declaration, union_declaration,
+    enum_declaration, struct_declaration, trait_declaration, type_declaration, union_declaration,
 };
 pub(crate) use function::{
     FunctionScope, cast_definition, function, function_modifier, generics_definition, method,
@@ -196,6 +197,10 @@ fn item_without_docs<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
         }
         StatementStart::Keyword(Keyword::Trait) => {
             trait_declaration(parser, &mut items.statements)?;
+            return Ok(());
+        }
+        StatementStart::Keyword(Keyword::Type) => {
+            type_declaration(parser, &mut items.statements)?;
             return Ok(());
         }
         StatementStart::Keyword(Keyword::Struct) => {

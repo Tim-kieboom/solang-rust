@@ -12,8 +12,8 @@ use utils::{collections::array::Arr, span::Span};
 
 use crate::{
     Abort, AbortResult, Progress, Report, Scope, StatementHost, cast_starts_at, expect_ident,
-    expect_symbol, expected, expression, fault_at, fault_here, is_this_type, list,
-    modifier, recover_item, starts_type, try_lifetime, ty,
+    expect_symbol, expected, expression, fault_at, fault_here, is_this_type, list, modifier,
+    recover_item, starts_type, try_lifetime, ty,
 };
 use crate::{
     FaultCursor,
@@ -21,6 +21,7 @@ use crate::{
 };
 
 pub(crate) use super::function_helpers::*;
+use super::implementation::impl_definition;
 
 /// A function that is not a method: `[vis] [mod] name [generics] (params) [type] [where] body`.
 pub(crate) fn function<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
@@ -67,6 +68,16 @@ pub(crate) fn method_block<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     method_block_body(parser, &receiver, statements)
 }
 
+/// `Type::impl Trait ..`: a block of exactly one impl, no braces around it.
+fn single_impl<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
+    parser: &mut P,
+    receiver: &TypeNode,
+    statements: &mut Vec<StatementId>,
+) -> AbortResult {
+    statements.push(impl_definition(parser, receiver)?);
+    Ok(())
+}
+
 /// `{ members }` of a method block, at the `{`; every member is a method of `receiver`. Also the tail of a
 /// `struct`, `union` or `enum` (`)::{ ... }`).
 pub(crate) fn method_block_body<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
@@ -74,6 +85,10 @@ pub(crate) fn method_block_body<'source, 'sinks, P: StatementHost<'source, 'sink
     receiver: &TypeNode,
     statements: &mut Vec<StatementId>,
 ) -> AbortResult {
+    if parser.cursor().at(&TokenKind::Keyword(Keyword::Impl)) {
+        return single_impl(parser, receiver, statements);
+    }
+
     expect_symbol(parser.cursor(), Symbol::CurlyOpen)?;
 
     let mut progress = Progress::new(parser.cursor());
@@ -426,10 +441,14 @@ fn parameter<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     })
 }
 
-fn method_block_member<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
+pub(crate) fn method_block_member<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     parser: &mut P,
     receiver: &TypeNode,
 ) -> AbortResult<StatementId> {
+    if parser.cursor().at(&TokenKind::Keyword(Keyword::Impl)) {
+        return impl_definition(parser, receiver);
+    }
+
     let start = parser.cursor().span();
     let visibility = visibility(parser.cursor())?;
     let modifier = function_modifier(parser.cursor());

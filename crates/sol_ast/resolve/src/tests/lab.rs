@@ -3,8 +3,7 @@
 use std::path::Path;
 
 use ast::{
-    Crate, CrateId, AstContext, Import, ImportItem, ImportRoot, ImportTarget, TypeNode,
-    Visibility,
+    AstContext, Crate, CrateId, Import, ImportItem, ImportRoot, ImportTarget, TypeNode, Visibility,
 };
 use collect::{DefId, DefKind, DefMap, DefMapBuilder, NewDefinition, PackageIndex, Viewer};
 use tokenizer::token::Ident;

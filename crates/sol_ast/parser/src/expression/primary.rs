@@ -5,16 +5,18 @@ use ast::{
     GenericTypeKind, If, IfBranch, Lifetime, StructLiteral, TypeNode, VariablePattern,
 };
 use tokenizer::token::{
-    DocKind, Ident, Literal, NumberValue, SuffixedNumber, TokenKind, keyword::Keyword, symbol::Symbol,
+    DocKind, Ident, Literal, NumberValue, SuffixedNumber, TokenKind, keyword::Keyword,
+    symbol::Symbol,
 };
 use utils::collections::array::Arr;
 
-use crate::file::FileParser;
 use super::fits_suffix;
+use crate::file::FileParser;
+use crate::skip_type;
 use crate::ty::generic_arguments_type_only;
 use crate::{
-    AbortResult, ExpressionHost, HasCursor, Report, StructLiterals, attribute, binding_pattern, block,
-    call_args, expect_ident, expect_symbol, expected, expression, fault_at, fault_here,
+    AbortResult, ExpressionHost, HasCursor, Report, StructLiterals, attribute, binding_pattern,
+    block, call_args, expect_ident, expect_symbol, expected, expression, fault_at, fault_here,
     generic_args_follow, is_discard, list, match_expression,
 };
 
@@ -55,7 +57,12 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
                 let body = block(self)?;
                 Ok(self.alloc_kind(ExpressionKind::Body(body), self.span_from(start)))
             }
+            TokenKind::Symbol(Symbol::SquareOpen) if self.at_array_type_cast() => {
+                self.typed_cast(start)
+            }
             TokenKind::Symbol(Symbol::SquareOpen) => self.array_literal(),
+            // `<&str>.(s)`: a cast to a type that does not start with a name
+            TokenKind::Symbol(Symbol::Lesser) => self.angle_cast(start),
             TokenKind::Symbol(Symbol::Dot) => self.dot_literal(),
             // an attribute cannot start an expression: report it, then parse the expression after it
             TokenKind::Symbol(Symbol::Hash) => {
@@ -109,11 +116,57 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
             return Ok(self.alloc_kind(ExpressionKind::Binding(VariablePattern::Discard), start));
         }
 
-        if self.at_cast_use() {
-            return self.cast_use(TypeNode::Custom(name.str), start);
+        if name.as_str() == "Fn" && self.at_closure_block() {
+            return self.closure(start);
+        }
+
+        if self.at_cast_use() || self.at_array_cast_use() {
+            return self.cast_of(TypeNode::Custom(name.str), start);
+        }
+
+        if self.at_view_cast() {
+            self.cursor.bump(); // `&`
+            let inner = Box::new(TypeNode::Custom(name.str));
+            let ty = TypeNode::View {
+                inner,
+                lifetimes: Arr::new(),
+            };
+            return self.cast_of(ty, start);
         }
 
         self.name_or_call(name, start)
+    }
+
+    /// After `Fn`: a `{` that touches it. `Fn` is a keyword only in front of a brace (GRAMMAR 5.10).
+    fn at_closure_block(&mut self) -> bool {
+        self.cursor.at_symbol(Symbol::CurlyOpen) && self.cursor.touches_prev()
+    }
+
+    /// `Fn{ [params =>] body }`, after the `Fn`.
+    fn closure(&mut self, start: utils::span::Span) -> AbortResult<ExpressionId> {
+        let (params, body) = self.closure_block()?;
+        let params = params.map(Arr::from_vec);
+        let kind = ExpressionKind::Closure { params, body };
+        Ok(self.alloc_kind(kind, self.span_from(start)))
+    }
+
+    /// After a name: `&.(` or `&.[`, all touching: a cast to a view type, `Token&.()`.
+    fn at_view_cast(&mut self) -> bool {
+        let cursor = &mut self.cursor;
+        if !cursor.at_symbol(Symbol::And) || !cursor.touches_prev() {
+            return false;
+        }
+
+        let and = cursor.token().clone();
+        let dot = cursor.nth(1).clone();
+        let open = cursor.nth(2).clone();
+        dot.kind == TokenKind::Symbol(Symbol::Dot)
+            && dot.touches(&and)
+            && matches!(
+                open.kind,
+                TokenKind::Symbol(Symbol::RoundOpen | Symbol::SquareOpen)
+            )
+            && open.touches(&dot)
     }
 
     /// The name was just consumed.
@@ -126,12 +179,12 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
         let mut generics = Arr::new();
         if cursor.at_symbol(Symbol::Lesser) && generic_args_follow(cursor) {
             generics = generic_arguments_type_only(self)?;
-            if self.at_cast_use() {
+            if self.at_cast_use() || self.at_array_cast_use() {
                 let ty = TypeNode::Generic {
                     name: name.str,
                     args: generics.into_iter().map(GenericTypeKind::Type).collect(),
                 };
-                return self.cast_use(ty, start);
+                return self.cast_of(ty, start);
             }
 
             self.expect_call_or_literal()?;
@@ -232,6 +285,81 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
         next.kind == TokenKind::Symbol(Symbol::RoundOpen) && next.touches(&dot)
     }
 
+    /// At the `.` after a type: whether `.[` follows, touching (an array cast, GRAMMAR 2.4).
+    fn at_array_cast_use(&mut self) -> bool {
+        let cursor = &mut self.cursor;
+        if !cursor.at_symbol(Symbol::Dot) || !cursor.touches_prev() {
+            return false;
+        }
+
+        let dot = cursor.token().clone();
+        let next = cursor.nth(1);
+        next.kind == TokenKind::Symbol(Symbol::SquareOpen) && next.touches(&dot)
+    }
+
+    /// At a `[`: a type in front of a cast, `[dyn]f64.()` or `[&]u8.[1, 2]`. Looks past the type, so a plain
+    /// array literal never matches.
+    #[inline(never)]
+    fn at_array_type_cast(&mut self) -> bool {
+        let Some(end) = skip_type(&mut self.cursor, 0) else {
+            return false;
+        };
+
+        let dot = self.cursor.nth(end).clone();
+        let next = self.cursor.nth(end + 1).clone();
+        dot.kind == TokenKind::Symbol(Symbol::Dot)
+            && matches!(
+                next.kind,
+                TokenKind::Symbol(Symbol::RoundOpen | Symbol::SquareOpen)
+            )
+            && next.touches(&dot)
+    }
+
+    /// `<type>.(value)`, at the `<`.
+    #[inline(never)]
+    fn angle_cast(&mut self, start: utils::span::Span) -> AbortResult<ExpressionId> {
+        self.cursor.bump();
+        let ty = crate::ty(self)?;
+        crate::expect_symbol(&mut self.cursor, Symbol::Greater)?;
+        self.cast_of(ty, start)
+    }
+
+    /// The type of a cast, then its `.( )` or `.[ ]`. The cursor is on the type.
+    #[inline(never)]
+    fn typed_cast(&mut self, start: utils::span::Span) -> AbortResult<ExpressionId> {
+        let ty = crate::ty(self)?;
+        self.cast_of(ty, start)
+    }
+
+    /// At the `.` after the type of a cast: `.( [value] )` or `.[ items ]`.
+    #[inline(never)]
+    fn cast_of(&mut self, ty: TypeNode, start: utils::span::Span) -> AbortResult<ExpressionId> {
+        if self.at_array_cast_use() {
+            self.cursor.bump(); // `.`
+            if self.cursor.nth(1).kind == TokenKind::Keyword(Keyword::For) {
+                let generator = self.bracketed_generator()?;
+                let kind = ExpressionKind::GeneratorCast { ty, generator };
+                return Ok(self.alloc_kind(kind, self.span_from(start)));
+            }
+
+            let items = self.expression_list(Symbol::SquareOpen, Symbol::SquareClose)?;
+            let kind = ExpressionKind::ArrayCast {
+                ty,
+                items: Arr::from_vec(items),
+            };
+            return Ok(self.alloc_kind(kind, self.span_from(start)));
+        }
+
+        if self.at_cast_use() {
+            return self.cast_use(ty, start);
+        }
+
+        Err(expected(
+            &mut self.cursor,
+            "`.(` or `.[` after the type of a cast",
+        ))
+    }
+
     /// `.( [value] )` after the type name: converts `value` into the type, or makes its default value.
     fn cast_use(&mut self, ty: TypeNode, start: utils::span::Span) -> AbortResult<ExpressionId> {
         self.cursor.bump(); // `.`
@@ -255,6 +383,12 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
     /// `[a, b, c]`, at the `[`.
     fn array_literal(&mut self) -> AbortResult<ExpressionId> {
         let start = self.cursor.span();
+        if self.cursor.nth(1).kind == TokenKind::Keyword(Keyword::For) {
+            let generator = self.bracketed_generator()?;
+            let kind = ExpressionKind::Generator(generator);
+            return Ok(self.alloc_kind(kind, self.span_from(start)));
+        }
+
         let items = self.expression_list(Symbol::SquareOpen, Symbol::SquareClose)?;
         Ok(self.alloc_kind(
             ExpressionKind::Array(Arr::from_vec(items)),
@@ -262,27 +396,64 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
         ))
     }
 
-    /// `.(a, b)` or `.{name: a, other: b}`, at the `.`. A `.` that starts an expression can only be one of
-    /// these two.
+    /// `[for [i,] el in xs => body]` or `[for xs]`, at the `[`.
+    #[inline(never)]
+    fn bracketed_generator(&mut self) -> AbortResult<ast::Generator> {
+        self.cursor.bump(); // `[`
+        self.cursor.bump(); // `for`
+        let generator = if self.foreach_head_follows() {
+            let ForKind::Foreach {
+                index,
+                element,
+                collection,
+            } = self.foreach_head()?
+            else {
+                return Err(expected(&mut self.cursor, "`in`"));
+            };
+
+            crate::expect_symbol(&mut self.cursor, Symbol::Arrow)?;
+            let body = self.with_struct_literals(StructLiterals::Allowed, expression)?;
+            ast::Generator {
+                index,
+                element: Some(element),
+                source: collection,
+                body: Some(body),
+            }
+        } else {
+            let source = self.with_struct_literals(StructLiterals::Allowed, expression)?;
+            if self.cursor.at_symbol(Symbol::Arrow) {
+                return Err(fault_here(&mut self.cursor, FaultKind::MissingForPattern));
+            }
+
+            ast::Generator {
+                index: None,
+                element: None,
+                source,
+                body: None,
+            }
+        };
+
+        crate::expect_symbol(&mut self.cursor, Symbol::SquareClose)?;
+        Ok(generator)
+    }
+
+    /// `.Circle(3)` or `.Empty`, at the `.`: a variant of the expected type (GRAMMAR 5.8).
     fn dot_literal(&mut self) -> AbortResult<ExpressionId> {
         let start = self.cursor.bump().span;
-        let kind = if self.cursor.at_symbol(Symbol::RoundOpen) {
-            if self.cursor.nth(1).kind == TokenKind::Symbol(Symbol::RoundClose) {
-                return Err(fault_here(&mut self.cursor, FaultKind::EmptyTupleLiteral));
-            }
-
-            let items = self.expression_list(Symbol::RoundOpen, Symbol::RoundClose)?;
-            ExpressionKind::Tuple(Arr::from_vec(items))
-        } else if self.cursor.at_symbol(Symbol::CurlyOpen) {
-            if self.cursor.nth(1).kind == TokenKind::Symbol(Symbol::CurlyClose) {
-                let kind = FaultKind::EmptyNamedTupleLiteral;
-                return Err(fault_here(&mut self.cursor, kind));
-            }
-
-            let fields = self.field_values(true)?;
-            ExpressionKind::NamedTuple(Arr::from_vec(fields.values))
+        let kind = if let TokenKind::Ident(name) = self.cursor.kind().clone()
+            && name.starts_with_capital()
+        {
+            // `.Circle(3)`, `.Empty`: a variant of the expected type (GRAMMAR 5.8)
+            self.cursor.bump();
+            let args = if self.cursor.at_symbol(Symbol::RoundOpen) && !self.cursor.endline_before()
+            {
+                Some(call_args(self)?)
+            } else {
+                None
+            };
+            ExpressionKind::Variant { name, args }
         } else {
-            return Err(expected(&mut self.cursor, "`(` or `{` after `.`"));
+            return Err(expected(&mut self.cursor, "a variant name after `.`"));
         };
 
         Ok(self.alloc_kind(kind, self.span_from(start)))
@@ -349,20 +520,43 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
         })
     }
 
-    /// `()`, or `(expression)`. `(a, b)` is not a tuple: tuples are written `.(a, b)`.
+    /// `()`, `(expression)`, a tuple `(a, b)` / `(a,)` or a named tuple `(id: 1, name:)`, at the `(`.
     fn parenthesized(&mut self) -> AbortResult<ExpressionId> {
         let start = self.cursor.bump().span;
         if self.cursor.eat_symbol(Symbol::RoundClose) {
             return Ok(self.alloc_kind(ExpressionKind::None, self.span_from(start)));
         }
 
-        let inner = self.with_struct_literals(StructLiterals::Allowed, expression)?;
-        if self.cursor.at_symbol(Symbol::Comma) {
-            return Err(fault_here(&mut self.cursor, FaultKind::ParenthesizedTuple));
+        if self.at_named_tuple_field() {
+            let fields = self.with_struct_literals(StructLiterals::Allowed, named_tuple_fields)?;
+            let kind = ExpressionKind::NamedTuple(Arr::from_vec(fields));
+            return Ok(self.alloc_kind(kind, self.span_from(start)));
+        }
+
+        let first = self.with_struct_literals(StructLiterals::Allowed, expression)?;
+        if !self.cursor.at_symbol(Symbol::Comma) {
+            crate::expect_symbol(&mut self.cursor, Symbol::RoundClose)?;
+            return Ok(first);
+        }
+
+        let mut items = vec![first];
+        while self.cursor.eat_symbol(Symbol::Comma) {
+            if self.cursor.at_symbol(Symbol::RoundClose) {
+                break;
+            }
+
+            items.push(self.with_struct_literals(StructLiterals::Allowed, expression)?);
         }
 
         crate::expect_symbol(&mut self.cursor, Symbol::RoundClose)?;
-        Ok(inner)
+        let kind = ExpressionKind::Tuple(Arr::from_vec(items));
+        Ok(self.alloc_kind(kind, self.span_from(start)))
+    }
+
+    /// An `IDENT :` at the cursor: the first field of a named tuple (the token `:`, not `:=`).
+    fn at_named_tuple_field(&mut self) -> bool {
+        matches!(self.cursor.kind(), TokenKind::Ident(_))
+            && self.cursor.nth(1).kind == TokenKind::Symbol(Symbol::Colon)
     }
 
     /// `if condition block [else (if | block)]`, at the `if`.
@@ -511,4 +705,32 @@ struct FieldValues {
 
 fn binding(name: Ident) -> ExpressionKind {
     ExpressionKind::Binding(VariablePattern::Variable(name))
+}
+
+/// The fields of a named tuple after its `(`, up to and including the `)`: `name: value` or `name:`.
+fn named_tuple_fields<'source, 'sinks, P>(parser: &mut P) -> AbortResult<Vec<FieldValue>>
+where
+    P: ExpressionHost<'source, 'sinks>,
+{
+    let mut fields = vec![];
+    loop {
+        let name = expect_ident(parser.cursor())?;
+        crate::expect_symbol(parser.cursor(), Symbol::Colon).map_err(|abort| abort)?;
+        let at_end = parser.cursor().at_symbol(Symbol::Comma)
+            || parser.cursor().at_symbol(Symbol::RoundClose);
+        let value = if at_end {
+            None
+        } else {
+            Some(expression(parser)?)
+        };
+        fields.push(FieldValue { name, value });
+        if !parser.cursor().eat_symbol(Symbol::Comma)
+            || parser.cursor().at_symbol(Symbol::RoundClose)
+        {
+            break;
+        }
+    }
+
+    crate::expect_symbol(parser.cursor(), Symbol::RoundClose)?;
+    Ok(fields)
 }

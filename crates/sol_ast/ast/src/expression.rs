@@ -73,6 +73,34 @@ pub enum ExpressionKind {
     },
     /// `value?`
     Try(ExpressionId),
+    /// `.Circle(3)`, `.Empty`, `.Rect(w: 1, h: 2)`: a variant whose enum is inferred (GRAMMAR 5.8)
+    Variant {
+        name: Ident,
+        /// `None` without parentheses
+        args: Option<Arr<Argument>>,
+    },
+    /// `value.Variant{..}` and `value->Variant{..}`: one block of a variant chain (GRAMMAR 5.8). A chain
+    /// is nested left to right, `v.Ok{it}.Err{0}` is an `Err` access on an `Ok` access.
+    VariantAccess {
+        value: ExpressionId,
+        name: Ident,
+        /// `value.Variant{x => expr}`: the explicit name of the payload
+        binding: Option<Ident>,
+        body: BodyId,
+        /// `->`: maps the payload instead of matching
+        map: bool,
+    },
+    /// `value.else{..}`: the end of a variant chain
+    VariantElse {
+        value: ExpressionId,
+        body: BodyId,
+    },
+    /// `value is pattern`, `value is not pattern` (GRAMMAR 5.6): a boolean
+    Is {
+        value: ExpressionId,
+        pattern: MatchPattern,
+        negated: bool,
+    },
     /// `value.copy`
     Copy(ExpressionId),
     /// `int.('a')` converts, `int.()` is the default value of the type.
@@ -82,12 +110,39 @@ pub enum ExpressionKind {
     },
     /// `[1, 2, 3]`
     Array(Arr<ExpressionId>),
-    /// `.(1, "a")`
+    /// `[dyn]f64.[1.0, 2.0]`, `List<int>.[1, 2]`: an array cast (GRAMMAR 2.4)
+    ArrayCast {
+        ty: TypeNode,
+        items: Arr<ExpressionId>,
+    },
+    /// `[for i, el in xs => f(el)]`, `[for xs]` (GRAMMAR 5.7): an array built from an iteration.
+    Generator(Generator),
+    /// `List.[for el in xs => f(el)]`: the generator goes to the array cast of the type.
+    GeneratorCast {
+        ty: TypeNode,
+        generator: Generator,
+    },
+    /// `Fn{it + 1}`, `Fn{a, b => a + b}`, `Fn{=> 1}` (GRAMMAR 5.10). `params` is `None` for the implicit
+    /// `it` (no `=>`), and empty for `Fn{=> ..}`.
+    Closure {
+        params: Option<Arr<crate::DeclarePattern>>,
+        body: BodyId,
+    },
+    /// `(1, "a")`, or `(1,)`
     Tuple(Arr<ExpressionId>),
-    /// `.{id: 1, name: "a"}`
+    /// `(id: 1, name: "a")`, or `(id:, name:)`
     NamedTuple(Arr<FieldValue>),
     /// `Data{text, value: 2, ..}`
     Struct(StructLiteral),
+}
+
+/// The `for` of a generator, without its brackets. The shorthand `for xs` has no `element` and no `body`.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Generator {
+    pub index: Option<DeclarePattern>,
+    pub element: Option<DeclarePattern>,
+    pub source: ExpressionId,
+    pub body: Option<ExpressionId>,
 }
 
 /// One `name: value` entry of a struct or named tuple literal. `value` is `None` for the shorthand `name`,
@@ -175,6 +230,41 @@ pub enum MatchPatternKind {
     Tuple(Arr<MatchPattern>),
     /// `a | b | c`
     Or(Arr<MatchPattern>),
+    /// `mut name`
+    MutBinding(Ident),
+    /// `n @ 1..=9`: binds `n` and tests the pattern
+    At {
+        name: Ident,
+        pattern: Box<MatchPattern>,
+    },
+    /// `&pat`, `&mut pat`
+    Ref {
+        mutable: bool,
+        pattern: Box<MatchPattern>,
+    },
+    /// A variant, struct or constant: `None`, `.Some(x)`, `Shape.Rect(w:, h: 0)`, `Run(result:, ..)`, `.Field(..)`.
+    /// The path is the written names (`Shape.Rect` is two segments); `leading_dot` is a variant of the
+    /// expected type (`.Some`).
+    Path {
+        leading_dot: bool,
+        segments: Arr<Ident>,
+        fields: Option<PatternFields>,
+    },
+}
+
+/// `(x, y: 0, ..)`: the parenthesised part of a variant or struct pattern.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct PatternFields {
+    pub fields: Arr<PatternField>,
+    /// the trailing `..`
+    pub rest: bool,
+}
+
+/// `pattern` (positional), `name:` (binds `name`) or `name: pattern`.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct PatternField {
+    pub name: Option<Ident>,
+    pub pattern: Option<MatchPattern>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]

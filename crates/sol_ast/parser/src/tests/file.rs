@@ -1,5 +1,5 @@
 use crate::file::*;
-use ast::{CrateId, AstContext, visualize::file_to_code};
+use ast::{AstContext, CrateId, visualize::file_to_code};
 use utils::{
     collections::shared_str::SharedStrFactory,
     fault::{DisplayErrorMode, Faultable},
@@ -210,13 +210,10 @@ fn a_block_in_front_of_the_body_is_the_head() {
 
 #[test]
 fn unsupported_primaries_are_one_fault_each() {
-    for (source, needle) in [
-        ("f() { x := (1, 2)\n }", "`.(a, b)`"),
-        (
-            "f() { x := List<int>.new()\n }",
-            "static member of a generic type",
-        ),
-    ] {
+    for (source, needle) in [(
+        "f() { x := List<int>.new()\n }",
+        "static member of a generic type",
+    )] {
         let faults = faults_of(source);
         assert_eq!(faults.len(), 1, "{source}: {faults:?}");
         assert!(faults[0].contains(needle), "{source}: {faults:?}");
@@ -226,12 +223,13 @@ fn unsupported_primaries_are_one_fault_each() {
 #[test]
 fn array_and_tuple_literals_print_back() {
     let code = ok(
-        "f() {\n a := [1, 2, 3]\n b := .(1, \"a\")\n c := .{id: 1, name: n}\n d := [[1], []]\n e := []\n}",
+        "f() {\n a := [1, 2, 3]\n b := (1, \"a\")\n c := (id: 1, name:)\n f := (1,)\n d := [[1], []]\n e := []\n}",
     );
     for line in [
         "a := [1, 2, 3]",
-        "b := .(1, \"a\")",
-        "c := .{id: 1, name: n}",
+        "b := (1, \"a\")",
+        "c := (id: 1, name:)",
+        "f := (1,)",
         "d := [[1], []]",
         "e := []",
     ] {
@@ -241,16 +239,16 @@ fn array_and_tuple_literals_print_back() {
 
 #[test]
 fn literals_take_any_expression_and_continue_as_operands() {
-    let code = ok("f() {\n a := [1 + 2, g(x)][0]\n b := .(1, 2).len()\n c := [1, 2].copy\n}");
+    let code = ok("f() {\n a := [1 + 2, g(x)][0]\n b := (1, 2).len()\n c := [1, 2].copy\n}");
     assert!(code.contains("a := [1 + 2, g(x)][0]"), "{code}");
-    assert!(code.contains(".(1, 2).len()"), "{code}");
+    assert!(code.contains("(1, 2).len()"), "{code}");
     assert!(code.contains("c := [1, 2].copy"), "{code}");
 }
 
 #[test]
 fn list_literals_follow_the_newline_and_comma_rules() {
     ok("f() { a := [\n 1,\n 2,\n]\n }");
-    ok("f() { a := .(\n 1,\n 2\n,)\n }");
+    ok("f() { a := (\n 1,\n 2\n,)\n }");
     let faults = faults_of("f() { a := [1,\n 2\n]\n }");
     assert_eq!(faults.len(), 1, "{faults:?}");
     assert!(faults_of("f() { a := [1 2] }")[0].contains("`,`"));
@@ -258,15 +256,15 @@ fn list_literals_follow_the_newline_and_comma_rules() {
 }
 
 #[test]
-fn empty_and_odd_tuples_are_faults() {
-    let faults = faults_of("f() { a := .() }");
-    assert!(faults[0].contains("at least one value"), "{faults:?}");
+fn odd_tuples_are_faults() {
+    // `.x` is not a variant (lowercase), and a named tuple names every field
     let faults = faults_of("f() { a := .x }");
     assert!(faults[0].contains("after `.`"), "{faults:?}");
-    let faults = faults_of("f() { a := .{id} }");
-    assert!(faults[0].contains("needs a value"), "{faults:?}");
-    // a single value is fine
-    ok("f() { a := .(1) }");
+    assert!(!faults_of("f() { a := (id: 1, 2) }").is_empty());
+    assert!(!faults_of("f() { a := (1 2) }").is_empty());
+    // `(1)` is grouping, `()` is the none value
+    let code = ok("f() { a := (1)\n b := ()\n }");
+    assert!(code.contains("a := 1"), "{code}");
 }
 
 #[test]
@@ -426,13 +424,6 @@ fn the_printer_keeps_loop_modifiers_and_parameter_defaults() {
 }
 
 #[test]
-fn an_empty_named_tuple_is_a_fault_like_an_empty_tuple() {
-    let faults = faults_of("f() { a := .{} }");
-    assert_eq!(faults.len(), 1, "{faults:?}");
-    assert!(faults[0].contains("at least one field"), "{faults:?}");
-}
-
-#[test]
 fn a_struct_literal_in_a_head_asks_for_parentheses_and_keeps_the_statement() {
     let parsed = parse("f() { if a == Data{y} { b := 1 }\n c := 2 }");
     assert_eq!(parsed.faults.len(), 1, "{:?}", parsed.faults);
@@ -514,6 +505,220 @@ fn type_declarations_print_back() {
     assert_eq!(
         code,
         "pub struct Data(\n    text str,\n    mut(crate) value int = 1,\n)\nunion U(\n    A,\n    B(int),\n    C{x int},\n)\nenum E as u8 (\n    X = 1,\n    Y,\n)"
+    );
+}
+
+#[test]
+fn view_types_print_back() {
+    let code = ok(
+        "struct Line&(\n path &str,\n)\nenum Token&(\n Ident(&str),\n)\nstruct Pair&['a, 'b: 'a](\n a &'a int,\n b &'b int,\n)\nstruct Iter<T>&(\n items [&]T,\n)\nf(l Line&) ?Token&'a => l",
+    );
+    assert_eq!(
+        code,
+        "struct Line&(\n    path &str,\n)\nenum Token&(\n    Ident(&str),\n)\nstruct Pair&['a, 'b: 'a](\n    a &'a int,\n    b &'b int,\n)\nstruct Iter<T>&(\n    items [&]T,\n)\nf(l Line&) ?Token&'a {\n    l\n}"
+    );
+}
+
+#[test]
+fn enum_payloads_print_back() {
+    let code = ok(
+        "enum Expr(\n Num(f64),\n Neg(*Expr&),\n Binary(op BinOp, left *Expr&, right *Expr&),\n Call(name &str, args [dyn]Expr&),\n Stop,\n)",
+    );
+    assert_eq!(
+        code,
+        "enum Expr(\n    Num(f64),\n    Neg(*Expr&),\n    Binary(op BinOp, left *Expr&, right *Expr&),\n    Call(name &str, args [dyn]Expr&),\n    Stop,\n)"
+    );
+    let code = ok("enum Packet as u8 (\n Ping(u16) = 7,\n Data([dyn]u8),\n)");
+    assert_eq!(
+        code,
+        "enum Packet as u8 (\n    Ping(u16) = 7,\n    Data([dyn]u8),\n)"
+    );
+}
+
+#[test]
+fn generators_print_back() {
+    let code = ok(
+        "f() {\n a := [for s in lex(x) => s.token]\n b := List.[for i, el in list => (i, el)]\n c := [dyn]&str.[for line.split(\",\")]\n d := []u8.[for _ in 3 => 0]\n e := [for 4]\n g := [for el in xs => [for y in el => y]]\n}",
+    );
+    for line in [
+        "a := [for s in lex(x) => s.token]",
+        "b := List.[for i, el in list => (i, el)]",
+        "c := [dyn]&str.[for line.split(\",\")]",
+        "d := []u8.[for _ in 3 => 0]",
+        "e := [for 4]",
+        "g := [for el in xs => [for y in el => y]]",
+    ] {
+        assert!(code.contains(line), "{line}\n{code}");
+    }
+}
+
+#[test]
+fn bad_generators_are_faults() {
+    // an expression followed by `=>` has no pattern
+    let faults = faults_of("f() { a := [for 3 => 0] }");
+    assert!(
+        faults.iter().any(|fault| fault.contains("generator head")),
+        "{faults:?}"
+    );
+    assert!(!faults_of("f() { a := [for x in xs] }").is_empty());
+    assert!(!faults_of("f() { a := [for x in xs => ] }").is_empty());
+}
+
+#[test]
+fn closures_print_back() {
+    let code = ok(
+        "f() {\n a := xs.map(Fn{it * 2})\n b := xs.fold(0, Fn{acc, x => acc + x})\n c := Fn{=> 1}\n d := Fn{(i, _) => i}\n e := Fn{a int, b int => a + b}\n g := xs.map(Fn{x => xs.map(Fn{it + x})})\n}",
+    );
+    for needle in [
+        "xs.map(Fn{\n",
+        "acc, x =>",
+        "c := Fn{\n        =>",
+        "(i, _) =>",
+        "a int, b int =>",
+        "it + x",
+    ] {
+        assert!(code.contains(needle), "{needle}\n{code}");
+    }
+}
+
+#[test]
+fn a_match_inside_a_closure_body_is_not_its_parameter_list() {
+    let code = ok("f() { a := Fn{ match it { .A => 1, _ => 2 } } }");
+    assert!(!code.contains("=>\n        match"), "{code}");
+}
+
+#[test]
+fn bad_closures_are_faults() {
+    for source in ["f() { a := Fn{} }", "f() { a := Fn{a, => a} }"] {
+        assert!(!faults_of(source).is_empty(), "{source}");
+    }
+    // `Fn` is an ordinary name without a brace touching it
+    ok("f() { a := Fn\n }");
+}
+
+#[test]
+fn a_payload_item_takes_attributes() {
+    let code = ok("enum ParseFault&(\n Lex(#[from] LexFault),\n Pair(#[from] A, B),\n)");
+    assert!(code.contains("Lex(#[from] LexFault),"), "{code}");
+    assert!(code.contains("Pair(#[from] A, B),"), "{code}");
+    let faults = faults_of("enum Shape (Rect(#[from] w int, h int))");
+    assert!(
+        faults
+            .iter()
+            .any(|fault| fault.contains("takes no attribute")),
+        "{faults:?}"
+    );
+}
+
+#[test]
+fn enum_payload_fields_are_all_named_or_none() {
+    let parsed = parse("enum Shape (Rect(w int, int))");
+    let faults: Vec<_> = parsed
+        .faults
+        .iter()
+        .map(|fault| fault.to_string())
+        .collect();
+    assert!(
+        faults.iter().any(|fault| fault.contains("payload fields")),
+        "{faults:?}"
+    );
+}
+
+#[test]
+fn variant_chains_and_inferred_variants() {
+    let body = |expression: &str| ok(&format!("f() => {expression}"));
+    assert_eq!(
+        body("n.None{0}"),
+        "f() none {\n    n.None{\n        0\n    }\n}"
+    );
+    assert_eq!(
+        body("res.Ok{it}.Err{0}"),
+        "f() none {\n    res.Ok{\n        it\n    }.Err{\n        0\n    }\n}"
+    );
+    assert_eq!(
+        body("res->Err{AppFault.from}.Ok{it}.else{0}"),
+        "f() none {\n    res->Err{\n        AppFault.from\n    }.Ok{\n        it\n    }.else{\n        0\n    }\n}"
+    );
+    assert_eq!(
+        body("res.Err{ e => log(e) }"),
+        "f() none {\n    res.Err{\n        e =>\n        log(e)\n    }\n}"
+    );
+    assert_eq!(body(".Circle(3)"), "f() none {\n    .Circle(3)\n}");
+    assert_eq!(
+        body("Err(.Rect(w: 1, h: 2))"),
+        "f() none {\n    Err(.Rect(w: 1, h: 2))\n}"
+    );
+    assert_eq!(body(".Empty"), "f() none {\n    .Empty\n}");
+}
+
+#[test]
+fn a_variant_block_needs_its_brace_touching_the_name() {
+    // `x.Foo {` is a field `Foo`, then a block
+    let parsed = parse("f() { if a.B {\n 1 } }");
+    assert!(!parsed.code.contains("VariantAccess"), "{}", parsed.code);
+}
+
+#[test]
+fn impls_print_back() {
+    // after a declaration, in a block, compact, stacked and with an associated type
+    let code = ok(
+        "struct Span(\n pub start uint,\n)::impl AutoCopy{}\nenum E(\n A,\n)::impl Display {\n fmt(&this) => 1\n}",
+    );
+    assert!(code.contains("Span::impl AutoCopy {}"), "{code}");
+    assert!(code.contains("E::impl Display {"), "{code}");
+    assert!(code.contains("fmt(&this)"), "{code}");
+
+    let code = ok(
+        "Data::{\n impl const Len len(&this) uint => this.len\n impl AutoCopy{}\n impl(Debug, Clone) {}\n value(&this) int => 1\n}",
+    );
+    assert!(code.contains("Data::impl const Len {"), "{code}");
+    assert!(code.contains("Data::impl AutoCopy {}"), "{code}");
+    assert!(code.contains("Data::impl(Debug, Clone) {}"), "{code}");
+    assert!(code.contains("value(&this) int"), "{code}");
+
+    let code = ok(
+        "Lexer::impl Iterator {\n type Item := Res<int, LexFault>\n next(&mut this) ?int => 1\n}",
+    );
+    assert!(code.contains("type Item := Res<int, LexFault>"), "{code}");
+
+    let code = ok("Wrapper<T>::impl From<T>{ This.(v T) => This(v:) }");
+    assert!(code.contains("impl From<T>"), "{code}");
+}
+
+#[test]
+fn bad_impls_are_faults() {
+    for source in ["Data::impl() {}", "Data::impl(Debug) { x() {} }"] {
+        let parsed = parse(source);
+        assert!(!parsed.faults.is_empty(), "{source}");
+    }
+}
+
+#[test]
+fn casts_to_every_kind_of_type() {
+    let body = |expression: &str| ok(&format!("f() => {expression}"));
+    let line = |expression: &str| format!("f() none {{\n    {expression}\n}}");
+    for case in [
+        "int.('a')",
+        "int.()",
+        "[dyn]f64.()",
+        "[dyn]f64.[7.0, 9.0]",
+        "[dyn]Spanned&.()",
+        "Token&.(x)",
+        "List<int>.[1, 2]",
+        "<&str>.(s)",
+        "<*int>.()",
+        "<?Mode>.(m)",
+        "[]u8.(&text)",
+    ] {
+        assert_eq!(body(case), line(case), "{case}");
+    }
+}
+
+#[test]
+fn path_types_keep_their_dots() {
+    assert_eq!(
+        ok("f(a Ast.File) This.Output => a"),
+        "f(a Ast.File) This.Output {\n    a\n}"
     );
 }
 
@@ -667,7 +872,9 @@ fn garbage_terminates() {
 #[test]
 fn an_import_may_be_public() {
     assert_eq!(
-        ok("pub import .net\npub(crate) import crate.a.{b, c}\npub(this) import crate.x\nimport crate.y\nf() {}"),
+        ok(
+            "pub import .net\npub(crate) import crate.a.{b, c}\npub(this) import crate.x\nimport crate.y\nf() {}"
+        ),
         "pub import .net\npub(crate) import crate.a.{b, c}\npub(this) import crate.x\nimport crate.y\nf() none {}"
     );
 }

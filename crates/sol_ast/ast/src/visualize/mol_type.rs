@@ -38,6 +38,41 @@ impl Visualize<Visualizer<'_>> for TypeNode {
                 v.write("*");
                 v.ty(inner);
             }
+            TypeNode::Option(inner) => {
+                v.write("?");
+                v.ty(inner);
+            }
+            TypeNode::View { inner, lifetimes } => {
+                v.ty(inner);
+                v.write("&");
+                match lifetimes.len() {
+                    0 => (),
+                    1 => lifetimes[0].visualize(v),
+                    _ => {
+                        v.write("[");
+                        for (i, lifetime) in lifetimes.iter().enumerate() {
+                            if i > 0 {
+                                v.write(", ");
+                            }
+                            lifetime.visualize(v);
+                        }
+                        v.write("]");
+                    }
+                }
+            }
+            TypeNode::Dyn(bounds) | TypeNode::Impl(bounds) => {
+                v.write(if matches!(self, TypeNode::Dyn(_)) {
+                    "dyn "
+                } else {
+                    "impl "
+                });
+                for (i, bound) in bounds.iter().enumerate() {
+                    if i > 0 {
+                        v.write(" + ");
+                    }
+                    v.ty(bound);
+                }
+            }
             TypeNode::Tuple(items) => {
                 v.write("(");
                 for (i, item) in items.iter().enumerate() {

@@ -11,11 +11,11 @@ mod primary;
 #[cfg(test)]
 mod tests;
 pub(crate) use super::expression::helpers::*;
-pub(crate) use match_expression::match_expression;
+pub(crate) use match_expression::{match_expression, match_pattern};
 
 use ast::{
-    Argument, Assoc, BinaryOperatorKind, Expression, ExpressionId, ExpressionKind, FaultKind, Spanned,
-    UnaryOperatorKind,
+    Argument, Assoc, BinaryOperatorKind, Expression, ExpressionId, ExpressionKind, FaultKind,
+    Spanned, UnaryOperatorKind,
 };
 use tokenizer::token::{
     Ident, Literal, NumberValue, SuffixedNumber, TokenKind, keyword::Keyword, symbol::Symbol,
@@ -83,6 +83,11 @@ pub(crate) fn binary<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
     let mut left = unary(parser)?;
     loop {
         let cursor = parser.cursor();
+        if cursor.at(&TokenKind::Keyword(Keyword::Is)) && IS_PRECEDENCE >= min {
+            left = is_test(parser, left)?;
+            continue;
+        }
+
         let Some(kind) = binary_operator(cursor.kind()) else {
             break;
         };
@@ -119,6 +124,37 @@ pub(crate) fn binary<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
     }
 
     Ok(left)
+}
+
+/// `is` binds like the comparison operators (GRAMMAR 5, level 3) and is not chainable.
+const IS_PRECEDENCE: Precedence = Precedence::new(3);
+
+/// `value is [not] pattern`, at the `is`. The right side is a pattern, not an expression (GRAMMAR 5.6).
+fn is_test<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
+    parser: &mut P,
+    value: ExpressionId,
+) -> AbortResult<ExpressionId> {
+    parser.cursor().bump(); // `is`
+    let cursor = parser.cursor();
+    // `not` is only special directly after `is`
+    let negated = matches!(cursor.kind(), TokenKind::Ident(name) if name.as_str() == "not")
+        && !matches!(
+            cursor.nth(1).kind,
+            TokenKind::Symbol(Symbol::Arrow | Symbol::Comma | Symbol::At)
+        );
+    if negated {
+        cursor.bump();
+    }
+
+    let pattern = match_pattern(parser)?;
+    reject_chained(parser, IS_PRECEDENCE)?;
+    let span = parser.span_of(value).combine(pattern.span);
+    let kind = ExpressionKind::Is {
+        value,
+        pattern,
+        negated,
+    };
+    Ok(parser.alloc_expression(Spanned::new(kind, span)))
 }
 
 /// Whether a line may start with this operator and continue the previous line: only the operators
@@ -215,8 +251,11 @@ pub(crate) fn postfix<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
         let TokenKind::Symbol(symbol) = cursor.kind().clone() else {
             return Ok(base);
         };
+        let at_variant_block = variant_block_follows(cursor);
 
         base = match symbol {
+            Symbol::Dot if at_variant_block => variant_access(parser, base, false)?,
+            Symbol::ThinArrow if at_variant_block => variant_access(parser, base, true)?,
             Symbol::Dot => {
                 let follows = &cursor.nth(1).kind;
                 let is_member = matches!(
@@ -248,6 +287,46 @@ pub(crate) fn postfix<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
             _ => return Ok(base),
         };
     }
+}
+
+/// At `.` or `->`: whether a variant block follows, `.Name{` or `.else{` with the `{` touching the name.
+fn variant_block_follows(cursor: &mut FaultCursor) -> bool {
+    let name = cursor.nth(1).clone();
+    let is_name = match &name.kind {
+        TokenKind::Ident(ident) => ident.starts_with_capital(),
+        TokenKind::Keyword(Keyword::Else) => true,
+        _ => false,
+    };
+
+    is_name
+        && cursor.nth(2).kind == TokenKind::Symbol(Symbol::CurlyOpen)
+        && cursor.nth(2).touches(&name)
+}
+
+/// `.Name{..}`, `->Name{..}` or `.else{..}`, at the `.` or `->` (GRAMMAR 5.8).
+fn variant_access<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
+    parser: &mut P,
+    value: ExpressionId,
+    map: bool,
+) -> AbortResult<ExpressionId> {
+    parser.cursor().bump(); // `.` or `->`
+    let name_token = parser.cursor().bump();
+    let (binding, body) = parser.variant_block()?;
+    let span = parser
+        .span_of(value)
+        .combine(parser.cursor().prev_span().unwrap_or(name_token.span));
+    let kind = match name_token.kind {
+        TokenKind::Ident(name) => ExpressionKind::VariantAccess {
+            value,
+            name,
+            binding,
+            body,
+            map,
+        },
+        _ if map => return Err(fault_here(parser.cursor(), FaultKind::ExpectedMemberName)),
+        _ => ExpressionKind::VariantElse { value, body },
+    };
+    Ok(parser.alloc_expression(Spanned::new(kind, span)))
 }
 
 /// `( arg, ... )` with `arg = expr | IDENT ':' expr`. Named arguments follow all positional ones.
@@ -372,8 +451,9 @@ fn reject_chained<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
 ) -> AbortResult<()> {
     let cursor = parser.cursor();
     let chained = !cursor.endline_before()
-        && binary_operator(cursor.kind())
-            .is_some_and(|next| next.precedence() == precedence && next.assoc() == Assoc::None);
+        && (binary_operator(cursor.kind())
+            .is_some_and(|next| next.precedence() == precedence && next.assoc() == Assoc::None)
+            || (precedence == IS_PRECEDENCE && cursor.at(&TokenKind::Keyword(Keyword::Is))));
     if chained {
         return Err(fault_here(parser.cursor(), FaultKind::ChainedOperator));
     }
@@ -596,6 +676,18 @@ fn argument<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
         parser.cursor().bump(); // the name
         parser.cursor().bump(); // `:`
         *order = ArgumentOrder::Named;
+        // `name:` alone is `name: name` (GRAMMAR 5.7)
+        let cursor = parser.cursor();
+        if cursor.at_symbol(Symbol::Comma) || cursor.at_symbol(Symbol::RoundClose) {
+            let span = name.span;
+            let kind = ExpressionKind::Binding(ast::VariablePattern::Variable(name.clone()));
+            let value = parser.alloc_expression(Spanned::new(kind, span));
+            return Ok(Argument {
+                name: Some(name),
+                value,
+            });
+        }
+
         let value = expression(parser)?;
         return Ok(Argument {
             name: Some(name),

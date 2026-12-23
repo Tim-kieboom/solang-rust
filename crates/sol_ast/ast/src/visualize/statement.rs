@@ -42,6 +42,8 @@ impl Visualize<Visualizer<'_>> for Statement {
             StatementKind::Union(node) => node.visualize(v),
             StatementKind::Enum(node) => node.visualize(v),
             StatementKind::Trait(node) => node.visualize(v),
+            StatementKind::TypeAlias(node) => node.visualize(v),
+            StatementKind::Impl(node) => node.visualize(v),
         }
     }
 }
@@ -119,7 +121,7 @@ impl Visualize<Visualizer<'_>> for DeclarePattern {
 }
 
 /// `mut name` / `name` / a nested pattern, with its modifier and type.
-fn pattern_item(v: &mut Visualizer<'_>, item: &DeclarePattern) {
+pub(super) fn pattern_item(v: &mut Visualizer<'_>, item: &DeclarePattern) {
     match item.modifier {
         TypeModifier::Mut => v.write("mut "),
         TypeModifier::Comptime => v.write("const "),

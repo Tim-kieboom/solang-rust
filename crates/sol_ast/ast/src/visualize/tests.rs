@@ -974,6 +974,7 @@ fn struct_fields_print_their_attributes() {
         name: b.ident("S"),
         lifetimes: Arr::new(),
         generics: Arr::new(),
+        view: false,
         fields: Arr::from_vec(vec![field]),
     };
     let stmt = b.stmt(StatementKind::Struct(declaration));
@@ -1006,13 +1007,14 @@ fn a_struct_prints_lifetime_parameters_and_reference_fields() {
         name: b.ident("View"),
         lifetimes: Arr::from_vec(vec![LifetimeParameter::new(declared)]),
         generics: Arr::new(),
+        view: true,
         fields: Arr::from_vec(vec![field]),
     };
     let stmt = b.stmt(StatementKind::Struct(declaration));
 
     assert_eq!(
         b.print(vec![stmt]),
-        "struct View<'a>(\n    data [&'a]u8,\n)"
+        "struct View&['a](\n    data [&'a]u8,\n)"
     );
 }
 
@@ -1075,7 +1077,8 @@ fn a_declare_prints_its_visibility() {
     ] {
         let ident = b.ident("x");
         let value = b.uint(1);
-        let declare = Declare::new(DeclareKind::Variable(ident), value).apply_visibility(visibility);
+        let declare =
+            Declare::new(DeclareKind::Variable(ident), value).apply_visibility(visibility);
         declares.push(b.stmt(StatementKind::Declare(declare)));
     }
 
@@ -1161,7 +1164,14 @@ fn a_function_prints_its_visibility() {
 
     for (visibility, expected) in cases {
         let mut b = Builder::new();
-        let stmt = function_with_visibility(&mut b, FunctionKind::Normal, vec![], None, vec![], visibility);
+        let stmt = function_with_visibility(
+            &mut b,
+            FunctionKind::Normal,
+            vec![],
+            None,
+            vec![],
+            visibility,
+        );
         let printed = b.print(vec![stmt]).replace("add", "main");
         assert_eq!(printed, expected);
     }
@@ -1173,7 +1183,10 @@ fn a_public_method_and_cast_print_pub_in_front() {
     let ty = b.internal(InternalType::I32);
     let method = function_with_visibility(
         &mut b,
-        FunctionKind::Method { ty, this: ThisType::HAS_THIS.to_parameter_this(None) },
+        FunctionKind::Method {
+            ty,
+            this: ThisType::HAS_THIS.to_parameter_this(None),
+        },
         vec![],
         None,
         vec![],
@@ -1190,7 +1203,10 @@ fn a_public_method_and_cast_print_pub_in_front() {
     );
 
     let printed = b.print(vec![method, cast]);
-    assert!(printed.starts_with("pub i32::add(this) none {}"), "{printed}");
+    assert!(
+        printed.starts_with("pub i32::add(this) none {}"),
+        "{printed}"
+    );
     assert!(printed.contains("\npub(crate) i32.(a u8)"), "{printed}");
 }
 
@@ -1315,7 +1331,10 @@ fn the_while_and_foreach_heads_and_the_match_subject_get_parentheses() {
     );
 }
 
-fn tokens_of(b: &mut Builder, kinds: Vec<tokenizer::token::TokenKind>) -> Arr<tokenizer::token::Token> {
+fn tokens_of(
+    b: &mut Builder,
+    kinds: Vec<tokenizer::token::TokenKind>,
+) -> Arr<tokenizer::token::Token> {
     let tokens = kinds
         .into_iter()
         .map(|kind| tokenizer::token::Token::new(kind, Span::new_error()))
@@ -1355,7 +1374,10 @@ fn attribute_arguments_print_without_a_space_before_a_comma() {
     list.visualize(&mut buffer);
     buffer.newline();
     nested.visualize(&mut buffer);
-    assert_eq!(buffer.finish(), "#[derive(Debug, Clone)]\n#[when(if(debug))]");
+    assert_eq!(
+        buffer.finish(),
+        "#[derive(Debug, Clone)]\n#[when(if(debug))]"
+    );
 }
 
 #[test]
@@ -1366,6 +1388,9 @@ fn an_enum_with_a_representation_keeps_the_space_before_the_variants() {
         attributes: Arr::new(),
         visibility: Visibility::Private,
         name: b.ident("Color"),
+        lifetimes: Arr::new(),
+        generics: Arr::new(),
+        view: false,
         representation: Some(representation),
         variants: Arr::new(),
     };
@@ -1373,11 +1398,17 @@ fn an_enum_with_a_representation_keeps_the_space_before_the_variants() {
         attributes: Arr::new(),
         visibility: Visibility::Private,
         name: b.ident("Mode"),
+        lifetimes: Arr::new(),
+        generics: Arr::new(),
+        view: false,
         representation: None,
         variants: Arr::new(),
     };
     let with = b.stmt(StatementKind::Enum(with));
     let without = b.stmt(StatementKind::Enum(without));
 
-    assert_eq!(b.print(vec![with, without]), "enum Color as u8 ()\nenum Mode()");
+    assert_eq!(
+        b.print(vec![with, without]),
+        "enum Color as u8 ()\nenum Mode()"
+    );
 }

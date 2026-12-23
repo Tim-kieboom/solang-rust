@@ -233,7 +233,10 @@ fn an_uppercase_name_before_brackets_is_a_destructure() {
         ("Wrapper(inner) := x", "Wrapper(inner)"),
         ("Triple(first, ..) := x", "Triple(first, ..)"),
         ("Unit(..) := x", "Unit(..)"),
-        ("Run{result, faults: found, ..} := x", "Run{result, faults: found, ..}"),
+        (
+            "Run{result, faults: found, ..} := x",
+            "Run{result, faults: found, ..}",
+        ),
         ("Wrapper<int>{inner} := x", "Wrapper<..>{inner}"),
         ("{id, name: n} := x", "{id, name: n}"),
     ] {
@@ -268,7 +271,10 @@ fn a_lowercase_or_const_name_before_parentheses_is_a_variable_with_a_type() {
 fn a_rest_must_be_the_last_entry() {
     // the list recovers per entry, so the pattern is still returned
     let Run { faults, .. } = run("Triple(.., last) := x", |p| declare_pattern(p));
-    assert!(matches!(faults[0].kind, FaultKind::RestNotLast), "{faults:?}");
+    assert!(
+        matches!(faults[0].kind, FaultKind::RestNotLast),
+        "{faults:?}"
+    );
 }
 
 #[test]

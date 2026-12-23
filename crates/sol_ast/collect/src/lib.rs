@@ -14,10 +14,10 @@ mod definition;
 mod fault;
 mod map;
 mod path;
-pub mod visualize;
-mod walk;
 #[cfg(test)]
 mod tests;
+pub mod visualize;
+mod walk;
 
 pub use builder::DefMapBuilder;
 pub use definition::{DefId, DefKind, Definition, Namespace, NewDefinition};

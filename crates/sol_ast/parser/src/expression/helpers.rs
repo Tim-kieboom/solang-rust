@@ -1,5 +1,5 @@
-use ast::{AssignOperator, BinaryOperatorKind, Expression, ExpressionId};
-use tokenizer::token::{TokenKind, internal_type::InternalType, symbol::Symbol};
+use ast::{AssignOperator, BinaryOperatorKind, BodyId, DeclarePattern, Expression, ExpressionId};
+use tokenizer::token::{Ident, TokenKind, internal_type::InternalType, symbol::Symbol};
 use utils::span::Span;
 
 use crate::{AbortResult, HasCursor};
@@ -21,6 +21,13 @@ pub(crate) trait ExpressionHost<'source, 'sinks>: HasCursor<'source, 'sinks> {
     /// One expression leaf: literal, name (with its call), `this`, `(expr)`, block, `if` / `for` / `match`,
     /// array / tuple / struct literal. Must consume at least one token or record a fault.
     fn primary(&mut self) -> AbortResult<ExpressionId>;
+
+    /// The block of a variant chain (GRAMMAR 5.8), at the `{`: `{ statements }` or `{ name => statements }`.
+    fn variant_block(&mut self) -> AbortResult<(Option<Ident>, BodyId)>;
+
+    /// The block of a closure (GRAMMAR 5.10), at the `{`: `{ body }` or `{ params => body }`. The parameters
+    /// are `None` for the implicit `it`.
+    fn closure_block(&mut self) -> AbortResult<(Option<Vec<DeclarePattern>>, BodyId)>;
 
     /// Runs `f` with struct literals allowed or not. They are not allowed in the head of an `if`, `for` or
     /// `match` (`if x {` is not a struct literal), and allowed again inside any bracket. A host without

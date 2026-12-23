@@ -44,6 +44,14 @@ impl Visualizer<'_> {
         }
     }
 
+    /// Every attribute on the same line, each followed by a space: `#[from] `.
+    pub(super) fn inline_attributes(&mut self, attributes: &[Attribute]) {
+        for attribute in attributes {
+            attribute.visualize(self);
+            self.write(" ");
+        }
+    }
+
     /// `'a ` when there is a lifetime, nothing otherwise.
     pub(super) fn lifetime_prefix(&mut self, lifetime: &Option<Lifetime>) {
         if let Some(lifetime) = lifetime {
@@ -61,9 +69,7 @@ fn space_between(previous: &TokenKind, next: &TokenKind) -> bool {
     );
     let no_space_before = matches!(
         next,
-        TokenKind::Symbol(
-            Symbol::Comma | Symbol::RoundClose | Symbol::SquareClose | Symbol::Dot
-        )
+        TokenKind::Symbol(Symbol::Comma | Symbol::RoundClose | Symbol::SquareClose | Symbol::Dot)
     );
     // `if(debug)` is a call shape, `a, (b)` is a group after a comma
     let call_shape = matches!(previous, TokenKind::Ident(_))

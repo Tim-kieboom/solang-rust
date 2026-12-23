@@ -51,6 +51,8 @@ pub(crate) fn add_attributes_to(
         StatementKind::Union(declaration) => prepend(&mut declaration.attributes, attributes),
         StatementKind::Enum(declaration) => prepend(&mut declaration.attributes, attributes),
         StatementKind::Trait(declaration) => prepend(&mut declaration.attributes, attributes),
+        StatementKind::TypeAlias(declaration) => prepend(&mut declaration.attributes, attributes),
+        StatementKind::Impl(declaration) => prepend(&mut declaration.attributes, attributes),
         StatementKind::Function(function) => {
             let function = functions.force_get_mut(*function);
             prepend(

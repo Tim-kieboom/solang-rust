@@ -79,7 +79,8 @@ fn keyword_start(keyword: Keyword) -> StatementStart {
         | Keyword::Struct
         | Keyword::Union
         | Keyword::Enum
-        | Keyword::Trait => StatementStart::Keyword(keyword),
+        | Keyword::Trait
+        | Keyword::Type => StatementStart::Keyword(keyword),
         _ => StatementStart::Expression,
     }
 }
@@ -150,7 +151,9 @@ fn name_start(cursor: &mut FaultCursor, i: usize) -> StatementStart {
 
 /// After `type ::`: a method, a method block or a cast definition. `i` is the token after `::`.
 fn method_kind(cursor: &mut FaultCursor, i: usize) -> StatementStart {
-    if is_symbol(cursor, i, Symbol::CurlyOpen) {
+    if is_symbol(cursor, i, Symbol::CurlyOpen)
+        || matches!(cursor.nth(i).kind, TokenKind::Keyword(Keyword::Impl))
+    {
         return StatementStart::MethodBlock;
     }
 
@@ -245,7 +248,7 @@ fn skip_prefix(cursor: &mut FaultCursor) -> Option<usize> {
 
 /// Index of the token after the type starting at lookahead index `i`, without parsing it.
 /// `None` when no type starts there.
-fn skip_type(cursor: &mut FaultCursor, mut i: usize) -> Option<usize> {
+pub(crate) fn skip_type(cursor: &mut FaultCursor, mut i: usize) -> Option<usize> {
     loop {
         match &cursor.nth(i).kind {
             TokenKind::InternalType(_) => return Some(i + 1),
@@ -253,9 +256,18 @@ fn skip_type(cursor: &mut FaultCursor, mut i: usize) -> Option<usize> {
                 // type position: spacing inside the arguments is free
                 if is_symbol(cursor, i + 1, Symbol::Lesser) {
                     let close = scan_angle(cursor, i + 1, false)?;
-                    return Some(close + 1);
+                    return Some(skip_view(cursor, close + 1));
                 }
-                return Some(i + 1);
+                return Some(skip_view(cursor, i + 1));
+            }
+            TokenKind::Symbol(Symbol::Question) => i += 1,
+            // `dyn A + B`, `impl A + B`: one or more bounds
+            TokenKind::Keyword(Keyword::Dyn | Keyword::Impl) => {
+                let mut end = skip_type(cursor, i + 1)?;
+                while is_symbol(cursor, end, Symbol::Add) {
+                    end = skip_type(cursor, end + 1)?;
+                }
+                return Some(end);
             }
             TokenKind::Symbol(Symbol::And) => {
                 i += 1;
@@ -275,6 +287,25 @@ fn skip_type(cursor: &mut FaultCursor, mut i: usize) -> Option<usize> {
             _ => return None,
         }
     }
+}
+
+/// After a named type: the view marker (`&`, `&'a`, `&['a, 'b]`) when there is one, as the index after it.
+fn skip_view(cursor: &mut FaultCursor, i: usize) -> usize {
+    if !is_symbol(cursor, i, Symbol::And) || !touches_previous(cursor, i) {
+        return i;
+    }
+
+    if matches!(cursor.nth(i + 1).kind, TokenKind::Lifetime(_)) {
+        return i + 2;
+    }
+
+    let lifetimes = is_symbol(cursor, i + 1, Symbol::SquareOpen)
+        && matches!(cursor.nth(i + 2).kind, TokenKind::Lifetime(_));
+    if lifetimes && let Some(close) = cursor.matching_close_from(i + 1) {
+        return close + 1;
+    }
+
+    i + 1
 }
 
 /// For the `<` at lookahead index `open`, the index of the token that closes it (`>`, or `>>` counted as two
@@ -305,9 +336,10 @@ fn scan_angle(cursor: &mut FaultCursor, open: usize, bounds: bool) -> Option<usi
             | TokenKind::Lifetime(_)
             | TokenKind::InternalType(_)
             | TokenKind::Literal(tokenizer::token::Literal::Uint(_))
-            | TokenKind::Keyword(Keyword::Mut)
+            | TokenKind::Keyword(Keyword::Mut | Keyword::Dyn | Keyword::Impl)
             | TokenKind::Symbol(
                 Symbol::Comma
+                | Symbol::Question
                 | Symbol::And
                 | Symbol::Mul
                 | Symbol::RoundOpen

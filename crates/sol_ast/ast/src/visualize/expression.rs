@@ -40,15 +40,7 @@ impl Visualize<Visualizer<'_>> for Expression {
                 v.write(name.as_str());
                 v.type_arguments(generics);
                 v.write("(");
-                for (index, arg) in args.iter().enumerate() {
-                    if index != 0 {
-                        v.write(", ");
-                    }
-                    if let Some(name) = &arg.name {
-                        v.write_fmt(format_args!("{name}: "));
-                    }
-                    v.expression(arg.value);
-                }
+                v.arguments(args);
                 v.write(")");
             }
             ExpressionKind::For(node) => node.visualize(v),
@@ -113,13 +105,69 @@ impl Visualize<Visualizer<'_>> for Expression {
                 v.operand(*value);
                 v.write("?");
             }
+            ExpressionKind::Variant { name, args } => {
+                v.write(".");
+                v.write(name.as_str());
+                if let Some(args) = args {
+                    v.write("(");
+                    v.arguments(args);
+                    v.write(")");
+                }
+            }
+            ExpressionKind::VariantAccess {
+                value,
+                name,
+                binding,
+                body,
+                map,
+            } => {
+                v.operand(*value);
+                v.write(if *map { "->" } else { "." });
+                v.write(name.as_str());
+                v.variant_block(binding.as_ref(), *body);
+            }
+            ExpressionKind::VariantElse { value, body } => {
+                v.operand(*value);
+                v.write(".else");
+                v.variant_block(None, *body);
+            }
+            ExpressionKind::Is {
+                value,
+                pattern,
+                negated,
+            } => {
+                v.operand(*value);
+                v.write(if *negated { " is not " } else { " is " });
+                pattern.visualize(v);
+            }
+            ExpressionKind::Generator(generator) => {
+                v.write("[");
+                v.generator(generator);
+                v.write("]");
+            }
+            ExpressionKind::GeneratorCast { ty, generator } => {
+                v.cast_type(ty);
+                v.write(".[");
+                v.generator(generator);
+                v.write("]");
+            }
+            ExpressionKind::Closure { params, body } => {
+                v.write("Fn");
+                v.closure_block(params.as_deref(), *body);
+            }
             ExpressionKind::Copy(value) => {
                 v.operand(*value);
                 v.write(".copy");
             }
 
+            ExpressionKind::ArrayCast { ty, items } => {
+                v.cast_type(ty);
+                v.write(".[");
+                v.expression_list(items);
+                v.write("]");
+            }
             ExpressionKind::Cast { ty, value } => {
-                v.ty(ty);
+                v.cast_type(ty);
                 v.write(".(");
                 if let Some(value) = value {
                     v.expression(*value);
@@ -144,14 +192,27 @@ impl Visualize<Visualizer<'_>> for Expression {
                 v.write("]");
             }
             ExpressionKind::Tuple(items) => {
-                v.write(".(");
+                v.write("(");
                 v.expression_list(items);
+                if items.len() == 1 {
+                    v.write(",");
+                }
                 v.write(")");
             }
             ExpressionKind::NamedTuple(fields) => {
-                v.write(".{");
-                v.field_values(fields, false);
-                v.write("}");
+                v.write("(");
+                for (index, field) in fields.iter().enumerate() {
+                    if index != 0 {
+                        v.write(", ");
+                    }
+                    v.write(field.name.as_str());
+                    v.write(":");
+                    if let Some(value) = field.value {
+                        v.write(" ");
+                        v.expression(value);
+                    }
+                }
+                v.write(")");
             }
             ExpressionKind::Struct(literal) => {
                 v.write(literal.name.as_str());
@@ -182,6 +243,100 @@ impl Visualizer<'_> {
     }
 
     /// `a, b, c`
+    /// The type of a cast: a type that does not start with a name is written in angle brackets (GRAMMAR 2.4).
+    fn cast_type(&mut self, ty: &crate::TypeNode) {
+        use crate::TypeNode;
+        let bare = matches!(
+            ty,
+            TypeNode::Custom(_)
+                | TypeNode::Internal(_)
+                | TypeNode::Generic { .. }
+                | TypeNode::Array { .. }
+                | TypeNode::View { .. }
+        );
+        if bare {
+            self.ty(ty);
+            return;
+        }
+
+        self.write("<");
+        self.ty(ty);
+        self.write(">");
+    }
+
+    /// `a, name: b`
+    fn arguments(&mut self, args: &[crate::Argument]) {
+        for (index, arg) in args.iter().enumerate() {
+            if index != 0 {
+                self.write(", ");
+            }
+            if let Some(name) = &arg.name {
+                self.write_fmt(format_args!("{name}: "));
+            }
+            self.expression(arg.value);
+        }
+    }
+
+    /// The `{..}` of a variant chain block, with its explicit payload name (`{x => ..}`) when it has one.
+    fn variant_block(&mut self, binding: Option<&tokenizer::token::Ident>, body: crate::BodyId) {
+        let statements: Vec<_> = match self.krate.bodies.get(body) {
+            Ok(body) => body.statements.iter().copied().collect(),
+            Err(_) => return self.unprinted(&format!("missing {body:?}")),
+        };
+
+        self.braces(|v| {
+            if let Some(binding) = binding {
+                v.write(binding.as_str());
+                v.write(" =>");
+                v.newline();
+            }
+
+            v.print_statements(statements.into_iter());
+        });
+    }
+
+    /// `for i, el in xs => body`, or `for xs`.
+    fn generator(&mut self, generator: &crate::Generator) {
+        self.write("for ");
+        if let Some(element) = &generator.element {
+            if let Some(index) = &generator.index {
+                super::statement::pattern_item(self, index);
+                self.write(", ");
+            }
+            super::statement::pattern_item(self, element);
+            self.write(" in ");
+        }
+
+        self.expression(generator.source);
+        if let Some(body) = generator.body {
+            self.write(" => ");
+            self.expression(body);
+        }
+    }
+
+    /// The `{..}` of a closure: `{it.f()}` without parameters, `{a, b => ..}` with them, `{=> ..}` with none.
+    fn closure_block(&mut self, params: Option<&[crate::DeclarePattern]>, body: crate::BodyId) {
+        let statements: Vec<_> = match self.krate.bodies.get(body) {
+            Ok(body) => body.statements.iter().copied().collect(),
+            Err(_) => return self.unprinted(&format!("missing {body:?}")),
+        };
+
+        self.braces(|v| {
+            if let Some(params) = params {
+                for (index, param) in params.iter().enumerate() {
+                    if index != 0 {
+                        v.write(", ");
+                    }
+                    super::statement::pattern_item(v, param);
+                }
+                v.write(if params.is_empty() { "=>" } else { " =>" });
+                v.newline();
+            }
+
+            v.print_statements(statements.into_iter());
+        });
+    }
+
     fn expression_list(&mut self, items: &[ExpressionId]) {
         for (index, item) in items.iter().enumerate() {
             if index != 0 {
@@ -345,6 +500,58 @@ impl Visualize<Visualizer<'_>> for MatchPattern {
                 }
                 v.write(")");
             }
+            MatchPatternKind::MutBinding(name) => {
+                v.write("mut ");
+                v.write(name.as_str());
+            }
+            MatchPatternKind::At { name, pattern } => {
+                v.write(name.as_str());
+                v.write(" @ ");
+                pattern.visualize(v);
+            }
+            MatchPatternKind::Ref { mutable, pattern } => {
+                v.write(if *mutable { "&mut " } else { "&" });
+                pattern.visualize(v);
+            }
+            MatchPatternKind::Path {
+                leading_dot,
+                segments,
+                fields,
+            } => {
+                if *leading_dot {
+                    v.write(".");
+                }
+                for (index, segment) in segments.iter().enumerate() {
+                    if index != 0 {
+                        v.write(".");
+                    }
+                    v.write(segment.as_str());
+                }
+                if let Some(fields) = fields {
+                    v.write("(");
+                    let mut first = true;
+                    for field in fields.fields.iter() {
+                        if !first {
+                            v.write(", ");
+                        }
+                        first = false;
+                        if let Some(name) = &field.name {
+                            v.write(name.as_str());
+                            v.write(":");
+                            if field.pattern.is_some() {
+                                v.write(" ");
+                            }
+                        }
+                        if let Some(pattern) = &field.pattern {
+                            pattern.visualize(v);
+                        }
+                    }
+                    if fields.rest {
+                        v.write(if first { ".." } else { ", .." });
+                    }
+                    v.write(")");
+                }
+            }
             MatchPatternKind::Or(items) => {
                 for (index, item) in items.iter().enumerate() {
                     if index != 0 {
@@ -395,6 +602,7 @@ impl<'a> Visualizer<'a> {
             ExpressionKind::Binary { left, right, .. } => {
                 self.has_bare_struct_literal(*left) || self.has_bare_struct_literal(*right)
             }
+            ExpressionKind::Is { value, .. } => self.has_bare_struct_literal(*value),
             ExpressionKind::Deref(value)
             | ExpressionKind::Try(value)
             | ExpressionKind::Copy(value) => self.has_bare_struct_literal(*value),
@@ -418,7 +626,9 @@ impl<'a> Visualizer<'a> {
         let needs_parens = self.krate.expressions.get(id).is_ok_and(|node| {
             matches!(
                 node.kind,
-                ExpressionKind::Binary { .. } | ExpressionKind::Unary { .. }
+                ExpressionKind::Binary { .. }
+                    | ExpressionKind::Unary { .. }
+                    | ExpressionKind::Is { .. }
             )
         });
 

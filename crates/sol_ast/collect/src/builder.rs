@@ -8,9 +8,9 @@ use tokenizer::token::Ident;
 use utils::{collections::shared_str::SharedStr, fault::Faultable, span::FileId};
 
 use crate::{
-    ClashingDeclaration, CollectFault, CollectFaultKind, DefId, DefKind, DefMap, DefPath, Definition, ImportRecord,
-    NewDefinition, Namespace, Package, PackageIndex, SegmentKind, UnattachedMember, Viewer,
-    map::NameKey,
+    ClashingDeclaration, CollectFault, CollectFaultKind, DefId, DefKind, DefMap, DefPath,
+    Definition, ImportRecord, Namespace, NewDefinition, Package, PackageIndex, SegmentKind,
+    UnattachedMember, Viewer, map::NameKey,
 };
 
 /// Builds a [`DefMap`]. The caller defines in the order the ids should have: files sorted, items in source order.
@@ -297,7 +297,11 @@ fn package_item_clashes(map: &DefMap) -> Vec<CollectFault> {
             }
         }
 
-        for record in map.imports().iter().filter(|record| record.package == package.index) {
+        for record in map
+            .imports()
+            .iter()
+            .filter(|record| record.package == package.index)
+        {
             for (binding, path) in import_bindings(&record.import) {
                 if denotes_child_package(&record.import, &path, package, &binding.str) {
                     continue;
@@ -348,7 +352,10 @@ fn denotes_child_package(import: &Import, path: &[&str], package: &Package, chil
 
     let own = package.names.len();
     absolute.len() == own + 1
-        && absolute[..own].iter().zip(&package.names).all(|(a, b)| *a == &**b)
+        && absolute[..own]
+            .iter()
+            .zip(&package.names)
+            .all(|(a, b)| *a == &**b)
         && absolute[own] == child
 }
 
@@ -361,4 +368,3 @@ fn sees_each_other(map: &DefMap, first: &Definition, second: &Definition) -> boo
     };
     first.is_visible_to(&viewer(second)) || second.is_visible_to(&viewer(first))
 }
-

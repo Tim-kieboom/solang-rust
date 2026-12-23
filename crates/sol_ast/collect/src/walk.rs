@@ -125,6 +125,16 @@ impl Walker<'_> {
                         self.member(parent, DefKind::Variant, &variant.name, visibility, place);
                     }
                 }
+                // trait impls define nothing: their methods are found through the trait
+                StatementKind::Impl(_) => {}
+                StatementKind::TypeAlias(declaration) => {
+                    self.item(
+                        DefKind::TypeAlias,
+                        &declaration.name,
+                        declaration.visibility,
+                        at,
+                    );
+                }
                 StatementKind::Trait(declaration) => {
                     let parent = self.item(
                         DefKind::Trait,

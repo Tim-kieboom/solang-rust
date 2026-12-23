@@ -28,6 +28,17 @@ pub enum TypeNode {
     },
     /// `*T`
     Pointer(Box<TypeNode>),
+    /// `?T`, sugar for `Option<T>`
+    Option(Box<TypeNode>),
+    /// A type that borrows (GRAMMAR 3.1): `Lexer&` (no lifetimes: all elided), `Lexer&'a`, `Pair&['a, 'b]`.
+    View {
+        inner: Box<TypeNode>,
+        lifetimes: Arr<Lifetime>,
+    },
+    /// `dyn Display + Send`: a trait object. The bounds are traits.
+    Dyn(Arr<TypeNode>),
+    /// `impl Iterator<Item = I>`: an opaque type.
+    Impl(Arr<TypeNode>),
     /// `(int, str)`
     Tuple(Arr<TypeNode>),
     /// `(id int, name str)`

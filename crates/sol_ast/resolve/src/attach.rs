@@ -14,7 +14,9 @@
 //! A member that has a fault is not attached.
 
 use ast::{CrateId, TypeNode, Visibility};
-use collect::{DefId, DefKind, DefMap, Definition, Namespace, SegmentKind, UnattachedMember, Viewer};
+use collect::{
+    DefId, DefKind, DefMap, Definition, Namespace, SegmentKind, UnattachedMember, Viewer,
+};
 use tokenizer::token::internal_type::InternalType;
 use utils::fault::Faultable;
 

@@ -69,7 +69,7 @@ fn declares() {
         "s [&]int := x",
         "m List<int> := x",
         "m Map<str, List<int>> := x",
-        "var (int, int) := .(1, 2)",
+        "var (int, int) := (1, 2)",
         "n (id int, name str) := x",
         "(a, b) := x",
         "(a, mut b) := x",
@@ -101,6 +101,10 @@ fn functions() {
         "f(x) [3]int { }",
         "f(x) (int, int) { }",
         "f(x) List<int> { }",
+        "f(x &str) Res<?&str, Fault> { }",
+        "f(x &str) Res<[dyn]Spanned&, Fault> { }",
+        "f(x &str) Res<[dyn]Stmt&, ParseFault&> { }",
+        "f() Res<dyn Display, impl Debug> { }",
         "f(x) where T: Trait { }",
         "add(a int) int",
         "#[inline] add() {}",
@@ -150,7 +154,7 @@ fn comparisons_and_assigns_are_expressions() {
         "x",
         "this.x",
         "int.('a')",
-        ".(1, 2)",
+        "(1, 2)",
         "(a + b) * c",
         "(a, b)",
         "{ x }",
@@ -293,6 +297,10 @@ fn an_import_is_a_keyword_start_after_any_visibility() {
         "#[if(test)]\nimport crate.a",
         "#[if(test)]\npub(this) import crate.a",
     ] {
-        assert_eq!(start(src), StatementStart::Keyword(Keyword::Import), "{src}");
+        assert_eq!(
+            start(src),
+            StatementStart::Keyword(Keyword::Import),
+            "{src}"
+        );
     }
 }

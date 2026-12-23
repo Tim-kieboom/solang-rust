@@ -34,7 +34,10 @@ fn attribute_arguments_may_hold_balanced_brackets() {
 #[test]
 fn an_attribute_without_parentheses_has_no_arguments() {
     assert_eq!(ok("#[ignore]\nf() {}"), "#[ignore]\nf() none {}");
-    assert_eq!(ok("#[ignore(\"slow\")]\nf() {}"), "#[ignore(\"slow\")]\nf() none {}");
+    assert_eq!(
+        ok("#[ignore(\"slow\")]\nf() {}"),
+        "#[ignore(\"slow\")]\nf() none {}"
+    );
 }
 
 #[test]

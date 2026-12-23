@@ -3,9 +3,10 @@
 //! Each parser returns the declaration statement followed by the methods of its block.
 
 use ast::{
-    EnumDeclaration, EnumVariant, FaultKind, GenericType, GenericTypeKind, Spanned, StatementId,
-    StatementKind, StructDeclaration, StructField, TraitDeclaration, TraitMethod, TupleField,
-    TypeNode, UnionDeclaration, UnionVariant, VariantKind, Visibility,
+    EnumDeclaration, EnumVariant, FaultKind, GenericType, GenericTypeKind, LifetimeParameter,
+    PayloadItem, Spanned, StatementId, StatementKind, StructDeclaration, StructField,
+    TraitDeclaration, TraitMethod, TupleField, TypeAliasDeclaration, TypeNode, UnionDeclaration,
+    UnionVariant, VariantKind, Visibility,
 };
 use std::sync::Arc;
 
@@ -14,11 +15,11 @@ use utils::{collections::array::Arr, span::Span};
 
 use crate::{
     Abort, AbortResult, Progress, Scope, StatementHost, expect_ident, expect_symbol, expression,
-    fault_here, finish_statement, function_modifier, generics_definition,
+    fault_at, fault_here, finish_statement, function_modifier, generics_definition,
     item::function::{signature_rest, span_since},
-    leading_attributes, list, method_block_body, recover_item,
+    leading_attributes, list, method_block_body, recover_item, starts_type,
     statement::{arrow_body, block},
-    ty, visibility, visibility_restriction,
+    try_lifetime, ty, visibility, visibility_restriction,
 };
 
 /// `[vis] struct Name [<generics>] ( fields ) [:: { methods }]`, at `pub` or `struct`.
@@ -31,6 +32,7 @@ pub(crate) fn struct_declaration<'source, 'sinks, P: StatementHost<'source, 'sin
     parser.cursor().bump(); // `struct`
     let name = expect_ident(parser.cursor())?;
     let generics = generics_definition(parser)?;
+    let (view, lifetimes) = view_definition(parser)?;
     let fields = list(parser, Symbol::RoundOpen, Symbol::RoundClose, struct_field)?;
 
     let mut receiver_arguments = Vec::new();
@@ -58,8 +60,9 @@ pub(crate) fn struct_declaration<'source, 'sinks, P: StatementHost<'source, 'sin
         attributes: Arr::new(),
         visibility,
         name,
-        lifetimes: Arr::new(),
+        lifetimes: Arr::from_vec(lifetimes),
         generics: Arr::from_vec(generics),
+        view,
         fields: Arr::from_vec(fields),
     });
     finish_declaration(parser, start, kind, &receiver, statements)
@@ -95,6 +98,8 @@ pub(crate) fn enum_declaration<'source, 'sinks, P: StatementHost<'source, 'sinks
     let visibility = visibility(parser.cursor())?;
     parser.cursor().bump(); // `enum`
     let name = expect_ident(parser.cursor())?;
+    let generics = generics_definition(parser)?;
+    let (view, lifetimes) = view_definition(parser)?;
     let representation = if parser.cursor().eat(&TokenKind::Keyword(Keyword::As)) {
         Some(ty(parser)?)
     } else {
@@ -104,6 +109,7 @@ pub(crate) fn enum_declaration<'source, 'sinks, P: StatementHost<'source, 'sinks
     let variants = list(parser, Symbol::RoundOpen, Symbol::RoundClose, |parser| {
         let attributes = Arr::from_vec(leading_attributes(parser)?);
         let name = expect_ident(parser.cursor())?;
+        let kind = enum_payload(parser)?;
         let value = if parser.cursor().eat_symbol(Symbol::Assign) {
             Some(expression(parser)?)
         } else {
@@ -112,6 +118,7 @@ pub(crate) fn enum_declaration<'source, 'sinks, P: StatementHost<'source, 'sinks
         Ok(EnumVariant {
             attributes,
             name,
+            kind,
             value,
         })
     })?;
@@ -121,11 +128,172 @@ pub(crate) fn enum_declaration<'source, 'sinks, P: StatementHost<'source, 'sinks
         attributes: Arr::new(),
         visibility,
         name,
+        lifetimes: Arr::from_vec(lifetimes),
+        generics: Arr::from_vec(generics),
+        view,
         representation,
         variants: Arr::from_vec(variants),
     });
     finish_declaration(parser, start, kind, &receiver, statements)
 }
+/// The payload of an enum variant (GRAMMAR 2.7), at the token after its name: nothing, `(types)` or
+/// `(name type, ..)`. An item is a field when an identifier is followed by something that starts a type;
+/// a variant names all its fields or none.
+fn enum_payload<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
+    parser: &mut P,
+) -> AbortResult<VariantKind> {
+    let cursor = parser.cursor();
+    if cursor.endline_before() || !cursor.at_symbol(Symbol::RoundOpen) {
+        return Ok(VariantKind::Unit);
+    }
+
+    let open_span = cursor.span();
+    enum Item {
+        Plain(PayloadItem),
+        Named(TupleField),
+    }
+
+    let items = list(parser, Symbol::RoundOpen, Symbol::RoundClose, |parser| {
+        let attributes = Arr::from_vec(leading_attributes(parser)?);
+        let cursor = parser.cursor();
+        // a `(` or `&` that touches the name belongs to a type: `Fn(int)`, `Lexer&`
+        let first = cursor.nth(0).clone();
+        let second = cursor.nth(1).clone();
+        let is_named = matches!(first.kind, TokenKind::Ident(_))
+            && starts_type(&second.kind)
+            && !(second.touches(&first)
+                && matches!(
+                    second.kind,
+                    TokenKind::Symbol(Symbol::RoundOpen | Symbol::And)
+                ));
+        if !is_named {
+            let ty = ty(parser)?;
+            return Ok(Item::Plain(PayloadItem { attributes, ty }));
+        }
+
+        if !attributes.is_empty() {
+            return Err(fault_here(
+                parser.cursor(),
+                FaultKind::NamedPayloadAttribute,
+            ));
+        }
+
+        let name = expect_ident(parser.cursor())?;
+        Ok(Item::Named(TupleField {
+            name,
+            ty: ty(parser)?,
+        }))
+    })?;
+
+    let named = items
+        .iter()
+        .filter(|item| matches!(item, Item::Named(_)))
+        .count();
+    if named != 0 && named != items.len() {
+        let kind = FaultKind::MixedPayloadFields;
+        return Err(fault_at(parser.cursor(), kind, open_span));
+    }
+
+    if named == 0 {
+        let types = items.into_iter().filter_map(|item| match item {
+            Item::Plain(item) => Some(item),
+            Item::Named(_) => None,
+        });
+        return Ok(VariantKind::Tuple(Arr::from_vec(types.collect())));
+    }
+
+    let fields = items.into_iter().filter_map(|item| match item {
+        Item::Named(field) => Some(field),
+        Item::Plain(_) => None,
+    });
+    Ok(VariantKind::Named(Arr::from_vec(fields.collect())))
+}
+
+/// The `&` of a view type after its name and generics, with its named lifetimes: `&` or `&['a, 'b: 'a]`
+/// (GRAMMAR 3.1). `(false, [])` when there is no `&`.
+fn view_definition<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
+    parser: &mut P,
+) -> AbortResult<(bool, Vec<LifetimeParameter>)> {
+    if !parser.cursor().eat_symbol(Symbol::And) {
+        return Ok((false, vec![]));
+    }
+
+    if !parser.cursor().at_symbol(Symbol::SquareOpen) {
+        return Ok((true, vec![]));
+    }
+
+    let lifetimes = list(parser, Symbol::SquareOpen, Symbol::SquareClose, |parser| {
+        let Some(lifetime) = try_lifetime(parser.cursor()) else {
+            return Err(fault_here(parser.cursor(), FaultKind::ExpectedLifetime));
+        };
+
+        if lifetime.is_static() {
+            let kind = FaultKind::StaticLifetimeDeclared;
+            return Err(fault_at(parser.cursor(), kind, lifetime.name.span));
+        }
+
+        let mut outlives = vec![];
+        if parser.cursor().eat_symbol(Symbol::Colon) {
+            loop {
+                let Some(outlived) = try_lifetime(parser.cursor()) else {
+                    return Err(fault_here(parser.cursor(), FaultKind::ExpectedLifetime));
+                };
+
+                outlives.push(outlived);
+                if !parser.cursor().eat_symbol(Symbol::Add) {
+                    break;
+                }
+            }
+        }
+
+        Ok(LifetimeParameter {
+            lifetime,
+            outlives: Arr::from_vec(outlives),
+        })
+    })?;
+
+    Ok((true, lifetimes))
+}
+
+/// `[vis] type Name [<generics>] := [distinct] type [limit range]`, at `pub` or `type` (GRAMMAR 2.10).
+pub(crate) fn type_declaration<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
+    parser: &mut P,
+    statements: &mut Vec<StatementId>,
+) -> AbortResult {
+    let start = parser.cursor().span();
+    let visibility = visibility(parser.cursor())?;
+    parser.cursor().bump(); // `type`
+    let name = expect_ident(parser.cursor())?;
+    let generics = generics_definition(parser)?;
+    let (view, lifetimes) = view_definition(parser)?;
+    expect_symbol(parser.cursor(), Symbol::Declare)?;
+    let distinct = parser.cursor().eat(&TokenKind::Keyword(Keyword::Distinct));
+    let aliased = ty(parser)?;
+    let limit = if parser.cursor().eat(&TokenKind::Keyword(Keyword::Limit)) {
+        Some(expression(parser)?)
+    } else {
+        None
+    };
+
+    finish_statement(parser.cursor())?;
+    let declaration = TypeAliasDeclaration {
+        attributes: Arr::new(),
+        visibility,
+        name,
+        lifetimes: Arr::from_vec(lifetimes),
+        generics: Arr::from_vec(generics),
+        view,
+        distinct,
+        ty: aliased,
+        limit,
+    };
+
+    let span = span_since(parser, start);
+    let alias = Spanned::new(StatementKind::TypeAlias(declaration), span);
+    statements.push(parser.alloc_statement(alias));
+    Ok(())
+}
+
 /// `[vis] trait Name { methods }`, at `pub` or `trait`. A method is a signature, optionally with a default
 /// body; each one ends at a newline or `;`. A method that fails is skipped, the others are kept.
 pub(crate) fn trait_declaration<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
@@ -220,7 +388,12 @@ fn union_variant<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     let kind = if cursor.endline_before() {
         VariantKind::Unit
     } else if cursor.at_symbol(Symbol::RoundOpen) {
-        let types = list(parser, Symbol::RoundOpen, Symbol::RoundClose, ty)?;
+        let types = list(parser, Symbol::RoundOpen, Symbol::RoundClose, |parser| {
+            Ok(PayloadItem {
+                attributes: Arr::new(),
+                ty: ty(parser)?,
+            })
+        })?;
         VariantKind::Tuple(Arr::from_vec(types))
     } else if cursor.at_symbol(Symbol::CurlyOpen) {
         let fields = list(parser, Symbol::CurlyOpen, Symbol::CurlyClose, |parser| {

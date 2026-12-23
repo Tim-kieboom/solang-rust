@@ -13,9 +13,9 @@ mod path;
 mod res;
 mod resolution;
 mod scope;
-pub mod visualize;
 #[cfg(test)]
 mod tests;
+pub mod visualize;
 
 pub use attach::{Attached, Attachment, Owner};
 pub use crates::{AddCrateError, Crates};

@@ -6,7 +6,7 @@ use utils::collections::array::Arr;
 
 use crate::{
     Abort, AbortResult, HasCursor, fault_at, is_discard, list,
-    support::{expect_symbol, fault_here},
+    support::{expect_ident, expect_symbol, fault_here},
     try_lifetime,
 };
 
@@ -23,7 +23,9 @@ pub(crate) fn starts_type(kind: &TokenKind) -> bool {
                     | Symbol::Pow
                     | Symbol::RoundOpen
                     | Symbol::SquareOpen
+                    | Symbol::Question
             )
+            | TokenKind::Keyword(Keyword::Dyn | Keyword::Impl)
     )
 }
 
@@ -47,8 +49,10 @@ fn parse_type<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
         }
         TokenKind::Ident(ident) => {
             parser.cursor().bump();
-            named(parser, ident)
+            named_type(parser, ident)
         }
+        TokenKind::Symbol(Symbol::Question) => option(parser),
+        TokenKind::Keyword(Keyword::Dyn | Keyword::Impl) => opaque(parser),
         TokenKind::Symbol(Symbol::And) => {
             parser.cursor().bump();
             Ok(reference(parser)?)
@@ -82,6 +86,73 @@ fn parse_type<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
     }
 }
 
+/// A named type with its optional view marker, after the name.
+#[inline(never)]
+fn named_type<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
+    parser: &mut P,
+    name: Ident,
+) -> AbortResult<TypeNode> {
+    let named = named(parser, name)?;
+    view_use(parser, named)
+}
+
+/// `?T`, at the `?`.
+#[inline(never)]
+fn option<'source, 'sinks, P: HasCursor<'source, 'sinks>>(parser: &mut P) -> AbortResult<TypeNode> {
+    parser.cursor().bump();
+    Ok(TypeNode::Option(Box::new(ty(parser)?)))
+}
+
+/// `dyn A + B` or `impl A + B`, at the keyword.
+#[inline(never)]
+fn opaque<'source, 'sinks, P: HasCursor<'source, 'sinks>>(parser: &mut P) -> AbortResult<TypeNode> {
+    let is_dyn = parser.cursor().bump().kind == TokenKind::Keyword(Keyword::Dyn);
+    let bounds = bounds(parser)?;
+    Ok(if is_dyn {
+        TypeNode::Dyn(bounds)
+    } else {
+        TypeNode::Impl(bounds)
+    })
+}
+
+/// `bound + bound ...` after `dyn` or `impl`: one or more traits.
+fn bounds<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
+    parser: &mut P,
+) -> AbortResult<Arr<TypeNode>> {
+    let mut bounds = vec![ty(parser)?];
+    while parser.cursor().eat_symbol(Symbol::Add) {
+        bounds.push(ty(parser)?);
+    }
+
+    Ok(Arr::from_vec(bounds))
+}
+
+/// After a named type, a view marker (GRAMMAR 3.1): `&`, `&'a` or `&['a, 'b]`.
+fn view_use<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
+    parser: &mut P,
+    inner: TypeNode,
+) -> AbortResult<TypeNode> {
+    if !parser.cursor().at_symbol(Symbol::And) {
+        return Ok(inner);
+    }
+
+    parser.cursor().bump();
+    let mut lifetimes = Vec::new();
+    if let Some(lifetime) = try_lifetime(parser.cursor()) {
+        lifetimes.push(lifetime);
+    } else if parser.cursor().at_symbol(Symbol::SquareOpen) {
+        lifetimes = list(parser, Symbol::SquareOpen, Symbol::SquareClose, |parser| {
+            try_lifetime(parser.cursor())
+                .ok_or_else(|| fault_here(parser.cursor(), FaultKind::ExpectedType))
+        })?;
+    }
+
+    Ok(TypeNode::View {
+        inner: Box::new(inner),
+        lifetimes: Arr::from_vec(lifetimes),
+    })
+}
+
 /// After `&`: `[mut] T`.
 fn reference<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
     parser: &mut P,
@@ -101,6 +172,19 @@ fn named<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
     parser: &mut P,
     name: Ident,
 ) -> AbortResult<TypeNode> {
+    let mut name = name;
+    // a path: `Ast.File`, `This.Output`. A `.` that touches the next name belongs to the type.
+    while parser.cursor().at_symbol(Symbol::Dot) && path_segment_follows(parser.cursor()) {
+        parser.cursor().bump();
+        let segment = expect_ident(parser.cursor())?;
+        let joined = format!("{}.{}", name.as_str(), segment.as_str());
+        name = Ident::new(
+            parser.cursor().factory_mut(),
+            &joined,
+            name.span.combine(segment.span),
+        );
+    }
+
     if !parser.cursor().at_symbol(Symbol::Lesser) {
         return Ok(TypeNode::Custom(name.str));
     }
@@ -110,6 +194,13 @@ fn named<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
         name: name.str,
         args,
     })
+}
+
+/// At a `.` after a type name: whether a name touches it, so the `.` is a path separator and not the `.(` of a cast.
+fn path_segment_follows(cursor: &mut crate::FaultCursor) -> bool {
+    let dot = cursor.token().clone();
+    let next = cursor.nth(1);
+    matches!(next.kind, TokenKind::Ident(_)) && next.touches(&dot)
 }
 
 /// `<type, type, ...>`, at the `<`. At least one type.

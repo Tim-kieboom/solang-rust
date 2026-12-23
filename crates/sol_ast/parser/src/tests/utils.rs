@@ -160,7 +160,8 @@ impl<'source, 'sinks> Host<'source, 'sinks> {
                     .map(|variant| match &variant.kind {
                         VariantKind::Unit => variant.name.as_str().to_string(),
                         VariantKind::Tuple(types) => {
-                            let types: Vec<_> = types.iter().map(show_type).collect();
+                            let types: Vec<_> =
+                                types.iter().map(|item| show_type(&item.ty)).collect();
                             format!("{}({})", variant.name.as_str(), types.join(","))
                         }
                         VariantKind::Named(fields) => {
@@ -235,6 +236,23 @@ impl<'source, 'sinks> Host<'source, 'sinks> {
                     show_visibility(node.visibility),
                     node.name.as_str(),
                     variants.join(" ")
+                )
+            }
+            StatementKind::Impl(node) => {
+                let traits: Vec<_> = node.traits.iter().map(show_type).collect();
+                format!("(impl {} {})", show_type(&node.receiver), traits.join(" "))
+            }
+            StatementKind::TypeAlias(node) => {
+                let distinct = if node.distinct { "distinct " } else { "" };
+                let limit = match node.limit {
+                    Some(limit) => format!(" limit {}", expression(limit)),
+                    None => String::new(),
+                };
+                format!(
+                    "(type {}{} {distinct}{}{limit})",
+                    show_visibility(node.visibility),
+                    node.name.as_str(),
+                    show_type(&node.ty)
                 )
             }
         }
@@ -355,7 +373,11 @@ pub fn show_pattern(pattern: &DeclarePattern) -> String {
             } else {
                 format!("<{}>", generics.join(","))
             };
-            format!("{}{generics}{}", name.as_str(), show_field_patterns(fields, *rest))
+            format!(
+                "{}{generics}{}",
+                name.as_str(),
+                show_field_patterns(fields, *rest)
+            )
         }
         DeclareKind::NamedTuple { fields, rest } => show_field_patterns(fields, *rest),
     };
@@ -411,6 +433,27 @@ pub fn show_type(ty: &TypeNode) -> String {
             )
         }
         TypeNode::Pointer(inner) => format!("*{}", show_type(inner)),
+        TypeNode::Option(inner) => format!("?{}", show_type(inner)),
+        TypeNode::View { inner, lifetimes } => {
+            let lifetimes: Vec<_> = lifetimes
+                .iter()
+                .map(|lifetime| format!("'{}", lifetime.name.as_str()))
+                .collect();
+            match lifetimes.len() {
+                0 => format!("{}&", show_type(inner)),
+                1 => format!("{}&{}", show_type(inner), lifetimes[0]),
+                _ => format!("{}&[{}]", show_type(inner), lifetimes.join(",")),
+            }
+        }
+        TypeNode::Dyn(bounds) | TypeNode::Impl(bounds) => {
+            let keyword = if matches!(ty, TypeNode::Dyn(_)) {
+                "dyn"
+            } else {
+                "impl"
+            };
+            let bounds: Vec<_> = bounds.iter().map(show_type).collect();
+            format!("{keyword} {}", bounds.join("+"))
+        }
         TypeNode::Tuple(items) => {
             let items: Vec<_> = items.iter().map(show_type).collect();
             format!("({})", items.join(","))
@@ -453,6 +496,20 @@ impl<'src, 'a> ExpressionHost<'src, 'a> for Host<'src, 'a> {
 
     fn span_of(&mut self, id: ExpressionId) -> Span {
         self.exprs.force_get(id).span
+    }
+
+    fn closure_block(&mut self) -> AbortResult<(Option<Vec<ast::DeclarePattern>>, ast::BodyId)> {
+        Err(crate::support::fault_here(
+            &mut self.cur,
+            ast::FaultKind::ExpectedItem,
+        ))
+    }
+
+    fn variant_block(&mut self) -> AbortResult<(Option<tokenizer::token::Ident>, ast::BodyId)> {
+        Err(crate::support::fault_here(
+            &mut self.cur,
+            ast::FaultKind::ExpectedItem,
+        ))
     }
 
     /// Minimal leaves, enough to exercise the machinery: numbers, `true`/`false`, names, `name(args)`,
@@ -548,6 +605,16 @@ pub fn show(exprs: &IdArena<ExpressionId, Expression>, id: ExpressionId) -> Stri
         ExpressionKind::Index { target, index } => format!("(idx {} {})", s(*target), s(*index)),
         ExpressionKind::Field { target, name } => format!("(. {} {})", s(*target), name.as_str()),
         ExpressionKind::Try(inner) => format!("(? {})", s(*inner)),
+        ExpressionKind::Is {
+            value,
+            pattern,
+            negated,
+        } => format!(
+            "({} {} {})",
+            if *negated { "is-not" } else { "is" },
+            s(*value),
+            show_match_pattern(pattern)
+        ),
         ExpressionKind::Copy(inner) => format!("(copy {})", s(*inner)),
         ExpressionKind::Call {
             name, args, callee, ..
@@ -642,6 +709,44 @@ pub fn show_match_pattern(pattern: &ast::MatchPattern) -> String {
         MatchPatternKind::Or(items) => {
             let items: Vec<_> = items.iter().map(show_match_pattern).collect();
             items.join(" | ")
+        }
+        MatchPatternKind::MutBinding(name) => format!("mut {}", name.as_str()),
+        MatchPatternKind::At { name, pattern } => {
+            format!("{} @ {}", name.as_str(), show_match_pattern(pattern))
+        }
+        MatchPatternKind::Ref { mutable, pattern } => {
+            format!(
+                "&{}{}",
+                if *mutable { "mut " } else { "" },
+                show_match_pattern(pattern)
+            )
+        }
+        MatchPatternKind::Path {
+            leading_dot,
+            segments,
+            fields,
+        } => {
+            let path: Vec<_> = segments.iter().map(|segment| segment.as_str()).collect();
+            let mut out = format!("{}{}", if *leading_dot { "." } else { "" }, path.join("."));
+            if let Some(fields) = fields {
+                let mut items: Vec<String> = fields
+                    .fields
+                    .iter()
+                    .map(|field| match (&field.name, &field.pattern) {
+                        (Some(name), Some(pattern)) => {
+                            format!("{}: {}", name.as_str(), show_match_pattern(pattern))
+                        }
+                        (Some(name), None) => format!("{}:", name.as_str()),
+                        (None, Some(pattern)) => show_match_pattern(pattern),
+                        (None, None) => String::new(),
+                    })
+                    .collect();
+                if fields.rest {
+                    items.push("..".to_string());
+                }
+                out += &format!("({})", items.join(", "));
+            }
+            out
         }
     }
 }

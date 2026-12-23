@@ -14,7 +14,7 @@ mod recover;
 mod tests;
 
 pub(crate) use attribute::{at_inner_attribute, attribute, attributes};
-pub(crate) use classify::{StatementStart, generic_args_follow, statement_start};
+pub(crate) use classify::{StatementStart, generic_args_follow, skip_type, statement_start};
 pub(crate) use diagnostics::{Abort, AbortResult, Report};
 pub(crate) use expect::{expect_ident, expect_symbol, expected, fault_at, fault_here};
 pub(crate) use lifetime::try_lifetime;

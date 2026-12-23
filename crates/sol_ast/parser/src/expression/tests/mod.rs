@@ -199,11 +199,11 @@ fn a_dot_continues_across_a_newline() {
 }
 
 #[test]
-fn a_dot_that_is_not_a_member_does_not_continue() {
-    // `.(` on a new line is a tuple literal that starts the next statement
-    let (shown, left, faults) = parse("a\n.(1, 2)");
+fn a_paren_on_a_new_line_starts_a_tuple_not_a_call() {
+    // a newline is a terminator before `(`, so a tuple may start a line (GRAMMAR 5.7)
+    let (shown, left, faults) = parse("a\n(1, 2)");
     assert_eq!(shown, "a");
-    assert_eq!(left, ". ( 1 , 2 )");
+    assert_eq!(left, "( 1 , 2 )");
     assert!(faults.is_empty());
 }
 
@@ -405,4 +405,34 @@ fn depth_is_restored_after_an_expression() {
         (ok, p.depth().level())
     });
     assert_eq!(result, (true, 0));
+}
+
+#[test]
+fn is_tests_a_pattern() {
+    assert_eq!(ok("x is .DivByZero"), "(is x .DivByZero)");
+    assert_eq!(ok("x is Some(v)"), "(is x Some(v))");
+    assert_eq!(
+        ok("t is .Ident(_) | .Keyword(_)"),
+        "(is t .Ident(_) | .Keyword(_))"
+    );
+    assert_eq!(ok("x is not .Ident(_)"), "(is-not x .Ident(_))");
+    assert_eq!(
+        ok("a is Some(_) && b is None"),
+        "(&& (is a Some(_)) (is b None))"
+    );
+    assert_eq!(
+        ok("f() is .WrongArgCount(expected: 1, found: 2, ..)"),
+        "(is (call f) .WrongArgCount(expected: 1, found: 2, ..))"
+    );
+    assert_eq!(ok("a + 1 is n @ 3..=9"), "(is (+ a 1) n @ 3..=9)");
+}
+
+#[test]
+fn is_does_not_chain_with_comparisons() {
+    fails("a is None is None", "chained");
+}
+
+#[test]
+fn a_named_argument_without_a_value_takes_the_variable() {
+    assert_eq!(ok("This(src:, pos: 0)"), "(call This src:src pos:0)");
 }

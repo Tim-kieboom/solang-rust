@@ -14,7 +14,7 @@ use ast::{
     BodyId, Declare, ExpressionId, FaultKind, Spanned, StatementId, StatementKind, TypeModifier,
     Visibility,
 };
-use tokenizer::token::{TokenKind, keyword::Keyword, symbol::Symbol};
+use tokenizer::token::{Ident, TokenKind, keyword::Keyword, symbol::Symbol};
 use utils::collections::array::Arr;
 
 use crate::item::{FunctionScope, function, leading_attributes, visibility};
@@ -152,6 +152,102 @@ pub(crate) fn block<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
         let close = expect_symbol(parser.cursor(), Symbol::CurlyClose)?;
         Ok(parser.alloc_body(statements, open.span.combine(close.span)))
     })
+}
+
+/// `{ statements }` or `{ name => statements }`, the block of a variant chain (GRAMMAR 5.8). Returns the
+/// explicit payload name, when there is one, and the body.
+pub(crate) fn variant_block<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
+    parser: &mut P,
+) -> AbortResult<(Option<Ident>, BodyId)> {
+    parser.nested(|parser| {
+        let open = expect_symbol(parser.cursor(), Symbol::CurlyOpen)?;
+        let cursor = parser.cursor();
+        let binding = match cursor.kind().clone() {
+            TokenKind::Ident(name) if cursor.nth(1).kind == TokenKind::Symbol(Symbol::Arrow) => {
+                cursor.bump();
+                cursor.bump();
+                Some(name)
+            }
+            _ => None,
+        };
+
+        let statements = parser.with_struct_literals(StructLiterals::Allowed, |parser| {
+            statement_list(parser, Scope::Block)
+        });
+        let close = expect_symbol(parser.cursor(), Symbol::CurlyClose)?;
+        let body = parser.alloc_body(statements, open.span.combine(close.span));
+        Ok((binding, body))
+    })
+}
+
+/// `{ body }` or `{ params => body }`, the block of a closure (GRAMMAR 5.10), at the `{`. The parameters
+/// are `None` for the implicit `it`, and empty for `{=> body}`.
+pub(crate) fn closure_block<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
+    parser: &mut P,
+) -> AbortResult<(Option<Vec<ast::DeclarePattern>>, BodyId)> {
+    parser.nested(|parser| {
+        let open = expect_symbol(parser.cursor(), Symbol::CurlyOpen)?;
+        let params = if closure_params_follow(parser.cursor()) {
+            Some(closure_params(parser)?)
+        } else {
+            None
+        };
+
+        if parser.cursor().at_symbol(Symbol::CurlyClose) {
+            return Err(fault_here(parser.cursor(), FaultKind::EmptyClosure));
+        }
+
+        let statements = parser.with_struct_literals(StructLiterals::Allowed, |parser| {
+            statement_list(parser, Scope::Block)
+        });
+        let close = expect_symbol(parser.cursor(), Symbol::CurlyClose)?;
+        let body = parser.alloc_body(statements, open.span.combine(close.span));
+        Ok((params, body))
+    })
+}
+
+/// Whether a `=>` follows before the closure body starts: one at the top level of the braces (a `=>` inside
+/// a nested bracket belongs to a `match` or another closure). The cursor is after the `{`.
+fn closure_params_follow(cursor: &mut crate::FaultCursor) -> bool {
+    let mut depth = 0usize;
+    for index in 0.. {
+        match &cursor.nth(index).kind {
+            TokenKind::EndFile => return false,
+            TokenKind::Symbol(Symbol::Arrow) if depth == 0 => return true,
+            TokenKind::Symbol(Symbol::RoundOpen | Symbol::SquareOpen | Symbol::CurlyOpen) => {
+                depth += 1
+            }
+            TokenKind::Symbol(Symbol::RoundClose | Symbol::SquareClose | Symbol::CurlyClose) => {
+                if depth == 0 {
+                    return false;
+                }
+                depth -= 1;
+            }
+            _ => (),
+        }
+    }
+
+    false
+}
+
+/// `pattern [type] , ... =>`, the parameters of a closure; `=>` is consumed.
+fn closure_params<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
+    parser: &mut P,
+) -> AbortResult<Vec<ast::DeclarePattern>> {
+    let mut params = vec![];
+    while !parser.cursor().at_symbol(Symbol::Arrow) {
+        params.push(declare_pattern(parser)?);
+        if !parser.cursor().eat_symbol(Symbol::Comma) {
+            break;
+        }
+
+        if parser.cursor().at_symbol(Symbol::Arrow) {
+            return Err(fault_here(parser.cursor(), FaultKind::DanglingClosureComma));
+        }
+    }
+
+    expect_symbol(parser.cursor(), Symbol::Arrow)?;
+    Ok(params)
 }
 
 /// `=> expression`: a body that is one tail expression.

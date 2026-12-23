@@ -10,14 +10,14 @@
 
 use ast::{
     ExpressionId, ExpressionKind, FaultKind, Match, MatchArm, MatchPattern, MatchPatternKind,
-    Spanned,
+    PatternField, PatternFields, Spanned,
 };
 use tokenizer::token::{Literal, TokenKind, keyword::Keyword, symbol::Symbol};
 use utils::{collections::array::Arr, span::Span};
 
 use crate::{
-    Abort, AbortResult, ExpressionHost, FaultCursor, Progress, StructLiterals, expect_symbol,
-    expected,
+    Abort, AbortResult, ExpressionHost, FaultCursor, Progress, StructLiterals, expect_ident,
+    expect_symbol, expected,
     expression::{fold_negative_literal, starts_expression},
     fault_here, is_discard, jump_expression, list,
 };
@@ -47,6 +47,7 @@ pub(crate) fn match_pattern<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>
 ) -> AbortResult<MatchPattern> {
     parser.nested(|parser| {
         let start = parser.cursor().span();
+        parser.cursor().eat_symbol(Symbol::Or); // a leading `|` is allowed
         let first = alternative(parser)?;
         if !parser.cursor().at_symbol(Symbol::Or) {
             return Ok(first);
@@ -191,14 +192,13 @@ fn alternative<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
     let start = cursor.span();
 
     match cursor.kind().clone() {
-        TokenKind::Ident(name) => {
+        TokenKind::Ident(_) => name_pattern(parser, start),
+        TokenKind::Symbol(Symbol::Dot) => {
             cursor.bump();
-            let kind = if is_discard(&name) {
-                MatchPatternKind::Wildcard
-            } else {
-                MatchPatternKind::Binding(name)
-            };
-            Ok(Spanned::new(kind, start))
+            path_pattern(parser, true, start)
+        }
+        TokenKind::Keyword(Keyword::Mut) | TokenKind::Symbol(Symbol::And) => {
+            prefixed_pattern(parser, start)
         }
         TokenKind::Symbol(Symbol::RoundOpen) => tuple(parser),
         TokenKind::Symbol(Symbol::Range | Symbol::RangeInclusive) => {
@@ -207,6 +207,136 @@ fn alternative<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
         _ if at_pattern_literal(cursor) => literal_or_range(cursor, start),
         _ => Err(expected(cursor, "a pattern")),
     }
+}
+
+/// A pattern that starts with a name: `_`, `n @ pattern`, a binding, or a path (`None`, `Shape.Rect`, `Some(x)`).
+/// A lowercase name alone is a binding (GRAMMAR O15).
+#[inline(never)]
+fn name_pattern<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
+    parser: &mut P,
+    start: Span,
+) -> AbortResult<MatchPattern> {
+    let cursor = parser.cursor();
+    let TokenKind::Ident(name) = cursor.kind().clone() else {
+        return Err(expected(cursor, "a pattern"));
+    };
+
+    let next = cursor.nth(1).kind.clone();
+    if is_discard(&name) {
+        cursor.bump();
+        return Ok(Spanned::new(MatchPatternKind::Wildcard, start));
+    }
+
+    if next == TokenKind::Symbol(Symbol::At) {
+        cursor.bump();
+        cursor.bump();
+        let pattern = Box::new(alternative(parser)?);
+        let kind = MatchPatternKind::At { name, pattern };
+        return Ok(Spanned::new(kind, span_since(parser.cursor(), start)));
+    }
+
+    let is_path = name.starts_with_capital()
+        || matches!(next, TokenKind::Symbol(Symbol::Dot | Symbol::RoundOpen));
+    if is_path {
+        return path_pattern(parser, false, start);
+    }
+
+    cursor.bump();
+    Ok(Spanned::new(MatchPatternKind::Binding(name), start))
+}
+
+/// `mut name`, `&pat`, `&mut pat`.
+#[inline(never)]
+fn prefixed_pattern<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
+    parser: &mut P,
+    start: Span,
+) -> AbortResult<MatchPattern> {
+    let cursor = parser.cursor();
+    if cursor.eat(&TokenKind::Keyword(Keyword::Mut)) {
+        let name = expect_ident(parser.cursor())?;
+        let kind = MatchPatternKind::MutBinding(name);
+        return Ok(Spanned::new(kind, span_since(parser.cursor(), start)));
+    }
+
+    cursor.bump(); // `&`
+    let mutable = cursor.eat(&TokenKind::Keyword(Keyword::Mut));
+    let pattern = Box::new(alternative(parser)?);
+    let kind = MatchPatternKind::Ref { mutable, pattern };
+    Ok(Spanned::new(kind, span_since(parser.cursor(), start)))
+}
+
+/// `Name[.Name]* [(fields)]`, after the optional leading `.`: a variant, a struct or a constant.
+fn path_pattern<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
+    parser: &mut P,
+    leading_dot: bool,
+    start: Span,
+) -> AbortResult<MatchPattern> {
+    let mut segments = vec![expect_ident(parser.cursor())?];
+    while parser.cursor().at_symbol(Symbol::Dot)
+        && matches!(parser.cursor().nth(1).kind, TokenKind::Ident(_))
+    {
+        parser.cursor().bump();
+        segments.push(expect_ident(parser.cursor())?);
+    }
+
+    let fields = if parser.cursor().at_symbol(Symbol::RoundOpen) {
+        Some(pattern_fields(parser)?)
+    } else {
+        None
+    };
+
+    let kind = MatchPatternKind::Path {
+        leading_dot,
+        segments: Arr::from_vec(segments),
+        fields,
+    };
+    Ok(Spanned::new(kind, span_since(parser.cursor(), start)))
+}
+
+/// `(..)`, `(a, b: 0, name:, ..)`, at the `(`.
+fn pattern_fields<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
+    parser: &mut P,
+) -> AbortResult<PatternFields> {
+    let mut rest = false;
+    let items = list(parser, Symbol::RoundOpen, Symbol::RoundClose, |parser| {
+        if rest {
+            return Err(fault_here(parser.cursor(), FaultKind::RestNotLast));
+        }
+
+        if parser.cursor().eat_symbol(Symbol::Range) {
+            rest = true;
+            return Ok(None);
+        }
+
+        let cursor = parser.cursor();
+        let named = matches!(cursor.kind(), TokenKind::Ident(_))
+            && cursor.nth(1).kind == TokenKind::Symbol(Symbol::Colon);
+        if !named {
+            return Ok(Some(PatternField {
+                name: None,
+                pattern: Some(match_pattern(parser)?),
+            }));
+        }
+
+        let name = expect_ident(parser.cursor())?;
+        parser.cursor().bump(); // `:`
+        let cursor = parser.cursor();
+        let bare = cursor.at_symbol(Symbol::Comma) || cursor.at_symbol(Symbol::RoundClose);
+        let pattern = if bare {
+            None
+        } else {
+            Some(match_pattern(parser)?)
+        };
+        Ok(Some(PatternField {
+            name: Some(name),
+            pattern,
+        }))
+    })?;
+
+    Ok(PatternFields {
+        fields: items.into_iter().flatten().collect(),
+        rest,
+    })
 }
 
 /// `..5` or `..=5`, at the range operator.

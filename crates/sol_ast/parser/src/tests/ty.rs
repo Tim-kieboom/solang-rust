@@ -1,71 +1,11 @@
-use ast::{ArrayKind, FaultKind, TypeNode};
+use ast::{FaultKind, TypeNode};
 
-use crate::tests::{Run, run};
+use crate::tests::{Run, run, utils::show_type};
 use crate::{AbortResult, HasCursor, ty::*};
 
 /// Compact text for a type, so a test can assert the whole tree in one line.
 fn show(ty: &TypeNode) -> String {
-    match ty {
-        TypeNode::Custom(name) => name.to_string(),
-        TypeNode::Internal(internal) => internal.as_str().to_string(),
-        TypeNode::Generic { name, args } => {
-            let args: Vec<_> = args
-                .iter()
-                .map(|generic| match generic {
-                    ast::GenericTypeKind::Type(type_node) => show(type_node),
-                    ast::GenericTypeKind::Lifetime(lifetime) => format!("'{}", lifetime.name),
-                })
-                .collect();
-            format!("{}<{}>", &**name, args.join(","))
-        }
-        TypeNode::Ref {
-            lifetime,
-            mutable,
-            inner,
-        } => {
-            let lifetime = lifetime.as_ref().map_or(String::new(), |lifetime| {
-                format!("'{} ", lifetime.name.as_str())
-            });
-            format!(
-                "&{lifetime}{}{}",
-                if *mutable { "mut " } else { "" },
-                show(inner)
-            )
-        }
-        TypeNode::Pointer(inner) => format!("*{}", show(inner)),
-        TypeNode::Tuple(items) => {
-            let items: Vec<_> = items.iter().map(show).collect();
-            format!("({})", items.join(","))
-        }
-        TypeNode::NamedTuple(fields) => {
-            let fields: Vec<_> = fields
-                .iter()
-                .map(|f| format!("{}:{}", f.name.as_str(), show(&f.ty)))
-                .collect();
-            format!("({})", fields.join(","))
-        }
-        TypeNode::Array {
-            kind,
-            lifetime,
-            element,
-        } => {
-            let lifetime = lifetime.as_ref().map_or(String::new(), |lifetime| {
-                format!("'{}", lifetime.name.as_str())
-            });
-            let kind = match kind {
-                ArrayKind::Fixed(n) => n.to_string(),
-                ArrayKind::Inferred => "_".into(),
-                ArrayKind::NoLen => "".into(),
-                ArrayKind::RefSlice => format!("&{lifetime}"),
-                ArrayKind::MutRefSlice => format!(
-                    "&{lifetime}{}",
-                    if lifetime.is_empty() { "mut" } else { " mut" }
-                ),
-                ArrayKind::Dynamic => "dyn".into(),
-            };
-            format!("[{kind}]{}", show(element))
-        }
-    }
+    show_type(ty)
 }
 
 /// Parses `src` as a type, expecting no fault and nothing left over.
@@ -283,4 +223,19 @@ fn every_prefix_of_a_type_terminates() {
     for end in 0..=src.len() {
         let _ = run(&src[..end], |p| ty(p));
     }
+}
+
+#[test]
+fn option_view_dyn_and_impl_types() {
+    assert_eq!(parse("?int"), "?int");
+    assert_eq!(parse("?&T"), "?&T");
+    assert_eq!(parse("Lexer&"), "Lexer&");
+    assert_eq!(parse("Lexer&'a"), "Lexer&'a");
+    assert_eq!(parse("Pair&['a, 'b]"), "Pair&['a,'b]");
+    assert_eq!(parse("Iter<int>&"), "Iter<int>&");
+    assert_eq!(parse("[dyn]Arc<dyn Shape>"), "[dyn]Arc<dyn Shape>");
+    assert_eq!(parse("&dyn Display"), "&dyn Display");
+    assert_eq!(parse("dyn Shape + Send"), "dyn Shape+Send");
+    assert_eq!(parse("impl Iterator<Item>"), "impl Iterator<Item>");
+    assert_eq!(parse("?Token&'This"), "?Token&'This");
 }

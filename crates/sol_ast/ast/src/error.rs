@@ -162,6 +162,18 @@ pub enum FaultKind {
     #[error("`'static` needs no declaration and cannot be declared")]
     StaticLifetimeDeclared,
 
+    #[error("an impl of several traits needs at least one trait")]
+    EmptyStackedImpl,
+
+    #[error("a stacked `impl(A, B)` has an empty body: write one `impl` per trait to give methods")]
+    StackedImplBody,
+
+    #[error("a variant names all its payload fields or none")]
+    MixedPayloadFields,
+
+    #[error("expected a lifetime such as `'a`")]
+    ExpectedLifetime,
+
     #[error("lifetime parameters go before type parameters")]
     LifetimeAfterTypeParameter,
 
@@ -198,8 +210,17 @@ pub enum FaultKind {
     #[error("the left side of an assignment must be a variable, field, index or deref")]
     InvalidAssignTarget,
 
-    #[error("a tuple is written `.(a, b)`, `(a, b)` is not an expression")]
-    ParenthesizedTuple,
+    #[error("a named payload field takes no attribute; attributes go on unnamed payload items")]
+    NamedPayloadAttribute,
+
+    #[error("a generator head needs a pattern: write `for _ in n =>`")]
+    MissingForPattern,
+
+    #[error("a closure parameter list does not end with a comma")]
+    DanglingClosureComma,
+
+    #[error("a closure needs a body: `Fn{{it}}`, `Fn{{x => x}}`, `Fn{{=> 1}}`")]
+    EmptyClosure,
 
     #[error("a tuple pattern needs at least one element")]
     EmptyTuplePattern,
@@ -263,12 +284,6 @@ pub enum FaultKind {
 
     #[error("a cast takes one value, or none for the default value")]
     CastValueCount,
-
-    #[error("a tuple literal needs at least one value; `()` is the none value")]
-    EmptyTupleLiteral,
-
-    #[error("a named tuple literal needs at least one field")]
-    EmptyNamedTupleLiteral,
 
     #[error("a struct literal in the head of an `if`, `for` or `match` needs parentheses")]
     StructLiteralInHead,

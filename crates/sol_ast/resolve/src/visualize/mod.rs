@@ -152,9 +152,10 @@ fn res_text(crates: &Crates, slot: Slot, res: Res) -> String {
 }
 
 fn crate_name(crates: &Crates, krate: CrateId) -> String {
-    crates
-        .get(krate)
-        .map_or_else(|| format!("{krate:?}"), |map| (**map.crate_name()).to_string())
+    crates.get(krate).map_or_else(
+        || format!("{krate:?}"),
+        |map| (**map.crate_name()).to_string(),
+    )
 }
 
 fn slot_word(slot: Slot) -> &'static str {

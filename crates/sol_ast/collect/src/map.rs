@@ -99,11 +99,10 @@ impl DefMap {
     /// The package one folder below `parent` called `name`. A folder without `.sol` files is no package, so
     /// `src/net/tcp` is not reachable through `net` when `src/net` has no files of its own.
     pub fn child_package(&self, parent: PackageIndex, name: &str) -> Option<PackageIndex> {
-        self.child_packages(parent)
-            .find(|child| {
-                let names = &self.package(*child).names;
-                names.last().is_some_and(|last| &**last == name)
-            })
+        self.child_packages(parent).find(|child| {
+            let names = &self.package(*child).names;
+            names.last().is_some_and(|last| &**last == name)
+        })
     }
 
     /// The packages one folder below `parent`, in the order they were made.

@@ -1,6 +1,6 @@
 use crate::{
-    EnumDeclaration, Generic, Lifetime, LifetimeParameter, StructDeclaration, TraitDeclaration,
-    TypeNode, UnionDeclaration, VariantKind, Visibility,
+    EnumDeclaration, Generic, ImplDeclaration, Lifetime, LifetimeParameter, StructDeclaration,
+    TraitDeclaration, TypeAliasDeclaration, TypeNode, UnionDeclaration, VariantKind, Visibility,
     visualize::{Visualize, Visualizer, Writer},
 };
 
@@ -12,6 +12,32 @@ pub fn visibility(writer: &mut Writer, visibility: Visibility) {
         Visibility::PubCrate => writer.write("pub(crate) "),
         Visibility::PubThis => writer.write("pub(this) "),
     }
+}
+
+/// `&` or `&['a, 'b: 'a]` after the name of a view type, nothing for any other type.
+pub(super) fn view_marker(v: &mut Visualizer<'_>, view: bool, lifetimes: &[LifetimeParameter]) {
+    if !view {
+        return;
+    }
+
+    v.write("&");
+    if lifetimes.is_empty() {
+        return;
+    }
+
+    v.write("[");
+    for (index, parameter) in lifetimes.iter().enumerate() {
+        if index != 0 {
+            v.write(", ");
+        }
+
+        parameter.lifetime.visualize(v);
+        for (position, outlived) in parameter.outlives.iter().enumerate() {
+            v.write(if position == 0 { ": " } else { " + " });
+            outlived.visualize(v);
+        }
+    }
+    v.write("]");
 }
 
 /// `<'a, 'b: 'a, T: A + 'a>`: lifetimes first, nothing when both lists are empty.
@@ -71,7 +97,8 @@ impl Visualize<Visualizer<'_>> for StructDeclaration {
         visibility(v, self.visibility);
         v.write("struct ");
         v.write(self.name.as_str());
-        generics(v, &self.lifetimes, &self.generics);
+        generics(v, &[], &self.generics);
+        view_marker(v, self.view, &self.lifetimes);
         v.write("(");
         v.indented(|v| {
             for field in self.fields.iter() {
@@ -118,11 +145,12 @@ impl Visualize<Visualizer<'_>> for UnionDeclaration {
                     VariantKind::Unit => (),
                     VariantKind::Tuple(types) => {
                         v.write("(");
-                        for (index, ty) in types.iter().enumerate() {
+                        for (index, item) in types.iter().enumerate() {
                             if index != 0 {
                                 v.write(", ");
                             }
-                            v.ty(ty);
+                            v.inline_attributes(&item.attributes);
+                            v.ty(&item.ty);
                         }
                         v.write(")");
                     }
@@ -155,6 +183,8 @@ impl Visualize<Visualizer<'_>> for EnumDeclaration {
         visibility(v, self.visibility);
         v.write("enum ");
         v.write(self.name.as_str());
+        generics(v, &[], &self.generics);
+        view_marker(v, self.view, &self.lifetimes);
         // `enum Color as u8 (` but `enum Mode(`, like `struct Name(`
         if let Some(representation) = &self.representation {
             v.write(" as ");
@@ -168,6 +198,32 @@ impl Visualize<Visualizer<'_>> for EnumDeclaration {
                 v.newline();
                 v.attributes(&variant.attributes);
                 v.write(variant.name.as_str());
+                match &variant.kind {
+                    VariantKind::Unit => (),
+                    VariantKind::Tuple(types) => {
+                        v.write("(");
+                        for (index, item) in types.iter().enumerate() {
+                            if index != 0 {
+                                v.write(", ");
+                            }
+                            v.inline_attributes(&item.attributes);
+                            v.ty(&item.ty);
+                        }
+                        v.write(")");
+                    }
+                    VariantKind::Named(fields) => {
+                        v.write("(");
+                        for (index, field) in fields.iter().enumerate() {
+                            if index != 0 {
+                                v.write(", ");
+                            }
+                            v.write(field.name.as_str());
+                            v.write(" ");
+                            v.ty(&field.ty);
+                        }
+                        v.write(")");
+                    }
+                }
                 if let Some(value) = variant.value {
                     v.write(" = ");
                     v.expression(value);
@@ -206,6 +262,70 @@ impl Visualize<Visualizer<'_>> for TraitDeclaration {
                     v.body(body);
                 }
             }
+        });
+    }
+}
+
+impl Visualize<Visualizer<'_>> for TypeAliasDeclaration {
+    fn visualize(&self, v: &mut Visualizer<'_>) {
+        v.attributes(&self.attributes);
+        visibility(v, self.visibility);
+        v.write("type ");
+        v.write(self.name.as_str());
+        generics(v, &[], &self.generics);
+        view_marker(v, self.view, &self.lifetimes);
+        v.write(" := ");
+        if self.distinct {
+            v.write("distinct ");
+        }
+
+        v.ty(&self.ty);
+        if let Some(limit) = self.limit {
+            v.write(" limit ");
+            v.expression(limit);
+        }
+    }
+}
+
+impl Visualize<Visualizer<'_>> for ImplDeclaration {
+    fn visualize(&self, v: &mut Visualizer<'_>) {
+        v.attributes(&self.attributes);
+        v.ty(&self.receiver);
+        v.write("::impl");
+        generics(v, &[], &self.generics);
+        if self.is_const {
+            v.write(" const");
+        }
+
+        if self.traits.len() == 1 {
+            v.write(" ");
+            v.ty(&self.traits[0]);
+        } else {
+            v.write("(");
+            for (index, ty) in self.traits.iter().enumerate() {
+                if index != 0 {
+                    v.write(", ");
+                }
+                v.ty(ty);
+            }
+            v.write(")");
+        }
+
+        if self.associated_types.is_empty() && self.members.is_empty() {
+            v.write(" {}");
+            return;
+        }
+
+        v.write(" ");
+        v.braces(|v| {
+            for associated in self.associated_types.iter() {
+                v.write("type ");
+                v.write(associated.name.as_str());
+                v.write(" := ");
+                v.ty(&associated.ty);
+                v.newline();
+            }
+            v.print_statements(self.members.iter().copied());
         });
     }
 }

@@ -12,7 +12,7 @@ use std::{
     sync::Arc,
 };
 
-use ast::{Crate, CrateId, AstContext, Visibility};
+use ast::{AstContext, Crate, CrateId, Visibility};
 use utils::{
     collections::{
         id_arena::IdArena,

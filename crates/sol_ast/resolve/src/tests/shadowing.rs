@@ -7,10 +7,7 @@ use ast::{
 };
 use collect::{DefId, DefKind, DefMap};
 use tokenizer::token::internal_type::InternalType;
-use utils::{
-    collections::shared_str::SharedStr,
-    fault::FaultMode,
-};
+use utils::{collections::shared_str::SharedStr, fault::FaultMode};
 
 use super::another_crate;
 use super::lab::{Lab, crates_of, standard_with};

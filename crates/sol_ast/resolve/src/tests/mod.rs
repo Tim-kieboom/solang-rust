@@ -1,6 +1,5 @@
 mod attach;
 mod attached_paths;
-mod shadowing;
 mod check;
 mod crates;
 mod explicit;
@@ -11,9 +10,10 @@ mod path;
 mod prelude;
 mod reexports;
 mod resolutions;
+mod shadowing;
 mod visualize;
 
-use ast::{Crate, CrateId, AstContext, Visibility};
+use ast::{AstContext, Crate, CrateId, Visibility};
 use collect::{DefId, DefKind, DefMapBuilder, NewDefinition, PackageIndex, Viewer};
 use utils::{
     collections::shared_str::SharedStr,

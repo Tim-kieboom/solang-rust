@@ -6,9 +6,9 @@ use utils::{
 };
 
 use crate::{
-    Attribute, BinaryOperatorKind, BodyId, EnumDeclaration, ExpressionId, Lifetime,
-    LifetimeParameter, Mutable, Spanned, StructDeclaration, TraitDeclaration, TypeModifier,
-    TypeNode, UnionDeclaration,
+    Attribute, BinaryOperatorKind, BodyId, EnumDeclaration, ExpressionId, ImplDeclaration,
+    Lifetime, LifetimeParameter, Mutable, Spanned, StructDeclaration, TraitDeclaration,
+    TypeAliasDeclaration, TypeModifier, TypeNode, UnionDeclaration,
 };
 
 impl_sol_ids!(StatementId, FunctionId);
@@ -38,6 +38,8 @@ pub enum StatementKind {
     Union(UnionDeclaration),
     Enum(EnumDeclaration),
     Trait(TraitDeclaration),
+    TypeAlias(TypeAliasDeclaration),
+    Impl(ImplDeclaration),
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -315,6 +317,8 @@ define_str_enum! {
         Union => "Union",
         Enum => "Enum",
         Trait => "Trait",
+        TypeAlias => "Type alias",
+        Impl => "Impl",
     }
 }
 
@@ -331,6 +335,8 @@ impl StatementKind {
             StatementKind::Union(_) => StatementTag::Union,
             StatementKind::Enum(_) => StatementTag::Enum,
             StatementKind::Trait(_) => StatementTag::Trait,
+            StatementKind::TypeAlias(_) => StatementTag::TypeAlias,
+            StatementKind::Impl(_) => StatementTag::Impl,
         }
     }
 }

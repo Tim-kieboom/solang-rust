@@ -1,0 +1,132 @@
+//! `impl` definitions (GRAMMAR 2.3): `impl Trait { .. }`, the compact `impl Trait method(..) => ..`, and the
+//! stacked marker form `impl(A, B) {}`. They sit in a method block or right after a declaration.
+
+use ast::{
+    AssociatedTypeImpl, FaultKind, ImplDeclaration, Spanned, StatementId, StatementKind,
+    TypeModifier, TypeNode,
+};
+use tokenizer::token::{TokenKind, keyword::Keyword, symbol::Symbol};
+use utils::collections::array::Arr;
+
+use crate::{
+    Abort, AbortResult, Progress, Scope, StatementHost, expect_ident, expect_symbol, fault_here,
+    item::function::{
+        function_modifier, generics_definition, method_block_member, span_since, where_clause,
+    },
+    recover_item,
+    statement::finish_statement,
+    ty,
+};
+
+/// `impl ..`, at the `impl`. `receiver` is the type of the block the impl sits in.
+pub(crate) fn impl_definition<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
+    parser: &mut P,
+    receiver: &TypeNode,
+) -> AbortResult<StatementId> {
+    let start = parser.cursor().span();
+    parser.cursor().bump(); // `impl`
+
+    let mut declaration = ImplDeclaration {
+        attributes: Arr::new(),
+        receiver: receiver.clone(),
+        generics: Arr::new(),
+        is_const: false,
+        traits: Arr::new(),
+        associated_types: Arr::new(),
+        members: Arr::new(),
+    };
+
+    if parser.cursor().at_symbol(Symbol::RoundOpen) {
+        stacked(parser, &mut declaration)?;
+    } else {
+        single(parser, &mut declaration)?;
+    }
+
+    finish_statement(parser.cursor())?;
+    let span = span_since(parser, start);
+    let kind = StatementKind::Impl(declaration);
+    Ok(parser.alloc_statement(Spanned::new(kind, span)))
+}
+
+/// `(A, B) {}`: several traits without required methods; the braces stay empty.
+fn stacked<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
+    parser: &mut P,
+    declaration: &mut ImplDeclaration,
+) -> AbortResult {
+    let traits = crate::list(parser, Symbol::RoundOpen, Symbol::RoundClose, ty)?;
+    if traits.is_empty() {
+        return Err(fault_here(parser.cursor(), FaultKind::EmptyStackedImpl));
+    }
+
+    declaration.traits = Arr::from_vec(traits);
+    expect_symbol(parser.cursor(), Symbol::CurlyOpen)?;
+    if !parser.cursor().at_symbol(Symbol::CurlyClose) {
+        return Err(fault_here(parser.cursor(), FaultKind::StackedImplBody));
+    }
+
+    parser.cursor().bump();
+    Ok(())
+}
+
+/// `[<generics>] [const] Trait [where ..]`, then `{ members }` or one compact member.
+fn single<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
+    parser: &mut P,
+    declaration: &mut ImplDeclaration,
+) -> AbortResult {
+    let mut generics = generics_definition(parser)?;
+    declaration.is_const = function_modifier(parser.cursor()) == TypeModifier::Comptime;
+    declaration.traits = Arr::from_vec(vec![ty(parser)?]);
+    if parser.cursor().at(&TokenKind::Keyword(Keyword::Where)) {
+        where_clause(parser, &mut generics)?;
+    }
+
+    declaration.generics = Arr::from_vec(generics);
+    if !parser.cursor().at_symbol(Symbol::CurlyOpen) {
+        // the compact form: one method, no braces
+        let member = method_block_member(parser, &declaration.receiver.clone())?;
+        declaration.members = Arr::from_vec(vec![member]);
+        return Ok(());
+    }
+
+    parser.cursor().bump(); // `{`
+    let receiver = declaration.receiver.clone();
+    let mut members = vec![];
+    let mut associated_types = vec![];
+    let mut progress = Progress::new(parser.cursor());
+    loop {
+        let cursor = parser.cursor();
+        if cursor.at_endfile() || cursor.at_symbol(Symbol::CurlyClose) {
+            break;
+        }
+
+        let position = cursor.position();
+        let member = if cursor.at(&TokenKind::Keyword(Keyword::Type)) {
+            associated_type(parser).map(|item| associated_types.push(item))
+        } else {
+            method_block_member(parser, &receiver).map(|item| members.push(item))
+        };
+
+        if member.is_err() {
+            recover_item(parser.cursor(), Scope::Block, position, |_| true);
+        }
+
+        progress.ensure(parser.cursor());
+    }
+
+    expect_symbol(parser.cursor(), Symbol::CurlyClose)?;
+    declaration.members = Arr::from_vec(members);
+    declaration.associated_types = Arr::from_vec(associated_types);
+    Ok(())
+}
+
+/// `type Output := int`, at the `type`.
+fn associated_type<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
+    parser: &mut P,
+) -> Result<AssociatedTypeImpl, Abort> {
+    parser.cursor().bump(); // `type`
+    let name = expect_ident(parser.cursor())?;
+    expect_symbol(parser.cursor(), Symbol::Declare)?;
+    let ty = ty(parser)?;
+    finish_statement(parser.cursor())?;
+    Ok(AssociatedTypeImpl { name, ty })
+}

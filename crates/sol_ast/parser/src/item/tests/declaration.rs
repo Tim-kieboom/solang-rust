@@ -20,6 +20,8 @@ fn parse(source: &str) -> Outcome {
             struct_declaration(parser, &mut declare)
         } else if source.contains("union ") {
             union_declaration(parser, &mut declare)
+        } else if source.contains("type ") {
+            type_declaration(parser, &mut declare)
         } else if source.contains("trait ") {
             trait_declaration(parser, &mut declare)
         } else {
@@ -339,4 +341,31 @@ fn every_prefix_terminates() {
             let _ = parse(&source[..end]);
         }
     }
+}
+
+#[test]
+fn type_declarations() {
+    assert_eq!(ok("type Id := uint"), ["(type Id uint)"]);
+    assert_eq!(
+        ok("pub type Meters := distinct f64"),
+        ["(type pub Meters distinct f64)"]
+    );
+    assert_eq!(
+        ok("type Percent := u8 limit 0..=100"),
+        ["(type Percent u8 limit (..= 0 100))"]
+    );
+    assert_eq!(
+        ok("type Level := distinct u8 limit 1..=5"),
+        ["(type Level distinct u8 limit (..= 1 5))"]
+    );
+    assert_eq!(
+        ok("type MolRes<T> := Res<T, MolFault>"),
+        ["(type MolRes Res<T,MolFault>)"]
+    );
+}
+
+#[test]
+fn type_declarations_fail() {
+    fails("type Id uint", ":=");
+    fails("type := uint", "ident");
 }

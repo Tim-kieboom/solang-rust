@@ -15,8 +15,11 @@ pub struct StructDeclaration {
     pub attributes: Arr<Attribute>,
     pub visibility: Visibility,
     pub name: Ident,
+    /// `struct Pair&['a, 'b](..)`: the named lifetimes of a view type.
     pub lifetimes: Arr<LifetimeParameter>,
     pub generics: Arr<Generic>,
+    /// `struct Lexer&(..)`: a view type, with one hidden lifetime unless `lifetimes` names them.
+    pub view: bool,
     pub fields: Arr<StructField>,
 }
 
@@ -48,13 +51,20 @@ pub struct UnionVariant {
     pub kind: VariantKind,
 }
 
+/// One unnamed item of a tuple-like payload, with the attributes in front of it (`#[from] LexFault`).
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct PayloadItem {
+    pub attributes: Arr<Attribute>,
+    pub ty: TypeNode,
+}
+
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub enum VariantKind {
     /// `Empty`
     Unit,
-    /// `Circle(int)`
-    Tuple(Arr<TypeNode>),
-    /// `Rect{w int, h int}`
+    /// `Circle(int)`, `Lex(#[from] LexFault)`
+    Tuple(Arr<PayloadItem>),
+    /// `Rect{w int, h int}` in a union, `Rect(w int, h int)` in an enum
     Named(Arr<TupleField>),
 }
 
@@ -64,6 +74,10 @@ pub struct EnumDeclaration {
     pub attributes: Arr<Attribute>,
     pub visibility: Visibility,
     pub name: Ident,
+    pub lifetimes: Arr<LifetimeParameter>,
+    pub generics: Arr<Generic>,
+    /// `enum Token&(..)`: a view type.
+    pub view: bool,
     /// The type of the values (`as u8`).
     pub representation: Option<TypeNode>,
     pub variants: Arr<EnumVariant>,
@@ -73,6 +87,8 @@ pub struct EnumDeclaration {
 pub struct EnumVariant {
     pub attributes: Arr<Attribute>,
     pub name: Ident,
+    /// `Circle(int)` or `Rect(w int, h int)`: the payload, written in `( )`.
+    pub kind: VariantKind,
     pub value: Option<ExpressionId>,
 }
 
@@ -91,4 +107,45 @@ pub struct TraitMethod {
     pub signature: FunctionSignature,
     /// The default implementation, if there is one.
     pub body: Option<BodyId>,
+}
+
+/// `type Id := uint`, `type Meters := distinct f64`, `type Percent := u8 limit 0..=100` (GRAMMAR 2.10)
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct TypeAliasDeclaration {
+    pub attributes: Arr<Attribute>,
+    pub visibility: Visibility,
+    pub name: Ident,
+    pub lifetimes: Arr<LifetimeParameter>,
+    pub generics: Arr<Generic>,
+    pub view: bool,
+    /// `distinct`: its own type, not an alias.
+    pub distinct: bool,
+    pub ty: TypeNode,
+    /// `limit 0..=100`: a range expression with literal or constant bounds.
+    pub limit: Option<ExpressionId>,
+}
+
+/// `impl Display { .. }`, `impl const Len len(&this) uint => ..`, `impl(Debug, Clone) {}` inside a method
+/// block or after a declaration (GRAMMAR 2.3).
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct ImplDeclaration {
+    pub attributes: Arr<Attribute>,
+    /// The type the block belongs to.
+    pub receiver: TypeNode,
+    /// `impl<E> From<E>{..}`: generics of this one impl
+    pub generics: Arr<Generic>,
+    /// `impl const Len ..`: the `const` applies to the whole impl
+    pub is_const: bool,
+    /// The trait with its arguments; several for the stacked `impl(A, B) {}`.
+    pub traits: Arr<TypeNode>,
+    /// `type Output := int`
+    pub associated_types: Arr<AssociatedTypeImpl>,
+    /// The methods, as function statements.
+    pub members: Arr<crate::StatementId>,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct AssociatedTypeImpl {
+    pub name: Ident,
+    pub ty: TypeNode,
 }

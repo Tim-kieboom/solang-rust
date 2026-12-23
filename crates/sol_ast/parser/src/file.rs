@@ -2,8 +2,8 @@
 //! they (expressions, statements, items) run on it unchanged. `parse_file` is the driver.
 
 use ast::{
-    Body, BodyId, CrateId, Expression, ExpressionId, ExpressionKind, File, Function, FunctionId,
-    AstContext, Statement, StatementId,
+    AstContext, Body, BodyId, CrateId, Expression, ExpressionId, ExpressionKind, File, Function,
+    FunctionId, Statement, StatementId,
 };
 use tokenizer::Cursor;
 use utils::{
@@ -107,6 +107,14 @@ impl<'source, 'sinks> ExpressionHost<'source, 'sinks> for FileParser<'source, 's
 
     fn primary(&mut self) -> AbortResult<ExpressionId> {
         self.primary_expression()
+    }
+
+    fn variant_block(&mut self) -> AbortResult<(Option<tokenizer::token::Ident>, BodyId)> {
+        crate::statement::variant_block(self)
+    }
+
+    fn closure_block(&mut self) -> AbortResult<(Option<Vec<ast::DeclarePattern>>, BodyId)> {
+        crate::statement::closure_block(self)
     }
 
     fn with_struct_literals<T>(

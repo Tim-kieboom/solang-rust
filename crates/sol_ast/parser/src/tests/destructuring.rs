@@ -96,18 +96,12 @@ fn a_named_tuple_pattern_destructures() {
         declare("{id, name: n} := person"),
         printed("{id, name: n} := person")
     );
-    assert_eq!(
-        declare("{id, ..} := person"),
-        printed("{id, ..} := person")
-    );
+    assert_eq!(declare("{id, ..} := person"), printed("{id, ..} := person"));
 }
 
 #[test]
 fn a_tuple_pattern_still_destructures() {
-    assert_eq!(
-        declare("(a, mut b) := pair"),
-        printed("(a, mut b) := pair")
-    );
+    assert_eq!(declare("(a, mut b) := pair"), printed("(a, mut b) := pair"));
 }
 
 #[test]
