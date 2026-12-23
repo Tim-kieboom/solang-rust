@@ -1,7 +1,7 @@
+use crate::FaultTag;
 use crate::item::declaration::*;
 use crate::support::Abort;
 use crate::tests::{Run, run, word_after_visibility};
-use ast::FaultTag;
 
 struct Outcome {
     shown: Vec<String>,

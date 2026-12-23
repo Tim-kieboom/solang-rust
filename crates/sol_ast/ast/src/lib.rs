@@ -1,5 +1,3 @@
-// `Fault` carries a span, a kind and a debug backtrace: boxing it would touch every `?` of the parser, and the error path is cold.
-#![allow(clippy::result_large_err)]
 mod attribute;
 mod declaration;
 mod error;
@@ -22,7 +20,6 @@ pub use crate::node_type::*;
 pub use crate::statement::*;
 
 use utils::define_str_enum;
-use utils::fault::Faultable;
 use utils::ids::IdAlloc;
 use utils::{
     collections::{array::Arr, id_arena::IdArena, shared_str::SharedStr},
@@ -58,8 +55,6 @@ pub struct Crate {
     pub(crate) functions: IdArena<FunctionId, Function>,
     pub(crate) types: IdArena<TypeNodeId, TypeNode>,
     pub(crate) bodies: IdArena<BodyId, Body>,
-
-    pub(crate) faults: Vec<Fault>,
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -284,7 +279,6 @@ pub struct CrateParts<'a> {
     pub statements: &'a mut IdArena<StatementId, Statement>,
     pub functions: &'a mut IdArena<FunctionId, Function>,
     pub bodies: &'a mut IdArena<BodyId, Body>,
-    pub faults: &'a mut Vec<Fault>,
 }
 
 impl Crate {
@@ -324,20 +318,6 @@ impl Crate {
         &self.bodies
     }
 
-    pub fn faults(&self) -> &[Fault] {
-        &self.faults
-    }
-
-    /// Records a fault of this crate (the driver adds the ones that are not about a token or a node).
-    pub fn push_fault(&mut self, fault: Fault) {
-        self.faults.push(fault);
-    }
-
-    /// Hands the faults over to the driver, which keeps them with the other stages' faults.
-    pub fn take_faults(&mut self) -> Vec<Fault> {
-        std::mem::take(&mut self.faults)
-    }
-
     /// The arenas the parser fills, see [`CrateParts`].
     pub fn parts_mut(&mut self) -> CrateParts<'_> {
         CrateParts {
@@ -345,7 +325,6 @@ impl Crate {
             statements: &mut self.statements,
             functions: &mut self.functions,
             bodies: &mut self.bodies,
-            faults: &mut self.faults,
         }
     }
 
@@ -372,7 +351,6 @@ impl Default for Crate {
             functions: Default::default(),
             types: Default::default(),
             bodies: Default::default(),
-            faults: Default::default(),
         };
         let id = this.packages.alloc_new(|id| Package {
             id,
@@ -416,18 +394,12 @@ impl AstContext {
 
     #[inline]
     pub fn get_crate(&self, id: CrateId) -> Result<&Crate> {
-        self.crates
-            .get(id)
-            .map_err(FaultKind::from)
-            .map_err(|kind| Fault::new_error(kind, Span::new_error()))
+        self.crates.get(id).map_err(Error::from)
     }
 
     #[inline]
     pub fn get_crate_mut(&mut self, id: CrateId) -> Result<&mut Crate> {
-        self.crates
-            .get_mut(id)
-            .map_err(FaultKind::from)
-            .map_err(|kind| Fault::new_error(kind, Span::new_error()))
+        self.crates.get_mut(id).map_err(Error::from)
     }
 
     /// Registers a file of the crate. `full_path` is the path the diagnostics show, already canonical (see

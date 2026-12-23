@@ -4,11 +4,11 @@
 //! through [`list`]. If this is right, every list in the language is right.
 
 use super::recover::is_close;
-use ast::{Fault, FaultKind};
+
 use tokenizer::{Cursor, token::symbol::Symbol};
 
 use crate::{
-    Abort, AbortResult, Depth, FaultCursor, Progress, Report, recover_list,
+    Abort, AbortResult, Depth, Fault, FaultCursor, FaultKind, Progress, Report, recover_list,
     support::expect::{expected, expected_one_of},
 };
 

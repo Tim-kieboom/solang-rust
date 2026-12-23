@@ -1,4 +1,4 @@
-use ast::Fault;
+use crate::Fault;
 use tokenizer::{
     Cursor,
     token::{TokenKind, symbol::Symbol},

@@ -4,7 +4,7 @@
 
 use crate::support::recover_statement;
 use ast::{
-    AliasKind, EnumDeclaration, EnumVariant, FaultKind, GenericType, GenericTypeKind, Invariant,
+    AliasKind, EnumDeclaration, EnumVariant, GenericType, GenericTypeKind, Invariant,
     InvariantKind, Law, LifetimeParameter, PayloadItem, Spanned, StatementId, StatementKind,
     StructDeclaration, StructField, TraitDeclaration, TraitMethod, TupleField,
     TypeAliasDeclaration, TypeNode, UnionDeclaration, UnionVariant, VariantKind, ViewKind,
@@ -16,7 +16,7 @@ use tokenizer::token::{Ident, TokenKind, keyword::Keyword, symbol::Symbol};
 use utils::{collections::array::Arr, span::Span};
 
 use crate::{
-    Abort, AbortResult, Progress, Scope, StatementHost, StructLiterals, expect_ident,
+    Abort, AbortResult, FaultKind, Progress, Scope, StatementHost, StructLiterals, expect_ident,
     expect_symbol, expression, fault_at, fault_here, finish_statement, function_modifier,
     generics_definition,
     item::function::{parameter, signature_rest, span_since},

@@ -1,7 +1,7 @@
 //! Reserved words (GRAMMAR 1): keywords and primitive type names cannot be names.
 
 use super::file::{assert_fault, ok};
-use ast::FaultTag;
+use crate::FaultTag;
 
 #[test]
 fn a_reserved_word_is_no_function_parameter_or_field_name() {

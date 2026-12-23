@@ -18,6 +18,7 @@
 //! Only [`parse_file`] and [`FileParser`] are public. The helpers are re-exported flat inside the crate.
 
 mod expression;
+mod fault;
 mod file;
 mod item;
 mod statement;
@@ -26,8 +27,9 @@ mod support;
 mod tests;
 mod ty;
 
-pub use file::{FileParser, parse_file, parse_file_as};
-type FaultCursor<'source, 'sinks> = tokenizer::Cursor<'source, 'sinks, ast::Fault>;
+pub use fault::{Fault, FaultKind, FaultTag};
+pub use file::{FileParser, ParseOutcome, parse_file, parse_file_as};
+type FaultCursor<'source, 'sinks> = tokenizer::Cursor<'source, 'sinks, Fault>;
 
 pub(crate) use expression::*;
 pub(crate) use item::*;

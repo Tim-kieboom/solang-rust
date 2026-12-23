@@ -12,21 +12,28 @@ use utils::{
 };
 
 use crate::{
-    AbortResult, Depth, ExpressionHost, FaultCursor, HasCursor, StatementHost, StructLiterals,
-    item_list,
+    AbortResult, Depth, ExpressionHost, Fault, FaultCursor, HasCursor, StatementHost,
+    StructLiterals, item_list,
 };
+
+/// What [`parse_file`] hands back: the items that did parse and every fault found on the way.
+#[derive(Debug, Clone)]
+pub struct ParseOutcome {
+    pub file: File,
+    pub faults: Vec<Fault>,
+}
 
 /// Parses one file into the arenas of crate `crate_id` and returns its items.
 ///
-/// Parsing never stops at the first fault: every fault (lexer and parser) is appended to the faults of the
-/// crate, and the items that did parse are returned. `Err` only when `crate_id` does not exist.
+/// Parsing never stops at the first fault: every fault (lexer and parser) is returned with the file, and
+/// the items that did parse are in it. `Err` only when `crate_id` does not exist.
 pub fn parse_file(
     source: &[u8],
     file: FileId,
     crate_id: CrateId,
     context: &mut AstContext,
     factory: &mut SharedStrFactory,
-) -> ast::Result<File> {
+) -> ast::Result<ParseOutcome> {
     parse_file_as(Language::Sol, source, file, crate_id, context, factory)
 }
 
@@ -38,18 +45,18 @@ pub fn parse_file_as(
     crate_id: CrateId,
     context: &mut AstContext,
     factory: &mut SharedStrFactory,
-) -> ast::Result<File> {
-    // the fields are borrowed separately: the cursor writes faults while the parser fills the arenas
+) -> ast::Result<ParseOutcome> {
+    let mut faults = Vec::new();
+    // the arenas are borrowed separately from the faults, which the cursor writes while the parser fills them
     let ast::CrateParts {
         expressions,
         statements,
         functions,
         bodies,
-        faults,
     } = context.get_crate_mut(crate_id)?.parts_mut();
 
     let mut parser = FileParser {
-        cursor: Cursor::new(source, file, factory, faults),
+        cursor: Cursor::new(source, file, factory, &mut faults),
         depth: Depth::new(),
         language,
         struct_literals: StructLiterals::Allowed,
@@ -60,12 +67,13 @@ pub fn parse_file_as(
     };
 
     let items = item_list(&mut parser);
-    Ok(File {
+    let file = File {
         id: file,
         attributes: Arr::from_vec(items.attributes),
         imports: Arr::from_vec(items.imports),
         items: Arr::from_vec(items.statements),
-    })
+    };
+    Ok(ParseOutcome { file, faults })
 }
 
 /// The parser of one file. Its own productions are in `expression/primary.rs`; the rest are free functions in the modules.

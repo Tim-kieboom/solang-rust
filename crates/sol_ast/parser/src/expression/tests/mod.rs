@@ -1,9 +1,9 @@
 mod match_expression;
 
+use crate::FaultTag;
 use crate::tests::{Run, run, show};
-use crate::{HasCursor, expression::*};
-use ast::FaultTag;
-use ast::{AssignOperator, BinaryOperatorKind, Fault};
+use crate::{Fault, HasCursor, expression::*};
+use ast::{AssignOperator, BinaryOperatorKind};
 
 /// Parses `src` as an expression: the s-expression, what is left, and the fault messages.
 fn parse(src: &str) -> (String, String, Vec<FaultTag>) {

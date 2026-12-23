@@ -2,9 +2,9 @@ mod declaration;
 mod function;
 mod import;
 
+use crate::FaultTag;
 use crate::item::*;
 use crate::tests::{Run, run};
-use ast::FaultTag;
 
 struct Outcome {
     shown: Vec<String>,

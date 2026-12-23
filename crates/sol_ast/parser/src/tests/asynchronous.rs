@@ -1,7 +1,7 @@
 //! `async` functions, `.await`, `task { }`, `spawn { }` and async closures (GRAMMAR 5.22).
 
 use super::file::{assert_fault, ok};
-use ast::FaultTag;
+use crate::FaultTag;
 
 /// The printed code parses again to the same printed code.
 fn stable(source: &str) -> String {

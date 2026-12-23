@@ -2,7 +2,7 @@
 //! `(id:, name: n) := person`. The printed code is the pattern as it is written.
 
 use super::file::{assert_fault, ok};
-use ast::FaultTag;
+use crate::FaultTag;
 
 fn declare(source: &str) -> String {
     ok(&format!("f() {{\n {source}\n}}"))

@@ -1,6 +1,6 @@
 mod pattern;
+use crate::FaultTag;
 use crate::statement::*;
-use ast::FaultTag;
 
 use crate::HasCursor;
 use crate::tests::{Run, run};

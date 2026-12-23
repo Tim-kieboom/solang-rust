@@ -9,15 +9,15 @@
 //! ```
 
 use ast::{
-    ExpressionId, ExpressionKind, FaultKind, Match, MatchArm, MatchPattern, MatchPatternKind,
-    Mutable, PatternField, PatternFields, RangeKind, RestMarker, SlicePattern, Spanned,
+    ExpressionId, ExpressionKind, Match, MatchArm, MatchPattern, MatchPatternKind, Mutable,
+    PatternField, PatternFields, RangeKind, RestMarker, SlicePattern, Spanned,
 };
 use tokenizer::token::{Literal, TokenKind, keyword::Keyword, symbol::Symbol};
 use utils::{collections::array::Arr, span::Span};
 
 use crate::{
-    Abort, AbortResult, ExpressionHost, FaultCursor, Progress, StructLiterals, expect_ident,
-    expect_symbol, expected,
+    Abort, AbortResult, ExpressionHost, FaultCursor, FaultKind, Progress, StructLiterals,
+    expect_ident, expect_symbol, expected,
     expression::{fold_negative_literal, starts_expression},
     fault_here, is_discard, jump_expression, list,
 };

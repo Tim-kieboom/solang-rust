@@ -1,7 +1,7 @@
 //! Loop labels and labeled blocks (GRAMMAR 5.17 and 5.37): the `'name` token before `for` or `{`.
 
 use super::file::{assert_fault, ok};
-use ast::FaultTag;
+use crate::FaultTag;
 
 #[test]
 fn a_loop_can_be_labeled() {

@@ -2,9 +2,9 @@
 
 use crate::support::recover_statement;
 use ast::{
-    Asyncness, BodyId, Contract, ContractKind, FaultKind, Function, FunctionKind, Generic,
-    GenericType, InnerFunctionSignature, Lifetime, Mutable, Parameter, ParameterThis, Spanned,
-    StatementId, StatementKind, ThisType, TypeModifier, TypeNode, Visibility,
+    Asyncness, BodyId, Contract, ContractKind, Function, FunctionKind, Generic, GenericType,
+    InnerFunctionSignature, Lifetime, Mutable, Parameter, ParameterThis, Spanned, StatementId,
+    StatementKind, ThisType, TypeModifier, TypeNode, Visibility,
 };
 use tokenizer::token::{
     Ident, TokenKind, internal_type::InternalType, keyword::Keyword, symbol::Symbol,
@@ -12,9 +12,9 @@ use tokenizer::token::{
 use utils::{collections::array::Arr, span::Span};
 
 use crate::{
-    Abort, AbortResult, Progress, Report, Scope, StatementHost, cast_starts_at, expect_ident,
-    expect_symbol, expected, expression, fault_at, fault_here, is_this_type, list, modifier,
-    starts_type, try_lifetime, ty,
+    Abort, AbortResult, FaultKind, Progress, Report, Scope, StatementHost, cast_starts_at,
+    expect_ident, expect_symbol, expected, expression, fault_at, fault_here, is_this_type, list,
+    modifier, starts_type, try_lifetime, ty,
 };
 use crate::{
     FaultCursor,

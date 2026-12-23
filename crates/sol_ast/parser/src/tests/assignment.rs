@@ -1,7 +1,7 @@
 //! Assignment statements keep their operator (GRAMMAR 4.2): `a += 1` is not rewritten to `a = a + 1`.
 
 use super::file::{assert_fault, ok};
-use ast::FaultTag;
+use crate::FaultTag;
 
 fn body(statement: &str) -> String {
     ok(&format!("f() {{ {statement} }}"))

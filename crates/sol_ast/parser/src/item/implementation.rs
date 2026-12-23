@@ -3,14 +3,15 @@
 
 use crate::support::recover_statement;
 use ast::{
-    AssociatedTypeImpl, Constness, FaultKind, ImplDeclaration, Spanned, StatementId, StatementKind,
+    AssociatedTypeImpl, Constness, ImplDeclaration, Spanned, StatementId, StatementKind,
     TypeModifier, TypeNode,
 };
 use tokenizer::token::{TokenKind, keyword::Keyword, symbol::Symbol};
 use utils::collections::array::Arr;
 
 use crate::{
-    Abort, AbortResult, Progress, Scope, StatementHost, expect_ident, expect_symbol, fault_here,
+    Abort, AbortResult, FaultKind, Progress, Scope, StatementHost, expect_ident, expect_symbol,
+    fault_here,
     item::function::{
         function_modifier, generics_definition, method_block_member, span_since, where_clause,
     },

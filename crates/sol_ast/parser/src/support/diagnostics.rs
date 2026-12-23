@@ -1,4 +1,4 @@
-use ast::{Fault, FaultKind};
+use crate::{Fault, FaultKind};
 use utils::{fault::Faultable, span::Span};
 
 /// Zero-sized marker: "a fault was already recorded, unwind to a recovery point".

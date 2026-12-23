@@ -118,7 +118,7 @@ impl Compiler {
         project: &Path,
         file_system: &impl FileSystem,
     ) -> ParsedCrate {
-        let parsed = parse::parse_crate_with(
+        parse::parse_crate_with(
             file_system,
             project,
             self.mode,
@@ -126,18 +126,7 @@ impl Compiler {
             &mut self.ast_context,
             &mut self.factory,
             &mut self.faults,
-        );
-
-        // the parser writes its faults into the crate; they move to the list of the compiler, the one place
-        // faults are kept
-        let parser_faults = self
-            .ast_context
-            .get_crate_mut(krate)
-            .map(|krate| krate.take_faults())
-            .unwrap_or_default();
-        self.faults
-            .extend(parser_faults.into_iter().map(CompileFault::from));
-        parsed
+        )
     }
 
     /// Registers a collected crate and checks it: its imports and where its members attach. The one path of every

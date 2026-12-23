@@ -1,7 +1,7 @@
 use crate::statement::pattern::*;
 use crate::tests::{Run, run};
-use crate::{AbortResult, HasCursor};
-use ast::{DeclareKind, DeclarePattern, FaultKind, TypeModifier, TypeNode};
+use crate::{AbortResult, FaultKind, HasCursor};
+use ast::{DeclareKind, DeclarePattern, TypeModifier, TypeNode};
 
 /// Compact text for a pattern: `mut a`, `_`, `const a u8`, `(a, mut b)`.
 fn show(pattern: &DeclarePattern) -> String {

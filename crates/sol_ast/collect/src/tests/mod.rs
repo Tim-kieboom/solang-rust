@@ -135,15 +135,16 @@ pub(crate) fn collect_all(sources: &[(&str, &str)]) -> Collected {
     let crate_id = context.root();
 
     let mut files = vec![];
+    let mut parse_faults = vec![];
     for (path, text) in sources {
         let id = context
             .insert_file(crate_id, *path, text.as_bytes())
             .expect("the root crate exists");
-        let file = parser::parse_file(text.as_bytes(), id, crate_id, &mut context, &mut factory)
+        let outcome = parser::parse_file(text.as_bytes(), id, crate_id, &mut context, &mut factory)
             .unwrap_or_else(|fault| panic!("{path} does not parse: {fault:?}"));
-        files.push((PathBuf::from(path), file));
+        parse_faults.extend(outcome.faults);
+        files.push((PathBuf::from(path), outcome.file));
     }
-    let parse_faults = &context.root_crate().faults();
     assert!(parse_faults.is_empty(), "{parse_faults:?}");
 
     let units = files.iter().map(|(path, file)| crate::SourceUnit {

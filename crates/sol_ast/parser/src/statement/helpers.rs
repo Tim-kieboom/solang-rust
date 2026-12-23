@@ -1,6 +1,6 @@
 use ast::{
-    Attribute, BodyId, ExpressionId, ExpressionKind, FaultKind, Function, FunctionId, Statement,
-    StatementId, StatementKind,
+    Attribute, BodyId, ExpressionId, ExpressionKind, Function, FunctionId, Statement, StatementId,
+    StatementKind,
 };
 use std::sync::Arc;
 use tokenizer::token::{TokenKind, keyword::Keyword, symbol::Symbol};
@@ -9,7 +9,7 @@ use utils::{
     span::Span,
 };
 
-use crate::{AbortResult, ExpressionHost, FaultCursor, fault_at, fault_here};
+use crate::{AbortResult, ExpressionHost, FaultCursor, FaultKind, fault_at, fault_here};
 
 pub(super) const PUB: TokenKind = TokenKind::Keyword(Keyword::Pub);
 

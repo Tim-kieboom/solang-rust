@@ -19,14 +19,14 @@ pub(crate) use function::{
 pub(crate) use import::import;
 
 use crate::support::recover_statement;
-use ast::{Attribute, FaultKind, Import, StatementId};
+use ast::{Attribute, Import, StatementId};
 use tokenizer::token::DocKind;
 use tokenizer::token::keyword::Keyword;
 use utils::{collections::array::Arr, span::Span};
 
 use crate::statement::{DeclareScope, declare};
 use crate::{
-    Abort, AbortResult, FaultCursor, Progress, Scope, StatementHost, StatementStart,
+    Abort, AbortResult, FaultCursor, FaultKind, Progress, Scope, StatementHost, StatementStart,
     at_inner_attribute, attribute, attributes, fault_at, fault_here, report_unplaced,
     statement_start,
 };

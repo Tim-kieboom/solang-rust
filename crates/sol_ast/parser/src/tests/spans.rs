@@ -1,12 +1,13 @@
 //! A fault or an expression points at the construct, not at the token after it (review, Minor).
 
-use ast::{AstContext, ExpressionKind, FaultTag, Language};
+use crate::FaultTag;
+use ast::{AstContext, ExpressionKind, Language};
 use utils::{
     collections::shared_str::SharedStrFactory,
     span::{FileId, Span},
 };
 
-use crate::parse_file_as;
+use crate::{ParseOutcome, parse_file_as};
 
 struct Run {
     faults: Vec<(FaultTag, Span)>,
@@ -17,7 +18,7 @@ fn run(source: &str) -> Run {
     let mut context = AstContext::new();
     let crate_id = context.root();
     let mut factory = SharedStrFactory::new();
-    parse_file_as(
+    let ParseOutcome { faults, .. } = parse_file_as(
         Language::Sol,
         source.as_bytes(),
         FileId::ERROR,
@@ -29,8 +30,7 @@ fn run(source: &str) -> Run {
 
     let krate = context.root_crate();
     Run {
-        faults: krate
-            .faults()
+        faults: faults
             .iter()
             .map(|fault| (fault.kind.tag(), fault.span))
             .collect(),

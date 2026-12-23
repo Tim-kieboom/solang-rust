@@ -1,4 +1,4 @@
-//! The faults of the whole compiler. Every stage has a fault type of its own (the parser's is [`ast::Fault`]);
+//! The faults of the whole compiler. Every stage has a fault type of its own (the parser's is [`parser::Fault`]);
 //! [`CompileFault`] wraps them so that one list can hold them all, and the driver's own faults live here.
 
 use std::{fmt::Display, path::PathBuf};
@@ -42,6 +42,11 @@ define_tagged_enum! {
         /// `.sol` and `.gol` files in one package (GOL.md 1, `MixedPackage`).
         #[error("`{}` has `.sol` and `.gol` files: move the sol files into a package of their own", .0.display())]
         MixedPackage(std::path::PathBuf),
+
+        /// The compiler's own bookkeeping failed, for example an id that names no crate. Not a fault of the
+        /// source text.
+        #[error("internal error: {0}")]
+        Internal(Box<str>),
     }
 }
 
@@ -87,7 +92,7 @@ impl Faultable<DriverFaultKind> for DriverFault {
 #[derive(Debug, Clone)]
 pub enum CompileFault {
     Driver(DriverFault),
-    Parse(ast::Fault),
+    Parse(parser::Fault),
     Collect(CollectFault),
     Resolve(ResolveFault),
 }
@@ -169,8 +174,14 @@ impl From<tokenizer::error::TokenFault> for CompileFault {
     }
 }
 
-impl From<ast::Fault> for CompileFault {
-    fn from(fault: ast::Fault) -> Self {
+impl From<ast::Error> for CompileFault {
+    fn from(error: ast::Error) -> Self {
+        DriverFault::new_empty_span(DriverFaultKind::Internal(error.to_string().into())).into()
+    }
+}
+
+impl From<parser::Fault> for CompileFault {
+    fn from(fault: parser::Fault) -> Self {
         Self::Parse(fault)
     }
 }

@@ -1,6 +1,7 @@
 use crate::file::*;
+use crate::{FaultKind, FaultTag};
 use ast::{AstContext, CrateId, Language, visualize::file_to_code};
-use ast::{FaultKind, FaultTag};
+
 use tokenizer::error::{ParseTag, TokenFaultKind};
 use utils::{collections::shared_str::SharedStrFactory, span::FileId};
 
@@ -20,7 +21,7 @@ pub(super) fn parse_as(language: Language, source: &str) -> Parsed {
     let mut context = AstContext::new();
     let crate_id = context.root();
     let mut factory = SharedStrFactory::new();
-    let file = parse_file_as(
+    let ParseOutcome { file, faults } = parse_file_as(
         language,
         source.as_bytes(),
         FileId::ERROR,
@@ -33,13 +34,8 @@ pub(super) fn parse_as(language: Language, source: &str) -> Parsed {
     let krate = context.root_crate();
     Parsed {
         code: file_to_code(krate, &file),
-        faults: krate
-            .faults()
-            .iter()
-            .map(|fault| fault.kind.tag())
-            .collect(),
-        literals: krate
-            .faults()
+        faults: faults.iter().map(|fault| fault.kind.tag()).collect(),
+        literals: faults
             .iter()
             .filter_map(|fault| match &fault.kind {
                 FaultKind::Token(TokenFaultKind::ParseNumber(error)) => Some(error.tag()),
@@ -99,10 +95,11 @@ fn imports_go_to_the_file_not_to_the_items() {
     let crate_id = context.root();
     let mut factory = SharedStrFactory::new();
     let source = b"import crate.a\nimport (\n .net\n crate.b.{c, d}\n)\nf() {}";
-    let file = parse_file(source, FileId::ERROR, crate_id, &mut context, &mut factory).unwrap();
+    let ParseOutcome { file, faults } =
+        parse_file(source, FileId::ERROR, crate_id, &mut context, &mut factory).unwrap();
     assert_eq!(file.imports.len(), 3);
     assert_eq!(file.items.len(), 1);
-    assert!(context.root_crate().faults().is_empty());
+    assert!(faults.is_empty());
 }
 
 #[test]
@@ -110,7 +107,7 @@ fn the_file_keeps_its_id_and_has_no_imports() {
     let mut context = AstContext::new();
     let crate_id = context.root();
     let mut factory = SharedStrFactory::new();
-    let file = parse_file(
+    let ParseOutcome { file, .. } = parse_file(
         b"f() {}",
         FileId::ERROR,
         crate_id,
@@ -489,12 +486,9 @@ fn type_declarations_are_items_followed_by_their_methods() {
     let mut factory = SharedStrFactory::new();
     let source =
         b"struct S(a int)::{ f(&this) => 1 }\nunion U(A, B(int))\nenum E as u8 (X = 1, Y)\ng() {}";
-    let file = parse_file(source, FileId::ERROR, crate_id, &mut context, &mut factory).unwrap();
-    assert!(
-        context.root_crate().faults().is_empty(),
-        "{:?}",
-        context.root_crate().faults()
-    );
+    let ParseOutcome { file, faults } =
+        parse_file(source, FileId::ERROR, crate_id, &mut context, &mut factory).unwrap();
+    assert!(faults.is_empty(), "{faults:?}");
     // struct, its method, union, enum, g
     assert_eq!(file.items.len(), 5);
 }

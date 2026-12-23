@@ -2,7 +2,7 @@
 //! `Fn{weak w => ..}` and `sol { }`. It is read in `.gol` files only.
 
 use super::file::{faults_of, parse_as};
-use ast::FaultTag;
+use crate::FaultTag;
 use ast::Language;
 
 fn gol(source: &str) -> String {

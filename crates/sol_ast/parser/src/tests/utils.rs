@@ -2,9 +2,8 @@
 
 use ast::{
     ArrayKind, Body, BodyId, DeclareKind, DeclarePattern, Expression, ExpressionId, ExpressionKind,
-    Fault, Function, FunctionId, FunctionKind, Generic, GenericType, Spanned, Statement,
-    StatementId, StatementKind, ThisType, TypeModifier, TypeNode, VariablePattern, VariantKind,
-    Visibility,
+    Function, FunctionId, FunctionKind, Generic, GenericType, Spanned, Statement, StatementId,
+    StatementKind, ThisType, TypeModifier, TypeNode, VariablePattern, VariantKind, Visibility,
 };
 use tokenizer::{
     Cursor,
@@ -16,7 +15,7 @@ use utils::{
 };
 
 use crate::{
-    AbortResult, Depth, ExpressionHost, FaultCursor, HasCursor, StatementHost, call_args,
+    AbortResult, Depth, ExpressionHost, Fault, FaultCursor, HasCursor, StatementHost, call_args,
     expression,
 };
 
@@ -515,14 +514,14 @@ impl<'src, 'a> ExpressionHost<'src, 'a> for Host<'src, 'a> {
     fn closure_block(&mut self) -> AbortResult<crate::ClosureParts> {
         Err(crate::support::fault_here(
             &mut self.cur,
-            ast::FaultKind::ExpectedItem,
+            crate::FaultKind::ExpectedItem,
         ))
     }
 
     fn variant_block(&mut self) -> AbortResult<(Option<tokenizer::token::Ident>, ast::BodyId)> {
         Err(crate::support::fault_here(
             &mut self.cur,
-            ast::FaultKind::ExpectedItem,
+            crate::FaultKind::ExpectedItem,
         ))
     }
 

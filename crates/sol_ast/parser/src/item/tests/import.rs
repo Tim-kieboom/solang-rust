@@ -1,8 +1,8 @@
+use crate::FaultTag;
 use crate::HasCursor;
 use crate::item::import::*;
 use crate::support::Abort;
 use crate::tests::{Run, run, word_after_visibility};
-use ast::FaultTag;
 use ast::{Import, ImportRoot, ImportTarget, Visibility};
 
 /// `crate.a.b`, `.net.*`, `ext.a.{this, x as y}`, ` as alias`: one import in a compact form.

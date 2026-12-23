@@ -9,3 +9,6 @@ authors.workspace = true
 ast = { path = "../ast" }
 utils = { path = "../../utils" }
 tokenizer = { path = "../../tokenizer" }
+
+serde = { workspace = true }
+thiserror = { workspace = true }

@@ -2,7 +2,7 @@
 //! the `)` needs a trailing comma, and one bad item does not lose the others (review, Major).
 
 use super::file::{assert_fault, faults_of, ok};
-use ast::FaultTag;
+use crate::FaultTag;
 
 fn body(source: &str) -> String {
     ok(&format!("f() {{\n x := {source}\n}}"))

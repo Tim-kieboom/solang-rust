@@ -1,7 +1,7 @@
 //! Attributes and doc comments (GRAMMAR 5.11). The parser keeps the name and the argument tokens.
 
 use super::file::{assert_fault, faults_of, ok};
-use ast::FaultTag;
+use crate::FaultTag;
 
 #[test]
 fn an_attribute_goes_in_front_of_a_function() {

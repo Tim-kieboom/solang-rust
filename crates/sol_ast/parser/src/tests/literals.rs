@@ -1,7 +1,7 @@
 //! Literals the lexer now produces (GRAMMAR 5.1 and 5.24): suffixes, byte strings, raw strings, format strings.
 
 use super::file::{assert_fault, assert_literal_fault, faults_of, ok};
-use ast::FaultTag;
+use crate::FaultTag;
 use tokenizer::error::ParseTag;
 
 fn value(source: &str) -> String {

@@ -18,7 +18,7 @@
 //! The pattern productions stop in front of `:=` / `in` / `,`: the statement or loop that called them
 //! decides what must follow.
 
-use ast::{DeclareKind, DeclarePattern, FaultKind, FieldPattern, RestMarker, TypeModifier};
+use ast::{DeclareKind, DeclarePattern, FieldPattern, RestMarker, TypeModifier};
 use tokenizer::{
     Cursor,
     token::{Ident, TokenKind, keyword::Keyword, symbol::Symbol},
@@ -26,7 +26,7 @@ use tokenizer::{
 use utils::collections::array::Arr;
 
 use crate::{
-    AbortResult, FaultCursor, HasCursor, expect_ident, fault_at, is_discard, list,
+    AbortResult, FaultCursor, FaultKind, HasCursor, expect_ident, fault_at, is_discard, list,
     support::fault_here,
     ty::{generic_arguments_type_only, starts_type, ty},
 };

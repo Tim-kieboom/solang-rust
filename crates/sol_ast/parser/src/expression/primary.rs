@@ -1,9 +1,9 @@
 //! Primary expressions (GRAMMAR 5): what a unary/binary/postfix chain is built from.
 
 use ast::{
-    Asyncness, Capture, DeclarePattern, ExpressionId, ExpressionKind, FaultKind, FieldValue, For,
-    ForKind, GenericTypeKind, If, IfBranch, Lifetime, RestMarker, SpawnKind, StructLiteral,
-    TaskKind, TypeNode, VariablePattern,
+    Asyncness, Capture, DeclarePattern, ExpressionId, ExpressionKind, FieldValue, For, ForKind,
+    GenericTypeKind, If, IfBranch, Lifetime, RestMarker, SpawnKind, StructLiteral, TaskKind,
+    TypeNode, VariablePattern,
 };
 use tokenizer::token::{
     DocKind, Ident, Literal, NumberValue, SuffixedNumber, TokenKind, keyword::Keyword,
@@ -16,9 +16,9 @@ use crate::file::FileParser;
 use crate::skip_type;
 use crate::ty::generic_arguments_type_only;
 use crate::{
-    AbortResult, ExpressionHost, HasCursor, Report, StructLiterals, attribute, binding_pattern,
-    block, call_args, expect_ident, expect_symbol, expected, expression, fault_at, fault_here,
-    generic_args_follow, is_discard, list, match_expression,
+    AbortResult, ExpressionHost, FaultKind, HasCursor, Report, StructLiterals, attribute,
+    binding_pattern, block, call_args, expect_ident, expect_symbol, expected, expression, fault_at,
+    fault_here, generic_args_follow, is_discard, list, match_expression,
 };
 
 impl<'source, 'sinks> FileParser<'source, 'sinks> {

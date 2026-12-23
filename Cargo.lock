@@ -23,7 +23,6 @@ version = "0.0.1"
 dependencies = [
  "serde",
  "thiserror",
- "tokenizer",
  "utils",
  "vocab",
 ]
@@ -120,6 +119,8 @@ name = "parser"
 version = "0.0.1"
 dependencies = [
  "ast",
+ "serde",
+ "thiserror",
  "tokenizer",
  "utils",
 ]

@@ -4,12 +4,12 @@
 //! `import crate.a{this, f, package.{name}}` gives `crate.a` with items `this, f` and `crate.a.package` with item
 //! `name`.
 
-use ast::{FaultKind, Import, ImportItem, ImportRoot, ImportTarget, Visibility};
+use ast::{Import, ImportItem, ImportRoot, ImportTarget, Visibility};
 use tokenizer::token::{Ident, TokenKind, keyword::Keyword, symbol::Symbol};
 use utils::{collections::array::Arr, span::Span};
 
 use crate::{
-    AbortResult, HasCursor, Progress, expect_ident, expected, fault_at, fault_here,
+    AbortResult, FaultKind, HasCursor, Progress, expect_ident, expected, fault_at, fault_here,
     finish_statement, list, visibility,
 };
 
@@ -88,7 +88,7 @@ fn import_many<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
 /// path consumed nothing, so the loop cannot stall.
 fn skip_to_next_path<'source, 'sinks, P: HasCursor<'source, 'sinks>>(parser: &mut P, start: usize) {
     let cursor = parser.cursor();
-    let at_stop = |cursor: &mut tokenizer::Cursor<'_, '_, ast::Fault>| {
+    let at_stop = |cursor: &mut tokenizer::Cursor<'_, '_, crate::Fault>| {
         cursor.at_endfile() || cursor.at_symbol(Symbol::RoundClose)
     };
 

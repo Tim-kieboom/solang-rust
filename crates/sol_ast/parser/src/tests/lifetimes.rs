@@ -1,7 +1,7 @@
 //! Lifetimes (GRAMMAR 3.1): `'a` in references, slices, generic lists, generic arguments and `&'a this`.
 
 use super::file::{assert_fault, faults_of, ok};
-use ast::FaultTag;
+use crate::FaultTag;
 
 fn function(source: &str) -> String {
     ok(source)

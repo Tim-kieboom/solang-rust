@@ -1,5 +1,5 @@
+use crate::Fault;
 use crate::{FaultCursor, support::limits::*};
-use ast::Fault;
 use tokenizer::Cursor;
 use utils::{collections::shared_str::SharedStrFactory, span::FileId};
 

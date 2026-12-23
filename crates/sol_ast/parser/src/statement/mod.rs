@@ -10,17 +10,15 @@ mod tests;
 pub(crate) use super::statement::helpers::*;
 pub(crate) use pattern::{binding_pattern, declare_pattern, modifier};
 
-use ast::{
-    BodyId, Declare, ExpressionId, FaultKind, Spanned, StatementId, StatementKind, TypeModifier,
-};
+use ast::{BodyId, Declare, ExpressionId, Spanned, StatementId, StatementKind, TypeModifier};
 use tokenizer::token::{Ident, TokenKind, keyword::Keyword, symbol::Symbol};
 use utils::collections::array::Arr;
 
 use crate::item::{FunctionScope, function, leading_attributes, visibility};
 use crate::{
-    Abort, AbortResult, Progress, Scope, StatementStart, StructLiterals, assign_operator,
-    expect_symbol, expression, fault_at, fault_here, jump_expression, recover_statement,
-    starts_expression, statement_start,
+    Abort, AbortResult, FaultKind, Progress, Scope, StatementStart, StructLiterals,
+    assign_operator, expect_symbol, expression, fault_at, fault_here, jump_expression,
+    recover_statement, starts_expression, statement_start,
 };
 
 /// One statement, decided by [`statement_start`] without backtracking.

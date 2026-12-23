@@ -1,8 +1,8 @@
-use ast::FaultTag;
-use ast::{FaultKind, TypeNode};
+use crate::FaultTag;
+use ast::TypeNode;
 
 use crate::tests::{Run, run, utils::show_type};
-use crate::{AbortResult, HasCursor, ty::*};
+use crate::{AbortResult, FaultKind, HasCursor, ty::*};
 
 /// Compact text for a type, so a test can assert the whole tree in one line.
 fn show(ty: &TypeNode) -> String {

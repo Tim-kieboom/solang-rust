@@ -1,7 +1,7 @@
+use crate::FaultTag;
 use crate::item::function::*;
 use crate::tests::{Run, run};
 use crate::{AbortResult, HasCursor};
-use ast::FaultTag;
 use ast::{ParameterThis, StatementId, ThisType, Visibility};
 use utils::fault::FaultMode;
 

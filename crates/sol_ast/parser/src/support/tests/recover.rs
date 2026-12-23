@@ -1,5 +1,5 @@
+use crate::Fault;
 use crate::{FaultCursor, support::recover::*};
-use ast::Fault;
 use tokenizer::{Cursor, token::symbol::Symbol};
 use utils::{collections::shared_str::SharedStrFactory, span::FileId};
 
@@ -180,7 +180,7 @@ fn list_recovery_stops_at_the_end_of_the_file() {
 #[cfg(test)]
 mod angle_tests {
     use super::*;
-    use ast::Fault;
+    use crate::Fault;
     use tokenizer::token::symbol::Symbol;
     use utils::{collections::shared_str::SharedStrFactory, span::FileId};
 

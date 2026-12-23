@@ -1,5 +1,5 @@
-use crate::{Abort, AbortResult, Depth, FaultCursor, Report, support::list::*};
-use ast::{Fault, FaultKind};
+use crate::{Abort, AbortResult, Depth, Fault, FaultCursor, FaultKind, Report, support::list::*};
+
 use tokenizer::{
     Cursor,
     token::{TokenKind, symbol::Symbol},

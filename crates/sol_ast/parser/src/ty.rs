@@ -1,13 +1,11 @@
 //! Types (GRAMMAR section 3). One production per rule, all recursive entry points go through `nested`.
 
-use ast::{
-    ArrayKind, Asyncness, FaultKind, GenericTypeKind, Lifetime, Mutable, TupleField, TypeNode,
-};
+use ast::{ArrayKind, Asyncness, GenericTypeKind, Lifetime, Mutable, TupleField, TypeNode};
 use tokenizer::token::{Ident, Literal, TokenKind, keyword::Keyword, symbol::Symbol};
 use utils::collections::array::Arr;
 
 use crate::{
-    Abort, AbortResult, HasCursor, fault_at, is_discard, list,
+    Abort, AbortResult, FaultKind, HasCursor, fault_at, is_discard, list,
     support::{expect_ident, expect_symbol, fault_here},
     try_lifetime,
 };

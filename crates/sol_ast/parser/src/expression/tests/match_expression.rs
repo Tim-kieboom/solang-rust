@@ -1,8 +1,8 @@
+use crate::FaultTag;
 use crate::HasCursor;
 use crate::expression::match_expression::*;
 use crate::support::Abort;
 use crate::tests::{Run, run, show, show_match_pattern};
-use ast::FaultTag;
 use tokenizer::token::{TokenKind, keyword::Keyword};
 
 struct Outcome {

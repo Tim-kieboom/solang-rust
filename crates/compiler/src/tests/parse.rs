@@ -350,8 +350,8 @@ fn a_gol_file_is_parsed_as_gol_and_a_sol_file_as_sol() {
 }
 
 #[test]
-fn the_faults_of_the_parser_are_kept_in_the_compiler_only() {
-    // review AR4: they used to stay in the crate as well, so there were two lists
+fn the_faults_of_the_parser_reach_the_compiler_as_parse_faults() {
+    // review AR4: the parser returns its faults, the compiler is the one place they are kept
     let krate = TemporaryCrate::new();
     krate.file("src/main.sol", "main() { x := ) }");
 
@@ -360,10 +360,8 @@ fn the_faults_of_the_parser_are_kept_in_the_compiler_only() {
     assert!(!outcome.faults().is_empty());
     assert!(
         outcome
-            .compiler
-            .ast_context
-            .root_crate()
             .faults()
-            .is_empty()
+            .iter()
+            .all(|fault| matches!(fault, CompileFault::Parse(_)))
     );
 }

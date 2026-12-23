@@ -94,19 +94,18 @@ pub(crate) fn parse_crate_with(
             context,
             factory,
         ) {
-            Ok(file) => parsed.files.push(ParsedFile {
-                id,
-                path: source_file.path,
-                package: source_file.package,
-                language: source_file.language,
-                source,
-                file,
-            }),
-            Err(fault) => {
-                if let Ok(krate) = context.get_crate_mut(crate_id) {
-                    krate.push_fault(fault);
-                }
+            Ok(outcome) => {
+                faults.extend(outcome.faults.into_iter().map(CompileFault::from));
+                parsed.files.push(ParsedFile {
+                    id,
+                    path: source_file.path,
+                    package: source_file.package,
+                    language: source_file.language,
+                    source,
+                    file: outcome.file,
+                });
             }
+            Err(error) => faults.push(error.into()),
         }
     }
 
