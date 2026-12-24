@@ -28,6 +28,7 @@ use ast::{AstContext, Crate, CrateId};
 pub use discover::{Mode, SourceFile};
 pub use fault::{CompileFault, DriverFault, DriverFaultKind, DriverFaultTag, PathError};
 pub use file_system::{DiskFileSystem, Entry, EntryKind, FileSystem, MemoryFileSystem};
+pub use interpreter::RunError;
 pub use parse::{ParsedCrate, ParsedFile};
 use resolve::{ResolveFault, ResolveFaultKind};
 use utils::collections::{shared_str::SharedStrFactory, vec_map::VecMap};
@@ -129,6 +130,34 @@ impl Compiler {
     /// What was made of `krate`, once it was compiled.
     pub fn crate_data(&self, krate: CrateId) -> Option<&CrateData> {
         self.data.get(krate)
+    }
+
+    /// Runs `main` of `krate`, a crate that compiled without faults, and writes what it prints to `output`.
+    /// `None` when its root package has no `main`, or when it was not compiled far enough to run.
+    pub fn run_main(
+        &self,
+        krate: CrateId,
+        output: &mut dyn std::io::Write,
+    ) -> Option<Result<(), RunError>> {
+        let map = self.crates.get(krate)?;
+        let root = map.root_package()?;
+        let main = *map.named(root, Namespace::Value, "main").first()?;
+        let crates = self
+            .data
+            .values()
+            .map(|data| {
+                Some(interpreter::Unit {
+                    mir: data.mir()?,
+                    items: data.thir()?,
+                    layouts: data.layouts()?,
+                })
+            })
+            .collect::<Option<Vec<_>>>()?;
+        let program = interpreter::Program {
+            crates,
+            target: self.target,
+        };
+        Some(interpreter::run(program, main, output).map(|_| ()))
     }
 
     /// What `krate` attached to the types it does not own (see [`Attached`]), once the crate was compiled.

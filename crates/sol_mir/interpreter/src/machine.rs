@@ -2,7 +2,7 @@
 //! the calls are a list of frames, so that deep recursion ends in an error and not in a crash. A value is its
 //! bytes, laid out as the target says; only operators and checks read it as a [`Value`].
 
-use std::collections::HashMap;
+use std::{collections::HashMap, io::Write};
 
 use ast::{AliasKind, ArrayKind};
 use collect::DefId;
@@ -23,8 +23,9 @@ const MAX_MEMORY: u64 = 1 << 26;
 /// Where the bytes of the literals are: above the stack, and within what a word of 32 bits reaches.
 const STATICS: u64 = 1 << 28;
 
-pub(crate) struct Machine<'a> {
+pub(crate) struct Machine<'a, 'o> {
     program: Program<'a>,
+    output: &'o mut dyn Write,
     memory: Vec<u8>,
     /// the bytes of the string literals that were read, which no call takes with it
     statics: Vec<u8>,
@@ -61,10 +62,11 @@ struct Slot {
     r#type: TypeId,
 }
 
-impl<'a> Machine<'a> {
-    pub(crate) fn new(program: Program<'a>) -> Self {
+impl<'a, 'o> Machine<'a, 'o> {
+    pub(crate) fn new(program: Program<'a>, output: &'o mut dyn Write) -> Self {
         Self {
             program,
+            output,
             memory: Vec::new(),
             statics: Vec::new(),
             literals: HashMap::new(),
@@ -251,22 +253,38 @@ impl<'a> Machine<'a> {
             return Err(RunError::NotSupported("a host call of a function of sol"));
         };
         let function = host::function(&foreign.symbol)?;
-        let values = arguments
-            .iter()
-            .map(|argument| self.value(argument))
-            .collect::<Result<Vec<_>, _>>()?;
-        let parameters = arguments
-            .iter()
-            .map(|argument| self.operand_kind(argument))
-            .collect::<Result<Vec<_>, _>>()?;
+        let mut parameters = Vec::with_capacity(arguments.len());
+        let mut values = Vec::with_capacity(arguments.len());
+        for argument in arguments {
+            let r#type = self.operand_type(argument)?;
+            if matches!(self.type_of(r#type)?, Type::RawPointer(_)) {
+                parameters.push(host::Kind::BytePointer);
+                let address = word(&self.operand(argument)?)?;
+                values.push(Value::Uint(address.into()));
+            } else {
+                parameters.push(host::Kind::Number(self.kind(r#type)?));
+                values.push(self.value(argument)?);
+            }
+        }
         let result = self.kind(resume.destination.r#type)?;
-        if parameters != function.parameters || result != function.result {
+        let target = self.program.target;
+        let declared = function.parameters.iter().map(|parameter| match parameter {
+            host::Kind::Number(kind) => host::Kind::Number(target.fixed_width(*kind)),
+            host::Kind::BytePointer => host::Kind::BytePointer,
+        });
+        if !declared.eq(parameters) || result != target.fixed_width(function.result) {
             return Err(RunError::NotSupported(
                 "a host function declared with another signature",
             ));
         }
 
-        let value = (function.call)(&values)?;
+        let (memory, statics) = (&self.memory, &self.statics);
+        let bytes = |address, length| bytes_at(memory, statics, address, length);
+        let mut world = host::World {
+            bytes: &bytes,
+            output: &mut *self.output,
+        };
+        let value = (function.call)(&mut world, &values)?;
         self.store(resume.destination.address, &encode(value, result))?;
         match resume.target {
             Some(target) => self.jump(target),
@@ -400,18 +418,7 @@ impl<'a> Machine<'a> {
 
     /// The `length` bytes at `address`.
     fn bytes(&self, address: u64, length: u64) -> Result<&[u8], RunError> {
-        let (memory, start) = match address.checked_sub(STATICS) {
-            Some(start) => (&self.statics, start),
-            None => (&self.memory, address),
-        };
-        let range = usize::try_from(start)
-            .ok()
-            .zip(usize::try_from(length).ok())
-            .and_then(|(start, length)| Some(start..start.checked_add(length)?));
-        // nothing checks borrows yet, so a reference can outlive what it points at
-        range
-            .and_then(|range| memory.get(range))
-            .ok_or(RunError::NotSupported("a reference to memory that is gone"))
+        bytes_at(&self.memory, &self.statics, address, length)
     }
 
     /// The bytes of the value in `slot`.
@@ -481,9 +488,13 @@ impl<'a> Machine<'a> {
 
     /// The type an operand is read as.
     fn operand_kind(&self, operand: &Operand) -> Result<InternalType, RunError> {
+        self.kind(self.operand_type(operand)?)
+    }
+
+    fn operand_type(&self, operand: &Operand) -> Result<TypeId, RunError> {
         match operand {
-            Operand::Copy(place) => self.kind(self.slot(place)?.r#type),
-            Operand::Constant(constant) => self.kind(constant.r#type),
+            Operand::Copy(place) => Ok(self.slot(place)?.r#type),
+            Operand::Constant(constant) => Ok(constant.r#type),
         }
     }
 
@@ -589,6 +600,27 @@ impl<'a> Machine<'a> {
         }
         Ok(None)
     }
+}
+
+/// The `length` bytes at `address`, which is in the stack or among the literals.
+fn bytes_at<'m>(
+    stack: &'m [u8],
+    statics: &'m [u8],
+    address: u64,
+    length: u64,
+) -> Result<&'m [u8], RunError> {
+    let (memory, start) = match address.checked_sub(STATICS) {
+        Some(start) => (statics, start),
+        None => (stack, address),
+    };
+    let range = usize::try_from(start)
+        .ok()
+        .zip(usize::try_from(length).ok())
+        .and_then(|(start, length)| Some(start..start.checked_add(length)?));
+    // nothing checks borrows yet, so a reference can outlive what it points at
+    range
+        .and_then(|range| memory.get(range))
+        .ok_or(RunError::NotSupported("a reference to memory that is gone"))
 }
 
 /// Whether `r#type` is `&str`: a reference to a `distinct []u8`.

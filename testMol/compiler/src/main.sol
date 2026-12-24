@@ -35,7 +35,27 @@ firstSquareOver(bound int) int {
 
 inRange(value int, low int, high int) bool => value >= low && value <= high
 
+fizzBuzz(last int) {
+    mut i := 1
+    for i <= last {
+        if i % 15 == 0 {
+            println("FizzBuzz")
+        } else if i % 3 == 0 {
+            println("Fizz")
+        } else if i % 5 == 0 {
+            println("Buzz")
+        } else {
+            printInt(i)
+            println("")
+        }
+        i += 1
+    }
+}
+
 pub main() {
+    fizzBuzz(15)
+
+
     mut counter := Counter(..)
     counter.bump()
     counter.bump(times: 3)

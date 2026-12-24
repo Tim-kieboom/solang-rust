@@ -55,7 +55,12 @@ pub enum RunError {
     NotSupported(&'static str),
 }
 
-/// Runs `function`, which takes no arguments, and gives what it returns.
-pub fn run(program: Program<'_>, function: DefId) -> Result<Value, RunError> {
-    machine::Machine::new(program).run(function)
+/// Runs `function`, which takes no arguments, and gives what it returns. What the program writes to its
+/// standard output goes to `output`.
+pub fn run(
+    program: Program<'_>,
+    function: DefId,
+    output: &mut dyn std::io::Write,
+) -> Result<Value, RunError> {
+    machine::Machine::new(program, output).run(function)
 }

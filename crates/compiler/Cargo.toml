@@ -22,6 +22,4 @@ mir = { path = "../sol_mir/mir" }
 builder = { path = "../sol_mir/builder" }
 vocab = { path = "../vocab" }
 layout = { path = "../sol_mir/layout" }
-
-[dev-dependencies]
 interpreter = { path = "../sol_mir/interpreter" }

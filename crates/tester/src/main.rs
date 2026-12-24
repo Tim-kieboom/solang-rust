@@ -26,20 +26,18 @@ const LOG_MODE: DisplayErrorMode = DisplayErrorMode::NONE.add(DisplayErrorMode::
 
 fn main() -> ExitCode {
     let mut input = Input::new();
-    let result = run(&mut input);
-    if let Err(err) = &result {
-        eprintln!("{}", err.display(input.sources(), ERROR_MODE));
-        return ExitCode::FAILURE;
+    match run(&mut input) {
+        Ok(ended) if !any_fault(&input) => ended,
+        Ok(_) => ExitCode::FAILURE,
+        Err(err) => {
+            eprintln!("{}", err.display(input.sources(), ERROR_MODE));
+            ExitCode::FAILURE
+        }
     }
-
-    if any_fault(&input) {
-        return ExitCode::FAILURE;
-    }
-
-    ExitCode::SUCCESS
 }
 
-fn run(input: &mut Input) -> CompileResult {
+/// Compiles the package, writes its printouts and, when there is no fault, runs its `main`.
+fn run(input: &mut Input) -> CompileResult<ExitCode> {
     let Input { compiler, package } = input;
 
     // canonical, so the `// file` headers do not show `crates/tester/../../testMol`
@@ -60,7 +58,7 @@ fn run(input: &mut Input) -> CompileResult {
 
     let root = compiled?;
     let Some(data) = compiler.crate_data(root) else {
-        return Ok(());
+        return Ok(ExitCode::SUCCESS);
     };
 
     if let Some(errors) = visualize::compiled(&output, root, compiler) {
@@ -76,7 +74,7 @@ fn run(input: &mut Input) -> CompileResult {
     }
 
     let Some(def_map) = compiler.crates().get(root) else {
-        return Ok(());
+        return Ok(ExitCode::SUCCESS);
     };
 
     println!(
@@ -85,7 +83,23 @@ fn run(input: &mut Input) -> CompileResult {
         def_map.definitions().len(),
         compiler.faults().len()
     );
-    Ok(())
+
+    if !compiler.faults().is_empty() {
+        return Ok(ExitCode::SUCCESS);
+    }
+    Ok(run_main(compiler, root))
+}
+
+/// Runs `main`, when there is one, with its output on the standard output.
+fn run_main(compiler: &Compiler, root: ast::CrateId) -> ExitCode {
+    let mut output = std::io::stdout().lock();
+    match compiler.run_main(root, &mut output) {
+        Some(Err(error)) => {
+            eprintln!("the run of `main` ended early: {error:?}");
+            ExitCode::FAILURE
+        }
+        Some(Ok(())) | None => ExitCode::SUCCESS,
+    }
 }
 
 struct Input {
