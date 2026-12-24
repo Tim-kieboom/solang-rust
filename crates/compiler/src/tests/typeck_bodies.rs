@@ -208,3 +208,12 @@ fn what_is_not_mutable_is_not_written_through_a_reference() {
 fn only_a_reference_is_dereferenced() {
     assert_not_yet("f(a int) {\n    b := *a\n}");
 }
+
+#[test]
+fn a_field_of_a_struct_that_is_not_typed_is_not_unknown() {
+    // the view struct, and the field of it
+    assert_faults(
+        "struct View&(x &int)::{\n    read(&this) { y := this.x }\n}",
+        &[TypeFaultTag::NotYetSupported; 2],
+    );
+}

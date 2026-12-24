@@ -186,6 +186,17 @@ where
             Some((def, index, fields.fields[index].clone()))
         });
         let Some((def, index, field)) = found else {
+            // a struct that cannot be typed, such as a view, has the fields it declares all the same
+            let declared = def
+                .and_then(|def| self.checker.declared_struct(def))
+                .is_some_and(|it| {
+                    it.fields
+                        .iter()
+                        .any(|field| field.name.as_str() == name.as_str())
+                });
+            if declared {
+                return self.not_yet("a field of this struct", span);
+            }
             let name = name.as_str().into();
             self.fault(TypeFaultKind::UnknownItem { name }, span);
             return self.error_node(span);
