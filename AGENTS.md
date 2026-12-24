@@ -19,7 +19,7 @@ This repository is the sol compiler, written in Rust (edition 2024).
 | `crates/sol_hir/hir` | the HIR model: names resolved, sugar taken out, bodies in arenas, and its printer `hir::visualize` |
 | `crates/sol_hir/lowering` | the AST to HIR lowering (resolve and lowering in one pass, per body); the `Compiler` runs it for every crate, `std` included, and keeps the `Hir` in `CrateData` |
 | `crates/sol_thir/thir` | the THIR model (interned types, item types, typed bodies) and its printer `thir::visualize` |
-| `crates/sol_thir/typeck` | HIR to THIR; reads other crates' HIR on demand. So far item types, and in bodies literals, locals, operators, calls, `return`, struct literals, fields and methods; the `Compiler` does not run it yet (its tests are in `crates/compiler`) |
+| `crates/sol_thir/typeck` | HIR to THIR; reads other crates' HIR on demand. So far item types, and in bodies literals, locals, operators, calls, `return`, struct literals, fields, methods, `if`, loops and `match` on literals; the `Compiler` does not run it yet (its tests are in `crates/compiler`) |
 | `crates/compiler` | the `Compiler` driver (`compile_crate` runs parse, collect and the import and member checks for every crate, `std` included, and keeps each crate's results in `CrateData`; finds `.sol` and `.gol` files, `MixedPackage`), `CompileFault`, `FileSystem`, the prelude loader; snapshot tests |
 | `crates/tester` | the default binary: runs the compiler over `testMol/` and writes printouts to `testMol/<package>/output/visualize/*.solc`, plus `output/faults.log` when there are faults |
 | `crates/utils` | collections, spans, ids, colours and the shared printer (`utils::visualize`) |

@@ -2,6 +2,9 @@
 //! error node; an error goes with every type, so it causes no second fault.
 
 mod call;
+mod exhaustive;
+mod flow;
+mod pattern;
 mod place;
 mod structure;
 
@@ -33,6 +36,14 @@ pub(crate) struct Context {
     pub(crate) expected: Option<TypeId>,
 }
 
+/// A loop around the expression that is checked.
+struct LoopScope {
+    label: Option<hir::LabelId>,
+    id: thir::LoopId,
+    /// the type of its `break` values so far
+    result: Option<Variable>,
+}
+
 /// A checked expression and its type.
 type Typed = (thir::ExpressionId, Variable);
 
@@ -52,6 +63,11 @@ where
     locals: HashMap<hir::LocalId, (thir::LocalId, Variable)>,
     /// the variable of every node, to write its type once the body is checked
     expression_types: Vec<(thir::ExpressionId, Variable)>,
+    pattern_types: Vec<(thir::PatternId, Variable)>,
+    /// the loops around the expression, the innermost last
+    loops: Vec<LoopScope>,
+    /// the `match`es, checked for missing arms once the types are known
+    matches: Vec<thir::ExpressionId>,
     numbers: Vec<(Variable, Number, Span)>,
     requirements: Vec<(Variable, Requirement, Span)>,
 }
@@ -77,6 +93,9 @@ where
             returns: context.expected,
             locals: HashMap::new(),
             expression_types: Vec::new(),
+            pattern_types: Vec::new(),
+            loops: Vec::new(),
+            matches: Vec::new(),
             numbers: Vec::new(),
             requirements: Vec::new(),
         };
@@ -109,6 +128,14 @@ where
             self.body.set_local_type(*local, r#type);
         }
 
+        for (pattern, variable) in &self.pattern_types {
+            let r#type = self.inference.finish(*variable, &mut self.checker.thir);
+            self.body.set_pattern_type(*pattern, r#type);
+        }
+        for expression in std::mem::take(&mut self.matches) {
+            self.check_exhaustive(expression);
+        }
+
         for (variable, number, span) in std::mem::take(&mut self.numbers) {
             let r#type = self.inference.finish(variable, &mut self.checker.thir);
             if let Type::Primitive(primitive) = self.checker.thir.types().get(r#type)
@@ -127,6 +154,19 @@ where
 
         let r#type = self.inference.finish(value, &mut self.checker.thir);
         (self.body, r#type)
+    }
+
+    fn check_exhaustive(&mut self, expression: thir::ExpressionId) {
+        let expression = self.body.expression(expression);
+        let ExpressionKind::Match { scrutinee, arms } = &expression.kind else {
+            return;
+        };
+        let scrutinee = self.body.expression(*scrutinee).r#type;
+        let types = self.checker.thir.types();
+        if exhaustive::is_exhaustive(&self.body, types, scrutinee, arms) == Some(false) {
+            let span = expression.span;
+            self.fault(TypeFaultKind::NonExhaustiveMatch, span);
+        }
     }
 
     fn fault(&mut self, kind: TypeFaultKind, span: Span) {
@@ -180,17 +220,17 @@ where
     }
 
     /// A value of type `value` is used where `expected` is wanted.
-    fn coerce(&mut self, value: Variable, expected: Variable, span: Span) {
+    /// Gives whether it can be; a fault is reported when not.
+    fn coerce(&mut self, value: Variable, expected: Variable, span: Span) -> bool {
         // a value that is never there goes where any type is wanted
-        let never = self.primitive(InternalType::Never);
-        if self.inference.known_type(value) == Some(never) {
-            return;
+        if self.is_never(value) {
+            return true;
         }
         match self
             .inference
             .unify(value, expected, self.checker.thir.types())
         {
-            Ok(()) => (),
+            Ok(()) => return true,
             Err(Conflict::FloatToInt) => self.fault(TypeFaultKind::FloatToInt, span),
             Err(Conflict::IntegerAsFloat) => {
                 self.unsupported("an integer literal where a float is wanted", span)
@@ -200,6 +240,7 @@ where
                 span,
             ),
         }
+        false
     }
 
     /// Both operands of an operator have one type: that one, or the error type.
@@ -262,6 +303,10 @@ where
                 left,
                 right,
             } => self.assign_operator(*operator, *left, *right, span),
+            // needs `IntoIterator` and `Iterator`: one fault for the whole loop, not one per call it is made of
+            Source::Block(_) if is_loop_over_items(expression.origin) => {
+                self.not_yet("a loop over items", span)
+            }
             Source::Block(block) => self.block(block, span),
             Source::Error => self.error_node(span),
             Source::Call { callee, arguments } => self.call(*callee, arguments, span),
@@ -274,11 +319,15 @@ where
             Source::MethodCall { .. } => self.not_yet("a method call with type arguments", span),
             Source::Field { target, name } => self.field(*target, name, span),
             Source::Index { .. } => self.not_yet("indexing", span),
-            Source::If { .. } => self.not_yet("`if`", span),
-            Source::Loop { .. } => self.not_yet("a loop", span),
-            Source::Match { .. } => self.not_yet("`match`", span),
-            Source::Break { .. } => self.not_yet("`break`", span),
-            Source::Continue { .. } => self.not_yet("`continue`", span),
+            Source::If {
+                condition,
+                then,
+                otherwise,
+            } => self.r#if(*condition, *then, *otherwise, span),
+            Source::Loop { label, body } => self.r#loop(*label, *body, span),
+            Source::Match { scrutinee, arms } => self.r#match(*scrutinee, arms, span),
+            Source::Break { label, value } => self.r#break(*label, *value, span),
+            Source::Continue { label } => self.r#continue(*label, span),
             Source::Return(value) => self.r#return(*value, span),
             Source::AddressOf { .. } => self.not_yet("`&`", span),
             Source::Dereference(_) => self.not_yet("a dereference", span),
@@ -303,6 +352,21 @@ where
     }
 
     fn literal(&mut self, literal: &Literal, span: Span) -> Typed {
+        let Some((variable, number)) = self.literal_type(literal, span) else {
+            return self.error_node(span);
+        };
+        if let Some(number) = number {
+            self.numbers.push((variable, number, span));
+        }
+        self.node(ExpressionKind::Literal(literal.clone()), span, variable)
+    }
+
+    /// The type of a literal and, for a number, its value to check against the type; `None` after a fault.
+    fn literal_type(
+        &mut self,
+        literal: &Literal,
+        span: Span,
+    ) -> Option<(Variable, Option<Number>)> {
         let (variable, number) = match literal {
             Literal::Int(value) => (
                 self.inference.unknown(Class::Integer),
@@ -336,7 +400,7 @@ where
             Literal::String(string) if string.kind == StringKind::Plain => {
                 let Some(str) = self.checker.language.str else {
                     self.fault(TypeFaultKind::MissingLangItem { item: "str" }, span);
-                    return self.error_node(span);
+                    return None;
                 };
                 let inner = self.checker.thir.intern(Type::Named(str));
                 let r#type = self.checker.thir.intern(Type::Reference {
@@ -345,13 +409,16 @@ where
                 });
                 (self.inference.known(r#type), None)
             }
-            Literal::String(_) => return self.not_yet("an f-string", span),
-            Literal::Bytes(_) => return self.not_yet("a byte string", span),
+            Literal::String(_) => {
+                self.unsupported("an f-string", span);
+                return None;
+            }
+            Literal::Bytes(_) => {
+                self.unsupported("a byte string", span);
+                return None;
+            }
         };
-        if let Some(number) = number {
-            self.numbers.push((variable, number, span));
-        }
-        self.node(ExpressionKind::Literal(literal.clone()), span, variable)
+        Some((variable, number))
     }
 
     fn path(&mut self, path: &hir::Path, span: Span) -> Typed {
@@ -504,7 +571,7 @@ where
             Statement::Let { initializer, .. } => *initializer,
             Statement::Expression(expression) => *expression,
         };
-        let never = self.primitive(InternalType::Never);
+        let never = self.never();
         self.body.expression(expression).r#type == never
     }
 
@@ -574,6 +641,17 @@ where
         };
         Some(Statement::Let { local, initializer })
     }
+}
+
+/// Whether lowering made a node from a `for .. in`.
+fn is_loop_over_items(origin: hir::Origin) -> bool {
+    matches!(
+        origin,
+        hir::Origin::Desugar {
+            kind: hir::DesugarKind::ForLoop,
+            ..
+        }
+    )
 }
 
 /// The types a binary operator is built in for and whether it compares, or `None` for one that is not built.

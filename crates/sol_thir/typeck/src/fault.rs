@@ -31,6 +31,10 @@ define_tagged_enum! {
         UpdateFromReference,
         #[error("the update would set the field `{name}`, which this package cannot assign")]
         PrivateFieldUpdate { name: Box<str> },
+        #[error("the `match` does not cover every value")]
+        NonExhaustiveMatch,
+        #[error("a binding through a reference cannot be `mut`")]
+        MutBindingInRefMode,
     }
 }
 

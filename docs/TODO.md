@@ -23,7 +23,7 @@ Each slice ends with a running program and tests. The parser grows when a slice 
   1. the type model, the type of each item, a minimal THIR and its printer (built: `typeck::check_crate`; structs, functions, methods, aliases and constants with a written type, everything else is `NotYetSupported`)
   2. literals, locals, operators, `int`/`f64` defaults (`MismatchedOperands`, `LiteralOutOfRange`) (built for function bodies and constants; `int` and `uint` are taken as 64 bits until there is a target; default values of parameters and fields are not checked yet)
   3. calls, returns, struct literals, fields, methods (`UntypedReceiver`) (built; `UntypedReceiver` has no case yet, since every value that exists so far has a type once its numbers are defaulted: it comes with closures and generics. Not built: default values are still not checked, calls of closures and of function values, type arguments, `&value`, the `&mut` to `&` coercion, constants used by name)
-  4. `if`, loops, `break` values, `never`, `match` on literals
+  4. `if`, loops, `break` values, `never`, `match` on literals (built, with `NonExhaustiveMatch` and `MutBindingInRefMode`. Not built: variant, tuple and struct patterns, `is`, `for .. in`, labelled blocks, the `UnreachableArm` warning)
   5. `NotYetSupported` for the rest, run by the `Compiler`, tried on `testMol/compiler`
 - [ ] Lower to MIR, layout
 - [ ] The interpreter with the `write` host function; prelude `println` and `printInt` in sol; builtin `Ptr<u8>`
@@ -91,6 +91,7 @@ Add them here as they come up; each one leaves as an O-decision in GRAMMAR.md (a
 - GRAMMAR 5.7 and 5.38 do not name the fault for a struct literal without `..` that leaves a field out, also one with a default. Typeck reports `MissingArgument`, reading "a struct is built like a call".
 - GRAMMAR 7.1 names `UnknownName` / `UnknownItem` for a name that does not resolve. Typeck reports `UnknownItem` for an unknown field or method, and `PrivateItem` (resolve's name) for one it may not see.
 - A method written on a plain alias in the alias's own package (`type A := Data`, `A::m`) is collected as a member of `A`, so a second `m` on `Data` is not reported as `DuplicateItem`. Typeck finds it; collect or resolve should attach it to `Data`.
+- GRAMMAR 5.4 says an `if` without `else` is `none` and says nothing of the value of a loop body: may their block end in a value that is then dropped (`if c { 1 }`, `for { step() }` with `step() int`)? Typeck wants `none` and reports the wrong-type case above. The same for `break value` in a `for cond` loop.
 - GRAMMAR names no fault for a type that names itself (`type A := B`, `type B := A`). Typeck reports `NotYetSupported` until it has a name (proposal: `TypeCycle`).
 - GRAMMAR names no fault for assigning to a local that is not `mut` (`x := 1` then `x = 2`). Typeck reports `NotYetSupported` until it has a name (proposal: `AssignToImmutable`).
 - GRAMMAR 5.24 says a literal "takes the type the context expects", and a float literal "the expected float type". May an integer literal be a float (`x f64 := 1`)? Typeck reports `NotYetSupported`.

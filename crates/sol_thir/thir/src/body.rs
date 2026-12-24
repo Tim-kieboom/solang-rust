@@ -1,6 +1,6 @@
 //! Typed bodies: every expression and local has its type.
 
-use ast::{BinaryOperatorKind, Mutable, UnaryOperatorKind};
+use ast::{BinaryOperatorKind, Mutable, RangeKind, UnaryOperatorKind};
 use collect::DefId;
 use utils::{
     collections::{array::Arr, id_arena::IdArena},
@@ -11,7 +11,7 @@ use vocab::{Ident, Literal};
 
 use crate::TypeId;
 
-impl_sol_ids!(ExpressionId, LocalId);
+impl_sol_ids!(ExpressionId, LocalId, PatternId, LoopId);
 
 #[derive(Debug, Clone)]
 pub struct Local {
@@ -52,6 +52,48 @@ pub enum StructBase {
     Defaults,
     /// `..value`
     Value(ExpressionId),
+}
+
+/// A `for`, which its `break` and `continue` name by id.
+#[derive(Debug, Clone)]
+pub struct Loop {
+    pub label: Option<Ident>,
+}
+
+/// `pattern if guard => body`
+#[derive(Debug, Clone, Copy)]
+pub struct Arm {
+    pub pattern: PatternId,
+    pub guard: Option<ExpressionId>,
+    pub body: ExpressionId,
+}
+
+#[derive(Debug, Clone)]
+pub struct Pattern {
+    pub kind: PatternKind,
+    /// the type of the value it tests, without the references it is matched through
+    pub r#type: TypeId,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone)]
+pub enum PatternKind {
+    /// `_`
+    Wild,
+    /// `name` and `name @ sub`; the type of the local says whether it binds a reference
+    Binding {
+        local: LocalId,
+        sub: Option<PatternId>,
+    },
+    Literal(Literal),
+    Range {
+        start: Option<Literal>,
+        end: Option<Literal>,
+        kind: RangeKind,
+    },
+    Or(Arr<PatternId>),
+    /// the pattern could not be typed; its fault is already reported
+    Error,
 }
 
 #[derive(Debug, Clone)]
@@ -114,6 +156,27 @@ pub enum ExpressionKind {
     /// the value a reference points to
     Dereference(ExpressionId),
     Return(Option<ExpressionId>),
+    If {
+        condition: ExpressionId,
+        then: ExpressionId,
+        otherwise: Option<ExpressionId>,
+    },
+    /// the one loop; `for cond` is written with it, an `if` and a `break`
+    Loop {
+        id: LoopId,
+        body: ExpressionId,
+    },
+    Break {
+        target: LoopId,
+        value: Option<ExpressionId>,
+    },
+    Continue {
+        target: LoopId,
+    },
+    Match {
+        scrutinee: ExpressionId,
+        arms: Arr<Arm>,
+    },
     /// the expression could not be typed; its fault is already reported
     Error,
 }
@@ -132,6 +195,8 @@ pub enum Statement {
 pub struct Body {
     locals: IdArena<LocalId, Local>,
     expressions: IdArena<ExpressionId, Expression>,
+    patterns: IdArena<PatternId, Pattern>,
+    loops: IdArena<LoopId, Loop>,
     /// the value of the body; `None` until it is finished
     value: Option<ExpressionId>,
 }
@@ -149,6 +214,14 @@ impl Body {
         self.expressions.force_get(id)
     }
 
+    pub fn pattern(&self, id: PatternId) -> &Pattern {
+        self.patterns.force_get(id)
+    }
+
+    pub fn r#loop(&self, id: LoopId) -> &Loop {
+        self.loops.force_get(id)
+    }
+
     pub fn value(&self) -> Option<ExpressionId> {
         self.value
     }
@@ -161,7 +234,19 @@ impl Body {
         self.expressions.alloc(expression)
     }
 
-    /// The types of locals and expressions are only known once the whole body is checked.
+    pub fn alloc_pattern(&mut self, pattern: Pattern) -> PatternId {
+        self.patterns.alloc(pattern)
+    }
+
+    pub fn alloc_loop(&mut self, r#loop: Loop) -> LoopId {
+        self.loops.alloc(r#loop)
+    }
+
+    pub fn set_pattern_type(&mut self, id: PatternId, r#type: TypeId) {
+        self.patterns.force_get_mut(id).r#type = r#type;
+    }
+
+    /// The types of locals, patterns and expressions are only known once the whole body is checked.
     pub fn set_local_type(&mut self, id: LocalId, r#type: TypeId) {
         self.locals.force_get_mut(id).r#type = r#type;
     }

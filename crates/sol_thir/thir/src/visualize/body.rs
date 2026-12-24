@@ -1,11 +1,12 @@
 //! Typed bodies in sol syntax. A local is written with its type and a number with its type as a suffix.
 
-use ast::visualize::write_literal;
+use ast::{RangeKind, visualize::write_literal};
 use collect::DefId;
 use vocab::Literal;
 
 use crate::{
-    Argument, Body, ExpressionId, ExpressionKind, Local, Statement, StructBase, Type, TypeId,
+    Argument, Arm, Body, ExpressionId, ExpressionKind, Local, LoopId, PatternId, PatternKind,
+    Statement, StructBase, Type, TypeId,
 };
 
 use super::Printer;
@@ -108,7 +109,116 @@ impl Printer<'_> {
                     self.expression(body, *value);
                 }
             }
+            ExpressionKind::If {
+                condition,
+                then,
+                otherwise,
+            } => {
+                self.write("if ");
+                self.expression(body, *condition);
+                self.write(" ");
+                self.expression(body, *then);
+                if let Some(otherwise) = otherwise {
+                    self.write(" else ");
+                    self.expression(body, *otherwise);
+                }
+            }
+            ExpressionKind::Loop { id, body: inner } => {
+                if body.r#loop(*id).label.is_some() {
+                    self.label(body, *id);
+                    self.write(": ");
+                }
+                self.write("for ");
+                self.expression(body, *inner);
+            }
+            ExpressionKind::Break { target, value } => {
+                self.write("break");
+                self.jump_target(body, *target);
+                if let Some(value) = value {
+                    self.write(" ");
+                    self.expression(body, *value);
+                }
+            }
+            ExpressionKind::Continue { target } => {
+                self.write("continue");
+                self.jump_target(body, *target);
+            }
+            ExpressionKind::Match { scrutinee, arms } => {
+                self.write("match ");
+                self.expression(body, *scrutinee);
+                self.arms(body, arms);
+            }
             ExpressionKind::Error => self.write("<error>"),
+        }
+    }
+
+    fn label(&mut self, body: &Body, id: LoopId) {
+        if let Some(label) = &body.r#loop(id).label {
+            self.write("'");
+            self.write(label.as_str());
+        }
+    }
+
+    /// ` 'name` after a `break` or `continue` of a loop with a label.
+    fn jump_target(&mut self, body: &Body, id: LoopId) {
+        if body.r#loop(id).label.is_some() {
+            self.write(" ");
+            self.label(body, id);
+        }
+    }
+
+    fn arms(&mut self, body: &Body, arms: &[Arm]) {
+        self.write(" {");
+        self.writer.enter();
+        for arm in arms {
+            self.writer.newline();
+            self.pattern(body, arm.pattern);
+            if let Some(guard) = arm.guard {
+                self.write(" if ");
+                self.expression(body, guard);
+            }
+            self.write(" => ");
+            self.expression(body, arm.body);
+            self.write(",");
+        }
+        self.writer.leave();
+        self.writer.newline();
+        self.write("}");
+    }
+
+    fn pattern(&mut self, body: &Body, id: PatternId) {
+        let pattern = body.pattern(id);
+        match &pattern.kind {
+            PatternKind::Wild => self.write("_"),
+            PatternKind::Binding { local, sub } => {
+                self.write(body.local(*local).name.as_str());
+                if let Some(sub) = sub {
+                    self.write(" @ ");
+                    self.pattern(body, *sub);
+                }
+            }
+            PatternKind::Literal(literal) => self.literal(literal, pattern.r#type),
+            PatternKind::Range { start, end, kind } => {
+                if let Some(start) = start {
+                    self.literal(start, pattern.r#type);
+                }
+                self.write(match kind {
+                    RangeKind::Exclusive => "..",
+                    RangeKind::Inclusive => "..=",
+                });
+                if let Some(end) = end {
+                    self.literal(end, pattern.r#type);
+                }
+            }
+            PatternKind::Or(patterns) => {
+                for (index, pattern) in patterns.iter().enumerate() {
+                    if index != 0 {
+                        self.write(" | ");
+                    }
+                    self.pattern(body, *pattern);
+                }
+            }
+            PatternKind::Error => self.write("<error>"),
         }
     }
 

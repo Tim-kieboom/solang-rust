@@ -68,7 +68,7 @@ impl Number {
     }
 }
 
-fn minimum(primitive: InternalType) -> i128 {
+pub(crate) fn minimum(primitive: InternalType) -> i128 {
     use InternalType::*;
     match primitive {
         I8 => i8::MIN.into(),
@@ -81,7 +81,7 @@ fn minimum(primitive: InternalType) -> i128 {
     }
 }
 
-fn maximum(primitive: InternalType) -> u128 {
+pub(crate) fn maximum(primitive: InternalType) -> u128 {
     use InternalType::*;
     match primitive {
         U8 => u8::MAX.into(),
