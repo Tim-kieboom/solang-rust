@@ -72,19 +72,12 @@ fn run(compiler: &mut Compiler, package: &str) -> CompileResult {
     let tokens = visualize::tokens(&out, parsed, &mut SharedStrFactory::new());
     let context = compiler.ast_context();
     let def_map = compiler.crates().get(root);
-    let data = compiler.crate_datas().get(root);
     let results = [
         tokens,
         visualize::ast(&out, parsed, context),
-        match def_map {
-            Some(def_map) => visualize::collect(&out, def_map, context.sources()),
-            None => Ok(()),
-        },
-        visualize::resolve(&out, compiler.crates(), root, context.sources()),
-        match (def_map, data) {
-            (Some(def_map), Some(data)) => visualize::hir(&out, data.hir(), def_map),
-            _ => Ok(()),
-        },
+        visualize::collect(&out, compiler.crates(), context.sources()),
+        visualize::resolve(&out, compiler.crates(), context.sources()),
+        visualize::hir(&out, compiler),
     ];
     let mut first_failure = None;
     for result in results {

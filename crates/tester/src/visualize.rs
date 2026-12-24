@@ -1,7 +1,6 @@
 use std::path::Path;
 
 use ast::AstContext;
-use collect::DefMap;
 use utils::{
     collections::shared_str::SharedStrFactory,
     span::{FileId, SourceMap},
@@ -23,27 +22,76 @@ fn path_text(sources: &SourceMap, id: FileId) -> String {
         .unwrap_or_default()
 }
 
-pub fn hir(out: &Path, hir: &hir::Hir, names: &DefMap) -> CompileResult {
-    let code = hir::visualize::hir_to_code(hir, names);
-    write_output(out, HIR_OUTPUT, &code)?;
-    println!("collect as code written to {HIR_OUTPUT}");
-    Ok(())
+/// The definition names of every crate: a name of the crate being printed is short, one of another crate has its
+/// path (`std.prelude.max`).
+struct CrateNames<'a> {
+    crates: &'a compiler::Crates,
+    current: ast::CrateId,
 }
 
-pub fn collect(out: &Path, def_map: &DefMap, sources: &SourceMap) -> CompileResult {
-    let code = collect::visualize::map_to_code(def_map, |id| path_text(sources, id));
+impl hir::visualize::DefinitionNames for CrateNames<'_> {
+    fn name_of(&self, def: collect::DefId) -> String {
+        let Some(map) = self.crates.get(def.krate()) else {
+            return format!("<def {}>", def.index());
+        };
+        match (map.definition(def), map.path(def)) {
+            (Some(definition), _) if def.krate() == self.current => definition.name().to_string(),
+            (_, Some(path)) => path.to_string(),
+            (Some(definition), None) => definition.name().to_string(),
+            (None, None) => format!("<def {}>", def.index()),
+        }
+    }
+}
+
+/// The `DefMap` of every crate, `std` first, each behind a `// crate` line.
+pub fn collect(out: &Path, crates: &compiler::Crates, sources: &SourceMap) -> CompileResult {
+    let mut code = String::new();
+    for map in crates.iter() {
+        code.push_str(&collect::visualize::map_to_code(map, |id| {
+            path_text(sources, id)
+        }));
+        code.push('\n');
+    }
+
     write_output(out, COLLECT_OUTPUT, &code)?;
     println!("collect as code written to {COLLECT_OUTPUT}");
     Ok(())
 }
 
-pub fn resolve(
-    out: &Path,
-    crates: &compiler::Crates,
-    krate_id: ast::CrateId,
-    sources: &SourceMap,
-) -> CompileResult {
-    let code = compiler::imports_to_code(crates, krate_id, |id| path_text(sources, id));
+/// The HIR of every crate, `std` first, each behind a `// crate` line. A crate without lowered items says so.
+pub fn hir(out: &Path, compiler: &compiler::Compiler) -> CompileResult {
+    let crates = compiler.crates();
+    let mut code = String::new();
+    for map in crates.iter() {
+        code.push_str(&format!("// crate {}\n", &**map.crate_name()));
+        match compiler.crate_data(map.krate()).map(|data| data.hir()) {
+            Some(hir) if hir.items().next().is_some() => {
+                let names = CrateNames {
+                    crates,
+                    current: map.krate(),
+                };
+                code.push_str(&hir::visualize::hir_to_code(hir, &names));
+            }
+            _ => code.push_str("// nothing lowered\n"),
+        }
+        code.push('\n');
+    }
+
+    write_output(out, HIR_OUTPUT, &code)?;
+    println!("hir as code written to {HIR_OUTPUT}");
+    Ok(())
+}
+
+/// The imports of every crate, `std` first.
+pub fn resolve(out: &Path, crates: &compiler::Crates, sources: &SourceMap) -> CompileResult {
+    let mut code = String::new();
+    for map in crates.iter() {
+        code.push_str(&compiler::imports_to_code(crates, map.krate(), |id| {
+            path_text(sources, id)
+        }));
+        code.push('\n');
+    }
+
     write_output(out, RESOLVE_OUTPUT, &code)?;
     println!("resolve as code written to {RESOLVE_OUTPUT}");
     Ok(())

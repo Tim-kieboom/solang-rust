@@ -36,6 +36,11 @@ impl Crates {
         Ok(())
     }
 
+    /// Every crate, in the order they were added.
+    pub fn iter(&self) -> impl Iterator<Item = &DefMap> {
+        self.maps.iter()
+    }
+
     pub fn get(&self, krate: CrateId) -> Option<&DefMap> {
         self.maps.iter().find(|map| map.krate() == krate)
     }
