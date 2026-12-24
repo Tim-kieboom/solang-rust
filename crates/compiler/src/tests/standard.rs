@@ -251,7 +251,7 @@ fn std_loaded_twice_is_a_fault_and_the_first_one_stays() {
     );
 }
 
-/// A new file under `standard/` that is not in the list of `standard.rs` would be silently left out of `std`.
+/// A file under `standard/` that the list `build.rs` writes misses would be silently left out of `std`.
 #[test]
 fn the_embedded_list_of_std_files_is_the_folder() {
     fn walk(folder: &std::path::Path, base: &std::path::Path, found: &mut Vec<String>) {
