@@ -104,7 +104,6 @@ fn collect(out: &Path, crates: &compiler::Crates, sources: &SourceMap) -> Compil
     }
 
     write_output(out, COLLECT_OUTPUT, &code)?;
-    println!("collect as code written to {COLLECT_OUTPUT}");
     Ok(())
 }
 
@@ -128,7 +127,6 @@ fn hir(out: &Path, compiler: &compiler::Compiler) -> CompileResult {
     }
 
     write_output(out, HIR_OUTPUT, &code)?;
-    println!("hir as code written to {HIR_OUTPUT}");
     Ok(())
 }
 
@@ -142,7 +140,6 @@ fn thir(out: &Path, root: CrateId, compiler: &compiler::Compiler) -> CompileResu
     code.push_str(&thir::visualize::bodies_to_code(thir, compiler.crates()));
 
     write_output(out, THIR_OUTPUT, &code)?;
-    println!("thir as code written to {THIR_OUTPUT}");
     Ok(())
 }
 
@@ -153,7 +150,6 @@ fn mir(out: &Path, root: CrateId, compiler: &compiler::Compiler) -> CompileResul
     let code = mir::visualize::mir_to_code(mir, compiler.crates());
 
     write_output(out, MIR_OUTPUT, &code)?;
-    println!("mir as code written to {MIR_OUTPUT}");
     Ok(())
 }
 
@@ -167,7 +163,6 @@ fn layout(out: &Path, root: CrateId, compiler: &compiler::Compiler) -> CompileRe
     let code = layout::visualize::layout_to_code(layouts, thir, mir, compiler.crates());
 
     write_output(out, LAYOUT_OUTPUT, &code)?;
-    println!("layout as code written to {LAYOUT_OUTPUT}");
     Ok(())
 }
 
@@ -182,7 +177,6 @@ fn resolve(out: &Path, crates: &compiler::Crates, sources: &SourceMap) -> Compil
     }
 
     write_output(out, RESOLVE_OUTPUT, &code)?;
-    println!("resolve as code written to {RESOLVE_OUTPUT}");
     Ok(())
 }
 
@@ -197,7 +191,6 @@ fn ast(out: &Path, parsed: &compiler::ParsedCrate, context: &AstContext) -> Comp
     }
 
     write_output(out, AST_OUTPUT, &code)?;
-    println!("ast as code written to {AST_OUTPUT}");
     Ok(())
 }
 
@@ -217,7 +210,6 @@ fn tokens(
     }
 
     write_output(out, TOKENS_OUTPUT, &token_dump)?;
-    println!("tokens written to {TOKENS_OUTPUT}");
     Ok(())
 }
 

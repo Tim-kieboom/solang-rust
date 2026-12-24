@@ -78,7 +78,7 @@ fn run(input: &mut Input) -> CompileResult<ExitCode> {
     };
 
     println!(
-        "{} files parsed, {} definitions collected, {} faults",
+        "[{} files parsed, {} definitions collected, {} faults]\n",
         data.parsed().files().len(),
         def_map.definitions().len(),
         compiler.faults().len()
