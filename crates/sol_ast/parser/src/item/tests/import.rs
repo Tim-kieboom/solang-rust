@@ -174,28 +174,43 @@ fn errors() {
 fn a_bad_group_item_is_skipped_and_the_rest_kept() {
     let outcome = parse("import crate.a.{this as x, y}");
     assert_eq!(outcome.imports, ["crate.a.{y}"]);
-    assert_eq!(outcome.faults.len(), 1, "{:?}", outcome.faults);
+    assert_eq!(
+        outcome.faults,
+        [FaultTag::Unsupported],
+        "{:?}",
+        outcome.faults
+    );
     assert!(outcome.faults[0] == FaultTag::Unsupported);
 
     let outcome = parse("import crate.a.{1, y}");
     assert_eq!(outcome.imports, ["crate.a.{y}"]);
-    assert_eq!(outcome.faults.len(), 1);
+    assert_eq!(outcome.faults, [FaultTag::InvalidInImport]);
 }
 
 #[test]
 fn a_bad_path_in_parentheses_does_not_lose_the_others() {
     let outcome = parse("import (\n crate.a\n crate.\n crate.b\n)");
     assert_eq!(outcome.imports, ["crate.a", "crate.b"]);
-    assert_eq!(outcome.faults.len(), 1, "{:?}", outcome.faults);
+    assert_eq!(
+        outcome.faults,
+        [FaultTag::ReservedKeyword],
+        "{:?}",
+        outcome.faults
+    );
     assert!(!outcome.failed);
     assert_eq!(outcome.left, "");
 
     let outcome = parse("import (crate.a, 1, crate.b)");
     assert_eq!(outcome.imports, ["crate.a", "crate.b"]);
-    assert_eq!(outcome.faults.len(), 1);
+    assert_eq!(outcome.faults, [FaultTag::InvalidInImport]);
 
     let outcome = parse("import (crate.a crate.b)");
-    assert_eq!(outcome.faults.len(), 1, "{:?}", outcome.faults);
+    assert_eq!(
+        outcome.faults,
+        [FaultTag::ExpectedExactToken],
+        "{:?}",
+        outcome.faults
+    );
     assert_eq!(outcome.imports, ["crate.a"]);
 }
 

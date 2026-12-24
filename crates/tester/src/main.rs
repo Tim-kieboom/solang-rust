@@ -65,15 +65,32 @@ fn run(compiler: &mut Compiler, package: &str) -> CompileResult {
     write_fault_log(&out, compiler, sources)?;
     let root = resolved?;
 
-    visualize::tokens(&out, &parsed, compiler.shared_str_factory_mut())?;
-
+    // one printout that cannot be written does not stop the others: each failure is shown, the first one is returned
+    let tokens = visualize::tokens(&out, &parsed, compiler.shared_str_factory_mut());
     let context = compiler.ast_context();
-    visualize::ast(&out, &parsed, context)?;
-    let Some(def_map) = compiler.crates().get(root) else {
+    let def_map = compiler.crates().get(root);
+    let results = [
+        tokens,
+        visualize::ast(&out, &parsed, context),
+        match def_map {
+            Some(def_map) => visualize::collect(&out, def_map, context.sources()),
+            None => Ok(()),
+        },
+        visualize::resolve(&out, compiler.crates(), root, context.sources()),
+    ];
+    let mut first_failure = None;
+    for result in results {
+        if let Err(error) = result {
+            eprintln!("{error}");
+            first_failure.get_or_insert(error);
+        }
+    }
+    if let Some(error) = first_failure {
+        return Err(error);
+    }
+    let Some(def_map) = def_map else {
         return Ok(());
     };
-    visualize::collect(&out, def_map, context.sources())?;
-    visualize::resolve(&out, compiler.crates(), root, context.sources())?;
 
     println!(
         "{} files parsed, {} definitions collected, {} faults",

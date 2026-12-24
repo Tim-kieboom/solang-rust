@@ -194,7 +194,12 @@ fn a_while_condition_is_not_mistaken_for_a_foreach() {
 fn limit_is_a_fault_but_the_loop_still_parses() {
     // the block is the head here, not an endless loop
     let parsed = parse("f() { for { x } limit 100 { }\n y := 1 }");
-    assert_eq!(parsed.faults.len(), 1, "{:?}", parsed.faults);
+    assert_eq!(
+        parsed.faults,
+        [FaultTag::Unsupported],
+        "{:?}",
+        parsed.faults
+    );
     assert!(parsed.faults[0] == FaultTag::Unsupported);
     assert!(parsed.code.contains("y := 1"));
 }
@@ -213,7 +218,7 @@ fn unsupported_primaries_are_one_fault_each() {
     {
         let (source, needle) = ("f() { x := List<int>.new()\n }", FaultTag::Unsupported);
         let faults = faults_of(source);
-        assert_eq!(faults.len(), 1, "{source}: {faults:?}");
+        assert_eq!(faults, [FaultTag::Unsupported], "{source}: {faults:?}");
         assert_eq!(faults[0], needle, "{source}");
     }
 }
@@ -248,7 +253,7 @@ fn list_literals_follow_the_newline_and_comma_rules() {
     ok("f() { a := [\n 1,\n 2,\n]\n }");
     ok("f() { a := (\n 1,\n 2\n,)\n }");
     let faults = faults_of("f() { a := [1,\n 2\n]\n }");
-    assert_eq!(faults.len(), 1, "{faults:?}");
+    assert_eq!(faults, [FaultTag::NewlineBeforeCloser], "{faults:?}");
     assert_eq!(
         faults_of("f() { a := [1 2] }")[0],
         FaultTag::ExpectedOneOfTokens
@@ -300,7 +305,7 @@ fn struct_literals_nest_and_are_operands() {
 #[test]
 fn rest_must_be_last_and_only_once() {
     let faults = faults_of("f() { a := Data{.., x} }");
-    assert_eq!(faults.len(), 1, "{faults:?}");
+    assert_eq!(faults, [FaultTag::RestNotLast], "{faults:?}");
     assert!(faults[0] == FaultTag::RestNotLast, "{faults:?}");
     assert_fault("f() { a := Data{.., ..} }", FaultTag::RestNotLast);
 }
@@ -363,7 +368,7 @@ fn spaced_angle_brackets_stay_comparisons() {
 fn generic_arguments_need_a_call_or_a_literal_after_them() {
     // `f<int>.x` reads as a generic type, whose static members are not supported yet
     let faults = faults_of("f() { a := List<int>.new() }");
-    assert_eq!(faults.len(), 1, "{faults:?}");
+    assert_eq!(faults, [FaultTag::Unsupported], "{faults:?}");
     // `<>` is never empty
     assert_fault("f() { a := f<>(1) }", FaultTag::EmptyTypeArguments);
 }
@@ -394,7 +399,7 @@ fn tuple_fields_are_named_by_position() {
         assert!(code.contains(line), "{line}\n{code}");
     }
     let faults = faults_of("f() { a := t.0.1 }");
-    assert_eq!(faults.len(), 1, "{faults:?}");
+    assert_eq!(faults, [FaultTag::ChainedTupleIndex], "{faults:?}");
     assert!(faults[0] == FaultTag::ChainedTupleIndex, "{faults:?}");
     ok("f() { a := (t.0).1 }");
 }
@@ -425,7 +430,12 @@ fn the_printer_keeps_loop_modifiers_and_parameter_defaults() {
 #[test]
 fn a_struct_literal_in_a_head_asks_for_parentheses_and_keeps_the_statement() {
     let parsed = parse("f() { if a == Data{y} { b := 1 }\n c := 2 }");
-    assert_eq!(parsed.faults.len(), 1, "{:?}", parsed.faults);
+    assert_eq!(
+        parsed.faults,
+        [FaultTag::StructLiteralInHead],
+        "{:?}",
+        parsed.faults
+    );
     assert!(
         parsed.faults[0] == FaultTag::StructLiteralInHead,
         "{:?}",
@@ -442,7 +452,7 @@ fn a_struct_literal_in_a_head_asks_for_parentheses_and_keeps_the_statement() {
 #[test]
 fn a_lexer_fault_is_not_reported_a_second_time_by_the_parser() {
     let faults = faults_of("f() { a := 0x\n }");
-    assert_eq!(faults.len(), 1, "{faults:?}");
+    assert_eq!(faults, [FaultTag::Token], "{faults:?}");
     assert_literal_fault("f() { a := 0x\n }", ParseTag::NoDigitsAfterPrefix);
 }
 
@@ -863,7 +873,7 @@ fn a_cast_use_needs_the_dot_and_the_paren_to_touch() {
 #[test]
 fn a_cast_takes_at_most_one_value() {
     let faults = faults_of("f() => int.(1, 2)");
-    assert_eq!(faults.len(), 1, "{faults:?}");
+    assert_eq!(faults, [FaultTag::CastValueCount], "{faults:?}");
     assert!(faults[0] == FaultTag::CastValueCount);
 }
 
@@ -895,7 +905,7 @@ fn match_expressions() {
 #[test]
 fn a_bad_match_arm_does_not_hide_later_statements() {
     let parsed = parse("f() {\n x := match a {\n 1 => 1\n ) => 2\n _ => 3\n }\n y := 1\n }");
-    assert_eq!(parsed.faults.len(), 1, "{:?}", parsed.faults);
+    assert_eq!(parsed.faults, [FaultTag::ExpectedExactToken]);
     assert!(parsed.code.contains("y := 1"), "{}", parsed.code);
     assert!(parsed.code.contains("_ => 3"), "{}", parsed.code);
 }
@@ -904,6 +914,10 @@ fn a_bad_match_arm_does_not_hide_later_statements() {
 fn faults_do_not_hide_later_items() {
     let parsed = parse("a() { x := List<int>.new() }\nb() {}\nc(q) {}\nd() {}");
     assert!(parsed.faults.len() >= 2, "{:?}", parsed.faults);
+    assert_eq!(
+        parsed.faults,
+        [FaultTag::Unsupported, FaultTag::ExpectedType]
+    );
     assert!(parsed.code.contains("b() none"));
     assert!(parsed.code.contains("d() none"));
 }

@@ -255,14 +255,16 @@ pub(crate) fn postfix<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
         let in_body = parser.in_body();
         let cursor = parser.cursor();
         let same_line = !cursor.endline_before();
-        let TokenKind::Symbol(symbol) = cursor.kind().clone() else {
+        let TokenKind::Symbol(symbol) = *cursor.kind() else {
             return Ok(base);
         };
         let at_variant_block = in_body && variant_block_follows(cursor);
 
         base = match symbol {
-            Symbol::Dot if at_variant_block => variant_access(parser, base, false)?,
-            Symbol::ThinArrow if at_variant_block => variant_access(parser, base, true)?,
+            Symbol::Dot if at_variant_block => variant_access(parser, base, VariantMode::Match)?,
+            Symbol::ThinArrow if at_variant_block => {
+                variant_access(parser, base, VariantMode::Map)?
+            }
             Symbol::Dot => {
                 if cursor.nth(1).kind == TokenKind::Keyword(Keyword::Await) {
                     let start = parser.span_of(base);
@@ -324,7 +326,7 @@ fn variant_block_follows(cursor: &mut FaultCursor) -> bool {
 fn variant_access<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
     parser: &mut P,
     value: ExpressionId,
-    map: bool,
+    mode: VariantMode,
 ) -> AbortResult<ExpressionId> {
     parser.cursor().bump(); // `.` or `->`
     let name_token = parser.cursor().bump();
@@ -338,13 +340,11 @@ fn variant_access<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
             name,
             binding,
             body,
-            mode: if map {
-                VariantMode::Map
-            } else {
-                VariantMode::Match
-            },
+            mode,
         },
-        _ if map => return Err(fault_here(parser.cursor(), FaultKind::ExpectedMemberName)),
+        _ if mode == VariantMode::Map => {
+            return Err(fault_here(parser.cursor(), FaultKind::ExpectedMemberName));
+        }
         _ => ExpressionKind::VariantElse { value, body },
     };
     Ok(parser.alloc_expression(Spanned::new(kind, span)))
@@ -494,7 +494,7 @@ fn reject_chained<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
 fn unary_inner<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
     parser: &mut P,
 ) -> AbortResult<ExpressionId> {
-    let TokenKind::Symbol(symbol) = parser.cursor().kind().clone() else {
+    let TokenKind::Symbol(symbol) = *parser.cursor().kind() else {
         return operand(parser);
     };
 

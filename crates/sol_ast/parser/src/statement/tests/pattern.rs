@@ -1,6 +1,6 @@
 use crate::statement::pattern::*;
 use crate::tests::{Run, run};
-use crate::{AbortResult, FaultKind, HasCursor};
+use crate::{AbortResult, FaultKind, FaultTag, HasCursor};
 use ast::{DeclareKind, DeclarePattern, TypeModifier, TypeNode};
 
 /// Compact text for a pattern: `mut a`, `_`, `const a u8`, `(a, mut b)`.
@@ -202,6 +202,7 @@ fn a_bad_tuple_element_does_not_lose_the_others() {
         left,
     } = run("(a, 1, c) := x", |p| declare_pattern(p));
     assert_eq!(faults.len(), 1);
+    assert!(faults[0].kind.tag() == FaultTag::ExpectedPatternStart);
     assert_eq!(left, ":= x");
     let shown = result.map(|p| show(&p)).unwrap_or_default();
     assert_eq!(shown, "(a, c)");

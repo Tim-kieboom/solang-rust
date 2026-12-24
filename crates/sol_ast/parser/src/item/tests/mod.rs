@@ -73,18 +73,18 @@ fn empty_files_and_blank_lines() {
 fn several_items_on_one_line_need_a_semicolon() {
     assert_eq!(ok_file("f() {}; g() {}").len(), 2);
     let outcome = parse_file("f() {} g() {}");
-    assert_eq!(outcome.faults.len(), 1);
+    assert_eq!(outcome.faults, [FaultTag::ExpectedStatementEnd]);
 }
 
 #[test]
 fn globals_that_are_not_const_are_faults() {
     let outcome = parse_file("mut g := 1\nf() {}");
-    assert_eq!(outcome.faults.len(), 1);
+    assert_eq!(outcome.faults, [FaultTag::GlobalMutable]);
     assert!(outcome.faults[0] == FaultTag::GlobalMutable);
     assert_eq!(outcome.shown, ["(fn mut f() none {})"]);
 
     let outcome = parse_file("g := 1\nf() {}");
-    assert_eq!(outcome.faults.len(), 1);
+    assert_eq!(outcome.faults, [FaultTag::GlobalNotConst]);
     assert!(outcome.faults[0] == FaultTag::GlobalNotConst);
     assert_eq!(outcome.shown, ["(fn mut f() none {})"]);
 }
@@ -119,7 +119,10 @@ fn a_statement_at_the_top_level_is_a_fault() {
 fn a_fault_inside_an_item_does_not_hide_the_next_item() {
     let outcome = parse_file("add(a int) int => a b\nsub() {}\nmul(a int,, b int) {}\ndiv() {}");
     // `add`: junk after the body. `mul`: an empty parameter slot, `mul` itself is kept
-    assert_eq!(outcome.faults.len(), 2, "{:?}", outcome.faults);
+    assert_eq!(
+        outcome.faults,
+        [FaultTag::ExpectedStatementEnd, FaultTag::ExpectedIdent]
+    );
     assert_eq!(
         outcome.shown,
         [

@@ -70,7 +70,7 @@ impl<'src, 'a, F: From<TokenFault>> TokenBuffer<'src, 'a, F> {
     }
 
     /// The first doc comment that has not been taken yet; it stays.
-    pub fn front_doc(&mut self) -> Option<&Doc> {
+    pub fn front_doc(&self) -> Option<&Doc> {
         self.docs.front().map(|(_, doc)| doc)
     }
 

@@ -147,18 +147,28 @@ fn struct_errors() {
 fn struct_field_errors_skip_the_field_only() {
     let outcome = parse("struct S(a, b int, c str)");
     assert_eq!(outcome.shown, ["(struct S b:int c:str)"]);
-    assert_eq!(outcome.faults.len(), 1, "{:?}", outcome.faults);
+    assert_eq!(
+        outcome.faults,
+        [FaultTag::ExpectedType],
+        "{:?}",
+        outcome.faults
+    );
 
     let outcome = parse("struct S(mut a int, b int)");
     assert_eq!(outcome.shown, ["(struct S b:int)"]);
-    assert_eq!(outcome.faults.len(), 1);
+    assert_eq!(outcome.faults, [FaultTag::ExpectedWriteVisibility]);
     assert!(outcome.faults[0] == FaultTag::ExpectedWriteVisibility);
 }
 
 #[test]
 fn a_newline_before_the_closer_needs_a_trailing_comma() {
     let outcome = parse("struct S(a int\n)");
-    assert_eq!(outcome.faults.len(), 1, "{:?}", outcome.faults);
+    assert_eq!(
+        outcome.faults,
+        [FaultTag::NewlineBeforeCloser],
+        "{:?}",
+        outcome.faults
+    );
     assert_eq!(outcome.shown, ["(struct S a:int)"]);
 }
 
@@ -210,12 +220,17 @@ fn union_errors() {
 fn a_bad_variant_is_skipped_and_the_rest_kept() {
     let outcome = parse("union U(A, 1, B(int))");
     assert_eq!(outcome.shown, ["(union U A B(int))"]);
-    assert_eq!(outcome.faults.len(), 1, "{:?}", outcome.faults);
+    assert_eq!(
+        outcome.faults,
+        [FaultTag::ExpectedIdent],
+        "{:?}",
+        outcome.faults
+    );
 
     // the broken field is skipped, the variant keeps the rest
     let outcome = parse("union U(R{a}, C)");
     assert_eq!(outcome.shown, ["(union U R{} C)"]);
-    assert_eq!(outcome.faults.len(), 1);
+    assert_eq!(outcome.faults, [FaultTag::ExpectedType]);
 
     // an unclosed variant ends at the enclosing `)`: the variant is dropped, the union survives
     let outcome = parse("union U(R{w int)");
@@ -264,7 +279,12 @@ fn enum_errors() {
     fails("enum E(A", FaultTag::ExpectedExactToken);
     let outcome = parse("enum E(A = , B)");
     assert_eq!(outcome.shown, ["(enum E B)"]);
-    assert_eq!(outcome.faults.len(), 1, "{:?}", outcome.faults);
+    assert_eq!(
+        outcome.faults,
+        [FaultTag::ExpectedExactToken],
+        "{:?}",
+        outcome.faults
+    );
 }
 
 #[test]
@@ -320,12 +340,22 @@ fn trait_errors() {
 fn a_bad_trait_method_is_skipped_and_the_rest_kept() {
     let outcome = parse("trait T {\n a(&this) int\n 1 + 2\n b(&this) int\n}");
     assert_eq!(outcome.shown, ["(trait T [a(&this) int; b(&this) int])"]);
-    assert_eq!(outcome.faults.len(), 1, "{:?}", outcome.faults);
+    assert_eq!(
+        outcome.faults,
+        [FaultTag::ExpectedIdent],
+        "{:?}",
+        outcome.faults
+    );
     assert_eq!(outcome.left, "");
 
     // two signatures on one line need a `;`
     let outcome = parse("trait T { a(&this) int b(&this) int }");
-    assert_eq!(outcome.faults.len(), 1, "{:?}", outcome.faults);
+    assert_eq!(
+        outcome.faults,
+        [FaultTag::ExpectedStatementEnd],
+        "{:?}",
+        outcome.faults
+    );
 }
 
 #[test]

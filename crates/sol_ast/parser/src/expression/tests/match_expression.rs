@@ -131,24 +131,34 @@ fn a_range_body_is_an_expression() {
 #[test]
 fn pattern_errors_are_one_fault_and_the_other_arms_survive() {
     let outcome = parse("match x { 1 => a, ) => b, 2 => c }");
-    assert_eq!(outcome.faults.len(), 1, "{:?}", outcome.faults);
+    assert_eq!(
+        outcome.faults,
+        [FaultTag::ExpectedExactToken],
+        "{:?}",
+        outcome.faults
+    );
     assert!(outcome.shown.contains("[1 => a]"));
     assert!(outcome.shown.contains("[2 => c]"));
     assert_eq!(outcome.left, "");
 
     let outcome = parse("match x {\n 1 => a\n + => b\n 2 => c\n}");
-    assert_eq!(outcome.faults.len(), 1, "{:?}", outcome.faults);
+    assert_eq!(
+        outcome.faults,
+        [FaultTag::ExpectedExactToken],
+        "{:?}",
+        outcome.faults
+    );
     assert_eq!(outcome.shown, "x [1 => a] [2 => c]");
 }
 
 #[test]
 fn a_missing_arrow_or_body_is_a_fault() {
     let outcome = parse("match x { 1 a }");
-    assert_eq!(outcome.faults.len(), 1);
+    assert_eq!(outcome.faults, [FaultTag::ExpectedExactToken]);
     assert_eq!(outcome.shown, "x");
 
     let outcome = parse("match x { 1 => }");
-    assert_eq!(outcome.faults.len(), 1);
+    assert_eq!(outcome.faults, [FaultTag::ExpectedExactToken]);
     assert_eq!(outcome.shown, "x");
 }
 
@@ -166,12 +176,12 @@ fn range_errors() {
     assert!(outcome.faults[0] == FaultTag::InclusiveRangeWithoutEnd);
 
     let outcome = parse("match x { ..a => a }");
-    assert_eq!(outcome.faults.len(), 1);
+    assert_eq!(outcome.faults, [FaultTag::ExpectedExactToken]);
     let outcome = parse("match x { - => a }");
-    assert_eq!(outcome.faults.len(), 1);
+    assert_eq!(outcome.faults, [FaultTag::ExpectedExactToken]);
     // a `-` that does not touch the number is not a negative literal
     let outcome = parse("match x { - 1 => a }");
-    assert_eq!(outcome.faults.len(), 1);
+    assert_eq!(outcome.faults, [FaultTag::ExpectedExactToken]);
 }
 
 #[test]
@@ -185,7 +195,12 @@ fn empty_arms_are_faults() {
 #[test]
 fn an_integer_out_of_range_is_a_fault() {
     let outcome = parse("match x { -18446744073709551615 => a, 1 => b }");
-    assert_eq!(outcome.faults.len(), 1, "{:?}", outcome.faults);
+    assert_eq!(
+        outcome.faults,
+        [FaultTag::IntegerOutOfRange],
+        "{:?}",
+        outcome.faults
+    );
     assert!(outcome.shown.contains("[1 => b]"));
 }
 

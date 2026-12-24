@@ -20,7 +20,6 @@ pub use crate::node_type::*;
 pub use crate::statement::*;
 
 use utils::define_str_enum;
-use utils::ids::IdAlloc;
 use utils::{
     collections::{array::Arr, id_arena::IdArena},
     impl_sol_ids,
@@ -313,15 +312,6 @@ impl Crate {
     pub fn new(id: CrateId) -> Self {
         Self {
             id,
-            ..Self::default()
-        }
-    }
-}
-
-impl Default for Crate {
-    fn default() -> Self {
-        Self {
-            id: IdAlloc::error(),
             files: Default::default(),
             expressions: Default::default(),
             statements: Default::default(),

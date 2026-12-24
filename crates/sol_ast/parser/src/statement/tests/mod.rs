@@ -93,7 +93,7 @@ fn declaration_errors() {
 fn visibility_on_a_local_is_a_fault_but_the_statement_still_parses() {
     let outcome = parse_statement("pub a := 1");
     assert_eq!(outcome.shown, "(declare pub a 1)");
-    assert_eq!(outcome.faults.len(), 1);
+    assert_eq!(outcome.faults, [FaultTag::VisibilityNotAllowed]);
     assert!(outcome.faults[0] == FaultTag::VisibilityNotAllowed);
 }
 
@@ -244,59 +244,90 @@ fn a_semicolon_after_the_last_expression_of_a_block_is_valid() {
 #[test]
 fn a_semicolon_at_the_end_of_a_line_is_a_fault() {
     let outcome = parse_block("{\n a();\n b()\n}");
-    assert_eq!(outcome.faults.len(), 1, "{:?}", outcome.faults);
+    assert_eq!(
+        outcome.faults,
+        [FaultTag::MisplacedSemicolon],
+        "{:?}",
+        outcome.faults
+    );
     assert!(outcome.faults[0] == FaultTag::MisplacedSemicolon);
     // the statements are kept
     assert_eq!(outcome.shown, "{(expr; (call a)) (expr (call b))}");
 
     let outcome = parse_block("{\n a := 1;\n}");
-    assert_eq!(outcome.faults.len(), 1, "{:?}", outcome.faults);
+    assert_eq!(
+        outcome.faults,
+        [FaultTag::MisplacedSemicolon],
+        "{:?}",
+        outcome.faults
+    );
 }
 
 #[test]
 fn a_semicolon_that_is_not_followed_by_a_statement_is_a_fault() {
     let outcome = parse_statement("a();");
-    assert_eq!(outcome.faults.len(), 1, "{:?}", outcome.faults);
+    assert_eq!(
+        outcome.faults,
+        [FaultTag::MisplacedSemicolon],
+        "{:?}",
+        outcome.faults
+    );
 
     // a declaration is not a block tail, so its `;` before `}` is a fault too
     let outcome = parse_block("{ a := 1; }");
-    assert_eq!(outcome.faults.len(), 1, "{:?}", outcome.faults);
+    assert_eq!(
+        outcome.faults,
+        [FaultTag::MisplacedSemicolon],
+        "{:?}",
+        outcome.faults
+    );
 }
 
 #[test]
 fn empty_statements_are_faults() {
     let outcome = parse_block("{ a := 1;; }");
-    assert_eq!(outcome.faults.len(), 1);
+    assert_eq!(outcome.faults, [FaultTag::EmptyStatement]);
     assert!(outcome.faults[0] == FaultTag::EmptyStatement);
     assert_eq!(outcome.shown, "{(declare a 1)}");
 
     let outcome = parse_block("{ ; }");
-    assert_eq!(outcome.faults.len(), 1);
+    assert_eq!(outcome.faults, [FaultTag::EmptyStatement]);
     assert_eq!(outcome.shown, "{}");
 }
 
 #[test]
 fn a_fault_in_one_statement_does_not_hide_the_next() {
     let outcome = parse_block("{ a := 1 2\n b := 3 }");
-    assert_eq!(outcome.faults.len(), 1, "{:?}", outcome.faults);
+    assert_eq!(
+        outcome.faults,
+        [FaultTag::ExpectedStatementEnd],
+        "{:?}",
+        outcome.faults
+    );
     assert_eq!(outcome.shown, "{(declare b 3)}");
     assert_eq!(outcome.left, "");
 
     let outcome = parse_block("{ x := \n }\n");
-    assert_eq!(outcome.faults.len(), 1);
+    assert_eq!(outcome.faults, [FaultTag::ExpectedExactToken]);
 }
 
 #[test]
 fn a_fault_in_one_statement_does_not_change_how_later_ones_parse() {
     let outcome = parse_block("{ 1 = 2\n a := 1\n b = a }");
-    assert_eq!(outcome.faults.len(), 1);
+    assert_eq!(outcome.faults, [FaultTag::InvalidAssignTarget]);
     assert_eq!(outcome.shown, "{(declare a 1) (assign b a)}");
 }
 
 #[test]
 fn several_faults_are_all_reported() {
     let outcome = parse_block("{ a := 1 2\n b := 3 4\n c := 5 }");
-    assert_eq!(outcome.faults.len(), 2, "{:?}", outcome.faults);
+    assert_eq!(
+        outcome.faults,
+        [
+            FaultTag::ExpectedStatementEnd,
+            FaultTag::ExpectedStatementEnd
+        ]
+    );
     assert_eq!(outcome.shown, "{(declare c 5)}");
 }
 
@@ -304,7 +335,7 @@ fn several_faults_are_all_reported() {
 fn an_unclosed_block_is_one_fault() {
     let outcome = parse_block("{ a := 1");
     assert_eq!(outcome.shown, "<abort>");
-    assert_eq!(outcome.faults.len(), 1);
+    assert_eq!(outcome.faults, [FaultTag::ExpectedExactToken]);
 }
 
 #[test]
@@ -318,21 +349,21 @@ fn nested_functions_are_statements() {
 #[test]
 fn visibility_on_a_nested_function_is_a_fault_but_it_still_parses() {
     let outcome = parse_block("{ pub inner() {} }");
-    assert_eq!(outcome.faults.len(), 1);
+    assert_eq!(outcome.faults, [FaultTag::VisibilityNotAllowed]);
     assert!(outcome.faults[0] == FaultTag::VisibilityNotAllowed);
     assert_eq!(outcome.shown, "{(fn pub mut inner() none {})}");
 }
 
 #[test]
 fn items_that_belong_at_the_top_level_are_faults_in_a_body() {
-    for source in [
-        "{ struct S(a int) }",
-        "{ Data::f() {} }",
-        "{ Data::{ f() {} } }",
-        "{ import crate.a }",
+    for (source, tag) in [
+        ("{ struct S(a int) }", FaultTag::TopLevelKeywordInBody),
+        ("{ Data::f() {} }", FaultTag::MethodNotAtTopLevel),
+        ("{ Data::{ f() {} } }", FaultTag::MethodNotAtTopLevel),
+        ("{ import crate.a }", FaultTag::TopLevelKeywordInBody),
     ] {
         let outcome = parse_block(source);
-        assert_eq!(outcome.faults.len(), 1, "{source}: {:?}", outcome.faults);
+        assert_eq!(outcome.faults, [tag], "{source}");
         assert_eq!(outcome.shown, "{}", "{source}");
     }
 }
@@ -351,7 +382,9 @@ fn finish_statement_distinguishes_the_ends() {
     assert_eq!(end("a }").result, Ok(false));
     assert_eq!(end("a").result, Ok(false));
     assert!(end("a b").result.is_err());
-    assert_eq!(end("a b").faults.len(), 1);
+    let faults = end("a b").faults;
+    assert_eq!(faults.len(), 1);
+    assert!(faults[0].kind.tag() == FaultTag::ExpectedStatementEnd);
 }
 
 #[test]

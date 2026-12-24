@@ -127,7 +127,7 @@ fn mut_on_a_function_is_a_fault() {
     // O118: the function modifiers are `const` and `unsafe`; the function itself still parses
     let result = parse_function("mut add(a int) int => a");
     assert_eq!(result.shown, "(fn mut add(a:int) int {(expr a)})");
-    assert_eq!(result.faults.len(), 1);
+    assert_eq!(result.faults, [(FaultMode::Error, FaultTag::MutOnFunction)]);
     assert_eq!(result.faults[0].0, FaultMode::Error);
     assert_eq!(result.left, "");
 }
@@ -194,7 +194,10 @@ fn optional_parameters() {
     // the bad parameter is skipped and reported, the function itself still parses
     let result = parse_function("add(a int, b int = 1, c int) int => a");
     assert_eq!(result.shown, "(fn mut add(a:int, b:int=1) int {(expr a)})");
-    assert_eq!(result.faults.len(), 1);
+    assert_eq!(
+        result.faults,
+        [(FaultMode::Error, FaultTag::RequiredAfterOptionalParameter)]
+    );
     assert!(result.faults[0].1 == FaultTag::RequiredAfterOptionalParameter);
 }
 
@@ -222,12 +225,18 @@ fn a_bad_parameter_is_skipped_and_the_function_still_parses() {
     // `this` outside a method
     let result = parse_function("add(this, a int) => 1");
     assert_eq!(result.shown, "(fn mut add(a:int) none {(expr 1)})");
-    assert_eq!(result.faults.len(), 1);
+    assert_eq!(
+        result.faults,
+        [(FaultMode::Error, FaultTag::ThisNotFirstParameter)]
+    );
     assert_eq!(result.faults[0].1, FaultTag::ThisNotFirstParameter);
 
     let result = parse_function("add(a int, &this) => 1");
     assert_eq!(result.shown, "(fn mut add(a:int) none {(expr 1)})");
-    assert_eq!(result.faults.len(), 1);
+    assert_eq!(
+        result.faults,
+        [(FaultMode::Error, FaultTag::ThisNotFirstParameter)]
+    );
 }
 
 #[test]
@@ -268,7 +277,10 @@ fn methods() {
 fn this_must_be_the_first_parameter_of_a_method() {
     let result = parse_method("Data::f(a int, this) {}");
     assert_eq!(result.shown, "(fn mut Data::f(a:int) none {})");
-    assert_eq!(result.faults.len(), 1);
+    assert_eq!(
+        result.faults,
+        [(FaultMode::Error, FaultTag::ThisNotFirstParameter)]
+    );
     assert!(result.faults[0].1 == FaultTag::ThisNotFirstParameter);
 }
 
@@ -318,7 +330,12 @@ fn a_bad_member_does_not_lose_the_others() {
         let mut statements = vec![];
         method_block(parser, &mut statements).map(|_| statements)
     });
-    assert_eq!(result.faults.len(), 1, "{:?}", result.faults);
+    assert_eq!(
+        result.faults,
+        [(FaultMode::Error, FaultTag::ExpectedIdent)],
+        "{:?}",
+        result.faults
+    );
     assert_eq!(
         result.shown,
         "(fn mut Data::a() none {}) | (fn mut Data::b() none {})"
@@ -379,7 +396,12 @@ fn a_bad_cast_parameter_is_skipped_like_any_other() {
         cast_definition(parser).map(|id| vec![id])
     });
     assert_eq!(result.shown, "(fn mut Data::This() Data {(expr 1)})");
-    assert_eq!(result.faults.len(), 1, "{:?}", result.faults);
+    assert_eq!(
+        result.faults,
+        [(FaultMode::Error, FaultTag::ExpectedType)],
+        "{:?}",
+        result.faults
+    );
 }
 
 #[test]
@@ -401,7 +423,12 @@ fn a_cast_in_a_method_block_has_the_block_type_as_receiver() {
         let mut statements = vec![];
         method_block(parser, &mut statements).map(|_| statements)
     });
-    assert_eq!(result.faults.len(), 1, "{:?}", result.faults);
+    assert_eq!(
+        result.faults,
+        [(FaultMode::Error, FaultTag::CastParameterCount)],
+        "{:?}",
+        result.faults
+    );
     assert_eq!(result.shown, "(fn mut Data::a() none {})");
 }
 
@@ -412,7 +439,10 @@ fn an_unclosed_method_block_is_one_fault() {
         method_block(parser, &mut statements).map(|_| statements)
     });
     assert_eq!(result.shown, "<abort>");
-    assert_eq!(result.faults.len(), 1);
+    assert_eq!(
+        result.faults,
+        [(FaultMode::Error, FaultTag::ExpectedExactToken)]
+    );
 }
 
 #[test]

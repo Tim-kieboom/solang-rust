@@ -264,7 +264,7 @@ impl DefMap {
             .get(&NameKey { package, namespace })
             .map(|names| names.keys().cloned().collect())
             .unwrap_or_default();
-        names.sort_by(|left, right| left.cmp(right));
+        names.sort_by(|left, right| str::cmp(left, right));
         names
     }
 

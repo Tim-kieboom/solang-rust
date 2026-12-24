@@ -91,7 +91,7 @@ fn a_lexical_fault_reaches_the_file_faults() {
 #[test]
 fn an_unterminated_string_does_not_hide_the_next_line() {
     let faults = faults_of("f() => \"oops\ng() => 1");
-    assert_eq!(faults.len(), 1, "{faults:?}");
+    assert_eq!(faults, [FaultTag::Token], "{faults:?}");
 }
 
 #[test]

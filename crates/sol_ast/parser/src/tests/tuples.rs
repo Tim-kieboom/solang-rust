@@ -46,5 +46,5 @@ fn a_broken_item_before_a_closer_on_its_own_line_is_one_fault() {
     // review, Minor: recovery had reported the fault, and `NewlineBeforeCloser` came on top of it
     let faults = super::file::faults_of("f() { g(1 +\n) }");
 
-    assert_eq!(faults.len(), 1, "{faults:?}");
+    assert_eq!(faults, [FaultTag::ExpectedExactToken], "{faults:?}");
 }

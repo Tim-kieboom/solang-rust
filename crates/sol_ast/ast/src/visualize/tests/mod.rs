@@ -26,7 +26,7 @@ struct Builder {
 impl Builder {
     fn new() -> Self {
         Self {
-            krate: Crate::default(),
+            krate: Crate::new(crate::CrateId::ERROR),
             factory: SharedStrFactory::new(),
         }
     }

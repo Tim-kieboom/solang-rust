@@ -173,9 +173,9 @@ fn argument_errors() {
     assert!(faults[0] == FaultTag::PositionalAfterNamed);
     // missing comma, and a newline before the closer without a trailing comma
     let (_, _, faults) = parse("f(1 2)");
-    assert_eq!(faults.len(), 1);
+    assert_eq!(faults, [FaultTag::ExpectedOneOfTokens]);
     let (_, _, faults) = parse("f(\n 1,\n 2\n)");
-    assert_eq!(faults.len(), 1);
+    assert_eq!(faults, [FaultTag::NewlineBeforeCloser]);
 }
 
 #[test]
@@ -295,13 +295,13 @@ fn missing_operands_are_one_fault() {
     fails("", FaultTag::ExpectedExactToken);
     fails("+", FaultTag::ExpectedExactToken);
     let (_, _, faults) = parse("a +");
-    assert_eq!(faults.len(), 1);
+    assert_eq!(faults, [FaultTag::ExpectedExactToken]);
     let (_, _, faults) = parse("-");
-    assert_eq!(faults.len(), 1);
+    assert_eq!(faults, [FaultTag::ExpectedExactToken]);
     let (_, _, faults) = parse("a.");
     assert_eq!(faults.len(), 0); // `a` then a dangling `.` is left for the caller
     let (_, _, faults) = parse("(a");
-    assert_eq!(faults.len(), 1);
+    assert_eq!(faults, [FaultTag::ExpectedExactToken]);
 }
 
 #[test]

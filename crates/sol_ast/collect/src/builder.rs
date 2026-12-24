@@ -66,12 +66,7 @@ impl DefMapBuilder {
             .namespace()
             .expect("define is for items; a member goes through define_member");
 
-        let package = self.map.package(new.package);
-        let mut path = DefPath::new(self.map.crate_name.clone());
-        for name in &package.names {
-            path = path.child(SegmentKind::Package, name.clone());
-        }
-
+        let path = self.package_path(new.package);
         let segment = match namespace {
             crate::Namespace::Type => SegmentKind::Type,
             crate::Namespace::Value => SegmentKind::Value,
@@ -264,7 +259,6 @@ fn duplicate_items(map: &DefMap) -> Vec<CollectFault> {
         }
     }
 
-    sort_by_position(&mut faults);
     faults
 }
 

@@ -61,7 +61,11 @@ pub(crate) fn struct_declaration<'source, 'sinks, P: StatementHost<'source, 'sin
         }
     };
 
-    let has_invariants = !tail.invariants.is_empty();
+    let invariants = if tail.invariants.is_empty() {
+        Invariants::None
+    } else {
+        Invariants::Some
+    };
     let kind = StatementKind::Struct(StructDeclaration {
         attributes: Arr::new(),
         visibility,
@@ -74,7 +78,7 @@ pub(crate) fn struct_declaration<'source, 'sinks, P: StatementHost<'source, 'sin
         holds: Arr::from_vec(tail.holds),
         invariants: Arr::from_vec(tail.invariants),
     });
-    finish_declaration(parser, start, kind, &receiver, statements, has_invariants)
+    finish_declaration(parser, start, kind, &receiver, statements, invariants)
 }
 
 /// The `shared` of `shared struct` and `shared enum` (GOL.md 3), consumed when it is there: `Shared`, else
@@ -118,7 +122,7 @@ pub(crate) fn union_declaration<'source, 'sinks, P: StatementHost<'source, 'sink
         name,
         variants: Arr::from_vec(variants),
     });
-    finish_declaration(parser, start, kind, &receiver, statements, false)
+    finish_declaration(parser, start, kind, &receiver, statements, Invariants::None)
 }
 
 /// `[vis] enum Name [as type] ( Variant [= value], ... ) [:: { methods }]`, at `pub` or `enum`.
@@ -158,7 +162,11 @@ pub(crate) fn enum_declaration<'source, 'sinks, P: StatementHost<'source, 'sinks
 
     let tail = declaration_tail(parser)?;
     let receiver = TypeNode::Custom(name.str.clone());
-    let has_invariants = !tail.invariants.is_empty();
+    let invariants = if tail.invariants.is_empty() {
+        Invariants::None
+    } else {
+        Invariants::Some
+    };
     let kind = StatementKind::Enum(EnumDeclaration {
         attributes: Arr::new(),
         visibility,
@@ -172,7 +180,7 @@ pub(crate) fn enum_declaration<'source, 'sinks, P: StatementHost<'source, 'sinks
         holds: Arr::from_vec(tail.holds),
         invariants: Arr::from_vec(tail.invariants),
     });
-    finish_declaration(parser, start, kind, &receiver, statements, has_invariants)
+    finish_declaration(parser, start, kind, &receiver, statements, invariants)
 }
 /// The payload of an enum variant (GRAMMAR 2.7), at the token after its name: nothing, `(types)` or
 /// `(name type, ..)`. An item is a field when an identifier is followed by something that starts a type;
@@ -528,6 +536,13 @@ fn union_variant<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     })
 }
 
+/// Whether the declaration had `invariant` clauses.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Invariants {
+    None,
+    Some,
+}
+
 /// The optional `::{ methods }`, the end of the item, and the statements: the declaration first.
 fn finish_declaration<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     parser: &mut P,
@@ -535,14 +550,14 @@ fn finish_declaration<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     kind: StatementKind,
     receiver: &TypeNode,
     statements: &mut Vec<StatementId>,
-    after_invariant: bool,
+    invariants: Invariants,
 ) -> AbortResult {
     // `statements` is shared with the earlier items of the file: the declaration goes in front of its own
     // methods, which are added after this index
     let declaration_index = statements.len();
     let cursor = parser.cursor();
     // after `invariant` clauses the `::` may start the next line (GRAMMAR 10.4)
-    let on_line = !cursor.endline_before() || after_invariant;
+    let on_line = !cursor.endline_before() || invariants == Invariants::Some;
     if on_line && cursor.eat_symbol(Symbol::ColonColon) {
         method_block_body(parser, receiver, statements)?
     };

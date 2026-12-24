@@ -63,6 +63,7 @@ pub fn tokens(
     parsed: &compiler::ParsedCrate,
     factory: &mut SharedStrFactory,
 ) -> CompileResult {
+    // the lexer faults of these files were reported when the files were parsed: this second pass only prints
     let mut faults: Vec<compiler::CompileFault> = vec![];
     let mut token_dump = String::new();
     for parsed_file in parsed.files() {
