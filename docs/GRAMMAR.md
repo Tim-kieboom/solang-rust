@@ -1980,10 +1980,10 @@ extern_fn    = [attribute*] [vis] [ 'unsafe' ] IDENT '(' params ')' [type]      
 extern "C" (
     // explicit: the symbol is `abs`, the sol name is `cAbs`
     #[extern(name("abs"))]
-    cAbs(x i32) i32                                // safe by default: no `unsafe` written, callable anywhere
+    cAbs(x CInt) CInt                              // safe by default: no `unsafe` written, callable anywhere
     // implicit: the symbol is the name itself, never mangled, because the block is `extern "C"`
-    pub max(a i32, b i32) i32
-    unsafe free(ptr PtrMut<u8>)                    // `unsafe` is the optional marker: calls need an `unsafe` block
+    pub labs(a CLong) CLong
+    unsafe free(ptr PtrMut<CVoid>)                 // `unsafe` is the optional marker: calls need an `unsafe` block
 )
 ```
 
@@ -1991,9 +1991,32 @@ extern "C" (
   which lets the sol name follow sol's naming rules (`cAbs` for `abs`). Items are separated by newlines like an `import ( .. )` list, and comments may sit between them. `#[link("c")]` on the block (or `#![link("c")]` for the file) names the library to link.
 - **`unsafe` is optional and the default is safe.** A foreign function is safe to call unless its declaration says `unsafe`; without the word, calling it needs nothing special, and writing the declaration is the author's promise that it is safe (so mark anything that takes or returns raw pointers, or that can break memory, `unsafe`).
   An `unsafe` one can only be called inside `unsafe { .. }` or an `unsafe` function (5.12, 2.2), as with any `unsafe` function. Visibility is per function (`pub`), default the package.
-- **Faults.** A body in a block is `BodyInExternBlock`; `#[extern(..)]` outside a block is `MisplacedExternAttribute`; an ABI other than `"C"` is `UnknownAbi` (Rust crates are not declared in a block, they come from `Sol.toml`, 5.44); a type in a signature that has no C layout is `NotFfiSafe`; an **enum in a return position** (or behind a pointer C writes through) is `NotFfiSafe` too, because C can hand back a tag no variant has: declare the integer and convert with `E.tryFrom(raw)` (a `Flags<E>` is fine everywhere, every bit pattern is valid); a bodiless function outside a block is `MissingBody`.
+- **Faults.** A body in a block is `BodyInExternBlock`; `#[extern(..)]` outside a block is `MisplacedExternAttribute`; an ABI other than `"C"` is `UnknownAbi` (Rust crates are not declared in a block, they come from `Sol.toml`, 5.44); a type in a signature that has no C layout is `NotFfiSafe`; an **enum in a return position** (or behind a pointer C writes through) is `NotFfiSafe` too, because C can hand back a tag no variant has: declare the integer and convert with `E.tryFrom(raw)` (a `Flags<E>` is fine everywhere, every bit pattern is valid); a bodiless function outside a block is `MissingBody`;
+  `int`, `uint` or `char` in a C signature is `NotCType` (below).
 - **Exporting.** `#[export("C")]` (optionally `#[export("C", name("sol_add"))]`) on a function with a body gives it the C calling convention and an unmangled symbol. The same layout rule applies to its signature.
-- **Layout.** `#[repr("C")]` on a struct or enum gives the C layout; an enum with an integer `as` type stores its value as the tag (2.7), so a payload-free `enum E as i32 (..)` is a C enum, and `Flags<E>` (2.8) is a plain integer. `[N]T`, the integer and float primitives, `bool` and `char` (32 bit) are C-compatible; `str`, `[dyn]T`, `Rc` and trait objects are not.
+- **Layout.** `#[repr("C")]` on a struct or enum gives the C layout; an enum with an integer `as` type stores its value as the tag (2.7), so a payload-free `enum E as i32 (..)` is a C enum, and `Flags<E>` (2.8) is a plain integer. `[N]T`, the integer and float primitives, `bool` and the C types below are C-compatible; `str`, `[dyn]T`, `Rc` and trait objects are not.
+- **C types.** A fixed-width primitive is the C fixed-width type (`i32` is `int32_t`, `f64` is `double`). The C types whose size or sign **depends on the target** are `distinct` types of `std.ffi`
+  (re-exported nowhere else): the compiler gives each its size from the `Target`, as it does for `int` and `uint`. Being `distinct`, a binding that compiles on one target compiles on every target: an `i64` is never a `CLong`, also on Linux where both are 64 bit.
+
+  | sol | C | size on each target | lossless `T.(x)` in, from | lossless `T.(c)` out, to |
+  |---|---|---|---|---|
+  | `CChar` | `char` | 8 bit, signed or not by target | none (use `CChar.tryFrom` / `CChar.lossy`) | `i16` and wider |
+  | `CSChar` / `CUChar` | `signed char` / `unsigned char` | 8 bit | `i8` / `u8` | `i8` / `u8` and wider |
+  | `CShort` / `CUShort` | `short` / `unsigned short` | 16 bit | `i16` / `u16` and narrower | `i16` / `u16` and wider |
+  | `CInt` / `CUInt` | `int` / `unsigned int` | 32 bit | `i32` / `u32` and narrower | `i32` / `u32` and wider |
+  | `CLong` / `CULong` | `long` / `unsigned long` | 32 bit (Windows, 32-bit targets) or 64 bit | `i32` / `u32` and narrower | `i64` / `u64` and wider |
+  | `CLongLong` / `CULongLong` | `long long` / `unsigned long long` | 64 bit | `i64` / `u64` and narrower | `i64` / `u64` and wider |
+  | `CSize` / `CSSize` | `size_t` / `ssize_t`, `ptrdiff_t` | pointer-sized | `uint` / `int` and narrower | `uint` / `int` and wider |
+  | `CWChar` | `wchar_t` | 16 bit unsigned (Windows) or 32 bit signed | `u16` and narrower unsigned | `i32` and wider signed |
+  | `CVoid` | `void` behind a pointer | unsized | none | none |
+
+  - **Conversions are judged over every target.** `T.(x)` (and the base cast out) is the lossless cast of 5.15 only when it is lossless on **every** target, so `CLong.(n)` of an `i64` is `LossyCast` on every target, not only on Windows:
+    use `CLong.tryFrom(n)` or `CLong.lossy(n)`. Each C type has `tryFrom` and `lossy` to and from every integer primitive, as the primitives have. `#[noBaseCast]` does not apply; these casts are the whole interface.
+  - **No arithmetic.** A C type has `==`, the comparisons, `Debug` and `Display`, and no other operator (`a + b` on two `CInt` is a missing-impl fault): compute in a sol integer and convert at the call.
+    Literals take a C type from the expected type like any integer type (`cAbs(-3)`), with the range check of 5.24 over every target (`LiteralOutOfRange` for `CLong` is the `i32` range).
+  - **`CVoid`** is unsized and has no values: it is only written behind `Ptr` / `PtrMut` (`void *` is `PtrMut<CVoid>`, `const void *` is `Ptr<CVoid>`); reading through one is a missing-method fault, `p.cast<T>()` first. A `void` return is no return type.
+  - **`NotCType`.** `int`, `uint` and `char` in the signature of a foreign function, an `#[export("C")]` function or an `extern "C" Fn` type is `NotCType`: `int` is pointer-sized, not C's `int`, and sol's `char` is a 32-bit scalar, not C's `char`.
+    The fix is suggested, never safe (the meaning is the author's): `int` to `CInt` (or `CSSize`), `uint` to `CUInt` (or `CSize`), `char` to `CChar` (or `u32` for `char32_t`). A `#[repr("C")]` struct's fields follow the same rule.
 - **Pointers.** `*T` is the owned heap pointer (O54), so C pointers are library types in `std.ffi`: `Ptr<T>` and `PtrMut<T>` (read and write only in `unsafe`), `CStr` (borrowed, NUL terminated), `CString` (owned), `Ptr.null()`, `Ptr.isNull()`.
 - **Callbacks.** A C function pointer has the type `extern "C" Fn(i32) i32` (a plain `Fn(A) R` is a sol closure type and is not FFI-safe, `NotFfiSafe`). A function **item** that has no captures and whose signature is FFI-safe coerces to it where the expected type names it (an argument, a field, `:=` with a type), the same site rule as trait objects (5.18); a closure that captures anything does not.
   C has no closures, so the usual `void *context` parameter is passed by hand as a `PtrMut<u8>`. Calling a value of this type is safe (the safe-by-default rule above); a pointer received from C that may be null is `?(extern "C" Fn(i32) i32)`, because `?` of a function pointer uses the null niche.
@@ -2010,6 +2033,17 @@ err  sqrt(2.0)                                                      // calling a
 err  extern "C" ( unsafe sqrt(x f64) f64 { x } )                    // BodyInExternBlock
 err  extern "Rust" ( unsafe f() )                                   // UnknownAbi: Rust crates come from Sol.toml (5.44)
 err  #[export("C")] pub names() [dyn]str => [dyn]str.()             // NotFfiSafe
+ok   extern "C" ( strlen(s CStr) CSize )
+ok   n := uint.(strlen(name))                                         // CSize to uint is lossless on every target
+ok   r := cAbs(CInt.(small))                                          // `small i16`: widening, lossless
+ok   r := i64.(labs(CLong.tryFrom(big)?))                              // `big i64`: CLong may be 32 bit, so tryFrom
+ok   unsafe { free(PtrMut<CVoid>.null()) }
+err  extern "C" ( abs(x int) int )                                  // NotCType: `int` is pointer-sized; suggested fix `CInt`
+err  extern "C" ( putchar(c char) CInt )                            // NotCType: sol's `char` is 32 bit; suggested fix `CChar`
+err  labs(CLong.(big))                                              // LossyCast: `big i64` does not fit a 32-bit `long`
+err  labs(big)                                                      // type mismatch: an `i64` is never a `CLong`, also where both are 64 bit
+err  CInt.(a) + CInt.(b)                                            // no `Add` for `CInt`: compute in `i32`, then convert
+err  x CVoid := ..                                                  // UnsizedValue: `CVoid` lives only behind a pointer
 ```
 
 ### 5.22 async and structured concurrency [later]
@@ -2739,10 +2773,11 @@ Early questions (all decided):
 - **O146** *Positional struct patterns are a checker fault (4.1, 5.17, 6):* the parser accepts `Name(a, b)` in every pattern position, because a struct and a variant look alike; the checker reports a positional field on a struct as `PositionalStructPattern` (struct fields are always named, there are no tuple structs) and a variant in a `:=` as `RefutableBinding`. Classifier rule 5 no longer reads as a syntax rule.
 - **O147** *`DuplicateItem` covers members (2, 2.3):* per owner, two fields, variants, trait items or methods of one name are `DuplicateItem`, also across method blocks and files; a variant and a method of one name on one enum too. A field and a method stay `FieldMethodClash`. Checked eagerly in collect, like items.
 - **O148** *The orphan rule looks through plain aliases (2.3, 2.10):* a plain `type` is the same type, so a method block or trait impl on an alias of a foreign type is judged as one on that type (`OrphanMethod`); `distinct` is the way to a local type that takes any method.
+- **O149** *C types (5.21):* the target-dependent C types (`CChar`, `CInt`, `CLong`, `CSize`, `CWChar`, `CVoid`, ..) are `distinct` types of `std.ffi`, sized by the `Target`; casts are lossless only when they are lossless on every target, otherwise `tryFrom` / `lossy`; no arithmetic; `int`, `uint` and `char` in a C signature are `NotCType` with a suggested fix. Fixed widths stay C's `intN_t`. Rejected: plain aliases (Rust's `c_long`), which compile on Linux and break on Windows.
 
 **Open, to discuss later:**
 
-Decided: O1 to O148. The sample crate `testMol` (a calculator: lexer, Pratt parser, evaluator; never compiled) exercises the core; what it raised is decided in O137 to O139.
+Decided: O1 to O149. The sample crate `testMol` (a calculator: lexer, Pratt parser, evaluator; never compiled) exercises the core; what it raised is decided in O137 to O139.
 
 - Contracts, laws and property tests (C1 to C16) are a proposal in section 10, not yet decided.
 - Capabilities (K1 to K10: capability values, `holds` on types, grants for the five escape hatches, a sandboxed `build.sol`) are a proposal in section 11, not yet decided.
