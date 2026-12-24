@@ -128,7 +128,15 @@ where
     /// declaration; one of another crate has it here.
     fn signature(&mut self, function: DefId, span: Span) -> Option<thir::Signature> {
         let signature = self.checker.signature_of(function);
-        if signature.is_none() && function.krate() != self.checker.thir.krate() {
+        let foreign = function.krate() != self.checker.thir.krate();
+        // the MIR builder needs to know the parameters of what it calls
+        if let Some(signature) = &signature
+            && foreign
+        {
+            let item = thir::Item::Function(signature.clone());
+            self.checker.thir.insert_foreign(function, item);
+        }
+        if signature.is_none() && foreign {
             let name = self
                 .checker
                 .definition(function)

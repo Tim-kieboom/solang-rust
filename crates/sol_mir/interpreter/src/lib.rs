@@ -10,14 +10,20 @@ use mir::{AssertKind, Mir};
 use thir::Thir;
 use vocab::Target;
 
-/// What is run.
-#[derive(Debug, Clone, Copy)]
+/// What is run: every crate that may be called into.
+#[derive(Debug, Clone)]
 pub struct Program<'a> {
+    pub crates: Vec<Unit<'a>>,
+    pub target: Target,
+}
+
+/// One compiled crate. Its types have ids of their own, which only its parts can read.
+#[derive(Debug, Clone, Copy)]
+pub struct Unit<'a> {
     pub mir: &'a Mir,
     /// what the named types hold
     pub items: &'a Thir,
     pub layouts: &'a CrateLayouts,
-    pub target: Target,
 }
 
 /// A value without parts, or a text: what a run can return.

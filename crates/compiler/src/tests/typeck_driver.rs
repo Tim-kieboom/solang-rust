@@ -29,11 +29,15 @@ fn compiling_a_crate_types_it() {
 }
 
 #[test]
-fn std_is_not_typed() {
+fn std_is_typed_and_lowered_and_what_is_not_supported_in_it_is_not_reported() {
     let (compiler, _) = compiled("main() {}");
     let std = compiler.crates().by_name("std").expect("std").krate();
+    let data = compiler.crate_data(std).expect("std");
 
-    assert!(compiler.crate_data(std).expect("std").thir().is_none());
+    assert!(data.thir().is_some());
+    assert!(data.mir().is_some());
+    assert!(data.layouts().is_some());
+    assert!(compiler.faults().is_empty(), "{:?}", compiler.faults());
 }
 
 #[test]

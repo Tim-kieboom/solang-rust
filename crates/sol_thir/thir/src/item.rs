@@ -66,8 +66,8 @@ pub struct Thir {
     krate: CrateId,
     types: TypeTable,
     items: BTreeMap<DefId, Item>,
-    /// the structs and `distinct` types of other crates that a type here names: their layout is needed, they
-    /// are not items of this crate
+    /// what is needed of other crates and is no item of this one: the structs and `distinct` types that a type
+    /// here names, for their layout, and the signatures of the functions called here
     foreign: BTreeMap<DefId, Item>,
     /// the typed body of a function or the initializer of a constant, by the item
     bodies: BTreeMap<DefId, Body>,
@@ -144,7 +144,8 @@ impl Thir {
         self.foreign.insert(def, item);
     }
 
-    /// What a named type holds: the item of this crate, or what was recorded of another's.
+    /// What a named type holds, or the signature of a function: the item of this crate, or what was recorded
+    /// of another's.
     pub fn shape(&self, def: DefId) -> Option<&Item> {
         self.items.get(&def).or_else(|| self.foreign.get(&def))
     }

@@ -14,7 +14,7 @@ use mir::{
 use thir::{Item, Type, TypeId};
 use vocab::{InternalType, Literal, NumberValue, PointerWidth, StringKind};
 
-use crate::{Program, RunError, Value, operator};
+use crate::{Program, RunError, Unit, Value, operator};
 
 /// The calls that may be open at once.
 const MAX_DEPTH: usize = 1 << 16;
@@ -35,6 +35,8 @@ pub(crate) struct Machine<'a> {
 
 /// One call that is running.
 struct Frame<'a> {
+    /// the crate of the function, which the types of the body are of
+    unit: Unit<'a>,
     body: &'a Body,
     block: BlockId,
     /// where each local starts, in the order of the locals
@@ -151,6 +153,11 @@ impl<'a> Machine<'a> {
             .ok_or(RunError::NotSupported("running without a call"))
     }
 
+    /// The crate of the innermost call.
+    fn unit(&self) -> Result<Unit<'a>, RunError> {
+        Ok(self.frame()?.unit)
+    }
+
     fn jump(&mut self, target: BlockId) -> Result<(), RunError> {
         if let Some(frame) = self.frames.last_mut() {
             frame.block = target;
@@ -168,11 +175,14 @@ impl<'a> Machine<'a> {
         if self.frames.len() >= MAX_DEPTH {
             return Err(RunError::StackOverflow);
         }
-        let body = self
+        let unit = self
             .program
-            .mir
-            .body(function)
+            .crates
+            .iter()
+            .find(|unit| unit.mir.krate() == function.krate())
+            .copied()
             .ok_or(RunError::NoBody(function))?;
+        let body = unit.mir.body(function).ok_or(RunError::NoBody(function))?;
         if body.parameters().len() != arguments.len() {
             return Err(RunError::NotSupported("running a function with parameters"));
         }
@@ -183,8 +193,7 @@ impl<'a> Machine<'a> {
         let mark = self.memory.len();
         let mut locals = Vec::new();
         for (id, local) in body.locals() {
-            let layout = self
-                .program
+            let layout = unit
                 .layouts
                 .of(local.r#type)
                 .ok_or(RunError::NotSupported("a type without a layout"))?;
@@ -198,6 +207,7 @@ impl<'a> Machine<'a> {
             locals.push((id, address));
         }
         self.frames.push(Frame {
+            unit,
             body,
             block: entry,
             locals,
@@ -214,14 +224,14 @@ impl<'a> Machine<'a> {
 
     /// Ends the innermost call and hands its result to the caller.
     fn leave(&mut self) -> Result<Option<Value>, RunError> {
-        let body = self.frame()?.body;
+        let Frame { body, unit, .. } = *self.frame()?;
         let slot = self.slot(&Place::local(body.return_local()))?;
         let result = self.load(slot)?;
         let Some(frame) = self.frames.pop() else {
             return Err(RunError::NotSupported("returning without a call"));
         };
         let Some(resume) = frame.resume else {
-            return self.result(slot.r#type, &result).map(Some);
+            return self.result(unit, slot.r#type, &result).map(Some);
         };
         self.memory.truncate(frame.mark);
 
@@ -236,38 +246,15 @@ impl<'a> Machine<'a> {
     }
 
     /// What the function that is run returns, as the caller of the interpreter sees it.
-    fn result(&self, r#type: TypeId, bytes: &[u8]) -> Result<Value, RunError> {
-        if !self.is_text(r#type) {
-            return decode(self.kind(r#type)?, little_endian(bytes));
+    fn result(&self, unit: Unit<'a>, r#type: TypeId, bytes: &[u8]) -> Result<Value, RunError> {
+        if !is_text(unit, r#type) {
+            return decode(self.kind_in(unit, r#type)?, little_endian(bytes));
         }
         let (address, length) = bytes.split_at(bytes.len() / 2);
         let text = self.bytes(word(address)?, word(length)?)?;
         std::str::from_utf8(text)
             .map(|text| Value::Str(text.into()))
             .map_err(|_| RunError::NotSupported("a text that is not UTF-8"))
-    }
-
-    /// Whether `r#type` is `&str`: a reference to a `distinct []u8`.
-    fn is_text(&self, r#type: TypeId) -> bool {
-        let types = self.program.mir.types();
-        let Type::Reference { inner, .. } = types.get(r#type) else {
-            return false;
-        };
-        let Type::Named(def) = types.get(*inner) else {
-            return false;
-        };
-        let Some(Item::Alias(alias)) = self.program.items.shape(*def) else {
-            return false;
-        };
-        let Type::Array {
-            kind: ArrayKind::NoLen,
-            element,
-        } = types.get(alias.r#type)
-        else {
-            return false;
-        };
-        alias.alias == AliasKind::Distinct
-            && matches!(types.get(*element), Type::Primitive(InternalType::U8))
     }
 
     /// Where `place` of the innermost call is.
@@ -294,10 +281,10 @@ impl<'a> Machine<'a> {
 
     /// The field of the struct in `slot`.
     fn field(&self, slot: Slot, index: usize) -> Result<Slot, RunError> {
-        let Type::Named(def) = self.program.mir.types().get(slot.r#type) else {
+        let Type::Named(def) = self.unit()?.mir.types().get(slot.r#type) else {
             return Err(RunError::NotSupported("a field of this value"));
         };
-        let Some(Item::Struct(structure)) = self.program.items.shape(*def) else {
+        let Some(Item::Struct(structure)) = self.unit()?.items.shape(*def) else {
             return Err(RunError::NotSupported("a field of this value"));
         };
         let field = structure.fields.get(index);
@@ -313,7 +300,7 @@ impl<'a> Machine<'a> {
 
     /// What the pointer in `slot` points at.
     fn dereference(&self, slot: Slot) -> Result<Slot, RunError> {
-        let r#type = match self.program.mir.types().get(slot.r#type) {
+        let r#type = match self.unit()?.mir.types().get(slot.r#type) {
             Type::Reference { inner, .. } | Type::Pointer(inner) => *inner,
             _ => return Err(RunError::NotSupported("dereferencing this value")),
         };
@@ -326,7 +313,7 @@ impl<'a> Machine<'a> {
     }
 
     fn layout(&self, r#type: TypeId) -> Result<&'a Layout, RunError> {
-        self.program
+        self.unit()?
             .layouts
             .of(r#type)
             .ok_or(RunError::NotSupported("a type without a layout"))
@@ -340,9 +327,13 @@ impl<'a> Machine<'a> {
         }
     }
 
-    /// The type of a value without parts.
+    /// The type of a value without parts, a type of the innermost call.
     fn kind(&self, r#type: TypeId) -> Result<InternalType, RunError> {
-        match self.program.mir.types().get(r#type) {
+        self.kind_in(self.unit()?, r#type)
+    }
+
+    fn kind_in(&self, unit: Unit<'a>, r#type: TypeId) -> Result<InternalType, RunError> {
+        match unit.mir.types().get(r#type) {
             Type::Primitive(primitive) => Ok(self.program.target.fixed_width(*primitive)),
             _ => Err(RunError::NotSupported("a value with parts")),
         }
@@ -392,7 +383,7 @@ impl<'a> Machine<'a> {
         match &constant.kind {
             ConstantKind::Unit => Ok(Vec::new()),
             ConstantKind::Literal(Literal::String(literal))
-                if literal.kind == StringKind::Plain && self.is_text(constant.r#type) =>
+                if literal.kind == StringKind::Plain && is_text(self.unit()?, constant.r#type) =>
             {
                 let text: &str = &literal.str;
                 let address = self.literal_address(text)?;
@@ -512,6 +503,29 @@ impl<'a> Machine<'a> {
         }
         Ok(None)
     }
+}
+
+/// Whether `r#type` is `&str`: a reference to a `distinct []u8`.
+fn is_text(unit: Unit<'_>, r#type: TypeId) -> bool {
+    let types = unit.mir.types();
+    let Type::Reference { inner, .. } = types.get(r#type) else {
+        return false;
+    };
+    let Type::Named(def) = types.get(*inner) else {
+        return false;
+    };
+    let Some(Item::Alias(alias)) = unit.items.shape(*def) else {
+        return false;
+    };
+    let Type::Array {
+        kind: ArrayKind::NoLen,
+        element,
+    } = types.get(alias.r#type)
+    else {
+        return false;
+    };
+    alias.alias == AliasKind::Distinct
+        && matches!(types.get(*element), Type::Primitive(InternalType::U8))
 }
 
 /// The number the bytes are, lowest first.

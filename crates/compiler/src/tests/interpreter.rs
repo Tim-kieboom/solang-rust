@@ -1,12 +1,15 @@
 //! Running the MIR, end to end: the function `f` of the source is run and what it returns is compared. Every
 //! test runs for both targets.
 
-use interpreter::{Program, RunError, Value};
+use ast::CrateId;
+use faults::Faultable;
+use interpreter::{Program, RunError, Unit, Value};
 use mir::AssertKind::{DivideByZero, Overflow, ShiftOverflow};
 use thir::Item;
+use typeck::TypeFaultTag;
 
 use super::typeck_items::compiled_for;
-use crate::{PointerWidth, Target};
+use crate::{CompileFault, Compiler, MemoryFileSystem, Mode, PointerWidth, Target};
 
 const WIDTHS: [PointerWidth; 2] = [PointerWidth::Bits64, PointerWidth::Bits32];
 
@@ -17,6 +20,11 @@ fn run_for(pointer_width: PointerWidth, source: &str) -> Result<Value, RunError>
     };
     let (compiler, krate) = compiled_for(target, &[("<crate>/src/main.sol", source)]);
     assert!(compiler.faults().is_empty(), "{source}");
+    run_f(&compiler, krate, target)
+}
+
+/// Runs the function `f` of `krate`, which may call into every other crate.
+fn run_f(compiler: &Compiler, krate: CrateId, target: Target) -> Result<Value, RunError> {
     let data = compiler.crate_data(krate).expect("compiled");
     let function = data
         .thir()
@@ -27,12 +35,16 @@ fn run_for(pointer_width: PointerWidth, source: &str) -> Result<Value, RunError>
             _ => None,
         })
         .expect("a function `f`");
-    let program = Program {
-        mir: data.mir().expect("lowered"),
-        items: data.thir().expect("typed"),
-        layouts: data.layouts().expect("laid out"),
-        target,
-    };
+    let crates = compiler
+        .crate_datas()
+        .values()
+        .map(|data| Unit {
+            mir: data.mir().expect("lowered"),
+            items: data.thir().expect("typed"),
+            layouts: data.layouts().expect("laid out"),
+        })
+        .collect();
+    let program = Program { crates, target };
     interpreter::run(program, function)
 }
 
@@ -328,5 +340,101 @@ fn an_operator_reads_through_a_reference() {
     panics(
         "next(a &u8) u8 => a + 1\nf() u8 {\n    x := 255u8\n    next(&x)\n}",
         Overflow,
+    );
+}
+
+/// A crate `app` with the source `source`, over a `std` that has `functions` in its package `std.math` and
+/// re-exports `names` from it in the prelude. The real `std` has nearly nothing that can run yet.
+fn with_standard(
+    target: Target,
+    functions: &str,
+    names: &str,
+    source: &str,
+) -> (Compiler, CrateId) {
+    let mut standard = MemoryFileSystem::new();
+    standard.file("<std>/src/lib.sol", "");
+    standard.file(
+        "<std>/src/prelude/prelude.sol",
+        format!("pub import crate.math.{{{names}}}"),
+    );
+    standard.file("<std>/src/math/math.sol", functions);
+    let mut app = MemoryFileSystem::new();
+    app.file("<crate>/src/main.sol", source);
+
+    let mut compiler = Compiler::new(Mode::Normal).with_target(target);
+    compiler
+        .compile_crate_with("std", "<std>", &standard)
+        .expect("std compiles");
+    let krate = compiler
+        .compile_crate_with("app", "<crate>", &app)
+        .expect("compiles");
+    (compiler, krate)
+}
+
+#[test]
+fn a_function_of_std_is_run() {
+    for pointer_width in WIDTHS {
+        let target = Target {
+            pointer_width,
+            ..Target::default()
+        };
+        let (compiler, krate) = with_standard(
+            target,
+            "pub double(n int) int => n * 2\npub twice(n int) int => double(double(n))",
+            "double, twice",
+            "f() int => twice(5) + double(1)",
+        );
+
+        assert!(compiler.faults().is_empty(), "{:?}", compiler.faults());
+        assert_eq!(run_f(&compiler, krate, target), Ok(Value::Int(22)));
+    }
+}
+
+#[test]
+fn a_struct_and_a_method_of_std_are_used_across_the_crates() {
+    let target = Target::default();
+    let (compiler, krate) = with_standard(
+        target,
+        "pub struct Pair(pub left u8, pub right int)\npub pair(n int) Pair => Pair(left: 1u8, right: n)\npub Pair::sum(&this) int => if this.left == 1u8 { this.right } else { 0 }",
+        "Pair, pair",
+        "f() int {\n    p := pair(41)\n    p.sum() + p.right\n}",
+    );
+
+    assert!(compiler.faults().is_empty(), "{:?}", compiler.faults());
+    assert_eq!(run_f(&compiler, krate, target), Ok(Value::Int(82)));
+}
+
+#[test]
+fn a_function_of_std_that_cannot_be_lowered_ends_the_run() {
+    let target = Target::default();
+    // an f-string is not typed yet, so the body is left out, and no fault of it is shown
+    let (compiler, krate) = with_standard(
+        target,
+        "pub broken() int {\n    text := f\"\"\n    1\n}",
+        "broken",
+        "f() int => broken()",
+    );
+
+    assert!(compiler.faults().is_empty(), "{:?}", compiler.faults());
+    assert!(matches!(
+        run_f(&compiler, krate, target),
+        Err(RunError::NoBody(_))
+    ));
+}
+
+#[test]
+fn a_wrong_body_of_std_is_reported() {
+    let (compiler, _) = with_standard(
+        Target::default(),
+        "pub wrong() u8 => 300",
+        "wrong",
+        "f() {}",
+    );
+
+    let faults: Vec<_> = compiler.faults().iter().collect();
+    assert!(
+        matches!(faults[..], [CompileFault::Type(fault)]
+            if fault.kind().tag() == TypeFaultTag::LiteralOutOfRange),
+        "{faults:?}"
     );
 }

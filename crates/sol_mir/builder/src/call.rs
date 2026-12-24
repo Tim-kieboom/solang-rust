@@ -18,8 +18,8 @@ impl Builder<'_> {
         r#type: TypeId,
         span: Span,
     ) -> Lowered<()> {
-        // only the signatures of this crate are in the THIR
-        let Some(Item::Function(signature)) = self.thir.item(function) else {
+        // a function of this crate, or one of another that typeck recorded
+        let Some(Item::Function(signature)) = self.thir.shape(function) else {
             return Err(Stop::Unsupported);
         };
         let never = matches!(

@@ -19,10 +19,11 @@ use faults::Faultable;
 use std::path::Path;
 
 use ::collect::{DefMap, Namespace, SourceUnit, collect_crate};
+use ::layout::LayoutFaultTag;
 pub use ::resolve::Crates;
 pub use ::resolve::visualize::imports_to_code;
 use ::resolve::{Attached, Resolver};
-use ::typeck::{LanguageItems, Program};
+use ::typeck::{LanguageItems, Program, TypeFaultTag};
 use ast::{AstContext, Crate, CrateId};
 pub use discover::{Mode, SourceFile};
 pub use fault::{CompileFault, DriverFault, DriverFaultKind, DriverFaultTag, PathError};
@@ -72,7 +73,7 @@ impl CrateData {
         &self.hir
     }
 
-    /// The typed items and bodies; `None` for `std`, which is only read for its signatures.
+    /// The typed items and bodies.
     pub fn thir(&self) -> Option<&thir::Thir> {
         self.thir.as_ref()
     }
@@ -185,25 +186,37 @@ impl Compiler {
         let def_map = self.collect(&parsed, name)?;
         let attached = self.check_crate(def_map)?;
         let hir = self.lower(krate, &parsed, &attached)?;
-        let thir =
-            (name != standard::STANDARD_NAME).then(|| self.type_check(krate, &hir, &attached));
-        let mir = thir.as_ref().map(builder::lower_crate);
-        let layouts = thir
-            .as_ref()
-            .zip(mir.as_ref())
-            .map(|(thir, mir)| self.lay_out(thir, mir));
+        let reported = self.faults.len();
+        let thir = self.type_check(krate, &hir, &attached);
+        let mir = builder::lower_crate(&thir);
+        let layouts = self.lay_out(&thir, &mir);
+        if name == standard::STANDARD_NAME {
+            self.hide_what_is_not_built(reported);
+        }
         self.data.insert(
             krate,
             CrateData {
                 parsed,
                 attached,
                 hir,
-                thir,
-                mir,
-                layouts,
+                thir: Some(thir),
+                mir: Some(mir),
+                layouts: Some(layouts),
             },
         );
         Ok(krate)
+    }
+
+    /// Drops the `NotYetSupported` faults from `start` on: `std` is written ahead of the compiler, and what it
+    /// cannot do with it yet is no fault of the crate that is compiled. Every other fault stays.
+    fn hide_what_is_not_built(&mut self, start: usize) {
+        let new = self.faults.split_off(start);
+        self.faults
+            .extend(new.into_iter().filter(|fault| match fault {
+                CompileFault::Type(fault) => fault.kind.tag() != TypeFaultTag::NotYetSupported,
+                CompileFault::Layout(fault) => fault.kind.tag() != LayoutFaultTag::NotYetSupported,
+                _ => true,
+            }));
     }
 
     /// Parses the files of `crate_folder` into `krate`.
