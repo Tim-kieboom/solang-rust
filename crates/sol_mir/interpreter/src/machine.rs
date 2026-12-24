@@ -154,6 +154,9 @@ impl<'a, 'o> Machine<'a, 'o> {
                 };
                 match self.program.program.foreign(function.function) {
                     Some(foreign) => self.host_call(foreign, arguments, resume)?,
+                    None if self.program.program.is_virtual(function) => {
+                        self.virtual_call(function, arguments, resume)?;
+                    }
                     None => {
                         let arguments = arguments
                             .iter()
@@ -248,6 +251,38 @@ impl<'a, 'o> Machine<'a, 'o> {
             self.store(slot.address, argument)?;
         }
         Ok(())
+    }
+
+    /// Calls what the table of the object that `this` is says for the method. It gets where the value is.
+    fn virtual_call(
+        &mut self,
+        function: &FunctionRef,
+        arguments: &[Operand],
+        resume: Resume,
+    ) -> Result<(), RunError> {
+        let mut values = arguments
+            .iter()
+            .map(|argument| self.operand(argument))
+            .collect::<Result<Vec<_>, _>>()?;
+        let word_size = self.word() as usize;
+        let table = values
+            .first_mut()
+            .filter(|object| object.len() == 2 * word_size)
+            .map(|object| object.split_off(word_size))
+            .ok_or(RunError::NotSupported("a method of this object"))?;
+        let program = self.program.program;
+        let method = usize::try_from(word(&table)?)
+            .ok()
+            .and_then(|table| program.vtables().get(table))
+            .and_then(|table| {
+                table
+                    .methods
+                    .iter()
+                    .find(|(method, _)| *method == function.function)
+            })
+            .map(|(_, run)| run)
+            .ok_or(RunError::NotSupported("a method that the object lacks"))?;
+        self.enter(method, &values, Some(resume))
     }
 
     /// Calls the host function with the symbol of `foreign` and goes on in the caller.
@@ -512,6 +547,12 @@ impl<'a, 'o> Machine<'a, 'o> {
         let value = match value {
             Rvalue::Use(operand) => return self.operand(operand),
             Rvalue::Reference { place, .. } => return self.reference(place, r#type),
+            Rvalue::Unsize {
+                operand,
+                from,
+                r#type: to,
+                ..
+            } => return self.unsize(operand, *from, *to),
             Rvalue::Aggregate { fields, .. } => return self.aggregate(fields, r#type),
             Rvalue::Variant {
                 variant, fields, ..
@@ -579,9 +620,48 @@ impl<'a, 'o> Machine<'a, 'o> {
     fn reference(&self, place: &Place, r#type: TypeId) -> Result<Vec<u8>, RunError> {
         let size = self.word();
         if self.layout(r#type)?.size != size {
+            // `&*object` is the object
+            if let Some((Projection::Dereference, pointer)) = place.projections.split_last()
+                && self.object_of(r#type).is_some()
+            {
+                let pointer = Place {
+                    local: place.local,
+                    projections: pointer.to_vec(),
+                };
+                return self.load(self.slot(&pointer)?);
+            }
             return Err(RunError::NotSupported("a reference to a slice"));
         }
         Ok(encode_word(self.slot(place)?.address, size))
+    }
+
+    /// The `dyn Trait` that the reference type `r#type` points at.
+    fn object_of(&self, r#type: TypeId) -> Option<TypeId> {
+        let types = self.program.program.types();
+        let Type::Reference { inner, .. } = types.get(r#type) else {
+            return None;
+        };
+        matches!(types.get(*inner), Type::Dyn { .. }).then_some(*inner)
+    }
+
+    /// `operand`, a reference to a `from`, as the object of the type `r#type`.
+    fn unsize(
+        &mut self,
+        operand: &Operand,
+        from: TypeId,
+        r#type: TypeId,
+    ) -> Result<Vec<u8>, RunError> {
+        let mut bytes = self.operand(operand)?;
+        // one that is upcast keeps its table
+        if matches!(self.type_of(from)?, Type::Dyn { .. }) {
+            return Ok(bytes);
+        }
+        let table = self
+            .object_of(r#type)
+            .and_then(|object| self.program.program.vtable_of(from, object))
+            .ok_or(RunError::NotSupported("an object without a table"))?;
+        bytes.extend(encode_word(table as u64, self.word()));
+        Ok(bytes)
     }
 
     /// A struct of the type `r#type`, each field at its offset.

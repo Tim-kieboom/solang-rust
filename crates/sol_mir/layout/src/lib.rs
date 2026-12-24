@@ -99,6 +99,7 @@ impl<'a> Layouts<'a> {
             Type::Named { def, arguments } => {
                 self.named(*def, &arguments.iter().copied().collect::<Box<[_]>>())
             }
+            Type::Dyn { .. } => Err(LayoutError::Unsized),
             // a parameter has no layout until it is replaced by an argument
             Type::Parameter { .. } | Type::Associated { .. } | Type::Error => {
                 Err(LayoutError::Unsupported)
@@ -194,10 +195,12 @@ impl<'a> Layouts<'a> {
     /// A pointer to `[..]T` carries the length too.
     fn pointer_to(&self, pointee: TypeId) -> Layout {
         match self.types.get(pointee) {
+            // an object is where the value is and which table its methods are in
             Type::Array {
                 kind: ArrayKind::Unsized,
                 ..
-            } => self.words(2),
+            }
+            | Type::Dyn { .. } => self.words(2),
             _ => self.words(1),
         }
     }

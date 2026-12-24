@@ -40,6 +40,12 @@ pub enum Type {
         /// as the trait declares it
         associated: DefId,
     },
+    /// `dyn Trait`, a value of some type that implements the trait; only behind a pointer
+    Dyn {
+        r#trait: DefId,
+        /// what each associated type of the trait and its supertraits is, in definition order
+        associated: Arr<(DefId, TypeId)>,
+    },
     /// the type is wrong or not supported; its fault is already reported
     Error,
 }

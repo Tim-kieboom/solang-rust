@@ -115,6 +115,18 @@ Vector::impl Add {
 
 Vector::impl PartialEq eq(&this, other &Vector) bool => this.x == other.x && this.y == other.y
 
+// a trait object: the method that runs is that of the value behind it
+show(shape &dyn Area) {
+    printInt(shape.doubled())
+    println("")
+}
+
+// an object upcasts to a supertrait of its trait
+volumeOf(shape &dyn Solid) int {
+    show(shape)
+    shape.volume()
+}
+
 pub main() {
     fizzBuzz(15)
     
@@ -167,5 +179,10 @@ pub main() {
     if position == Vector(x: 11, y: 22) && position != Vector(x: 0, y: 0) {
         printInt(max(3, 9) * 10 + min(3, 9))
     }
+    println("")
+
+    println("objects: ")
+    show(&Line(length: 7))
+    printInt(volumeOf(&Square(side: 3)))
     println("")
 }

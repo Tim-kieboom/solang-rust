@@ -9,6 +9,7 @@ mod fault;
 mod infer;
 mod items;
 mod members;
+mod objects;
 mod operators;
 mod shapes;
 mod traits;

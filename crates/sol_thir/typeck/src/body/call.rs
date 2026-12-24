@@ -127,6 +127,10 @@ where
 
     /// The method `name` of `receiver`, after the fault when there is none to use.
     fn find_method(&mut self, receiver: TypeId, name: &Ident, span: Span) -> Option<DefId> {
+        if let Type::Dyn { r#trait, .. } = self.checker.thir.types().get(receiver) {
+            let r#trait = *r#trait;
+            return self.object_method(r#trait, name, span);
+        }
         if let Type::Parameter { index, .. } = self.checker.thir.types().get(receiver) {
             let index = *index;
             return self.parameter_method(index, name, span);
@@ -161,6 +165,36 @@ where
             && !self.checker.sees(self.def, method, visibility)
         {
             self.fault(TypeFaultKind::PrivateItem { name }, span);
+        }
+        Some(method)
+    }
+
+    /// The method `name` of an object of `r#trait`, which the trait or a supertrait has.
+    fn object_method(&mut self, r#trait: DefId, name: &Ident, span: Span) -> Option<DefId> {
+        let found = self.checker.trait_members(r#trait, name.as_str());
+        let name: Box<str> = name.as_str().into();
+        let method = match *found {
+            [method] => method,
+            [] => {
+                self.fault(TypeFaultKind::UnknownItem { name }, span);
+                return None;
+            }
+            _ => {
+                self.fault(TypeFaultKind::AmbiguousMethod { name }, span);
+                return None;
+            }
+        };
+        if !self.checker.in_object(method) {
+            self.fault(TypeFaultKind::NotCallableOnDyn { name }, span);
+            return None;
+        }
+        let signature = self.signature(method, span)?;
+        if self.checker.names_this(&signature) {
+            self.unsupported(
+                "calling through `dyn` a method that names `This` (GRAMMAR does not say what it does)",
+                span,
+            );
+            return None;
         }
         Some(method)
     }
@@ -478,7 +512,7 @@ where
                 continue;
             }
             let parameter = &parameters[index];
-            self.coerce(variable, parameter.r#type, value_span);
+            let value = self.coerce_value(value, variable, parameter.r#type, value_span);
             matched.push(Argument {
                 index,
                 name: parameter.name.clone(),

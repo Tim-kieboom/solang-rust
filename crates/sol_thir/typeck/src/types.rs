@@ -7,7 +7,7 @@ use thir::{Type, TypeId};
 use utils::{collections::array::Arr, span::Span};
 use vocab::InternalType;
 
-use crate::Checker;
+use crate::{Checker, TypeFaultKind};
 
 /// How far the target of an alias is worked out.
 pub(crate) enum AliasState {
@@ -26,8 +26,14 @@ where
             TypeKind::Path(path) => return self.path_type(path, this),
             TypeKind::Ref { mutable, inner, .. } => Type::Reference {
                 mutable: *mutable,
-                inner: self.lower_type(inner, this),
+                inner: match &inner.kind {
+                    TypeKind::Dyn(bounds) => self.object_type(bounds, this, inner.span),
+                    _ => self.lower_type(inner, this),
+                },
             },
+            TypeKind::Pointer(inner) if matches!(inner.kind, TypeKind::Dyn(_)) => {
+                return self.unsupported_type("`*dyn`, which needs a heap,", written.span);
+            }
             TypeKind::Pointer(inner) => Type::Pointer(self.lower_type(inner, this)),
             TypeKind::Tuple(items) => Type::Tuple(Arr::from_vec(
                 items
@@ -72,7 +78,11 @@ where
                 return self.optional(inner, written.span);
             }
             TypeKind::View { .. } => return self.unsupported_type("a view type", written.span),
-            TypeKind::Dyn(_) => return self.unsupported_type("`dyn`", written.span),
+            // unsized, so only the pointee of a reference
+            TypeKind::Dyn(_) => {
+                self.report(TypeFaultKind::UnsizedValue, written.span);
+                return TypeId::ERROR;
+            }
             TypeKind::Opaque(_) => return self.unsupported_type("`impl` as a type", written.span),
             TypeKind::NamedTuple(_) => return self.unsupported_type("a named tuple", written.span),
             TypeKind::Infer => return self.unsupported_type("`_` in a signature", written.span),
@@ -188,10 +198,12 @@ where
 
     /// Whether `bound` is `?Sized`, the one maybe-bound.
     pub(crate) fn is_maybe_sized(&self, bound: &hir::Type) -> bool {
-        let TypeKind::Optional(inner) = &bound.kind else {
-            return false;
-        };
-        let TypeKind::Path(path) = &inner.kind else {
+        matches!(&bound.kind, TypeKind::Optional(inner) if self.is_sized(inner))
+    }
+
+    /// Whether `bound` is `Sized`.
+    pub(crate) fn is_sized(&self, bound: &hir::Type) -> bool {
+        let TypeKind::Path(path) = &bound.kind else {
             return false;
         };
         let Resolution::Definition(def) = path.resolution else {

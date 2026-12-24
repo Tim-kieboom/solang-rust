@@ -186,6 +186,12 @@ pub enum ExpressionKind {
     Dereference(ExpressionId),
     /// `T.(value)` that loses nothing; `T` is the type of the expression
     Cast(ExpressionId),
+    /// a reference made a reference to a trait object, which is the type of the node
+    Unsize {
+        operand: ExpressionId,
+        /// the methods the object has, whose table a program needs for the type of `operand`
+        methods: Arr<DefId>,
+    },
     /// `slice.len()`, the builtin length of a slice
     Length(ExpressionId),
     Return(Option<ExpressionId>),

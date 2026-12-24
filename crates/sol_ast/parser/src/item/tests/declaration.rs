@@ -399,3 +399,15 @@ fn type_declarations_fail() {
     fails("type Id uint", FaultTag::ExpectedExactToken);
     fails("type := uint", FaultTag::ExpectedIdent);
 }
+
+#[test]
+fn a_trait_method_can_bound_this() {
+    assert_eq!(
+        ok("trait T { take(this) where This: Sized }"),
+        ["(trait T [take(this) none])"]
+    );
+    assert_eq!(
+        ok("trait T { map<U>(this, f U) U where This: Sized, U: Clone }"),
+        ["(trait T [map(this, f:U) U])"]
+    );
+}

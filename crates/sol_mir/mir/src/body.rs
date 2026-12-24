@@ -113,6 +113,14 @@ pub enum Rvalue {
         mutable: Mutable,
         place: Place,
     },
+    /// `operand`, a reference to a `from`, as a value of the reference to a trait object `type`
+    Unsize {
+        operand: Operand,
+        from: TypeId,
+        r#type: TypeId,
+        /// the methods the object has
+        methods: Arr<DefId>,
+    },
     /// a struct value, with its fields in declaration order
     /// which variant the value of an enum is, as a `u32`: its position in the declaration
     Tag(Place),
@@ -154,6 +162,16 @@ impl Rvalue {
             Self::Tag(_) => {}
             Self::Aggregate { fields, .. } | Self::Variant { fields, .. } => {
                 map_operands(fields, map);
+            }
+            Self::Unsize {
+                operand,
+                from,
+                r#type,
+                ..
+            } => {
+                operand.map_types(map);
+                *from = map(*from);
+                *r#type = map(*r#type);
             }
             Self::Reference { .. } => (),
         }
@@ -323,6 +341,16 @@ impl Body {
                 terminator.kind.map_types(&mut map);
             }
         }
+    }
+
+    /// Every value of the body.
+    pub fn rvalues(&self) -> impl Iterator<Item = &Rvalue> {
+        self.blocks()
+            .flat_map(|(_, block)| block.statements.iter())
+            .filter_map(|statement| match &statement.kind {
+                StatementKind::Assign { value, .. } => Some(value),
+                _ => None,
+            })
     }
 
     /// Replaces what each call of the body runs.

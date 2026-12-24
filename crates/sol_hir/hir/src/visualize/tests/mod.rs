@@ -354,6 +354,7 @@ fn the_crate_printout_lists_items_in_definition_order() {
                     TypeKind::Path(Path::new(Resolution::Primitive(InternalType::Int), span())),
                     span(),
                 ),
+                this_bounds: Arr::new(),
                 contracts: Arr::new(),
                 body: Some(body.id()),
             })),

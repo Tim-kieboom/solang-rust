@@ -33,6 +33,8 @@ pub(crate) enum Shape {
     Array(ArrayKind),
     /// an associated type, of the type it holds
     Associated(DefId),
+    /// `dyn Trait`, which holds what its associated types are
+    Dyn(DefId, Arr<DefId>),
 }
 
 impl Shape {
@@ -49,6 +51,14 @@ impl Shape {
             Type::Tuple(items) => (Self::Tuple, items.iter().copied().collect()),
             Type::Array { kind, element } => (Self::Array(*kind), vec![*element]),
             Type::Associated { base, associated } => (Self::Associated(*associated), vec![*base]),
+            Type::Dyn {
+                r#trait,
+                associated,
+            } => {
+                let names = associated.iter().map(|(def, _)| *def).collect();
+                let types = associated.iter().map(|(_, it)| *it).collect();
+                (Self::Dyn(*r#trait, Arr::from_vec(names)), types)
+            }
         })
     }
 
@@ -70,6 +80,10 @@ impl Shape {
             Self::Array(kind) => Type::Array {
                 kind: *kind,
                 element: only(),
+            },
+            Self::Dyn(r#trait, associated) => Type::Dyn {
+                r#trait: *r#trait,
+                associated: Arr::from_vec(associated.iter().copied().zip(parts).collect()),
             },
             Self::Associated(associated) => Type::Associated {
                 base: only(),

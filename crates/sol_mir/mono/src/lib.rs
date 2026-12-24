@@ -10,9 +10,9 @@ pub use fault::{MonoFault, MonoFaultKind, MonoFaultTag};
 use std::collections::{BTreeMap, HashSet, VecDeque};
 
 use ast::CrateId;
-use collect::DefId;
+use collect::{DefId, DefKind};
 use faults::Faultable;
-use mir::{Body, FunctionRef, Mir};
+use mir::{Body, FunctionRef, Mir, Rvalue};
 use resolve::Crates;
 use thir::{Item, Shape, Shapes, Thir, Type, TypeId, TypeTable};
 use utils::{collections::array::Arr, span::Span, visualize::Writer};
@@ -35,6 +35,17 @@ pub struct Foreign {
     pub return_type: TypeId,
 }
 
+/// The methods of a trait object for one type that becomes it: what its second word stands for.
+#[derive(Debug, Clone)]
+pub struct VTable {
+    /// the type of the value
+    pub concrete: TypeId,
+    /// the `dyn Trait` it is
+    pub object: TypeId,
+    /// each method of the object, with what runs for the type
+    pub methods: Vec<(DefId, FunctionRef)>,
+}
+
 /// A program without type parameters.
 #[derive(Debug, Clone)]
 pub struct Program {
@@ -44,6 +55,9 @@ pub struct Program {
     shapes: BTreeMap<(DefId, Box<[TypeId]>), Shape>,
     /// every `extern "C"` declaration, also one that nothing calls
     foreign: BTreeMap<DefId, Foreign>,
+    vtables: Vec<VTable>,
+    /// the calls that go through the table of the object they are made on
+    virtual_calls: HashSet<FunctionRef>,
 }
 
 impl Program {
@@ -63,6 +77,24 @@ impl Program {
     /// Every body, in definition order and then by type arguments.
     pub fn bodies(&self) -> impl Iterator<Item = (&FunctionRef, &Body)> {
         self.bodies.iter()
+    }
+
+    /// The tables, in the order an object names them.
+    pub fn vtables(&self) -> &[VTable] {
+        &self.vtables
+    }
+
+    /// Which table an object `object` of a value of `concrete` has.
+    pub fn vtable_of(&self, concrete: TypeId, object: TypeId) -> Option<usize> {
+        self.vtables
+            .iter()
+            .position(|table| table.concrete == concrete && table.object == object)
+    }
+
+    /// Whether the call of `function` runs what the table of its object says: the object is the last type
+    /// argument, `This`.
+    pub fn is_virtual(&self, function: &FunctionRef) -> bool {
+        self.virtual_calls.contains(function)
     }
 
     pub fn foreign(&self, function: DefId) -> Option<&Foreign> {
@@ -97,6 +129,8 @@ pub fn monomorphize(
             bodies: BTreeMap::new(),
             shapes: BTreeMap::new(),
             foreign: BTreeMap::new(),
+            vtables: Vec::new(),
+            virtual_calls: HashSet::new(),
         },
         instances: Vec::new(),
         functions: HashSet::new(),
@@ -231,16 +265,83 @@ impl<'a> Builder<'a> {
         let table = source.mir.types();
         body.map_types(|r#type| self.translate(table, r#type, &function.generics, Some(index)));
         let mut calls = Vec::new();
+        let mut virtual_calls = Vec::new();
         body.map_calls(|callee, span| {
+            if self.through_object(callee) {
+                virtual_calls.push(callee.clone());
+                return;
+            }
             if let Some(implemented) = self.implemented(callee) {
                 *callee = implemented;
             }
             calls.push((callee.clone(), span));
         });
+        self.program.virtual_calls.extend(virtual_calls);
+        self.vtables(&body, index);
         for (callee, span) in calls {
             self.function(callee, Some(index), span);
         }
         self.program.bodies.insert(function, body);
+    }
+
+    /// Whether `callee` is a method of a trait called on an object of it.
+    fn through_object(&self, callee: &FunctionRef) -> bool {
+        let of_object = callee
+            .generics
+            .last()
+            .is_some_and(|this| matches!(self.program.types.get(*this), Type::Dyn { .. }));
+        let parent = self
+            .crates
+            .definition(callee.function)
+            .and_then(|method| self.crates.definition(method.parent()?));
+        // a default value of a parameter is a body like any other
+        callee.default.is_none()
+            && of_object
+            && parent.is_some_and(|parent| parent.kind() == DefKind::Trait)
+    }
+
+    /// A table for each type that `body` makes an object of, and the methods it names.
+    fn vtables(&mut self, body: &Body, index: usize) {
+        for value in body.rvalues() {
+            let Rvalue::Unsize {
+                from,
+                r#type,
+                methods,
+                ..
+            } = value
+            else {
+                continue;
+            };
+            let Type::Reference { inner: object, .. } = self.program.types.get(*r#type) else {
+                continue;
+            };
+            let (concrete, object) = (*from, *object);
+            // an object that is upcast keeps its table, which has all the methods of the supertrait
+            if matches!(self.program.types.get(concrete), Type::Dyn { .. })
+                || self.program.vtable_of(concrete, object).is_some()
+            {
+                continue;
+            }
+            let span = self.instances[index].span;
+            let methods = methods
+                .iter()
+                .map(|&method| {
+                    let declared = FunctionRef {
+                        function: method,
+                        generics: Box::new([concrete]),
+                        default: None,
+                    };
+                    let run = self.implemented(&declared).unwrap_or(declared);
+                    self.function(run.clone(), Some(index), span);
+                    (method, run)
+                })
+                .collect();
+            self.program.vtables.push(VTable {
+                concrete,
+                object,
+                methods,
+            });
+        }
     }
 
     /// The method of an impl that a call of a trait's method runs: that of the impl for `This`, the last of
@@ -281,6 +382,13 @@ impl<'a> Builder<'a> {
 
     /// The type that the impl for `base` gives for the associated type `associated`.
     fn associated(&mut self, base: TypeId, associated: DefId, parent: Option<usize>) -> TypeId {
+        if let Type::Dyn {
+            associated: fixed, ..
+        } = self.program.types.get(base)
+        {
+            let fixed = fixed.iter().find(|(it, _)| *it == associated);
+            return fixed.map_or(TypeId::ERROR, |(_, given)| *given);
+        }
         let sources = self.sources;
         for source in sources {
             for implementation in source.thir.implementations() {
@@ -345,6 +453,20 @@ impl<'a> Builder<'a> {
             (Type::Pointer(inner), Type::Pointer(target))
             | (Type::RawPointer(inner), Type::RawPointer(target)) => all(&[*inner], &[*target]),
             (Type::Tuple(items), Type::Tuple(others)) => all(items, others),
+            (
+                Type::Dyn {
+                    r#trait,
+                    associated,
+                },
+                Type::Dyn {
+                    r#trait: other,
+                    associated: others,
+                },
+            ) => {
+                let types: Vec<_> = associated.iter().map(|(_, it)| *it).collect();
+                let other_types: Vec<_> = others.iter().map(|(_, it)| *it).collect();
+                r#trait == other && all(&types, &other_types)
+            }
             (
                 Type::Array { kind, element },
                 Type::Array {
@@ -439,6 +561,18 @@ impl<'a> Builder<'a> {
             Type::Array { kind, element } => Type::Array {
                 kind: *kind,
                 element: part(self, *element),
+            },
+            Type::Dyn {
+                r#trait,
+                associated,
+            } => Type::Dyn {
+                r#trait: *r#trait,
+                associated: Arr::from_vec(
+                    associated
+                        .iter()
+                        .map(|&(def, r#type)| (def, part(self, r#type)))
+                        .collect(),
+                ),
             },
         };
         self.program.types.intern(translated)

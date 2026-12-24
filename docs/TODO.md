@@ -102,6 +102,10 @@ Implicit impls (GRAMMAR 5.14) are slice 4, so a type here writes `impl PartialEq
 - [ ] **10. Trait objects** (GRAMMAR 5.18, decided with the user to be in this slice): `&dyn Trait` and `&mut dyn Trait`, coercion where the
   expected type names it, upcasting to a supertrait, vtables in the MIR, layout and interpreter; `NotCallableOnDyn`, `NotObjectSafe`,
   `UnspecifiedAssocType`, `UnsizedByValue`. `*dyn` and `Rc<dyn ..>` need a heap and are not in this slice.
+  (Built: all of the above but `NotObjectSafe`, with `UnsizedValue` for a `dyn` that is not behind a reference; `where This: Sized` in the
+  parser and HIR, written in `std.ops` and `std.iter`. Open: `dyn A + B` and marker bounds; associated constants are not parsed, so no
+  trait can be `NotObjectSafe` yet; a method that names `This` (see the design questions); a field initialiser is coerced like an argument
+  but has no test, as view structs are not typed.)
 - [ ] **11. Printing through `Display`:** `Sink`, `Formatter` (a view struct, typed without borrow checking), `Display` impls for the
   primitives and `&str` in `std`; `println(value impl Display)`, `print` and `eprintln` through a console sink (the host `write` takes
   the error stream too). `printInt` goes. `toString`, `pad` and f-strings stay stubs: they build an owned `str`, which needs a heap.
@@ -155,6 +159,10 @@ Not in this slice: `Deref`, `impl Trait` as a return type, implicit impls, `cons
 
 - GRAMMAR names no fault for a type that does not implement a bound of the type parameter it takes the place of, or a supertrait that an
   impl's type does not implement; both are `NotYetSupported` for now.
+
+- GRAMMAR 5.18 does not say whether a method that names `This` beyond its receiver (`eq(&this, other &This)`, `self(&this) &This`) is in a
+  trait object. Calling one through `dyn` is `NotYetSupported`. No fault name either for a type without the impl that is made an object, or
+  for a `where This:` bound other than `Sized`.
 
 - GRAMMAR 5.18 names the fault for impls that can overlap `OverlappingImpls`, 5.26 names it `OverlappingImpl`. The compiler uses `OverlappingImpl`.
 - GRAMMAR 5.15 (O143) binds an operator by its token, but prefix `-` (`Neg`) and binary `-` (`Sub`) have the same one. Which text binds

@@ -153,6 +153,14 @@ fn generics_and_bounds() {
 }
 
 #[test]
+fn a_free_function_has_no_this_to_bound() {
+    fails_function(
+        "make() where This: Sized {}",
+        FaultTag::UnknownGenericParameter,
+    );
+}
+
+#[test]
 fn where_clauses_add_bounds_to_the_generic() {
     assert_eq!(
         ok_function("add<T>(a T) T where T: Display => a"),

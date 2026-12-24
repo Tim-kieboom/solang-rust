@@ -76,6 +76,8 @@ pub struct Function {
     pub generics: Generics,
     pub parameters: Arr<Parameter>,
     pub return_type: Type,
+    /// `where This: Sized`: the bounds a method puts on the type it is of
+    pub this_bounds: Arr<Type>,
     pub contracts: Arr<Contract>,
     /// `None` for a trait method without a default and for a foreign function
     pub body: Option<BodyId>,

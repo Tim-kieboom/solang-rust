@@ -82,7 +82,7 @@ fn single<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     };
     declaration.traits = Arr::from_vec(vec![ty(parser)?]);
     if parser.cursor().at(&TokenKind::Keyword(Keyword::Where)) {
-        where_clause(parser, &mut generics)?;
+        where_clause(parser, &mut generics, None)?;
     }
 
     declaration.generics = Arr::from_vec(generics);

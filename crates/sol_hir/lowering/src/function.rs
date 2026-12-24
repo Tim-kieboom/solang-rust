@@ -143,6 +143,7 @@ impl<'c, 'a> Lowerer<'c, 'a> {
                 .collect(),
         );
         let return_type = self.lower_type(&signature.return_type);
+        let this_bounds = self.types(&signature.this_bounds);
         let contracts = Arr::from_vec(
             signature
                 .contracts
@@ -173,6 +174,7 @@ impl<'c, 'a> Lowerer<'c, 'a> {
             generics,
             parameters,
             return_type,
+            this_bounds,
             contracts,
             body,
             foreign: None,

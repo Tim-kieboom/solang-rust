@@ -79,6 +79,10 @@ impl Visualizer<'_> {
         self.parameters(this, &function.parameters);
         self.write(" ");
         self.ty(&function.return_type);
+        for (index, bound) in function.this_bounds.iter().enumerate() {
+            self.write(if index == 0 { " where This: " } else { " + " });
+            self.ty(bound);
+        }
         for contract in function.contracts.iter() {
             self.newline();
             self.write(match contract.kind {

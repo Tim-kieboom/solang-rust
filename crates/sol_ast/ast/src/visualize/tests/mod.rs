@@ -165,6 +165,7 @@ fn function_with_visibility(
     let body = b.body(body);
     let id = b.krate.functions.alloc(Function {
         signature: InnerFunctionSignature {
+            this_bounds: Arr::new(),
             contracts: Arr::new(),
             span: Span::new_error(),
             attributes: Arr::new(),

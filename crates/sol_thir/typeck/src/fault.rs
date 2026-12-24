@@ -11,6 +11,14 @@ define_tagged_enum! {
         MissingTraitMethod { name: Box<str> },
         #[error("another impl of the trait is for this type too")]
         OverlappingImpl,
+        #[error("`{name}` cannot be called through a trait object")]
+        NotCallableOnDyn { name: Box<str> },
+        #[error("`This` may be unsized here: a method that takes or gives it by value says `where This: Sized`")]
+        UnsizedByValue,
+        #[error("the `dyn` type does not say what `{name}` is")]
+        UnspecifiedAssocType { name: Box<str> },
+        #[error("a value of an unsized type, which lives only behind a pointer")]
+        UnsizedValue,
         #[error("an associated type has no default")]
         AssocTypeDefault,
         #[error("a name cannot be bound by `is not`")]

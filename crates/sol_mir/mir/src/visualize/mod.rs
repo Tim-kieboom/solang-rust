@@ -152,6 +152,15 @@ impl Printer<'_> {
                 self.operand(slice);
                 self.write(".len()");
             }
+            Rvalue::Unsize {
+                operand, r#type, ..
+            } => {
+                self.write("<");
+                self.ty(*r#type);
+                self.write(">.(");
+                self.operand(operand);
+                self.write(")");
+            }
             Rvalue::Cast { operand, r#type } => {
                 self.ty(*r#type);
                 self.write(".(");

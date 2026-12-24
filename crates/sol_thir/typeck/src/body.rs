@@ -3,6 +3,7 @@
 
 mod call;
 mod cast;
+mod coerce;
 mod exhaustive;
 mod flow;
 mod generics;
@@ -123,10 +124,14 @@ where
         }
 
         let (value, variable) = checker.expression(source.value());
-        if let Some(expected) = context.expected {
-            let expected = checker.inference.known(expected);
-            checker.coerce(variable, expected, source.expression(source.value()).span);
-        }
+        let value = match context.expected {
+            Some(expected) => {
+                let expected = checker.inference.known(expected);
+                let span = source.expression(source.value()).span;
+                checker.coerce_value(value, variable, expected, span)
+            }
+            None => value,
+        };
         checker.body.set_value(value);
         checker.finish(variable)
     }
@@ -690,7 +695,13 @@ where
             }
         };
         let expected = self.inference.known(returns);
-        self.coerce(variable, expected, value_span);
+        let value = match value {
+            Some(value) => Some(self.coerce_value(value, variable, expected, value_span)),
+            None => {
+                self.coerce(variable, expected, value_span);
+                None
+            }
+        };
         let never = self.primitive(InternalType::Never);
         self.typed(ExpressionKind::Return(value), span, never)
     }
@@ -718,7 +729,7 @@ where
         written: Option<&hir::Type>,
         initializer: hir::ExpressionId,
     ) -> Option<Statement> {
-        let (initializer, mut variable) = self.expression(initializer);
+        let (mut initializer, mut variable) = self.expression(initializer);
         if let Some(written) = written
             && written.kind != hir::TypeKind::Infer
         {
@@ -726,7 +737,7 @@ where
             let declared = self.checker.lower_type(written, receiver);
             let declared = self.inference.known(declared);
             let span = self.body.expression(initializer).span;
-            self.coerce(variable, declared, span);
+            initializer = self.coerce_value(initializer, variable, declared, span);
             variable = declared;
         }
 

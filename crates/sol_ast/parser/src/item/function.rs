@@ -151,8 +151,11 @@ pub(crate) fn signature_rest<'source, 'sinks, P: StatementHost<'source, 'sinks>>
         TypeNodeKind::Internal(InternalType::None).at(name.span)
     };
 
+    let mut this_bounds = Vec::new();
     if parser.cursor().at(&TokenKind::Keyword(Keyword::Where)) {
-        where_clause(parser, &mut generics)?;
+        // only a method has a `This` to bound
+        let this = receiver.is_some().then_some(&mut this_bounds);
+        where_clause(parser, &mut generics, this)?;
     }
 
     let contracts = contracts(parser)?;
@@ -172,6 +175,7 @@ pub(crate) fn signature_rest<'source, 'sinks, P: StatementHost<'source, 'sinks>>
         generics: Arr::from_vec(generics),
         parameters: Arr::from_vec(parameters),
         return_type,
+        this_bounds: Arr::from_vec(this_bounds),
         contracts: Arr::from_vec(contracts),
         visibility,
     })
@@ -324,10 +328,12 @@ pub(crate) fn generics_definition<'source, 'sinks, P: StatementHost<'source, 'si
     Ok(generics)
 }
 
-/// `where T: A + B, U: C` at the current `where`. The bounds are added to the generic of that name.
+/// `where T: A + B, U: C` at the current `where`. The bounds are added to the generic of that name, those of
+/// `This` to `this`, which is there in a method.
 pub(crate) fn where_clause<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     parser: &mut P,
     generics: &mut [Generic],
+    mut this: Option<&mut Vec<TypeNode>>,
 ) -> AbortResult<()> {
     parser.cursor().bump_keyword(Keyword::Where);
     loop {
@@ -336,29 +342,36 @@ pub(crate) fn where_clause<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
         expect_symbol(parser.cursor(), Symbol::Colon)?;
         let (new_generics, new_lifetimes) = bounds(parser)?;
 
-        let Some(generic) = generics
-            .iter_mut()
-            .flat_map(|generic| match generic {
-                Generic::Type(ty) if ty.name.as_str() == name.as_str() => Some(ty),
-                _ => None,
-            })
-            .next()
-        else {
-            let kind = FaultKind::UnknownGenericParameter(name.as_str().into());
-            return Err(fault_at(parser.cursor(), kind, name_span));
-        };
+        match this.as_deref_mut() {
+            Some(this) if is_this_type(&TokenKind::Ident(name.clone())) => {
+                this.extend(new_generics)
+            }
+            _ => {
+                let Some(generic) = generics
+                    .iter_mut()
+                    .flat_map(|generic| match generic {
+                        Generic::Type(ty) if ty.name.as_str() == name.as_str() => Some(ty),
+                        _ => None,
+                    })
+                    .next()
+                else {
+                    let kind = FaultKind::UnknownGenericParameter(name.as_str().into());
+                    return Err(fault_at(parser.cursor(), kind, name_span));
+                };
 
-        if !new_generics.is_empty() {
-            let mut all_generics: Vec<TypeNode> = generic.bounds.iter().cloned().collect();
-            all_generics.extend(new_generics);
-            generic.bounds = Arr::from_vec(all_generics);
-        }
+                if !new_generics.is_empty() {
+                    let mut all_generics: Vec<TypeNode> = generic.bounds.iter().cloned().collect();
+                    all_generics.extend(new_generics);
+                    generic.bounds = Arr::from_vec(all_generics);
+                }
 
-        if !new_lifetimes.is_empty() {
-            let mut all_lifetimes: Vec<Lifetime> =
-                generic.lifetime_bounds.iter().cloned().collect();
-            all_lifetimes.extend(new_lifetimes);
-            generic.lifetime_bounds = Arr::from_vec(all_lifetimes);
+                if !new_lifetimes.is_empty() {
+                    let mut all_lifetimes: Vec<Lifetime> =
+                        generic.lifetime_bounds.iter().cloned().collect();
+                    all_lifetimes.extend(new_lifetimes);
+                    generic.lifetime_bounds = Arr::from_vec(all_lifetimes);
+                }
+            }
         }
 
         let cursor = parser.cursor();
@@ -668,6 +681,7 @@ fn cast_rest<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
         generics: Arr::from_vec(vec![]),
         parameters: Arr::from_vec(parameters),
         return_type: receiver,
+        this_bounds: Arr::new(),
         contracts: Arr::new(),
         visibility,
     };

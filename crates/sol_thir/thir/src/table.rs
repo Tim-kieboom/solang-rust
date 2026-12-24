@@ -53,6 +53,7 @@ impl TypeTable {
             Type::Tuple(items) => items.iter().any(part),
             Type::Array { element, .. } => part(element),
             Type::Associated { base, .. } => part(base),
+            Type::Dyn { associated, .. } => associated.iter().any(|(_, it)| part(it)),
             Type::Primitive(_) | Type::Error => false,
         }
     }

@@ -255,6 +255,13 @@ where
             return r#type;
         };
         let (base, associated) = (*base, *associated);
+        if let Type::Dyn {
+            associated: fixed, ..
+        } = self.thir.types().get(base)
+        {
+            let fixed = fixed.iter().find(|(it, _)| *it == associated);
+            return fixed.map_or(r#type, |(_, given)| *given);
+        }
         if matches!(self.thir.types().get(base), Type::Parameter { .. })
             || self.normalizing >= DEPTH_LIMIT
         {
@@ -315,7 +322,7 @@ where
     }
 
     /// `traits` and their supertraits, each once.
-    fn with_supertraits(&self, traits: &[DefId]) -> Vec<DefId> {
+    pub(crate) fn with_supertraits(&self, traits: &[DefId]) -> Vec<DefId> {
         let mut found = traits.to_vec();
         let mut next = 0;
         while let Some(&r#trait) = found.get(next) {
@@ -349,10 +356,27 @@ where
             .collect()
     }
 
+    /// The methods called `name` of `r#trait` and its supertraits.
+    pub(crate) fn trait_members(&self, r#trait: DefId, name: &str) -> Vec<DefId> {
+        self.with_supertraits(&[r#trait])
+            .into_iter()
+            .filter_map(|r#trait| match &self.item_of(r#trait)?.kind {
+                ItemKind::Trait(declaration) => self.member_named(&declaration.methods, name),
+                _ => None,
+            })
+            .collect()
+    }
+
     /// Whether `r#type` implements `r#trait`: a bound says so, or an impl.
     pub(crate) fn satisfies(&mut self, r#type: TypeId, r#trait: DefId) -> bool {
         if r#type == TypeId::ERROR {
             return true;
+        }
+        if let Type::Dyn { r#trait: of, .. } = self.thir.types().get(r#type) {
+            let of = *of;
+            if self.with_supertraits(&[of]).contains(&r#trait) {
+                return true;
+            }
         }
         if let Type::Parameter { index, .. } = self.thir.types().get(r#type)
             && let Some(bounds) = self.bounds.get(*index as usize)
@@ -496,6 +520,7 @@ where
         }
         for method in &*declaration.methods {
             self.member_item(*method);
+            self.unsized_by_value(*method);
         }
     }
 

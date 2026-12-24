@@ -111,6 +111,10 @@ impl<'a> Visualizer<'a> {
         }
         self.write(") ");
         self.ty(&signature.return_type);
+        if !signature.this_bounds.is_empty() {
+            self.write(" where This");
+            self.bounds(&signature.this_bounds, &[]);
+        }
     }
 }
 

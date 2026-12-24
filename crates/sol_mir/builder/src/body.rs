@@ -348,6 +348,19 @@ impl<'a> Builder<'a> {
                 let value = Rvalue::Length(self.operand(*slice)?);
                 self.assign(place, value, span);
             }
+            ExpressionKind::Unsize { operand, methods } => {
+                let found = self.checked(*operand)?.r#type;
+                let &Type::Reference { inner: from, .. } = self.thir.types().get(found) else {
+                    return Err(Stop::Unsupported);
+                };
+                let value = Rvalue::Unsize {
+                    operand: self.operand(*operand)?,
+                    from,
+                    r#type,
+                    methods: methods.clone(),
+                };
+                self.assign(place, value, span);
+            }
             ExpressionKind::Cast(operand) => {
                 let value = Rvalue::Cast {
                     operand: self.operand(*operand)?,

@@ -6,7 +6,7 @@ pub trait Iterator {
 }
 
 pub trait IntoIterator<T> {
-    intoIter(this) impl Iterator<Item = T>
+    intoIter(this) impl Iterator<Item = T> where This: Sized
 }
 
 pub trait Len {

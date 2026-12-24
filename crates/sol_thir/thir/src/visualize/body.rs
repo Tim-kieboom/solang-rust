@@ -107,6 +107,13 @@ impl Printer<'_> {
                 self.target(body, *slice);
                 self.write(".len()");
             }
+            ExpressionKind::Unsize { operand, .. } => {
+                self.write("<");
+                self.ty(expression.r#type);
+                self.write(">.(");
+                self.expression(body, *operand);
+                self.write(")");
+            }
             ExpressionKind::Cast(operand) => {
                 // a type that starts with `&` is written in angle brackets (GRAMMAR 2.4)
                 let bracketed = matches!(self.types.get(expression.r#type), Type::Reference { .. });

@@ -102,6 +102,8 @@ pub struct InnerFunctionSignature {
     pub generics: Arr<Generic>,
     pub parameters: Arr<Parameter>,
     pub return_type: TypeNode,
+    /// `where This: Sized`: the bounds a method puts on the type it is of
+    pub this_bounds: Arr<TypeNode>,
     /// `requires` / `ensures` clauses in front of the body (GRAMMAR 10.2, a proposal)
     pub contracts: Arr<Contract>,
     pub visibility: Visibility,

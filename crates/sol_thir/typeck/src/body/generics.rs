@@ -133,7 +133,7 @@ where
                 Type::Array {
                     kind: ArrayKind::Unsized,
                     ..
-                }
+                } | Type::Dyn { .. }
             );
             if unsized_type && bounds.size == thir::Size::Sized {
                 self.fault(
