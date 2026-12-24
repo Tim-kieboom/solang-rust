@@ -1,0 +1,134 @@
+//! Places, struct literals and the default values that fill what a literal or a call leaves out.
+
+use collect::DefId;
+use mir::{Operand, Place, Projection, Rvalue};
+use thir::{Argument, ExpressionId, ExpressionKind, Item, StructBase, TypeId};
+use utils::collections::array::Arr;
+
+use crate::{
+    body::{Builder, Lowered, Stop},
+    operator::negated,
+};
+
+impl Builder<'_> {
+    /// The place `id` is in. A value that is in none is written to a temporary.
+    pub(crate) fn place_of(&mut self, id: ExpressionId) -> Lowered<Place> {
+        let source = self.source;
+        let r#type = self.checked(id)?.r#type;
+        match &source.expression(id).kind {
+            ExpressionKind::Local(local) => self.local_place(*local),
+            ExpressionKind::This => self.this.map(Place::local).ok_or(Stop::Unsupported),
+            ExpressionKind::Field {
+                target,
+                index,
+                name,
+            } => {
+                let mut place = self.place_of(*target)?;
+                place.projections.push(Projection::Field {
+                    index: *index,
+                    name: name.clone(),
+                });
+                Ok(place)
+            }
+            ExpressionKind::Dereference(operand) => {
+                let mut place = self.place_of(*operand)?;
+                place.projections.push(Projection::Dereference);
+                Ok(place)
+            }
+            _ => {
+                let temporary = Place::local(self.temporary(r#type));
+                self.write_into(temporary.clone(), id)?;
+                Ok(temporary)
+            }
+        }
+    }
+
+    /// A struct literal: the listed fields in the order they are written, then `..value`.
+    pub(crate) fn aggregate(
+        &mut self,
+        r#struct: DefId,
+        fields: &[Argument],
+        base: Option<StructBase>,
+    ) -> Lowered<Rvalue> {
+        // only the structs of this crate are in the THIR
+        let Some(Item::Struct(declaration)) = self.thir.item(r#struct) else {
+            return Err(Stop::Unsupported);
+        };
+
+        let mut values: Vec<_> = fields.iter().map(|field| field.value).collect();
+        if let Some(StructBase::Value(base)) = base {
+            values.push(base);
+        }
+        let mut operands = self.operands(&values)?.into_iter();
+
+        let mut given: Vec<Option<Operand>> = vec![None; declaration.fields.len()];
+        for (field, operand) in fields.iter().zip(operands.by_ref()) {
+            *given.get_mut(field.index).ok_or(Stop::Unsupported)? = Some(operand);
+        }
+        let base = match operands.next() {
+            Some(Operand::Copy(place)) => Some(place),
+            Some(Operand::Constant(_)) => return Err(Stop::Unsupported),
+            None => None,
+        };
+
+        let mut values = Vec::with_capacity(given.len());
+        for (index, (operand, field)) in given.into_iter().zip(&declaration.fields).enumerate() {
+            values.push(match (operand, &base) {
+                (Some(operand), _) => operand,
+                (None, Some(base)) => {
+                    let mut place = base.clone();
+                    place.projections.push(Projection::Field {
+                        index,
+                        name: field.name.clone(),
+                    });
+                    Operand::Copy(place)
+                }
+                (None, None) => self.default_value(r#struct, index)?,
+            });
+        }
+        Ok(Rvalue::Aggregate {
+            r#struct,
+            fields: Arr::from_vec(values),
+        })
+    }
+
+    /// The default value of a parameter or field, evaluated where it is left out: after the written values,
+    /// those left out in declaration order.
+    pub(crate) fn default_value(&mut self, def: DefId, position: usize) -> Lowered<Operand> {
+        let thir = self.thir;
+        let default = thir.default_value(def, position).ok_or(Stop::Unsupported)?;
+        let value = default.value().ok_or(Stop::Unsupported)?;
+        let expression = default.expression(value);
+        if expression.r#type == TypeId::ERROR {
+            return Err(Stop::Unsupported);
+        }
+        if let Some(constant) = self.constant(default, expression) {
+            return Ok(constant);
+        }
+        // a default that needs itself would be written out without end
+        if self.defaults.contains(&(def, position)) {
+            return Err(Stop::Unsupported);
+        }
+        let temporary = Place::local(self.temporary(expression.r#type));
+        self.defaults.push((def, position));
+        let result = self.inline(default, temporary.clone(), value);
+        self.defaults.pop();
+        result?;
+        Ok(Operand::Copy(temporary))
+    }
+
+    /// The value of `expression` of `source`, when it needs no code.
+    fn constant(&self, source: &thir::Body, expression: &thir::Expression) -> Option<Operand> {
+        match &expression.kind {
+            ExpressionKind::Unit => Some(self.unit_of(expression.r#type)),
+            ExpressionKind::Literal(literal) => {
+                Some(self.literal(literal.clone(), expression.r#type))
+            }
+            ExpressionKind::Unary {
+                operator, operand, ..
+            } => negated(self.thir, source, *operator, *operand, expression.r#type)
+                .map(Operand::Constant),
+            _ => None,
+        }
+    }
+}

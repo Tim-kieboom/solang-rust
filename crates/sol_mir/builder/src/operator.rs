@@ -3,7 +3,7 @@
 
 use ast::{BinaryOperatorKind, UnaryOperatorKind};
 use mir::{AssertKind, Constant, ConstantKind, Operand, Place, Rvalue, TerminatorKind, Unwind};
-use thir::{ExpressionId, ExpressionKind, Type, TypeId};
+use thir::{ExpressionId, ExpressionKind, Thir, Type, TypeId};
 use utils::span::Span;
 use vocab::{InternalType, Literal, NumberValue, SuffixedNumber};
 
@@ -25,7 +25,7 @@ impl Builder<'_> {
         r#type: TypeId,
         span: Span,
     ) -> Lowered<Rvalue> {
-        if let Some(constant) = self.negated(operator, operand, r#type) {
+        if let Some(constant) = negated(self.thir, self.source, operator, operand, r#type) {
             return Ok(Rvalue::Use(Operand::Constant(constant)));
         }
         let operand = self.operand(operand)?;
@@ -42,38 +42,9 @@ impl Builder<'_> {
         match expression.kind {
             ExpressionKind::Unary {
                 operator, operand, ..
-            } => self.negated(operator, operand, expression.r#type),
+            } => negated(self.thir, self.source, operator, operand, expression.r#type),
             _ => None,
         }
-    }
-
-    /// `-128i8` is a value of its type, though `128i8` is not: a negated number is one constant.
-    fn negated(
-        &self,
-        operator: UnaryOperatorKind,
-        operand: ExpressionId,
-        r#type: TypeId,
-    ) -> Option<Constant> {
-        if operator != UnaryOperatorKind::Negative {
-            return None;
-        }
-        let ExpressionKind::Literal(literal) = &self.source.expression(operand).kind else {
-            return None;
-        };
-        let Type::Primitive(suffix) = *self.thir.types().get(r#type) else {
-            return None;
-        };
-        let value = match literal {
-            Literal::Int(value) => NumberValue::Int(-i128::from(*value)),
-            Literal::Uint(value) => NumberValue::Int(0i128.checked_sub_unsigned(*value)?),
-            Literal::Float(value) => NumberValue::Float(-value),
-            _ => return None,
-        };
-        let literal = Literal::Suffixed(SuffixedNumber { value, suffix });
-        Some(Constant {
-            kind: ConstantKind::Literal(literal),
-            r#type,
-        })
     }
 
     pub(crate) fn binary(
@@ -199,4 +170,35 @@ impl Builder<'_> {
             _ => Numeric::Other,
         }
     }
+}
+
+/// The constant that `operator operand` is, when it is a `-` before a number of `source`. `-128i8` is a
+/// value of its type, though `128i8` is not, so a negated number is one constant.
+pub(crate) fn negated(
+    thir: &Thir,
+    source: &thir::Body,
+    operator: UnaryOperatorKind,
+    operand: ExpressionId,
+    r#type: TypeId,
+) -> Option<Constant> {
+    if operator != UnaryOperatorKind::Negative {
+        return None;
+    }
+    let ExpressionKind::Literal(literal) = &source.expression(operand).kind else {
+        return None;
+    };
+    let Type::Primitive(suffix) = *thir.types().get(r#type) else {
+        return None;
+    };
+    let value = match literal {
+        Literal::Int(value) => NumberValue::Int(-i128::from(*value)),
+        Literal::Uint(value) => NumberValue::Int(0i128.checked_sub_unsigned(*value)?),
+        Literal::Float(value) => NumberValue::Float(-value),
+        _ => return None,
+    };
+    let literal = Literal::Suffixed(SuffixedNumber { value, suffix });
+    Some(Constant {
+        kind: ConstantKind::Literal(literal),
+        r#type,
+    })
 }

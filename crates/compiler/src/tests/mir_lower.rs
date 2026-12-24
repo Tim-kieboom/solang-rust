@@ -1,5 +1,6 @@
 //! THIR to MIR, end to end: source in, the printed MIR out. Operators with the checks of GRAMMAR 5.15,
-//! assignments, calls and control flow (GRAMMAR 5.4 to 5.6), with `match` on literals.
+//! assignments, calls and control flow (GRAMMAR 5.4 to 5.6), with `match` on literals, structs, methods and
+//! parameter defaults (GRAMMAR 5.7, 5.38).
 
 use crate::tests::typeck_items::compiled;
 
@@ -18,7 +19,7 @@ fn assert_mir(source: &str, expected: &str) {
 fn an_addition_is_checked_for_overflow() {
     assert_mir(
         r#"add(a int, b int) int => a + b"#,
-        r#"add => {
+        r#"'add: {
     _0 int
     _1 int                                  // a
     _2 int                                  // b
@@ -43,7 +44,7 @@ fn a_signed_division_is_checked_for_zero_and_overflow() {
     c := a * b
     c / b
 }"#,
-        r#"f => {
+        r#"'f: {
     _0 int
     _1 int                                  // a
     _2 int                                  // b
@@ -77,7 +78,7 @@ fn a_signed_division_is_checked_for_zero_and_overflow() {
 fn an_unsigned_remainder_is_only_checked_for_zero() {
     assert_mir(
         r#"f(a uint, b uint) uint => a % b"#,
-        r#"f => {
+        r#"'f: {
     _0 uint
     _1 uint                                 // a
     _2 uint                                 // b
@@ -99,7 +100,7 @@ fn an_unsigned_remainder_is_only_checked_for_zero() {
 fn floats_and_comparisons_have_no_checks() {
     assert_mir(
         r#"f(a f64, b f64) bool => a / b < a"#,
-        r#"f => {
+        r#"'f: {
     _0 bool
     _1 f64                                  // a
     _2 f64                                  // b
@@ -124,7 +125,7 @@ fn negations_and_shifts() {
     e := !true
     c << b
 }"#,
-        r#"f => {
+        r#"'f: {
     _0 int
     _1 int                                  // a
     _2 int                                  // b
@@ -162,7 +163,7 @@ fn assignments_write_their_place() {
     x += a
     _ := a
 }"#,
-        r#"f => {
+        r#"'f: {
     _0 none
     _1 int                                  // a
     mut _2 int                              // x
@@ -188,7 +189,7 @@ fn arguments_go_to_their_parameters() {
     assert_mir(
         r#"keep(a int, b int) int => a
 f(x int) int => keep(b: x, a: keep(x, 1))"#,
-        r#"keep => {
+        r#"'keep: {
     _0 int
     _1 int                                  // a
     _2 int                                  // b
@@ -197,7 +198,7 @@ f(x int) int => keep(b: x, a: keep(x, 1))"#,
         return
     }
 }
-f => {
+'f: {
     _0 int
     _1 int                                  // x
     _2 int
@@ -226,7 +227,7 @@ fn an_operand_is_read_before_what_comes_after_it() {
         x
     }
 }"#,
-        r#"f => {
+        r#"'f: {
     _0 int
     _1 int                                  // a
     mut _2 int                              // x
@@ -256,7 +257,7 @@ fn a_body_that_cannot_be_lowered_is_left_out() {
         r#"branches(a &str) int => match a { "a" => 1, _ => 2 }
 one() int => 1
 unknown() int => nope()"#,
-        r#"one => {
+        r#"'one: {
     _0 int
     bb0: {
         _0 = 1int
@@ -271,7 +272,7 @@ unknown() int => nope()"#,
 fn both_branches_of_an_if_write_its_value() {
     assert_mir(
         r#"f(c bool) int => if c { 1 } else { 2 }"#,
-        r#"f => {
+        r#"'f: {
     _0 int
     _1 bool                                 // c
     bb0: {
@@ -301,7 +302,7 @@ fn an_if_without_else_goes_on_when_false() {
     if c { x = 1 }
     x = 2
 }"#,
-        r#"f => {
+        r#"'f: {
     _0 none
     _1 bool                                 // c
     mut _2 int                              // x
@@ -332,7 +333,7 @@ fn a_loop_is_left_by_its_break_and_repeated_by_continue() {
         break 3
     }
 }"#,
-        r#"f => {
+        r#"'f: {
     _0 int
     _1 bool                                 // c
     bb0: {
@@ -364,7 +365,7 @@ fn a_condition_loop_tests_before_each_round() {
     for i < 10 { i += 1 }
     i
 }"#,
-        r#"f => {
+        r#"'f: {
     _0 int
     mut _1 int                              // i
     _2 bool
@@ -407,7 +408,7 @@ fn a_return_leaves_at_once() {
     if c { return 1 }
     2
 }"#,
-        r#"f => {
+        r#"'f: {
     _0 int
     _1 bool                                 // c
     bb0: {
@@ -432,7 +433,7 @@ fn nothing_follows_an_if_whose_branches_both_leave() {
         r#"f(c bool) int {
     if c { return 1 } else { return 2 }
 }"#,
-        r#"f => {
+        r#"'f: {
     _0 int
     _1 bool                                 // c
     bb0: {
@@ -458,7 +459,7 @@ fn what_comes_after_a_return_is_not_lowered() {
     return 1
     2
 }"#,
-        r#"f => {
+        r#"'f: {
     _0 int
     bb0: {
         _0 = 1int
@@ -473,7 +474,7 @@ fn what_comes_after_a_return_is_not_lowered() {
 fn and_only_reads_the_right_side_when_the_left_is_true() {
     assert_mir(
         r#"f(a bool, b bool) bool => a && b"#,
-        r#"f => {
+        r#"'f: {
     _0 bool
     _1 bool                                 // a
     _2 bool                                 // b
@@ -500,7 +501,7 @@ fn and_only_reads_the_right_side_when_the_left_is_true() {
 fn or_only_reads_the_right_side_when_the_left_is_false() {
     assert_mir(
         r#"f(a bool, b bool) bool => a || b"#,
-        r#"f => {
+        r#"'f: {
     _0 bool
     _1 bool                                 // a
     _2 bool                                 // b
@@ -528,13 +529,13 @@ fn a_call_that_never_returns_has_no_block_after_it() {
     assert_mir(
         r#"die() never => die()
 f(c bool) int => if c { die() } else { 1 }"#,
-        r#"die => {
+        r#"'die: {
     _0 never
     bb0: {
         _0 = die()
     }
 }
-f => {
+'f: {
     _0 int
     _1 bool                                 // c
     bb0: {
@@ -559,7 +560,7 @@ f => {
 fn a_literal_arm_is_a_switch() {
     assert_mir(
         r#"f(a int) int => match a { 0 => 1, _ => 2 }"#,
-        r#"f => {
+        r#"'f: {
     _0 int
     _1 int                                  // a
     bb0: {
@@ -585,7 +586,7 @@ fn a_literal_arm_is_a_switch() {
 fn literals_joined_by_or_share_one_switch() {
     assert_mir(
         r#"f(a int) int => match a { 1 | 2 => 1, _ => 2 }"#,
-        r#"f => {
+        r#"'f: {
     _0 int
     _1 int                                  // a
     bb0: {
@@ -611,7 +612,7 @@ fn literals_joined_by_or_share_one_switch() {
 fn what_no_arm_matches_is_unreachable() {
     assert_mir(
         r#"f(a bool) int => match a { true => 1, false => 2 }"#,
-        r#"f => {
+        r#"'f: {
     _0 int
     _1 bool                                 // a
     bb0: {
@@ -643,7 +644,7 @@ fn what_no_arm_matches_is_unreachable() {
 fn a_range_compares_with_both_ends() {
     assert_mir(
         r#"f(a int) int => match a { 1..=9 => 1, 10..20 => 2, _ => 3 }"#,
-        r#"f => {
+        r#"'f: {
     _0 int
     _1 int                                  // a
     _2 bool
@@ -690,7 +691,7 @@ fn a_range_compares_with_both_ends() {
 fn names_are_bound_before_the_guard_is_tested() {
     assert_mir(
         r#"f(a int) int => match a { n if n > 0 => n, m @ 0 => m, other => other }"#,
-        r#"f => {
+        r#"'f: {
     _0 int
     _1 int                                  // a
     _2 int                                  // n
@@ -738,7 +739,7 @@ fn a_match_that_is_a_statement_joins_the_arms_that_go_on() {
     }
     x = 2
 }"#,
-        r#"f => {
+        r#"'f: {
     _0 none
     _1 int                                  // a
     mut _2 int                              // x
@@ -768,7 +769,7 @@ fn a_match_that_is_a_statement_joins_the_arms_that_go_on() {
 fn a_match_through_a_reference_binds_a_reference() {
     assert_mir(
         r#"f(a &int) int => match a { 1 => 2, n => 3 }"#,
-        r#"f => {
+        r#"'f: {
     _0 int
     _1 &int                                 // a
     _2 &int                                 // n
@@ -785,6 +786,319 @@ fn a_match_through_a_reference_binds_a_reference() {
         goto bb3
     }
     bb3: {
+        return
+    }
+}
+"#,
+    );
+}
+
+#[test]
+fn a_struct_literal_takes_its_fields_in_declaration_order() {
+    assert_mir(
+        r#"struct Point(x int, y int)
+f(a int) Point => Point(y: a, x: 1)"#,
+        r#"'f: {
+    _0 Point
+    _1 int                                  // a
+    bb0: {
+        _0 = Point(1int, _1)
+        return
+    }
+}
+"#,
+    );
+}
+
+#[test]
+fn constant_defaults_fill_the_fields_that_are_left_out() {
+    assert_mir(
+        r#"struct Point(x int = 3, y int = -1, z int)
+f() Point => Point(z: 2, ..)"#,
+        r#"'f: {
+    _0 Point
+    bb0: {
+        _0 = Point(3int, -1int, 2int)
+        return
+    }
+}
+"#,
+    );
+}
+
+#[test]
+fn an_update_copies_the_fields_it_does_not_list() {
+    assert_mir(
+        r#"struct Point(x int, y int)
+f(p Point) Point => Point(x: 5, ..p)"#,
+        r#"'f: {
+    _0 Point
+    _1 Point                                // p
+    bb0: {
+        _0 = Point(5int, _1.y)
+        return
+    }
+}
+"#,
+    );
+}
+
+#[test]
+fn a_field_is_a_place() {
+    assert_mir(
+        r#"struct Point(x int, y int)
+f(mut p Point) int {
+    p.x = p.y
+    p.x += 1
+    p.x
+}"#,
+        r#"'f: {
+    _0 int
+    mut _1 Point                            // p
+    _2 bool
+    bb0: {
+        _1.x = _1.y
+        _2 = overflows(_1.x + 1int)
+        assert(!_2, Overflow) -> bb1
+    }
+    bb1: {
+        _1.x = _1.x + 1int
+        _0 = _1.x
+        return
+    }
+}
+"#,
+    );
+}
+
+#[test]
+fn a_field_is_read_through_a_reference() {
+    assert_mir(
+        r#"struct Point(x int, y int)
+f(p &Point) int => p.x"#,
+        r#"'f: {
+    _0 int
+    _1 &Point                               // p
+    bb0: {
+        _0 = (*_1).x
+        return
+    }
+}
+"#,
+    );
+}
+
+#[test]
+fn a_method_takes_its_receiver_first() {
+    assert_mir(
+        r#"struct Counter(count int)
+Counter::get(&this) int => this.count
+Counter::bump(&mut this, by int = 1) { this.count += by }
+f() int {
+    mut c := Counter(count: 0)
+    c.bump()
+    c.get()
+}"#,
+        r#"'f: {
+    _0 int
+    mut _1 Counter                          // c
+    _2 none
+    _3 &mut Counter
+    _4 &Counter
+    bb0: {
+        _1 = Counter(0int)
+        _3 = &mut _1
+        _2 = bump(_3, 1int) -> bb1
+    }
+    bb1: {
+        _4 = &_1
+        _0 = get(_4) -> bb2
+    }
+    bb2: {
+        return
+    }
+}
+'get: {
+    _0 int
+    _1 &Counter                             // this
+    bb0: {
+        _0 = (*_1).count
+        return
+    }
+}
+'bump: {
+    _0 none
+    _1 &mut Counter                         // this
+    _2 int                                  // by
+    _3 bool
+    bb0: {
+        _3 = overflows((*_1).count + _2)
+        assert(!_3, Overflow) -> bb1
+    }
+    bb1: {
+        (*_1).count = (*_1).count + _2
+        _0 = ()
+        return
+    }
+}
+"#,
+    );
+}
+
+#[test]
+fn a_field_is_read_before_a_method_that_writes_it() {
+    assert_mir(
+        r#"struct Counter(count int)
+Counter::take(&mut this) int => this.count
+f(mut c Counter) int => c.count + c.take()"#,
+        r#"'f: {
+    _0 int
+    mut _1 Counter                          // c
+    _2 int
+    _3 int
+    _4 &mut Counter
+    _5 bool
+    bb0: {
+        _2 = _1.count
+        _4 = &mut _1
+        _3 = take(_4) -> bb1
+    }
+    bb1: {
+        _5 = overflows(_2 + _3)
+        assert(!_5, Overflow) -> bb2
+    }
+    bb2: {
+        _0 = _2 + _3
+        return
+    }
+}
+'take: {
+    _0 int
+    _1 &mut Counter                         // this
+    bb0: {
+        _0 = (*_1).count
+        return
+    }
+}
+"#,
+    );
+}
+
+#[test]
+fn omitted_defaults_are_evaluated_after_the_written_arguments_in_declaration_order() {
+    assert_mir(
+        r#"one() int => 1
+two() int => 2
+three() int => 3
+keep(a int = one(), b int = 0, c int = two()) int => b
+f() int => keep(b: three())"#,
+        r#"'one: {
+    _0 int
+    bb0: {
+        _0 = 1int
+        return
+    }
+}
+'two: {
+    _0 int
+    bb0: {
+        _0 = 2int
+        return
+    }
+}
+'three: {
+    _0 int
+    bb0: {
+        _0 = 3int
+        return
+    }
+}
+'keep: {
+    _0 int
+    _1 int                                  // a
+    _2 int                                  // b
+    _3 int                                  // c
+    bb0: {
+        _0 = _2
+        return
+    }
+}
+'f: {
+    _0 int
+    _1 int
+    _2 int
+    _3 int
+    bb0: {
+        _1 = three() -> bb1
+    }
+    bb1: {
+        _2 = one() -> bb2
+    }
+    bb2: {
+        _3 = two() -> bb3
+    }
+    bb3: {
+        _0 = keep(_2, _1, _3) -> bb4
+    }
+    bb4: {
+        return
+    }
+}
+"#,
+    );
+}
+
+#[test]
+fn a_field_default_is_evaluated_after_the_listed_fields() {
+    assert_mir(
+        r#"struct P(x int = one(), y int)
+one() int => 1
+two() int => 2
+f() P => P(y: two(), ..)"#,
+        r#"'one: {
+    _0 int
+    bb0: {
+        _0 = 1int
+        return
+    }
+}
+'two: {
+    _0 int
+    bb0: {
+        _0 = 2int
+        return
+    }
+}
+'f: {
+    _0 P
+    _1 int
+    _2 int
+    bb0: {
+        _1 = two() -> bb1
+    }
+    bb1: {
+        _2 = one() -> bb2
+    }
+    bb2: {
+        _0 = P(_2, _1)
+        return
+    }
+}
+"#,
+    );
+}
+
+/// Its value never ends, so there is nothing to write out at the call.
+#[test]
+fn a_default_that_needs_itself_is_left_out() {
+    assert_mir(
+        r#"again(a int = again()) int => a
+f() int => again()"#,
+        r#"'again: {
+    _0 int
+    _1 int                                  // a
+    bb0: {
+        _0 = _1
         return
     }
 }

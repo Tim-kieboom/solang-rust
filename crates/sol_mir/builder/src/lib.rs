@@ -3,9 +3,11 @@
 //! is still to come (docs/TODO.md).
 
 mod body;
+mod call;
 mod flow;
 mod operator;
 mod pattern;
+mod place;
 
 use mir::Mir;
 use thir::{Item, Thir};

@@ -126,6 +126,10 @@ impl Builder<'_> {
         let source = self.source;
         let span = self.checked(id)?.span;
         match source.expression(id).kind {
+            // a `return` in a default would leave the function that omits it
+            ExpressionKind::Return(_) if !self.defaults.is_empty() => {
+                return Err(Stop::Unsupported);
+            }
             ExpressionKind::Return(value) => {
                 let result = Place::local(self.body.return_local());
                 match value {

@@ -1,10 +1,52 @@
-// A scratch package for trying the compiler: edit it freely (unlike `sol`, `tally` and `gol`).
-// Run it with `cargo run -- compiler`; printouts and `faults.log` land in `testMol/compiler/output/`.
+// scratch program: everything here types and lowers to MIR (see output/visualize/mir.solc)
 
-add(a int, b int) int => a + b
+struct Counter(count int = 0, step int = startStep())
+
+startStep() int => 1
+
+Counter::get(&this) int => this.count
+
+Counter::bump(&mut this, times int = startStep()) {
+    mut i := 0
+    for i < times {
+        this.count += this.step
+        i += 1
+    }
+}
+
+add(a int, b int = 10) int => a + b
+
+classify(value int) int => match value {
+    0 => 0,
+    1 | 2 => 1,
+    3..=9 => 2,
+    n if n < 0 => -1,
+    _ => 3,
+}
+
+firstSquareOver(bound int) int {
+    mut n := 0
+    for {
+        n += 1
+        if n % 2 == 0 { continue }
+        if n * n > bound { break n }
+    }
+}
+
+inRange(value int, low int, high int) bool => value >= low && value <= high
 
 pub main() {
-    preludeFunction := max(1, 2)
-    total := add(1, 2)
-    pair := (total, 4)
+    mut counter := Counter(..)
+    counter.bump()
+    counter.bump(times: 3)
+
+    total := add(counter.get())
+    other := add(b: total, a: 1)
+    clone := Counter(count: other, ..counter)
+
+    kind := classify(clone.count)
+    square := firstSquareOver(total)
+    if inRange(kind, 0, 3) || square > 100 {
+        counter.count = square
+    }
 }

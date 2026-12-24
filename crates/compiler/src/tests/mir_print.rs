@@ -123,7 +123,7 @@ fn locals_blocks_and_an_overflow_check() {
 
     assert_eq!(
         text,
-        "add => {
+        "'add: {
     _0 int
     _1 int                                  // a
     _2 int                                  // b
@@ -254,7 +254,7 @@ fn every_value_and_terminator() {
 
     assert_eq!(
         text,
-        "add => {
+        "'add: {
     _0 none
     mut _1 int
     bb0: {

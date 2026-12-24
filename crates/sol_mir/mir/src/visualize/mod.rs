@@ -47,8 +47,9 @@ impl Printer<'_> {
     }
 
     fn body(&mut self, def: DefId, body: &Body) {
+        self.write("'");
         write_name(&mut self.writer, self.crates, def);
-        self.write(" => {");
+        self.write(": {");
         self.writer.enter();
         for (id, _) in body.locals() {
             self.writer.newline();
