@@ -1,10 +1,19 @@
 use vocab::{Literal, NumberValue, StringKind, SuffixedNumber};
 
+use utils::visualize::Writer;
+
 use crate::visualize::{Visualize, Visualizer};
 
 impl Visualize<Visualizer<'_>> for Literal {
     fn visualize(&self, v: &mut Visualizer<'_>) {
-        match self {
+        write_literal(v, self);
+    }
+}
+
+/// Prints a literal the way the tokenizer reads it back. The HIR printer uses it too.
+pub fn write_literal(v: &mut Writer, literal: &Literal) {
+    {
+        match literal {
             Literal::Int(value) => v.write(&value.to_string()),
             Literal::Uint(value) => v.write(&value.to_string()),
             // `{:?}` keeps the `.0` so a float does not read back as an integer
@@ -52,7 +61,7 @@ impl Visualize<Visualizer<'_>> for Literal {
 }
 
 /// Uses the escapes the tokenizer understands.
-fn escape(ch: char, quote: char, v: &mut Visualizer<'_>) {
+fn escape(ch: char, quote: char, v: &mut Writer) {
     match ch {
         '\n' => v.write("\\n"),
         '\r' => v.write("\\r"),

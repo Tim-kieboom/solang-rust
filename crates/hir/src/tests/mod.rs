@@ -5,7 +5,7 @@ mod store;
 use std::path::Path;
 
 use ast::{AstContext, CrateId, Mutable, Visibility};
-use collect::{DefId, DefMapBuilder, ItemKind, NewDefinition};
+use collect::{DefId, DefMap, DefMapBuilder, ItemKind, NewDefinition};
 use utils::{
     collections::shared_str::{SharedStr, SharedStrFactory},
     span::{FileId, Span},
@@ -17,6 +17,7 @@ pub(crate) struct Owners {
     pub(crate) krate: CrateId,
     pub(crate) first: DefId,
     pub(crate) second: DefId,
+    pub(crate) map: DefMap,
 }
 
 pub(crate) fn owners() -> Owners {
@@ -35,10 +36,12 @@ pub(crate) fn owners() -> Owners {
     };
     let first = define("first");
     let second = define("second");
+    let (map, _) = builder.finish();
     Owners {
         krate,
         first,
         second,
+        map,
     }
 }
 

@@ -11,7 +11,7 @@ use crate::{LocalId, Type};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Resolution {
     /// An item or a member: function, type, constant, variant, field.
-    Def(DefId),
+    Definition(DefId),
     /// A local, parameter or binding of the body that holds the path.
     Local(LocalId),
     /// A variable of an enclosing body, by its index in the `captures` of the closure that holds the path.
@@ -41,9 +41,9 @@ pub enum LanguageItem {
     Result,
     ResultOk,
     ResultErr,
-    /// `IntoIter.intoIter` and `Iterator.next`, for `for`
-    IntoIter,
-    IntoIterIntoIter,
+    /// `IntoIterator.intoIter` and `Iterator.next`, for `for`
+    IntoIterator,
+    IntoIteratorIntoIter,
     IteratorNext,
     /// `Copy.copy`, for `x.copy`
     CopyCopy,
@@ -133,4 +133,19 @@ pub enum DesugarKind {
     LabeledBlock,
     /// the `Some`/`None` of an optional value written `?T`
     Optional,
+}
+
+impl DesugarKind {
+    /// What the printer says in the comment of a desugared line.
+    pub fn description(self) -> &'static str {
+        match self {
+            Self::ForLoop => "for loop",
+            Self::WhileLoop => "while loop",
+            Self::Try => "`?`",
+            Self::Copy => "`.copy`",
+            Self::Generator => "generator",
+            Self::LabeledBlock => "labelled block",
+            Self::Optional => "optional value",
+        }
+    }
 }

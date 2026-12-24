@@ -81,12 +81,12 @@ pub struct Function {
 pub enum FunctionKind {
     Normal,
     Method {
-        ty: Type,
+        r#type: Type,
         this: ParameterThis,
     },
     /// `Type::This.(name str) body`
     Cast {
-        ty: Type,
+        r#type: Type,
     },
 }
 
@@ -165,13 +165,13 @@ pub enum VariantShape {
 #[derive(Debug, Clone)]
 pub struct PayloadItem {
     pub attributes: Arr<Attribute>,
-    pub ty: Type,
+    pub r#type: Type,
 }
 
 #[derive(Debug, Clone)]
 pub struct NamedField {
     pub name: Ident,
-    pub ty: Type,
+    pub r#type: Type,
 }
 
 #[derive(Debug, Clone)]
@@ -195,7 +195,7 @@ pub struct Alias {
     pub generics: Generics,
     pub view: ViewKind,
     pub alias: AliasKind,
-    pub ty: Type,
+    pub r#type: Type,
     /// `limit 0..=100`
     pub limit: Option<BodyId>,
 }
@@ -214,12 +214,12 @@ pub struct Implementation {
 #[derive(Debug, Clone)]
 pub struct AssociatedType {
     pub name: Ident,
-    pub ty: Type,
+    pub r#type: Type,
 }
 
 #[derive(Debug, Clone)]
 pub struct Global {
-    pub ty: Option<Type>,
+    pub r#type: Option<Type>,
     pub mutable: Mutable,
     /// the initializer, a body of its own
     pub value: BodyId,

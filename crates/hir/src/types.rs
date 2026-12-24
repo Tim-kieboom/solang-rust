@@ -20,7 +20,7 @@ pub enum TypeKind {
     /// `Iterator<Item = T>` binds an associated type: the bindings of a path in a bound or an `impl`/`dyn` type
     Bound {
         path: Path,
-        bindings: Arr<AssocBinding>,
+        bindings: Arr<AssociatedTypeBinding>,
     },
     Ref {
         lifetime: Option<Lifetime>,
@@ -45,7 +45,7 @@ pub enum TypeKind {
         lifetimes: Arr<Lifetime>,
     },
     Dyn(Arr<Type>),
-    Implementation(Arr<Type>),
+    Opaque(Arr<Type>),
     Tuple(Arr<Type>),
     NamedTuple(Arr<NamedTypeField>),
     Array {
@@ -60,15 +60,15 @@ pub enum TypeKind {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct AssocBinding {
+pub struct AssociatedTypeBinding {
     pub name: Ident,
-    pub ty: Type,
+    pub r#type: Type,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct NamedTypeField {
     pub name: Ident,
-    pub ty: Type,
+    pub r#type: Type,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

@@ -16,9 +16,10 @@ mod expression;
 mod file;
 mod function;
 mod import;
+mod literal;
 pub use declaration::visibility as write_visibility;
 pub use import::write_import;
-mod literal;
+pub use literal::write_literal;
 mod node_type;
 mod statement;
 #[cfg(test)]

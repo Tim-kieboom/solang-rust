@@ -40,7 +40,7 @@ pub enum ExpressionKind {
         right: ExpressionId,
     },
     /// `left += right`: kept apart from `left = left + right` so the place is evaluated once
-    AssignOp {
+    AssignOperator {
         operator: BinaryOperatorKind,
         left: ExpressionId,
         right: ExpressionId,
@@ -48,14 +48,14 @@ pub enum ExpressionKind {
     /// `f(x)`, `Data(text:, ..)`: the callee is any expression, usually a path
     Call {
         callee: ExpressionId,
-        args: Arr<Argument>,
+        arguments: Arr<Argument>,
     },
-    /// `receiver.name<T>(args)`
+    /// `receiver.name<T>(arguments)`
     MethodCall {
         receiver: ExpressionId,
         name: Ident,
         generics: Arr<Type>,
-        args: Arr<Argument>,
+        arguments: Arr<Argument>,
     },
     Field {
         target: ExpressionId,
@@ -89,11 +89,11 @@ pub enum ExpressionKind {
         label: Option<LabelId>,
     },
     Return(Option<ExpressionId>),
-    AddrOf {
+    AddressOf {
         mutable: Mutable,
         operand: ExpressionId,
     },
-    Deref(ExpressionId),
+    Dereference(ExpressionId),
     Range {
         start: Option<ExpressionId>,
         end: Option<ExpressionId>,
@@ -102,7 +102,7 @@ pub enum ExpressionKind {
     /// `.Circle(3)`, `.Empty`: a variant whose enum comes from the expected type
     InferredVariant {
         name: Ident,
-        args: Option<Arr<Argument>>,
+        arguments: Option<Arr<Argument>>,
     },
     /// `value.Variant{ x => .. }` and `value->Variant{ .. }`: one block of a variant chain (GRAMMAR 5.8)
     VariantAccess {
@@ -126,18 +126,18 @@ pub enum ExpressionKind {
     },
     /// `int.('a')`, `int.()`
     Cast {
-        ty: Type,
+        r#type: Type,
         value: Option<ExpressionId>,
     },
     Array(Arr<ExpressionId>),
     /// `[dyn]f64.[1.0, 2.0]`
     ArrayCast {
-        ty: Type,
+        r#type: Type,
         items: Arr<ExpressionId>,
     },
     /// `List.[for el in xs => f(el)]`: the generator closure goes to the array cast of the type
     FromGenerator {
-        ty: Type,
+        r#type: Type,
         generator: ExpressionId,
     },
     Closure(Closure),
@@ -182,11 +182,11 @@ pub struct Statement {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum StatementKind {
-    /// `pattern := init`, `pattern T := init`, `mut pattern := init`
+    /// `pattern := initializer`, `pattern T := initializer`, `mut pattern := initializer`
     Let {
         pattern: PatternId,
-        ty: Option<Type>,
-        init: ExpressionId,
+        r#type: Option<Type>,
+        initializer: ExpressionId,
     },
     /// an expression statement; its value is dropped
     Expression(ExpressionId),

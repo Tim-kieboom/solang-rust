@@ -21,5 +21,7 @@ pub use pattern::*;
 pub use resolution::*;
 pub use types::*;
 
+pub mod visualize;
+
 #[cfg(test)]
 mod tests;
