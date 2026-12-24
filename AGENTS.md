@@ -52,6 +52,14 @@ UPDATE_SNAPSHOTS=1 cargo test -p compiler    # accept changed snapshots, then re
 ## How to work
 
 - **Slice by slice** (`docs/TODO.md`, details in the pipeline plan). Add syntax to the parser only when a slice needs it, with the failing test first.
+- **Test first, at every stage** (not only the parser): write the failing test, see it fail for the right reason (the fault kind it names, or the
+  missing output), write the least code that passes, then tidy up with the tests green. Test and code go in the same commit.
+- **Tests come from the grammar, not from the code.** Each `ok` line of `docs/GRAMMAR.md` is a positive test and each `err` line a test of the
+  fault it names, so the tests check the language as specified, not what the implementation happens to do.
+- **Never weaken a test to make it pass.** If a test looks wrong, stop and say so; if the grammar looks wrong, add it to "Design questions" in
+  `docs/TODO.md`. Changing an expected fault kind, deleting a case or adding `#[ignore]` needs a sentence in the commit message saying why.
+- **Snapshots are regression tests, not test-first.** For new behaviour write a small expectation by hand first (a few lines of printout, a
+  fault kind); add or update the snapshot afterwards, and only after reading its diff. No coverage targets.
 - **When an item is done, move it from `docs/TODO.md` to `docs/TODO-DONE.md`** (newest first, with the date and the commit). Do not tick it in place.
 - **One stage per commit.** Messages start with the area, lower case, as in the recent history: `resolve: ..`, `collect: ..`, `parser: ..`, `compiler: ..`, `tester: ..`.
 - Before a commit: `cargo test --workspace`, `cargo clippy --workspace --all-targets` and `cargo fmt` pass.
