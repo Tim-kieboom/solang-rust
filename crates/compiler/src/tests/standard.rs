@@ -109,7 +109,24 @@ fn std_has_the_packages_the_samples_import() {
 
     let map = compiler.crates().by_name("std").expect("std");
     let root = map.root_package().expect("root");
-    for package in ["cmp", "env", "fs", "http", "io", "json", "time"] {
+    for package in [
+        "cmp",
+        "collections",
+        "env",
+        "error",
+        "fmt",
+        "fs",
+        "http",
+        "io",
+        "iter",
+        "json",
+        "marker",
+        "mem",
+        "option",
+        "panic",
+        "str",
+        "time",
+    ] {
         assert!(
             map.child_package(root, package).is_some(),
             "std.{package} is missing"
@@ -263,4 +280,159 @@ fn the_embedded_list_of_std_files_is_the_folder() {
         .collect();
     listed.sort();
     assert_eq!(listed, on_disk);
+}
+
+/// Compiles `source` next to `std` and expects no fault at all.
+fn assert_compiles_with_std(source: &str) {
+    let mut compiler = Compiler::new(Mode::Normal);
+    compiler.load_standard().expect("loads");
+
+    let mut file_system = MemoryFileSystem::new();
+    file_system.file("<crate>/src/main.sol", source);
+    compiler
+        .compile_crate_with("app", "<crate>", &file_system)
+        .expect("registers");
+
+    assert!(compiler.faults().is_empty(), "{:?}", compiler.faults());
+}
+
+/// docs/PRELUDE.md 1: the types every file sees.
+#[test]
+fn the_prelude_has_its_types() {
+    assert_compiles_with_std(
+        "struct S(\n    a str,\n    b &str,\n    c StringBuilder,\n    d Option<int>,\n    e Res<int, str>,\n    f Map<str, int>,\n    g Formatter,\n)",
+    );
+}
+
+/// docs/PRELUDE.md 2: the traits a sample implements or bounds with.
+#[test]
+fn the_prelude_has_its_traits() {
+    assert_compiles_with_std(
+        "f<T: Clone + AutoCopy + Debug + Display + PartialEq + Eq + PartialOrd + Ord + Hash>(x T) {}\ne<E: Error>(e E) {}\ng<I: Iterator<Item = int> + IntoIterator + Len>(i I) {}",
+    );
+}
+
+/// docs/PRELUDE.md 3: the functions.
+#[test]
+fn the_prelude_has_its_functions() {
+    assert_compiles_with_std(
+        "f(x int) {\n    print(\"a\")\n    println(\"b\")\n    eprintln(\"c\")\n    assert(x > 0)\n    assertEq(x, 1)\n    assertNe(x, 2)\n    debugAssert(x > 0)\n    boxed := new(x)\n    if x > 1 { panic(\"no\") }\n    todo()\n    todo(\"later\")\n    unreachable()\n}",
+    );
+}
+
+/// The HIR of `std`, printed.
+fn standard_printout() -> String {
+    let mut compiler = Compiler::new(Mode::Normal);
+    let standard = compiler.load_standard().expect("loads");
+    let map = compiler.crates().get(standard).expect("registered");
+    let data = compiler.crate_data(standard).expect("data");
+    hir::visualize::hir_to_code(data.hir(), map)
+}
+
+#[test]
+fn a_user_type_can_be_a_sink_and_fail_with_a_format_error() {
+    assert_compiles_with_std(
+        "struct Full(used uint)\nFull::impl Sink {\n    write(&mut this, text &str) Res<none, FmtError> => Err(FmtError.())\n}",
+    );
+}
+
+#[test]
+fn formatting_goes_through_one_formatter_over_a_sink() {
+    let text = standard_printout();
+
+    for part in [
+        "type FmtError := distinct none",
+        "struct Formatter&(sink &mut dyn Sink)",
+        "write(&mut this, text &str) Res<none, FmtError>",
+        "fmt(&this, f &mut Formatter) Res<none, FmtError>",
+        "toString(&this) str",
+        "StringBuilder::impl Sink",
+    ] {
+        assert!(text.contains(part), "missing `{part}` in:\n{text}");
+    }
+}
+
+#[test]
+fn a_file_is_a_sink_that_reports_on_close() {
+    let text = standard_printout();
+
+    for part in [
+        "File::impl Sink",
+        "File::print(&mut this, value impl Display) Res<none, IoError>",
+        "File::close(this) Res<none, IoError>",
+    ] {
+        assert!(text.contains(part), "missing `{part}` in:\n{text}");
+    }
+}
+
+/// Every name of the prelude is defined in an ordinary package of `std` and re-exported by `std.prelude`, so it
+/// is in the scope of every file and has a path to import it by.
+#[test]
+fn a_prelude_name_is_the_re_export_of_a_std_package() {
+    let mut compiler = Compiler::new(Mode::Normal);
+    compiler.load_standard().expect("loads");
+
+    let mut file_system = MemoryFileSystem::new();
+    file_system.file("<crate>/src/main.sol", "main() {}");
+    let krate = compiler
+        .compile_crate_with("app", "<crate>", &file_system)
+        .expect("registers");
+    let package = compiler
+        .crates()
+        .get(krate)
+        .and_then(|map| map.root_package())
+        .expect("root");
+    let file = compiler.crate_data(krate).expect("data").parsed().files()[0].id();
+    let viewer = Viewer {
+        krate,
+        package,
+        file,
+    };
+    let span = Span::new_line(viewer.file, SpanLine { line: 0, offset: 0 });
+    let standard = compiler.crates().by_name("std").expect("std");
+
+    let types: &[(&str, &[&str])] = &[
+        ("cmp", &["PartialEq", "Eq", "PartialOrd", "Ord", "Hash"]),
+        (
+            "fmt",
+            &["Formatter", "FmtError", "Sink", "Display", "Debug"],
+        ),
+        ("str", &["str", "StringBuilder"]),
+        ("option", &["Option"]),
+        ("error", &["Res", "Error"]),
+        ("iter", &["Iterator", "IntoIterator", "Len"]),
+        ("collections", &["Map"]),
+        ("marker", &["Clone", "AutoCopy"]),
+    ];
+    let values: &[(&str, &[&str])] = &[
+        ("cmp", &["min", "max"]),
+        ("io", &["print", "println", "eprintln"]),
+        (
+            "panic",
+            &[
+                "panic",
+                "unreachable",
+                "assert",
+                "assertEq",
+                "debugAssert",
+                "todo",
+            ],
+        ),
+        ("mem", &["new"]),
+    ];
+
+    for (slot, table) in [(Slot::Type, types), (Slot::Value, values)] {
+        for (home, names) in table {
+            for name in *names {
+                let found = Resolver::new(compiler.crates())
+                    .lookup_name(&viewer, slot, name, span)
+                    .expect("no fault");
+                let Some(Res::Definition(id)) = found else {
+                    panic!("{name} is not found: {found:?}");
+                };
+                let path = standard.path(id).expect("a std definition").to_string();
+                assert_eq!(path, format!("std.{home}.{name}"), "{name}");
+            }
+        }
+    }
 }

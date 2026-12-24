@@ -11,7 +11,7 @@ pub(crate) const STANDARD_FOLDER: &str = "<std>";
 /// The name collect and resolve know the crate by.
 pub(crate) const STANDARD_NAME: &str = "std";
 
-const FILES: [(&str, &str); 9] = [
+const FILES: [(&str, &str); 18] = [
     ("src/lib.sol", include_str!("../standard/src/lib.sol")),
     (
         "src/prelude/prelude.sol",
@@ -22,8 +22,20 @@ const FILES: [(&str, &str); 9] = [
         include_str!("../standard/src/cmp/cmp.sol"),
     ),
     (
+        "src/collections/collections.sol",
+        include_str!("../standard/src/collections/collections.sol"),
+    ),
+    (
         "src/env/env.sol",
         include_str!("../standard/src/env/env.sol"),
+    ),
+    (
+        "src/error/error.sol",
+        include_str!("../standard/src/error/error.sol"),
+    ),
+    (
+        "src/fmt/fmt.sol",
+        include_str!("../standard/src/fmt/fmt.sol"),
     ),
     ("src/fs/fs.sol", include_str!("../standard/src/fs/fs.sol")),
     (
@@ -32,8 +44,32 @@ const FILES: [(&str, &str); 9] = [
     ),
     ("src/io/io.sol", include_str!("../standard/src/io/io.sol")),
     (
+        "src/iter/iter.sol",
+        include_str!("../standard/src/iter/iter.sol"),
+    ),
+    (
         "src/json/json.sol",
         include_str!("../standard/src/json/json.sol"),
+    ),
+    (
+        "src/marker/marker.sol",
+        include_str!("../standard/src/marker/marker.sol"),
+    ),
+    (
+        "src/mem/mem.sol",
+        include_str!("../standard/src/mem/mem.sol"),
+    ),
+    (
+        "src/option/option.sol",
+        include_str!("../standard/src/option/option.sol"),
+    ),
+    (
+        "src/panic/panic.sol",
+        include_str!("../standard/src/panic/panic.sol"),
+    ),
+    (
+        "src/str/str.sol",
+        include_str!("../standard/src/str/str.sol"),
     ),
     (
         "src/time/time.sol",

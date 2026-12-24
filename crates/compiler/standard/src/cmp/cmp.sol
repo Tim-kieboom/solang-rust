@@ -1,8 +1,53 @@
-// std.cmp (docs/PRELUDE.md 8): ordering. A stub: `min`, `max`, `clamp` and `Reverse<T>` come when a mock needs them
-// (the prelude has `min` and `max` for now).
+// std.cmp (docs/PRELUDE.md 8): ordering and equality. `clamp` and `Reverse<T>` come when a mock needs them.
+
 
 pub enum Ordering(
     Less,
     Equal,
     Greater,
 )
+
+/// `==` and `!=` (GRAMMAR 5.15): both sides are taken by reference; `ne` defaults to `!eq`.
+#[implicit]
+pub trait PartialEq<Right = This> {
+    #[operator("==")]
+    eq(&this, other &Right) bool
+
+    #[inline] #[operator("!=")]
+    ne(&this, other &Right) bool => !this.eq(other)
+}
+
+/// `<`, `<=`, `>` and `>=` (GRAMMAR 5.15): `partialCmp` gives `None` for values that cannot be compared (`NaN`).
+#[implicit]
+pub trait PartialOrd<Right = This>: PartialEq<Right> {
+    partialCmp(&this, other &Right) ?Ordering
+
+    #[inline] #[operator("<")]
+    lt(&this, other &Right) bool => this.partialCmp(other) is Some(.Less)
+
+    #[inline] #[operator("<=")]
+    le(&this, other &Right) bool => this.partialCmp(other) is Some(.Less | .Equal)
+
+    #[inline] #[operator(">")]
+    gt(&this, other &Right) bool => this.partialCmp(other) is Some(.Greater)
+
+    #[inline] #[operator(">=")]
+    ge(&this, other &Right) bool => this.partialCmp(other) is Some(.Greater | .Equal)
+}
+
+#[implicit]
+pub trait Eq: PartialEq {}
+
+#[implicit]
+pub trait Ord: Eq + PartialOrd {}
+
+type HashNumber := u64
+
+#[implicit]
+pub trait Hash {}
+
+#[inline]
+pub max<T: PartialOrd>(a T, b T) T => if a > b {a} else {b}
+
+#[inline]
+pub min<T: PartialOrd>(a T, b T) T => if a < b {a} else {b}

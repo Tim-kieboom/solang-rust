@@ -17,7 +17,8 @@ Each slice ends with a running program and tests. The parser grows when a slice 
 - [ ] `Target { pointer_width, endianness }`
 
 ### Slice 1: fizzbuzz
-- [ ] **Lowering, what is left** (every package item is lowered, see `crates/sol_hir/lowering`): items declared inside a body (hoisted, `LocalFromOuterFunction`), the legacy `Data{..}` and `union`, a `ShadowedName` for a local that hides a function or constant of the package, parameter types of closures, destructuring package constants, `invariant` and `law` (GRAMMAR 10, proposals: they report `NotYetLowered`), `std` itself (skipped: its stubs miss `str`, `Res`, `assert`, `panic`, `Map`, ..; once they exist lower it like any crate). `cargo run -- sol|tally|gol` now report lowering faults; nearly all are those missing `std` names.
+- [ ] **Lowering, what is left** (every package item is lowered, see `crates/sol_hir/lowering`): items declared inside a body (hoisted, `LocalFromOuterFunction`), the legacy `Data{..}` and `union`, a `ShadowedName` for a local that hides a function or constant of the package, parameter types of closures, destructuring package constants, `invariant` and `law` (GRAMMAR 10, proposals: they report `NotYetLowered`).
+- [ ] **`std` stubs, what is left:** the prelude names types, traits and functions only, with placeholder bodies; container and text methods (`Map.insert`, `str.len`, ..) come when typeck needs them. `Dir`, `IoFault` (GRAMMAR 11), `Gen`, `Arbitrary` (GRAMMAR 12) and gol's `Sync<T>` and `Sol` are left out.
 - [ ] Typeck for non-generic code: builtin operators, literal defaults
 - [ ] Lower to MIR, layout
 - [ ] The interpreter with the `write` host function; prelude `println` and `printInt` in sol; builtin `Ptr<u8>`
@@ -80,3 +81,11 @@ Add them here as they come up; each one leaves as an O-decision in GRAMMAR.md (a
 - A folder `src/tests` and the folder `tests/` next to `src/` both become the package `[tests]` (collect `package_names`), so a lookup returns whichever package came first. Is `src/tests` legal, or is a `tests` child of the root a `DuplicatePackage` fault? (review, collect Minor)
 - The pipeline plan (Resolve and HIR, point 2) says "the AST has no expression ids, so there is no side table", and merges resolve and lowering into one pass because of it. But `ast::Crate` has `ExpressionId`, `StatementId` and `BodyId` arenas, which side tables need. Keep the merge, or keep resolve a separate stage that writes `ExpressionId -> Res`? (review AR8)
 - gol is inside the sol parser (a `Language` flag, gol nodes in the shared AST). Does gol desugar into sol's AST, or into HIR, at one boundary? Decide before gol is built, or every stage grows `if language == Gol`. (review AR9)
+- **Formatter and sinks (decided with the user, not yet in GRAMMAR or PRELUDE.md).** One formatting path for strings, files and the console:
+  - `pub type FmtError := distinct none` only means "stop"; anyone may construct it. The sink keeps its own real error.
+  - `pub trait Sink { write(&mut this, text &str) Res<none, FmtError> }`, `pub struct Formatter&(sink &mut dyn Sink)` (one concrete type), `Display` and `Debug` have `fmt(&this, f &mut Formatter) Res<none, FmtError>`.
+  - `toString()` returns `str` and panics when a `fmt` fails. `println` and `eprintln` return nothing and drop errors.
+  - File writes are buffered; `close(this) Res<none, IoError>` flushes and reports. Dropping a written file without `close` does nothing: the write can be lost, and the docs say so.
+  - Width and alignment: the value is rendered into a temporary string, then padded.
+  - **To change to match:** GRAMMAR 5.13 and 5.14 write `fmt(..) none` (the reflection `Debug` and the override example), PRELUDE.md 1 and 2 give `Formatter.write` and `fmt` as returning `none`, and the `Display` impls of `testMol` omit the return type.
+  - **Open:** how a `distinct none` value is written (`FmtError.()`, the default cast, is assumed).

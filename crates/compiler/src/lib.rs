@@ -156,13 +156,7 @@ impl Compiler {
         let parsed = self.parse_crate(krate, crate_folder, file_system);
         let def_map = self.collect(&parsed, name)?;
         let attached = self.check_crate(def_map)?;
-        let hir = if name == standard::STANDARD_NAME {
-            // the stubs of `std` name things the stubs do not define yet (`str`, `Res`, `assert`): its bodies are
-            // lowered when they are needed, once `std` is more than a stub
-            hir::Hir::new(krate)
-        } else {
-            self.lower(krate, &parsed, &attached)?
-        };
+        let hir = self.lower(krate, &parsed, &attached)?;
         self.data.insert(
             krate,
             CrateData {

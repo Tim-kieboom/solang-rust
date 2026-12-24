@@ -3,12 +3,23 @@
 import crate.io.IoError
 
 pub struct File(path str)::{
-    pub create(path &str) Res<This, IoError> => Err(.Other("std.fs is a stub"))
+    pub create(path &str) Res<This, IoError> => todo()
 
-    pub open(path &str) Res<This, IoError> => Err(.Other("std.fs is a stub"))
+    pub open(path &str) Res<This, IoError> => todo()
 
-    pub writeAll(&mut this, text &str) Res<none, IoError> => Ok
+    pub writeAll(&mut this, text &str) Res<none, IoError> => todo()
+
+    /// Buffered: a failed write can show up only at `close`.
+    pub print(&mut this, value impl Display) Res<none, IoError> => todo()
+
+    /// Writes out the buffer and reports a failed write. A file dropped without `close` loses that error, and
+    /// with it possibly the end of the file.
+    pub close(this) Res<none, IoError> => todo()
 }
 
-pub readToString(path &str) Res<str, IoError> => Err(.Other("std.fs is a stub"))
-pub exists(path &str) bool => false
+File::impl Sink {
+    write(&mut this, text &str) Res<none, FmtError> => todo()
+}
+
+pub readToString(path &str) Res<str, IoError> => todo()
+pub exists(path &str) bool => todo()

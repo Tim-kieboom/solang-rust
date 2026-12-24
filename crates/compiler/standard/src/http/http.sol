@@ -5,21 +5,21 @@ import crate.io.IoError
 
 pub struct Server(address str)::{
     
-    pub async bind(address str) Res<This, IoError> => Ok(This(address:))
-    pub post(&mut this, path &str, handler async Fn(Request) Response) {}
-    pub get(&mut this, path &str, handler Fn(Request) Response) {}
-    pub async run(&mut this) Res<none, IoError> => Ok
+    pub async bind(address str) Res<This, IoError> => todo()
+    pub post(&mut this, path &str, handler async Fn(Request) Response) => todo()
+    pub get(&mut this, path &str, handler Fn(Request) Response) => todo()
+    pub async run(&mut this) Res<none, IoError> => todo()
 }
 
 pub struct Response(code u16, text str)::{
     
-    pub status(code u16) This => This(code:, text: "")
-    pub text(code u16, body str) This => This(code:, text: body)
-    pub json(code u16, body str) This => This(code:, text: body)
+    pub status(code u16) This => todo()
+    pub text(code u16, body str) This => todo()
+    pub json(code u16, body str) This => todo()
 }
 
 pub struct Request(target str, text str)::{
     
-    pub param(this, name &str) ?str => None
+    pub param(this, name &str) ?str => todo()
     pub body(this) str => this.text
 }

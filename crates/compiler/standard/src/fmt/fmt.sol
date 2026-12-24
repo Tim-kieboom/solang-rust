@@ -1,0 +1,35 @@
+// std.fmt (docs/PRELUDE.md 8): formatting into any `Sink`. A stub: `FormatSpec` and `Align` come when a mock needs them.
+
+/// A formatting write failed and the `fmt` has to stop. It carries nothing: the sink keeps what went wrong.
+pub type FmtError := distinct none
+
+/// Where formatted text goes: a string, a file, the console.
+pub trait Sink {
+    write(&mut this, text &str) Res<none, FmtError>
+}
+
+/// A string is a sink that does not fail.
+StringBuilder::impl Sink {
+    write(&mut this, text &str) Res<none, FmtError> => todo()
+}
+
+/// What `Display` and `Debug` write into, whatever the sink is.
+pub struct Formatter&(sink &mut dyn Sink)::{
+    pub write(&mut this, text &str) Res<none, FmtError> => this.sink.write(text)
+
+    /// Writes `text` with the width and alignment of the format spec. For a type with a `fmt` of its own the
+    /// value is rendered into a temporary string first, then padded.
+    pub pad(&mut this, text &str) Res<none, FmtError> => todo()
+}
+
+#[implicit]
+pub trait Debug {
+    fmt(&this, f &mut Formatter) Res<none, FmtError>
+}
+
+pub trait Display {
+    fmt(&this, f &mut Formatter) Res<none, FmtError>
+
+    /// Panics when `fmt` fails: a string does not.
+    toString(&this) str => todo()
+}

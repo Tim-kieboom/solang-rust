@@ -3,9 +3,9 @@
 pub struct Duration(nanos u64)
 
 pub struct Instant(nanos u64)::{
-    pub now() This => This(nanos: 0)
+    pub now() This => todo()
 }
 
 pub struct SystemTime(nanos u64)::{
-    pub now() This => This(nanos: 0)
+    pub now() This => todo()
 }
