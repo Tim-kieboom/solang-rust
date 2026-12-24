@@ -7,13 +7,21 @@ use crate::tests::typeck_items::compiled;
 use builder::BuildFaultTag;
 
 /// The MIR of `source`, printed.
-fn assert_mir(source: &str, expected: &str) {
+fn printed(source: &str) -> String {
     let (compiler, krate) = compiled(source);
     let mir = compiler
         .crate_data(krate)
         .and_then(|data| data.mir())
         .expect("lowered");
-    let text = mir::visualize::mir_to_code(mir, compiler.crates());
+    mir::visualize::mir_to_code(mir, compiler.crates())
+}
+
+/// The MIR of `source` is `expected`, the storage markers aside: they have tests of their own.
+fn assert_mir(source: &str, expected: &str) {
+    let text: String = printed(source)
+        .split_inclusive('\n')
+        .filter(|line| !line.trim_start().starts_with("Storage"))
+        .collect();
     assert_eq!(text, expected, "{source}\n{text}");
 }
 
@@ -1185,4 +1193,73 @@ fn a_body_that_cannot_be_lowered_is_a_fault() {
 fn a_body_with_a_fault_of_an_earlier_stage_is_no_second_fault() {
     assert_eq!(build_faults("f() { x u8 := 300 }"), (vec![], 1));
     assert_eq!(build_faults("f() { x := unknown }"), (vec![], 1));
+}
+
+#[test]
+fn a_local_and_a_temporary_live_from_where_they_are_needed_to_their_end() {
+    let source = "f(n int) int {\n    x := n + 1\n    x\n}";
+    assert_eq!(
+        printed(source),
+        r#"'f: {
+    _0 int
+    _1 int                                  // n
+    _2 int                                  // x
+    _3 bool
+    bb0: {
+        StorageLive(_2)
+        StorageLive(_3)
+        _3 = overflows(_1 + 1int)
+        assert(!_3, Overflow) -> bb1
+    }
+    bb1: {
+        _2 = _1 + 1int
+        StorageDead(_3)
+        _0 = _2
+        StorageDead(_2)
+        return
+    }
+}
+"#
+    );
+}
+
+#[test]
+fn a_local_of_a_loop_is_new_on_every_round() {
+    let text = printed(
+        "f(n int) {\n    mut i := 0\n    for {\n        x := i\n        if x == n { break }\n        i = x\n    }\n}",
+    );
+    assert!(text.contains("StorageLive(_3)\n        _3 = _2"), "{text}");
+    // on the way out and on the way round
+    assert_eq!(text.matches("StorageDead(_3)").count(), 2, "{text}");
+}
+
+#[test]
+fn a_return_ends_every_local_the_last_declared_first() {
+    let text =
+        printed("f(n int) int {\n    a := n\n    b := a\n    if b == 0 { return a }\n    b\n}");
+    let leaving = "_0 = _2\n        StorageDead(_4)\n        StorageDead(_3)\n        StorageDead(_2)\n        return";
+    assert!(text.contains(leaving), "{text}");
+}
+
+#[test]
+fn a_name_bound_by_an_arm_ends_also_when_its_guard_fails() {
+    let text = printed("f(n int) int => match n {\n    x if x > 0 => x,\n    _ => 0,\n}");
+    assert_eq!(text.matches("StorageLive(_2)").count(), 1, "{text}");
+    assert_eq!(text.matches("StorageDead(_2)").count(), 2, "{text}");
+}
+
+#[test]
+fn every_local_has_the_span_of_its_declaration() {
+    let (compiler, krate) = compiled("f(n int) int {\n    x := n\n    x + 1\n}");
+    let mir = compiler
+        .crate_data(krate)
+        .and_then(|data| data.mir())
+        .expect("lowered");
+    let (_, body) = mir.bodies().next().expect("`f`");
+    let lines: Vec<_> = body
+        .locals()
+        .map(|(_, local)| local.span.start.line)
+        .collect();
+    // the return value, `n`, `x` and the overflow flag
+    assert_eq!(lines, [1, 1, 2, 3]);
 }

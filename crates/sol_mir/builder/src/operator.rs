@@ -141,7 +141,7 @@ impl Builder<'_> {
     /// Panics unless `condition` is `expected`.
     fn check(&mut self, condition: Rvalue, expected: bool, kind: AssertKind, span: Span) {
         let bool = self.mir.intern(Type::Primitive(InternalType::Bool));
-        let result = Place::local(self.temporary(bool));
+        let result = Place::local(self.temporary(bool, span));
         self.assign(result.clone(), condition, span);
         let next = self.body.alloc_block();
         self.terminate(

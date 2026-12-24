@@ -28,10 +28,21 @@ impl Builder<'_> {
             // where the arm is left for the next one; `None` while nothing can make it do so
             let mut fail = None;
             self.test(arm.pattern, &tested, &mut fail)?;
+            // the names and the guard of the arm have a scope, which a guard that fails leaves too
+            self.scopes.push(Vec::new());
             let result = self.arm(arm, &tested, destination.clone(), &mut fail);
+            let locals = self.scopes.pop().unwrap_or_default();
+            if result.is_ok() {
+                self.end_storage(&locals, span);
+            }
             self.join(&mut join, result, span)?;
             match fail {
-                Some(next) => self.block = next,
+                Some(next) => {
+                    self.block = next;
+                    if arm.guard.is_some() {
+                        self.end_storage(&locals, span);
+                    }
+                }
                 // the arms after one that takes everything are never tried
                 None => return self.go_on_in(join),
             }
@@ -51,7 +62,7 @@ impl Builder<'_> {
         let mut place = match self.operand(scrutinee)? {
             Operand::Copy(place) if !guard_writes => place,
             value => {
-                let temporary = Place::local(self.temporary(r#type));
+                let temporary = Place::local(self.temporary(r#type, span));
                 self.assign(temporary.clone(), Rvalue::Use(value), span);
                 temporary
             }
@@ -191,7 +202,7 @@ impl Builder<'_> {
         span: Span,
     ) {
         let bool = self.mir.intern(Type::Primitive(InternalType::Bool));
-        let result = Place::local(self.temporary(bool));
+        let result = Place::local(self.temporary(bool, span));
         let comparison = Rvalue::Binary {
             operator,
             left: Operand::Copy(tested.place.clone()),

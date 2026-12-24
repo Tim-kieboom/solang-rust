@@ -13,7 +13,7 @@ use vocab::Literal;
 
 use crate::{
     BasicBlock, BlockId, Body, Constant, ConstantKind, LocalId, Mir, Operand, Place, Projection,
-    Rvalue, Terminator, TerminatorKind, Unwind,
+    Rvalue, StatementKind, Terminator, TerminatorKind, Unwind,
 };
 
 /// Prints every body of the crate in definition order. `crates` names the definitions.
@@ -83,9 +83,15 @@ impl Printer<'_> {
         self.writer.enter();
         for statement in &block.statements {
             self.writer.newline();
-            self.place(&statement.place);
-            self.write(" = ");
-            self.rvalue(&statement.value);
+            match &statement.kind {
+                StatementKind::Assign { place, value } => {
+                    self.place(place);
+                    self.write(" = ");
+                    self.rvalue(value);
+                }
+                StatementKind::StorageLive(local) => self.storage("StorageLive", *local),
+                StatementKind::StorageDead(local) => self.storage("StorageDead", *local),
+            }
         }
         self.writer.newline();
         match &block.terminator {
@@ -95,6 +101,13 @@ impl Printer<'_> {
         self.writer.leave();
         self.writer.newline();
         self.write("}");
+    }
+
+    fn storage(&mut self, marker: &str, local: LocalId) {
+        self.write(marker);
+        self.write("(");
+        self.local(local);
+        self.write(")");
     }
 
     fn rvalue(&mut self, value: &Rvalue) {

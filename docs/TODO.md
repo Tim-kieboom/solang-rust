@@ -54,6 +54,8 @@ Implicit impls (GRAMMAR 5.14) are slice 4, so a type here writes `impl PartialEq
 
 - [ ] **1. MIR scopes** (review 2, M3): `StorageLive` and `StorageDead`, a span on every local, and a first assignment told apart from a
   later one, so that a local declared in a loop is not assigned twice. Drops and cleanup blocks stay in slice 3.
+  (Built: `StatementKind::StorageLive` / `StorageDead`, also on `break`, `continue` and `return`; a write after `StorageLive` is the first.
+  A local of a default written into a caller still has the span and name of the callee.)
 - [ ] **2. Types that hold types** (review 2, Y3): type parameters and type arguments in `thir::Type`, inference variables inside structure,
   and an occurs check. A literal stays undecided through `&`, `*` and fields (GRAMMAR 5.24: `x := 5`, `r := &x`, `y u8 := x`).
 - [ ] **3. Generic functions and structs without bounds:** the body is checked once against the parameters; arguments written `<..>` or

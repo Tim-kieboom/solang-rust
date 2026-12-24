@@ -17,6 +17,8 @@ pub(crate) struct LoopTarget {
     exit: Option<BlockId>,
     /// where the value of a `break` goes; `None` when the value of the loop is not used
     destination: Option<Place>,
+    /// the scopes around the loop: those after them end when it is left or goes round
+    depth: usize,
 }
 
 impl Builder<'_> {
@@ -103,6 +105,7 @@ impl Builder<'_> {
             header,
             exit: None,
             destination,
+            depth: self.scopes.len(),
         });
         let result = self.effect(body);
         let target = self.loops.pop().ok_or(Stop::Unsupported)?;
@@ -136,6 +139,7 @@ impl Builder<'_> {
                     Some(value) => self.write_into(result, value)?,
                     None => self.assign_unit(result, span),
                 }
+                self.leave_scopes(0, span);
                 self.terminate(TerminatorKind::Return, span);
             }
             ExpressionKind::Break { target, value } => {
@@ -146,10 +150,14 @@ impl Builder<'_> {
                     (None, None) => {}
                 }
                 let exit = self.exit_of(target)?;
+                let depth = self.loop_target(target)?.depth;
+                self.leave_scopes(depth, span);
                 self.terminate(TerminatorKind::Goto(exit), span);
             }
             ExpressionKind::Continue { target } => {
-                let header = self.loop_target(target)?.header;
+                let target = self.loop_target(target)?;
+                let (header, depth) = (target.header, target.depth);
+                self.leave_scopes(depth, span);
                 self.terminate(TerminatorKind::Goto(header), span);
             }
             _ => return Err(Stop::Unsupported),

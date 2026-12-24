@@ -5,8 +5,8 @@ use std::collections::HashMap;
 use ast::BinaryOperatorKind;
 use collect::DefId;
 use mir::{
-    BlockId, Constant, ConstantKind, Mir, Operand, Place, Rvalue, Statement, Terminator,
-    TerminatorKind,
+    BlockId, Constant, ConstantKind, Mir, Operand, Place, Rvalue, Statement, StatementKind,
+    Terminator, TerminatorKind,
 };
 use thir::{ExpressionId, ExpressionKind, LocalId, Signature, Thir, Type, TypeId};
 use utils::{collections::shared_str::SharedStrFactory, span::Span};
@@ -39,7 +39,7 @@ pub(crate) fn lower(
     let Some(value) = source.value() else {
         return Ok(None);
     };
-    let mut body = mir::Body::new(signature.return_type);
+    let mut body = mir::Body::new(signature.return_type, source.expression(value).span);
     let mut this = None;
     if let Some(taken) = &signature.this {
         let span = source.expression(value).span;
@@ -47,6 +47,7 @@ pub(crate) fn lower(
             name: Some(Ident::new(&mut SharedStrFactory::default(), "this", span)),
             mutable: taken.mutable,
             r#type: taken.r#type,
+            span,
         }));
     }
     let mut locals = HashMap::new();
@@ -69,9 +70,11 @@ pub(crate) fn lower(
         block: entry,
         loops: Vec::new(),
         failed_at: None,
+        scopes: Vec::new(),
     };
     let result = Place::local(builder.body.return_local());
-    match builder.write_into(result, value) {
+    let span = source.expression(value).span;
+    match builder.scoped(span, |builder| builder.write_into(result, value)) {
         Ok(()) => builder.terminate(TerminatorKind::Return, source.expression(value).span),
         Err(Stop::Diverged) => {}
         Err(Stop::Failed) => return Ok(None),
@@ -92,6 +95,7 @@ fn declaration(source: &thir::Body, id: LocalId) -> Lowered<mir::Local> {
         name: Some(local.name.clone()),
         mutable: local.mutable,
         r#type: local.r#type,
+        span: local.name.span,
     })
 }
 
@@ -111,6 +115,8 @@ pub(crate) struct Builder<'a> {
     pub(crate) loops: Vec<LoopTarget>,
     /// the innermost expression that could not be lowered
     failed_at: Option<Span>,
+    /// the locals that live until the end of each scope around the expression, the innermost last
+    pub(crate) scopes: Vec<Vec<mir::LocalId>>,
 }
 
 impl<'a> Builder<'a> {
@@ -160,7 +166,11 @@ impl<'a> Builder<'a> {
     }
 
     pub(crate) fn assign(&mut self, place: Place, value: Rvalue, span: Span) {
-        let statement = Statement { place, value, span };
+        self.push(StatementKind::Assign { place, value }, span);
+    }
+
+    fn push(&mut self, kind: StatementKind, span: Span) {
+        let statement = Statement { kind, span };
         self.body.block_mut(self.block).statements.push(statement);
     }
 
@@ -168,12 +178,52 @@ impl<'a> Builder<'a> {
         self.body.block_mut(self.block).terminator = Some(Terminator { kind, span });
     }
 
+    /// Runs `lower` with a scope of its own. The locals made in it end with it, the last one first; after a
+    /// jump out of it there is nothing left to end.
+    pub(crate) fn scoped<T>(
+        &mut self,
+        span: Span,
+        lower: impl FnOnce(&mut Self) -> Lowered<T>,
+    ) -> Lowered<T> {
+        self.scopes.push(Vec::new());
+        let result = lower(self);
+        let locals = self.scopes.pop().unwrap_or_default();
+        if result.is_ok() {
+            self.end_storage(&locals, span);
+        }
+        result
+    }
+
+    pub(crate) fn end_storage(&mut self, locals: &[mir::LocalId], span: Span) {
+        for local in locals.iter().rev() {
+            self.push(StatementKind::StorageDead(*local), span);
+        }
+    }
+
+    /// Ends the locals of the scopes from `depth` on, for a jump out of them.
+    pub(crate) fn leave_scopes(&mut self, depth: usize, span: Span) {
+        let locals: Vec<_> = self.scopes.iter().skip(depth).flatten().copied().collect();
+        self.end_storage(&locals, span);
+    }
+
+    /// A new local, which lives to the end of the innermost scope.
+    fn alloc_local(&mut self, local: mir::Local) -> mir::LocalId {
+        let span = local.span;
+        let id = self.body.alloc_local(local);
+        if let Some(scope) = self.scopes.last_mut() {
+            scope.push(id);
+            self.push(StatementKind::StorageLive(id), span);
+        }
+        id
+    }
+
     /// A local that the source has no name for.
-    pub(crate) fn temporary(&mut self, r#type: TypeId) -> mir::LocalId {
-        self.body.alloc_local(mir::Local {
+    pub(crate) fn temporary(&mut self, r#type: TypeId, span: Span) -> mir::LocalId {
+        self.alloc_local(mir::Local {
             name: None,
             mutable: ast::Mutable::Immut,
             r#type,
+            span,
         })
     }
 
@@ -284,10 +334,10 @@ impl<'a> Builder<'a> {
             ExpressionKind::Block {
                 statements,
                 tail: Some(tail),
-            } => {
-                self.statements(statements)?;
-                self.write_into(place, *tail)?;
-            }
+            } => self.scoped(span, |builder| {
+                builder.statements(statements)?;
+                builder.write_into(place, *tail)
+            })?,
             ExpressionKind::Block { tail: None, .. }
             | ExpressionKind::Assign { .. }
             | ExpressionKind::AssignOperator { .. } => {
@@ -343,7 +393,8 @@ impl<'a> Builder<'a> {
                 if let Some(constant) = self.negated_literal(id) {
                     return Ok(Operand::Constant(constant));
                 }
-                let temporary = Place::local(self.temporary(r#type));
+                let temporary =
+                    Place::local(self.temporary(r#type, self.source.expression(id).span));
                 self.write_into(temporary.clone(), id)?;
                 return Ok(Operand::Copy(temporary));
             }
@@ -375,7 +426,7 @@ impl<'a> Builder<'a> {
         if !reads_place || !later.iter().any(|id| self.may_write(*id)) {
             return Ok(operand);
         }
-        let temporary = Place::local(self.temporary(source.r#type));
+        let temporary = Place::local(self.temporary(source.r#type, source.span));
         self.assign(temporary.clone(), Rvalue::Use(operand), source.span);
         Ok(Operand::Copy(temporary))
     }
@@ -473,12 +524,13 @@ impl<'a> Builder<'a> {
                 let value = self.checked_binary(*operator, current, value, r#type, span)?;
                 self.assign(place, value, span);
             }
-            ExpressionKind::Block { statements, tail } => {
-                self.statements(statements)?;
+            ExpressionKind::Block { statements, tail } => self.scoped(span, |builder| {
+                builder.statements(statements)?;
                 if let Some(tail) = tail {
-                    self.effect(*tail)?;
+                    builder.effect(*tail)?;
                 }
-            }
+                Ok(())
+            })?,
             ExpressionKind::If {
                 condition,
                 then,
@@ -502,7 +554,7 @@ impl<'a> Builder<'a> {
     /// The MIR local of a name that is bound here.
     pub(crate) fn declare(&mut self, local: LocalId) -> Lowered<mir::LocalId> {
         let declared = declaration(self.source, local)?;
-        let declared = self.body.alloc_local(declared);
+        let declared = self.alloc_local(declared);
         self.locals.insert(local, declared);
         Ok(declared)
     }
@@ -519,14 +571,21 @@ impl<'a> Builder<'a> {
                     local: Some(local),
                     initializer,
                 } => {
+                    // the name lives as long as the block, what its value needs only as long as this
                     let declared = self.declare(*local)?;
-                    self.write_into(Place::local(declared), *initializer)?;
+                    let span = self.source.expression(*initializer).span;
+                    self.scoped(span, |builder| {
+                        builder.write_into(Place::local(declared), *initializer)
+                    })?;
                 }
                 thir::Statement::Let {
                     local: None,
-                    initializer,
-                } => self.effect(*initializer)?,
-                thir::Statement::Expression(expression) => self.effect(*expression)?,
+                    initializer: expression,
+                }
+                | thir::Statement::Expression(expression) => {
+                    let span = self.source.expression(*expression).span;
+                    self.scoped(span, |builder| builder.effect(*expression))?;
+                }
             }
         }
         Ok(())

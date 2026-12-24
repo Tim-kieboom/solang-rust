@@ -4,7 +4,7 @@ use ast::{BinaryOperatorKind, Mutable, UnaryOperatorKind};
 use collect::DefId;
 use mir::{
     AssertKind, Body, Constant, ConstantKind, Local, Mir, Operand, Place, Projection, Rvalue,
-    Statement, SwitchCase, Terminator, TerminatorKind, Unwind,
+    Statement, StatementKind, SwitchCase, Terminator, TerminatorKind, Unwind,
 };
 use thir::{Item, Thir, Type, TypeId};
 use utils::{collections::array::Arr, span::Span};
@@ -55,6 +55,7 @@ fn local(name: Option<&Ident>, r#type: TypeId) -> Local {
         name: name.cloned(),
         mutable: Mutable::Immut,
         r#type,
+        span: Span::new_error(),
     }
 }
 
@@ -64,8 +65,7 @@ fn copy(local: mir::LocalId) -> Operand {
 
 fn assign(place: Place, value: Rvalue) -> Statement {
     Statement {
-        place,
-        value,
+        kind: StatementKind::Assign { place, value },
         span: Span::new_error(),
     }
 }
@@ -82,7 +82,7 @@ fn locals_blocks_and_an_overflow_check() {
     let text = printed(|thir, _, _, names, _| {
         let int = primitive(thir, InternalType::Int);
         let bool = primitive(thir, InternalType::Bool);
-        let mut body = Body::new(int);
+        let mut body = Body::new(int, Span::new_error());
         let a = body.alloc_parameter(local(Some(&names[0]), int));
         let b = body.alloc_parameter(local(Some(&names[1]), int));
         let overflows = body.alloc_local(local(None, bool));
@@ -146,11 +146,12 @@ fn every_value_and_terminator() {
     let text = printed(|thir, add, point, _, fields| {
         let int = primitive(thir, InternalType::Int);
         let none = primitive(thir, InternalType::None);
-        let mut body = Body::new(none);
+        let mut body = Body::new(none, Span::new_error());
         let value = body.alloc_local(Local {
             name: None,
             mutable: Mutable::Mut,
             r#type: int,
+            span: Span::new_error(),
         });
         let blocks: Vec<_> = (0..6).map(|_| body.alloc_block()).collect();
 

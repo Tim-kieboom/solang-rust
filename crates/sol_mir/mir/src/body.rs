@@ -18,6 +18,8 @@ pub struct Local {
     pub name: Option<Ident>,
     pub mutable: Mutable,
     pub r#type: TypeId,
+    /// where it is declared, or the expression that needs it
+    pub span: Span,
 }
 
 /// Memory a value is in: a local, then fields and dereferences from it.
@@ -101,11 +103,19 @@ pub enum Rvalue {
     },
 }
 
-/// `place = value`
+#[derive(Debug, Clone)]
+pub enum StatementKind {
+    /// `place = value`
+    Assign { place: Place, value: Rvalue },
+    /// the local comes into being, without a value: the next write of it is its first
+    StorageLive(LocalId),
+    /// the local is gone, at the end of its scope or of the statement that needed it
+    StorageDead(LocalId),
+}
+
 #[derive(Debug, Clone)]
 pub struct Statement {
-    pub place: Place,
-    pub value: Rvalue,
+    pub kind: StatementKind,
     pub span: Span,
 }
 
@@ -191,12 +201,14 @@ pub struct Body {
 }
 
 impl Body {
-    pub fn new(return_type: TypeId) -> Self {
+    /// A body whose return value is declared at `span`.
+    pub fn new(return_type: TypeId, span: Span) -> Self {
         let mut locals = IdArena::new();
         let return_local = locals.alloc(Local {
             name: None,
             mutable: Mutable::Immut,
             r#type: return_type,
+            span,
         });
         Self {
             locals,

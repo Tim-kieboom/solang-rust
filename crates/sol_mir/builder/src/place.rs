@@ -36,7 +36,7 @@ impl Builder<'_> {
                 Ok(place)
             }
             _ => {
-                let temporary = Place::local(self.temporary(r#type));
+                let temporary = Place::local(self.temporary(r#type, source.expression(id).span));
                 self.write_into(temporary.clone(), id)?;
                 Ok(temporary)
             }
@@ -115,7 +115,7 @@ impl Builder<'_> {
         if self.defaults.contains(&(def, position)) {
             return Err(Stop::Unsupported);
         }
-        let temporary = Place::local(self.temporary(expression.r#type));
+        let temporary = Place::local(self.temporary(expression.r#type, expression.span));
         self.defaults.push((def, position));
         let result = self.inline(default, earlier, temporary.clone(), value);
         self.defaults.pop();

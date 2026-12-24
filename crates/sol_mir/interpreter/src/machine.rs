@@ -8,8 +8,8 @@ use ast::{AliasKind, ArrayKind};
 use collect::DefId;
 use layout::Layout;
 use mir::{
-    BlockId, Body, Constant, ConstantKind, LocalId, Operand, Place, Projection, Rvalue, SwitchCase,
-    TerminatorKind,
+    BlockId, Body, Constant, ConstantKind, LocalId, Operand, Place, Projection, Rvalue,
+    StatementKind, SwitchCase, TerminatorKind,
 };
 use thir::{Item, Signature, Type, TypeId};
 use vocab::{InternalType, Literal, NumberValue, PointerWidth, StringKind};
@@ -130,9 +130,13 @@ impl<'a, 'o> Machine<'a, 'o> {
         let frame = self.frame()?;
         let block = frame.body.block(frame.block);
         for statement in &block.statements {
-            let slot = self.slot(&statement.place)?;
+            // the storage of every local is there for the whole call
+            let StatementKind::Assign { place, value } = &statement.kind else {
+                continue;
+            };
+            let slot = self.slot(place)?;
             // all of the value is computed before any of it is written: it may read what it writes
-            let bytes = self.rvalue(&statement.value, slot.r#type)?;
+            let bytes = self.rvalue(value, slot.r#type)?;
             self.store(slot.address, &bytes)?;
         }
         let Some(terminator) = &block.terminator else {
