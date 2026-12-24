@@ -1,7 +1,9 @@
 use ast::{ArrayKind, Lifetime};
 use utils::collections::array::Arr;
 
-use crate::{LanguageItem, Path, Resolution, Type, TypeKind, visualize::Visualizer};
+use collect::DefId;
+
+use crate::{ItemKind, LanguageItem, Path, Resolution, Type, TypeKind, visualize::Visualizer};
 
 impl Visualizer<'_> {
     pub fn ty(&mut self, ty: &Type) {
@@ -213,14 +215,34 @@ impl Visualizer<'_> {
             Resolution::Primitive(primitive) => self.write(primitive.as_str()),
             Resolution::ThisType => self.write("This"),
             Resolution::ThisValue => self.write("this"),
-            Resolution::Generic { owner, index } => {
-                let name = self.definition_name(owner);
-                self.write(&format!("<generic {index} of {name}>"));
-            }
+            Resolution::Generic { owner, index } => match self.generic_name(owner, index) {
+                Some(name) => self.write(&name),
+                None => {
+                    let name = self.definition_name(owner);
+                    self.write(&format!("<generic {index} of {name}>"));
+                }
+            },
             Resolution::Language(item) => self.write(language_item_name(item)),
             Resolution::Expected => self.write("<expected>"),
             Resolution::Error => self.write("<unresolved>"),
         }
+    }
+}
+
+impl Visualizer<'_> {
+    /// The name of a generic parameter, from the item that declares it.
+    fn generic_name(&self, owner: DefId, index: u32) -> Option<String> {
+        let generics = match &self.hir.item(owner)?.kind {
+            ItemKind::Function(function) => &function.generics,
+            ItemKind::Struct(declaration) => &declaration.generics,
+            ItemKind::Enum(declaration) => &declaration.generics,
+            ItemKind::Trait(declaration) => &declaration.generics,
+            ItemKind::Alias(alias) => &alias.generics,
+            ItemKind::Implementation(implementation) => &implementation.generics,
+            ItemKind::Global(_) | ItemKind::Error => return None,
+        };
+        let parameter = generics.parameters.get(index as usize)?;
+        Some(parameter.name.as_str().to_owned())
     }
 }
 

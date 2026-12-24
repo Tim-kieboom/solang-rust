@@ -1,9 +1,13 @@
 use ast::{GenericTypeKind, TypeNode};
 use hir::{
-    AssociatedTypeBinding, FunctionTraitKind, NamedTypeField, Path, Resolution, Type, TypeKind,
+    AssociatedTypeBinding, FunctionTraitKind, NamedTypeField, Path, Resolution, TailSegment, Type,
+    TypeKind,
 };
 use resolve::{Res, Slot};
-use utils::{collections::array::Arr, span::Span};
+use utils::{
+    collections::{array::Arr, shared_str::SharedStr},
+    span::Span,
+};
 
 use crate::{LowerFaultKind, function::Lowerer};
 
@@ -109,25 +113,53 @@ impl Lowerer<'_, '_> {
         Type::new(kind, span)
     }
 
-    /// What a type name means: this type, a generic parameter, or an item of the scope.
+    /// What a type name means: this type, a generic parameter, or an item of the scope. What follows `This`
+    /// or a parameter (`This.Item`, `T.Output`) is for typeck, so it stays as the tail of the path.
     pub(crate) fn type_path(&mut self, name: &str, generics: Arr<Type>, span: Span) -> Path {
-        let resolution = self.type_resolution(name, span);
+        if let Some((head, rest)) = name.split_once('.')
+            && let Some(resolution) = self.local_type(head)
+        {
+            let mut tail: Vec<TailSegment> = rest
+                .split('.')
+                .map(|segment| TailSegment {
+                    name: vocab::Ident {
+                        span,
+                        str: SharedStr::new(segment),
+                    },
+                    generics: Arr::new(),
+                })
+                .collect();
+            if let Some(last) = tail.last_mut() {
+                last.generics = generics;
+            }
+            let mut path = Path::new(resolution, span);
+            path.tail = Arr::from_vec(tail);
+            return path;
+        }
+
+        let resolution = match self.local_type(name) {
+            Some(resolution) => resolution,
+            None => self.scope_resolution(name, Slot::Type, span),
+        };
         let mut path = Path::new(resolution, span);
         path.generics = generics;
         path
     }
 
-    fn type_resolution(&mut self, name: &str, span: Span) -> Resolution {
+    /// `This` or a generic parameter in scope.
+    fn local_type(&self, name: &str) -> Option<Resolution> {
         if name == "This" {
-            return Resolution::ThisType;
+            return Some(Resolution::ThisType);
         }
-        if let Some(index) = self.generics.iter().position(|generic| generic == name) {
-            return Resolution::Generic {
-                owner: self.owner,
-                index: index as u32,
-            };
-        }
-        self.scope_resolution(name, Slot::Type, span)
+        let generic = self
+            .generics
+            .iter()
+            .rev()
+            .find(|generic| generic.name == name)?;
+        Some(Resolution::Generic {
+            owner: generic.owner,
+            index: generic.index,
+        })
     }
 
     /// Looks `name` up in the scope of the file and reports what the lookup says when it fails.

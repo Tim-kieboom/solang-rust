@@ -260,6 +260,10 @@ fn methods() {
         "(fn mut Data::set(&mut this, v:int) none {})"
     );
     assert_eq!(
+        ok_method("Counter::consume(mut this) uint => 1"),
+        "(fn mut Counter::consume(mut this) uint {(expr 1)})"
+    );
+    assert_eq!(
         ok_method("Data::consume(this) => 1"),
         "(fn mut Data::consume(this) none {(expr 1)})"
     );

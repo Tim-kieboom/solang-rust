@@ -2,14 +2,14 @@
 //! pass, per body. A name becomes a [`hir::Resolution`], sugar is written with the few nodes of the HIR, and
 //! every node that lowering made up carries the [`hir::Origin`] of the sugar.
 //!
-//! What is lowered so far: functions, methods and casts with their signatures, bodies, closures and
-//! generators. The other items (structs, enums, traits, aliases, impls, globals) are lowered when typeck needs
-//! their signatures.
+//! Every item of a package is lowered: its signature, and the bodies it holds (function bodies, defaults,
+//! discriminants, limits, contracts). Items declared inside a body are not lowered yet.
 
 mod context;
 mod expressions;
 mod fault;
 mod function;
+mod items;
 mod patterns;
 mod scope;
 mod statements;
@@ -30,7 +30,7 @@ pub struct SourceFile<'a> {
     pub file: &'a ast::File,
 }
 
-/// Lowers every function of the crate. `crates` holds the `DefMap` of this crate and of the ones it uses, and
+/// Lowers every item of the crate. `crates` holds the `DefMap` of this crate and of the ones it uses, and
 /// `attached` the members this crate attached to other types.
 pub fn lower_crate(
     krate: &ast::Crate,

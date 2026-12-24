@@ -15,10 +15,12 @@ mod pattern;
 mod tests;
 mod types;
 
+use std::collections::HashSet;
+
 use collect::{DefId, DefMap};
 use utils::visualize::Writer;
 
-use crate::{Body, BodyId, DesugarKind, Hir};
+use crate::{Body, BodyId, DesugarKind, Hir, ItemKind};
 
 pub use ast::visualize::{write_literal, write_visibility};
 
@@ -54,7 +56,19 @@ pub fn item_to_code(hir: &Hir, names: &dyn DefinitionNames, def: DefId) -> Strin
 
 /// Prints every item of the crate in definition order.
 pub fn hir_to_code(hir: &Hir, names: &dyn DefinitionNames) -> String {
-    let mut items: Vec<_> = hir.items().collect();
+    // the methods of a trait or impl are printed inside it
+    let members: HashSet<DefId> = hir
+        .items()
+        .flat_map(|item| match &item.kind {
+            ItemKind::Trait(declaration) => declaration.methods.iter().copied(),
+            ItemKind::Implementation(implementation) => implementation.members.iter().copied(),
+            _ => [].iter().copied(),
+        })
+        .collect();
+    let mut items: Vec<_> = hir
+        .items()
+        .filter(|item| !members.contains(&item.def))
+        .collect();
     items.sort_by_key(|item| item.def);
 
     let mut printer = Visualizer::new(hir, names);

@@ -17,7 +17,7 @@ Each slice ends with a running program and tests. The parser grows when a slice 
 - [ ] `Target { pointer_width, endianness }`
 
 ### Slice 1: fizzbuzz
-- [ ] **Lowering, what is left** (functions, methods and casts are lowered, see `crates/sol_hir/lowering`): the other items (struct, enum, trait, alias, impl, global signatures), items declared inside a body (hoisted, `LocalFromOuterFunction`), the legacy struct literal `Data{..}`, a `ShadowedName` for a local that hides a function or constant of the package, parameter types of closures, `std` itself (skipped: its stubs miss `str`, `Res`, `assert`, `panic`, `Map`, ..; once they exist lower it like any crate). `cargo run -- sol|tally|gol` now report lowering faults; nearly all are those missing `std` names.
+- [ ] **Lowering, what is left** (every package item is lowered, see `crates/sol_hir/lowering`): items declared inside a body (hoisted, `LocalFromOuterFunction`), the legacy `Data{..}` and `union`, a `ShadowedName` for a local that hides a function or constant of the package, parameter types of closures, destructuring package constants, `invariant` and `law` (GRAMMAR 10, proposals: they report `NotYetLowered`), `std` itself (skipped: its stubs miss `str`, `Res`, `assert`, `panic`, `Map`, ..; once they exist lower it like any crate). `cargo run -- sol|tally|gol` now report lowering faults; nearly all are those missing `std` names.
 - [ ] Typeck for non-generic code: builtin operators, literal defaults
 - [ ] Lower to MIR, layout
 - [ ] The interpreter with the `write` host function; prelude `println` and `printInt` in sol; builtin `Ptr<u8>`

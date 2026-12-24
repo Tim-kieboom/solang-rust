@@ -1,4 +1,5 @@
-use ast::{AliasKind, Constness, Semantics, ViewKind, Visibility};
+use ast::{AliasKind, Constness, ParameterThis, Semantics, ThisType, ViewKind, Visibility};
+use collect::DefId;
 
 use crate::{
     Alias, Enum, Function, FunctionKind, Generics, Global, Implementation, Item, ItemKind,
@@ -6,12 +7,21 @@ use crate::{
     visualize::{Visualizer, write_visibility},
 };
 
+/// Where a function is written.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Outer {
+    /// at the top of a file: a method names its receiver type
+    None,
+    /// in a trait or impl block
+    Block,
+}
+
 impl Visualizer<'_> {
     pub fn item(&mut self, item: &Item) {
         let name = self.definition_name(item.def);
         write_visibility(self, item.visibility);
         match &item.kind {
-            ItemKind::Function(function) => self.function(function),
+            ItemKind::Function(function) => self.function(function, Outer::None),
             ItemKind::Struct(declaration) => self.structure(&name, declaration),
             ItemKind::Enum(declaration) => self.enumeration(&name, declaration),
             ItemKind::Trait(declaration) => self.trait_declaration(&name, declaration),
@@ -26,28 +36,33 @@ impl Visualizer<'_> {
         self.flush_note();
     }
 
-    fn function(&mut self, function: &Function) {
+    /// `outer` is how the function is written in a trait or impl: without its receiver type.
+    fn function(&mut self, function: &Function, outer: Outer) {
         if function.asyncness.is_async() {
             self.write("async ");
         }
         if function.constness == Constness::Const {
             self.write("const ");
         }
-        match &function.kind {
-            FunctionKind::Normal => (),
+        let head = function.generics.from_head;
+        let this = match &function.kind {
+            FunctionKind::Normal => None,
             FunctionKind::Method { r#type, this } => {
-                self.ty(r#type);
-                self.write(".");
-                let _ = this;
+                if outer == Outer::None {
+                    self.ty(r#type);
+                    self.write("::");
+                }
+                Some(this)
             }
             FunctionKind::Cast { r#type } => {
                 self.ty(r#type);
                 self.write("::This.");
+                None
             }
-        }
+        };
         self.write(function.name.as_str());
-        self.generics(&function.generics);
-        self.parameters(&function.parameters);
+        self.generics(&function.generics, head);
+        self.parameters(this, &function.parameters);
         self.write(" ");
         self.ty(&function.return_type);
         for contract in function.contracts.iter() {
@@ -65,10 +80,11 @@ impl Visualizer<'_> {
         }
     }
 
-    fn parameters(&mut self, parameters: &[Parameter]) {
+    fn parameters(&mut self, this: Option<&ParameterThis>, parameters: &[Parameter]) {
         self.write("(");
+        let has_this = this.is_some_and(|this| self.this_parameter(this));
         for (index, parameter) in parameters.iter().enumerate() {
-            if index != 0 {
+            if index != 0 || has_this {
                 self.write(", ");
             }
             if parameter.mutable.is_mut() {
@@ -85,9 +101,31 @@ impl Visualizer<'_> {
         self.write(")");
     }
 
-    /// `<'a, T: A + B>`, nothing when there are none
-    fn generics(&mut self, generics: &Generics) {
-        if generics.lifetimes.is_empty() && generics.parameters.is_empty() {
+    /// `this`, `mut this`, `&this` or `&mut this`; `false` for a function without one.
+    fn this_parameter(&mut self, this: &ParameterThis) -> bool {
+        let flags = this.ty;
+        if flags == ThisType::NONE {
+            return false;
+        }
+        if flags.contains(ThisType::HAS_REF) {
+            self.write("&");
+            if let Some(lifetime) = &this.lifetime {
+                self.lifetime(lifetime);
+                self.write(" ");
+            }
+        }
+        if flags.contains(ThisType::HAS_MUT) {
+            self.write("mut ");
+        }
+        self.write("this");
+        true
+    }
+
+    /// `<'a, T: A + B>`, nothing when there are none. The first `skip` parameters are written elsewhere (in
+    /// the type head).
+    fn generics(&mut self, generics: &Generics, skip: usize) {
+        let parameters = generics.parameters.iter().skip(skip);
+        if generics.lifetimes.is_empty() && parameters.len() == 0 {
             return;
         }
         self.write("<");
@@ -103,7 +141,7 @@ impl Visualizer<'_> {
                 self.lifetime(outlived);
             }
         }
-        for parameter in generics.parameters.iter() {
+        for parameter in parameters {
             if !first {
                 self.write(", ");
             }
@@ -123,7 +161,7 @@ impl Visualizer<'_> {
 
     fn structure(&mut self, name: &str, declaration: &Struct) {
         self.type_head("struct", declaration.semantics, name, declaration.view);
-        self.generics(&declaration.generics);
+        self.generics(&declaration.generics, 0);
         self.write("(");
         for (index, field) in declaration.fields.iter().enumerate() {
             if index != 0 {
@@ -131,6 +169,12 @@ impl Visualizer<'_> {
             }
             if field.visibility != Visibility::Private {
                 write_visibility(self, field.visibility);
+            }
+            match field.write_visibility {
+                Visibility::PubCrate => self.write("mut(crate) "),
+                Visibility::PubThis => self.write("mut(this) "),
+                Visibility::Pub => self.write("mut "),
+                Visibility::Private => (),
             }
             self.write(field.name.as_str());
             self.write(" ");
@@ -145,17 +189,15 @@ impl Visualizer<'_> {
 
     fn enumeration(&mut self, name: &str, declaration: &Enum) {
         self.type_head("enum", declaration.semantics, name, declaration.view);
-        self.generics(&declaration.generics);
+        self.generics(&declaration.generics, 0);
         if let Some(representation) = &declaration.representation {
             self.write(" as ");
             self.ty(representation);
         }
-        self.write(" ");
-        self.braces(|v| {
-            for (index, variant) in declaration.variants.iter().enumerate() {
-                if index != 0 {
-                    v.newline();
-                }
+        self.write(" (");
+        self.indented(|v| {
+            for variant in declaration.variants.iter() {
+                v.newline();
                 v.write(variant.name.as_str());
                 match &variant.shape {
                     VariantShape::Unit => (),
@@ -189,12 +231,14 @@ impl Visualizer<'_> {
                 v.write(",");
             }
         });
+        self.newline();
+        self.write(")");
     }
 
     fn trait_declaration(&mut self, name: &str, declaration: &Trait) {
         self.write("trait ");
         self.write(name);
-        self.generics(&declaration.generics);
+        self.generics(&declaration.generics, 0);
         for (index, supertrait) in declaration.supertraits.iter().enumerate() {
             self.write(if index == 0 { ": " } else { " + " });
             self.ty(supertrait);
@@ -205,13 +249,7 @@ impl Visualizer<'_> {
                 if index != 0 {
                     v.newline();
                 }
-                match v.hir.item(*method) {
-                    Some(item) => v.item(item),
-                    None => {
-                        let name = v.definition_name(*method);
-                        v.write(&name);
-                    }
-                }
+                v.member(*method, Outer::Block);
             }
         });
     }
@@ -219,7 +257,7 @@ impl Visualizer<'_> {
     fn alias(&mut self, name: &str, alias: &Alias) {
         self.write("type ");
         self.write(name);
-        self.generics(&alias.generics);
+        self.generics(&alias.generics, 0);
         if alias.view == ViewKind::View {
             self.write("&");
         }
@@ -237,44 +275,67 @@ impl Visualizer<'_> {
     fn implementation(&mut self, implementation: &Implementation) {
         self.ty(&implementation.receiver);
         self.write("::impl");
+        let generics = &implementation.generics;
+        self.generics(generics, generics.from_head);
         if implementation.constness == Constness::Const {
             self.write(" const");
         }
-        self.write(" ");
+        let stacked = implementation.traits.len() > 1;
+        self.write(if stacked { "(" } else { " " });
         for (index, tr) in implementation.traits.iter().enumerate() {
             if index != 0 {
-                self.write(" + ");
+                self.write(", ");
             }
             self.ty(tr);
         }
+        if stacked {
+            self.write(")");
+        }
         self.write(" ");
+        if implementation.associated_types.is_empty() && implementation.members.is_empty() {
+            self.write("{}");
+            return;
+        }
         self.braces(|v| {
-            for associated in implementation.associated_types.iter() {
+            for (index, associated) in implementation.associated_types.iter().enumerate() {
+                if index != 0 {
+                    v.newline();
+                }
                 v.write("type ");
                 v.write(associated.name.as_str());
                 v.write(" := ");
                 v.ty(&associated.r#type);
-                v.newline();
             }
             for (index, member) in implementation.members.iter().enumerate() {
-                if index != 0 {
+                if index != 0 || !implementation.associated_types.is_empty() {
                     v.newline();
                 }
-                match v.hir.item(*member) {
-                    Some(item) => v.item(item),
-                    None => {
-                        let name = v.definition_name(*member);
-                        v.write(&name);
-                    }
-                }
+                v.member(*member, Outer::Block);
             }
         });
     }
 
-    fn global(&mut self, name: &str, global: &Global) {
-        if global.mutable.is_mut() {
-            self.write("mut ");
+    /// A method of a trait or an impl, by its definition.
+    fn member(&mut self, def: DefId, outer: Outer) {
+        match self.hir.item(def) {
+            Some(Item {
+                kind: ItemKind::Function(function),
+                visibility,
+                ..
+            }) => {
+                write_visibility(self, *visibility);
+                self.function(function, outer);
+                self.flush_note();
+            }
+            _ => {
+                let name = self.definition_name(def);
+                self.write(&name);
+            }
         }
+    }
+
+    fn global(&mut self, name: &str, global: &Global) {
+        self.write("const ");
         self.write(name);
         if let Some(r#type) = &global.r#type {
             self.write(" ");

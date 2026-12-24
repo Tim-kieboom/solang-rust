@@ -373,7 +373,7 @@ pub(crate) fn where_clause<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     }
 }
 
-/// `this`, `&this` or `&mut this`; consumes them and returns the flags, or `None` (nothing consumed).
+/// `this`, `mut this`, `&this` or `&mut this`; consumes them and returns the flags, or `None` (nothing consumed).
 pub(super) fn this_parameter(cursor: &mut FaultCursor) -> Option<ParameterThis> {
     /// What a token can be in `&'a mut this`.
     #[derive(Clone, Copy)]
@@ -404,6 +404,14 @@ pub(super) fn this_parameter(cursor: &mut FaultCursor) -> Option<ParameterThis> 
         (THIS, ..) => {
             cursor.bump_keyword(Keyword::This);
             Some(ParameterThis { ty, lifetime: None })
+        }
+        (MUT, THIS, ..) => {
+            cursor.bump_keyword(Keyword::Mut);
+            cursor.bump_keyword(Keyword::This);
+            Some(ParameterThis {
+                ty: ty.add(ThisType::HAS_MUT),
+                lifetime: None,
+            })
         }
         (REF, THIS, ..) => {
             cursor.bump_symbol(Symbol::And);

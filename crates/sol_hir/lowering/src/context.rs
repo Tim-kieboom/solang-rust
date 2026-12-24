@@ -2,17 +2,14 @@
 
 use std::collections::HashMap;
 
-use ast::{Crate, FunctionKind, StatementKind};
-use collect::{DefId, DefKind, DefMap, Viewer};
+use ast::Crate;
+use collect::{DefId, DefMap};
 use faults::Faultable;
 use hir::Hir;
 use resolve::Resolver;
 use utils::span::{FileId, Span};
 
-use crate::{
-    LowerFault, LowerFaultKind, SourceFile,
-    function::{FunctionSource, Lowerer},
-};
+use crate::{LowerFault, LowerFaultKind};
 
 /// Where a definition was written: the file, the line and column of its start, and its name.
 type Place = (FileId, usize, usize, String);
@@ -23,20 +20,14 @@ pub(crate) struct Context<'a> {
     pub(crate) resolver: Resolver<'a>,
     pub(crate) hir: Hir,
     faults: Vec<LowerFault>,
-    functions: HashMap<Place, DefId>,
+    definitions: HashMap<Place, DefId>,
 }
 
 impl<'a> Context<'a> {
     pub(crate) fn new(krate: &'a Crate, map: &'a DefMap, resolver: Resolver<'a>) -> Self {
-        let functions = map
+        let definitions = map
             .definitions()
             .iter()
-            .filter(|definition| {
-                matches!(
-                    definition.kind(),
-                    DefKind::Function | DefKind::Method | DefKind::Cast | DefKind::ImplMethod
-                )
-            })
             .map(|definition| {
                 (
                     place(definition.file(), definition.span(), definition.name()),
@@ -51,7 +42,7 @@ impl<'a> Context<'a> {
             resolver,
             hir: Hir::new(krate.id()),
             faults: Vec::new(),
-            functions,
+            definitions,
         }
     }
 
@@ -63,55 +54,20 @@ impl<'a> Context<'a> {
         (self.hir, self.faults)
     }
 
-    pub(crate) fn lower_file(&mut self, source: &SourceFile<'_>) {
-        let Some(package) = self.map.package_of_folder(source.package) else {
+    /// The definition written at `span` of `file` under `name`; a missing one is a bug and faults.
+    pub(crate) fn definition(&mut self, file: FileId, span: Span, name: &str) -> Option<DefId> {
+        let found = self.find_definition(file, span, name);
+        if found.is_none() {
             self.fault(
-                LowerFaultKind::Internal("a file of a package the DefMap does not have".into()),
-                Span::new_error(),
+                LowerFaultKind::Internal(format!("no definition for `{name}`").into()),
+                span,
             );
-            return;
-        };
-        let viewer = Viewer {
-            krate: self.krate.id(),
-            package,
-            file: source.file.id,
-        };
-
-        let krate = self.krate;
-        for id in source.file.items.iter() {
-            let Ok(statement) = krate.statements().get(*id) else {
-                continue;
-            };
-            let StatementKind::Function(function) = &statement.kind else {
-                continue;
-            };
-            let Ok(function) = krate.functions().get(*function) else {
-                continue;
-            };
-
-            let signature = &function.signature;
-            let name = signature.name.as_str();
-            let definition = [statement.span, signature.span]
-                .into_iter()
-                .find_map(|span| self.functions.get(&place(viewer.file, span, name)).copied());
-            let Some(owner) = definition else {
-                self.fault(
-                    LowerFaultKind::Internal(format!("no definition for function `{name}`").into()),
-                    signature.span,
-                );
-                continue;
-            };
-
-            let is_method = matches!(signature.kind, FunctionKind::Method { .. });
-            let source = FunctionSource {
-                owner,
-                viewer,
-                function,
-                span: statement.span,
-                is_method,
-            };
-            Lowerer::lower_function(self, source);
         }
+        found
+    }
+
+    pub(crate) fn find_definition(&self, file: FileId, span: Span, name: &str) -> Option<DefId> {
+        self.definitions.get(&place(file, span, name)).copied()
     }
 }
 

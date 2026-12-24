@@ -39,6 +39,9 @@ pub enum ItemKind {
 pub struct Generics {
     pub lifetimes: Arr<LifetimeParameter>,
     pub parameters: Arr<GenericParameter>,
+    /// how many of the leading `parameters` are declared by the type head (`Wrapper<T>::`), not after the
+    /// name of the item
+    pub from_head: usize,
 }
 
 #[derive(Debug, Clone)]
@@ -57,6 +60,7 @@ impl Generics {
         Self {
             lifetimes: Arr::new(),
             parameters: Arr::new(),
+            from_head: 0,
         }
     }
 }

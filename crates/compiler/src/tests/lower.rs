@@ -6,7 +6,7 @@ use lowering::LowerFaultTag;
 use crate::{CompileFault, Compiler, MemoryFileSystem, Mode};
 
 /// The HIR of `source` as text, and the tags of the lowering faults.
-fn lowered(source: &str) -> (String, Vec<LowerFaultTag>) {
+pub(super) fn lowered(source: &str) -> (String, Vec<LowerFaultTag>) {
     let mut file_system = MemoryFileSystem::new();
     file_system.file("<crate>/src/main.sol", source);
     let mut compiler = Compiler::new(Mode::Normal);
@@ -17,6 +17,13 @@ fn lowered(source: &str) -> (String, Vec<LowerFaultTag>) {
     let map = compiler.crates().get(krate).expect("registered");
     let data = compiler.crate_data(krate).expect("data");
     let text = hir::visualize::hir_to_code(data.hir(), map);
+    let earlier: Vec<_> = compiler
+        .faults()
+        .iter()
+        .filter(|fault| !matches!(fault, CompileFault::Lower(_)))
+        .collect();
+
+    assert!(earlier.is_empty(), "{source}\n{earlier:?}");
     let tags = compiler
         .faults()
         .iter()
@@ -29,7 +36,7 @@ fn lowered(source: &str) -> (String, Vec<LowerFaultTag>) {
 }
 
 /// The faults of `source` are exactly `expected`, in order.
-fn assert_faults(source: &str, expected: &[LowerFaultTag]) {
+pub(super) fn assert_faults(source: &str, expected: &[LowerFaultTag]) {
     let (text, tags) = lowered(source);
     assert_eq!(tags, expected, "{source}\n{text}");
 }

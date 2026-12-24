@@ -1,6 +1,6 @@
 //! One function: its signature, its parameters and its body.
 
-use ast::{Function, FunctionKind, Generic};
+use ast::{FunctionKind, Generic, GenericTypeKind, InnerFunctionSignature, TypeNode};
 use collect::{DefId, Viewer};
 use hir::{
     Body, BodyBuilder, BodyId, BodyKind, ExpressionId, GenericParameter, Generics, Item, ItemKind,
@@ -13,9 +13,22 @@ use crate::{context::Context, scope::BodyState};
 pub(crate) struct FunctionSource<'f> {
     pub(crate) owner: DefId,
     pub(crate) viewer: Viewer,
-    pub(crate) function: &'f Function,
+    pub(crate) signature: &'f InnerFunctionSignature,
+    /// `None` for a trait method without a default
+    pub(crate) body: Option<ast::BodyId>,
     pub(crate) span: Span,
-    pub(crate) is_method: bool,
+    /// the generic parameters of the trait or impl around the function
+    pub(crate) outer: Vec<ScopedGeneric>,
+    /// a method written on a type head (not in a trait or impl) declares the generics of that head
+    pub(crate) declares_head: bool,
+}
+
+/// A generic parameter in scope: what a type name `T` means.
+#[derive(Debug, Clone)]
+pub(crate) struct ScopedGeneric {
+    pub(crate) name: String,
+    pub(crate) owner: DefId,
+    pub(crate) index: u32,
 }
 
 /// Lowers the bodies of one owner. A function, its default arguments, its contracts and every closure in them
@@ -25,8 +38,8 @@ pub(crate) struct Lowerer<'c, 'a> {
     pub(crate) viewer: Viewer,
     pub(crate) owner: DefId,
     next_body: u32,
-    /// the generic parameters of the function, by position
-    pub(crate) generics: Vec<String>,
+    /// the generic parameters in scope, the innermost last
+    pub(crate) generics: Vec<ScopedGeneric>,
     /// a method: `this` is its receiver
     pub(crate) has_this: bool,
     pub(crate) stack: Vec<BodyState>,
@@ -36,24 +49,51 @@ pub(crate) struct Lowerer<'c, 'a> {
 }
 
 impl<'c, 'a> Lowerer<'c, 'a> {
-    pub(crate) fn lower_function(cx: &'c mut Context<'a>, source: FunctionSource<'_>) {
-        let mut lowerer = Lowerer {
+    /// The lowerer of one owner, with `generics` of the items around it in scope.
+    pub(crate) fn new(
+        cx: &'c mut Context<'a>,
+        viewer: Viewer,
+        owner: DefId,
+        generics: Vec<ScopedGeneric>,
+    ) -> Self {
+        Lowerer {
             cx,
-            viewer: source.viewer,
-            owner: source.owner,
+            viewer,
+            owner,
             next_body: 0,
-            generics: Vec::new(),
-            has_this: source.is_method,
+            generics,
+            has_this: false,
             stack: Vec::new(),
             reuse_bindings: false,
+        }
+    }
+
+    pub(crate) fn lower_function(cx: &'c mut Context<'a>, source: FunctionSource<'_>) {
+        let signature = source.signature;
+        let mut lowerer = Lowerer::new(cx, source.viewer, source.owner, source.outer);
+        lowerer.has_this = matches!(signature.kind, FunctionKind::Method { .. });
+        let head = if source.declares_head {
+            head_generics(signature)
+        } else {
+            Vec::new()
         };
-        let item = lowerer.function_item(source.function, source.span);
+        let item = lowerer.function_item(signature, source.body, source.span, head);
         lowerer.cx.hir.insert_item(item);
     }
 
-    fn function_item(&mut self, function: &Function, span: Span) -> Item {
-        let signature = &function.signature;
-        let generics = self.generics_of(signature);
+    fn function_item(
+        &mut self,
+        signature: &InnerFunctionSignature,
+        body: Option<ast::BodyId>,
+        span: Span,
+        head: Vec<ast::GenericType>,
+    ) -> Item {
+        let generics = self.generics_of(
+            head,
+            &signature.lifetimes,
+            &signature.generics,
+            signature.span,
+        );
 
         let parameters = Arr::from_vec(
             signature
@@ -83,7 +123,7 @@ impl<'c, 'a> Lowerer<'c, 'a> {
                 r#type: self.lower_type(ty, signature.span),
             },
         };
-        let body = Some(self.function_body(signature, function.body));
+        let body = body.map(|body| self.function_body(signature, body));
 
         Item {
             def: self.owner,
@@ -104,38 +144,48 @@ impl<'c, 'a> Lowerer<'c, 'a> {
         }
     }
 
-    /// The generic parameters, in scope for every type and body of the function.
-    fn generics_of(&mut self, signature: &ast::InnerFunctionSignature) -> Generics {
-        self.generics = signature
-            .generics
-            .iter()
-            .filter_map(|generic| match generic {
-                Generic::Type(parameter) => Some(parameter.name.as_str().to_owned()),
+    /// Declares the generic parameters of this owner (those of its type head first) and lowers their bounds.
+    pub(crate) fn generics_of(
+        &mut self,
+        head: Vec<ast::GenericType>,
+        lifetimes: &Arr<ast::LifetimeParameter>,
+        declared: &[Generic],
+        span: Span,
+    ) -> Generics {
+        let from_head = head.len();
+        let all: Vec<ast::GenericType> = head
+            .into_iter()
+            .chain(declared.iter().filter_map(|generic| match generic {
+                Generic::Type(parameter) => Some(parameter.clone()),
                 Generic::Lifetime(_) => None,
-            })
+            }))
             .collect();
 
-        let parameters = signature
-            .generics
+        for (index, parameter) in all.iter().enumerate() {
+            self.generics.push(ScopedGeneric {
+                name: parameter.name.as_str().to_owned(),
+                owner: self.owner,
+                index: index as u32,
+            });
+        }
+
+        let parameters = all
             .iter()
-            .filter_map(|generic| match generic {
-                Generic::Type(parameter) => Some(parameter),
-                Generic::Lifetime(_) => None,
-            })
             .map(|parameter| GenericParameter {
                 name: parameter.name.clone(),
-                bounds: self.types(&parameter.bounds, signature.span),
+                bounds: self.types(&parameter.bounds, span),
                 lifetime_bounds: parameter.lifetime_bounds.clone(),
                 default: parameter
                     .default
                     .as_ref()
-                    .map(|default| self.lower_type(default, signature.span)),
+                    .map(|default| self.lower_type(default, span)),
             })
             .collect();
 
         Generics {
-            lifetimes: signature.lifetimes.clone(),
+            lifetimes: lifetimes.clone(),
             parameters: Arr::from_vec(parameters),
+            from_head,
         }
     }
 
@@ -242,4 +292,34 @@ pub(crate) fn mutability(modifier: ast::TypeModifier) -> ast::Mutable {
     } else {
         ast::Mutable::Immut
     }
+}
+
+/// The parameters a type head declares: the bare names among the arguments of `Entry<T>::`.
+pub(crate) fn head_generics(signature: &InnerFunctionSignature) -> Vec<ast::GenericType> {
+    match &signature.kind {
+        FunctionKind::Method { ty, .. } | FunctionKind::Cast { ty } => {
+            type_head_generics(ty, signature.span)
+        }
+        FunctionKind::Normal => Vec::new(),
+    }
+}
+
+pub(crate) fn type_head_generics(head: &TypeNode, span: Span) -> Vec<ast::GenericType> {
+    let TypeNode::Generic { args, .. } = head else {
+        return Vec::new();
+    };
+    args.iter()
+        .filter_map(|argument| match argument {
+            GenericTypeKind::Type(TypeNode::Custom(name)) => Some(ast::GenericType {
+                name: vocab::Ident {
+                    span,
+                    str: name.clone(),
+                },
+                bounds: Arr::new(),
+                lifetime_bounds: Arr::new(),
+                default: None,
+            }),
+            _ => None,
+        })
+        .collect()
 }
