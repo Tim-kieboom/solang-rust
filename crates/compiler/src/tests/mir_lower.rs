@@ -2,7 +2,9 @@
 //! assignments, calls and control flow (GRAMMAR 5.4 to 5.6), with `match` on literals, structs, methods and
 //! parameter defaults (GRAMMAR 5.7, 5.38).
 
+use crate::CompileFault;
 use crate::tests::typeck_items::compiled;
+use builder::BuildFaultTag;
 
 /// The MIR of `source`, printed.
 fn assert_mir(source: &str, expected: &str) {
@@ -1154,4 +1156,33 @@ f(mut x int, c bool) {
 }
 "#,
     );
+}
+
+/// The builder faults of `source`, and how many faults it has in all.
+fn build_faults(source: &str) -> (Vec<BuildFaultTag>, usize) {
+    let (compiler, _) = compiled(source);
+    let tags = compiler
+        .faults()
+        .iter()
+        .filter_map(|fault| match fault {
+            CompileFault::Build(fault) => Some(fault.kind.tag()),
+            _ => None,
+        })
+        .collect();
+    (tags, compiler.faults().len())
+}
+
+#[test]
+fn a_body_that_cannot_be_lowered_is_a_fault() {
+    let source = "f(t &str) int => match t {\n    \"a\" => 1,\n    _ => 2,\n}";
+    assert_eq!(
+        build_faults(source),
+        (vec![BuildFaultTag::NotYetSupported], 1)
+    );
+}
+
+#[test]
+fn a_body_with_a_fault_of_an_earlier_stage_is_no_second_fault() {
+    assert_eq!(build_faults("f() { x u8 := 300 }"), (vec![], 1));
+    assert_eq!(build_faults("f() { x := unknown }"), (vec![], 1));
 }

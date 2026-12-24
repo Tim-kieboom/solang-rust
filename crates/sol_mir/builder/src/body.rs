@@ -19,6 +19,8 @@ use crate::flow::LoopTarget;
 pub(crate) enum Stop {
     /// the body cannot be lowered, which leaves it out
     Unsupported,
+    /// the body has an error, whose fault is already reported
+    Failed,
     /// control left: the block is terminated and what would follow is never run
     Diverged,
 }
@@ -30,11 +32,13 @@ pub(crate) fn lower(
     mir: &mut Mir,
     signature: &Signature,
     source: &thir::Body,
-) -> Option<mir::Body> {
+) -> Result<Option<mir::Body>, Span> {
     if signature.return_type == TypeId::ERROR {
-        return None;
+        return Ok(None);
     }
-    let value = source.value()?;
+    let Some(value) = source.value() else {
+        return Ok(None);
+    };
     let mut body = mir::Body::new(signature.return_type);
     let mut this = None;
     if let Some(taken) = &signature.this {
@@ -47,7 +51,9 @@ pub(crate) fn lower(
     }
     let mut locals = HashMap::new();
     for local in source.parameters() {
-        let declared = declaration(source, *local).ok()?;
+        let Ok(declared) = declaration(source, *local) else {
+            return Ok(None);
+        };
         locals.insert(*local, body.alloc_parameter(declared));
     }
     let entry = body.alloc_block();
@@ -62,20 +68,25 @@ pub(crate) fn lower(
         defaults: Vec::new(),
         block: entry,
         loops: Vec::new(),
+        failed_at: None,
     };
     let result = Place::local(builder.body.return_local());
     match builder.write_into(result, value) {
         Ok(()) => builder.terminate(TerminatorKind::Return, source.expression(value).span),
         Err(Stop::Diverged) => {}
-        Err(Stop::Unsupported) => return None,
+        Err(Stop::Failed) => return Ok(None),
+        Err(Stop::Unsupported) => {
+            let body = source.expression(value).span;
+            return Err(builder.failed_at.unwrap_or(body));
+        }
     }
-    Some(builder.body)
+    Ok(Some(builder.body))
 }
 
 fn declaration(source: &thir::Body, id: LocalId) -> Lowered<mir::Local> {
     let local = source.local(id);
     if local.r#type == TypeId::ERROR {
-        return Err(Stop::Unsupported);
+        return Err(Stop::Failed);
     }
     Ok(mir::Local {
         name: Some(local.name.clone()),
@@ -98,6 +109,8 @@ pub(crate) struct Builder<'a> {
     pub(crate) block: BlockId,
     /// the loops around the expression, the innermost last
     pub(crate) loops: Vec<LoopTarget>,
+    /// the innermost expression that could not be lowered
+    failed_at: Option<Span>,
 }
 
 impl<'a> Builder<'a> {
@@ -190,13 +203,27 @@ impl<'a> Builder<'a> {
         let failed =
             matches!(expression.kind, ExpressionKind::Error) || expression.r#type == TypeId::ERROR;
         if failed {
-            return Err(Stop::Unsupported);
+            return Err(Stop::Failed);
         }
         Ok(expression)
     }
 
+    /// Keeps where `result` stopped, unless something inside said so already.
+    fn note_failure<T>(&mut self, span: Span, result: Lowered<T>) -> Lowered<T> {
+        if matches!(result, Err(Stop::Unsupported)) {
+            self.failed_at.get_or_insert(span);
+        }
+        result
+    }
+
     /// Writes the value of `id` to `place`.
     pub(crate) fn write_into(&mut self, place: Place, id: ExpressionId) -> Lowered<()> {
+        let span = self.source.expression(id).span;
+        let result = self.write_value(place, id);
+        self.note_failure(span, result)
+    }
+
+    fn write_value(&mut self, place: Place, id: ExpressionId) -> Lowered<()> {
         let source = self.source;
         let expression = self.checked(id)?;
         let (span, r#type) = (expression.span, expression.r#type);
@@ -423,6 +450,12 @@ impl<'a> Builder<'a> {
 
     /// Evaluates `id` without keeping its value.
     pub(crate) fn effect(&mut self, id: ExpressionId) -> Lowered<()> {
+        let span = self.source.expression(id).span;
+        let result = self.run_effect(id);
+        self.note_failure(span, result)
+    }
+
+    fn run_effect(&mut self, id: ExpressionId) -> Lowered<()> {
         let source = self.source;
         let span = self.checked(id)?.span;
         match &source.expression(id).kind {

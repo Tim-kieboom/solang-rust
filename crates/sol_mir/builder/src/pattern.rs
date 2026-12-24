@@ -93,7 +93,7 @@ impl Builder<'_> {
                 Ok(())
             }
             PatternKind::Or(patterns) => self.test_any(patterns, r#type, tested, fail, span),
-            PatternKind::Error => Err(Stop::Unsupported),
+            PatternKind::Error => Err(Stop::Failed),
         }
     }
 

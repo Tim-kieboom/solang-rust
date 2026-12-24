@@ -211,6 +211,7 @@ impl Compiler {
             )));
         }
 
+        let before = self.faults.len();
         let krate = self.ast_context.add_crate(Crate::new);
         let parsed = self.parse_crate(krate, crate_folder, file_system);
         let def_map = self.collect(&parsed, name)?;
@@ -218,7 +219,12 @@ impl Compiler {
         let hir = self.lower(krate, &parsed, &attached)?;
         let reported = self.faults.len();
         let thir = self.type_check(krate, &hir, &attached);
-        let mir = builder::lower_crate(&thir);
+        let (mir, faults) = builder::lower_crate(&thir);
+        // a body with a fault of an earlier stage may stop the builder too: that is no second fault
+        if self.faults.len() == before && name != standard::STANDARD_NAME {
+            self.faults
+                .extend(faults.into_iter().map(CompileFault::from));
+        }
         let layouts = self.lay_out(&thir, &mir);
         if name == standard::STANDARD_NAME {
             self.hide_what_is_not_built(reported);

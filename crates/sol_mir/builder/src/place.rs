@@ -106,7 +106,7 @@ impl Builder<'_> {
         let value = default.value().ok_or(Stop::Unsupported)?;
         let expression = default.expression(value);
         if expression.r#type == TypeId::ERROR {
-            return Err(Stop::Unsupported);
+            return Err(Stop::Failed);
         }
         if let Some(constant) = self.constant(default, expression) {
             return Ok(constant);

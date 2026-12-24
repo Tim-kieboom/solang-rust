@@ -47,8 +47,10 @@ version = "0.0.1"
 dependencies = [
  "ast",
  "collect",
+ "faults",
  "mir",
  "thir",
+ "thiserror",
  "utils",
  "vocab",
 ]

@@ -12,3 +12,5 @@ collect = { path = "../../sol_ast/collect" }
 vocab = { path = "../../sol_common/vocab" }
 thir = { path = "../../sol_thir/thir" }
 mir = { path = "../mir" }
+faults = { path = "../../sol_common/faults" }
+thiserror = { workspace = true }

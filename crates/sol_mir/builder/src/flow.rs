@@ -109,7 +109,7 @@ impl Builder<'_> {
         match result {
             Ok(()) => self.terminate(TerminatorKind::Goto(header), span),
             Err(Stop::Diverged) => {}
-            Err(Stop::Unsupported) => return Err(Stop::Unsupported),
+            Err(stop) => return Err(stop),
         }
         self.go_on_in(target.exit)
     }
@@ -225,7 +225,7 @@ impl Builder<'_> {
                 Ok(())
             }
             Err(Stop::Diverged) => Ok(()),
-            Err(Stop::Unsupported) => Err(Stop::Unsupported),
+            Err(stop) => Err(stop),
         }
     }
 

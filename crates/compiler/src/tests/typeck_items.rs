@@ -33,7 +33,10 @@ pub(super) fn compiled_for(target: Target, files: &[(&str, &str)]) -> (Compiler,
     assert!(
         compiler.faults().iter().all(|fault| matches!(
             fault,
-            CompileFault::Lower(_) | CompileFault::Type(_) | CompileFault::Layout(_)
+            CompileFault::Lower(_)
+                | CompileFault::Type(_)
+                | CompileFault::Layout(_)
+                | CompileFault::Build(_)
         )),
         "{files:?}\n{:?}",
         compiler
