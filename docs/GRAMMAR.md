@@ -20,7 +20,8 @@ FLOAT     = (digits '.' digits [exp] | digits exp) [suffix]     (`1.5`, `2e9`, `
 CHAR      = '\'' (char | escape) '\''
 STRING    = '"' ... '"'                              // `\` + newline skips the newline and the leading whitespace of the next line
 BYTES     = 'b"' ... '"'                             // byte string, type `[&'static]u8`
-RAW       = 'r' '#'* '"' ... '"' '#'*                  // raw string: no escapes, ends at `"` followed by the same number of `#` (also `br".."`)
+CSTRING   = 'c"' ... '"'                             // C string, type `CStr` over `'static` data, NUL added (5.24)
+RAW       = 'r' '#'* '"' ... '"' '#'*                  // raw string: no escapes, ends at `"` followed by the same number of `#` (also `br".."` and `cr".."`)
 FARGS     = 'fstr"' ... '"'                          [later]  same body as FSTRING but lazy: it builds the formatting arguments, it does not allocate a string
                                                        (`f""` is Rust's `format!`, `fstr""` is `format_args!`)
 FSTRING   = 'f"' ... '"'                        [later]  `{expr}` or `{expr:spec}` inside; `{{` and `}}` are literal braces; string literals may nest inside `{}`; `spec` is raw text up to `}` (`{x:?}` debug)
@@ -1972,7 +1973,7 @@ err  const LOG Mutex<Rc<int>> := Mutex.(Rc.make(1))        // NotSync: `Rc` is n
 
 ```
 extern_block = [attribute*] 'extern' STRING '(' (extern_fn terminator+)* ')'       // the STRING names the ABI; only "C" exists
-extern_fn    = [attribute*] [vis] [ 'unsafe' ] IDENT '(' params ')' [type]           // a signature only: no `where`, no generics, no body
+extern_fn    = [attribute*] [vis] [ 'unsafe' ] IDENT '(' params [ ',' '..' ] ')' [type]   // a signature only: no `where`, no generics, no body; `..` is C's `...`
 ```
 
 ```
@@ -2020,6 +2021,14 @@ extern "C" (
 - **Pointers.** `*T` is the owned heap pointer (O54), so C pointers are library types in `std.ffi`: `Ptr<T>` and `PtrMut<T>` (read and write only in `unsafe`), `CStr` (borrowed, NUL terminated), `CString` (owned), `Ptr.null()`, `Ptr.isNull()`.
 - **Callbacks.** A C function pointer has the type `extern "C" Fn(i32) i32` (a plain `Fn(A) R` is a sol closure type and is not FFI-safe, `NotFfiSafe`). A function **item** that has no captures and whose signature is FFI-safe coerces to it where the expected type names it (an argument, a field, `:=` with a type), the same site rule as trait objects (5.18); a closure that captures anything does not.
   C has no closures, so the usual `void *context` parameter is passed by hand as a `PtrMut<u8>`. Calling a value of this type is safe (the safe-by-default rule above); a pointer received from C that may be null is `?(extern "C" Fn(i32) i32)`, because `?` of a function pointer uses the null niche.
+- **Variadics.** A foreign function may end its parameters in `..`, C's `...`: `unsafe printf(fmt CStr, ..) CInt`. sol only **imports** variadic functions; it cannot define one.
+  - **Where `..` may stand.** Only last, after at least one named parameter, in an `extern "C" ( .. )` block. `..` first, in a function with a body (also `#[export("C")]`), in an `extern "C" Fn` type or anywhere else is `MisplacedVariadic`.
+  - **Always `unsafe`.** Nothing checks the arguments against what the function reads (a format string), so a variadic declaration must say `unsafe` (`SafeVariadic` otherwise) and every call is in `unsafe`.
+  - **The extra arguments** are written in the call like any argument (`printf(c"%d\n", CInt.(n))`), positional only, and each is passed by its own static type, so its type must be known at the call
+    (an unsuffixed literal has no expected type here: `UntypedVariadic`, write `CInt.(1)` or `1i32`). C promotes small types in this position, so an extra argument must already have a promoted type:
+    `CInt`, `CUInt`, `CLong`, `CULong`, `CLongLong`, `CULongLong`, `CSize`, `CSSize`, `i32`, `u32`, `i64`, `u64`, `f64`, `Ptr<T>`, `PtrMut<T>`, `CStr` and `?`/plain `extern "C" Fn` types.
+    Anything else is `NotVariadicType`, with a suggested fix where a widening exists: `i8`, `i16`, `CChar`, `CSChar`, `CShort` and `bool` to `CInt.(x)`, the unsigned 8- and 16-bit ones to `CUInt.(x)` (`CWChar` too), `f32` to `f64.(x)`;
+    a struct, `str`, `int`, `uint`, `char` and the 128-bit integers have no fix.
 
 ```
 ok   extern "C" ( unsafe sqrt(x f64) f64 )                          // one-line block
@@ -2044,6 +2053,14 @@ err  labs(CLong.(big))                                              // LossyCast
 err  labs(big)                                                      // type mismatch: an `i64` is never a `CLong`, also where both are 64 bit
 err  CInt.(a) + CInt.(b)                                            // no `Add` for `CInt`: compute in `i32`, then convert
 err  x CVoid := ..                                                  // UnsizedValue: `CVoid` lives only behind a pointer
+ok   extern "C" ( unsafe printf(fmt CStr, ..) CInt )
+ok   unsafe { printf(c"%d %s %.2f\n", CInt.(count), c"items", total) }    // `total f64`
+err  extern "C" ( printf(fmt CStr, ..) CInt )                         // SafeVariadic: a variadic declaration is `unsafe`
+err  extern "C" ( unsafe f(..) )                                      // MisplacedVariadic: needs a named parameter first
+err  #[export("C")] sum(n CInt, ..) CInt { .. }                       // MisplacedVariadic: sol imports variadics, it does not define them
+err  unsafe { printf(c"%d\n", 1) }                                    // UntypedVariadic: write `CInt.(1)`
+err  unsafe { printf(c"%d\n", small) }                                // NotVariadicType: `small i16` arrives as `int`; suggested fix `CInt.(small)`
+err  unsafe { printf(c"%s\n", "text") }                               // NotVariadicType: a `&str` has no NUL; write `c"text"`
 ```
 
 ### 5.22 async and structured concurrency [later]
@@ -2146,6 +2163,9 @@ err  [first, ..rest] := &items                   // RefutableBinding: a slice ma
 - **Floats.** `1e9` is a float; `1.` and `.5` are not literals (`.5` would be a variant access); `1_000.5` is. `NaN` and the infinities are the constants `f64.NAN`, `f64.INF` (PRELUDE.md).
 - **Escapes** in `"..."`, `'..'` and `b".."`: `\n \r \t \0 \\ \' \"`, `\xHH` (at most `\x7F` in a string or char, any byte in a byte string), `\u{1F600}` (1 to 6 hex digits, a Unicode scalar value). Any other `\c` is `UnknownEscape`; a lone surrogate is `BadUnicodeEscape`.
 - **Strings** may span lines (the newline is part of the string; a trailing `\` skips it and the next line's leading whitespace, 1). Raw strings `r"C:\path"`, `r#"say "hi""#` have no escapes. An unclosed string is `UnterminatedString` and the lexer recovers at the next line that starts at column 0 or at `EndFile`.
+- **C strings.** `c"text"` is a `CStr` over `'static` data: the bytes of the text followed by a NUL. Escapes are those of `"..."`; `cr"..."` is the raw form. A NUL inside (`c"a\0b"`) is `NulInCString`, because C would stop there.
+  A C string literal **shares storage** with the string literal of the same text: the program holds `foo` once, and when any `c"foo"` exists that one copy gets a NUL after it.
+  `"foo"` still has `len() == 3`; the NUL lies past its end and is never part of the `&str`. So `c"foo"` and `"foo"` point at the same first byte, and adding a `c""` never copies the text.
 - **Text model.** `char` is one Unicode scalar value (4 bytes). `str` is UTF-8 and can only be sliced by byte range on character boundaries (`s[a..b]`, a panic off a boundary); `s.chars()`, `s.bytes()` and `s.graphemes()` (std.text) iterate; `s.len()` is bytes; there is no `s[i]`.
 
 ```
@@ -2153,6 +2173,8 @@ ok   mask := 0xFF_u8       big := 1_000_000u64      half := 0.5f32       path :=
 err  300u8                 // LiteralOutOfRange
 err  x := 1.               // not a literal
 err  "\q"                  // UnknownEscape
+ok   name := c"sol"        greet := cr"C:\temp"     // `CStr`, NUL added; "sol".len() stays 3
+err  c"a\0b"               // NulInCString
 ```
 
 ### 5.25 closure capture and kinds [later]
@@ -2774,10 +2796,12 @@ Early questions (all decided):
 - **O147** *`DuplicateItem` covers members (2, 2.3):* per owner, two fields, variants, trait items or methods of one name are `DuplicateItem`, also across method blocks and files; a variant and a method of one name on one enum too. A field and a method stay `FieldMethodClash`. Checked eagerly in collect, like items.
 - **O148** *The orphan rule looks through plain aliases (2.3, 2.10):* a plain `type` is the same type, so a method block or trait impl on an alias of a foreign type is judged as one on that type (`OrphanMethod`); `distinct` is the way to a local type that takes any method.
 - **O149** *C types (5.21):* the target-dependent C types (`CChar`, `CInt`, `CLong`, `CSize`, `CWChar`, `CVoid`, ..) are `distinct` types of `std.ffi`, sized by the `Target`; casts are lossless only when they are lossless on every target, otherwise `tryFrom` / `lossy`; no arithmetic; `int`, `uint` and `char` in a C signature are `NotCType` with a suggested fix. Fixed widths stay C's `intN_t`. Rejected: plain aliases (Rust's `c_long`), which compile on Linux and break on Windows.
+- **O150** *C variadics (5.21):* an `extern "C"` function may end in `..` (C's `...`), only last and after a named parameter (`MisplacedVariadic`), only in a block: sol imports variadics and never defines them; the declaration must be `unsafe` (`SafeVariadic`); extra arguments are plain positional arguments with a known type (`UntypedVariadic`) that is already C-promoted (`NotVariadicType`, suggested widening). Rejected: a named `args varargs` parameter with a `varargs.[..]` call, because variadic arguments are not an array (each is passed by its own type) and a literal list cannot mix types.
+- **O151** *C string literals (5.24):* `c"text"` (and `cr"..."`) is a `CStr` over `'static` data with a NUL added; a NUL inside is `NulInCString`; it shares storage with the `"text"` literal, whose `len()` does not count the NUL placed after it.
 
 **Open, to discuss later:**
 
-Decided: O1 to O149. The sample crate `testMol` (a calculator: lexer, Pratt parser, evaluator; never compiled) exercises the core; what it raised is decided in O137 to O139.
+Decided: O1 to O151. The sample crate `testMol` (a calculator: lexer, Pratt parser, evaluator; never compiled) exercises the core; what it raised is decided in O137 to O139.
 
 - Contracts, laws and property tests (C1 to C16) are a proposal in section 10, not yet decided.
 - Capabilities (K1 to K10: capability values, `holds` on types, grants for the five escape hatches, a sandboxed `build.sol`) are a proposal in section 11, not yet decided.

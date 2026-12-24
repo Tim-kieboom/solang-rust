@@ -167,7 +167,7 @@ Names in sections 1 to 4 are in the **prelude** (every file sees them without `i
 | `std.process` | `exit(code int) never`, `Command` |
 | `std.time` | `Duration`, `Instant`, `SystemTime` |
 | `std.thread`, `std.sync`, `std.cell` | 5.20: `start`, `scope`, `Arc`, `Mutex`, `RwLock`, `Atomic`, `Order`, `fence`, `ThreadLocal`, `channel`, `Cell`, `RefCell`, `OnceCell`, `Lazy`, `Once` |
-| `std.ffi` | `Ptr`, `PtrMut` (re-exports of `std.ptr`), `CStr`, `CString`, and the C types `CChar CSChar CUChar CShort CUShort CInt CUInt CLong CULong CLongLong CULongLong CSize CSSize CWChar CVoid` (5.21, O149) |
+| `std.ffi` | `Ptr`, `PtrMut` (re-exports of `std.ptr`), `CStr` (also the type of `c".."`), `CString`, and the C types `CChar CSChar CUChar CShort CUShort CInt CUInt CLong CULong CLongLong CULongLong CSize CSSize CWChar CVoid` (5.21, O149) |
 | `std.any` | `Any`, `TypeId`, `typeId<T>()`, `typeName<T>()` (5.35) |
 | `std.ptr` | `Ptr<T>`, `PtrMut<T>` and their methods (5.31) |
 | `std.panic` | `Location`, `here()`, `#[track]` support, `catch`, `setHook`, `takeHook`, `AssertUnwindSafe`, `UnwindSafe` (5.30) |
