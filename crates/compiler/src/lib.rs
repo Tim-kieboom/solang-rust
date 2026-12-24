@@ -16,7 +16,7 @@ mod standard;
 mod tests;
 
 use faults::Faultable;
-use std::{collections::HashMap, path::Path};
+use std::path::Path;
 
 use ::collect::{DefMap, SourceUnit, collect_crate};
 pub use ::resolve::Crates;
@@ -28,7 +28,7 @@ pub use fault::{CompileFault, DriverFault, DriverFaultKind, DriverFaultTag, Path
 pub use file_system::{DiskFileSystem, Entry, EntryKind, FileSystem, MemoryFileSystem};
 pub use parse::{ParsedCrate, ParsedFile};
 use resolve::{ResolveFault, ResolveFaultKind};
-use utils::collections::shared_str::SharedStrFactory;
+use utils::collections::{shared_str::SharedStrFactory, vec_map::VecMap};
 
 pub struct Compiler {
     mode: Mode,
@@ -36,9 +36,31 @@ pub struct Compiler {
     faults: Vec<CompileFault>,
     factory: SharedStrFactory,
     crates: Crates,
-    /// What each checked crate attached, `std` included: the home of the per-crate results of later stages.
-    attached: HashMap<CrateId, Attached>,
+    /// What the stages made of each compiled crate, `std` included.
+    data: VecMap<CrateId, CrateData>,
 }
+
+/// What the compiler keeps of one crate, next to its `DefMap` (in [`Crates`], which the resolver needs by name)
+/// and its syntax tree (in the [`AstContext`]). The per-item queries of the later slices (`typeOf`, `hir`, ..) go
+/// here.
+#[derive(Debug)]
+pub struct CrateData {
+    parsed: ParsedCrate,
+    attached: Attached,
+}
+
+impl CrateData {
+    /// The files of the crate as they were read and parsed.
+    pub fn parsed(&self) -> &ParsedCrate {
+        &self.parsed
+    }
+
+    /// What the crate attached to the types it does not own (see [`Attached`]).
+    pub fn attached(&self) -> &Attached {
+        &self.attached
+    }
+}
+
 impl Compiler {
     pub fn new(mode: Mode) -> Self {
         Self {
@@ -47,7 +69,7 @@ impl Compiler {
             ast_context: AstContext::new(),
             factory: SharedStrFactory::new(),
             crates: Crates::new(),
-            attached: HashMap::new(),
+            data: VecMap::new(),
         }
     }
 
@@ -64,64 +86,80 @@ impl Compiler {
         &self.crates
     }
 
-    /// What `krate` attached to the types it does not own (see [`Attached`]), once the crate was resolved.
+    /// What was made of `krate`, once it was compiled.
+    pub fn crate_data(&self, krate: CrateId) -> Option<&CrateData> {
+        self.data.get(krate)
+    }
+
+    /// What `krate` attached to the types it does not own (see [`Attached`]), once the crate was compiled.
     pub fn attached(&self, krate: CrateId) -> Option<&Attached> {
-        self.attached.get(&krate)
+        self.data.get(krate).map(CrateData::attached)
     }
 
-    pub fn shared_str_factory_mut(&mut self) -> &mut SharedStrFactory {
-        &mut self.factory
-    }
-
-    pub fn parse(&mut self, project: impl AsRef<Path>) -> ParsedCrate {
-        self.parse_with(project, &DiskFileSystem)
-    }
-
-    pub fn parse_with(
+    /// Compiles the crate called `name` in `crate_folder` of the disk: parse, collect, check imports and members.
+    /// The faults of every step are in [`Compiler::faults`]; the error is for a crate that cannot be registered.
+    pub fn compile_crate(
         &mut self,
-        project: impl AsRef<Path>,
+        name: &str,
+        crate_folder: impl AsRef<Path>,
+    ) -> Result<CrateId, CompileFault> {
+        self.compile_crate_with(name, crate_folder, &DiskFileSystem)
+    }
+
+    /// [`Compiler::compile_crate`] over any [`FileSystem`].
+    pub fn compile_crate_with(
+        &mut self,
+        name: &str,
+        crate_folder: impl AsRef<Path>,
         file_system: &impl FileSystem,
-    ) -> ParsedCrate {
-        let root = self.ast_context.root();
-        self.parse_crate(root, project.as_ref(), file_system)
+    ) -> Result<CrateId, CompileFault> {
+        self.compile_in(name, crate_folder.as_ref(), file_system)
     }
 
-    pub fn collect(&mut self, parsed: &ParsedCrate, crate_name: &str) -> DefMap {
-        let krate = self.ast_context.root_crate();
-        collect_into(krate, parsed, crate_name, &mut self.faults)
-    }
-
-    /// Loads the embedded crate `std` as a crate of its own: parsed, collected, registered in [`Crates`] and checked
-    /// like any other crate. Load it before the crate that is compiled is resolved, the prelude of `std` is in the
-    /// scope of every file.
+    /// Loads the embedded crate `std` as a crate of its own, through the same steps as any other crate. Load it
+    /// before the crate that is compiled, the prelude of `std` is in the scope of every file.
     pub fn load_standard(&mut self) -> Result<CrateId, CompileFault> {
-        // before anything is added: a second load must not leave a parsed crate behind
-        if self.crates.by_name(standard::STANDARD_NAME).is_some() {
-            let err = resolve::AddCrateError::DuplicateName(standard::STANDARD_NAME.into());
+        let file_system = standard::standard_file_system();
+        self.compile_in(
+            standard::STANDARD_NAME,
+            Path::new(standard::STANDARD_FOLDER),
+            &file_system,
+        )
+    }
+
+    /// The one path of every crate: a new crate, its files parsed into it, collected, registered and checked.
+    fn compile_in(
+        &mut self,
+        name: &str,
+        crate_folder: &Path,
+        file_system: &impl FileSystem,
+    ) -> Result<CrateId, CompileFault> {
+        // before anything is added: a second crate of one name must not leave a parsed crate behind
+        if self.crates.by_name(name).is_some() {
+            let err = resolve::AddCrateError::DuplicateName(name.into());
             return Err(CompileFault::Resolve(ResolveFault::new_empty_span(
                 ResolveFaultKind::AddCrate(err),
             )));
         }
 
-        let file_system = standard::standard_file_system();
         let krate = self.ast_context.add_crate(Crate::new);
-
-        let parsed = self.parse_crate(krate, Path::new(standard::STANDARD_FOLDER), &file_system);
-        let standard = self.ast_context.get_crate(krate)?;
-        let def_map = collect_into(standard, &parsed, standard::STANDARD_NAME, &mut self.faults);
-        self.check_crate(def_map)?;
+        let parsed = self.parse_crate(krate, crate_folder, file_system);
+        let def_map = self.collect(&parsed, name)?;
+        let attached = self.check_crate(def_map)?;
+        self.data.insert(krate, CrateData { parsed, attached });
         Ok(krate)
     }
 
+    /// Parses the files of `crate_folder` into `krate`.
     fn parse_crate(
         &mut self,
         krate: CrateId,
-        project: &Path,
+        crate_folder: &Path,
         file_system: &impl FileSystem,
     ) -> ParsedCrate {
         parse::parse_crate_with(
             file_system,
-            project,
+            crate_folder,
             self.mode,
             krate,
             &mut self.ast_context,
@@ -130,9 +168,14 @@ impl Compiler {
         )
     }
 
-    /// Registers a collected crate and checks it: its imports and where its members attach. The one path of every
-    /// crate, `std` included.
-    fn check_crate(&mut self, def_map: DefMap) -> Result<CrateId, CompileFault> {
+    /// Records the definitions of a parsed crate.
+    fn collect(&mut self, parsed: &ParsedCrate, name: &str) -> Result<DefMap, CompileFault> {
+        let krate = self.ast_context.get_crate(parsed.krate())?;
+        Ok(collect_into(krate, parsed, name, &mut self.faults))
+    }
+
+    /// Registers a collected crate and checks it: its imports and where its members attach.
+    fn check_crate(&mut self, def_map: DefMap) -> Result<Attached, CompileFault> {
         let krate = def_map.krate();
         self.crates.add(def_map).map_err(|err| {
             CompileFault::Resolve(ResolveFault::new_empty_span(ResolveFaultKind::AddCrate(
@@ -148,20 +191,22 @@ impl Compiler {
                 .map(CompileFault::from),
         );
 
-        // `std` attached its members when it was loaded: the crates after it reuse that
+        // `std` attached its members when it was compiled: the crates after it reuse that
         let standard = self
             .crates
             .by_name(standard::STANDARD_NAME)
-            .and_then(|standard| self.attached.get(&standard.krate()));
-        let attached = resolver.attach_members_with(krate, standard, &mut self.faults);
-        self.attached.insert(krate, attached);
-        Ok(krate)
+            .and_then(|standard| self.data.get(standard.krate()))
+            .map(CrateData::attached);
+        Ok(resolver.attach_members_with(krate, standard, &mut self.faults))
     }
+}
 
-    /// Registers the collected crate and checks its imports and members; read the result with
-    /// [`Compiler::attached`].
-    pub fn resolve(&mut self, def_map: DefMap) -> Result<CrateId, CompileFault> {
-        self.check_crate(def_map)
+#[cfg(test)]
+impl Compiler {
+    /// A new crate with the files of `crate_folder` parsed into it and nothing more, to look at one stage.
+    fn parse_only(&mut self, crate_folder: &Path, file_system: &impl FileSystem) -> ParsedCrate {
+        let krate = self.ast_context.add_crate(Crate::new);
+        self.parse_crate(krate, crate_folder, file_system)
     }
 }
 

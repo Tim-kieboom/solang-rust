@@ -1,5 +1,5 @@
 use crate::{
-    CompileFault, Compiler, DriverFaultKind, DriverFaultTag, Mode, ParsedCrate,
+    CompileFault, Compiler, DiskFileSystem, DriverFaultKind, DriverFaultTag, Mode, ParsedCrate,
     tests::TemporaryCrate,
 };
 
@@ -31,7 +31,7 @@ impl Outcome {
 
 fn run(krate: &TemporaryCrate, mode: Mode) -> Outcome {
     let mut compiler = Compiler::new(mode);
-    let parsed = compiler.parse(krate.path());
+    let parsed = compiler.parse_only(krate.path(), &DiskFileSystem);
     Outcome { compiler, parsed }
 }
 
@@ -292,7 +292,9 @@ fn a_parsed_crate_is_collected_with_its_packages_and_faults() {
     } = run(&krate, Mode::Normal);
     assert!(compiler.faults().is_empty());
 
-    let map = compiler.collect(&parsed, "app");
+    let map = compiler
+        .collect(&parsed, "app")
+        .expect("the crate collects");
     let paths: Vec<String> = map
         .definitions()
         .iter()

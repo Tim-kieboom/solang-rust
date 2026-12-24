@@ -81,14 +81,16 @@ fn simple_package() -> MemoryFileSystem {
 fn the_def_map_of_the_simple_package() {
     let file_system = simple_package();
     let mut compiler = Compiler::new(Mode::Test);
-    let parsed = compiler.parse_with(Path::new(VIRTUAL_ROOT), &file_system);
+    let parsed = compiler.parse_only(Path::new(VIRTUAL_ROOT), &file_system);
 
     assert!(
         compiler.faults.is_empty(),
         "the simple package parses without faults"
     );
 
-    let map = compiler.collect(&parsed, CRATE_NAME);
+    let map = compiler
+        .collect(&parsed, CRATE_NAME)
+        .expect("the crate collects");
     assert!(compiler.faults.is_empty(), "{:?}", compiler.faults);
 
     let files = compiler.ast_context.sources();
@@ -110,7 +112,7 @@ fn file_name(files: &utils::span::SourceMap, file: utils::span::FileId) -> Strin
 fn the_ast_of_the_simple_package() {
     let file_system = simple_package();
     let mut compiler = Compiler::new(Mode::Test);
-    let parsed = compiler.parse_with(Path::new(VIRTUAL_ROOT), &file_system);
+    let parsed = compiler.parse_only(Path::new(VIRTUAL_ROOT), &file_system);
     assert!(compiler.faults.is_empty(), "{:?}", compiler.faults);
 
     let files = compiler.ast_context.sources();
@@ -118,7 +120,10 @@ fn the_ast_of_the_simple_package() {
     for parsed_file in parsed.files() {
         text.push_str(&format!("// file {}\n", file_name(files, parsed_file.id())));
         text.push_str(&ast::visualize::file_to_code(
-            compiler.ast_context.root_crate(),
+            compiler
+                .ast_context
+                .get_crate(parsed.krate())
+                .expect("the crate"),
             parsed_file.file(),
         ));
         text.push('\n');
@@ -131,9 +136,9 @@ fn the_imports_of_the_simple_package_resolve() {
     let file_system = simple_package();
     let mut compiler = Compiler::new(Mode::Test);
     compiler.load_standard().expect("std loads");
-    let parsed = compiler.parse_with(Path::new(VIRTUAL_ROOT), &file_system);
-    let map = compiler.collect(&parsed, CRATE_NAME);
-    let krate = compiler.resolve(map).expect("the crate is added");
+    let krate = compiler
+        .compile_crate_with(CRATE_NAME, VIRTUAL_ROOT, &file_system)
+        .expect("the crate is added");
 
     let files = compiler.ast_context.sources();
     let text = crate::imports_to_code(compiler.crates(), krate, |file| file_name(files, file));
@@ -155,9 +160,9 @@ fn the_imports_of_a_crate_with_packages_and_std() {
 
     let mut compiler = Compiler::new(Mode::Test);
     compiler.load_standard().expect("std loads");
-    let parsed = compiler.parse_with(Path::new(VIRTUAL_ROOT), &file_system);
-    let map = compiler.collect(&parsed, CRATE_NAME);
-    let krate = compiler.resolve(map).expect("the crate is added");
+    let krate = compiler
+        .compile_crate_with(CRATE_NAME, VIRTUAL_ROOT, &file_system)
+        .expect("the crate is added");
 
     let files = compiler.ast_context.sources();
     let text = crate::imports_to_code(compiler.crates(), krate, |file| file_name(files, file));

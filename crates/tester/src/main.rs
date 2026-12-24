@@ -11,6 +11,7 @@ use std::{
     path::{Path, PathBuf},
     sync::LazyLock,
 };
+use utils::collections::shared_str::SharedStrFactory;
 
 const COMPILER_MODE: compiler::Mode = compiler::Mode::Test;
 static TEST_PROJECTS_PATH: LazyLock<PathBuf> =
@@ -54,24 +55,26 @@ fn run(compiler: &mut Compiler, package: &str) -> CompileResult {
     // the printouts and `faults.log` live in the package, in `<package>/output`
     let out = project.join("output");
     compiler.load_standard()?;
-    let parsed = compiler.parse(project);
-    let def_map = compiler.collect(&parsed, package);
-    let resolved = compiler.resolve(def_map);
+    let compiled = compiler.compile_crate(package, project);
 
     let sources = compiler.ast_context().sources();
     for fault in compiler.faults() {
         eprintln!("{}", fault.display(sources, ERROR_MODE));
     }
     write_fault_log(&out, compiler, sources)?;
-    let root = resolved?;
+    let root = compiled?;
+    let Some(data) = compiler.crate_data(root) else {
+        return Ok(());
+    };
+    let parsed = data.parsed();
 
     // one printout that cannot be written does not stop the others: each failure is shown, the first one is returned
-    let tokens = visualize::tokens(&out, &parsed, compiler.shared_str_factory_mut());
+    let tokens = visualize::tokens(&out, parsed, &mut SharedStrFactory::new());
     let context = compiler.ast_context();
     let def_map = compiler.crates().get(root);
     let results = [
         tokens,
-        visualize::ast(&out, &parsed, context),
+        visualize::ast(&out, parsed, context),
         match def_map {
             Some(def_map) => visualize::collect(&out, def_map, context.sources()),
             None => Ok(()),

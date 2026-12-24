@@ -39,7 +39,7 @@ fn parse(
     mode: Mode,
 ) -> (ParsedCrate, AstContext, Vec<crate::DriverFault>) {
     let mut compiler = Compiler::new(mode);
-    let parsed = compiler.parse_with(Path::new(ROOT), file_system);
+    let parsed = compiler.parse_only(Path::new(ROOT), file_system);
     let (context, faults) = (compiler.ast_context, compiler.faults);
     let faults = faults
         .into_iter()
@@ -118,7 +118,7 @@ fn a_file_that_fails_to_parse_does_not_stop_the_others() {
     file_system.file("<crate>/src/a.sol", "first(a int, b) int => a");
 
     let mut compiler = Compiler::new(Mode::Normal);
-    let parsed = compiler.parse_with(Path::new(ROOT), &file_system);
+    let parsed = compiler.parse_only(Path::new(ROOT), &file_system);
     assert_eq!(parsed.files.len(), 4);
     assert!(
         compiler

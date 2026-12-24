@@ -46,10 +46,8 @@ pub fn ast(out: &Path, parsed: &compiler::ParsedCrate, context: &AstContext) -> 
     let mut code = String::new();
     for parsed_file in parsed.files() {
         code.push_str(&file_header(parsed_file));
-        code.push_str(&ast::visualize::file_to_code(
-            context.root_crate(),
-            parsed_file.file(),
-        ));
+        let krate = context.get_crate(parsed.krate())?;
+        code.push_str(&ast::visualize::file_to_code(krate, parsed_file.file()));
         code.push('\n');
     }
 

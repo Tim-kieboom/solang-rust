@@ -30,8 +30,9 @@ pub struct ParsedFile {
 }
 
 /// Every file that could be read, in parse order.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct ParsedCrate {
+    pub(crate) krate: CrateId,
     pub(crate) files: Vec<ParsedFile>,
 }
 
@@ -49,7 +50,10 @@ pub(crate) fn parse_crate_with(
     faults: &mut Vec<CompileFault>,
 ) -> ParsedCrate {
     let discovery = discover(file_system, crate_folder, mode);
-    let mut parsed = ParsedCrate::default();
+    let mut parsed = ParsedCrate {
+        krate: crate_id,
+        files: vec![],
+    };
 
     for error in discovery.unreadable {
         parsed.report(faults, error);
@@ -144,6 +148,11 @@ impl ParsedFile {
 }
 
 impl ParsedCrate {
+    /// The crate these files were parsed into.
+    pub fn krate(&self) -> CrateId {
+        self.krate
+    }
+
     pub fn files(&self) -> &[ParsedFile] {
         &self.files
     }

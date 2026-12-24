@@ -75,14 +75,20 @@ fn a_name_of_the_prelude_is_in_the_scope_of_the_crate_that_is_compiled() {
 
     let mut file_system = MemoryFileSystem::new();
     file_system.file("<crate>/src/main.sol", "main() {}");
-    let parsed = compiler.parse_with(Path::new("<crate>"), &file_system);
-    let map = compiler.collect(&parsed, "app");
+    let krate = compiler
+        .compile_crate_with("app", "<crate>", &file_system)
+        .expect("registers");
+    let package = compiler
+        .crates()
+        .get(krate)
+        .and_then(|map| map.root_package())
+        .expect("root");
+    let file = compiler.crate_data(krate).expect("data").parsed().files()[0].id();
     let viewer = Viewer {
-        krate: map.krate(),
-        package: map.root_package().expect("root"),
-        file: parsed.files[0].id,
+        krate,
+        package,
+        file,
     };
-    compiler.resolve(map).expect("registers");
 
     let span = Span::new_line(viewer.file, SpanLine { line: 0, offset: 0 });
     let found = Resolver::new(compiler.crates())
@@ -121,9 +127,9 @@ fn imports_of_the_std_stubs_resolve() {
         "<crate>/src/main.sol",
         "import (\n std.env\n std.fs.File\n std.http.{Server, Request, Response}\n std.io.IoError\n std.json\n std.time.SystemTime\n)\nmain() {}",
     );
-    let parsed = compiler.parse_with(Path::new("<crate>"), &file_system);
-    let map = compiler.collect(&parsed, "app");
-    compiler.resolve(map).expect("registers");
+    compiler
+        .compile_crate_with("app", "<crate>", &file_system)
+        .expect("registers");
 
     assert!(compiler.faults().is_empty(), "{:?}", compiler.faults());
 }
@@ -135,14 +141,20 @@ fn the_comparison_traits_are_in_the_prelude() {
 
     let mut file_system = MemoryFileSystem::new();
     file_system.file("<crate>/src/main.sol", "main() {}");
-    let parsed = compiler.parse_with(Path::new("<crate>"), &file_system);
-    let map = compiler.collect(&parsed, "app");
+    let krate = compiler
+        .compile_crate_with("app", "<crate>", &file_system)
+        .expect("registers");
+    let package = compiler
+        .crates()
+        .get(krate)
+        .and_then(|map| map.root_package())
+        .expect("root");
+    let file = compiler.crate_data(krate).expect("data").parsed().files()[0].id();
     let viewer = Viewer {
-        krate: map.krate(),
-        package: map.root_package().expect("root"),
-        file: parsed.files[0].id,
+        krate,
+        package,
+        file,
     };
-    compiler.resolve(map).expect("registers");
 
     let span = Span::new_line(viewer.file, SpanLine { line: 0, offset: 0 });
     for name in ["PartialEq", "PartialOrd"] {
@@ -166,7 +178,7 @@ fn a_file_id_names_one_file_in_std_and_in_the_crate_that_is_compiled() {
 
     let mut file_system = MemoryFileSystem::new();
     file_system.file("<crate>/src/main.sol", "main() {}");
-    let parsed = compiler.parse_with(Path::new("<crate>"), &file_system);
+    let parsed = compiler.parse_only(Path::new("<crate>"), &file_system);
 
     let context = compiler.ast_context();
     let std_files = &context.get_crate(standard).expect("std").files();
@@ -202,13 +214,12 @@ fn a_resolved_crate_keeps_what_it_attached_in_the_compiler() {
 
     let mut file_system = MemoryFileSystem::new();
     file_system.file("<crate>/src/main.sol", "main() {}");
-    let parsed = compiler.parse_with(Path::new("<crate>"), &file_system);
-    let map = compiler.collect(&parsed, "app");
+    let krate = compiler
+        .compile_crate_with("app", "<crate>", &file_system)
+        .expect("registers");
 
-    let krate = compiler.resolve(map).expect("registers");
-
-    assert_eq!(krate, compiler.ast_context().root());
     assert!(compiler.attached(krate).is_some());
+    assert!(compiler.crate_data(krate).is_some());
 }
 
 #[test]

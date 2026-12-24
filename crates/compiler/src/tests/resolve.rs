@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use ast::AstContext;
+use ast::{AstContext, CrateId};
 use faults::DisplayErrorMode;
 use resolve::{ResolveFault, ResolveFaultKind, Resolver};
 
@@ -14,29 +14,32 @@ struct Checked {
 }
 
 /// Parses the files as the crate `app` and collects it.
-fn load(files: &[(&str, &str)]) -> (Crates, AstContext) {
+fn load(files: &[(&str, &str)]) -> (Crates, AstContext, CrateId) {
     let mut file_system = MemoryFileSystem::new();
     for (path, text) in files {
         file_system.file(format!("<crate>/{path}"), *text);
     }
 
     let mut compiler = Compiler::new(Mode::Normal);
-    let parsed = compiler.parse_with(Path::new("<crate>"), &file_system);
+    let parsed = compiler.parse_only(Path::new("<crate>"), &file_system);
     let len = compiler.faults().len();
 
-    let map = compiler.collect(&parsed, "app");
+    let krate = parsed.krate();
+    let map = compiler
+        .collect(&parsed, "app")
+        .expect("the crate collects");
     assert!(compiler.faults().len() == len, "{:?}", compiler.faults());
 
     let mut crates = Crates::new();
     crates.add(map).expect("one crate");
-    (crates, compiler.ast_context)
+    (crates, compiler.ast_context, krate)
 }
 
 /// Parses the files as the crate `app`, collects it and checks its imports.
 fn check(files: &[(&str, &str)]) -> Checked {
-    let (crates, context) = load(files);
+    let (crates, context, krate) = load(files);
     let faults = Resolver::new(&crates)
-        .check_imports(context.root())
+        .check_imports(krate)
         .into_iter()
         .map(CompileFault::from)
         .collect();
@@ -46,11 +49,11 @@ fn check(files: &[(&str, &str)]) -> Checked {
 
 /// The same, then attaches the members that no type of their package owns.
 fn attach(files: &[(&str, &str)]) -> Checked {
-    let (crates, context) = load(files);
+    let (crates, context, krate) = load(files);
     let resolver = Resolver::new(&crates);
 
     let mut faults = vec![];
-    resolver.attach_members(context.root(), &mut faults);
+    resolver.attach_members(krate, &mut faults);
     Checked { faults, context }
 }
 

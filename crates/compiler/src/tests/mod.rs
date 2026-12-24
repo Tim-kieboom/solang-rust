@@ -1,3 +1,4 @@
+mod compile;
 mod discover;
 mod file_system;
 mod memory;
