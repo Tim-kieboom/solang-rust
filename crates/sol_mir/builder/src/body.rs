@@ -9,7 +9,7 @@ use mir::{
 };
 use thir::{ExpressionId, ExpressionKind, Item, LocalId, Signature, Thir, Type, TypeId};
 use utils::{collections::array::Arr, span::Span};
-use vocab::InternalType;
+use vocab::{InternalType, Literal};
 
 use crate::flow::LoopTarget;
 
@@ -112,6 +112,13 @@ impl Builder<'_> {
         })
     }
 
+    pub(crate) fn literal(&self, literal: Literal, r#type: TypeId) -> Operand {
+        Operand::Constant(Constant {
+            kind: ConstantKind::Literal(literal),
+            r#type,
+        })
+    }
+
     /// The expression, when it and its type are fine.
     pub(crate) fn checked(&self, id: ExpressionId) -> Lowered<&thir::Expression> {
         let expression = self.source.expression(id);
@@ -170,6 +177,9 @@ impl Builder<'_> {
                 let unit = self.unit();
                 self.assign(place, Rvalue::Use(unit), span);
             }
+            ExpressionKind::Match { scrutinee, arms } => {
+                self.r#match(Some(place), *scrutinee, arms, span)?
+            }
             ExpressionKind::Unit | ExpressionKind::Literal(_) | ExpressionKind::Local(_) => {
                 let operand = self.operand(id)?;
                 self.assign(place, Rvalue::Use(operand), span);
@@ -183,7 +193,7 @@ impl Builder<'_> {
             ExpressionKind::Return(_)
             | ExpressionKind::Break { .. }
             | ExpressionKind::Continue { .. } => return Err(self.jump(id)),
-            // `match` and structs are the later steps
+            // structs are the next step
             _ => return Err(Stop::Unsupported),
         }
         Ok(())
@@ -235,7 +245,7 @@ impl Builder<'_> {
     }
 
     /// Whether evaluating `id` may change a local that was there before it.
-    fn may_write(&self, id: ExpressionId) -> bool {
+    pub(crate) fn may_write(&self, id: ExpressionId) -> bool {
         match &self.source.expression(id).kind {
             ExpressionKind::Unit | ExpressionKind::Literal(_) | ExpressionKind::Local(_) => false,
             ExpressionKind::Unary { operand, .. } => self.may_write(*operand),
@@ -291,6 +301,9 @@ impl Builder<'_> {
             ExpressionKind::Return(_)
             | ExpressionKind::Break { .. }
             | ExpressionKind::Continue { .. } => return Err(self.jump(id)),
+            ExpressionKind::Match { scrutinee, arms } => {
+                self.r#match(None, *scrutinee, arms, span)?
+            }
             // evaluated for its checks and calls
             _ => {
                 self.operand(id)?;
@@ -306,6 +319,14 @@ impl Builder<'_> {
         }
     }
 
+    /// The MIR local of a name that is bound here.
+    pub(crate) fn declare(&mut self, local: LocalId) -> Lowered<mir::LocalId> {
+        let declared = declaration(self.source, local)?;
+        let declared = self.body.alloc_local(declared);
+        self.locals.insert(local, declared);
+        Ok(declared)
+    }
+
     fn local_place(&self, local: LocalId) -> Lowered<Place> {
         let declared = self.locals.get(&local).ok_or(Stop::Unsupported)?;
         Ok(Place::local(*declared))
@@ -318,9 +339,7 @@ impl Builder<'_> {
                     local: Some(local),
                     initializer,
                 } => {
-                    let declared = declaration(self.source, *local)?;
-                    let declared = self.body.alloc_local(declared);
-                    self.locals.insert(*local, declared);
+                    let declared = self.declare(*local)?;
                     self.write_into(Place::local(declared), *initializer)?;
                 }
                 thir::Statement::Let {

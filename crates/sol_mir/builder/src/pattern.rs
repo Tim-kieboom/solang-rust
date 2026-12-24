@@ -1,0 +1,249 @@
+//! `match` on literals: the arms are tried in order, each one testing its pattern, binding its names and then
+//! testing its guard. A value that no arm takes is unreachable: typeck checked that there is none.
+
+use ast::{BinaryOperatorKind, RangeKind};
+use mir::{BlockId, Operand, Place, Projection, Rvalue, SwitchCase, TerminatorKind};
+use thir::{Arm, ExpressionId, PatternId, PatternKind, Type, TypeId};
+use utils::{collections::array::Arr, span::Span};
+use vocab::{InternalType, Literal};
+
+use crate::body::{Builder, Lowered, Stop};
+
+/// The value the patterns of a `match` test, behind the references it is matched through.
+struct Tested {
+    place: Place,
+}
+
+impl Builder<'_> {
+    pub(crate) fn r#match(
+        &mut self,
+        destination: Option<Place>,
+        scrutinee: ExpressionId,
+        arms: &[Arm],
+        span: Span,
+    ) -> Lowered<()> {
+        let tested = self.tested(scrutinee, arms)?;
+        let mut join = None;
+        for arm in arms {
+            // where the arm is left for the next one; `None` while nothing can make it do so
+            let mut fail = None;
+            self.test(arm.pattern, &tested, &mut fail)?;
+            let result = self.arm(arm, &tested, destination.clone(), &mut fail);
+            self.join(&mut join, result, span)?;
+            match fail {
+                Some(next) => self.block = next,
+                // the arms after one that takes everything are never tried
+                None => return self.go_on_in(join),
+            }
+        }
+        self.terminate(TerminatorKind::Unreachable, span);
+        self.go_on_in(join)
+    }
+
+    /// The place the scrutinee is in. A local that a guard may write is copied first.
+    fn tested(&mut self, scrutinee: ExpressionId, arms: &[Arm]) -> Lowered<Tested> {
+        let expression = self.checked(scrutinee)?;
+        let (mut r#type, span) = (expression.r#type, expression.span);
+        let guard_writes = arms
+            .iter()
+            .filter_map(|arm| arm.guard)
+            .any(|guard| self.may_write(guard));
+        let mut place = match self.operand(scrutinee)? {
+            Operand::Copy(place) if !guard_writes => place,
+            value => {
+                let temporary = Place::local(self.temporary(r#type));
+                self.assign(temporary.clone(), Rvalue::Use(value), span);
+                temporary
+            }
+        };
+        while let Type::Reference { inner, .. } = *self.thir.types().get(r#type) {
+            place.projections.push(Projection::Dereference);
+            r#type = inner;
+        }
+        Ok(Tested { place })
+    }
+
+    /// Goes on when the pattern takes the value, and to `fail` when not.
+    fn test(&mut self, id: PatternId, tested: &Tested, fail: &mut Option<BlockId>) -> Lowered<()> {
+        let source = self.source;
+        let pattern = source.pattern(id);
+        let (r#type, span) = (pattern.r#type, pattern.span);
+        if r#type == TypeId::ERROR {
+            return Err(Stop::Unsupported);
+        }
+        match &pattern.kind {
+            PatternKind::Wild | PatternKind::Binding { sub: None, .. } => Ok(()),
+            PatternKind::Binding { sub: Some(sub), .. } => self.test(*sub, tested, fail),
+            PatternKind::Literal(literal) => {
+                let literals = [literal.clone()];
+                self.test_literals(&literals, r#type, tested, fail, span)
+            }
+            PatternKind::Range { start, end, kind } => {
+                if let Some(start) = start {
+                    let operator = BinaryOperatorKind::GreaterEq;
+                    self.compare(operator, start, r#type, tested, fail, span);
+                }
+                if let Some(end) = end {
+                    let operator = match kind {
+                        RangeKind::Exclusive => BinaryOperatorKind::Lesser,
+                        RangeKind::Inclusive => BinaryOperatorKind::LesserEQ,
+                    };
+                    self.compare(operator, end, r#type, tested, fail, span);
+                }
+                Ok(())
+            }
+            PatternKind::Or(patterns) => self.test_any(patterns, r#type, tested, fail, span),
+            PatternKind::Error => Err(Stop::Unsupported),
+        }
+    }
+
+    /// `a | b`: literals share one `switch`, other patterns are tried one after the other.
+    fn test_any(
+        &mut self,
+        patterns: &[PatternId],
+        r#type: TypeId,
+        tested: &Tested,
+        fail: &mut Option<BlockId>,
+        span: Span,
+    ) -> Lowered<()> {
+        // names would have to be bound to one local whichever pattern takes the value
+        if patterns.iter().any(|pattern| self.binds(*pattern)) {
+            return Err(Stop::Unsupported);
+        }
+        let literals: Option<Vec<_>> = patterns
+            .iter()
+            .map(|pattern| match &self.source.pattern(*pattern).kind {
+                PatternKind::Literal(literal) => Some(literal.clone()),
+                _ => None,
+            })
+            .collect();
+        if let Some(literals) = literals {
+            return self.test_literals(&literals, r#type, tested, fail, span);
+        }
+
+        let Some((last, others)) = patterns.split_last() else {
+            return Err(Stop::Unsupported);
+        };
+        let taken = self.body.alloc_block();
+        for pattern in others {
+            let mut next = None;
+            self.test(*pattern, tested, &mut next)?;
+            self.terminate(TerminatorKind::Goto(taken), span);
+            // a pattern that takes everything leaves the rest of them untried
+            let Some(next) = next else {
+                self.block = taken;
+                return Ok(());
+            };
+            self.block = next;
+        }
+        self.test(*last, tested, fail)?;
+        self.terminate(TerminatorKind::Goto(taken), span);
+        self.block = taken;
+        Ok(())
+    }
+
+    fn binds(&self, id: PatternId) -> bool {
+        match &self.source.pattern(id).kind {
+            PatternKind::Binding { .. } => true,
+            PatternKind::Or(patterns) => patterns.iter().any(|pattern| self.binds(*pattern)),
+            _ => false,
+        }
+    }
+
+    fn test_literals(
+        &mut self,
+        literals: &[Literal],
+        r#type: TypeId,
+        tested: &Tested,
+        fail: &mut Option<BlockId>,
+        span: Span,
+    ) -> Lowered<()> {
+        // comparing text is not built in
+        let text = |literal: &Literal| matches!(literal, Literal::String(_) | Literal::Bytes(_));
+        if literals.iter().any(text) {
+            return Err(Stop::Unsupported);
+        }
+        let taken = self.body.alloc_block();
+        let otherwise = *fail.get_or_insert_with(|| self.body.alloc_block());
+        let cases = literals.iter().map(|literal| SwitchCase {
+            value: literal.clone(),
+            target: taken,
+        });
+        let kind = TerminatorKind::Switch {
+            value: Operand::Copy(tested.place.clone()),
+            r#type,
+            cases: Arr::from_vec(cases.collect()),
+            otherwise,
+        };
+        self.terminate(kind, span);
+        self.block = taken;
+        Ok(())
+    }
+
+    /// Goes on when `value operator bound` holds, and to `fail` when not.
+    fn compare(
+        &mut self,
+        operator: BinaryOperatorKind,
+        bound: &Literal,
+        r#type: TypeId,
+        tested: &Tested,
+        fail: &mut Option<BlockId>,
+        span: Span,
+    ) {
+        let bool = self.mir.intern(Type::Primitive(InternalType::Bool));
+        let result = Place::local(self.temporary(bool));
+        let comparison = Rvalue::Binary {
+            operator,
+            left: Operand::Copy(tested.place.clone()),
+            right: self.literal(bound.clone(), r#type),
+        };
+        self.assign(result.clone(), comparison, span);
+        let holds = self.body.alloc_block();
+        let otherwise = *fail.get_or_insert_with(|| self.body.alloc_block());
+        self.branch_on(Operand::Copy(result), holds, otherwise, span);
+        self.block = holds;
+    }
+
+    /// The names, guard and body of an arm whose pattern took the value.
+    fn arm(
+        &mut self,
+        arm: &Arm,
+        tested: &Tested,
+        destination: Option<Place>,
+        fail: &mut Option<BlockId>,
+    ) -> Lowered<()> {
+        self.bind(arm.pattern, tested)?;
+        if let Some(guard) = arm.guard {
+            let span = self.checked(guard)?.span;
+            let condition = self.operand(guard)?;
+            let body = self.body.alloc_block();
+            let otherwise = *fail.get_or_insert_with(|| self.body.alloc_block());
+            self.branch_on(condition, body, otherwise, span);
+            self.block = body;
+        }
+        self.lower(destination, arm.body)
+    }
+
+    /// Declares and fills the names of `id`. A name of a reference type borrows the value.
+    fn bind(&mut self, id: PatternId, tested: &Tested) -> Lowered<()> {
+        let source = self.source;
+        let pattern = source.pattern(id);
+        let PatternKind::Binding { local, sub } = &pattern.kind else {
+            return Ok(());
+        };
+        let declared = self.declare(*local)?;
+        let r#type = source.local(*local).r#type;
+        let value = match self.thir.types().get(r#type) {
+            Type::Reference { mutable, .. } if r#type != pattern.r#type => Rvalue::Reference {
+                mutable: *mutable,
+                place: tested.place.clone(),
+            },
+            _ => Rvalue::Use(Operand::Copy(tested.place.clone())),
+        };
+        self.assign(Place::local(declared), value, pattern.span);
+        match sub {
+            Some(sub) => self.bind(*sub, tested),
+            None => Ok(()),
+        }
+    }
+}

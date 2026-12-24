@@ -1,5 +1,5 @@
 //! THIR to MIR, end to end: source in, the printed MIR out. Operators with the checks of GRAMMAR 5.15,
-//! assignments, calls and control flow (GRAMMAR 5.4 to 5.6).
+//! assignments, calls and control flow (GRAMMAR 5.4 to 5.6), with `match` on literals.
 
 use crate::tests::typeck_items::compiled;
 
@@ -253,7 +253,7 @@ fn an_operand_is_read_before_what_comes_after_it() {
 #[test]
 fn a_body_that_cannot_be_lowered_is_left_out() {
     assert_mir(
-        r#"branches(a int) int => match a { 0 => 1, _ => 2 }
+        r#"branches(a &str) int => match a { "a" => 1, _ => 2 }
 one() int => 1
 unknown() int => nope()"#,
         r#"one => {
@@ -545,6 +545,243 @@ f => {
     }
     bb2: {
         _0 = 1int
+        goto bb3
+    }
+    bb3: {
+        return
+    }
+}
+"#,
+    );
+}
+
+#[test]
+fn a_literal_arm_is_a_switch() {
+    assert_mir(
+        r#"f(a int) int => match a { 0 => 1, _ => 2 }"#,
+        r#"f => {
+    _0 int
+    _1 int                                  // a
+    bb0: {
+        switch _1 { 0int => bb1, _ => bb2 }
+    }
+    bb1: {
+        _0 = 1int
+        goto bb3
+    }
+    bb2: {
+        _0 = 2int
+        goto bb3
+    }
+    bb3: {
+        return
+    }
+}
+"#,
+    );
+}
+
+#[test]
+fn literals_joined_by_or_share_one_switch() {
+    assert_mir(
+        r#"f(a int) int => match a { 1 | 2 => 1, _ => 2 }"#,
+        r#"f => {
+    _0 int
+    _1 int                                  // a
+    bb0: {
+        switch _1 { 1int => bb1, 2int => bb1, _ => bb2 }
+    }
+    bb1: {
+        _0 = 1int
+        goto bb3
+    }
+    bb2: {
+        _0 = 2int
+        goto bb3
+    }
+    bb3: {
+        return
+    }
+}
+"#,
+    );
+}
+
+#[test]
+fn what_no_arm_matches_is_unreachable() {
+    assert_mir(
+        r#"f(a bool) int => match a { true => 1, false => 2 }"#,
+        r#"f => {
+    _0 int
+    _1 bool                                 // a
+    bb0: {
+        switch _1 { true => bb1, _ => bb2 }
+    }
+    bb1: {
+        _0 = 1int
+        goto bb3
+    }
+    bb2: {
+        switch _1 { false => bb4, _ => bb5 }
+    }
+    bb3: {
+        return
+    }
+    bb4: {
+        _0 = 2int
+        goto bb3
+    }
+    bb5: {
+        unreachable
+    }
+}
+"#,
+    );
+}
+
+#[test]
+fn a_range_compares_with_both_ends() {
+    assert_mir(
+        r#"f(a int) int => match a { 1..=9 => 1, 10..20 => 2, _ => 3 }"#,
+        r#"f => {
+    _0 int
+    _1 int                                  // a
+    _2 bool
+    _3 bool
+    _4 bool
+    _5 bool
+    bb0: {
+        _2 = _1 >= 1int
+        switch _2 { false => bb2, _ => bb1 }
+    }
+    bb1: {
+        _3 = _1 <= 9int
+        switch _3 { false => bb2, _ => bb3 }
+    }
+    bb2: {
+        _4 = _1 >= 10int
+        switch _4 { false => bb6, _ => bb5 }
+    }
+    bb3: {
+        _0 = 1int
+        goto bb4
+    }
+    bb4: {
+        return
+    }
+    bb5: {
+        _5 = _1 < 20int
+        switch _5 { false => bb6, _ => bb7 }
+    }
+    bb6: {
+        _0 = 3int
+        goto bb4
+    }
+    bb7: {
+        _0 = 2int
+        goto bb4
+    }
+}
+"#,
+    );
+}
+
+#[test]
+fn names_are_bound_before_the_guard_is_tested() {
+    assert_mir(
+        r#"f(a int) int => match a { n if n > 0 => n, m @ 0 => m, other => other }"#,
+        r#"f => {
+    _0 int
+    _1 int                                  // a
+    _2 int                                  // n
+    _3 bool
+    _4 int                                  // m
+    _5 int                                  // other
+    bb0: {
+        _2 = _1
+        _3 = _2 > 0int
+        switch _3 { false => bb2, _ => bb1 }
+    }
+    bb1: {
+        _0 = _2
+        goto bb3
+    }
+    bb2: {
+        switch _1 { 0int => bb4, _ => bb5 }
+    }
+    bb3: {
+        return
+    }
+    bb4: {
+        _4 = _1
+        _0 = _4
+        goto bb3
+    }
+    bb5: {
+        _5 = _1
+        _0 = _5
+        goto bb3
+    }
+}
+"#,
+    );
+}
+
+#[test]
+fn a_match_that_is_a_statement_joins_the_arms_that_go_on() {
+    assert_mir(
+        r#"f(a int) {
+    mut x := 0
+    match a {
+        1 => { x = 1 },
+        _ => return,
+    }
+    x = 2
+}"#,
+        r#"f => {
+    _0 none
+    _1 int                                  // a
+    mut _2 int                              // x
+    bb0: {
+        _2 = 0int
+        switch _1 { 1int => bb1, _ => bb2 }
+    }
+    bb1: {
+        _2 = 1int
+        goto bb3
+    }
+    bb2: {
+        _0 = ()
+        return
+    }
+    bb3: {
+        _2 = 2int
+        _0 = ()
+        return
+    }
+}
+"#,
+    );
+}
+
+#[test]
+fn a_match_through_a_reference_binds_a_reference() {
+    assert_mir(
+        r#"f(a &int) int => match a { 1 => 2, n => 3 }"#,
+        r#"f => {
+    _0 int
+    _1 &int                                 // a
+    _2 &int                                 // n
+    bb0: {
+        switch *_1 { 1int => bb1, _ => bb2 }
+    }
+    bb1: {
+        _0 = 2int
+        goto bb3
+    }
+    bb2: {
+        _2 = &*_1
+        _0 = 3int
         goto bb3
     }
     bb3: {

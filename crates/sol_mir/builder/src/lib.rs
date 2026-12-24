@@ -5,6 +5,7 @@
 mod body;
 mod flow;
 mod operator;
+mod pattern;
 
 use mir::Mir;
 use thir::{Item, Thir};

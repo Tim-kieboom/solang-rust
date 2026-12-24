@@ -158,10 +158,7 @@ impl Builder<'_> {
     }
 
     fn check_divisor(&mut self, divisor: &Operand, r#type: TypeId, span: Span) {
-        let zero = Operand::Constant(Constant {
-            kind: ConstantKind::Literal(Literal::Int(0)),
-            r#type,
-        });
+        let zero = self.literal(Literal::Int(0), r#type);
         let is_zero = Rvalue::Binary {
             operator: BinaryOperatorKind::Eq,
             left: divisor.clone(),

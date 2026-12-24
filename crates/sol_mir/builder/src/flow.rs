@@ -2,7 +2,7 @@
 //! lead to is only made once one of them gets there.
 
 use ast::BinaryOperatorKind;
-use mir::{BlockId, Constant, ConstantKind, Operand, Place, Rvalue, SwitchCase, TerminatorKind};
+use mir::{BlockId, Operand, Place, Rvalue, SwitchCase, TerminatorKind};
 use thir::{ExpressionId, ExpressionKind, LoopId, Type};
 use utils::{collections::array::Arr, span::Span};
 use vocab::{InternalType, Literal};
@@ -81,10 +81,8 @@ impl Builder<'_> {
         self.join(&mut join, result, span)?;
 
         self.block = decided;
-        let value = Operand::Constant(Constant {
-            kind: ConstantKind::Literal(Literal::Bool(value)),
-            r#type: self.mir.intern(Type::Primitive(InternalType::Bool)),
-        });
+        let bool = self.mir.intern(Type::Primitive(InternalType::Bool));
+        let value = self.literal(Literal::Bool(value), bool);
         self.assign(destination, Rvalue::Use(value), span);
         self.join(&mut join, Ok(()), span)?;
         self.go_on_in(join)
@@ -179,14 +177,20 @@ impl Builder<'_> {
     }
 
     /// Writes the value of `id` to `destination`, or only evaluates it when there is none.
-    fn lower(&mut self, destination: Option<Place>, id: ExpressionId) -> Lowered<()> {
+    pub(crate) fn lower(&mut self, destination: Option<Place>, id: ExpressionId) -> Lowered<()> {
         match destination {
             Some(destination) => self.write_into(destination, id),
             None => self.effect(id),
         }
     }
 
-    fn branch_on(&mut self, condition: Operand, then: BlockId, otherwise: BlockId, span: Span) {
+    pub(crate) fn branch_on(
+        &mut self,
+        condition: Operand,
+        then: BlockId,
+        otherwise: BlockId,
+        span: Span,
+    ) {
         let r#type = self.mir.intern(Type::Primitive(InternalType::Bool));
         let cases = Arr::from_array([SwitchCase {
             value: Literal::Bool(false),
@@ -204,7 +208,12 @@ impl Builder<'_> {
     }
 
     /// Ends one of the ways into `join`: it goes there, unless it left on its own.
-    fn join(&mut self, join: &mut Option<BlockId>, result: Lowered<()>, span: Span) -> Lowered<()> {
+    pub(crate) fn join(
+        &mut self,
+        join: &mut Option<BlockId>,
+        result: Lowered<()>,
+        span: Span,
+    ) -> Lowered<()> {
         match result {
             Ok(()) => {
                 let join = *join.get_or_insert_with(|| self.body.alloc_block());
@@ -217,7 +226,7 @@ impl Builder<'_> {
     }
 
     /// Goes on in `block`, or stops when no way leads there.
-    fn go_on_in(&mut self, block: Option<BlockId>) -> Lowered<()> {
+    pub(crate) fn go_on_in(&mut self, block: Option<BlockId>) -> Lowered<()> {
         self.block = block.ok_or(Stop::Diverged)?;
         Ok(())
     }

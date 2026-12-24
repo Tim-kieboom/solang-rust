@@ -32,7 +32,7 @@ Each slice ends with a running program and tests. The parser grows when a slice 
   1. the model and its printer: locals (`_0` is the return value), places (a local, then fields and dereferences), operands, rvalues, basic blocks; terminators `goto`, `switch`, `call`, `assert`, `return`, `unreachable`, `drop`, `resume`. `call`, `assert` and `drop` have an unwind edge from the start (built: `mir::Mir` and `mir::visualize`)
   2. straight-line bodies: literals, locals, `:=`, operators, assignment and compound assignment, calls, and the `assert`s for overflow and division by zero (GRAMMAR 5.15); run by the `Compiler`, printed by the tester to `visualize/mir.solc` (built: `builder::lower_crate`, kept in `CrateData`. A body with anything of a later step is left out without a fault; calls of another crate's functions and calls that omit a default wait for step 5, calls that never return for step 3. The checks are those of a debug build: release wrapping needs a profile)
   3. control flow: `if`, loops, `break` with a value, `continue`, `return`, `never`, the short circuit of `&&` and `||` (built; what follows a jump is not lowered, so borrowck (slice 3) will not see it)
-  4. `match` on literals: ranges, or-patterns, bindings, guards
+  4. `match` on literals: ranges, or-patterns, bindings, guards (built: arms are tried in order. String patterns are left out until text can be compared, and so is a name bound inside an or-pattern)
   5. structs: literals with defaults and `..base`, fields, methods with their `&this`, default values of parameters
 - [ ] Layout with a `Target` (64-bit and 32-bit, little-endian)
 - [ ] The interpreter with the `write` host function; prelude `println` and `printInt` in sol; builtin `Ptr<u8>`
