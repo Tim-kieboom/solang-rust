@@ -1,0 +1,289 @@
+//! Expressions. HIR is the AST with names resolved and the sugar taken out: `for`, `while`, `?`, `x.copy`,
+//! labelled blocks and generators are written with the nodes below. Operators stay operators (typeck picks the
+//! implementation). Everything that is a body of its own (a closure) is held by [`BodyId`].
+
+use ast::{
+    Asyncness, BinaryOperatorKind, IsKind, Mutable, RangeKind, SpawnKind, TaskKind,
+    UnaryOperatorKind, VariantMode,
+};
+use utils::{collections::array::Arr, span::Span};
+use vocab::{Ident, Literal};
+
+use crate::{BodyId, ExpressionId, LabelId, LocalId, Origin, Path, PatternId, Type};
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Expression {
+    pub kind: ExpressionKind,
+    pub span: Span,
+    pub origin: Origin,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum ExpressionKind {
+    /// `()`
+    Unit,
+    Literal(Literal),
+    /// a name: a local, a definition, a capture
+    Path(Path),
+    Unary {
+        operator: UnaryOperatorKind,
+        operand: ExpressionId,
+    },
+    Binary {
+        operator: BinaryOperatorKind,
+        left: ExpressionId,
+        right: ExpressionId,
+    },
+    /// `left = right`
+    Assign {
+        left: ExpressionId,
+        right: ExpressionId,
+    },
+    /// `left += right`: kept apart from `left = left + right` so the place is evaluated once
+    AssignOp {
+        operator: BinaryOperatorKind,
+        left: ExpressionId,
+        right: ExpressionId,
+    },
+    /// `f(x)`, `Data(text:, ..)`: the callee is any expression, usually a path
+    Call {
+        callee: ExpressionId,
+        args: Arr<Argument>,
+    },
+    /// `receiver.name<T>(args)`
+    MethodCall {
+        receiver: ExpressionId,
+        name: Ident,
+        generics: Arr<Type>,
+        args: Arr<Argument>,
+    },
+    Field {
+        target: ExpressionId,
+        name: Ident,
+    },
+    Index {
+        target: ExpressionId,
+        index: ExpressionId,
+    },
+    /// `{ statements; tail }`, with the label `break 'name` leaves it by
+    Block(Block),
+    If {
+        condition: ExpressionId,
+        then: ExpressionId,
+        otherwise: Option<ExpressionId>,
+    },
+    /// the one loop: `for { }`. `while` and `for .. in` are written with it, a `break` and a `match`.
+    Loop {
+        label: Option<LabelId>,
+        body: ExpressionId,
+    },
+    Match {
+        scrutinee: ExpressionId,
+        arms: Arr<Arm>,
+    },
+    Break {
+        label: Option<LabelId>,
+        value: Option<ExpressionId>,
+    },
+    Continue {
+        label: Option<LabelId>,
+    },
+    Return(Option<ExpressionId>),
+    AddrOf {
+        mutable: Mutable,
+        operand: ExpressionId,
+    },
+    Deref(ExpressionId),
+    Range {
+        start: Option<ExpressionId>,
+        end: Option<ExpressionId>,
+        kind: RangeKind,
+    },
+    /// `.Circle(3)`, `.Empty`: a variant whose enum comes from the expected type
+    InferredVariant {
+        name: Ident,
+        args: Option<Arr<Argument>>,
+    },
+    /// `value.Variant{ x => .. }` and `value->Variant{ .. }`: one block of a variant chain (GRAMMAR 5.8)
+    VariantAccess {
+        value: ExpressionId,
+        name: Ident,
+        /// the local the payload is bound to (`it`, or the name before `=>`)
+        binding: LocalId,
+        body: ExpressionId,
+        mode: VariantMode,
+    },
+    /// `value.else{ .. }`: the end of a variant chain
+    VariantElse {
+        value: ExpressionId,
+        body: ExpressionId,
+    },
+    /// `value is pattern`: not written with `match`, because the bindings flow into the `then` branch
+    Is {
+        value: ExpressionId,
+        pattern: PatternId,
+        kind: IsKind,
+    },
+    /// `int.('a')`, `int.()`
+    Cast {
+        ty: Type,
+        value: Option<ExpressionId>,
+    },
+    Array(Arr<ExpressionId>),
+    /// `[dyn]f64.[1.0, 2.0]`
+    ArrayCast {
+        ty: Type,
+        items: Arr<ExpressionId>,
+    },
+    /// `List.[for el in xs => f(el)]`: the generator closure goes to the array cast of the type
+    FromGenerator {
+        ty: Type,
+        generator: ExpressionId,
+    },
+    Closure(Closure),
+    /// `(1, "a")`
+    Tuple(Arr<ExpressionId>),
+    /// `(id: 1, name: "a")`
+    NamedTuple(Arr<FieldValue>),
+    /// `value.await`
+    Await(ExpressionId),
+    /// `task { }` and `task.blocking { }`
+    Task {
+        kind: TaskKind,
+        body: ExpressionId,
+    },
+    /// `spawn { }` and `spawn.parallel { }`
+    Spawn {
+        kind: SpawnKind,
+        body: ExpressionId,
+    },
+    /// `sol { .. }` inside a gol function (gol only)
+    SolBlock(ExpressionId),
+    /// a `const if`, `const for` or `const match` region, or a `const` block: evaluated at compile time
+    /// (GRAMMAR 5.13). Typeck expands it into THIR.
+    Const(ExpressionId),
+    /// the expression did not lower; its fault is already reported
+    Error,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Block {
+    pub label: Option<LabelId>,
+    pub statements: Arr<Statement>,
+    /// the value of the block: the last expression when it has no `;`
+    pub tail: Option<ExpressionId>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Statement {
+    pub kind: StatementKind,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum StatementKind {
+    /// `pattern := init`, `pattern T := init`, `mut pattern := init`
+    Let {
+        pattern: PatternId,
+        ty: Option<Type>,
+        init: ExpressionId,
+    },
+    /// an expression statement; its value is dropped
+    Expression(ExpressionId),
+    /// a function, type or constant declared inside the block. It is hoisted: the block only remembers it, the
+    /// item is a definition of its own.
+    Item(collect::DefId),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Argument {
+    pub name: Option<Ident>,
+    pub value: ExpressionId,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct FieldValue {
+    pub name: Ident,
+    pub value: ExpressionId,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Arm {
+    pub pattern: PatternId,
+    pub guard: Option<ExpressionId>,
+    pub body: ExpressionId,
+    pub span: Span,
+}
+
+/// `Fn{ .. }` and a generator. The body is a body of its own; it reads the variables of the enclosing body
+/// as [`Resolution::Capture`] (the index into `captures`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Closure {
+    pub kind: ClosureKind,
+    pub asyncness: Asyncness,
+    pub captures: Arr<Capture>,
+    /// the parameters, as the locals of the closure body; `Fn{it + 1}` has the one local `it`
+    pub parameters: Arr<LocalId>,
+    pub body: BodyId,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ClosureKind {
+    Closure,
+    /// the body of `[for .. => ..]`: an iteration that produces the items
+    Generator,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Capture {
+    pub source: CaptureSource,
+    pub mode: CaptureMode,
+}
+
+/// Where the captured variable lives: a local of the enclosing body, or a capture of the enclosing closure
+/// (a closure in a closure).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum CaptureSource {
+    Local(LocalId),
+    Capture(u32),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum CaptureMode {
+    /// by reference, or by value for a `Copy` type: borrowck decides
+    Inferred,
+    /// `move Fn{..}`
+    Move,
+    /// `Fn{weak w => ..}` (gol only)
+    Weak,
+}
+
+impl Expression {
+    pub fn new(kind: ExpressionKind, span: Span) -> Self {
+        Self {
+            kind,
+            span,
+            origin: Origin::Source,
+        }
+    }
+
+    pub fn desugared(kind: ExpressionKind, span: Span, origin: Origin) -> Self {
+        Self { kind, span, origin }
+    }
+
+    pub fn error(span: Span) -> Self {
+        Self::new(ExpressionKind::Error, span)
+    }
+}
+
+impl Argument {
+    pub fn positional(value: ExpressionId) -> Self {
+        Self { name: None, value }
+    }
+}
+
+impl Statement {
+    pub fn new(kind: StatementKind, span: Span) -> Self {
+        Self { kind, span }
+    }
+}

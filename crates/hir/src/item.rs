@@ -1,0 +1,226 @@
+//! Items: the signatures of definitions. A signature never holds a body, only the [`BodyId`] of it, so
+//! `typeOf(def)` never forces a body (pipeline plan). Members (methods, trait methods, impl members) are
+//! definitions of their own, and their owner lists their `DefId`s.
+
+use ast::{
+    AliasKind, Asyncness, Attribute, Constness, ContractKind, InvariantKind, Lifetime,
+    LifetimeParameter, Mutable, ParameterThis, Semantics, ViewKind, Visibility,
+};
+use collect::DefId;
+use utils::{collections::array::Arr, span::Span};
+use vocab::Ident;
+
+use crate::{BodyId, Type};
+
+#[derive(Debug, Clone)]
+pub struct Item {
+    pub def: DefId,
+    pub span: Span,
+    pub attributes: Arr<Attribute>,
+    pub visibility: Visibility,
+    pub kind: ItemKind,
+}
+
+#[derive(Debug, Clone)]
+pub enum ItemKind {
+    Function(Box<Function>),
+    Struct(Struct),
+    Enum(Enum),
+    Trait(Trait),
+    Alias(Alias),
+    Implementation(Implementation),
+    /// a package-level constant or global (`MAX := 10`)
+    Global(Global),
+    /// the item did not lower; its fault is already reported
+    Error,
+}
+
+#[derive(Debug, Clone)]
+pub struct Generics {
+    pub lifetimes: Arr<LifetimeParameter>,
+    pub parameters: Arr<GenericParameter>,
+}
+
+#[derive(Debug, Clone)]
+pub struct GenericParameter {
+    pub name: Ident,
+    /// `<T: A + B>` and `where T: A + B`
+    pub bounds: Arr<Type>,
+    /// `T: 'a`
+    pub lifetime_bounds: Arr<Lifetime>,
+    /// `<R = This>`
+    pub default: Option<Type>,
+}
+
+impl Generics {
+    pub fn none() -> Self {
+        Self {
+            lifetimes: Arr::new(),
+            parameters: Arr::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct Function {
+    pub name: Ident,
+    pub kind: FunctionKind,
+    pub asyncness: Asyncness,
+    /// `mut` as a modifier of the whole function was removed (O118); this is the `const`-ness of a `const`
+    /// function (slice 4)
+    pub constness: Constness,
+    pub generics: Generics,
+    pub parameters: Arr<Parameter>,
+    pub return_type: Type,
+    pub contracts: Arr<Contract>,
+    /// `None` for a trait method without a default
+    pub body: Option<BodyId>,
+}
+
+#[derive(Debug, Clone)]
+pub enum FunctionKind {
+    Normal,
+    Method {
+        ty: Type,
+        this: ParameterThis,
+    },
+    /// `Type::This.(name str) body`
+    Cast {
+        ty: Type,
+    },
+}
+
+#[derive(Debug, Clone)]
+pub struct Parameter {
+    pub attributes: Arr<Attribute>,
+    pub name: Ident,
+    pub mutable: Mutable,
+    pub r#type: Type,
+    /// the default argument is a body of its own
+    pub default: Option<BodyId>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Contract {
+    pub kind: ContractKind,
+    pub condition: BodyId,
+}
+
+#[derive(Debug, Clone)]
+pub struct Struct {
+    pub semantics: Semantics,
+    pub view: ViewKind,
+    pub generics: Generics,
+    pub fields: Arr<Field>,
+    pub holds: Arr<Ident>,
+    pub invariants: Arr<Invariant>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Field {
+    pub attributes: Arr<Attribute>,
+    pub visibility: Visibility,
+    pub write_visibility: Visibility,
+    pub name: Ident,
+    pub r#type: Type,
+    pub default: Option<BodyId>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Invariant {
+    pub kind: InvariantKind,
+    pub condition: BodyId,
+}
+
+#[derive(Debug, Clone)]
+pub struct Enum {
+    pub semantics: Semantics,
+    pub view: ViewKind,
+    pub generics: Generics,
+    /// `enum Color as u8`
+    pub representation: Option<Type>,
+    pub variants: Arr<Variant>,
+    pub holds: Arr<Ident>,
+    pub invariants: Arr<Invariant>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Variant {
+    pub attributes: Arr<Attribute>,
+    pub name: Ident,
+    pub shape: VariantShape,
+    /// `Red = 1`
+    pub discriminant: Option<BodyId>,
+}
+
+#[derive(Debug, Clone)]
+pub enum VariantShape {
+    Unit,
+    /// `Circle(int)`, `Lex(#[from] LexFault)`
+    Tuple(Arr<PayloadItem>),
+    /// `Rect(w int, h int)`
+    Named(Arr<NamedField>),
+}
+
+#[derive(Debug, Clone)]
+pub struct PayloadItem {
+    pub attributes: Arr<Attribute>,
+    pub ty: Type,
+}
+
+#[derive(Debug, Clone)]
+pub struct NamedField {
+    pub name: Ident,
+    pub ty: Type,
+}
+
+#[derive(Debug, Clone)]
+pub struct Trait {
+    pub generics: Generics,
+    pub supertraits: Arr<Type>,
+    /// the methods, each a definition of its own
+    pub methods: Arr<DefId>,
+    pub laws: Arr<Law>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Law {
+    pub name: Ident,
+    pub parameters: Arr<Parameter>,
+    pub body: BodyId,
+}
+
+#[derive(Debug, Clone)]
+pub struct Alias {
+    pub generics: Generics,
+    pub view: ViewKind,
+    pub alias: AliasKind,
+    pub ty: Type,
+    /// `limit 0..=100`
+    pub limit: Option<BodyId>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Implementation {
+    pub generics: Generics,
+    pub receiver: Type,
+    pub constness: Constness,
+    /// several for the stacked `impl(A, B) {}`
+    pub traits: Arr<Type>,
+    pub associated_types: Arr<AssociatedType>,
+    pub members: Arr<DefId>,
+}
+
+#[derive(Debug, Clone)]
+pub struct AssociatedType {
+    pub name: Ident,
+    pub ty: Type,
+}
+
+#[derive(Debug, Clone)]
+pub struct Global {
+    pub ty: Option<Type>,
+    pub mutable: Mutable,
+    /// the initializer, a body of its own
+    pub value: BodyId,
+}

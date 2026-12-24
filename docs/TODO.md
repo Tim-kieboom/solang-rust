@@ -17,7 +17,7 @@ Each slice ends with a running program and tests. The parser grows when a slice 
 - [ ] `Target { pointer_width, endianness }`
 
 ### Slice 1: fizzbuzz
-- [ ] The HIR model and its printer
+- [ ] The HIR printer (the model is in `crates/hir`; no abbreviations in its names) and the lowering from the AST
 - [ ] Resolve of bodies (locals, paths in expressions) on top of the import and member resolution that exists
 - [ ] Typeck for non-generic code: builtin operators, literal defaults
 - [ ] Lower to MIR, layout

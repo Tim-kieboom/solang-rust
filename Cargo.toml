@@ -7,7 +7,8 @@ members = [
     "crates/vocab",
     "crates/faults",
     "crates/compiler",
-    "crates/sol_ast/*", 
+    "crates/sol_ast/*",
+    "crates/hir",
 ]
 default-members = ["crates/tester"]
  
