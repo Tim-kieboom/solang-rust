@@ -155,6 +155,8 @@ pub enum ExpressionKind {
     },
     /// the value a reference points to
     Dereference(ExpressionId),
+    /// `T.(value)` between numbers, which loses nothing; `T` is the type of the expression
+    Cast(ExpressionId),
     Return(Option<ExpressionId>),
     If {
         condition: ExpressionId,

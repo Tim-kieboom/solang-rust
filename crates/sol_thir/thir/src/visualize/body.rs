@@ -94,6 +94,12 @@ impl Printer<'_> {
                 self.write(".");
                 self.write(name.as_str());
             }
+            ExpressionKind::Cast(operand) => {
+                self.ty(expression.r#type);
+                self.write(".(");
+                self.expression(body, *operand);
+                self.write(")");
+            }
             ExpressionKind::Reference { mutable, operand } => {
                 self.write(if mutable.is_mut() { "&mut " } else { "&" });
                 self.operand(body, *operand);

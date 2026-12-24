@@ -2,6 +2,7 @@
 //! error node; an error goes with every type, so it causes no second fault.
 
 mod call;
+mod cast;
 mod exhaustive;
 mod flow;
 mod pattern;
@@ -70,6 +71,8 @@ where
     matches: Vec<thir::ExpressionId>,
     numbers: Vec<(Variable, Number, Span)>,
     requirements: Vec<(Variable, Requirement, Span)>,
+    /// the source and target of each cast, judged once the types of the body are known
+    casts: Vec<(Variable, thir::TypeId, Span)>,
 }
 
 impl<'a, F> Checker<'a, F>
@@ -99,6 +102,7 @@ where
             matches: Vec::new(),
             numbers: Vec::new(),
             requirements: Vec::new(),
+            casts: Vec::new(),
         };
         for (local, r#type) in source.parameters().iter().zip(context.parameters) {
             let variable = checker.inference.known(r#type);
@@ -165,6 +169,10 @@ where
             if !requirement.holds(found, c_type) {
                 self.unsupported("this operator on these types", span);
             }
+        }
+
+        for (from, to, span) in std::mem::take(&mut self.casts) {
+            self.check_cast(from, to, span);
         }
 
         let r#type = self.inference.finish(value, &mut self.checker.thir);
@@ -350,7 +358,11 @@ where
             | Source::VariantAccess { .. }
             | Source::VariantElse { .. }
             | Source::Is { .. } => self.not_yet("a variant", span),
-            Source::Cast { .. } => self.not_yet("a cast", span),
+            Source::Cast {
+                r#type,
+                value: Some(value),
+            } => self.cast(r#type, *value, span),
+            Source::Cast { value: None, .. } => self.not_yet("a default value", span),
             Source::Array(_) | Source::ArrayCast { .. } => self.not_yet("an array", span),
             Source::FromGenerator { .. } | Source::Generator { .. } => {
                 self.not_yet("a generator", span)

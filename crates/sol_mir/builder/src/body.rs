@@ -218,6 +218,13 @@ impl<'a> Builder<'a> {
                 };
                 self.assign(place, value, span);
             }
+            ExpressionKind::Cast(operand) => {
+                let value = Rvalue::Cast {
+                    operand: self.operand(*operand)?,
+                    r#type,
+                };
+                self.assign(place, value, span);
+            }
             ExpressionKind::Block {
                 statements,
                 tail: Some(tail),

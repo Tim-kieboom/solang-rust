@@ -100,6 +100,12 @@ impl Printer<'_> {
     fn rvalue(&mut self, value: &Rvalue) {
         match value {
             Rvalue::Use(operand) => self.operand(operand),
+            Rvalue::Cast { operand, r#type } => {
+                self.ty(*r#type);
+                self.write(".(");
+                self.operand(operand);
+                self.write(")");
+            }
             Rvalue::Unary { operator, operand } => {
                 self.write(operator.as_str());
                 self.operand(operand);

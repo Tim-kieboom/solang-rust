@@ -401,3 +401,58 @@ fn a_literal_of_a_c_type_fits_it_on_every_target() {
         &["x CLong := "],
     );
 }
+
+#[test]
+fn a_lossless_cast_is_typed() {
+    // the `ok` lines of GRAMMAR 5.21
+    assert_bodies(
+        "import std.ffi.{CInt, CSize}\nextern \"C\" (\n    size() CSize\n    cAbs(x CInt) CInt\n)\nf(small i16) {\n    n := uint.(size())\n    r := cAbs(CInt.(small))\n}",
+        &["n uint := uint.(size())", "r CInt := cAbs(x: CInt.(small))"],
+    );
+    assert_bodies(
+        "f(n i32, r &u8) {\n    a := i64.(n)\n    b := f64.(n)\n    c := u32.(r)\n}",
+        &["a i64 := i64.(n)", "b f64 := f64.(n)", "c u32 := u32.("],
+    );
+}
+
+#[test]
+fn a_literal_in_a_cast_takes_its_type() {
+    assert_bodies(
+        "import std.ffi.CInt\nf() {\n    a := CInt.(-1)\n    b := u8.(255)\n}",
+        &["a CInt := CInt.(-1)", "b u8 := u8.(255u8)"],
+    );
+    assert_faults("f() { a := u8.(300) }", &[TypeFaultTag::LiteralOutOfRange]);
+}
+
+#[test]
+fn a_cast_that_can_lose_is_a_fault() {
+    assert_faults("f(n int) { a := u8.(n) }", &[TypeFaultTag::LossyCast]);
+    assert_faults("f(n f64) { a := i64.(n) }", &[TypeFaultTag::LossyCast]);
+    assert_faults("f() { a := i64.(1.5) }", &[TypeFaultTag::LossyCast]);
+    // on every target, also where `long` is as wide as an `i64`
+    assert_faults(
+        "import std.ffi.CLong\nf(big i64) { a := CLong.(big) }",
+        &[TypeFaultTag::LossyCast],
+    );
+    assert_faults(
+        "import std.ffi.CChar\nf(a u8) { b := CChar.(a) }",
+        &[TypeFaultTag::LossyCast],
+    );
+    // a local is typed before its cast is judged
+    assert_faults(
+        "f() {\n    x := 5\n    a := u8.(x)\n}",
+        &[TypeFaultTag::LossyCast],
+    );
+}
+
+#[test]
+fn a_cast_the_grammar_does_not_list_is_not_typed() {
+    for source in [
+        "import std.ffi.CInt\nf(a CInt) { b := f64.(a) }",
+        "import std.ffi.{CInt, CLong}\nf(a CInt) { b := CLong.(a) }",
+        "f(a bool) { b := int.(a) }",
+        "f() { b := int.() }",
+    ] {
+        assert_faults(source, &[NotYetSupported]);
+    }
+}

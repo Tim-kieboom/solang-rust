@@ -493,6 +493,10 @@ impl<'a> Machine<'a> {
             Rvalue::Use(operand) => return self.operand(operand),
             Rvalue::Reference { place, .. } => return self.reference(place, r#type),
             Rvalue::Aggregate { fields, .. } => return self.aggregate(fields, r#type),
+            Rvalue::Cast { operand, .. } => {
+                let value = self.value(operand)?;
+                widen(value, self.kind(r#type)?)
+            }
             Rvalue::Unary { operator, operand } => {
                 operator::unary(*operator, self.value(operand)?)?
             }
@@ -602,6 +606,28 @@ fn word(bytes: &[u8]) -> Result<u64, RunError> {
 
 fn encode_word(value: u64, size: u64) -> Vec<u8> {
     value.to_le_bytes()[..size as usize].to_vec()
+}
+
+/// A number as the `kind` that a lossless cast gives it, which holds all its values.
+fn widen(value: Value, kind: InternalType) -> Value {
+    let float = matches!(kind, InternalType::F32 | InternalType::F64);
+    let unsigned = matches!(
+        kind,
+        InternalType::U8
+            | InternalType::U16
+            | InternalType::U32
+            | InternalType::U64
+            | InternalType::U128
+            | InternalType::Uint
+    );
+    match value {
+        Value::Int(value) if float => Value::Float(value as f64),
+        Value::Uint(value) if float => Value::Float(value as f64),
+        // a signed type that only takes values that are not negative, as `CChar` does into `u8`
+        Value::Int(value) if unsigned => Value::Uint(value as u128),
+        Value::Uint(value) if !unsigned => Value::Int(value as i128),
+        other => other,
+    }
 }
 
 /// The bytes of `value` as a `kind`: a wider number is cut off.

@@ -83,6 +83,11 @@ pub enum Rvalue {
     },
     /// whether `-operand` overflows the type of `operand`
     NegationOverflows(Operand),
+    /// `operand` as a number of the type of the place, which loses nothing
+    Cast {
+        operand: Operand,
+        r#type: TypeId,
+    },
     Reference {
         mutable: Mutable,
         place: Place,

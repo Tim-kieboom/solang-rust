@@ -499,3 +499,25 @@ fn a_long_is_as_wide_as_the_target_says() {
     let source = "import std.ffi.{CLong, CULong}\nstruct Pair(a CLong, b u8)\nf() CLong {\n    p := Pair(a: -5, b: 1u8)\n    p.a\n}";
     returns(source, Value::Int(-5));
 }
+
+#[test]
+fn a_widening_cast_keeps_the_value() {
+    returns("f() i64 {\n    n := -5i8\n    i64.(n)\n}", Value::Int(-5));
+    returns("f() i32 {\n    n := 200u8\n    i32.(n)\n}", Value::Int(200));
+    returns(
+        "f() f64 {\n    n := -3i32\n    f64.(n)\n}",
+        Value::Float(-3.0),
+    );
+    returns(
+        "f() f64 {\n    n := 1.5f32\n    f64.(n)\n}",
+        Value::Float(1.5),
+    );
+}
+
+#[test]
+fn a_c_value_casts_to_a_sol_number() {
+    returns(
+        "import std.ffi.{CInt, CLong}\nextern \"C\" ( abs(x CInt) CInt )\nf() i64 {\n    n := -7i16\n    i64.(abs(CInt.(n))) + i64.(CLong.(-1))\n}",
+        Value::Int(6),
+    );
+}
