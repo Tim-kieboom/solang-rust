@@ -14,7 +14,7 @@ use vocab::Ident;
 
 use crate::{
     Checker,
-    items::Member,
+    items::{Member, opaque},
     traits::{Container, names_of},
 };
 
@@ -57,11 +57,17 @@ where
             Some(Container::Implementation(_, implementation)) => Some(Member {
                 receiver: self.lower_type(&implementation.receiver, None),
                 before: names_of(&implementation.generics),
+                before_bounds: self.parameter_bounds(&implementation.generics),
                 after: None,
             }),
             // `This` is a type parameter of its own, after those the method declares
-            Some(Container::Trait) => {
-                let index = function.generics.parameters.len() as u32;
+            Some(Container::Trait(r#trait)) => {
+                let unnamed = function
+                    .parameters
+                    .iter()
+                    .filter(|parameter| opaque(&parameter.r#type))
+                    .count();
+                let index = (function.generics.parameters.len() + unnamed) as u32;
                 let name = Ident::new(&mut SharedStrFactory::default(), "This", span);
                 let this = Type::Parameter {
                     index,
@@ -70,7 +76,8 @@ where
                 Some(Member {
                     receiver: self.thir.intern(this),
                     before: Arr::new(),
-                    after: Some(name),
+                    before_bounds: Vec::new(),
+                    after: Some((name, r#trait)),
                 })
             }
         };

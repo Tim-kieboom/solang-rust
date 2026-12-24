@@ -15,8 +15,7 @@ use crate::{
 pub(super) struct GenericCall {
     expression: thir::ExpressionId,
     parameters: Vec<Variable>,
-    /// which of them may stand for an unsized type
-    maybe_sized: Vec<bool>,
+    bounds: Vec<thir::Bounds>,
 }
 
 impl<'a, F> BodyChecker<'_, 'a, F>
@@ -81,13 +80,13 @@ where
         &mut self,
         expression: thir::ExpressionId,
         parameters: Vec<Variable>,
-        maybe_sized: Vec<bool>,
+        bounds: Vec<thir::Bounds>,
     ) {
         if !parameters.is_empty() {
             self.calls.push(GenericCall {
                 expression,
                 parameters,
-                maybe_sized,
+                bounds,
             });
         }
     }
@@ -113,21 +112,28 @@ where
                 span,
             );
         }
-        for (argument, maybe_sized) in arguments.iter().zip(&call.maybe_sized) {
+        for (&argument, bounds) in arguments.iter().zip(&call.bounds) {
             let unsized_type = matches!(
-                self.checker.thir.types().get(*argument),
+                self.checker.thir.types().get(argument),
                 Type::Array {
                     kind: ArrayKind::Unsized,
                     ..
                 }
             );
-            if unsized_type && !maybe_sized {
+            if unsized_type && bounds.size == thir::Size::Sized {
                 self.fault(
                     TypeFaultKind::NotYetSupported {
                         what: "an unsized type for a `Sized` type parameter".into(),
                     },
                     span,
                 );
+            }
+            for &r#trait in &*bounds.traits {
+                if !self.checker.satisfies(argument, r#trait) {
+                    let what = "a type that does not implement a bound of the type parameter it takes the \
+                                place of (GRAMMAR has no fault name for it)";
+                    self.fault(TypeFaultKind::NotYetSupported { what: what.into() }, span);
+                }
             }
         }
         self.body

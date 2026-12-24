@@ -77,6 +77,10 @@ Implicit impls (GRAMMAR 5.14) are slice 4, so a type here writes `impl PartialEq
   a trait imported under another name is not seen as in scope; type arguments on a call of a default method are not typed.)
 - [ ] **6. Bounds:** `<T: Trait>`, `where`, supertraits, methods called on a parameter, resolved to an impl at monomorphization. `impl Trait` as a parameter type is an
   unnamed generic parameter with that bound, not `dyn` (GRAMMAR 3).
+  (Built: a method of a bound is called on a parameter, also through supertraits and in default methods; `impl Trait` and `&impl Trait`
+  parameters; monomorphization picks the impl's method. Left open: the parser reads no bounds in an impl head (`Wrap<T: Area>::`,
+  `<T: Area> T::`), so impls cannot ask bounds and there are no blanket impls; bounds on a struct, bounds with type arguments and
+  `This.method()` without a receiver are not typed; `UnsizedByValue` is not checked.)
 - [ ] **7. Associated types:** `type Output`, `This.Output`, `type Output := ..` in an impl, `AssocTypeDefault`.
 - [ ] **8. Enums:** typed, laid out (the tag decided under "Layout, what is left"), constructed, matched by variant, `is`, and `?T` as the
   enum it is, generic ones (`Res<T, E>`) included, and `?`. Needed here because the default bodies of `PartialOrd` are
@@ -132,6 +136,9 @@ Not in this slice: `Deref`, `impl Trait` as a return type, implicit impls, `cons
 - [ ] **std packages beyond the prelude** (docs/PRELUDE.md 8): drafted when a sample needs them.
 
 ## Design questions found while implementing
+
+- GRAMMAR names no fault for a type that does not implement a bound of the type parameter it takes the place of, or a supertrait that an
+  impl's type does not implement; both are `NotYetSupported` for now.
 
 - GRAMMAR 5.18 names the fault for impls that can overlap `OverlappingImpls`, 5.26 names it `OverlappingImpl`. The compiler uses `OverlappingImpl`.
 - GRAMMAR names no fault for a method in a trait impl that the trait does not have, or one declared unlike the trait's; both are

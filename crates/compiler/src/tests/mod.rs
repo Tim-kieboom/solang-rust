@@ -1,3 +1,4 @@
+mod bounds;
 mod compile;
 mod discover;
 mod file_system;

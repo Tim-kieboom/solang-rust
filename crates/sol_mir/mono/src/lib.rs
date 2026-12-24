@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, HashSet, VecDeque};
 use ast::CrateId;
 use collect::DefId;
 use faults::Faultable;
-use mir::{Body, FunctionRef, Mir, TerminatorKind};
+use mir::{Body, FunctionRef, Mir};
 use resolve::Crates;
 use thir::{Item, Shape, Shapes, Thir, Type, TypeId, TypeTable};
 use utils::{collections::array::Arr, span::Span, visualize::Writer};
@@ -230,18 +230,103 @@ impl<'a> Builder<'a> {
         };
         let table = source.mir.types();
         body.map_types(|r#type| self.translate(table, r#type, &function.generics, Some(index)));
-        let calls: Vec<_> = body
-            .blocks()
-            .filter_map(|(_, block)| block.terminator.as_ref())
-            .filter_map(|terminator| match &terminator.kind {
-                TerminatorKind::Call { function, .. } => Some((function.clone(), terminator.span)),
-                _ => None,
-            })
-            .collect();
+        let mut calls = Vec::new();
+        body.map_calls(|callee, span| {
+            if let Some(implemented) = self.implemented(callee) {
+                *callee = implemented;
+            }
+            calls.push((callee.clone(), span));
+        });
         for (callee, span) in calls {
             self.function(callee, Some(index), span);
         }
         self.program.bodies.insert(function, body);
+    }
+
+    /// The method of an impl that a call of a trait's method runs: that of the impl for `This`, the last of
+    /// the type arguments. `None` when `callee` is no method of a trait, or the impl has its default.
+    fn implemented(&self, callee: &FunctionRef) -> Option<FunctionRef> {
+        if callee.default.is_some() {
+            return None;
+        }
+        let (this, own) = callee.generics.split_last()?;
+        for source in self.sources {
+            for implementation in source.thir.implementations() {
+                let Some(&(_, written)) = implementation
+                    .methods
+                    .iter()
+                    .find(|(method, _)| *method == callee.function)
+                else {
+                    continue;
+                };
+                let mut found = vec![None; implementation.parameters];
+                let table = source.thir.types();
+                if !self.matches(table, implementation.receiver, *this, &mut found) {
+                    continue;
+                }
+                let generics = found
+                    .into_iter()
+                    .map(|argument| argument.unwrap_or(TypeId::ERROR))
+                    .chain(own.iter().copied())
+                    .collect();
+                return Some(FunctionRef {
+                    function: written,
+                    generics,
+                    default: None,
+                });
+            }
+        }
+        None
+    }
+
+    /// Whether `concrete`, a type of the program, is an instance of `pattern` of `table`, and what each type
+    /// parameter of the pattern stands for then.
+    fn matches(
+        &self,
+        table: &TypeTable,
+        pattern: TypeId,
+        concrete: TypeId,
+        found: &mut [Option<TypeId>],
+    ) -> bool {
+        let mut all = |patterns: &[TypeId], types: &[TypeId]| {
+            patterns.len() == types.len()
+                && patterns
+                    .iter()
+                    .zip(types)
+                    .all(|(pattern, r#type)| self.matches(table, *pattern, *r#type, found))
+        };
+        match (table.get(pattern), self.program.types.get(concrete)) {
+            (Type::Parameter { index, .. }, _) => match found.get_mut(*index as usize) {
+                Some(slot) => *slot.get_or_insert(concrete) == concrete,
+                None => false,
+            },
+            (Type::Primitive(left), Type::Primitive(right)) => left == right,
+            (
+                Type::Named { def, arguments },
+                Type::Named {
+                    def: other,
+                    arguments: others,
+                },
+            ) => def == other && all(arguments, others),
+            (
+                Type::Reference { mutable, inner },
+                Type::Reference {
+                    mutable: other,
+                    inner: target,
+                },
+            ) => mutable == other && all(&[*inner], &[*target]),
+            (Type::Pointer(inner), Type::Pointer(target))
+            | (Type::RawPointer(inner), Type::RawPointer(target)) => all(&[*inner], &[*target]),
+            (Type::Tuple(items), Type::Tuple(others)) => all(items, others),
+            (
+                Type::Array { kind, element },
+                Type::Array {
+                    kind: other,
+                    element: target,
+                },
+            ) => kind == other && all(&[*element], &[*target]),
+            _ => false,
+        }
     }
 
     /// What `def` with `arguments` holds, read from the crate that declares it.

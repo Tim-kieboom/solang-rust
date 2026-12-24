@@ -24,6 +24,8 @@ pub struct Signature {
     /// the names of the type parameters, those of the type head first; [`Type::Parameter`](crate::Type)
     /// counts into them
     pub generics: Arr<Ident>,
+    /// what each of `generics` asks of the type that takes its place
+    pub bounds: Arr<Bounds>,
     /// the type a method or associated function is written on (`Point::`)
     pub receiver: Option<TypeId>,
     /// the type of `this`, for a method that takes it: the receiver or a reference to it
@@ -32,6 +34,32 @@ pub struct Signature {
     pub return_type: TypeId,
     /// set for a function that is not written in sol
     pub foreign: Option<ast::Foreign>,
+}
+
+/// What a type parameter asks of its type argument.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Bounds {
+    /// the traits it has to implement
+    pub traits: Arr<DefId>,
+    pub size: Size,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Size {
+    Sized,
+    /// `?Sized`
+    MaybeUnsized,
+}
+
+/// What a call of a trait's method needs to find the method of an impl that runs.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Implementation {
+    /// the type the impl is for, over its type parameters
+    pub receiver: TypeId,
+    /// how many type parameters the impl has
+    pub parameters: usize,
+    /// each method of a trait that the impl writes, with the one it writes
+    pub methods: Arr<(DefId, DefId)>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -79,6 +107,7 @@ pub struct Thir {
     bodies: BTreeMap<DefId, Body>,
     /// the typed default values, by the function or struct and the position of the parameter or field
     defaults: BTreeMap<(DefId, usize), Body>,
+    implementations: Vec<Implementation>,
 }
 
 impl Thir {
@@ -90,6 +119,7 @@ impl Thir {
             foreign: BTreeMap::new(),
             bodies: BTreeMap::new(),
             defaults: BTreeMap::new(),
+            implementations: Vec::new(),
         }
     }
 
@@ -140,6 +170,14 @@ impl Thir {
         self.defaults
             .iter()
             .map(|((def, position), body)| (*def, *position, body))
+    }
+
+    pub fn insert_implementation(&mut self, implementation: Implementation) {
+        self.implementations.push(implementation);
+    }
+
+    pub fn implementations(&self) -> &[Implementation] {
+        &self.implementations
     }
 
     pub fn item(&self, def: DefId) -> Option<&Item> {

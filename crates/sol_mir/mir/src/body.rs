@@ -307,6 +307,18 @@ impl Body {
         }
     }
 
+    /// Replaces what each call of the body runs.
+    pub fn map_calls(&mut self, mut map: impl FnMut(&mut FunctionRef, Span)) {
+        let blocks: Vec<_> = self.blocks.iter().map(|(id, _)| id).collect();
+        for id in blocks {
+            if let Some(terminator) = &mut self.blocks.force_get_mut(id).terminator
+                && let TerminatorKind::Call { function, .. } = &mut terminator.kind
+            {
+                map(function, terminator.span);
+            }
+        }
+    }
+
     /// A body whose return value is declared at `span`.
     pub fn new(return_type: TypeId, span: Span) -> Self {
         let mut locals = IdArena::new();

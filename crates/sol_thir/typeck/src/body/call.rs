@@ -8,7 +8,7 @@ use utils::{collections::array::Arr, span::Span};
 use vocab::{Ident, InternalType};
 
 use super::{BodyChecker, Typed};
-use crate::{TypeFaultKind, infer::Variable};
+use crate::{TypeFaultKind, infer::Variable, items::opaque, traits::Container};
 
 /// What an argument can go to.
 pub(super) struct Parameter {
@@ -116,6 +116,10 @@ where
 
     /// The method `name` of `receiver`, after the fault when there is none to use.
     fn find_method(&mut self, receiver: TypeId, name: &Ident, span: Span) -> Option<DefId> {
+        if let Type::Parameter { index, .. } = self.checker.thir.types().get(receiver) {
+            let index = *index;
+            return self.parameter_method(index, name, span);
+        }
         let found = self.checker.method(receiver, name.as_str());
         if !matches!(found, Some(Some(_))) {
             // a method of the type comes before one of a trait (GRAMMAR 5.26)
@@ -150,6 +154,46 @@ where
         Some(method)
     }
 
+    /// The method `name` of a type parameter, which only its bounds give.
+    fn parameter_method(&mut self, index: u32, name: &Ident, span: Span) -> Option<DefId> {
+        let found = self.checker.bound_methods(index, name.as_str());
+        let name = name.as_str().into();
+        match *found {
+            [method] => return Some(method),
+            [] => self.fault(TypeFaultKind::UnknownItem { name }, span),
+            _ => self.fault(TypeFaultKind::AmbiguousMethod { name }, span),
+        }
+        None
+    }
+
+    /// The type parameters that written type arguments are for: the last of those the function declares, which
+    /// the ones without a name come after.
+    fn written_parameters<'p>(
+        &self,
+        function: DefId,
+        parameters: &'p [Variable],
+        written: usize,
+    ) -> &'p [Variable] {
+        if written == 0 {
+            return &[];
+        }
+        let mut after = match self.checker.container(function) {
+            Some(Container::Trait(_)) => 1,
+            _ => 0,
+        };
+        if let Some(ItemKind::Function(declared)) =
+            self.checker.item_of(function).map(|item| &item.kind)
+        {
+            after += declared
+                .parameters
+                .iter()
+                .filter(|parameter| opaque(&parameter.r#type))
+                .count();
+        }
+        let end = parameters.len().saturating_sub(after);
+        &parameters[end.saturating_sub(written)..end]
+    }
+
     fn function_call(
         &mut self,
         function: DefId,
@@ -181,11 +225,7 @@ where
         {
             self.head(receiver, declared, &parameters, span);
         }
-        let head = parameters.len().saturating_sub(written.len());
-        let own = match written.len() {
-            0 => &[][..],
-            _ => &parameters[head..],
-        };
+        let own = self.written_parameters(function, &parameters, written.len());
         self.type_arguments(written, own, span);
         let call = Instance {
             function,
@@ -269,11 +309,7 @@ where
             let found = self.inference.known(base);
             self.coerce(found, declared, span);
         }
-        let head = parameters.len().saturating_sub(written.len());
-        let own = match written.len() {
-            0 => &[][..],
-            _ => &parameters[head..],
-        };
+        let own = self.written_parameters(method, &parameters, written.len());
         self.type_arguments(written, own, span);
         let by_reference = match self.checker.thir.types().get(this.r#type) {
             Type::Reference { mutable, .. } => Some(*mutable),
@@ -368,20 +404,7 @@ where
             arguments,
         };
         let typed = self.node(kind, span, result);
-        let maybe_sized = declared.map_or_else(Vec::new, |declared| {
-            declared
-                .generics
-                .parameters
-                .iter()
-                .map(|parameter| {
-                    parameter
-                        .bounds
-                        .iter()
-                        .any(|bound| self.checker.is_maybe_sized(bound))
-                })
-                .collect()
-        });
-        self.generic_call(typed.0, types, maybe_sized);
+        self.generic_call(typed.0, types, signature.bounds.to_vec());
         typed
     }
 

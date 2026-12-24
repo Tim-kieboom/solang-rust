@@ -207,7 +207,7 @@ fn a_name_that_did_not_resolve_is_not_reported_again() {
 fn what_the_checker_cannot_type_yet_is_one_fault_each() {
     assert_not_yet("enum Color (Red, Green)", 1);
     assert_not_yet("trait Named<T> {}", 1);
-    assert_not_yet("trait A {}\ntrait B: A {}", 1);
+    assert_not_yet("trait B: Into<u8> {}", 1);
     assert_not_yet("type Percent := u8 limit 0..=100", 1);
     assert_not_yet("async f() {}", 1);
 }

@@ -126,5 +126,5 @@ fn a_parameter_is_sized_unless_it_says_otherwise() {
 
 #[test]
 fn a_bound_is_not_typed_yet() {
-    assert_not_yet("f<T: Clone>(x T) {}");
+    assert_not_yet("f<T: Into<u8>>(x T) {}");
 }

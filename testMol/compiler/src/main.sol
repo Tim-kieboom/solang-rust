@@ -54,6 +54,31 @@ fizzBuzz(last int) {
 
 gen<T>(v T) T => v
 
+trait Area {
+    area(&this) int
+    doubled(&this) int => this.area() * 2
+}
+
+trait Solid: Area {
+    volume(&this) int => this.area() * 3
+}
+
+struct Square(side int)::{
+    impl Solid {}
+    impl Area area(&this) int => this.side * this.side
+}
+
+struct Line(length int)::impl Area {
+    area(&this) int => 0
+    doubled(&this) int => this.length
+}
+
+// a method of a bound, and of its supertrait
+measure<T: Solid>(shape &T) int => shape.doubled() + shape.volume()
+
+// `impl Trait` is a type parameter without a name
+twice(shape impl Area) int => shape.doubled()
+
 pub main() {
     fizzBuzz(15)
     
@@ -76,4 +101,10 @@ pub main() {
     if inRange(kind, 0, 3) || square > 100 {
         counter.count = square
     }
+
+    println("\nshapes: ")
+    printInt(measure(&Square(side: 3)))
+    println("")
+    printInt(twice(Line(length: 7)))
+    println("")
 }

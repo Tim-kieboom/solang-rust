@@ -5,6 +5,7 @@ use collect::DefId;
 use faults::Faultable;
 use hir::{FunctionKind, Item, ItemKind};
 use thir::{Type, TypeId};
+use utils::collections::shared_str::SharedStrFactory;
 use utils::{collections::array::Arr, span::Span};
 use vocab::Ident;
 use vocab::InternalType;
@@ -24,8 +25,18 @@ pub(crate) struct Member {
     pub(crate) receiver: TypeId,
     /// the type parameters of the impl, which come before those of the method
     pub(crate) before: Arr<Ident>,
-    /// `This`, of a method of a trait
-    pub(crate) after: Option<Ident>,
+    pub(crate) before_bounds: Vec<thir::Bounds>,
+    /// `This`, of a method of a trait, and that trait
+    pub(crate) after: Option<(Ident, DefId)>,
+}
+
+/// Whether `written` is `impl Trait`, or a reference to it.
+pub(crate) fn opaque(written: &hir::Type) -> bool {
+    match &written.kind {
+        hir::TypeKind::Opaque(_) => true,
+        hir::TypeKind::Ref { inner, .. } => opaque(inner),
+        _ => false,
+    }
 }
 
 impl<'a, F> Checker<'a, F>
@@ -74,6 +85,7 @@ where
     fn function_item(&mut self, def: DefId, function: &hir::Function) -> Option<thir::Item> {
         let signature = self.signature_of(def)?;
         let scope = self.scope_of(def, &function.generics);
+        let outer = std::mem::replace(&mut self.bounds, signature.bounds.clone());
         self.with_parameters(scope, |checker| {
             checker.function_body(def, function.body, &signature);
             let parameters = function
@@ -83,6 +95,7 @@ where
                 .map(|(declared, typed)| (declared.default, typed.r#type));
             checker.default_values(def, signature.receiver, Defaults::Parameters, parameters);
         });
+        self.bounds = outer;
         if let Some(receiver) = signature.receiver
             && signature.this.is_some()
             && let Some(item) = self.item_of(def)
@@ -219,25 +232,26 @@ where
                 (Some(receiver), this)
             }
         };
-        let generics = match &member {
-            Some(member) => Arr::from_vec(
-                member
-                    .before
-                    .iter()
-                    .chain(&*generics)
-                    .chain(&member.after)
-                    .cloned()
-                    .collect(),
-            ),
-            None => generics,
-        };
+        // the type parameters: those of the impl, those written, those of `impl Trait`, then `This`
+        let written = generics.len();
+        let before = member.as_ref().map_or(0, |member| member.before.len());
+        let mut bounds: Vec<_> = member
+            .as_ref()
+            .map_or_else(Vec::new, |member| member.before_bounds.to_vec());
+        bounds.extend(self.parameter_bounds(&function.generics));
+        let mut unnamed = Vec::new();
         let parameters = function
             .parameters
             .iter()
             .map(|parameter| thir::Parameter {
                 name: parameter.name.clone(),
                 mutable: parameter.mutable,
-                r#type: self.lower_type(&parameter.r#type, receiver),
+                r#type: self.parameter_type(
+                    &parameter.r#type,
+                    receiver,
+                    before + written,
+                    &mut unnamed,
+                ),
             })
             .collect::<Vec<_>>();
         let return_type = self.lower_type(&function.return_type, receiver);
@@ -248,9 +262,26 @@ where
             self.c_compatible(return_type, function.return_type.span);
         }
 
+        let mut names: Vec<_> = member
+            .as_ref()
+            .map_or_else(Vec::new, |member| member.before.to_vec());
+        names.extend(generics.iter().cloned());
+        let name = Ident::new(&mut SharedStrFactory::default(), "impl", span);
+        names.extend(std::iter::repeat_n(name, unnamed.len()));
+        bounds.extend(unnamed);
+        if let Some((name, r#trait)) = member.and_then(|member| member.after) {
+            names.push(name);
+            bounds.push(thir::Bounds {
+                traits: Arr::from_vec(vec![r#trait]),
+                size: thir::Size::MaybeUnsized,
+            });
+        }
+        let generics = Arr::from_vec(names);
+        let bounds = Arr::from_vec(bounds);
         Some(thir::Signature {
             name: function.name.clone(),
             generics,
+            bounds,
             receiver,
             this,
             parameters: Arr::from_vec(parameters),
@@ -260,6 +291,7 @@ where
     }
 
     /// The names of the type parameters of an item, when all of them can be typed.
+    /// The names of the type parameters, after the faults of what cannot be typed about them.
     pub(crate) fn type_parameters(
         &mut self,
         generics: &hir::Generics,
@@ -272,9 +304,9 @@ where
             if let Some(bound) = parameter
                 .bounds
                 .iter()
-                .find(|bound| !self.is_maybe_sized(bound))
+                .find(|bound| !self.is_maybe_sized(bound) && self.trait_of(bound).is_none())
             {
-                return self.unsupported("a bound on a type parameter", bound.span);
+                return self.unsupported("a bound that is no trait without arguments", bound.span);
             }
         }
         Some(Arr::from_vec(
@@ -286,12 +318,83 @@ where
         ))
     }
 
+    /// What `written`, the bounds of one type parameter, asks. `Sized` itself is what every type has here.
+    pub(crate) fn bounds_of(&self, written: &[hir::Type]) -> thir::Bounds {
+        let size = match written.iter().any(|bound| self.is_maybe_sized(bound)) {
+            true => thir::Size::MaybeUnsized,
+            false => thir::Size::Sized,
+        };
+        let traits = written
+            .iter()
+            .filter_map(|bound| self.trait_of(bound).map(|(def, _)| def))
+            .filter(|def| {
+                self.definition(*def)
+                    .is_none_or(|definition| &**definition.name() != "Sized")
+            })
+            .collect();
+        thir::Bounds {
+            traits: Arr::from_vec(traits),
+            size,
+        }
+    }
+
+    pub(crate) fn parameter_bounds(&self, generics: &hir::Generics) -> Vec<thir::Bounds> {
+        generics
+            .parameters
+            .iter()
+            .map(|parameter| self.bounds_of(&parameter.bounds))
+            .collect()
+    }
+
+    /// The type of a parameter. `impl Trait` is a type parameter without a name (GRAMMAR 3): `unnamed` gets
+    /// its bounds, `first` is the index of the first of them.
+    fn parameter_type(
+        &mut self,
+        written: &hir::Type,
+        receiver: Option<TypeId>,
+        first: usize,
+        unnamed: &mut Vec<thir::Bounds>,
+    ) -> TypeId {
+        match &written.kind {
+            hir::TypeKind::Opaque(bounds) => {
+                if bounds
+                    .iter()
+                    .any(|bound| !self.is_maybe_sized(bound) && self.trait_of(bound).is_none())
+                {
+                    return self.unsupported_type("this `impl` bound", written.span);
+                }
+                let index = (first + unnamed.len()) as u32;
+                let bounds = self.bounds_of(bounds);
+                unnamed.push(bounds);
+                self.thir.intern(Type::Parameter {
+                    index,
+                    name: "impl".into(),
+                })
+            }
+            hir::TypeKind::Ref { mutable, inner, .. } if opaque(inner) => {
+                let inner = self.parameter_type(inner, receiver, first, unnamed);
+                self.thir.intern(Type::Reference {
+                    mutable: *mutable,
+                    inner,
+                })
+            }
+            _ => self.lower_type(written, receiver),
+        }
+    }
+
     pub(crate) fn structure(
         &mut self,
         declaration: &hir::Struct,
         span: Span,
     ) -> Option<thir::Struct> {
         let generics = self.type_parameters(&declaration.generics, span)?;
+        if self
+            .parameter_bounds(&declaration.generics)
+            .iter()
+            .any(|bounds| !bounds.traits.is_empty())
+        {
+            return self.unsupported("a bound on a type parameter of a struct", span);
+        }
         if declaration.semantics == Semantics::Shared {
             return self.unsupported("`shared struct`", span);
         }

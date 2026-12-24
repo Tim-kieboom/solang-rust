@@ -17,7 +17,7 @@ const STANDARD_CRATE: &str = "std";
 /// What a method is written in.
 #[derive(Clone, Copy)]
 pub(crate) enum Container<'a> {
-    Trait,
+    Trait(DefId),
     Implementation(DefId, &'a hir::Implementation),
 }
 
@@ -39,7 +39,7 @@ where
     pub(crate) fn container(&self, def: DefId) -> Option<Container<'a>> {
         let parent = self.definition(def)?.parent()?;
         match &self.item_of(parent)?.kind {
-            ItemKind::Trait(_) => Some(Container::Trait),
+            ItemKind::Trait(_) => Some(Container::Trait(parent)),
             ItemKind::Implementation(implementation) => {
                 Some(Container::Implementation(parent, implementation))
             }
@@ -58,7 +58,7 @@ where
     }
 
     /// The trait that `written` names.
-    fn trait_of(&self, written: &hir::Type) -> Option<(DefId, &'a hir::Trait)> {
+    pub(crate) fn trait_of(&self, written: &hir::Type) -> Option<(DefId, &'a hir::Trait)> {
         let TypeKind::Path(path) = &written.kind else {
             return None;
         };
@@ -135,6 +135,74 @@ where
         matches!(looked_up, Ok(Some(Res::Definition(def))) if def == r#trait)
     }
 
+    /// `traits` and their supertraits, each once.
+    fn with_supertraits(&self, traits: &[DefId]) -> Vec<DefId> {
+        let mut found = traits.to_vec();
+        let mut next = 0;
+        while let Some(&r#trait) = found.get(next) {
+            next += 1;
+            let Some(ItemKind::Trait(declaration)) = self.item_of(r#trait).map(|it| &it.kind)
+            else {
+                continue;
+            };
+            for written in &*declaration.supertraits {
+                if let Some((supertrait, _)) = self.trait_of(written)
+                    && !found.contains(&supertrait)
+                {
+                    found.push(supertrait);
+                }
+            }
+        }
+        found
+    }
+
+    /// The methods called `name` that the bounds of the type parameter `index` give, one for each trait.
+    pub(crate) fn bound_methods(&self, index: u32, name: &str) -> Vec<DefId> {
+        let Some(bounds) = self.bounds.get(index as usize) else {
+            return Vec::new();
+        };
+        self.with_supertraits(&bounds.traits)
+            .into_iter()
+            .filter_map(|r#trait| match &self.item_of(r#trait)?.kind {
+                ItemKind::Trait(declaration) => self.member_named(&declaration.methods, name),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Whether `r#type` implements `r#trait`: a bound says so, or an impl.
+    pub(crate) fn satisfies(&mut self, r#type: TypeId, r#trait: DefId) -> bool {
+        if r#type == TypeId::ERROR {
+            return true;
+        }
+        if let Type::Parameter { index, .. } = self.thir.types().get(r#type)
+            && let Some(bounds) = self.bounds.get(*index as usize)
+            && self.with_supertraits(&bounds.traits).contains(&r#trait)
+        {
+            return true;
+        }
+        self.implementations()
+            .into_iter()
+            .any(|(def, implementation)| {
+                implementation
+                    .traits
+                    .iter()
+                    .any(|written| self.trait_of(written).is_some_and(|(it, _)| it == r#trait))
+                    && self.applies(def, implementation, r#type)
+            })
+    }
+
+    /// Whether the impl is for `r#type`.
+    fn applies(
+        &mut self,
+        def: DefId,
+        implementation: &hir::Implementation,
+        r#type: TypeId,
+    ) -> bool {
+        let pattern = self.implemented_type(def, implementation);
+        self.matches(pattern, r#type, &mut Vec::new())
+    }
+
     /// The methods called `name` that the traits in scope of `from` give `receiver`, one for each trait.
     pub(crate) fn trait_methods(
         &mut self,
@@ -144,8 +212,7 @@ where
     ) -> Vec<DefId> {
         let mut found: Vec<(DefId, DefId)> = Vec::new();
         for (def, implementation) in self.implementations() {
-            let pattern = self.implemented_type(def, implementation);
-            if !self.matches(pattern, receiver, &mut Vec::new()) {
+            if !self.applies(def, implementation, receiver) {
                 continue;
             }
             for written in &*implementation.traits {
@@ -227,8 +294,15 @@ where
             self.unsupported::<()>("a generic trait", span);
             return;
         }
-        if !declaration.supertraits.is_empty() {
-            self.unsupported::<()>("a supertrait", span);
+        if let Some(written) = declaration
+            .supertraits
+            .iter()
+            .find(|written| self.trait_of(written).is_none())
+        {
+            self.unsupported::<()>(
+                "a supertrait that is no trait without arguments",
+                written.span,
+            );
             return;
         }
         for method in &*declaration.methods {
@@ -269,11 +343,30 @@ where
                 }
             }
         }
+        let mut methods = Vec::new();
         for &(r#trait, declaration) in &traits {
+            for supertrait in self.with_supertraits(&[r#trait]).into_iter().skip(1) {
+                if !self.satisfies(receiver, supertrait) {
+                    let what = "an impl of a trait whose supertrait is not implemented (GRAMMAR has no \
+                                fault name for it)";
+                    self.unsupported::<()>(what, span);
+                }
+            }
+            for &method in &*declaration.methods {
+                let written = self
+                    .definition(method)
+                    .and_then(|it| self.member_named(&implementation.members, it.name()));
+                methods.extend(written.map(|written| (method, written)));
+            }
             self.orphan(r#trait, receiver, span);
             self.overlap(def, r#trait, receiver, span);
             self.implemented(implementation, declaration, receiver, span);
         }
+        self.thir.insert_implementation(thir::Implementation {
+            receiver,
+            parameters: implementation.generics.parameters.len(),
+            methods: Arr::from_vec(methods),
+        });
         // a member that no trait has
         if traits.len() == implementation.traits.len() {
             for member in &*implementation.members {
