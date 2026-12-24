@@ -112,6 +112,59 @@ fn a_distinct_type_may_hold_itself_behind_a_reference() {
 }
 
 #[test]
+fn text_is_a_pointer_and_a_length() {
+    let source = "f(a &str, b str, c StringBuilder, d &StringBuilder) {}";
+    for (width, word) in WIDTHS {
+        let fat = (2 * word, word);
+        assert_sizes(width, source, &[fat, fat, (3 * word, word), (word, word)]);
+    }
+}
+
+#[test]
+fn a_string_literal_is_laid_out_without_its_type_being_written() {
+    let (compiler, krate) = compiled("main() { _ := \"a\" }");
+    let thir = compiler
+        .crate_data(krate)
+        .and_then(|data| data.thir())
+        .expect("typed");
+    let mut references = 0;
+    for r#type in thir.types().ids() {
+        if matches!(thir.types().get(r#type), thir::Type::Reference { .. }) {
+            let layout = layout_of(thir, thir.types(), Target::default(), r#type);
+            assert_eq!(layout.map(|layout| layout.size), Ok(16));
+            references += 1;
+        }
+    }
+    assert_eq!(references, 1);
+}
+
+#[test]
+fn a_struct_of_std_is_laid_out_from_its_fields() {
+    let source = "import std.http.Response\nimport std.time.Duration\nf(a Response, b &Response, c Duration) {}";
+    for (width, word) in WIDTHS {
+        // `Response(code u16, text str)`
+        assert_sizes(width, source, &[(3 * word, word), (word, word), (8, 8)]);
+    }
+}
+
+#[test]
+fn a_distinct_type_of_std_is_laid_out_as_its_base() {
+    let source =
+        "import std.fmt.FmtError\nstruct Named(name str, valid bool)\nf(a FmtError, b Named) {}";
+    for (width, word) in WIDTHS {
+        assert_sizes(width, source, &[(0, 1), (3 * word, word)]);
+    }
+}
+
+#[test]
+fn a_reference_to_a_struct_of_std_is_a_word_whatever_it_holds() {
+    let source = "import std.fmt.Formatter\nf(a &mut Formatter) {}";
+    for (width, word) in WIDTHS {
+        assert_sizes(width, source, &[(word, word)]);
+    }
+}
+
+#[test]
 fn a_type_that_holds_itself_by_value_has_an_infinite_size() {
     let sources = [
         "struct A(next A)\nf(a A) {}",

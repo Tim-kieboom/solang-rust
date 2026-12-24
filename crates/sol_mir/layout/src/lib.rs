@@ -89,7 +89,7 @@ impl Layouts<'_> {
         }
 
         self.open.push(def);
-        let layout = match self.items.item(def) {
+        let layout = match self.items.shape(def) {
             Some(Item::Struct(structure)) => {
                 let fields: Vec<_> = structure.fields.iter().map(|field| field.r#type).collect();
                 self.aggregate(&fields)
@@ -136,7 +136,7 @@ impl Layouts<'_> {
         let Type::Named(def) = self.types.get(pointee) else {
             return Ok(self.pointer_to(pointee));
         };
-        match self.items.item(*def) {
+        match self.items.shape(*def) {
             Some(Item::Struct(_)) => Ok(self.words(1)),
             Some(Item::Alias(alias)) => match self.types.get(alias.r#type) {
                 Type::Array {
@@ -144,7 +144,9 @@ impl Layouts<'_> {
                     ..
                 } => Ok(self.words(2)),
                 // a `distinct` of a `distinct`: it is open whether that owns a slice (TODO.md)
-                Type::Named(inner) if !matches!(self.items.item(*inner), Some(Item::Struct(_))) => {
+                Type::Named(inner)
+                    if !matches!(self.items.shape(*inner), Some(Item::Struct(_))) =>
+                {
                     Err(LayoutError::Unsupported)
                 }
                 _ => Ok(self.pointer_to(alias.r#type)),

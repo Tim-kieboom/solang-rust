@@ -35,6 +35,11 @@ impl TypeTable {
         self.types.insert(&mut self.ids, r#type)
     }
 
+    /// Every type of the table, [`TypeId::ERROR`] first.
+    pub fn ids(&self) -> impl Iterator<Item = TypeId> {
+        self.types.entries().map(|(id, _)| id)
+    }
+
     /// # Panics
     /// For an id of another table.
     pub fn get(&self, id: TypeId) -> &Type {

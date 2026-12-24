@@ -39,7 +39,7 @@ Each slice ends with a running program and tests. The parser grows when a slice 
   1. `Target { pointer_width, endianness }` in `vocab`, taken by the `Compiler` (64-bit unless told otherwise) and used by typeck for the range of `int` and `uint` (reading `pointerWidth` from `Sol.toml` stays in "Later") (built: `Compiler::with_target`; `match` exhaustiveness follows the target too)
   2. layout of primitives (`none` and `never` take no bytes), references and pointers, tuples, fixed arrays, slices (`[]T`, `[&]T`, `[&mut]T`: pointer and length) and `[dyn]T` (pointer, length, capacity); `[..]T` has no size of its own (built: `layout::layout_of`; a value larger than the target can address is `LayoutError::TooLarge`)
   3. structs and `distinct` types of this crate: field offsets and padding; a type that holds itself by value is `InfiniteSize` (built: `&O` of a `distinct []T` is two words; a named type the THIR does not have is `Unsupported`)
-  4. types of `std` and other crates: typeck records the shape of each foreign struct and `distinct` type it used (today the THIR keeps this crate's items only), so that `&str` is a pointer and a length
+  4. types of `std` and other crates: typeck records the shape of each foreign struct and `distinct` type it used (today the THIR keeps this crate's items only), so that `&str` is a pointer and a length (built: `Thir::shape`; a foreign struct with a field typeck cannot type is still a struct, so a reference to it is a word)
   5. run by the `Compiler` for the types in the MIR, printed by the tester to `visualize/layout.solc`
 
   Not in this item: enum tags and payloads, niches, `#[repr(..)]`, generic types (each comes with what first needs it).

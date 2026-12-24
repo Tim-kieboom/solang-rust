@@ -8,6 +8,7 @@ mod fault;
 mod infer;
 mod items;
 mod members;
+mod shapes;
 mod types;
 
 use std::collections::{HashMap, HashSet};
@@ -75,6 +76,7 @@ pub fn check_crate<'a>(
             checker.thir.insert(item.def, typed);
         }
     }
+    checker.record_foreign_shapes();
     (checker.thir, checker.faults)
 }
 

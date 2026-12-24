@@ -60,12 +60,15 @@ pub struct Alias {
     pub r#type: TypeId,
 }
 
-/// The typed items of one crate, in definition order.
+/// The typed items of one crate, in definition order, and what the types of other crates it names hold.
 #[derive(Debug, Clone)]
 pub struct Thir {
     krate: CrateId,
     types: TypeTable,
     items: BTreeMap<DefId, Item>,
+    /// the structs and `distinct` types of other crates that a type here names: their layout is needed, they
+    /// are not items of this crate
+    foreign: BTreeMap<DefId, Item>,
     /// the typed body of a function or the initializer of a constant, by the item
     bodies: BTreeMap<DefId, Body>,
     /// the typed default values, by the function or struct and the position of the parameter or field
@@ -78,6 +81,7 @@ impl Thir {
             krate,
             types: TypeTable::new(),
             items: BTreeMap::new(),
+            foreign: BTreeMap::new(),
             bodies: BTreeMap::new(),
             defaults: BTreeMap::new(),
         }
@@ -134,6 +138,15 @@ impl Thir {
 
     pub fn item(&self, def: DefId) -> Option<&Item> {
         self.items.get(&def)
+    }
+
+    pub fn insert_foreign(&mut self, def: DefId, item: Item) {
+        self.foreign.insert(def, item);
+    }
+
+    /// What a named type holds: the item of this crate, or what was recorded of another's.
+    pub fn shape(&self, def: DefId) -> Option<&Item> {
+        self.items.get(&def).or_else(|| self.foreign.get(&def))
     }
 
     pub fn items(&self) -> impl Iterator<Item = (DefId, &Item)> {
