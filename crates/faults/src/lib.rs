@@ -227,20 +227,18 @@ fn display_snippet(f: &mut std::fmt::Formatter<'_>, span: &Span, source: &str) -
 
         writeln!(f, "{spaces}{begin}│ {}", line)?;
 
-        if i == 0 {
-            let start_col = span.start.offset.max(1);
-            let span_len = span.end.offset.max(1).saturating_sub(start_col);
-            let spaces_before = " ".repeat(start_col.saturating_sub(1));
-            let carets = "^".repeat(span_len);
-            writeln!(f, "{begin_space}│ {spaces_before}{carets}")?;
-        } else if i < span_lines.len().saturating_sub(1) {
-            let carets = "^".repeat(line.len());
-            writeln!(f, "{begin_space}│ {carets}")?;
+        // offsets are columns counted in characters from 0: the first line is marked from the start of the span,
+        // the last up to its end, and a line in between whole
+        let first = i == 0;
+        let last = i + 1 == span_lines.len();
+        let from = if first { span.start.offset } else { 0 };
+        let to = if last {
+            span.end.offset
         } else {
-            let end_col = span.end.offset.max(1);
-            let carets = "^".repeat(end_col.saturating_sub(1).max(1));
-            writeln!(f, "{begin_space}│ {carets}")?;
-        }
+            line.chars().count()
+        };
+        let carets = "^".repeat(to.saturating_sub(from).max(1));
+        writeln!(f, "{begin_space}│ {}{carets}", padding(line, from))?;
     }
 
     if let Some(line) = next_line {
@@ -252,6 +250,20 @@ fn display_snippet(f: &mut std::fmt::Formatter<'_>, span: &Span, source: &str) -
 
     writeln!(f, "{begin_space}└──{:─<1$}", "", max_len)?;
     Ok(())
+}
+
+/// What stands in front of the carets: a space for every character of `line` before `columns`, and a tab where
+/// the line has one, so the carets stay under the text.
+fn padding(line: &str, columns: usize) -> String {
+    let mut padding: String = line
+        .chars()
+        .take(columns)
+        .map(|ch| if ch == '\t' { '\t' } else { ' ' })
+        .collect();
+    // a span that starts past the end of its line
+    let missing = columns.saturating_sub(padding.chars().count());
+    padding.push_str(&" ".repeat(missing));
+    padding
 }
 
 fn severity_color(mode: &FaultMode) -> &'static str {

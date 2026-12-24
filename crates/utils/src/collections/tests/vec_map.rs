@@ -416,3 +416,16 @@ fn test_entry_grows_vector() {
     assert_eq!(map.slots(), 6);
     assert_eq!(map.get(TestIndex(5)), Some(&1));
 }
+
+#[test]
+fn a_map_whose_last_entry_was_removed_is_empty() {
+    let mut map = TestMap::<i32>::new();
+    assert!(map.is_empty());
+
+    map.insert(TestIndex(3), 7);
+    assert!(!map.is_empty());
+
+    assert_eq!(map.remove(TestIndex(3)), Some(7));
+    assert_eq!(map.len(), 0);
+    assert!(map.is_empty());
+}

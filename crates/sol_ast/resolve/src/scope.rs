@@ -642,7 +642,7 @@ impl<'crates> Lookup<'crates> {
             .flat_map(to_resolve_faults)
             .collect();
 
-        // equal faults can be far apart in the list unless the kind is part of the sort key
+        // the faults of one place sit together, so a repeat is found among the ones just before it
         faults.sort_by_key(|fault| {
             (
                 fault.span.path,
@@ -651,9 +651,25 @@ impl<'crates> Lookup<'crates> {
                 fault.kind.tag(),
             )
         });
-        faults.dedup_by(|later, earlier| later.span == earlier.span && later.kind == earlier.kind);
-        faults
+        without_repeats(faults)
     }
+}
+
+/// The faults without the ones found twice. `faults` is sorted by place, so two equal ones can only be apart by
+/// other faults of the same place, however alike those are (the sort key stops at the tag).
+pub(crate) fn without_repeats(faults: Vec<ResolveFault>) -> Vec<ResolveFault> {
+    let mut kept: Vec<ResolveFault> = Vec::with_capacity(faults.len());
+    for fault in faults {
+        let repeated = kept
+            .iter()
+            .rev()
+            .take_while(|earlier| earlier.span == fault.span)
+            .any(|earlier| earlier.kind == fault.kind);
+        if !repeated {
+            kept.push(fault);
+        }
+    }
+    kept
 }
 
 fn to_resolve_faults(resolution: ImportResolution) -> std::vec::IntoIter<ResolveFault> {

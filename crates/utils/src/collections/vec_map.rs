@@ -50,8 +50,9 @@ impl<I: VecMapIndex, T> VecMap<I, T> {
         }
     }
 
-    pub const fn is_empty(&self) -> bool {
-        self.vec.is_empty()
+    /// No entry: a map whose slots were all removed is empty, however many slots it still has.
+    pub fn is_empty(&self) -> bool {
+        self.vec.iter().all(Option::is_none)
     }
 
     /// Creates a new [`VecMap`] with a given capacity of `cap`.

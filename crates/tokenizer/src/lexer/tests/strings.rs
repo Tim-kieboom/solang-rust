@@ -366,3 +366,25 @@ fn a_hex_escape_stops_at_the_closing_quote() {
         TokenFaultKind::ParseNumber(ParseError::UnexpectedEndEscapeInString)
     ));
 }
+
+#[test]
+fn a_raw_newline_inside_a_char_literal_is_counted() {
+    // the literal holds a line break; `c` is on line 3
+    assert_eq!(line_of_last_ident("'\n'\nc"), 3);
+}
+
+#[test]
+fn a_line_break_where_the_closing_quote_of_a_char_belongs_is_counted() {
+    // `'a` and then a line break where the closing quote belongs
+    assert_eq!(line_of_last_ident("'a\nc"), 2);
+}
+
+#[test]
+fn a_raw_newline_inside_a_hex_escape_is_counted() {
+    assert_eq!(line_of_last_ident("\"\\x\n\"\nc"), 3);
+}
+
+#[test]
+fn a_raw_newline_inside_a_unicode_escape_is_counted() {
+    assert_eq!(line_of_last_ident("\"\\u{\n\"\nc"), 3);
+}

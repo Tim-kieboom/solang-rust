@@ -75,3 +75,80 @@ fn a_file_without_text_is_shown_without_a_preview_and_does_not_panic() {
     );
     assert!(!shown.contains('│'), "{shown}");
 }
+
+/// Where the carets of each caret line are: (the column of the first one, how many), counted from the start of
+/// the source line that sits right of the `│`.
+fn carets_of(shown: &str) -> Vec<(usize, usize)> {
+    shown
+        .lines()
+        .filter(|line| line.contains('^'))
+        .map(|line| {
+            let text = line.split_once("│ ").expect("a preview line").1;
+            let first = text.find('^').expect("a caret");
+            (first, text.matches('^').count())
+        })
+        .collect()
+}
+
+fn preview(source: &str, span: Span, files: &mut SourceMap) -> String {
+    let id = files.insert_with_text("<memory>/carets.sol", source.as_bytes());
+    let span = Span { path: id, ..span };
+    Fault::new_error("bad".to_string(), span)
+        .to_display(files, PREVIEW)
+        .to_string()
+}
+
+fn span_of(from: (usize, usize), to: (usize, usize)) -> Span {
+    Span {
+        path: utils::span::FileId::ERROR,
+        start: SpanLine {
+            line: from.0,
+            offset: from.1,
+        },
+        end: SpanLine {
+            line: to.0,
+            offset: to.1,
+        },
+    }
+}
+
+#[test]
+fn the_carets_sit_under_the_token_the_span_names() {
+    let mut files = SourceMap::new();
+    let source = "main() {\n    x := )\n}\n";
+
+    // the `)` is the tenth character of its line: offsets count from 0
+    let shown = preview(source, span_of((2, 9), (2, 10)), &mut files);
+
+    assert_eq!(carets_of(&shown), [(9, 1)], "{shown}");
+}
+
+#[test]
+fn a_token_at_the_start_of_a_line_gets_a_caret() {
+    let mut files = SourceMap::new();
+
+    let shown = preview(")\n", span_of((1, 0), (1, 1)), &mut files);
+
+    assert_eq!(carets_of(&shown), [(0, 1)], "{shown}");
+}
+
+#[test]
+fn a_longer_token_gets_one_caret_per_character() {
+    let mut files = SourceMap::new();
+
+    let shown = preview("let abc = 1\n", span_of((1, 4), (1, 7)), &mut files);
+
+    assert_eq!(carets_of(&shown), [(4, 3)], "{shown}");
+}
+
+#[test]
+fn a_span_over_several_lines_marks_the_rest_of_the_first_the_whole_middle_and_the_start_of_the_last()
+ {
+    let mut files = SourceMap::new();
+    let source = "a := f(\n    one,\n    two)\n";
+
+    let shown = preview(source, span_of((1, 5), (3, 7)), &mut files);
+
+    // `f(` to the end of line 1, all of line 2, `    two` up to the end of the span on line 3
+    assert_eq!(carets_of(&shown), [(5, 2), (0, 8), (0, 7)], "{shown}");
+}

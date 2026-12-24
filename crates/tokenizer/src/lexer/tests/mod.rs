@@ -109,6 +109,21 @@ fn nl_flags(src: &str) -> Vec<bool> {
         .collect()
 }
 
+/// The line of the last identifier of `src`, as the lexer counted it (faults are ignored).
+fn line_of_last_ident(src: &str) -> usize {
+    let mut lexer = TestLexer::new(src.as_bytes());
+    let mut line = 0;
+    for _ in 0..10_000 {
+        let token = lexer.next();
+        match token.kind {
+            TokenKind::EndFile => return line,
+            TokenKind::Ident(_) => line = token.span.start.line,
+            _ => {}
+        }
+    }
+    panic!("lexer did not terminate for {src:?}");
+}
+
 /// Every fault of `src`, in the order they were reported.
 fn lex_faults(src: &str) -> Vec<crate::error::TokenFault> {
     let mut lexer = TestLexer::new(src.as_bytes());

@@ -82,8 +82,12 @@ pub(crate) fn parse_crate_with(
                 continue;
             }
         };
-        let Ok(id) = context.insert_file(crate_id, full_path, &source) else {
-            continue;
+        let id = match context.insert_file(crate_id, full_path, &source) {
+            Ok(id) => id,
+            Err(error) => {
+                parsed.report(faults, DriverFaultKind::Internal(error.to_string().into()));
+                continue;
+            }
         };
 
         match parser::parse_file_as(

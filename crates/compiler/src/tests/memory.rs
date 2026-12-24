@@ -159,3 +159,26 @@ fn a_missing_crate_folder_is_two_faults_and_no_files() {
     assert!(parsed.files.is_empty());
     assert_eq!(faults.len(), 2);
 }
+
+#[test]
+fn a_file_that_cannot_be_registered_with_its_crate_is_a_fault_not_a_silent_skip() {
+    let file_system = crate_in_memory();
+    let mut compiler = Compiler::new(Mode::Normal);
+
+    // a crate id the context does not know: registering the first file fails
+    let parsed = crate::parse::parse_crate_with(
+        &file_system,
+        Path::new(ROOT),
+        Mode::Normal,
+        ast::CrateId::ERROR,
+        &mut compiler.ast_context,
+        &mut compiler.factory,
+        &mut compiler.faults,
+    );
+
+    assert!(parsed.files().is_empty());
+    let internal = compiler.faults.iter().any(|fault| {
+        matches!(fault, CompileFault::Driver(fault) if fault.kind.tag() == DriverFaultTag::Internal)
+    });
+    assert!(internal, "{:?}", compiler.faults);
+}

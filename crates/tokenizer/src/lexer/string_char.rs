@@ -354,7 +354,7 @@ impl<'src> Lexer<'src> {
     ) -> TokenResult<Token> {
         let start_position = self.current_start();
 
-        let Some(ch) = self.next_char(faults) else {
+        let Some(ch) = self.next_char_tracked(faults) else {
             return Err(self.new_error(ParseError::UnterminatedChar, start_position));
         };
 
@@ -369,7 +369,7 @@ impl<'src> Lexer<'src> {
             ch
         };
 
-        if self.next_char(faults) != Some('\'') {
+        if self.next_char_tracked(faults) != Some('\'') {
             return Err(self.new_error(ParseError::UnterminatedChar, start_position));
         }
 
@@ -438,7 +438,7 @@ impl<'src> Lexer<'src> {
                 return Err(self.new_error(ParseError::UnexpectedEndEscapeInString, start_position));
             }
 
-            let Some(ch) = self.next_char(faults) else {
+            let Some(ch) = self.next_char_tracked(faults) else {
                 return Err(self.new_error(ParseError::UnexpectedEndEscapeInString, start_position));
             };
 
@@ -471,7 +471,7 @@ impl<'src> Lexer<'src> {
         let mut value = 0_u32;
         let mut digits = 0;
         loop {
-            let Some(ch) = self.next_char(faults) else {
+            let Some(ch) = self.next_char_tracked(faults) else {
                 return Err(bad(self));
             };
 

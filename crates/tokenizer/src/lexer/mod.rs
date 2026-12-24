@@ -406,6 +406,14 @@ impl<'src> Lexer<'src> {
         Some(ch)
     }
 
+    /// [`Self::next_char`], and a line break that it read counts as one. Where a literal can hold any
+    /// character, including the break that the literal then does not end at.
+    fn next_char_tracked(&mut self, faults: &mut Vec<impl From<TokenFault>>) -> Option<char> {
+        let ch = self.next_char(faults)?;
+        self.track_newline(faults);
+        Some(ch)
+    }
+
     /// Records NUL and bidirectional control characters (once per source position).
     fn check_character(&mut self, ch: char, faults: &mut Vec<impl From<TokenFault>>) {
         if ch == '\0' {

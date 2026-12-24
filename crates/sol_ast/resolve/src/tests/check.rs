@@ -154,3 +154,19 @@ fn an_unknown_crate_id_has_no_imports_to_check() {
             .is_empty()
     );
 }
+
+#[test]
+fn a_fault_found_twice_is_kept_once_even_when_another_of_its_tag_sits_between() {
+    use crate::scope::without_repeats;
+    use faults::Faultable;
+
+    let unknown = |name: &str| ResolveFaultKind::UnknownCrate { name: name.into() };
+    let span = line(utils::span::FileId::ERROR, 3);
+    let fault = |name: &str| crate::ResolveFault::new_error(unknown(name), span);
+
+    // sorted by span and tag only, the two `a` are not next to each other
+    let kept = without_repeats(vec![fault("a"), fault("b"), fault("a")]);
+
+    let names: Vec<&ResolveFaultKind> = kept.iter().map(|fault| &fault.kind).collect();
+    assert_eq!(names, [&unknown("a"), &unknown("b")]);
+}
