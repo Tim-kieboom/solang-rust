@@ -217,3 +217,27 @@ fn a_field_of_a_struct_that_is_not_typed_is_not_unknown() {
         &[TypeFaultTag::NotYetSupported; 2],
     );
 }
+
+#[test]
+fn this_in_a_cast_is_the_type_the_function_is_attached_to() {
+    // GRAMMAR 2.3: `This` is the type, also in a `&this` method and in a function without `this`
+    assert_bodies("i64::from8(x i8) i64 => This.(x)", &["i64.(x)"]);
+    assert_bodies(
+        "i64::plus(&this, x i8) i64 => *this + This.(x)",
+        &["*this + i64.(x)"],
+    );
+}
+
+#[test]
+fn a_value_that_never_ends_is_an_operand_of_any_type() {
+    for source in [
+        "f() int {\n    x := 1 + { return 2 }\n    x\n}",
+        "f() int {\n    x := { return 2 } + 1\n    x\n}",
+        "f() int {\n    x := -{ return 2 }\n}",
+        "f() int {\n    x := !{ return 2 }\n}",
+        "f() int {\n    x := { return 2 } == { return 3 }\n    0\n}",
+        "f() int {\n    mut x := 1\n    x += { return 2 }\n    x\n}",
+    ] {
+        assert_bodies(source, &["return 2"]);
+    }
+}

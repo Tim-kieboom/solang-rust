@@ -22,8 +22,7 @@ where
         value: hir::ExpressionId,
         span: Span,
     ) -> Typed {
-        let this = self.this.as_ref().map(|this| this.r#type);
-        let target = self.checker.lower_type(written, this);
+        let target = self.checker.lower_type(written, self.receiver);
         if let Some(result) = self.text_cast_result(target) {
             return self.text_cast(value, result, span);
         }

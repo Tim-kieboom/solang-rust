@@ -486,6 +486,8 @@ fn what_is_not_built_of_pointers_and_slices_is_not_typed() {
     for source in [
         "import std.ptr.Ptr\nf() { p := Ptr<u8>.(5) }",
         "import std.ptr.Ptr\nf(p Ptr<i32>) {}",
+        // only `Ptr<u8>` is made from a text (GRAMMAR 5.31)
+        "import std.ptr.Ptr\nf() { p := Ptr<i64>.(\"ab\") }",
         "f() { b := [..]u8.(5) }",
     ] {
         assert_faults(source, &[NotYetSupported]);

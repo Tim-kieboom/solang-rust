@@ -165,6 +165,10 @@ where
         for (variable, requirement, span) in std::mem::take(&mut self.requirements) {
             let r#type = self.inference.finish(variable, &mut self.checker.thir);
             let found = self.checker.thir.types().get(r#type);
+            // there is no value for the operator to work on
+            if *found == Type::Primitive(InternalType::Never) {
+                continue;
+            }
             let c_type = matches!(found, Type::Named(def) if self.checker.language.c_types.contains_key(def));
             if !requirement.holds(found, c_type) {
                 self.unsupported("this operator on these types", span);
@@ -268,8 +272,15 @@ where
         false
     }
 
-    /// Both operands of an operator have one type: that one, or the error type.
+    /// Both operands of an operator have one type: that one, or the error type. A side that never ends goes
+    /// with the type of the other.
     fn same_operands(&mut self, left: Variable, right: Variable, span: Span) -> Variable {
+        if self.is_never(left) {
+            return right;
+        }
+        if self.is_never(right) {
+            return left;
+        }
         let failed = self.inference.is_error(left) || self.inference.is_error(right);
         match self.inference.unify(left, right, self.checker.thir.types()) {
             Ok(()) if !failed => return left,
