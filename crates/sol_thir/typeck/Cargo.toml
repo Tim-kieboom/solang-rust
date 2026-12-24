@@ -12,5 +12,6 @@ utils = { path = "../../utils" }
 ast = { path = "../../sol_ast/ast" }
 collect = { path = "../../sol_ast/collect" }
 hir = { path = "../../sol_hir/hir" }
+resolve = { path = "../../sol_ast/resolve" }
 thir = { path = "../thir" }
 vocab = { path = "../../vocab" }

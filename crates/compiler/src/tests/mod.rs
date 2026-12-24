@@ -15,4 +15,5 @@ mod lower_nested;
 mod lower_printout;
 mod type_spans;
 mod typeck_bodies;
+mod typeck_calls;
 mod typeck_items;

@@ -143,6 +143,14 @@ impl Inference {
         }
     }
 
+    /// [`Inference::finish`] now rather than at the end of the body, for where the type must be known.
+    pub(crate) fn decide(&mut self, variable: Variable, thir: &mut thir::Thir) -> TypeId {
+        let r#type = self.finish(variable, thir);
+        let root = self.root(variable);
+        self.slots[root.0] = Slot::Known(r#type);
+        r#type
+    }
+
     /// The type of `variable` once the body is checked: a number nothing decided is `int` or `f64`.
     pub(crate) fn finish(&self, variable: Variable, thir: &mut thir::Thir) -> TypeId {
         match self.slots[self.root(variable).0] {

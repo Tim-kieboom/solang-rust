@@ -15,6 +15,22 @@ define_tagged_enum! {
         FloatToInt,
         #[error("`std` does not define the language item `{item}`")]
         MissingLangItem { item: &'static str },
+        #[error("there is no `{name}` here")]
+        UnknownItem { name: Box<str> },
+        #[error("`{name}` is private here")]
+        PrivateItem { name: Box<str> },
+        #[error("no value is given for `{name}`")]
+        MissingArgument { name: Box<str> },
+        #[error("a struct takes named arguments only")]
+        StructPositionalArg,
+        #[error("the field `{name}` cannot be assigned from this package")]
+        AssignToPrivateField { name: Box<str> },
+        #[error("`..` comes last")]
+        UpdateNotLast,
+        #[error("a struct cannot be updated from a reference")]
+        UpdateFromReference,
+        #[error("the update would set the field `{name}`, which this package cannot assign")]
+        PrivateFieldUpdate { name: Box<str> },
     }
 }
 

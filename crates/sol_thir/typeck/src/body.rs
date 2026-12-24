@@ -1,8 +1,13 @@
 //! One body, HIR to THIR, in source order. What is not built yet is one `NotYetSupported` fault and an
 //! error node; an error goes with every type, so it causes no second fault.
 
+mod call;
+mod place;
+mod structure;
+
 use std::collections::HashMap;
 
+use collect::DefId;
 use faults::Faultable;
 use thir::{ExpressionKind, Local, OperatorResolution, Statement, Type, TypeId};
 use utils::{collections::array::Arr, span::Span};
@@ -13,6 +18,20 @@ use crate::{
     checks::{Number, Requirement},
     infer::{Class, Conflict, Inference, Variable},
 };
+
+/// What a body is checked against.
+pub(crate) struct Context {
+    /// the item the body belongs to, which decides what it may see
+    pub(crate) def: DefId,
+    /// what `This` means
+    pub(crate) receiver: Option<TypeId>,
+    pub(crate) this: Option<thir::This>,
+    /// the types of the parameters, in order
+    pub(crate) parameters: Vec<TypeId>,
+    /// the type the value of the body must have, and every `return`; `None` for a constant without a
+    /// written type
+    pub(crate) expected: Option<TypeId>,
+}
 
 /// A checked expression and its type.
 type Typed = (thir::ExpressionId, Variable);
@@ -25,8 +44,11 @@ where
     source: &'a hir::Body,
     body: thir::Body,
     inference: Inference,
-    /// what `this` is in a method
-    this: Option<TypeId>,
+    def: DefId,
+    receiver: Option<TypeId>,
+    this: Option<thir::This>,
+    /// what a `return` gives, in a function
+    returns: Option<TypeId>,
     locals: HashMap<hir::LocalId, (thir::LocalId, Variable)>,
     /// the variable of every node, to write its type once the body is checked
     expression_types: Vec<(thir::ExpressionId, Variable)>,
@@ -38,33 +60,33 @@ impl<'a, F> Checker<'a, F>
 where
     F: Fn(ast::CrateId) -> Option<&'a hir::Hir>,
 {
-    /// Checks a body whose value must be `expected`, or has any type without it. `parameters` are the types
-    /// of the body's parameters, in order. Gives the THIR and the type of the value.
+    /// Checks a body. Gives the THIR and the type of its value.
     pub(crate) fn check_body(
         &mut self,
         source: &'a hir::Body,
-        parameters: &[TypeId],
-        this: Option<TypeId>,
-        expected: Option<TypeId>,
+        context: Context,
     ) -> (thir::Body, TypeId) {
         let mut checker = BodyChecker {
             checker: self,
             source,
             body: thir::Body::new(),
             inference: Inference::default(),
-            this,
+            def: context.def,
+            receiver: context.receiver,
+            this: context.this,
+            returns: context.expected,
             locals: HashMap::new(),
             expression_types: Vec::new(),
             numbers: Vec::new(),
             requirements: Vec::new(),
         };
-        for (local, r#type) in source.parameters().iter().zip(parameters) {
-            let variable = checker.inference.known(*r#type);
+        for (local, r#type) in source.parameters().iter().zip(context.parameters) {
+            let variable = checker.inference.known(r#type);
             checker.declare(*local, variable);
         }
 
         let (value, variable) = checker.expression(source.value());
-        if let Some(expected) = expected {
+        if let Some(expected) = context.expected {
             let expected = checker.inference.known(expected);
             checker.coerce(variable, expected, source.expression(source.value()).span);
         }
@@ -119,7 +141,8 @@ where
     fn node(&mut self, kind: ExpressionKind, span: Span, variable: Variable) -> Typed {
         let expression = self.body.alloc_expression(thir::Expression {
             kind,
-            r#type: TypeId::ERROR,
+            // written again once the body is checked
+            r#type: self.inference.known_type(variable).unwrap_or(TypeId::ERROR),
             span,
         });
         self.expression_types.push((expression, variable));
@@ -158,6 +181,11 @@ where
 
     /// A value of type `value` is used where `expected` is wanted.
     fn coerce(&mut self, value: Variable, expected: Variable, span: Span) {
+        // a value that is never there goes where any type is wanted
+        let never = self.primitive(InternalType::Never);
+        if self.inference.known_type(value) == Some(never) {
+            return;
+        }
         match self
             .inference
             .unify(value, expected, self.checker.thir.types())
@@ -236,16 +264,22 @@ where
             } => self.assign_operator(*operator, *left, *right, span),
             Source::Block(block) => self.block(block, span),
             Source::Error => self.error_node(span),
-            Source::Call { .. } => self.not_yet("a call", span),
-            Source::MethodCall { .. } => self.not_yet("a method call", span),
-            Source::Field { .. } => self.not_yet("a field", span),
+            Source::Call { callee, arguments } => self.call(*callee, arguments, span),
+            Source::MethodCall {
+                receiver,
+                name,
+                generics,
+                arguments,
+            } if generics.is_empty() => self.method_call(*receiver, name, arguments, span),
+            Source::MethodCall { .. } => self.not_yet("a method call with type arguments", span),
+            Source::Field { target, name } => self.field(*target, name, span),
             Source::Index { .. } => self.not_yet("indexing", span),
             Source::If { .. } => self.not_yet("`if`", span),
             Source::Loop { .. } => self.not_yet("a loop", span),
             Source::Match { .. } => self.not_yet("`match`", span),
             Source::Break { .. } => self.not_yet("`break`", span),
             Source::Continue { .. } => self.not_yet("`continue`", span),
-            Source::Return(_) => self.not_yet("`return`", span),
+            Source::Return(value) => self.r#return(*value, span),
             Source::AddressOf { .. } => self.not_yet("`&`", span),
             Source::Dereference(_) => self.not_yet("a dereference", span),
             Source::Range { .. } => self.not_yet("a range", span),
@@ -327,7 +361,7 @@ where
         if !path.tail.is_empty() || !path.generics.is_empty() {
             return self.not_yet("this path", span);
         }
-        match (path.resolution, self.this) {
+        match (path.resolution, &self.this) {
             (hir::Resolution::Local(local), _) => match self.locals.get(&local) {
                 Some(&(declared, variable)) => {
                     self.node(ExpressionKind::Local(declared), span, variable)
@@ -336,7 +370,8 @@ where
                 None => self.error_node(span),
             },
             (hir::Resolution::ThisValue, Some(this)) => {
-                self.typed(ExpressionKind::This, span, this)
+                let r#type = this.r#type;
+                self.typed(ExpressionKind::This, span, r#type)
             }
             _ => self.not_yet("the use of an item", span),
         }
@@ -395,15 +430,6 @@ where
         self.node(kind, span, result)
     }
 
-    /// Only a `mut` local can be assigned. GRAMMAR has no fault name for it (docs/TODO.md).
-    fn assignable(&mut self, place: thir::ExpressionId, span: Span) {
-        if let ExpressionKind::Local(local) = self.body.expression(place).kind
-            && !self.body.local(local).mutable.is_mut()
-        {
-            self.unsupported("assigning to a local that is not `mut`", span);
-        }
-    }
-
     fn assign(&mut self, left: hir::ExpressionId, right: hir::ExpressionId, span: Span) -> Typed {
         let (left, place) = self.expression(left);
         let (right, value) = self.expression(right);
@@ -449,14 +475,20 @@ where
             .iter()
             .filter_map(|statement| self.statement(statement))
             .collect();
+        let diverges = statements.iter().any(|statement| self.diverges(statement));
         let (tail, variable) = match block.tail {
             Some(tail) => {
                 let (tail, variable) = self.expression(tail);
                 (Some(tail), variable)
             }
             None => {
-                let none = self.primitive(InternalType::None);
-                (None, self.inference.known(none))
+                let primitive = if diverges {
+                    InternalType::Never
+                } else {
+                    InternalType::None
+                };
+                let r#type = self.primitive(primitive);
+                (None, self.inference.known(r#type))
             }
         };
         let kind = ExpressionKind::Block {
@@ -464,6 +496,34 @@ where
             tail,
         };
         self.node(kind, span, variable)
+    }
+
+    /// Whether nothing after `statement` is reached.
+    fn diverges(&mut self, statement: &Statement) -> bool {
+        let expression = match statement {
+            Statement::Let { initializer, .. } => *initializer,
+            Statement::Expression(expression) => *expression,
+        };
+        let never = self.primitive(InternalType::Never);
+        self.body.expression(expression).r#type == never
+    }
+
+    fn r#return(&mut self, value: Option<hir::ExpressionId>, span: Span) -> Typed {
+        let Some(returns) = self.returns else {
+            return self.not_yet("`return` outside a function", span);
+        };
+        let value = value.map(|value| self.expression(value));
+        let (value, variable, value_span) = match value {
+            Some((value, variable)) => (Some(value), variable, self.body.expression(value).span),
+            None => {
+                let none = self.primitive(InternalType::None);
+                (None, self.inference.known(none), span)
+            }
+        };
+        let expected = self.inference.known(returns);
+        self.coerce(variable, expected, value_span);
+        let never = self.primitive(InternalType::Never);
+        self.typed(ExpressionKind::Return(value), span, never)
     }
 
     fn statement(&mut self, statement: &hir::Statement) -> Option<Statement> {
@@ -493,8 +553,8 @@ where
         if let Some(written) = written
             && written.kind != hir::TypeKind::Infer
         {
-            let this = self.this;
-            let declared = self.checker.lower_type(written, this);
+            let receiver = self.receiver;
+            let declared = self.checker.lower_type(written, receiver);
             let declared = self.inference.known(declared);
             let span = self.body.expression(initializer).span;
             self.coerce(variable, declared, span);

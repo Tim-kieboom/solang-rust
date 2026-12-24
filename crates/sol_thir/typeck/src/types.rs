@@ -81,7 +81,7 @@ where
     }
 
     /// The type a definition names.
-    fn named(&mut self, def: DefId, span: Span) -> TypeId {
+    pub(crate) fn named(&mut self, def: DefId, span: Span) -> TypeId {
         let Some(item) = self.item_of(def) else {
             return self.unsupported_type("this type", span);
         };

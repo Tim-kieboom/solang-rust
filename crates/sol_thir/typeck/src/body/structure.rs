@@ -1,0 +1,221 @@
+//! Struct literals and fields (GRAMMAR 2.6, 5.7, 5.36).
+
+use collect::DefId;
+use thir::{Argument, ExpressionKind, StructBase, Type, TypeId};
+use utils::{collections::array::Arr, span::Span};
+use vocab::Ident;
+
+use super::{BodyChecker, Typed};
+use crate::{TypeFaultKind, infer::Variable};
+
+/// The fields of a literal as they are matched.
+struct Literal<'a> {
+    r#struct: DefId,
+    declared: &'a hir::Struct,
+    fields: thir::Struct,
+    given: Vec<bool>,
+}
+
+impl<'a, F> BodyChecker<'_, 'a, F>
+where
+    F: Fn(ast::CrateId) -> Option<&'a hir::Hir>,
+{
+    pub(super) fn struct_literal(
+        &mut self,
+        r#struct: DefId,
+        arguments: &[hir::Argument],
+        span: Span,
+    ) -> Typed {
+        let (Some(fields), Some(declared)) = (
+            self.checker.structure_of(r#struct),
+            self.checker.declared_struct(r#struct),
+        ) else {
+            if r#struct.krate() != self.checker.thir.krate() {
+                self.unsupported("a struct of another crate like this one", span);
+            }
+            return self.unchecked_call(arguments, span);
+        };
+        let mut literal = Literal {
+            r#struct,
+            declared,
+            given: vec![false; fields.fields.len()],
+            fields,
+        };
+        let r#type = self.checker.thir.intern(Type::Named(r#struct));
+
+        let source = self.source;
+        let mut base = None;
+        // a value without a name was meant for some field, which is then not reported as missing too
+        let mut positional = false;
+        let mut matched = Vec::with_capacity(arguments.len());
+        for (position, argument) in arguments.iter().enumerate() {
+            if let Some(name) = &argument.name {
+                matched.extend(self.field_value(&mut literal, name, argument.value));
+                continue;
+            }
+            // `..` and `..value` are read as ranges without a start
+            let value = source.expression(argument.value);
+            let hir::ExpressionKind::Range {
+                start: None, end, ..
+            } = value.kind
+            else {
+                self.expression(argument.value);
+                self.fault(TypeFaultKind::StructPositionalArg, value.span);
+                positional = true;
+                continue;
+            };
+            if position + 1 != arguments.len() {
+                self.fault(TypeFaultKind::UpdateNotLast, value.span);
+            }
+            base = Some(match end {
+                Some(end) => StructBase::Value(self.update_base(end, r#type)),
+                None => StructBase::Defaults,
+            });
+        }
+        if !positional {
+            self.check_missing(&literal, base, span);
+        }
+
+        let kind = ExpressionKind::Struct {
+            r#struct,
+            fields: Arr::from_vec(matched),
+            base,
+        };
+        self.typed(kind, span, r#type)
+    }
+
+    /// `name: value`
+    fn field_value(
+        &mut self,
+        literal: &mut Literal<'a>,
+        name: &Ident,
+        value: hir::ExpressionId,
+    ) -> Option<Argument> {
+        let (value, variable) = self.expression(value);
+        let span = self.body.expression(value).span;
+        let index = literal
+            .fields
+            .fields
+            .iter()
+            .position(|field| field.name.as_str() == name.as_str());
+        let Some(index) = index else {
+            let name = name.as_str().into();
+            self.fault(TypeFaultKind::UnknownItem { name }, span);
+            return None;
+        };
+        if std::mem::replace(&mut literal.given[index], true) {
+            self.unsupported(
+                "a field given twice (GRAMMAR has no fault name for it)",
+                span,
+            );
+            return None;
+        }
+        self.visible_field(literal.declared, literal.r#struct, index, span);
+        let expected = self.inference.known(literal.fields.fields[index].r#type);
+        self.coerce(variable, expected, span);
+        Some(Argument {
+            index,
+            name: literal.fields.fields[index].name.clone(),
+            value,
+        })
+    }
+
+    /// The value of `..value`: the same struct, not a reference to it.
+    fn update_base(&mut self, value: hir::ExpressionId, r#type: TypeId) -> thir::ExpressionId {
+        let (value, variable) = self.expression(value);
+        let span = self.body.expression(value).span;
+        let reference = self.inference.known_type(variable).is_some_and(|found| {
+            matches!(self.checker.thir.types().get(found), Type::Reference { .. })
+        });
+        if reference {
+            self.fault(TypeFaultKind::UpdateFromReference, span);
+        } else {
+            let expected = self.inference.known(r#type);
+            self.coerce(variable, expected, span);
+        }
+        value
+    }
+
+    /// Every field has a value, from the literal or from what fills the rest.
+    fn check_missing(&mut self, literal: &Literal<'a>, base: Option<StructBase>, span: Span) {
+        let fields = literal.declared.fields.iter().zip(&literal.given);
+        for (field, _) in fields.filter(|(_, given)| !**given) {
+            let name = field.name.as_str().into();
+            match base {
+                Some(StructBase::Defaults) if field.default.is_some() => (),
+                Some(StructBase::Value(_)) => {
+                    let assigns =
+                        self.checker
+                            .assigns(self.def, literal.r#struct, field.write_visibility);
+                    if !assigns {
+                        self.fault(TypeFaultKind::PrivateFieldUpdate { name }, span);
+                    }
+                }
+                Some(StructBase::Defaults) | None => {
+                    self.fault(TypeFaultKind::MissingArgument { name }, span);
+                }
+            }
+        }
+    }
+
+    fn visible_field(&mut self, declared: &hir::Struct, r#struct: DefId, index: usize, span: Span) {
+        let field = &declared.fields[index];
+        if !self.checker.sees(self.def, r#struct, field.visibility) {
+            let name = field.name.as_str().into();
+            self.fault(TypeFaultKind::PrivateItem { name }, span);
+        }
+    }
+
+    /// `target.name`
+    pub(super) fn field(&mut self, target: hir::ExpressionId, name: &Ident, span: Span) -> Typed {
+        let (target, variable) = self.expression(target);
+        let (target, base) = self.dereferenced(target, variable);
+        if base == TypeId::ERROR {
+            return self.error_node(span);
+        }
+        let def = match self.checker.thir.types().get(base) {
+            Type::Named(def) => Some(*def),
+            _ => None,
+        };
+        let found = def.and_then(|def| {
+            let fields = self.checker.structure_of(def)?;
+            let index = fields
+                .fields
+                .iter()
+                .position(|field| field.name.as_str() == name.as_str())?;
+            Some((def, index, fields.fields[index].clone()))
+        });
+        let Some((def, index, field)) = found else {
+            let name = name.as_str().into();
+            self.fault(TypeFaultKind::UnknownItem { name }, span);
+            return self.error_node(span);
+        };
+        if let Some(declared) = self.checker.declared_struct(def) {
+            self.visible_field(declared, def, index, span);
+        }
+        let kind = ExpressionKind::Field {
+            target,
+            index,
+            name: field.name,
+        };
+        self.typed(kind, span, field.r#type)
+    }
+
+    /// The value behind every reference of `value`, and its type. A number not decided yet is an `int`
+    /// or `f64` from here on (GRAMMAR 5.26).
+    pub(super) fn dereferenced(
+        &mut self,
+        mut value: thir::ExpressionId,
+        variable: Variable,
+    ) -> (thir::ExpressionId, TypeId) {
+        let mut r#type = self.inference.decide(variable, &mut self.checker.thir);
+        while let Type::Reference { inner, .. } = *self.checker.thir.types().get(r#type) {
+            let span = self.body.expression(value).span;
+            value = self
+                .typed(ExpressionKind::Dereference(value), span, inner)
+                .0;
+            r#type = inner;
+        }
+        (value, r#type)
+    }
+}

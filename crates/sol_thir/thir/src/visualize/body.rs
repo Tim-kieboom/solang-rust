@@ -1,11 +1,15 @@
 //! Typed bodies in sol syntax. A local is written with its type and a number with its type as a suffix.
 
 use ast::visualize::write_literal;
+use collect::DefId;
 use vocab::Literal;
 
-use crate::{Body, ExpressionId, ExpressionKind, Local, Statement, Type, TypeId};
+use crate::{
+    Argument, Body, ExpressionId, ExpressionKind, Local, Statement, StructBase, Type, TypeId,
+};
 
 use super::Printer;
+use crate::Item;
 
 impl Printer<'_> {
     pub(super) fn expression(&mut self, body: &Body, id: ExpressionId) {
@@ -50,7 +54,98 @@ impl Printer<'_> {
                 self.expression(body, *right);
             }
             ExpressionKind::Block { statements, tail } => self.block(body, statements, *tail),
+            ExpressionKind::Call {
+                function,
+                receiver,
+                arguments,
+            } => {
+                match receiver {
+                    Some(receiver) => {
+                        self.target(body, *receiver);
+                        self.write(".");
+                    }
+                    None => self.owner(*function),
+                }
+                self.name(*function);
+                self.write("(");
+                self.arguments(body, arguments);
+                self.write(")");
+            }
+            ExpressionKind::Struct {
+                r#struct,
+                fields,
+                base,
+            } => {
+                self.name(*r#struct);
+                self.write("(");
+                self.arguments(body, fields);
+                if let Some(base) = base {
+                    self.separator(fields.len());
+                    self.write("..");
+                    if let StructBase::Value(value) = base {
+                        self.expression(body, *value);
+                    }
+                }
+                self.write(")");
+            }
+            ExpressionKind::Field { target, name, .. } => {
+                self.target(body, *target);
+                self.write(".");
+                self.write(name.as_str());
+            }
+            ExpressionKind::Reference { mutable, operand } => {
+                self.write(if mutable.is_mut() { "&mut " } else { "&" });
+                self.operand(body, *operand);
+            }
+            ExpressionKind::Dereference(operand) => {
+                self.write("*");
+                self.operand(body, *operand);
+            }
+            ExpressionKind::Return(value) => {
+                self.write("return");
+                if let Some(value) = value {
+                    self.write(" ");
+                    self.expression(body, *value);
+                }
+            }
             ExpressionKind::Error => self.write("<error>"),
+        }
+    }
+
+    /// `Point.` before an associated function.
+    fn owner(&mut self, function: DefId) {
+        if let Some(Item::Function(signature)) = self.items.get(&function)
+            && let Some(receiver) = signature.receiver
+        {
+            self.ty(receiver);
+            self.write(".");
+        }
+    }
+
+    fn arguments(&mut self, body: &Body, arguments: &[Argument]) {
+        for (position, argument) in arguments.iter().enumerate() {
+            self.separator(position);
+            self.write(argument.name.as_str());
+            self.write(": ");
+            self.expression(body, argument.value);
+        }
+    }
+
+    /// What a `.` follows, in parentheses when it starts with an operator.
+    fn target(&mut self, body: &Body, id: ExpressionId) {
+        let prefixed = matches!(
+            body.expression(id).kind,
+            ExpressionKind::Unary { .. }
+                | ExpressionKind::Binary { .. }
+                | ExpressionKind::Reference { .. }
+                | ExpressionKind::Dereference(_)
+        );
+        if prefixed {
+            self.write("(");
+        }
+        self.expression(body, id);
+        if prefixed {
+            self.write(")");
         }
     }
 

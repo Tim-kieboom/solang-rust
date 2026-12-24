@@ -36,6 +36,24 @@ pub enum OperatorResolution {
     TraitMethod(DefId),
 }
 
+/// A value given to a parameter or a field.
+#[derive(Debug, Clone)]
+pub struct Argument {
+    /// which parameter or field, by its position in the declaration
+    pub index: usize,
+    pub name: Ident,
+    pub value: ExpressionId,
+}
+
+/// Where the fields a struct literal does not list come from.
+#[derive(Debug, Clone, Copy)]
+pub enum StructBase {
+    /// `..`: their declared defaults
+    Defaults,
+    /// `..value`
+    Value(ExpressionId),
+}
+
 #[derive(Debug, Clone)]
 pub enum ExpressionKind {
     /// `()`
@@ -70,6 +88,32 @@ pub enum ExpressionKind {
         statements: Arr<Statement>,
         tail: Option<ExpressionId>,
     },
+    /// A function, associated function or method. A method takes `receiver` as its `this`, adjusted to what
+    /// it takes. The arguments are in the order they are written; a parameter without one takes its default.
+    Call {
+        function: DefId,
+        receiver: Option<ExpressionId>,
+        arguments: Arr<Argument>,
+    },
+    /// a struct literal, the fields in the order they are written
+    Struct {
+        r#struct: DefId,
+        fields: Arr<Argument>,
+        base: Option<StructBase>,
+    },
+    Field {
+        target: ExpressionId,
+        index: usize,
+        name: Ident,
+    },
+    /// `&value` and `&mut value`
+    Reference {
+        mutable: Mutable,
+        operand: ExpressionId,
+    },
+    /// the value a reference points to
+    Dereference(ExpressionId),
+    Return(Option<ExpressionId>),
     /// the expression could not be typed; its fault is already reported
     Error,
 }

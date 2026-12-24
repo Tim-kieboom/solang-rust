@@ -6,7 +6,7 @@ use hir::{FunctionKind, Item, ItemKind};
 use thir::{Type, TypeId};
 use utils::{collections::array::Arr, span::Span};
 
-use crate::Checker;
+use crate::{Checker, body::Context};
 
 impl<'a, F> Checker<'a, F>
 where
@@ -16,13 +16,11 @@ where
     pub(crate) fn item_type(&mut self, item: &Item) -> Option<thir::Item> {
         match &item.kind {
             ItemKind::Function(function) => {
-                let signature = self.signature(function, item.span)?;
+                let signature = self.signature_of(item.def)?;
                 self.function_body(item.def, function.body, &signature);
                 Some(thir::Item::Function(signature))
             }
-            ItemKind::Struct(declaration) => self
-                .structure(declaration, item.span)
-                .map(thir::Item::Struct),
+            ItemKind::Struct(_) => self.structure_of(item.def).map(thir::Item::Struct),
             ItemKind::Alias(alias) => {
                 let target = self.alias_target(item.def, item.span);
                 Some(thir::Item::Alias(thir::Alias {
@@ -53,8 +51,14 @@ where
             .iter()
             .map(|parameter| parameter.r#type)
             .collect();
-        let this = signature.this.as_ref().map(|this| this.r#type);
-        let (body, _) = self.check_body(source, &parameters, this, Some(signature.return_type));
+        let context = Context {
+            def,
+            receiver: signature.receiver,
+            this: signature.this.clone(),
+            parameters,
+            expected: Some(signature.return_type),
+        };
+        let (body, _) = self.check_body(source, context);
         self.thir.insert_body(def, body);
     }
 
@@ -68,12 +72,23 @@ where
         let Some(source) = self.body_of(global.value) else {
             return written.unwrap_or(TypeId::ERROR);
         };
-        let (body, value) = self.check_body(source, &[], None, written);
+        let context = Context {
+            def,
+            receiver: None,
+            this: None,
+            parameters: Vec::new(),
+            expected: written,
+        };
+        let (body, value) = self.check_body(source, context);
         self.thir.insert_body(def, body);
         written.unwrap_or(value)
     }
 
-    fn signature(&mut self, function: &hir::Function, span: Span) -> Option<thir::Signature> {
+    pub(crate) fn signature(
+        &mut self,
+        function: &hir::Function,
+        span: Span,
+    ) -> Option<thir::Signature> {
         if function.asyncness.is_async() {
             return self.unsupported("`async`", span);
         }
@@ -116,7 +131,11 @@ where
         })
     }
 
-    fn structure(&mut self, declaration: &hir::Struct, span: Span) -> Option<thir::Struct> {
+    pub(crate) fn structure(
+        &mut self,
+        declaration: &hir::Struct,
+        span: Span,
+    ) -> Option<thir::Struct> {
         if !declaration.generics.parameters.is_empty() {
             return self.unsupported("a generic struct", span);
         }

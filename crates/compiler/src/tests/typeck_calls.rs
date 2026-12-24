@@ -1,0 +1,322 @@
+//! Typing of `return`, calls, struct literals, fields and methods (GRAMMAR 2.3, 4.3, 5.2, 5.3, 5.7, 5.36,
+//! 5.38). A call prints every argument with the parameter it goes to, and the adjustments of a receiver (`&`,
+//! `*`) are written out.
+
+use typeck::TypeFaultTag::{
+    self, AssignToPrivateField, FloatToInt, MissingArgument, NotYetSupported, PrivateFieldUpdate,
+    PrivateItem, StructPositionalArg, UnknownItem, UpdateFromReference, UpdateNotLast,
+};
+
+use super::typeck_items::{typed_bodies, typed_crate};
+
+const POINT: &str = "struct Point(x int, y int = 0)\n\
+    Point::{\n    \
+        read(&this) int => this.x\n    \
+        set(&mut this, x int) { this.x = x }\n    \
+        take(mut this) Point => this\n    \
+        origin() Point => Point(x: 0, y: 0)\n\
+    }\n";
+
+/// `source` types without faults and its bodies hold every one of `expected`.
+fn assert_bodies(source: &str, expected: &[&str]) {
+    let (text, tags) = typed_bodies(source);
+    assert!(tags.is_empty(), "{tags:?}\n{source}\n{text}");
+    for part in expected {
+        assert!(text.contains(part), "missing `{part}` in:\n{text}");
+    }
+}
+
+/// The type faults of `source` are exactly `expected`.
+fn assert_faults(source: &str, expected: &[TypeFaultTag]) {
+    let (text, tags) = typed_bodies(source);
+    assert_eq!(tags, expected, "{source}\n{text}");
+}
+
+/// [`assert_faults`] for a source that uses the struct [`POINT`].
+fn assert_point_faults(source: &str, expected: &[TypeFaultTag]) {
+    assert_faults(&format!("{POINT}{source}"), expected);
+}
+
+#[test]
+fn a_return_gives_the_value_of_the_function() {
+    assert_bodies(
+        "add(a int, b int) int { return a + b }\none() u8 { return 1 }\nquit() { return }",
+        &["return a + b", "return 1u8", "return\n"],
+    );
+}
+
+#[test]
+fn a_return_has_the_type_of_the_function() {
+    assert_faults("f() int { return 1.5 }", &[FloatToInt]);
+    // no fault name for a value of the wrong type (docs/TODO.md)
+    assert_faults("f() int { return true }", &[NotYetSupported]);
+}
+
+#[test]
+fn a_call_has_the_result_of_the_function_and_its_arguments_the_parameter_types() {
+    assert_bodies(
+        "add(a u8, b u8) u8 => a + b\nf() {\n    x := add(1, 2)\n    y := add(1, b: 2)\n    z := add(b: 2, a: 1)\n}",
+        &[
+            "x u8 := add(a: 1u8, b: 2u8)",
+            "y u8 := add(a: 1u8, b: 2u8)",
+            "z u8 := add(b: 2u8, a: 1u8)",
+        ],
+    );
+}
+
+#[test]
+fn a_named_argument_may_be_the_variable_of_the_same_name() {
+    assert_bodies(
+        "add(a int, b int) int => a + b\nf(a int, b int) int => add(a:, b:)",
+        &["add(a: a, b: b)"],
+    );
+}
+
+#[test]
+fn a_parameter_with_a_default_may_be_left_out() {
+    assert_bodies(
+        "scale(v int, by int = 2, plus int = 0) int => v * by + plus\nf() {\n    a := scale(1)\n    b := scale(1, plus: 3)\n}",
+        &[
+            "a int := scale(v: 1int)",
+            "b int := scale(v: 1int, plus: 3int)",
+        ],
+    );
+}
+
+#[test]
+fn a_parameter_without_a_default_is_a_missing_argument() {
+    assert_faults("f(a int, b int) {}\ng() { f(1) }", &[MissingArgument]);
+    assert_faults(
+        "f(a int, b int = 1) {}\ng() { f(b: 2) }",
+        &[MissingArgument],
+    );
+}
+
+/// GRAMMAR has no fault name for these (docs/TODO.md).
+#[test]
+fn an_argument_that_goes_nowhere_is_not_yet_supported() {
+    assert_faults("f(a int) {}\ng() { f(1, 2) }", &[NotYetSupported]);
+    assert_faults("f(a int) {}\ng() { f(a: 1, b: 2) }", &[NotYetSupported]);
+    assert_faults("f(a int) {}\ng() { f(1, a: 2) }", &[NotYetSupported]);
+}
+
+#[test]
+fn an_argument_has_the_type_of_its_parameter() {
+    assert_faults("f(a int) {}\ng() { f(1.5) }", &[FloatToInt]);
+    assert_faults("f(a int) {}\ng() { f(true) }", &[NotYetSupported]);
+}
+
+#[test]
+fn a_function_of_std_can_be_called() {
+    assert_bodies(
+        "f(x int) {\n    assert(x > 0)\n}",
+        &["assert(condition: x > 0int)"],
+    );
+}
+
+#[test]
+fn a_generic_function_cannot_be_called_yet() {
+    // the fault is at the function; the call of it causes no second one
+    assert_faults("id<T>(x T) T => x\nf() { id(1) }", &[NotYetSupported]);
+    assert_faults("f() { println(\"a\") }", &[NotYetSupported]);
+}
+
+#[test]
+fn a_call_that_never_returns_ends_its_block() {
+    assert_bodies("f() int {\n    unreachable()\n}", &["unreachable()"]);
+}
+
+#[test]
+fn a_struct_is_built_with_named_fields() {
+    assert_bodies(
+        "struct Point(x int, y f64)\nf(x int) {\n    p := Point(x:, y: 2.0)\n    q := Point(y: 1.0, x: 2)\n}",
+        &[
+            "p Point := Point(x: x, y: 2.0f64)",
+            "q Point := Point(y: 1.0f64, x: 2int)",
+        ],
+    );
+}
+
+#[test]
+fn a_struct_takes_named_arguments_only() {
+    assert_faults(
+        "struct Data(a int, b int)\nf() { _ := Data(1, b: 2) }",
+        &[StructPositionalArg],
+    );
+}
+
+#[test]
+fn every_field_of_a_struct_literal_is_given_or_filled() {
+    assert_faults(
+        "struct Data(a int, b int = 1)\nf() { _ := Data(a: 1) }",
+        &[MissingArgument],
+    );
+    assert_bodies(
+        "struct Data(a int, b int = 1)\nf() {\n    d := Data(a: 1, ..)\n    e := Data(..d)\n}",
+        &["d Data := Data(a: 1int, ..)", "e Data := Data(..d)"],
+    );
+    assert_faults(
+        "struct Data(a int, b int = 1)\nf() { _ := Data(..) }",
+        &[MissingArgument],
+    );
+}
+
+#[test]
+fn an_update_is_last_and_is_not_a_reference() {
+    assert_faults(
+        "struct Data(a int = 0, b int = 0)\nf(d Data) { _ := Data(..d, a: 1) }",
+        &[UpdateNotLast],
+    );
+    assert_faults(
+        "struct Data(a int)\nf(d &Data) { _ := Data(..d) }",
+        &[UpdateFromReference],
+    );
+}
+
+#[test]
+fn an_unknown_field_of_a_struct_literal_is_unknown() {
+    assert_faults(
+        "struct Data(a int)\nf() { _ := Data(a: 1, b: 2) }",
+        &[UnknownItem],
+    );
+}
+
+#[test]
+fn a_field_has_its_type_also_through_a_reference() {
+    assert_bodies(
+        "struct Point(x u8)\nf(p Point, r &Point) {\n    a := p.x\n    b := r.x\n}",
+        &["a u8 := p.x", "b u8 := (*r).x"],
+    );
+    assert_faults("struct Point(x u8)\nf(p Point) { p.z }", &[UnknownItem]);
+    assert_faults("f(a int) { a.z }", &[UnknownItem]);
+}
+
+#[test]
+fn a_field_of_a_mutable_place_can_be_assigned() {
+    assert_bodies(
+        "struct Point(x u8)\nf(mut p Point, r &mut Point) {\n    p.x = 1\n    r.x = 2\n    p.x += 1\n}",
+        &["p.x = 1u8", "(*r).x = 2u8", "p.x += 1u8"],
+    );
+    // no fault name for this yet (docs/TODO.md)
+    assert_faults(
+        "struct Point(x u8)\nf(p Point) { p.x = 1 }",
+        &[NotYetSupported],
+    );
+    assert_faults(
+        "struct Point(x u8)\nf(mut p &Point) { p.x = 1 }",
+        &[NotYetSupported],
+    );
+}
+
+#[test]
+fn a_method_takes_its_receiver_as_it_says() {
+    assert_bodies(
+        &format!(
+            "{POINT}f(mut p Point, r &Point, m &mut Point) {{\n    a := p.read()\n    p.set(1)\n    b := r.read()\n    c := m.read()\n    m.set(2)\n    d := p.take()\n}}"
+        ),
+        &[
+            "a int := (&p).read()",
+            "(&mut p).set(x: 1int)",
+            "b int := (&*r).read()",
+            "c int := (&*m).read()",
+            "(&mut *m).set(x: 2int)",
+            "d Point := p.take()",
+        ],
+    );
+}
+
+#[test]
+fn a_method_body_reads_and_writes_the_fields_of_this() {
+    assert_bodies(
+        POINT,
+        &["(*this).x\n", "(*this).x = x", "take => {\n    this\n"],
+    );
+}
+
+#[test]
+fn an_associated_function_is_called_on_the_type() {
+    assert_bodies(
+        &format!("{POINT}f() {{ p := Point.origin() }}"),
+        &["p Point := Point.origin()"],
+    );
+    assert_point_faults("f() { Point.nothing() }", &[UnknownItem]);
+}
+
+#[test]
+fn an_unknown_method_is_unknown() {
+    assert_point_faults("f(p Point) { p.nothing() }", &[UnknownItem]);
+}
+
+/// No fault name for a `&mut this` method on a value that is not `mut` (docs/TODO.md).
+#[test]
+fn a_method_that_changes_its_receiver_needs_a_mutable_one() {
+    assert_point_faults("f(p Point) { p.set(1) }", &[NotYetSupported]);
+    assert_point_faults("f(p &Point) { p.set(1) }", &[NotYetSupported]);
+}
+
+/// GRAMMAR 5.26: an unsuffixed number counts as defaulted at the call.
+#[test]
+fn a_number_is_an_int_when_a_method_is_called_on_it() {
+    assert_bodies(
+        "int::twice(this) int => this * 2\nf() {\n    a := 1\n    b := a.twice()\n}",
+        &["a int := 1int", "b int := a.twice()"],
+    );
+}
+
+#[test]
+fn a_method_is_found_on_a_distinct_type_and_through_an_alias() {
+    assert_bodies(
+        "struct Data(v int)\ntype Alias := Data\ntype Meters := distinct f64\n\
+         Alias::read(&this) int => this.v\nMeters::same(this) Meters => this\n\
+         f(d Data, m Meters) {\n    a := d.read()\n    b := m.same()\n}",
+        &["a int := (&d).read()", "b Meters := m.same()"],
+    );
+}
+
+#[test]
+fn this_as_a_type_is_the_receiver_in_a_body() {
+    assert_bodies(
+        "struct Data(v int)\nData::copied(&this) This {\n    d This := Data(v: this.v)\n    d\n}",
+        &["d Data := Data(v: (*this).v)"],
+    );
+}
+
+#[test]
+fn what_another_package_hides_cannot_be_used() {
+    let shapes = "pub struct Point(pub x int, y int = 0, pub mut(crate) z int = 0)\n\
+                  Point::hidden(&this) int => 0\n\
+                  pub make() Point => Point(x: 0, ..)\n";
+    let check = |body: &str, expected: &[TypeFaultTag]| {
+        let main = format!("import crate.shapes.{{Point, make}}\n{body}\n");
+        let (text, tags) = typed_crate(&[
+            ("<crate>/src/main.sol", &main),
+            ("<crate>/src/shapes/shapes.sol", shapes),
+        ]);
+        assert_eq!(tags, expected, "{body}\n{text}");
+    };
+
+    check("f() { a := make().x }", &[]);
+    check("f() { a := make().y }", &[PrivateItem]);
+    check("f() { a := make().hidden() }", &[PrivateItem]);
+    check("f(mut p Point) { p.x = 1 }", &[AssignToPrivateField]);
+    check("f(mut p Point) { p.z = 1 }", &[]);
+    check("f() { _ := Point(x: 1, y: 2, z: 3) }", &[PrivateItem]);
+    check(
+        "f(p Point) { _ := Point(x: 1, ..p) }",
+        &[PrivateFieldUpdate],
+    );
+}
+
+#[test]
+fn this_can_be_called_like_the_type_it_is() {
+    assert_bodies(
+        "struct Data(v int)\nData::make() Data => This(v: 1)\nData::again() Data => This.make()",
+        &["Data(v: 1int)", "Data.make()"],
+    );
+}
+
+#[test]
+fn a_method_and_an_associated_function_are_called_their_own_way() {
+    assert_point_faults("f(p Point) { Point.read(p) }", &[NotYetSupported]);
+    assert_point_faults("f(p Point) { p.origin() }", &[NotYetSupported]);
+}

@@ -110,6 +110,10 @@ impl Thir {
         self.bodies.iter().map(|(def, body)| (*def, body))
     }
 
+    pub(crate) fn items_by_def(&self) -> &BTreeMap<DefId, Item> {
+        &self.items
+    }
+
     pub fn item(&self, def: DefId) -> Option<&Item> {
         self.items.get(&def)
     }

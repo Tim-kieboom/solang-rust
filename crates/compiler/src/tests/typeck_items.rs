@@ -5,14 +5,21 @@ use ast::CrateId;
 use collect::Namespace;
 use faults::Faultable;
 use thir::Thir;
-use typeck::{LanguageItems, TypeFault, TypeFaultTag};
+use typeck::{LanguageItems, Program, TypeFault, TypeFaultTag};
 
 use crate::{CompileFault, Compiler, MemoryFileSystem, Mode};
 
 /// `source` compiled as a crate, `std` loaded.
 fn compiled(source: &str) -> (Compiler, CrateId) {
+    compiled_files(&[("<crate>/src/main.sol", source)])
+}
+
+/// The files of a crate compiled, `std` loaded.
+fn compiled_files(files: &[(&str, &str)]) -> (Compiler, CrateId) {
     let mut file_system = MemoryFileSystem::new();
-    file_system.file("<crate>/src/main.sol", source);
+    for (path, source) in files {
+        file_system.file(path, source);
+    }
     let mut compiler = Compiler::new(Mode::Normal);
     compiler.load_standard().expect("std");
     let krate = compiler
@@ -24,7 +31,7 @@ fn compiled(source: &str) -> (Compiler, CrateId) {
             .faults()
             .iter()
             .all(|fault| matches!(fault, CompileFault::Lower(_))),
-        "{source}\n{:?}",
+        "{files:?}\n{:?}",
         compiler
             .faults()
             .iter()
@@ -39,7 +46,15 @@ fn check(compiler: &Compiler, krate: CrateId) -> (Thir, Vec<TypeFault>) {
     let str = std
         .package_by_names(&["str"])
         .and_then(|package| std.named(package, Namespace::Type, "str").first().copied());
-    typeck::check_crate(krate, LanguageItems { str }, |krate| {
+    let attached = [std.krate(), krate]
+        .into_iter()
+        .filter_map(|krate| compiler.attached(krate))
+        .collect();
+    let program = Program {
+        crates: compiler.crates(),
+        attached,
+    };
+    typeck::check_crate(krate, LanguageItems { str }, program, |krate| {
         compiler.crate_data(krate).map(|data| data.hir())
     })
 }
@@ -69,7 +84,12 @@ fn typed(source: &str) -> (String, Vec<TypeFaultTag>, Vec<String>) {
 
 /// The bodies of `source` as text, and the tags of the type faults.
 pub(super) fn typed_bodies(source: &str) -> (String, Vec<TypeFaultTag>) {
-    let (compiler, krate) = compiled(source);
+    typed_crate(&[("<crate>/src/main.sol", source)])
+}
+
+/// [`typed_bodies`] for a crate of several files.
+pub(super) fn typed_crate(files: &[(&str, &str)]) -> (String, Vec<TypeFaultTag>) {
+    let (compiler, krate) = compiled_files(files);
     let (thir, faults) = check(&compiler, krate);
     let text = thir::visualize::bodies_to_code(&thir, compiler.crates());
     (

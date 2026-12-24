@@ -1,0 +1,152 @@
+//! What a type has: its methods and fields, the signatures of functions, and who may see them. Each is worked
+//! out once, when it is first asked for, also for a definition of another crate.
+
+use ast::{AliasKind, Visibility};
+use collect::{DefId, DefKind, Definition, Viewer};
+use hir::ItemKind;
+use resolve::Owner;
+use thir::{Type, TypeId};
+
+use crate::Checker;
+
+impl<'a, F> Checker<'a, F>
+where
+    F: Fn(ast::CrateId) -> Option<&'a hir::Hir>,
+{
+    /// The signature of a function, or `None` when it cannot be typed. In this crate its faults are
+    /// reported; those of another crate are not, the caller says what it cannot use.
+    pub(crate) fn signature_of(&mut self, def: DefId) -> Option<thir::Signature> {
+        if let Some(signature) = self.signatures.get(&def) {
+            return signature.clone();
+        }
+        let item = self.item_of(def)?;
+        let ItemKind::Function(function) = &item.kind else {
+            return None;
+        };
+        let reported = self.faults.len();
+        let mut signature = self.signature(function, item.span);
+        if def.krate() != self.thir.krate() && self.faults.len() > reported {
+            self.faults.truncate(reported);
+            signature = None;
+        }
+        self.signatures.insert(def, signature.clone());
+        signature
+    }
+
+    /// The fields of a struct, like [`Checker::signature_of`].
+    pub(crate) fn structure_of(&mut self, def: DefId) -> Option<thir::Struct> {
+        if let Some(structure) = self.structures.get(&def) {
+            return structure.clone();
+        }
+        let item = self.item_of(def)?;
+        let ItemKind::Struct(declaration) = &item.kind else {
+            return None;
+        };
+        let reported = self.faults.len();
+        let mut structure = self.structure(declaration, item.span);
+        if def.krate() != self.thir.krate() && self.faults.len() > reported {
+            self.faults.truncate(reported);
+            structure = None;
+        }
+        self.structures.insert(def, structure.clone());
+        structure
+    }
+
+    /// The struct as it is written, for what the THIR leaves out: visibility and defaults.
+    pub(crate) fn declared_struct(&self, def: DefId) -> Option<&'a hir::Struct> {
+        match &self.item_of(def)?.kind {
+            ItemKind::Struct(declaration) => Some(declaration),
+            _ => None,
+        }
+    }
+
+    /// The method or associated function `name` of `receiver`: `None` when the type cannot have any that
+    /// typeck can find (a type without a name), `Some(None)` when it has none of that name.
+    pub(crate) fn method(&mut self, receiver: TypeId, name: &str) -> Option<Option<DefId>> {
+        let (owner, own) = match self.thir.types().get(receiver) {
+            Type::Named(def) => {
+                let own = self
+                    .program
+                    .crates
+                    .get(def.krate())
+                    .map(|map| map.members_of(*def))
+                    .unwrap_or_default();
+                (Owner::Definition(*def), own)
+            }
+            Type::Primitive(primitive) => (Owner::Primitive(*primitive), &[][..]),
+            _ => return None,
+        };
+        let attached = self
+            .program
+            .attached
+            .iter()
+            .flat_map(|attached| attached.members_of(&owner));
+        let found = own
+            .iter()
+            .copied()
+            .chain(attached)
+            .find(|member| self.is_method(*member, name));
+        Some(found.or_else(|| self.alias_method(receiver, name)))
+    }
+
+    /// A method written on a plain alias of `receiver` in the alias's own package: collect makes it a member
+    /// of the alias, but the alias is the type it names (GRAMMAR 2.3).
+    fn alias_method(&mut self, receiver: TypeId, name: &str) -> Option<DefId> {
+        let krate = self.thir.krate();
+        let map = self.program.crates.get(krate)?;
+        let mut candidates: Vec<_> = (self.hir_of)(krate)?
+            .items()
+            .filter(|item| {
+                matches!(&item.kind, ItemKind::Alias(alias) if alias.alias == AliasKind::Alias)
+            })
+            .flat_map(|item| {
+                let members = map.members_of(item.def).iter();
+                members.map(move |member| (*member, item.def, item.span))
+            })
+            .filter(|(member, _, _)| self.is_method(*member, name))
+            .collect();
+        candidates.sort_by_key(|(member, _, _)| *member);
+        candidates
+            .into_iter()
+            .find(|(_, alias, span)| self.alias_target(*alias, *span) == receiver)
+            .map(|(member, _, _)| member)
+    }
+
+    fn is_method(&self, member: DefId, name: &str) -> bool {
+        self.definition(member).is_some_and(|definition| {
+            definition.kind() == DefKind::Method && &**definition.name() == name
+        })
+    }
+
+    pub(crate) fn definition(&self, def: DefId) -> Option<&'a Definition> {
+        self.program.crates.definition(def)
+    }
+
+    /// Whether code of `from` sees something of `owner`'s package with `visibility`.
+    pub(crate) fn sees(&self, from: DefId, owner: DefId, visibility: Visibility) -> bool {
+        let (Some(from), Some(owner)) = (self.definition(from), self.definition(owner)) else {
+            return true;
+        };
+        viewer(from).can_see(visibility, owner.id().krate(), owner.package())
+    }
+
+    /// Whether code of `from` may assign a field of the struct `owner` (GRAMMAR 2.6): its own package
+    /// may, the rest of the crate only with `mut(crate)`, another crate never.
+    pub(crate) fn assigns(&self, from: DefId, owner: DefId, write_visibility: Visibility) -> bool {
+        let (Some(from), Some(owner)) = (self.definition(from), self.definition(owner)) else {
+            return true;
+        };
+        from.id().krate() == owner.id().krate()
+            && (from.package() == owner.package()
+                || matches!(write_visibility, Visibility::PubCrate | Visibility::Pub))
+    }
+}
+
+/// Where the code of `definition` looks from.
+fn viewer(definition: &Definition) -> Viewer {
+    Viewer {
+        krate: definition.id().krate(),
+        package: definition.package(),
+        file: definition.file(),
+    }
+}

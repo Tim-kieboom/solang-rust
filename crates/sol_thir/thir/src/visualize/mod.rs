@@ -3,6 +3,8 @@
 
 mod body;
 
+use std::collections::BTreeMap;
+
 use ast::{AliasKind, ArrayKind};
 use collect::DefId;
 use resolve::Crates;
@@ -15,6 +17,7 @@ pub fn thir_to_code(thir: &Thir, crates: &Crates) -> String {
     let mut printer = Printer {
         crates,
         types: thir.types(),
+        items: thir.items_by_def(),
         writer: Writer::new(),
     };
     for (def, item) in thir.items() {
@@ -29,6 +32,7 @@ pub fn bodies_to_code(thir: &Thir, crates: &Crates) -> String {
     let mut printer = Printer {
         crates,
         types: thir.types(),
+        items: thir.items_by_def(),
         writer: Writer::new(),
     };
     for (def, body) in thir.bodies() {
@@ -46,6 +50,8 @@ pub fn bodies_to_code(thir: &Thir, crates: &Crates) -> String {
 struct Printer<'a> {
     crates: &'a Crates,
     types: &'a TypeTable,
+    /// the typed items, to write what an associated function belongs to
+    items: &'a BTreeMap<DefId, Item>,
     writer: Writer,
 }
 

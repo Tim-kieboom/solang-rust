@@ -7,6 +7,7 @@ mod checks;
 mod fault;
 mod infer;
 mod items;
+mod members;
 mod types;
 
 use std::collections::{HashMap, HashSet};
@@ -15,6 +16,7 @@ use ast::CrateId;
 use collect::DefId;
 use faults::Faultable;
 use hir::{Hir, Item};
+use resolve::{Attached, Crates};
 use thir::{Thir, TypeId};
 use utils::span::Span;
 
@@ -27,11 +29,20 @@ pub struct LanguageItems {
     pub str: Option<DefId>,
 }
 
+/// What names definitions and members: every crate, and what each crate that `krate` can see attached to
+/// types that are not its own.
+#[derive(Debug, Clone)]
+pub struct Program<'a> {
+    pub crates: &'a Crates,
+    pub attached: Vec<&'a Attached>,
+}
+
 /// Types every item of `krate`. `hir_of` gives the HIR of a crate: this one, and the ones it uses, which are
 /// read only as far as this crate asks.
 pub fn check_crate<'a>(
     krate: CrateId,
     language: LanguageItems,
+    program: Program<'a>,
     hir_of: impl Fn(CrateId) -> Option<&'a Hir>,
 ) -> (Thir, Vec<TypeFault>) {
     let thir = Thir::new(krate);
@@ -49,7 +60,10 @@ pub fn check_crate<'a>(
     let mut checker = Checker {
         hir_of,
         language,
+        program,
         thir,
+        signatures: HashMap::new(),
+        structures: HashMap::new(),
         aliases: HashMap::new(),
         faults: Vec::new(),
     };
@@ -67,6 +81,10 @@ where
 {
     hir_of: F,
     language: LanguageItems,
+    program: Program<'a>,
+    /// what [`Checker::signature_of`] and [`Checker::structure_of`] worked out
+    signatures: HashMap<DefId, Option<thir::Signature>>,
+    structures: HashMap<DefId, Option<thir::Struct>>,
     /// what is built: the typed items and the table their types are in
     thir: Thir,
     aliases: HashMap<DefId, types::AliasState>,
