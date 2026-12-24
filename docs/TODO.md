@@ -36,9 +36,15 @@ Each slice ends with a running program and tests. The parser grows when a slice 
 
   Left of this item: calls and literals of other crates, string patterns, names bound inside an or-pattern.
 - [ ] **Layout, what is left** (`crates/sol_mir/layout`, each comes with what first needs it): enum tags and payloads, niches, `#[repr(..)]`, generic types. `#[repr("C")]` keeps the written order of fields; a primitive is aligned to its size, on 32-bit too, and LLVM has to agree (slice 5). For enums, when typeck types them (decided with the user): a tag the compiler chooses is the smallest that fits (none for one variant, `u8` up to 256 variants, `u16` up to 65536, else `u32`), and each variant's fields may use the padding after the tag. With `as T` of an integer the tag is the value, and `#[repr("u8")]` and so on set the size (GRAMMAR 5.31).
-- [ ] The interpreter with the `write` host function; prelude `println` and `printInt` in sol; builtin `Ptr<u8>`
-- [ ] `extern "C"` blocks in the parser
-- [ ] Tests: fizzbuzz output; rejected programs (unknown name, mismatched operands, wrong argument count) by fault kind
+- [ ] The interpreter (pipeline plan: byte-addressed memory with the layouts of `layout`, the `Target`'s word size, host functions by symbol name). Crate `crates/sol_mir/interpreter`; it runs `main`, a failed `assert` ends the run as a panic, and too deep a recursion ends it with an error instead of crashing the compiler. Output goes to a sink the caller gives. One commit per step:
+  1. the machine for the MIR of integers, `bool`, `char` and floats: locals in memory, operators and their `assert`s, `goto`, `switch`, calls, recursion, `return`. Tests run a function and compare what it returns, on both targets (built: `interpreter::run`; calls are frames in a list, so endless recursion is `RunError::StackOverflow`)
+  2. aggregates in memory: structs by their field offsets, fields, `&` and `&mut` with dereference, string literals as static bytes (`&str` is a pointer and a length)
+  3. calls into `std`: the `Compiler` types and lowers the bodies of `std` too (a `NotYetSupported` there is not shown, any other fault is), and typeck records the signature of a foreign function it calls, which the MIR builder needs
+  4. `extern "C"` blocks: parser (GRAMMAR 5.21), HIR and typeck; a call to one is a host call, and a symbol the table lacks ends the run with an error
+  5. what `println` needs: the builtin type `Ptr<u8>`, the cast `Ptr<u8>.(&str)`, the base cast `[..]u8.(&str)` and `len()` of a slice
+  6. the `write` host function, `println` and `printInt` in `std.io`, and the tester running `main`. Tests: fizzbuzz output; rejected programs (unknown name, mismatched operands, wrong argument count) by fault kind
+
+  Until traits work (slice 2) printing is temporary (decided with the user): `println(text &str)` and `printInt(value int)`; `println(value impl Display)` comes back then, and `print` and `eprintln` stay stubs. `printInt` writes one digit per call of itself with a `match` for the digit, not the `[20]u8` buffer of the pipeline plan, which would need arrays, indexing and integer conversions first.
 
 ### Slice 2: traits and operators
 - [ ] `impl` blocks, trait definitions with default bodies, generic parameters and bounds
@@ -111,6 +117,7 @@ Add them here as they come up; each one leaves as an O-decision in GRAMMAR.md (a
 - **A struct that holds itself by value (`struct A(next A)`) is `InfiniteSize`** (decided with the user); GRAMMAR should name the fault.
 - GRAMMAR names no fault for a type larger than the target can address (`[1000000000000]u8` on 32-bit). Layout reports `NotYetSupported` until then (proposal: `TypeTooLarge`).
 - GRAMMAR 3.3 makes `&O` short for `&O..` when `O` is declared `distinct []U`. Is a `distinct` of such a type (`type Name := distinct str`) one too? Layout reports a reference to any `distinct` of a `distinct` as `Unsupported` for now.
+- GRAMMAR 5.15 and 5.33 do not say what an integer `**` with a negative exponent is (`2 ** -1`): a panic, a compile fault when constant, or no operator for a signed exponent? The interpreter does not run it (`NotSupported`), and the MIR checks it as an overflow.
 - **Layout** (decided with the user): fields may be reordered, a compiler-chosen enum tag is the smallest that fits, and a primitive is aligned to its size. GRAMMAR 5.31 leaves layout unspecified, so it needs no change unless it wants to promise the tag size.
 - **Formatter and sinks (decided with the user, not yet in GRAMMAR or PRELUDE.md).** One formatting path for strings, files and the console:
   - `pub type FmtError := distinct none` only means "stop"; anyone may construct it. The sink keeps its own real error.

@@ -9,6 +9,7 @@ mod standard;
 mod temporary;
 
 pub(crate) use temporary::TemporaryCrate;
+mod interpreter;
 mod layout;
 mod lower;
 mod lower_items;

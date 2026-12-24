@@ -1,0 +1,47 @@
+//! The interpreter: runs MIR on byte-addressed memory with the layouts of the target (pipeline plan, "The first
+//! executor is a MIR interpreter").
+
+mod machine;
+mod operator;
+
+use collect::DefId;
+use layout::CrateLayouts;
+use mir::{AssertKind, Mir};
+use vocab::Target;
+
+/// What is run.
+#[derive(Debug, Clone, Copy)]
+pub struct Program<'a> {
+    pub mir: &'a Mir,
+    pub layouts: &'a CrateLayouts,
+    pub target: Target,
+}
+
+/// A value without parts.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Value {
+    None,
+    Bool(bool),
+    Char(char),
+    Int(i128),
+    Uint(u128),
+    Float(f64),
+}
+
+/// Why a run ended early.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RunError {
+    /// a failed check (GRAMMAR 5.15)
+    Panic(AssertKind),
+    /// calls nested deeper than the machine allows
+    StackOverflow,
+    /// the function is not in the MIR
+    NoBody(DefId),
+    /// something the interpreter cannot run yet
+    NotSupported(&'static str),
+}
+
+/// Runs `function`, which takes no arguments, and gives what it returns.
+pub fn run(program: Program<'_>, function: DefId) -> Result<Value, RunError> {
+    machine::Machine::new(program).run(function)
+}

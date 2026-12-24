@@ -80,6 +80,7 @@ dependencies = [
  "collect",
  "faults",
  "hir",
+ "interpreter",
  "layout",
  "lowering",
  "mir",
@@ -114,6 +115,18 @@ dependencies = [
  "ast",
  "collect",
  "utils",
+ "vocab",
+]
+
+[[package]]
+name = "interpreter"
+version = "0.0.1"
+dependencies = [
+ "ast",
+ "collect",
+ "layout",
+ "mir",
+ "thir",
  "vocab",
 ]
 
