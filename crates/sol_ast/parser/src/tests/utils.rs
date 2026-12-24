@@ -3,7 +3,8 @@
 use ast::{
     ArrayKind, Body, BodyId, DeclareKind, DeclarePattern, Expression, ExpressionId, ExpressionKind,
     Function, FunctionId, FunctionKind, Generic, GenericType, Spanned, Statement, StatementId,
-    StatementKind, ThisType, TypeModifier, TypeNode, VariablePattern, VariantKind, Visibility,
+    StatementKind, ThisType, TypeModifier, TypeNode, TypeNodeKind, VariablePattern, VariantKind,
+    Visibility,
 };
 use tokenizer::{
     Cursor,
@@ -402,10 +403,10 @@ fn show_field_patterns(fields: &[ast::FieldPattern], rest: ast::RestMarker) -> S
 }
 
 pub fn show_type(ty: &TypeNode) -> String {
-    match ty {
-        TypeNode::Custom(name) => name.to_string(),
-        TypeNode::Internal(internal) => internal.as_str().to_string(),
-        TypeNode::Generic { name, args } => {
+    match &ty.kind {
+        TypeNodeKind::Custom(name) => name.to_string(),
+        TypeNodeKind::Internal(internal) => internal.as_str().to_string(),
+        TypeNodeKind::Generic { name, args } => {
             let args: Vec<_> = args
                 .iter()
                 .map(|generic| match generic {
@@ -419,7 +420,7 @@ pub fn show_type(ty: &TypeNode) -> String {
 
             format!("{}<{}>", &**name, args.join(","))
         }
-        TypeNode::Ref {
+        TypeNodeKind::Ref {
             lifetime,
             mutable,
             inner,
@@ -433,8 +434,8 @@ pub fn show_type(ty: &TypeNode) -> String {
                 show_type(inner)
             )
         }
-        TypeNode::Pointer(inner) => format!("*{}", show_type(inner)),
-        TypeNode::Function {
+        TypeNodeKind::Pointer(inner) => format!("*{}", show_type(inner)),
+        TypeNodeKind::Function {
             kind, params, ret, ..
         } => format!(
             "{}({}){}",
@@ -444,9 +445,9 @@ pub fn show_type(ty: &TypeNode) -> String {
                 .map(|ret| format!(" {}", show_type(ret)))
                 .unwrap_or_default()
         ),
-        TypeNode::Weak(inner) => format!("weak {}", show_type(inner)),
-        TypeNode::Option(inner) => format!("?{}", show_type(inner)),
-        TypeNode::View { inner, lifetimes } => {
+        TypeNodeKind::Weak(inner) => format!("weak {}", show_type(inner)),
+        TypeNodeKind::Option(inner) => format!("?{}", show_type(inner)),
+        TypeNodeKind::View { inner, lifetimes } => {
             let lifetimes: Vec<_> = lifetimes
                 .iter()
                 .map(|lifetime| format!("'{}", lifetime.name.as_str()))
@@ -457,8 +458,8 @@ pub fn show_type(ty: &TypeNode) -> String {
                 _ => format!("{}&[{}]", show_type(inner), lifetimes.join(",")),
             }
         }
-        TypeNode::Dyn(bounds) | TypeNode::Impl(bounds) => {
-            let keyword = if matches!(ty, TypeNode::Dyn(_)) {
+        TypeNodeKind::Dyn(bounds) | TypeNodeKind::Impl(bounds) => {
+            let keyword = if matches!(ty.kind, TypeNodeKind::Dyn(_)) {
                 "dyn"
             } else {
                 "impl"
@@ -466,18 +467,18 @@ pub fn show_type(ty: &TypeNode) -> String {
             let bounds: Vec<_> = bounds.iter().map(show_type).collect();
             format!("{keyword} {}", bounds.join("+"))
         }
-        TypeNode::Tuple(items) => {
+        TypeNodeKind::Tuple(items) => {
             let items: Vec<_> = items.iter().map(show_type).collect();
             format!("({})", items.join(","))
         }
-        TypeNode::NamedTuple(fields) => {
+        TypeNodeKind::NamedTuple(fields) => {
             let fields: Vec<_> = fields
                 .iter()
                 .map(|field| format!("{}:{}", field.name.as_str(), show_type(&field.ty)))
                 .collect();
             format!("({})", fields.join(","))
         }
-        TypeNode::Array {
+        TypeNodeKind::Array {
             kind,
             lifetime,
             element,

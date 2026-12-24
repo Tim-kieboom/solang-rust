@@ -281,14 +281,14 @@ impl Visualizer<'_> {
     /// `a, b, c`
     /// The type of a cast: a type that does not start with a name is written in angle brackets (GRAMMAR 2.4).
     fn cast_type(&mut self, ty: &crate::TypeNode) {
-        use crate::TypeNode;
+        use crate::TypeNodeKind;
         let bare = matches!(
-            ty,
-            TypeNode::Custom(_)
-                | TypeNode::Internal(_)
-                | TypeNode::Generic { .. }
-                | TypeNode::Array { .. }
-                | TypeNode::View { .. }
+            ty.kind,
+            TypeNodeKind::Custom(_)
+                | TypeNodeKind::Internal(_)
+                | TypeNodeKind::Generic { .. }
+                | TypeNodeKind::Array { .. }
+                | TypeNodeKind::View { .. }
         );
         if bare {
             self.ty(ty);

@@ -2,18 +2,19 @@
 //! `Point`): the [`Attached`] of the crate is what lets the resolver see them.
 
 use ast::{
-    TypeNode, Visibility,
+    TypeNode, TypeNodeKind, Visibility,
     Visibility::{Private, Pub},
 };
 use collect::{DefId, DefKind, Namespace};
 use utils::collections::shared_str::SharedStr;
+use utils::span::Span;
 
 use super::lab::{Root, Standard, import_items, standard_with};
 use super::raw_path;
 use crate::{Attached, Crates, PathRoot, Res, ResolveFaultTag, Resolver};
 
 fn custom(name: &str) -> TypeNode {
-    TypeNode::Custom(SharedStr::new(name))
+    TypeNodeKind::Custom(SharedStr::new(name)).at(Span::new_error())
 }
 
 /// `Point` and `Shape` imported by `main.sol` and `other.sol`, and a method `name` of `receiver` written in

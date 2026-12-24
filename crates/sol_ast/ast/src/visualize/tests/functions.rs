@@ -85,7 +85,9 @@ fn function_generics_print_lifetimes_before_type_parameters() {
         ]);
         signature.generics = Arr::from_vec(vec![Generic::Type(GenericType {
             name: b.ident("T"),
-            bounds: Arr::from_vec(vec![TypeNode::Custom(SharedStr::new("Display"))]),
+            bounds: Arr::from_vec(vec![
+                TypeNodeKind::Custom(SharedStr::new("Display")).at(Span::new_error()),
+            ]),
             lifetime_bounds: Arr::from_vec(vec![b.lifetime("a")]),
             default: None,
         })]);

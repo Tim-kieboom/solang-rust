@@ -42,7 +42,7 @@ impl Lowerer<'_, '_> {
                 rest,
             } => {
                 let mut path = self.names_path(std::slice::from_ref(name), span);
-                path.generics = self.types(generics, span);
+                path.generics = self.types(generics);
                 PatternKind::Path {
                     path,
                     inferred: false,

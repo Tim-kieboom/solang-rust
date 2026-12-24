@@ -4,12 +4,20 @@ use crate::{Asyncness, Lifetime, Mutable};
 use utils::{
     collections::{array::Arr, shared_str::SharedStr},
     impl_sol_ids,
+    span::Span,
 };
 
 impl_sol_ids!(TypeNodeId);
 
+/// A type as written, with where it is written.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum TypeNode {
+pub struct TypeNode {
+    pub kind: TypeNodeKind,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TypeNodeKind {
     /// A named type without arguments: `Data`.
     Custom(SharedStr),
     Internal(InternalType),
@@ -60,6 +68,13 @@ pub enum TypeNode {
         lifetime: Option<Lifetime>,
         element: Box<TypeNode>,
     },
+}
+
+impl TypeNodeKind {
+    /// The node written at `span`.
+    pub fn at(self, span: Span) -> TypeNode {
+        TypeNode { kind: self, span }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -60,7 +60,7 @@ impl Fixture {
         file: FileId,
     ) -> DefId {
         let target = crate::ImplTarget {
-            receiver: ast::TypeNode::Custom(SharedStr::new("T")),
+            receiver: ast::TypeNodeKind::Custom(SharedStr::new("T")).at(Span::new_error()),
             receiver_text: SharedStr::new("T"),
             traits: vec![],
         };

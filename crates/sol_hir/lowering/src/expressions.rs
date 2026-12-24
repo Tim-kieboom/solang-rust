@@ -228,7 +228,7 @@ impl Lowerer<'_, '_> {
                 )
             }
             Syntax::Cast { ty, value } => {
-                let r#type = self.lower_type(ty, span);
+                let r#type = self.lower_type(ty);
                 let value = value.map(|value| self.expression(value));
                 self.emit(ExpressionKind::Cast { r#type, value }, span)
             }
@@ -237,13 +237,13 @@ impl Lowerer<'_, '_> {
                 self.emit(ExpressionKind::Array(items), span)
             }
             Syntax::ArrayCast { ty, items } => {
-                let r#type = self.lower_type(ty, span);
+                let r#type = self.lower_type(ty);
                 let items = self.expressions(items);
                 self.emit(ExpressionKind::ArrayCast { r#type, items }, span)
             }
             Syntax::Generator(generator) => self.generator(generator, span),
             Syntax::GeneratorCast { ty, generator } => {
-                let r#type = self.lower_type(ty, span);
+                let r#type = self.lower_type(ty);
                 let generator = self.generator(generator, span);
                 self.emit(ExpressionKind::FromGenerator { r#type, generator }, span)
             }
@@ -420,7 +420,7 @@ impl Lowerer<'_, '_> {
         }
 
         let receiver = self.expression(callee.expect("a callee when the path is not one"));
-        let generics = self.types(generics, span);
+        let generics = self.types(generics);
         let arguments = self.arguments(args);
         self.emit(
             ExpressionKind::MethodCall {
@@ -450,7 +450,7 @@ impl Lowerer<'_, '_> {
             Some(resolution) => Path::new(resolution, span),
             None => self.names_path(names, span),
         };
-        path.generics = self.types(generics, span);
+        path.generics = self.types(generics);
         self.emit(ExpressionKind::Path(path), span)
     }
 

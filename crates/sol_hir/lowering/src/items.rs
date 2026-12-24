@@ -114,12 +114,8 @@ impl Context<'_> {
         }
 
         let mut lowerer = Lowerer::new(self, viewer, def, Vec::new());
-        let generics = lowerer.generics_of(
-            Vec::new(),
-            &declaration.lifetimes,
-            &declaration.generics,
-            span,
-        );
+        let generics =
+            lowerer.generics_of(Vec::new(), &declaration.lifetimes, &declaration.generics);
         let fields = declaration
             .fields
             .iter()
@@ -130,7 +126,7 @@ impl Context<'_> {
                     visibility: field.visibility,
                     write_visibility: field.write_visibility,
                     name: field.name.clone(),
-                    r#type: lowerer.lower_type(&field.ty, span),
+                    r#type: lowerer.lower_type(&field.ty),
                     default: field
                         .default
                         .map(|value| lowerer.standalone_body(BodyKind::Default, value, &[], span)),
@@ -164,16 +160,12 @@ impl Context<'_> {
         }
 
         let mut lowerer = Lowerer::new(self, viewer, def, Vec::new());
-        let generics = lowerer.generics_of(
-            Vec::new(),
-            &declaration.lifetimes,
-            &declaration.generics,
-            span,
-        );
+        let generics =
+            lowerer.generics_of(Vec::new(), &declaration.lifetimes, &declaration.generics);
         let representation = declaration
             .representation
             .as_ref()
-            .map(|node| lowerer.lower_type(node, span));
+            .map(|node| lowerer.lower_type(node));
         let variants = declaration
             .variants
             .iter()
@@ -186,7 +178,7 @@ impl Context<'_> {
                             .iter()
                             .map(|item| hir::PayloadItem {
                                 attributes: item.attributes.clone(),
-                                r#type: lowerer.lower_type(&item.ty, span),
+                                r#type: lowerer.lower_type(&item.ty),
                             })
                             .collect(),
                     )),
@@ -195,7 +187,7 @@ impl Context<'_> {
                             .iter()
                             .map(|field| hir::NamedField {
                                 name: field.name.clone(),
-                                r#type: lowerer.lower_type(&field.ty, span),
+                                r#type: lowerer.lower_type(&field.ty),
                             })
                             .collect(),
                     )),
@@ -235,13 +227,9 @@ impl Context<'_> {
         };
 
         let mut lowerer = Lowerer::new(self, viewer, def, Vec::new());
-        let generics = lowerer.generics_of(
-            Vec::new(),
-            &declaration.lifetimes,
-            &declaration.generics,
-            span,
-        );
-        let r#type = lowerer.lower_type(&declaration.ty, span);
+        let generics =
+            lowerer.generics_of(Vec::new(), &declaration.lifetimes, &declaration.generics);
+        let r#type = lowerer.lower_type(&declaration.ty);
         let limit = declaration
             .limit
             .map(|value| lowerer.standalone_body(BodyKind::Compile, value, &[], span));
@@ -271,8 +259,8 @@ impl Context<'_> {
         }
 
         let mut lowerer = Lowerer::new(self, viewer, def, Vec::new());
-        let generics = lowerer.generics_of(Vec::new(), &Arr::new(), &declaration.generics, span);
-        let supertraits = lowerer.types(&declaration.supertraits, span);
+        let generics = lowerer.generics_of(Vec::new(), &Arr::new(), &declaration.generics);
+        let supertraits = lowerer.types(&declaration.supertraits);
         let outer = lowerer.generics.clone();
 
         let mut methods = Vec::new();
@@ -319,15 +307,15 @@ impl Context<'_> {
 
         let head = type_head_generics(&declaration.receiver, span);
         let mut lowerer = Lowerer::new(self, viewer, def, Vec::new());
-        let generics = lowerer.generics_of(head, &Arr::new(), &declaration.generics, span);
-        let receiver = lowerer.lower_type(&declaration.receiver, span);
-        let traits = lowerer.types(&declaration.traits, span);
+        let generics = lowerer.generics_of(head, &Arr::new(), &declaration.generics);
+        let receiver = lowerer.lower_type(&declaration.receiver);
+        let traits = lowerer.types(&declaration.traits);
         let associated_types: Vec<_> = declaration
             .associated_types
             .iter()
             .map(|associated| hir::AssociatedType {
                 name: associated.name.clone(),
-                r#type: lowerer.lower_type(&associated.ty, associated.name.span),
+                r#type: lowerer.lower_type(&associated.ty),
             })
             .collect();
         let outer: Vec<ScopedGeneric> = lowerer.generics.clone();
@@ -407,7 +395,7 @@ impl Context<'_> {
             .pattern
             .ty
             .as_ref()
-            .map(|node| lowerer.lower_type(node, span));
+            .map(|node| lowerer.lower_type(node));
         let value = lowerer.standalone_body(BodyKind::Constant, declare.right, &[], span);
         let mutable = mutability(declare.pattern.modifier);
 

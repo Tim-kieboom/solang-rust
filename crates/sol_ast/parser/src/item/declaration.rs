@@ -7,8 +7,8 @@ use ast::{
     AliasKind, EnumDeclaration, EnumVariant, GenericType, GenericTypeKind, Invariant,
     InvariantKind, Law, LifetimeParameter, PayloadItem, Spanned, StatementId, StatementKind,
     StructDeclaration, StructField, TraitDeclaration, TraitMethod, TupleField,
-    TypeAliasDeclaration, TypeNode, UnionDeclaration, UnionVariant, VariantKind, ViewKind,
-    Visibility,
+    TypeAliasDeclaration, TypeNode, TypeNodeKind, UnionDeclaration, UnionVariant, VariantKind,
+    ViewKind, Visibility,
 };
 use std::sync::Arc;
 
@@ -45,7 +45,7 @@ pub(crate) fn struct_declaration<'source, 'sinks, P: StatementHost<'source, 'sin
         let kind = match generic {
             ast::Generic::Lifetime(lifetime) => GenericTypeKind::Lifetime(lifetime.clone()),
             ast::Generic::Type(GenericType { name, .. }) => {
-                GenericTypeKind::Type(TypeNode::Custom(name.str.clone()))
+                GenericTypeKind::Type(TypeNodeKind::Custom(name.str.clone()).at(name.span))
             }
         };
 
@@ -53,13 +53,14 @@ pub(crate) fn struct_declaration<'source, 'sinks, P: StatementHost<'source, 'sin
     }
 
     let receiver = if generics.is_empty() {
-        TypeNode::Custom(name.str.clone())
+        TypeNodeKind::Custom(name.str.clone())
     } else {
-        TypeNode::Generic {
+        TypeNodeKind::Generic {
             name: name.str.clone(),
             args: Arr::from_vec(receiver_arguments),
         }
     };
+    let receiver = receiver.at(name.span);
 
     let invariants = if tail.invariants.is_empty() {
         Invariants::None
@@ -115,7 +116,7 @@ pub(crate) fn union_declaration<'source, 'sinks, P: StatementHost<'source, 'sink
     let name = expect_ident(parser.cursor())?;
     let variants = list(parser, Symbol::RoundOpen, Symbol::RoundClose, union_variant)?;
 
-    let receiver = TypeNode::Custom(name.str.clone());
+    let receiver = TypeNodeKind::Custom(name.str.clone()).at(name.span);
     let kind = StatementKind::Union(UnionDeclaration {
         attributes: Arr::new(),
         visibility,
@@ -161,7 +162,7 @@ pub(crate) fn enum_declaration<'source, 'sinks, P: StatementHost<'source, 'sinks
     })?;
 
     let tail = declaration_tail(parser)?;
-    let receiver = TypeNode::Custom(name.str.clone());
+    let receiver = TypeNodeKind::Custom(name.str.clone()).at(name.span);
     let invariants = if tail.invariants.is_empty() {
         Invariants::None
     } else {
@@ -410,7 +411,7 @@ pub(crate) fn trait_declaration<'source, 'sinks, P: StatementHost<'source, 'sink
     let visibility = visibility(parser.cursor())?;
     parser.cursor().bump_keyword(Keyword::Trait);
     let name = expect_ident(parser.cursor())?;
-    let receiver = TypeNode::Custom(name.str.clone());
+    let receiver = TypeNodeKind::Custom(name.str.clone()).at(name.span);
     let generics = generics_definition(parser)?;
     let supertraits = if parser.cursor().eat_symbol(Symbol::Colon) {
         crate::ty::bounds(parser)?

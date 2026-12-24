@@ -1,7 +1,7 @@
 use crate::statement::pattern::*;
 use crate::tests::{Run, run};
 use crate::{AbortResult, FaultKind, FaultTag, HasCursor};
-use ast::{DeclareKind, DeclarePattern, TypeModifier, TypeNode};
+use ast::{DeclareKind, DeclarePattern, TypeModifier, TypeNodeKind};
 
 /// Compact text for a pattern: `mut a`, `_`, `const a u8`, `(a, mut b)`.
 fn show(pattern: &DeclarePattern) -> String {
@@ -30,10 +30,10 @@ fn show(pattern: &DeclarePattern) -> String {
         ),
         DeclareKind::NamedTuple { fields, rest } => show_fields(fields, rest.is_present()),
     };
-    let ty = match &pattern.ty {
+    let ty = match pattern.ty.as_ref().map(|ty| &ty.kind) {
         None => String::new(),
-        Some(TypeNode::Internal(t)) => format!(" {}", t.as_str()),
-        Some(TypeNode::Custom(name)) => format!(" {}", &**name),
+        Some(TypeNodeKind::Internal(t)) => format!(" {}", t.as_str()),
+        Some(TypeNodeKind::Custom(name)) => format!(" {}", &**name),
         Some(_) => " <type>".to_string(),
     };
     format!("{modifier}{kind}{ty}")
@@ -123,7 +123,10 @@ fn the_modifier_is_stored_on_the_pattern() {
     let run = run("mut a int := 1", |p| declare_pattern(p));
     let pattern = run.result.unwrap_or_else(|_| unreachable!());
     assert_eq!(pattern.modifier, TypeModifier::Mut);
-    assert!(matches!(pattern.ty, Some(TypeNode::Internal(_))));
+    assert!(matches!(
+        pattern.ty.map(|ty| ty.kind),
+        Some(TypeNodeKind::Internal(_))
+    ));
 }
 
 #[test]

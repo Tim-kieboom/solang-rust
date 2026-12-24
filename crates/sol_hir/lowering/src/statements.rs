@@ -106,11 +106,7 @@ impl Lowerer<'_, '_> {
             Syntax::Declare(declare) => {
                 // the value is read before the names it declares exist: `x := x + 1` reads the old `x`
                 let initializer = self.expression(declare.right);
-                let r#type = declare
-                    .pattern
-                    .ty
-                    .as_ref()
-                    .map(|ty| self.lower_type(ty, span));
+                let r#type = declare.pattern.ty.as_ref().map(|ty| self.lower_type(ty));
                 let pattern = self.declare_pattern(&declare.pattern, span);
                 StatementKind::Let {
                     pattern,

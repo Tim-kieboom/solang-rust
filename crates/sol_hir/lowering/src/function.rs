@@ -1,6 +1,6 @@
 //! One function: its signature, its parameters and its body.
 
-use ast::{FunctionKind, Generic, GenericTypeKind, InnerFunctionSignature, TypeNode};
+use ast::{FunctionKind, Generic, GenericTypeKind, InnerFunctionSignature, TypeNode, TypeNodeKind};
 use collect::{DefId, Viewer};
 use hir::{
     Body, BodyBuilder, BodyId, BodyKind, ExpressionId, GenericParameter, Generics, Item, ItemKind,
@@ -127,12 +127,7 @@ impl<'c, 'a> Lowerer<'c, 'a> {
         body: Option<(BodyId, ast::BodyId)>,
         head: Vec<ast::GenericType>,
     ) -> hir::Function {
-        let generics = self.generics_of(
-            head,
-            &signature.lifetimes,
-            &signature.generics,
-            signature.span,
-        );
+        let generics = self.generics_of(head, &signature.lifetimes, &signature.generics);
 
         let parameters = Arr::from_vec(
             signature
@@ -141,7 +136,7 @@ impl<'c, 'a> Lowerer<'c, 'a> {
                 .map(|parameter| self.parameter(parameter))
                 .collect(),
         );
-        let return_type = self.lower_type(&signature.return_type, signature.span);
+        let return_type = self.lower_type(&signature.return_type);
         let contracts = Arr::from_vec(
             signature
                 .contracts
@@ -155,11 +150,11 @@ impl<'c, 'a> Lowerer<'c, 'a> {
         let kind = match &signature.kind {
             FunctionKind::Normal => hir::FunctionKind::Normal,
             FunctionKind::Method { ty, this } => hir::FunctionKind::Method {
-                r#type: self.lower_type(ty, signature.span),
+                r#type: self.lower_type(ty),
                 this: this.clone(),
             },
             FunctionKind::Cast { ty } => hir::FunctionKind::Cast {
-                r#type: self.lower_type(ty, signature.span),
+                r#type: self.lower_type(ty),
             },
         };
         let body = body.map(|(id, body)| self.function_body(id, signature, body));
@@ -183,7 +178,6 @@ impl<'c, 'a> Lowerer<'c, 'a> {
         head: Vec<ast::GenericType>,
         lifetimes: &Arr<ast::LifetimeParameter>,
         declared: &[Generic],
-        span: Span,
     ) -> Generics {
         let from_head = head.len();
         let all: Vec<ast::GenericType> = head
@@ -206,12 +200,12 @@ impl<'c, 'a> Lowerer<'c, 'a> {
             .iter()
             .map(|parameter| GenericParameter {
                 name: parameter.name.clone(),
-                bounds: self.types(&parameter.bounds, span),
+                bounds: self.types(&parameter.bounds),
                 lifetime_bounds: parameter.lifetime_bounds.clone(),
                 default: parameter
                     .default
                     .as_ref()
-                    .map(|default| self.lower_type(default, span)),
+                    .map(|default| self.lower_type(default)),
             })
             .collect();
 
@@ -228,7 +222,7 @@ impl<'c, 'a> Lowerer<'c, 'a> {
             attributes: parameter.attributes.clone(),
             name: parameter.name.clone(),
             mutable: parameter.mutable,
-            r#type: self.lower_type(&parameter.ty, span),
+            r#type: self.lower_type(&parameter.ty),
             default: parameter
                 .default
                 .map(|value| self.standalone_body(BodyKind::Default, value, &[], span)),
@@ -338,12 +332,15 @@ pub(crate) fn head_generics(signature: &InnerFunctionSignature) -> Vec<ast::Gene
 }
 
 pub(crate) fn type_head_generics(head: &TypeNode, span: Span) -> Vec<ast::GenericType> {
-    let TypeNode::Generic { args, .. } = head else {
+    let TypeNodeKind::Generic { args, .. } = &head.kind else {
         return Vec::new();
     };
     args.iter()
         .filter_map(|argument| match argument {
-            GenericTypeKind::Type(TypeNode::Custom(name)) => Some(ast::GenericType {
+            GenericTypeKind::Type(TypeNode {
+                kind: TypeNodeKind::Custom(name),
+                ..
+            }) => Some(ast::GenericType {
                 name: vocab::Ident {
                     span,
                     str: name.clone(),

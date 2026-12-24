@@ -4,7 +4,7 @@ use crate::support::recover_statement;
 use ast::{
     Asyncness, BodyId, Contract, ContractKind, Function, FunctionKind, Generic, GenericType,
     InnerFunctionSignature, Lifetime, Mutable, Parameter, ParameterThis, Spanned, StatementId,
-    StatementKind, ThisType, TypeModifier, TypeNode, Visibility,
+    StatementKind, ThisType, TypeModifier, TypeNode, TypeNodeKind, Visibility,
 };
 use tokenizer::token::{
     Ident, TokenKind, internal_type::InternalType, keyword::Keyword, symbol::Symbol,
@@ -148,7 +148,7 @@ pub(crate) fn signature_rest<'source, 'sinks, P: StatementHost<'source, 'sinks>>
     let return_type = if has_return_type {
         ty(parser)?
     } else {
-        TypeNode::Internal(InternalType::None)
+        TypeNodeKind::Internal(InternalType::None).at(name.span)
     };
 
     if parser.cursor().at(&TokenKind::Keyword(Keyword::Where)) {

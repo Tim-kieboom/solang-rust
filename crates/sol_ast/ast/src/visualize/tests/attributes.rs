@@ -45,7 +45,7 @@ fn struct_fields_print_their_attributes() {
         visibility: Visibility::Private,
         write_visibility: Visibility::Private,
         name: b.ident("a"),
-        ty: TypeNode::Internal(InternalType::Int),
+        ty: TypeNodeKind::Internal(InternalType::Int).at(Span::new_error()),
         default: None,
     };
     let declaration = StructDeclaration {

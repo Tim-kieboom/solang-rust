@@ -8,7 +8,7 @@ use std::path::Path;
 
 use ast::{
     Crate, DeclareKind, DeclarePattern, File, FunctionKind, FunctionSignature, ImplDeclaration,
-    StatementKind, TypeModifier, TypeNode, Visibility, visualize::Visualizer,
+    StatementKind, TypeModifier, TypeNode, TypeNodeKind, Visibility, visualize::Visualizer,
 };
 use utils::{
     collections::shared_str::SharedStr,
@@ -393,8 +393,8 @@ fn collect_names(pattern: &DeclarePattern, names: &mut Vec<Ident>) {
 
 /// The name of the type a method block is written for, when it is a named type.
 fn receiver_name(receiver: &TypeNode) -> Option<&str> {
-    match receiver {
-        TypeNode::Custom(name) | TypeNode::Generic { name, .. } => Some(name),
+    match &receiver.kind {
+        TypeNodeKind::Custom(name) | TypeNodeKind::Generic { name, .. } => Some(name),
         _ => None,
     }
 }

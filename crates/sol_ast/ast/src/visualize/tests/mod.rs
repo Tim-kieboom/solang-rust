@@ -13,7 +13,7 @@ use crate::{
     FunctionKind, Generic, GenericType, GenericTypeKind, If, IfBranch, Import, ImportItem,
     ImportRoot, ImportTarget, InnerFunctionSignature, Lifetime, LifetimeParameter, Mutable,
     Parameter, RestMarker, Spanned, Statement, StatementId, StatementKind, StructDeclaration,
-    StructField, ThisType, TypeModifier, TypeNode, ViewKind, Visibility,
+    StructField, ThisType, TypeModifier, TypeNode, TypeNodeKind, ViewKind, Visibility,
     visualize::{Visualize, Visualizer, file_to_code},
 };
 
@@ -91,7 +91,7 @@ impl Builder {
     }
 
     fn internal(&mut self, ty: InternalType) -> TypeNode {
-        TypeNode::Internal(ty)
+        TypeNodeKind::Internal(ty).at(Span::new_error())
     }
 
     fn file(&self, imports: Vec<Import>, items: Vec<StatementId>) -> File {

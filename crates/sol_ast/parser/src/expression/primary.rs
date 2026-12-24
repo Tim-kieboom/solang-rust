@@ -3,7 +3,7 @@
 use ast::{
     Asyncness, Capture, DeclarePattern, ExpressionId, ExpressionKind, FieldValue, For, ForKind,
     GenericTypeKind, If, IfBranch, Lifetime, RestMarker, SpawnKind, StructLiteral, TaskKind,
-    TypeNode, VariablePattern,
+    TypeNode, TypeNodeKind, VariablePattern,
 };
 use tokenizer::token::{
     DocKind, Ident, Literal, NumberValue, SuffixedNumber, TokenKind, keyword::Keyword,
@@ -49,7 +49,7 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
                 let name = Ident::new(self.cursor.factory_mut(), internal.as_str(), start);
                 self.cursor.bump();
                 if self.at_cast_use() {
-                    return self.cast_use(TypeNode::Internal(internal), start);
+                    return self.cast_use(TypeNodeKind::Internal(internal).at(start), start);
                 }
                 self.name_or_call(name, start)
             }
@@ -139,16 +139,17 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
         }
 
         if self.at_cast_use() || self.at_array_cast_use() {
-            return self.cast_of(TypeNode::Custom(name.str), start);
+            return self.cast_of(TypeNodeKind::Custom(name.str).at(name.span), start);
         }
 
         if self.at_view_cast() {
             self.cursor.bump_symbol(Symbol::And);
-            let inner = Box::new(TypeNode::Custom(name.str));
-            let ty = TypeNode::View {
+            let inner = Box::new(TypeNodeKind::Custom(name.str).at(name.span));
+            let ty = TypeNodeKind::View {
                 inner,
                 lifetimes: Arr::new(),
             };
+            let ty = ty.at(self.span_from(name.span));
             return self.cast_of(ty, start);
         }
 
@@ -285,10 +286,11 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
         if cursor.at_symbol(Symbol::Lesser) && generic_args_follow(cursor) {
             generics = generic_arguments_type_only(self)?;
             if self.at_cast_use() || self.at_array_cast_use() {
-                let ty = TypeNode::Generic {
+                let ty = TypeNodeKind::Generic {
                     name: name.str,
                     args: generics.into_iter().map(GenericTypeKind::Type).collect(),
                 };
+                let ty = ty.at(self.span_from(name.span));
                 return self.cast_of(ty, start);
             }
 

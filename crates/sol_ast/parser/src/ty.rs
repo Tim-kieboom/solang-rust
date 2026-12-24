@@ -1,8 +1,10 @@
 //! Types (GRAMMAR section 3). One production per rule, all recursive entry points go through `nested`.
 
-use ast::{ArrayKind, Asyncness, GenericTypeKind, Lifetime, Mutable, TupleField, TypeNode};
+use ast::{
+    ArrayKind, Asyncness, GenericTypeKind, Lifetime, Mutable, TupleField, TypeNode, TypeNodeKind,
+};
 use tokenizer::token::{Ident, Literal, TokenKind, keyword::Keyword, symbol::Symbol};
-use utils::collections::array::Arr;
+use utils::{collections::array::Arr, span::Span};
 
 use crate::{
     Abort, AbortResult, FaultKind, HasCursor, fault_at, is_discard, list,
@@ -36,16 +38,26 @@ pub(crate) fn starts_type(kind: &TokenKind) -> bool {
 pub(crate) fn ty<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
     parser: &mut P,
 ) -> AbortResult<TypeNode> {
-    parser.nested(parse_type)
+    let start = parser.cursor().span();
+    let kind = parser.nested(parse_type)?;
+    Ok(kind.at(span_from(parser, start)))
+}
+
+/// The span from `start` to the end of the last consumed token.
+fn span_from<'source, 'sinks, P: HasCursor<'source, 'sinks>>(parser: &mut P, start: Span) -> Span {
+    match parser.cursor().prev_span() {
+        Some(end) => start.combine(end),
+        None => start,
+    }
 }
 
 fn parse_type<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
     parser: &mut P,
-) -> AbortResult<TypeNode> {
+) -> AbortResult<TypeNodeKind> {
     match parser.cursor().kind().clone() {
         TokenKind::InternalType(internal) => {
             parser.cursor().bump();
-            Ok(TypeNode::Internal(internal))
+            Ok(TypeNodeKind::Internal(internal))
         }
         TokenKind::Ident(_) if at_weak_type(parser) => weak_type(parser),
         TokenKind::Ident(_) if at_function_type(parser) => function_type(parser, Asyncness::Sync),
@@ -60,26 +72,12 @@ fn parse_type<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
             parser.cursor().bump();
             Ok(reference(parser)?)
         }
-        // `&&T` lexes as one token: a reference to a reference
-        TokenKind::Symbol(Symbol::LogicalAnd) => {
-            parser.cursor().bump();
-            let inner = reference(parser)?;
-            Ok(TypeNode::Ref {
-                lifetime: None,
-                mutable: Mutable::Immut,
-                inner: Box::new(inner),
-            })
-        }
+        TokenKind::Symbol(Symbol::LogicalAnd) => double_reference(parser),
         TokenKind::Symbol(Symbol::Mul) => {
             parser.cursor().bump();
-            Ok(TypeNode::Pointer(Box::new(ty(parser)?)))
+            Ok(TypeNodeKind::Pointer(Box::new(ty(parser)?)))
         }
-        // `**T` lexes as one token: a pointer to a pointer
-        TokenKind::Symbol(Symbol::Pow) => {
-            parser.cursor().bump();
-            let inner = TypeNode::Pointer(Box::new(ty(parser)?));
-            Ok(TypeNode::Pointer(Box::new(inner)))
-        }
+        TokenKind::Symbol(Symbol::Pow) => double_pointer(parser),
         TokenKind::Symbol(Symbol::RoundOpen) => tuple(parser),
         TokenKind::Symbol(Symbol::SquareOpen) => array(parser),
         _ => {
@@ -89,13 +87,40 @@ fn parse_type<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
     }
 }
 
+/// `&&T`, at the `&&`: it lexes as one token, a reference to a reference.
+#[inline(never)]
+fn double_reference<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
+    parser: &mut P,
+) -> AbortResult<TypeNodeKind> {
+    let start = parser.cursor().bump().span;
+    let inner = reference(parser)?.at(span_from(parser, start));
+    Ok(TypeNodeKind::Ref {
+        lifetime: None,
+        mutable: Mutable::Immut,
+        inner: Box::new(inner),
+    })
+}
+
+/// `**T`, at the `**`: it lexes as one token, a pointer to a pointer.
+#[inline(never)]
+fn double_pointer<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
+    parser: &mut P,
+) -> AbortResult<TypeNodeKind> {
+    let start = parser.cursor().bump().span;
+    let inner = TypeNodeKind::Pointer(Box::new(ty(parser)?));
+    let inner = inner.at(span_from(parser, start));
+    Ok(TypeNodeKind::Pointer(Box::new(inner)))
+}
+
 /// A named type with its optional view marker, after the name.
 #[inline(never)]
 fn named_type<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
     parser: &mut P,
     name: Ident,
-) -> AbortResult<TypeNode> {
+) -> AbortResult<TypeNodeKind> {
+    let start = name.span;
     let named = named(parser, name)?;
+    let named = named.at(span_from(parser, start));
     view_use(parser, named)
 }
 
@@ -115,7 +140,7 @@ fn at_function_type<'source, 'sinks, P: HasCursor<'source, 'sinks>>(parser: &mut
 #[inline(never)]
 fn async_function_type<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
     parser: &mut P,
-) -> AbortResult<TypeNode> {
+) -> AbortResult<TypeNodeKind> {
     parser.cursor().bump_keyword(Keyword::Async);
     if !at_function_type(parser) {
         return Err(fault_here(parser.cursor(), FaultKind::ExpectedType));
@@ -129,7 +154,7 @@ fn async_function_type<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
 fn function_type<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
     parser: &mut P,
     asyncness: Asyncness,
-) -> AbortResult<TypeNode> {
+) -> AbortResult<TypeNodeKind> {
     let TokenKind::Ident(word) = parser.cursor().bump().kind else {
         return Err(fault_here(parser.cursor(), FaultKind::ExpectedType));
     };
@@ -142,7 +167,7 @@ fn function_type<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
         None
     };
 
-    Ok(TypeNode::Function {
+    Ok(TypeNodeKind::Function {
         kind: word.str,
         asyncness,
         params: Arr::from_vec(params),
@@ -167,7 +192,7 @@ fn at_weak_type<'source, 'sinks, P: HasCursor<'source, 'sinks>>(parser: &mut P) 
 #[inline(never)]
 fn weak_type<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
     parser: &mut P,
-) -> AbortResult<TypeNode> {
+) -> AbortResult<TypeNodeKind> {
     let word = parser.cursor().bump();
     if parser.language() != ast::Language::Gol {
         let _ = fault_at(
@@ -177,25 +202,29 @@ fn weak_type<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
         );
     }
 
-    Ok(TypeNode::Weak(Box::new(ty(parser)?)))
+    Ok(TypeNodeKind::Weak(Box::new(ty(parser)?)))
 }
 
 /// `?T`, at the `?`.
 #[inline(never)]
-fn option<'source, 'sinks, P: HasCursor<'source, 'sinks>>(parser: &mut P) -> AbortResult<TypeNode> {
+fn option<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
+    parser: &mut P,
+) -> AbortResult<TypeNodeKind> {
     parser.cursor().bump();
-    Ok(TypeNode::Option(Box::new(ty(parser)?)))
+    Ok(TypeNodeKind::Option(Box::new(ty(parser)?)))
 }
 
 /// `dyn A + B` or `impl A + B`, at the keyword.
 #[inline(never)]
-fn opaque<'source, 'sinks, P: HasCursor<'source, 'sinks>>(parser: &mut P) -> AbortResult<TypeNode> {
+fn opaque<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
+    parser: &mut P,
+) -> AbortResult<TypeNodeKind> {
     let is_dyn = parser.cursor().bump().kind == TokenKind::Keyword(Keyword::Dyn);
     let bounds = bounds(parser)?;
     Ok(if is_dyn {
-        TypeNode::Dyn(bounds)
+        TypeNodeKind::Dyn(bounds)
     } else {
-        TypeNode::Impl(bounds)
+        TypeNodeKind::Impl(bounds)
     })
 }
 
@@ -215,9 +244,9 @@ pub(crate) fn bounds<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
 fn view_use<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
     parser: &mut P,
     inner: TypeNode,
-) -> AbortResult<TypeNode> {
+) -> AbortResult<TypeNodeKind> {
     if !parser.cursor().at_symbol(Symbol::And) {
-        return Ok(inner);
+        return Ok(inner.kind);
     }
 
     parser.cursor().bump();
@@ -231,7 +260,7 @@ fn view_use<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
         })?;
     }
 
-    Ok(TypeNode::View {
+    Ok(TypeNodeKind::View {
         inner: Box::new(inner),
         lifetimes: Arr::from_vec(lifetimes),
     })
@@ -240,11 +269,11 @@ fn view_use<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
 /// After `&`: `[mut] T`.
 fn reference<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
     parser: &mut P,
-) -> AbortResult<TypeNode> {
+) -> AbortResult<TypeNodeKind> {
     let lifetime = try_lifetime(parser.cursor());
     let mutable = Mutable::from_keyword(parser.cursor().eat(&TokenKind::Keyword(Keyword::Mut)));
     let inner = Box::new(ty(parser)?);
-    Ok(TypeNode::Ref {
+    Ok(TypeNodeKind::Ref {
         lifetime,
         mutable,
         inner,
@@ -255,7 +284,7 @@ fn reference<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
 fn named<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
     parser: &mut P,
     name: Ident,
-) -> AbortResult<TypeNode> {
+) -> AbortResult<TypeNodeKind> {
     let mut name = name;
     // a path: `Ast.File`, `This.Output`. A `.` that touches the next name belongs to the type.
     while parser.cursor().at_symbol(Symbol::Dot) && path_segment_follows(parser.cursor()) {
@@ -270,11 +299,11 @@ fn named<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
     }
 
     if !parser.cursor().at_symbol(Symbol::Lesser) {
-        return Ok(TypeNode::Custom(name.str));
+        return Ok(TypeNodeKind::Custom(name.str));
     }
 
     let args = generic_arguments(parser)?;
-    Ok(TypeNode::Generic {
+    Ok(TypeNodeKind::Generic {
         name: name.str,
         args,
     })
@@ -360,7 +389,9 @@ enum TupleItem {
 }
 
 /// `(int, str)` or `(id int, name str)`. All items are named or none is.
-fn tuple<'source, 'sinks, P: HasCursor<'source, 'sinks>>(parser: &mut P) -> AbortResult<TypeNode> {
+fn tuple<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
+    parser: &mut P,
+) -> AbortResult<TypeNodeKind> {
     let open_span = parser.cursor().span();
     let items = list(parser, Symbol::RoundOpen, Symbol::RoundClose, tuple_item)?;
     if items.is_empty() {
@@ -383,14 +414,14 @@ fn tuple<'source, 'sinks, P: HasCursor<'source, 'sinks>>(parser: &mut P) -> Abor
             TupleItem::Plain(ty) => Some(ty),
             TupleItem::Named(_) => None,
         });
-        return Ok(TypeNode::Tuple(Arr::from_vec(types.collect())));
+        return Ok(TypeNodeKind::Tuple(Arr::from_vec(types.collect())));
     }
 
     let fields = items.into_iter().filter_map(|item| match item {
         TupleItem::Named(field) => Some(field),
         TupleItem::Plain(_) => None,
     });
-    Ok(TypeNode::NamedTuple(Arr::from_vec(fields.collect())))
+    Ok(TypeNodeKind::NamedTuple(Arr::from_vec(fields.collect())))
 }
 
 /// `type` or `IDENT type`: an identifier directly followed by something that starts a type is a name.
@@ -411,7 +442,9 @@ fn tuple_item<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
 }
 
 /// `[3]T`, `[_]T`, `[..]T`, `[]T`, `[&]T`, `[&mut]T`, `[dyn]T`
-fn array<'source, 'sinks, P: HasCursor<'source, 'sinks>>(parser: &mut P) -> AbortResult<TypeNode> {
+fn array<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
+    parser: &mut P,
+) -> AbortResult<TypeNodeKind> {
     parser.cursor().bump_symbol(Symbol::SquareOpen);
     let mut lifetime = None;
     let kind = match parser.cursor().kind().clone() {
@@ -451,7 +484,7 @@ fn array<'source, 'sinks, P: HasCursor<'source, 'sinks>>(parser: &mut P) -> Abor
 
     expect_symbol(parser.cursor(), Symbol::SquareClose)?;
     let element = Box::new(ty(parser)?);
-    Ok(TypeNode::Array {
+    Ok(TypeNodeKind::Array {
         kind,
         element,
         lifetime,

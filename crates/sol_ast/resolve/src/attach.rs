@@ -17,7 +17,7 @@
 
 use std::collections::HashMap;
 
-use ast::{CrateId, TypeNode, Visibility};
+use ast::{CrateId, TypeNode, TypeNodeKind, Visibility};
 use collect::{
     DefId, DefKind, DefMap, Definition, Namespace, SegmentKind, UnattachedMember, Viewer,
 };
@@ -245,13 +245,13 @@ impl<'crates> Resolver<'crates> {
         receiver: &TypeNode,
         depth: usize,
     ) -> Result<Receiver, ResolveFault> {
-        match receiver {
-            TypeNode::Internal(primitive) => Ok(Receiver {
+        match &receiver.kind {
+            TypeNodeKind::Internal(primitive) => Ok(Receiver {
                 owner: Owner::Primitive(*primitive),
                 label: primitive.as_str().to_string(),
                 own_type: false,
             }),
-            TypeNode::Custom(name) | TypeNode::Generic { name, .. } => {
+            TypeNodeKind::Custom(name) | TypeNodeKind::Generic { name, .. } => {
                 self.named_owner(member_krate, definition, home, name, depth)
             }
             _ => {
@@ -309,7 +309,7 @@ impl<'crates> Resolver<'crates> {
                 .get(id.krate())
                 .and_then(|map| map.alias_target(id))
             && !target.is_distinct()
-            && !matches!(target.ty(), TypeNode::Array { .. })
+            && !matches!(target.ty().kind, TypeNodeKind::Array { .. })
         {
             if depth >= MAX_ALIAS_DEPTH {
                 return Err(unresolved());

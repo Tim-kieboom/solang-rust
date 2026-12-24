@@ -5,10 +5,13 @@ fn references_print_their_lifetime() {
     let mut b = Builder::new();
     let int = b.internal(InternalType::Int);
     let (a, anonymous) = (b.lifetime("a"), b.lifetime("_"));
-    let reference = |lifetime, mutable| TypeNode::Ref {
-        lifetime,
-        mutable,
-        inner: Box::new(TypeNode::Internal(InternalType::Int)),
+    let reference = |lifetime, mutable| {
+        TypeNodeKind::Ref {
+            lifetime,
+            mutable,
+            inner: Box::new(TypeNodeKind::Internal(InternalType::Int).at(Span::new_error())),
+        }
+        .at(Span::new_error())
     };
 
     assert_eq!(b.type_text(&reference(None, Mutable::Immut)), "&int");
@@ -31,10 +34,13 @@ fn references_print_their_lifetime() {
 fn slices_print_their_lifetime() {
     let mut b = Builder::new();
     let a = b.lifetime("a");
-    let slice = |kind, lifetime| TypeNode::Array {
-        kind,
-        lifetime,
-        element: Box::new(TypeNode::Internal(InternalType::U8)),
+    let slice = |kind, lifetime| {
+        TypeNodeKind::Array {
+            kind,
+            lifetime,
+            element: Box::new(TypeNodeKind::Internal(InternalType::U8).at(Span::new_error())),
+        }
+        .at(Span::new_error())
     };
 
     use crate::ArrayKind::{MutRefSlice, RefSlice};
@@ -48,15 +54,18 @@ fn slices_print_their_lifetime() {
 fn generic_type_prints_lifetime_arguments_first() {
     let mut b = Builder::new();
     let (a, anonymous) = (b.lifetime("a"), b.lifetime("_"));
-    let generic = |lifetimes: Vec<Lifetime>, args: Vec<TypeNode>| TypeNode::Generic {
-        name: SharedStr::new("Entry"),
-        args: lifetimes
-            .into_iter()
-            .map(GenericTypeKind::Lifetime)
-            .chain(args.into_iter().map(GenericTypeKind::Type))
-            .collect(),
+    let generic = |lifetimes: Vec<Lifetime>, args: Vec<TypeNode>| {
+        TypeNodeKind::Generic {
+            name: SharedStr::new("Entry"),
+            args: lifetimes
+                .into_iter()
+                .map(GenericTypeKind::Lifetime)
+                .chain(args.into_iter().map(GenericTypeKind::Type))
+                .collect(),
+        }
+        .at(Span::new_error())
     };
-    let int = TypeNode::Internal(InternalType::Int);
+    let int = TypeNodeKind::Internal(InternalType::Int).at(Span::new_error());
 
     assert_eq!(
         b.type_text(&generic(vec![], vec![int.clone()])),
@@ -104,11 +113,12 @@ fn a_struct_prints_lifetime_parameters_and_reference_fields() {
         visibility: Visibility::Private,
         write_visibility: Visibility::Private,
         name: b.ident("data"),
-        ty: TypeNode::Array {
+        ty: TypeNodeKind::Array {
             kind: crate::ArrayKind::RefSlice,
             lifetime: Some(used),
-            element: Box::new(TypeNode::Internal(InternalType::U8)),
-        },
+            element: Box::new(TypeNodeKind::Internal(InternalType::U8).at(Span::new_error())),
+        }
+        .at(Span::new_error()),
         default: None,
     };
     let declaration = StructDeclaration {

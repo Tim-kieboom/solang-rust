@@ -2,12 +2,13 @@
 //! and a warning says so at the declaration.
 
 use ast::{
-    TypeNode,
+    TypeNode, TypeNodeKind,
     Visibility::{Private, Pub},
 };
 use collect::{DefId, DefKind, DefMap};
 use faults::FaultMode;
 use utils::collections::shared_str::SharedStr;
+use utils::span::Span;
 use vocab::InternalType;
 
 use super::another_crate;
@@ -15,11 +16,11 @@ use super::lab::{Lab, crates_of, standard_with};
 use crate::{Crates, Owner, ResolveFault, ResolveFaultKind, Resolver};
 
 fn primitive(which: InternalType) -> TypeNode {
-    TypeNode::Internal(which)
+    TypeNodeKind::Internal(which).at(Span::new_error())
 }
 
 fn custom(name: &str) -> TypeNode {
-    TypeNode::Custom(SharedStr::new(name))
+    TypeNodeKind::Custom(SharedStr::new(name)).at(Span::new_error())
 }
 
 /// `std` with the public methods `names` on `int`, and the type `Text` with the method `trim`.

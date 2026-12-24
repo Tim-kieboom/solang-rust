@@ -1,14 +1,14 @@
 use crate::{
-    ArrayKind, GenericTypeKind, TypeNode,
+    ArrayKind, GenericTypeKind, TypeNode, TypeNodeKind,
     visualize::{Visualize, Visualizer},
 };
 
 impl Visualize<Visualizer<'_>> for TypeNode {
     fn visualize(&self, v: &mut Visualizer<'_>) {
-        match self {
-            TypeNode::Custom(name) => v.write(name),
-            TypeNode::Internal(ty) => v.write(ty.as_str()),
-            TypeNode::Generic { name, args } => {
+        match &self.kind {
+            TypeNodeKind::Custom(name) => v.write(name),
+            TypeNodeKind::Internal(ty) => v.write(ty.as_str()),
+            TypeNodeKind::Generic { name, args } => {
                 v.write(name);
                 v.write("<");
                 for (i, arg) in args.iter().enumerate() {
@@ -27,7 +27,7 @@ impl Visualize<Visualizer<'_>> for TypeNode {
                 }
                 v.write(">");
             }
-            TypeNode::Ref {
+            TypeNodeKind::Ref {
                 lifetime,
                 mutable,
                 inner,
@@ -39,11 +39,11 @@ impl Visualize<Visualizer<'_>> for TypeNode {
                 }
                 v.ty(inner);
             }
-            TypeNode::Pointer(inner) => {
+            TypeNodeKind::Pointer(inner) => {
                 v.write("*");
                 v.ty(inner);
             }
-            TypeNode::Function {
+            TypeNodeKind::Function {
                 kind,
                 asyncness,
                 params,
@@ -66,15 +66,15 @@ impl Visualize<Visualizer<'_>> for TypeNode {
                     v.ty(ret);
                 }
             }
-            TypeNode::Weak(inner) => {
+            TypeNodeKind::Weak(inner) => {
                 v.write("weak ");
                 v.ty(inner);
             }
-            TypeNode::Option(inner) => {
+            TypeNodeKind::Option(inner) => {
                 v.write("?");
                 v.ty(inner);
             }
-            TypeNode::View { inner, lifetimes } => {
+            TypeNodeKind::View { inner, lifetimes } => {
                 v.ty(inner);
                 v.write("&");
                 match lifetimes.len() {
@@ -92,8 +92,8 @@ impl Visualize<Visualizer<'_>> for TypeNode {
                     }
                 }
             }
-            TypeNode::Dyn(bounds) | TypeNode::Impl(bounds) => {
-                v.write(if matches!(self, TypeNode::Dyn(_)) {
+            TypeNodeKind::Dyn(bounds) | TypeNodeKind::Impl(bounds) => {
+                v.write(if matches!(self.kind, TypeNodeKind::Dyn(_)) {
                     "dyn "
                 } else {
                     "impl "
@@ -105,7 +105,7 @@ impl Visualize<Visualizer<'_>> for TypeNode {
                     v.ty(bound);
                 }
             }
-            TypeNode::Tuple(items) => {
+            TypeNodeKind::Tuple(items) => {
                 v.write("(");
                 for (i, item) in items.iter().enumerate() {
                     if i > 0 {
@@ -115,7 +115,7 @@ impl Visualize<Visualizer<'_>> for TypeNode {
                 }
                 v.write(")");
             }
-            TypeNode::NamedTuple(fields) => {
+            TypeNodeKind::NamedTuple(fields) => {
                 v.write("(");
                 for (i, field) in fields.iter().enumerate() {
                     if i > 0 {
@@ -127,7 +127,7 @@ impl Visualize<Visualizer<'_>> for TypeNode {
                 }
                 v.write(")");
             }
-            TypeNode::Array {
+            TypeNodeKind::Array {
                 kind,
                 lifetime,
                 element,

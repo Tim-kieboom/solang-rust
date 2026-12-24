@@ -1,9 +1,10 @@
 use ast::{
-    ArrayKind, TypeNode,
+    ArrayKind, TypeNode, TypeNodeKind,
     Visibility::{Private, Pub, PubCrate, PubThis},
 };
 use collect::DefKind;
 use utils::collections::shared_str::SharedStr;
+use utils::span::Span;
 use vocab::InternalType;
 
 use super::another_crate;
@@ -13,19 +14,20 @@ use super::lab::{
 use crate::{Crates, Owner, ResolveFault, ResolveFaultKind, ResolveFaultTag, Resolver};
 
 fn custom(name: &str) -> TypeNode {
-    TypeNode::Custom(SharedStr::new(name))
+    TypeNodeKind::Custom(SharedStr::new(name)).at(Span::new_error())
 }
 
 fn primitive() -> TypeNode {
-    TypeNode::Internal(InternalType::Int)
+    TypeNodeKind::Internal(InternalType::Int).at(Span::new_error())
 }
 
 fn slice() -> TypeNode {
-    TypeNode::Array {
+    TypeNodeKind::Array {
         kind: ArrayKind::NoLen,
         lifetime: None,
-        element: Box::new(TypeNode::Internal(InternalType::U8)),
+        element: Box::new(TypeNodeKind::Internal(InternalType::U8).at(Span::new_error())),
     }
+    .at(Span::new_error())
 }
 
 /// A `std` crate with the type `Text` in its prelude.
@@ -173,10 +175,11 @@ fn a_generic_receiver_is_found_by_its_name() {
             ),
         );
         lab.unattached(
-            TypeNode::Generic {
+            TypeNodeKind::Generic {
                 name: SharedStr::new("Point"),
                 args: utils::collections::array::Arr::from_vec(vec![]),
-            },
+            }
+            .at(Span::new_error()),
             "Point<int>",
             DefKind::Method,
             "length",
