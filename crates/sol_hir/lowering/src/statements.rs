@@ -1,5 +1,7 @@
-use ast::{AssignOperator, StatementKind as Syntax};
-use hir::{Block, ExpressionId, ExpressionKind, Statement, StatementKind};
+use std::collections::HashMap;
+
+use ast::{AssignOperator, FunctionKind, Generic, StatementKind as Syntax};
+use hir::{Block, BodyId, ExpressionId, ExpressionKind, Statement, StatementKind};
 use utils::{collections::array::Arr, span::Span};
 
 use crate::{LowerFaultKind, function::Lowerer};
@@ -38,9 +40,10 @@ impl Lowerer<'_, '_> {
             ids = rest;
         }
 
+        let hoisted = self.hoist(&body.statements);
         let statements: Vec<_> = ids
             .iter()
-            .filter_map(|statement| self.statement(*statement))
+            .filter_map(|statement| self.statement(*statement, &hoisted))
             .collect();
         let tail = tail.map(|value| self.expression(value));
 
@@ -54,7 +57,45 @@ impl Lowerer<'_, '_> {
         )
     }
 
-    fn statement(&mut self, id: ast::StatementId) -> Option<Statement> {
+    /// Declares the functions of a block before its statements are lowered, so all of it can call them
+    /// (GRAMMAR 4.5).
+    fn hoist(&mut self, statements: &[ast::StatementId]) -> HashMap<ast::StatementId, BodyId> {
+        let krate = self.cx.krate;
+        let mut hoisted = HashMap::new();
+        for id in statements {
+            let Ok(statement) = krate.statements().get(*id) else {
+                continue;
+            };
+            let Syntax::Function(function) = &statement.kind else {
+                continue;
+            };
+            let Ok(function) = krate.functions().get(*function) else {
+                continue;
+            };
+
+            let signature = &function.signature;
+            let generic = signature
+                .generics
+                .iter()
+                .any(|generic| matches!(generic, Generic::Type(_)));
+
+            if !matches!(signature.kind, FunctionKind::Normal) || generic {
+                continue;
+            }
+
+            let body = self.next_body_id();
+            let name = &signature.name;
+            self.bind_function(name.as_str(), body, name.span);
+            hoisted.insert(*id, body);
+        }
+        hoisted
+    }
+
+    fn statement(
+        &mut self,
+        id: ast::StatementId,
+        hoisted: &HashMap<ast::StatementId, BodyId>,
+    ) -> Option<Statement> {
         let krate = self.cx.krate;
         let statement = krate.statements().get(id).ok()?;
         let span = statement.span;
@@ -100,6 +141,12 @@ impl Lowerer<'_, '_> {
             Syntax::Return { value } => {
                 let value = value.map(|value| self.expression(value));
                 StatementKind::Expression(self.emit(ExpressionKind::Return(value), span))
+            }
+            Syntax::Function(function) if hoisted.contains_key(&id) => {
+                let function = krate.functions().get(*function).ok()?;
+                let body = hoisted[&id];
+                self.lower_nested(body, &function.signature, function.body);
+                StatementKind::Function(body)
             }
             Syntax::Function(_)
             | Syntax::Struct(_)

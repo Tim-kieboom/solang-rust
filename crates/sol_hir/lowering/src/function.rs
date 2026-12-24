@@ -46,6 +46,8 @@ pub(crate) struct Lowerer<'c, 'a> {
     /// while the alternatives after the first of an or-pattern are lowered: a name they bind is the local the
     /// first alternative bound
     pub(crate) reuse_bindings: bool,
+    /// the depth in `stack` of the innermost nested function: bodies from there on cannot read locals below it
+    pub(crate) barrier: usize,
 }
 
 impl<'c, 'a> Lowerer<'c, 'a> {
@@ -65,6 +67,7 @@ impl<'c, 'a> Lowerer<'c, 'a> {
             has_this: false,
             stack: Vec::new(),
             reuse_bindings: false,
+            barrier: 0,
         }
     }
 
@@ -88,6 +91,42 @@ impl<'c, 'a> Lowerer<'c, 'a> {
         span: Span,
         head: Vec<ast::GenericType>,
     ) -> Item {
+        let body = body.map(|body| (self.next_body_id(), body));
+        let function = self.function(signature, body, head);
+        Item {
+            def: self.owner,
+            span,
+            attributes: signature.attributes.clone(),
+            visibility: signature.visibility,
+            kind: ItemKind::Function(Box::new(function)),
+        }
+    }
+
+    /// A function that is not an item of a package: it is stored with the bodies of the owner around it.
+    pub(crate) fn lower_nested(
+        &mut self,
+        id: BodyId,
+        signature: &InnerFunctionSignature,
+        body: ast::BodyId,
+    ) {
+        let generics = std::mem::take(&mut self.generics);
+        let has_this = std::mem::replace(&mut self.has_this, false);
+        let barrier = std::mem::replace(&mut self.barrier, self.stack.len());
+
+        let function = self.function(signature, Some((id, body)), Vec::new());
+        self.cx.hir.insert_nested(id, function);
+
+        self.generics = generics;
+        self.has_this = has_this;
+        self.barrier = barrier;
+    }
+
+    fn function(
+        &mut self,
+        signature: &InnerFunctionSignature,
+        body: Option<(BodyId, ast::BodyId)>,
+        head: Vec<ast::GenericType>,
+    ) -> hir::Function {
         let generics = self.generics_of(
             head,
             &signature.lifetimes,
@@ -123,24 +162,18 @@ impl<'c, 'a> Lowerer<'c, 'a> {
                 r#type: self.lower_type(ty, signature.span),
             },
         };
-        let body = body.map(|body| self.function_body(signature, body));
+        let body = body.map(|(id, body)| self.function_body(id, signature, body));
 
-        Item {
-            def: self.owner,
-            span,
-            attributes: signature.attributes.clone(),
-            visibility: signature.visibility,
-            kind: ItemKind::Function(Box::new(hir::Function {
-                name: signature.name.clone(),
-                kind,
-                asyncness: signature.asyncness,
-                constness: ast::Constness::Runtime,
-                generics,
-                parameters,
-                return_type,
-                contracts,
-                body,
-            })),
+        hir::Function {
+            name: signature.name.clone(),
+            kind,
+            asyncness: signature.asyncness,
+            constness: ast::Constness::Runtime,
+            generics,
+            parameters,
+            return_type,
+            contracts,
+            body,
         }
     }
 
@@ -205,10 +238,10 @@ impl<'c, 'a> Lowerer<'c, 'a> {
     /// The body of the function: its parameters are locals, its value the block.
     fn function_body(
         &mut self,
+        id: BodyId,
         signature: &ast::InnerFunctionSignature,
         body: ast::BodyId,
     ) -> BodyId {
-        let id = self.next_body_id();
         let span = self.cx.krate.bodies().force_get(body).span;
         self.push_body(id, BodyKind::Function, span);
         self.declare_parameters(&signature.parameters);

@@ -24,6 +24,8 @@ pub enum Resolution {
     ThisValue,
     /// A generic parameter, by the owner of the generics and its position there.
     Generic { owner: DefId, index: u32 },
+    /// A function declared inside a body, named by the id of its own body (see [`Hir::nested`](crate::Hir)).
+    Nested(crate::BodyId),
     /// An item the compiler itself needs, which the prelude defines (see [`LanguageItem`]).
     Language(LanguageItem),
     /// The enum of an inferred variant (`.Some(x)`): it comes from the expected type, typeck fills it in.

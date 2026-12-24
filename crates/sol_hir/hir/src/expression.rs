@@ -198,9 +198,8 @@ pub enum StatementKind {
     },
     /// an expression statement; its value is dropped
     Expression(ExpressionId),
-    /// a function, type or constant declared inside the block. It is hoisted: the block only remembers it, the
-    /// item is a definition of its own.
-    Item(collect::DefId),
+    /// A function declared here, see [`Hir::nested`](crate::Hir).
+    Function(crate::BodyId),
 }
 
 #[derive(Debug, Clone, PartialEq)]

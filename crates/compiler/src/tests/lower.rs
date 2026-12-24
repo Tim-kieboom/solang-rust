@@ -213,9 +213,9 @@ fn an_ensures_condition_reads_result_and_the_parameters() {
 }
 
 #[test]
-fn an_item_declared_inside_a_body_is_not_lowered_yet() {
+fn a_generic_nested_function_is_not_lowered_yet() {
     assert_faults(
-        "f() {\n    inner() int => 1\n}",
+        "f() {\n    inner<T>(x T) T => x\n}",
         &[LowerFaultTag::NotYetLowered],
     );
 }

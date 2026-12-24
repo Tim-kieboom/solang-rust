@@ -440,12 +440,7 @@ impl Visualizer<'_> {
                 v.expression(*initializer);
             }
             StatementKind::Expression(expression) => v.expression(*expression),
-            StatementKind::Item(def) => {
-                let name = v.definition_name(*def);
-                v.write("/* item ");
-                v.write(&name);
-                v.write(" */");
-            }
+            StatementKind::Function(id) => v.nested(*id),
         });
     }
 

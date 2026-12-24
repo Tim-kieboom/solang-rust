@@ -222,6 +222,10 @@ impl Visualizer<'_> {
                     self.write(&format!("<generic {index} of {name}>"));
                 }
             },
+            Resolution::Nested(id) => match self.hir.nested(id) {
+                Some(function) => self.write(function.name.as_str()),
+                None => self.write("<missing function>"),
+            },
             Resolution::Language(item) => self.write(language_item_name(item)),
             Resolution::Expected => self.write("<expected>"),
             Resolution::Error => self.write("<unresolved>"),

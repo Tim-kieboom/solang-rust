@@ -3,7 +3,8 @@
 use std::collections::HashMap;
 
 use ast::Mutable;
-use hir::{BodyBuilder, CaptureSource, LabelId, LocalId, Resolution};
+use hir::{BodyBuilder, BodyId, CaptureSource, LabelId, LocalId, Resolution};
+use utils::span::Span;
 use vocab::Ident;
 
 use crate::{LowerFaultKind, function::Lowerer};
@@ -12,11 +13,25 @@ use crate::{LowerFaultKind, function::Lowerer};
 /// enclosing body waits, so the bodies form a stack.
 pub(crate) struct BodyState {
     pub(crate) builder: BodyBuilder,
-    scopes: Vec<HashMap<String, LocalId>>,
+    scopes: Vec<Scope>,
     pub(crate) captures: Vec<CaptureEntry>,
     pub(crate) targets: Vec<Target>,
     /// the parameters of a closure that are patterns: each is a hidden parameter, taken apart at the top of the body
     pub(crate) destructures: Vec<(hir::PatternId, LocalId)>,
+}
+
+/// What one block declares.
+#[derive(Default)]
+struct Scope {
+    locals: HashMap<String, LocalId>,
+    /// the functions declared in the block, visible in all of it
+    functions: HashMap<String, BodyId>,
+}
+
+/// What a name means in the scopes of one body.
+enum Found {
+    Local(LocalId),
+    Function(BodyId),
 }
 
 /// A variable of an enclosing body that this closure reads.
@@ -42,18 +57,18 @@ impl BodyState {
     pub(crate) fn new(builder: BodyBuilder) -> Self {
         Self {
             builder,
-            scopes: vec![HashMap::new()],
+            scopes: vec![Scope::default()],
             captures: Vec::new(),
             targets: Vec::new(),
             destructures: Vec::new(),
         }
     }
 
-    fn find_local(&self, name: &str) -> Option<LocalId> {
-        self.scopes
-            .iter()
-            .rev()
-            .find_map(|scope| scope.get(name).copied())
+    fn find(&self, name: &str) -> Option<Found> {
+        self.scopes.iter().rev().find_map(|scope| {
+            let local = scope.locals.get(name).copied().map(Found::Local);
+            local.or_else(|| scope.functions.get(name).copied().map(Found::Function))
+        })
     }
 }
 
@@ -63,7 +78,7 @@ impl Lowerer<'_, '_> {
     }
 
     pub(crate) fn enter_scope(&mut self) {
-        self.top().scopes.push(HashMap::new());
+        self.top().scopes.push(Scope::default());
     }
 
     pub(crate) fn leave_scope(&mut self) {
@@ -86,7 +101,7 @@ impl Lowerer<'_, '_> {
                 .top()
                 .scopes
                 .last()
-                .and_then(|scope| scope.get(name.as_str()))
+                .and_then(|scope| scope.locals.get(name.as_str()))
         {
             return *local;
         }
@@ -96,9 +111,22 @@ impl Lowerer<'_, '_> {
     }
 
     /// Makes `name` mean `local` in the current scope.
-    pub(crate) fn bind(&mut self, name: &str, local: LocalId, span: utils::span::Span) {
+    pub(crate) fn bind(&mut self, name: &str, local: LocalId, span: Span) {
         let scope = self.top().scopes.last_mut().expect("a scope");
-        let repeated = scope.insert(name.to_owned(), local).is_some();
+        let repeated = scope.locals.insert(name.to_owned(), local).is_some()
+            || scope.functions.contains_key(name);
+        self.check_repeated(repeated, name, span);
+    }
+
+    /// Makes `name` mean the nested function `id` in the current scope.
+    pub(crate) fn bind_function(&mut self, name: &str, id: BodyId, span: Span) {
+        let scope = self.top().scopes.last_mut().expect("a scope");
+        let repeated = scope.functions.insert(name.to_owned(), id).is_some()
+            || scope.locals.contains_key(name);
+        self.check_repeated(repeated, name, span);
+    }
+
+    fn check_repeated(&mut self, repeated: bool, name: &str, span: Span) {
         if repeated && name != "_" {
             self.cx
                 .fault(LowerFaultKind::ShadowedName { name: name.into() }, span);
@@ -106,7 +134,7 @@ impl Lowerer<'_, '_> {
     }
 
     /// A local that no name of the source refers to (the iterator of a `for`).
-    pub(crate) fn declare_hidden(&mut self, name: &str, span: utils::span::Span) -> LocalId {
+    pub(crate) fn declare_hidden(&mut self, name: &str, span: Span) -> LocalId {
         let ident = Ident {
             span,
             str: utils::collections::shared_str::SharedStr::new(name),
@@ -114,24 +142,26 @@ impl Lowerer<'_, '_> {
         self.top().builder.local(ident, Mutable::Mut)
     }
 
-    /// A variable the name means: a local of this body, or one of an enclosing body (a capture).
-    pub(crate) fn variable(&mut self, name: &str) -> Option<Resolution> {
+    /// What the name means in the bodies being lowered: a local of this body, one of an enclosing body (a
+    /// capture), or a nested function. A nested function cannot read the locals around it.
+    pub(crate) fn variable(&mut self, name: &str, span: Span) -> Option<Resolution> {
         let depth = self.stack.len() - 1;
-        self.variable_in(depth, name)
+        self.variable_in(depth, name, span)
     }
 
-    fn variable_in(&mut self, depth: usize, name: &str) -> Option<Resolution> {
-        if let Some(local) = self.stack[depth].find_local(name) {
-            return Some(Resolution::Local(local));
-        }
-        if depth == 0 {
-            return None;
+    fn variable_in(&mut self, depth: usize, name: &str, span: Span) -> Option<Resolution> {
+        match self.stack[depth].find(name) {
+            Some(Found::Local(local)) => return Some(Resolution::Local(local)),
+            Some(Found::Function(id)) => return Some(Resolution::Nested(id)),
+            None if depth == 0 => return None,
+            None if depth == self.barrier => return self.outer_function(depth, name, span),
+            None => (),
         }
 
-        let source = match self.variable_in(depth - 1, name)? {
+        let source = match self.variable_in(depth - 1, name, span)? {
             Resolution::Local(local) => CaptureSource::Local(local),
             Resolution::Capture(index) => CaptureSource::Capture(index),
-            _ => return None,
+            other => return Some(other),
         };
         let captures = &mut self.stack[depth].captures;
         let index = match captures.iter().position(|entry| entry.name == name) {
@@ -145,5 +175,23 @@ impl Lowerer<'_, '_> {
             }
         };
         Some(Resolution::Capture(index as u32))
+    }
+
+    /// The name looked up outside the nested function that starts at `depth`: only functions are usable there.
+    fn outer_function(&mut self, depth: usize, name: &str, span: Span) -> Option<Resolution> {
+        let found = self.stack[..depth]
+            .iter()
+            .rev()
+            .find_map(|state| state.find(name))?;
+        match found {
+            Found::Function(id) => Some(Resolution::Nested(id)),
+            Found::Local(_) => {
+                self.cx.fault_once(
+                    LowerFaultKind::LocalFromOuterFunction { name: name.into() },
+                    span,
+                );
+                Some(Resolution::Error)
+            }
+        }
     }
 }

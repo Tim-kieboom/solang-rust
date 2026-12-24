@@ -2,7 +2,7 @@ use ast::{AliasKind, Constness, ParameterThis, Semantics, ThisType, ViewKind, Vi
 use collect::DefId;
 
 use crate::{
-    Alias, Enum, Function, FunctionKind, Generics, Global, Implementation, Item, ItemKind,
+    Alias, BodyId, Enum, Function, FunctionKind, Generics, Global, Implementation, Item, ItemKind,
     Parameter, Struct, Trait, VariantShape,
     visualize::{Visualizer, write_visibility},
 };
@@ -34,6 +34,14 @@ impl Visualizer<'_> {
             }
         }
         self.flush_note();
+    }
+
+    /// A function declared inside a body.
+    pub(super) fn nested(&mut self, id: BodyId) {
+        match self.hir.nested(id) {
+            Some(function) => self.function(function, Outer::None),
+            None => self.write("<missing function>"),
+        }
     }
 
     /// `outer` is how the function is written in a trait or impl: without its receiver type.

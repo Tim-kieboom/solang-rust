@@ -331,18 +331,19 @@ impl Lowerer<'_, '_> {
     /// `name` read as a variable or an item: `Binding`, and the shorthand `name:` of a tuple.
     fn read_name(&mut self, name: &Ident) -> ExpressionId {
         let span = name.span;
-        let path = match self.variable_or_this(name.as_str()) {
+        let path = match self.variable_or_this(name) {
             Some(resolution) => Path::new(resolution, span),
             None => self.names_path(std::slice::from_ref(name), span),
         };
         self.emit(ExpressionKind::Path(path), span)
     }
 
-    fn variable_or_this(&mut self, name: &str) -> Option<Resolution> {
+    fn variable_or_this(&mut self, ident: &Ident) -> Option<Resolution> {
+        let name = ident.as_str();
         if name == "this" && self.has_this {
             return Some(Resolution::ThisValue);
         }
-        self.variable(name)
+        self.variable(name, ident.span)
     }
 
     fn binding(&mut self, pattern: &ast::VariablePattern, span: Span) -> ExpressionId {
@@ -355,7 +356,7 @@ impl Lowerer<'_, '_> {
     /// The names of `a.b.c` when it is a chain of names that starts with something that is not a variable: a path.
     fn path_chain(&mut self, id: ast::ExpressionId) -> Option<Vec<Ident>> {
         let names = self.flatten(id)?;
-        let first = names.first()?.as_str();
+        let first = names.first()?;
         if self.variable_or_this(first).is_some() {
             return None;
         }
@@ -441,7 +442,7 @@ impl Lowerer<'_, '_> {
     ) -> ExpressionId {
         let single = names.len() == 1;
         let variable = if single {
-            self.variable_or_this(names[0].as_str())
+            self.variable_or_this(&names[0])
         } else {
             None
         };
@@ -695,7 +696,7 @@ impl Lowerer<'_, '_> {
         self.push_body(id, hir::BodyKind::Closure, span);
         // a weak capture is a capture even when the body does not read the name
         for name in spec.weak {
-            self.variable(name.as_str());
+            self.variable(name.as_str(), name.span);
         }
         let value = build(self);
         let value = self.destructure_parameters(value, span);

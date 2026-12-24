@@ -50,6 +50,17 @@ impl<'a> Context<'a> {
         self.faults.push(LowerFault::new_error(kind, span));
     }
 
+    /// A fault that a second look at the same name must not repeat.
+    pub(crate) fn fault_once(&mut self, kind: LowerFaultKind, span: Span) {
+        let repeated = self
+            .faults
+            .iter()
+            .any(|fault| fault.kind == kind && fault.span == span);
+        if !repeated {
+            self.fault(kind, span);
+        }
+    }
+
     pub(crate) fn finish(self) -> (Hir, Vec<LowerFault>) {
         (self.hir, self.faults)
     }
