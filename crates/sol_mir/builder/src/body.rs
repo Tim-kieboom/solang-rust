@@ -329,24 +329,57 @@ impl<'a> Builder<'a> {
     pub(crate) fn operands(&mut self, ids: &[ExpressionId]) -> Lowered<Vec<Operand>> {
         let mut operands = Vec::with_capacity(ids.len());
         for (position, id) in ids.iter().enumerate() {
-            let mut operand = self.operand(*id)?;
-            let reads_place = matches!(
-                self.source.expression(*id).kind,
-                ExpressionKind::Local(_)
-                    | ExpressionKind::This
-                    | ExpressionKind::Field { .. }
-                    | ExpressionKind::Dereference(_)
-            );
-            if reads_place && ids[position + 1..].iter().any(|id| self.may_write(*id)) {
-                let r#type = self.source.expression(*id).r#type;
-                let temporary = Place::local(self.temporary(r#type));
-                let span = self.source.expression(*id).span;
-                self.assign(temporary.clone(), Rvalue::Use(operand), span);
-                operand = Operand::Copy(temporary);
-            }
-            operands.push(operand);
+            operands.push(self.operand_before(*id, &ids[position + 1..])?);
         }
         Ok(operands)
+    }
+
+    /// The value of `id`, which what is evaluated after it, `later`, cannot change.
+    fn operand_before(&mut self, id: ExpressionId, later: &[ExpressionId]) -> Lowered<Operand> {
+        let operand = self.operand(id)?;
+        let source = self.source.expression(id);
+        let reads_place = matches!(
+            source.kind,
+            ExpressionKind::Local(_)
+                | ExpressionKind::This
+                | ExpressionKind::Field { .. }
+                | ExpressionKind::Dereference(_)
+        );
+        if !reads_place || !later.iter().any(|id| self.may_write(*id)) {
+            return Ok(operand);
+        }
+        let temporary = Place::local(self.temporary(source.r#type));
+        self.assign(temporary.clone(), Rvalue::Use(operand), source.span);
+        Ok(Operand::Copy(temporary))
+    }
+
+    /// `left = right`: the value first, then the place, then one write.
+    fn assignment(&mut self, left: ExpressionId, right: ExpressionId, span: Span) -> Lowered<()> {
+        // a value that one statement writes, into a place that takes none to find, needs no temporary
+        if !self.may_write(left) && !self.writes_in_steps(right) {
+            let place = self.place_of(left)?;
+            return self.write_into(place, right);
+        }
+        let value = self.operand_before(right, &[left])?;
+        let place = self.place_of(left)?;
+        self.assign(place, Rvalue::Use(value), span);
+        Ok(())
+    }
+
+    /// Whether [`Builder::write_into`] writes the value of `id` from a call or from more than one block.
+    fn writes_in_steps(&self, id: ExpressionId) -> bool {
+        matches!(
+            self.source.expression(id).kind,
+            ExpressionKind::Call { .. }
+                | ExpressionKind::If { .. }
+                | ExpressionKind::Match { .. }
+                | ExpressionKind::Loop { .. }
+                | ExpressionKind::Block { .. }
+                | ExpressionKind::Binary {
+                    operator: BinaryOperatorKind::LogicalAnd | BinaryOperatorKind::LogicalOr,
+                    ..
+                }
+        )
     }
 
     /// Whether evaluating `id` may change a local that was there before it.
@@ -393,17 +426,14 @@ impl<'a> Builder<'a> {
         let source = self.source;
         let span = self.checked(id)?.span;
         match &source.expression(id).kind {
-            ExpressionKind::Assign { left, right } => {
-                let place = self.place_of(*left)?;
-                self.write_into(place, *right)?;
-            }
+            ExpressionKind::Assign { left, right } => self.assignment(*left, *right, span)?,
             ExpressionKind::AssignOperator {
                 operator,
                 left,
                 right,
                 ..
             } => {
-                let value = self.operand(*right)?;
+                let value = self.operand_before(*right, &[*left])?;
                 let place = self.place_of(*left)?;
                 let r#type = source.expression(*left).r#type;
                 let current = Operand::Copy(place.clone());

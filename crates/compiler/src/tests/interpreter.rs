@@ -690,3 +690,26 @@ fn a_slice_reference_has_one_type_however_it_is_written() {
         Value::Uint(2),
     );
 }
+
+#[test]
+fn an_assignment_reads_its_value_before_it_evaluates_the_place() {
+    // the place calls a function that changes what the value reads
+    let bump = "bump(r &mut int) &mut int {\n    *r += 1\n    r\n}\n";
+    for (assignment, expected) in [
+        ("*bump(&mut y) = y", 1),
+        ("*bump(&mut y) += y", 3),
+        ("*bump(&mut y) = y + 10", 11),
+        ("*bump(&mut y) += y * 10", 12),
+    ] {
+        let source = format!("{bump}f() int {{\n    mut y := 1\n    {assignment}\n    y\n}}");
+        returns(&source, Value::Int(expected));
+    }
+}
+
+#[test]
+fn a_value_that_never_ends_leaves_the_function_from_an_operator() {
+    returns(
+        "f() int {\n    x := 1 + { return 2 }\n    x\n}",
+        Value::Int(2),
+    );
+}

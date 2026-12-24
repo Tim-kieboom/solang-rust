@@ -1105,3 +1105,53 @@ f() int => again()"#,
 "#,
     );
 }
+
+#[test]
+fn an_assignment_writes_its_place_once_and_after_the_whole_value() {
+    // a call or a branch writes a temporary: its own arguments and conditions may still read the place
+    assert_mir(
+        r#"same(r &int) int => *r
+f(mut x int, c bool) {
+    x = same(&x)
+    x = if c { x } else { 0 }
+}"#,
+        r#"'same: {
+    _0 int
+    _1 &int                                 // r
+    bb0: {
+        _0 = *_1
+        return
+    }
+}
+'f: {
+    _0 none
+    mut _1 int                              // x
+    _2 bool                                 // c
+    _3 int
+    _4 &int
+    _5 int
+    bb0: {
+        _4 = &_1
+        _3 = same(_4) -> bb1
+    }
+    bb1: {
+        _1 = _3
+        switch _2 { false => bb3, _ => bb2 }
+    }
+    bb2: {
+        _5 = _1
+        goto bb4
+    }
+    bb3: {
+        _5 = 0int
+        goto bb4
+    }
+    bb4: {
+        _1 = _5
+        _0 = ()
+        return
+    }
+}
+"#,
+    );
+}

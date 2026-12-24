@@ -44,6 +44,8 @@ Each slice ends with a running program and tests. The parser grows when a slice 
 
   Until traits work (slice 2) printing is temporary (decided with the user): `println(text &str)` and `printInt(value int)`, which ends no line; `println(value impl Display)` comes back then, and `print` and `eprintln` stay stubs. `printInt` writes one digit per call of itself with a `match` for the digit, not the `[20]u8` buffer of the pipeline plan, which would need arrays, indexing and integer conversions first.
 
+- [ ] **Code review 2, what is left** (`docs/review.md`): M3 (scopes and drops in the MIR) and Y3 (inference variables that hold structure), both before slice 2; Y4, M5, I6, I7, I1; the findings under "Smaller"; and the tests it lists as missing.
+
 ### Slice 2: traits and operators
 - [ ] `impl` blocks, trait definitions with default bodies, generic parameters and bounds
 - [ ] Trait resolution; operators through impls (the builtin path stays as the fast path)
@@ -121,6 +123,9 @@ Add them here as they come up; each one leaves as an O-decision in GRAMMAR.md (a
 - GRAMMAR 5.21 does not say whether a reference (`&i32`, `&mut Point`) may be in a foreign signature. Typeck reports `NotYetSupported` for it, and `NotFfiSafe` for text and arrays that own memory.
 - GRAMMAR 5.15 and 5.33 do not say what an integer `**` with a negative exponent is (`2 ** -1`): a panic, a compile fault when constant, or no operator for a signed exponent? The interpreter does not run it (`NotSupported`), and the MIR checks it as an overflow.
 - **Layout** (decided with the user): fields may be reordered, a compiler-chosen enum tag is the smallest that fits, and a primitive is aligned to its size. GRAMMAR 5.31 leaves layout unspecified, so it needs no change unless it wants to promise the tag size.
+- **Assignment order** (decided with the user): `place = value` and `place op= value` evaluate the value first, then the place, then write once, so `*bump(&mut y) += y` reads `y` before `bump` runs. Built in MIR; GRAMMAR 4.2 and 5.30 should say so.
+- GRAMMAR 5.15 names only `MIN / -1` as a panic. Does `MIN % -1` panic too? The MIR checks it.
+- What does `return` inside a parameter default mean, and may a default read `this` (GRAMMAR 5.38 says "parameters declared before it")? Neither is built.
 - **Formatter and sinks (decided with the user, not yet in GRAMMAR or PRELUDE.md).** One formatting path for strings, files and the console:
   - `pub type FmtError := distinct none` only means "stop"; anyone may construct it. The sink keeps its own real error.
   - `pub trait Sink { write(&mut this, text &str) Res<none, FmtError> }`, `pub struct Formatter&(sink &mut dyn Sink)` (one concrete type), `Display` and `Debug` have `fmt(&this, f &mut Formatter) Res<none, FmtError>`.
