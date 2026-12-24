@@ -3,6 +3,7 @@
 
 mod body;
 mod item;
+mod shape;
 mod table;
 #[cfg(test)]
 mod tests;
@@ -11,5 +12,6 @@ pub mod visualize;
 
 pub use body::*;
 pub use item::*;
+pub use shape::*;
 pub use table::*;
 pub use types::*;

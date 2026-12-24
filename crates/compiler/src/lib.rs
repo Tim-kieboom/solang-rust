@@ -48,6 +48,13 @@ pub struct Compiler {
     data: VecMap<CrateId, CrateData>,
 }
 
+/// A monomorphized program and the layouts of its types.
+#[derive(Debug)]
+struct Concrete {
+    program: mono::Program,
+    layouts: layout::CrateLayouts,
+}
+
 /// What the compiler keeps of one crate, next to its `DefMap` (in [`Crates`], which the resolver needs by name)
 /// and its syntax tree (in the [`AstContext`]). The per-item queries of the later slices (`typeOf`, `hir`, ..) go
 /// here.
@@ -59,6 +66,8 @@ pub struct CrateData {
     thir: Option<thir::Thir>,
     mir: Option<mir::Mir>,
     layouts: Option<layout::CrateLayouts>,
+    /// what `main` reaches, of a crate that compiled without faults
+    concrete: Option<Concrete>,
 }
 
 impl CrateData {
@@ -148,26 +157,48 @@ impl Compiler {
         krate: CrateId,
         output: &mut dyn std::io::Write,
     ) -> Option<Result<(), RunError>> {
-        let map = self.crates.get(krate)?;
-        let root = map.root_package()?;
-        let main = *map.named(root, Namespace::Value, "main").first()?;
-        let crates = self
-            .data
-            .values()
-            .map(|data| {
-                Some(interpreter::Unit {
-                    mir: data.mir()?,
-                    items: data.thir()?,
-                    layouts: data.layouts()?,
-                })
-            })
-            .collect::<Option<Vec<_>>>()?;
+        let concrete = self.data.get(krate)?.concrete.as_ref()?;
         let program = interpreter::Program {
-            crates,
+            program: &concrete.program,
+            layouts: &concrete.layouts,
             target: self.target,
             step_limit: self.step_limit,
         };
-        Some(interpreter::run(program, main, output).map(|_| ()))
+        Some(interpreter::run(program, output).map(|_| ()))
+    }
+
+    /// The `main` of the root package of `krate`.
+    fn main_of(&self, krate: CrateId) -> Option<collect::DefId> {
+        let map = self.crates.get(krate)?;
+        let root = map.root_package()?;
+        map.named(root, Namespace::Value, "main").first().copied()
+    }
+
+    /// The program that `main` of `krate` reaches, with the layouts of its types. `None` without a `main`.
+    fn monomorphize(&mut self, krate: CrateId) -> Option<Concrete> {
+        let main = self.main_of(krate)?;
+        let sources = self
+            .data
+            .values()
+            .map(|data| {
+                Some(mono::Source {
+                    mir: data.mir()?,
+                    thir: data.thir()?,
+                })
+            })
+            .collect::<Option<Vec<_>>>()?;
+        let program = match mono::monomorphize(&sources, &self.crates, main) {
+            Ok(program) => program,
+            Err(fault) => {
+                self.faults.push(fault.into());
+                return None;
+            }
+        };
+        let (layouts, faults) =
+            layout::lay_out_types(&program, program.types(), &self.crates, self.target);
+        self.faults
+            .extend(faults.into_iter().map(CompileFault::from));
+        Some(Concrete { program, layouts })
     }
 
     /// What `krate` attached to the types it does not own (see [`Attached`]), once the crate was compiled.
@@ -251,8 +282,16 @@ impl Compiler {
                 thir: Some(thir),
                 mir: Some(mir),
                 layouts: Some(layouts),
+                concrete: None,
             },
         );
+        // only a program without faults is run, and only that one has to be concrete
+        if self.faults.len() == before && name != standard::STANDARD_NAME {
+            let concrete = self.monomorphize(krate);
+            if let Some(data) = self.data.get_mut(krate) {
+                data.concrete = concrete;
+            }
+        }
         Ok(krate)
     }
 

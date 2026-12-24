@@ -4,17 +4,17 @@
 
 use std::{collections::HashMap, io::Write};
 
-use ast::{AliasKind, ArrayKind};
-use collect::DefId;
+use ast::ArrayKind;
 use layout::Layout;
 use mir::{
-    BlockId, Body, Constant, ConstantKind, LocalId, Operand, Place, Projection, Rvalue,
-    StatementKind, SwitchCase, TerminatorKind,
+    BlockId, Body, Constant, ConstantKind, FunctionRef, LocalId, Operand, Place, Projection,
+    Rvalue, StatementKind, SwitchCase, TerminatorKind,
 };
-use thir::{Item, Signature, Type, TypeId};
+use mono::Foreign;
+use thir::{Shape, Shapes, Type, TypeId};
 use vocab::{InternalType, Literal, NumberValue, PointerWidth, StringKind};
 
-use crate::{Program, RunError, Unit, Value, host, operator};
+use crate::{Program, RunError, Value, host, operator};
 
 /// The calls that may be open at once.
 const MAX_DEPTH: usize = 1 << 16;
@@ -36,8 +36,6 @@ pub(crate) struct Machine<'a, 'o> {
 
 /// One call that is running.
 struct Frame<'a> {
-    /// the crate of the function, which the types of the body are of
-    unit: Unit<'a>,
     body: &'a Body,
     block: BlockId,
     /// where each local starts, in the order of the locals
@@ -74,9 +72,9 @@ impl<'a, 'o> Machine<'a, 'o> {
         }
     }
 
-    pub(crate) fn run(mut self, function: DefId) -> Result<Value, RunError> {
+    pub(crate) fn run(mut self) -> Result<Value, RunError> {
         self.check_foreign()?;
-        self.enter(function, &[], None)?;
+        self.enter(self.program.program.entry(), &[], None)?;
         for _ in 0..self.program.step_limit {
             if let Some(result) = self.step()? {
                 return Ok(result);
@@ -87,30 +85,19 @@ impl<'a, 'o> Machine<'a, 'o> {
 
     /// Every `extern "C"` declaration names a function of the host, with its signature.
     fn check_foreign(&self) -> Result<(), RunError> {
-        for &unit in &self.program.crates {
-            for (_, item) in unit.items.items() {
-                if let Item::Function(signature) = item
-                    && let Some(foreign) = &signature.foreign
-                {
-                    self.check_signature(unit, signature, &foreign.symbol)?;
-                }
-            }
+        for foreign in self.program.program.foreign_functions() {
+            self.check_signature(foreign)?;
         }
         Ok(())
     }
 
-    fn check_signature(
-        &self,
-        unit: Unit<'a>,
-        signature: &Signature,
-        symbol: &str,
-    ) -> Result<(), RunError> {
-        let function = host::function(symbol)?;
+    fn check_signature(&self, foreign: &Foreign) -> Result<(), RunError> {
+        let function = host::function(&foreign.symbol)?;
         let target = self.program.target;
-        let declared = signature.parameters.iter().map(|parameter| {
-            match unit.mir.types().get(parameter.r#type) {
+        let declared = foreign.parameters.iter().map(|parameter| {
+            match self.program.program.types().get(*parameter) {
                 Type::RawPointer(_) => Ok(host::Kind::BytePointer),
-                _ => self.kind_in(unit, parameter.r#type).map(host::Kind::Number),
+                _ => self.kind(*parameter).map(host::Kind::Number),
             }
         });
         let expected = function.parameters.iter().map(|parameter| match parameter {
@@ -118,9 +105,9 @@ impl<'a, 'o> Machine<'a, 'o> {
             host::Kind::BytePointer => host::Kind::BytePointer,
         });
         let declared = declared.collect::<Result<Vec<_>, _>>()?;
-        let result = self.kind_in(unit, signature.return_type)?;
+        let result = self.kind(foreign.return_type)?;
         if !expected.eq(declared) || result != target.fixed_width(function.result) {
-            return Err(RunError::ForeignSignature(symbol.into()));
+            return Err(RunError::ForeignSignature(foreign.symbol.clone()));
         }
         Ok(())
     }
@@ -165,14 +152,14 @@ impl<'a, 'o> Machine<'a, 'o> {
                     destination: self.slot(destination)?,
                     target: *target,
                 };
-                match self.foreign(*function) {
-                    Some(signature) => self.host_call(signature, arguments, resume)?,
+                match self.program.program.foreign(function.function) {
+                    Some(foreign) => self.host_call(foreign, arguments, resume)?,
                     None => {
                         let arguments = arguments
                             .iter()
                             .map(|argument| self.operand(argument))
                             .collect::<Result<Vec<_>, _>>()?;
-                        self.enter(*function, &arguments, Some(resume))?;
+                        self.enter(function, &arguments, Some(resume))?;
                     }
                 }
             }
@@ -206,11 +193,6 @@ impl<'a, 'o> Machine<'a, 'o> {
             .ok_or(RunError::NotSupported("running without a call"))
     }
 
-    /// The crate of the innermost call.
-    fn unit(&self) -> Result<Unit<'a>, RunError> {
-        Ok(self.frame()?.unit)
-    }
-
     fn jump(&mut self, target: BlockId) -> Result<(), RunError> {
         if let Some(frame) = self.frames.last_mut() {
             frame.block = target;
@@ -221,21 +203,18 @@ impl<'a, 'o> Machine<'a, 'o> {
     /// Starts a call: makes room for the locals and writes the arguments into the parameters.
     fn enter(
         &mut self,
-        function: DefId,
+        function: &FunctionRef,
         arguments: &[Vec<u8>],
         resume: Option<Resume>,
     ) -> Result<(), RunError> {
         if self.frames.len() >= MAX_DEPTH {
             return Err(RunError::StackOverflow);
         }
-        let unit = self
+        let body = self
             .program
-            .crates
-            .iter()
-            .find(|unit| unit.mir.krate() == function.krate())
-            .copied()
-            .ok_or(RunError::NoBody(function))?;
-        let body = unit.mir.body(function).ok_or(RunError::NoBody(function))?;
+            .program
+            .body(function)
+            .ok_or(RunError::NoBody(function.function))?;
         if body.parameters().len() != arguments.len() {
             return Err(RunError::NotSupported("running a function with parameters"));
         }
@@ -246,10 +225,7 @@ impl<'a, 'o> Machine<'a, 'o> {
         let mark = self.memory.len();
         let mut locals = Vec::new();
         for (id, local) in body.locals() {
-            let layout = unit
-                .layouts
-                .of(local.r#type)
-                .ok_or(RunError::NotSupported("a type without a layout"))?;
+            let layout = self.layout(local.r#type)?;
             let address = (self.memory.len() as u64).next_multiple_of(layout.align);
             let end = address
                 .checked_add(layout.size)
@@ -260,7 +236,6 @@ impl<'a, 'o> Machine<'a, 'o> {
             locals.push((id, address));
         }
         self.frames.push(Frame {
-            unit,
             body,
             block: entry,
             locals,
@@ -275,29 +250,13 @@ impl<'a, 'o> Machine<'a, 'o> {
         Ok(())
     }
 
-    /// The signature of `function`, when it is not written in sol.
-    fn foreign(&self, function: DefId) -> Option<&'a Signature> {
-        let unit = self
-            .program
-            .crates
-            .iter()
-            .find(|unit| unit.mir.krate() == function.krate())?;
-        match unit.items.item(function)? {
-            Item::Function(signature) if signature.foreign.is_some() => Some(signature),
-            _ => None,
-        }
-    }
-
-    /// Calls the host function with the symbol of `signature` and goes on in the caller.
+    /// Calls the host function with the symbol of `foreign` and goes on in the caller.
     fn host_call(
         &mut self,
-        signature: &Signature,
+        foreign: &Foreign,
         arguments: &[Operand],
         resume: Resume,
     ) -> Result<(), RunError> {
-        let Some(foreign) = &signature.foreign else {
-            return Err(RunError::NotSupported("a host call of a function of sol"));
-        };
         let function = host::function(&foreign.symbol)?;
         let mut values = Vec::with_capacity(arguments.len());
         for argument in arguments {
@@ -329,14 +288,14 @@ impl<'a, 'o> Machine<'a, 'o> {
 
     /// Ends the innermost call and hands its result to the caller.
     fn leave(&mut self) -> Result<Option<Value>, RunError> {
-        let Frame { body, unit, .. } = *self.frame()?;
+        let body = self.frame()?.body;
         let slot = self.slot(&Place::local(body.return_local()))?;
         let result = self.load(slot)?;
         let Some(frame) = self.frames.pop() else {
             return Err(RunError::NotSupported("returning without a call"));
         };
         let Some(resume) = frame.resume else {
-            return self.result(unit, slot.r#type, &result).map(Some);
+            return self.result(slot.r#type, &result).map(Some);
         };
         self.memory.truncate(frame.mark);
 
@@ -351,9 +310,9 @@ impl<'a, 'o> Machine<'a, 'o> {
     }
 
     /// What the function that is run returns, as the caller of the interpreter sees it.
-    fn result(&self, unit: Unit<'a>, r#type: TypeId, bytes: &[u8]) -> Result<Value, RunError> {
-        if !is_text(unit, r#type) {
-            return decode(self.kind_in(unit, r#type)?, little_endian(bytes));
+    fn result(&self, r#type: TypeId, bytes: &[u8]) -> Result<Value, RunError> {
+        if !is_text(self.program.program, r#type) {
+            return decode(self.kind(r#type)?, little_endian(bytes));
         }
         let (address, length) = bytes.split_at(bytes.len() / 2);
         let text = self.bytes(word(address)?, word(length)?)?;
@@ -386,26 +345,27 @@ impl<'a, 'o> Machine<'a, 'o> {
 
     /// The field of the struct in `slot`.
     fn field(&self, slot: Slot, index: usize) -> Result<Slot, RunError> {
-        let Type::Named { def, .. } = self.unit()?.mir.types().get(slot.r#type) else {
+        let Some(Shape::Struct(fields)) = self.shape(slot.r#type) else {
             return Err(RunError::NotSupported("a field of this value"));
         };
-        let Some(Item::Struct(structure)) = self.unit()?.items.shape(*def) else {
-            return Err(RunError::NotSupported("a field of this value"));
-        };
-        let field = structure.fields.get(index);
         let offset = self.layout(slot.r#type)?.offsets.get(index);
-        let (Some(field), Some(offset)) = (field, offset) else {
+        let (Some(field), Some(offset)) = (fields.get(index), offset) else {
             return Err(RunError::NotSupported("a field that is not there"));
         };
         Ok(Slot {
             address: slot.address + offset,
-            r#type: field.r#type,
+            r#type: *field,
         })
+    }
+
+    /// What the named type `r#type` holds.
+    fn shape(&self, r#type: TypeId) -> Option<Shape> {
+        shape_in(self.program.program, r#type)
     }
 
     /// What the pointer in `slot` points at.
     fn dereference(&self, slot: Slot) -> Result<Slot, RunError> {
-        let r#type = match self.unit()?.mir.types().get(slot.r#type) {
+        let r#type = match self.program.program.types().get(slot.r#type) {
             Type::Reference { inner, .. } | Type::Pointer(inner) => *inner,
             _ => return Err(RunError::NotSupported("dereferencing this value")),
         };
@@ -418,7 +378,7 @@ impl<'a, 'o> Machine<'a, 'o> {
     }
 
     fn layout(&self, r#type: TypeId) -> Result<&'a Layout, RunError> {
-        self.unit()?
+        self.program
             .layouts
             .of(r#type)
             .ok_or(RunError::NotSupported("a type without a layout"))
@@ -432,17 +392,13 @@ impl<'a, 'o> Machine<'a, 'o> {
         }
     }
 
-    /// The type of a value without parts, a type of the innermost call.
+    /// The type of a value without parts.
     fn kind(&self, r#type: TypeId) -> Result<InternalType, RunError> {
-        self.kind_in(self.unit()?, r#type)
-    }
-
-    fn kind_in(&self, unit: Unit<'a>, r#type: TypeId) -> Result<InternalType, RunError> {
-        match unit.mir.types().get(r#type) {
+        match self.program.program.types().get(r#type) {
             Type::Primitive(primitive) => Ok(self.program.target.fixed_width(*primitive)),
             // a `distinct` number, as the C types are, is read as what it holds
-            Type::Named { def, .. } => match unit.items.shape(*def) {
-                Some(Item::Alias(alias)) => self.kind_in(unit, alias.r#type),
+            Type::Named { .. } => match self.shape(r#type) {
+                Some(Shape::Distinct(inner)) => self.kind(inner),
                 _ => Err(RunError::NotSupported("a value with parts")),
             },
             _ => Err(RunError::NotSupported("a value with parts")),
@@ -482,7 +438,8 @@ impl<'a, 'o> Machine<'a, 'o> {
         match &constant.kind {
             ConstantKind::Unit => Ok(Vec::new()),
             ConstantKind::Literal(Literal::String(literal))
-                if literal.kind == StringKind::Plain && is_text(self.unit()?, constant.r#type) =>
+                if literal.kind == StringKind::Plain
+                    && is_text(self.program.program, constant.r#type) =>
             {
                 let text: &str = &literal.str;
                 let address = self.literal_address(text)?;
@@ -592,7 +549,7 @@ impl<'a, 'o> Machine<'a, 'o> {
 
     /// The type `r#type` of the crate that is running.
     fn type_of(&self, r#type: TypeId) -> Result<&'a Type, RunError> {
-        Ok(self.unit()?.mir.types().get(r#type))
+        Ok(self.program.program.types().get(r#type))
     }
 
     /// The address of `place`, as a value of the reference type `r#type`.
@@ -656,27 +613,32 @@ fn bytes_at<'m>(
         .ok_or(RunError::NotSupported("a reference to memory that is gone"))
 }
 
+/// What the named type `r#type` of the program holds.
+fn shape_in(program: &mono::Program, r#type: TypeId) -> Option<Shape> {
+    let Type::Named { def, arguments } = program.types().get(r#type) else {
+        return None;
+    };
+    let arguments: Box<[_]> = arguments.iter().copied().collect();
+    program.shape_of(*def, &arguments)
+}
+
 /// Whether `r#type` is `&str`: a reference to a `distinct []u8`.
-fn is_text(unit: Unit<'_>, r#type: TypeId) -> bool {
-    let types = unit.mir.types();
+fn is_text(program: &mono::Program, r#type: TypeId) -> bool {
+    let types = program.types();
     let Type::Reference { inner, .. } = types.get(r#type) else {
         return false;
     };
-    let Type::Named { def, .. } = types.get(*inner) else {
-        return false;
-    };
-    let Some(Item::Alias(alias)) = unit.items.shape(*def) else {
+    let Some(Shape::Distinct(held)) = shape_in(program, *inner) else {
         return false;
     };
     let Type::Array {
         kind: ArrayKind::NoLen,
         element,
-    } = types.get(alias.r#type)
+    } = types.get(held)
     else {
         return false;
     };
-    alias.alias == AliasKind::Distinct
-        && matches!(types.get(*element), Type::Primitive(InternalType::U8))
+    matches!(types.get(*element), Type::Primitive(InternalType::U8))
 }
 
 /// The number the bytes are, lowest first.

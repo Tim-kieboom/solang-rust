@@ -6,6 +6,7 @@ license.workspace = true
 authors.workspace = true
 
 [dependencies]
+mono = { path = "../mono" }
 ast = { path = "../../sol_ast/ast" }
 collect = { path = "../../sol_ast/collect" }
 thir = { path = "../../sol_thir/thir" }

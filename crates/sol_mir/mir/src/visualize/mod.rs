@@ -199,7 +199,20 @@ impl Printer<'_> {
             } => {
                 self.place(destination);
                 self.write(" = ");
-                write_name(&mut self.writer, self.crates, *function);
+                write_name(&mut self.writer, self.crates, function.function);
+                if let Some(position) = function.default {
+                    self.write(&format!("::default{position}"));
+                }
+                if !function.generics.is_empty() {
+                    self.write("<");
+                    for (index, argument) in function.generics.iter().enumerate() {
+                        if index != 0 {
+                            self.write(", ");
+                        }
+                        self.ty(*argument);
+                    }
+                    self.write(">");
+                }
                 self.arguments(arguments);
                 if let Some(target) = target {
                     self.edges(*target, *unwind);

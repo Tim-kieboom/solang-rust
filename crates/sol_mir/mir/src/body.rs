@@ -64,6 +64,14 @@ pub enum Operand {
     Constant(Constant),
 }
 
+impl Operand {
+    fn map_types(&mut self, map: &mut impl FnMut(TypeId) -> TypeId) {
+        if let Self::Constant(constant) = self {
+            constant.r#type = map(constant.r#type);
+        }
+    }
+}
+
 /// How a value is computed. Operators are the built in ones: an operator of a trait is a call.
 #[derive(Debug, Clone)]
 pub enum Rvalue {
@@ -103,6 +111,37 @@ pub enum Rvalue {
     },
 }
 
+fn map_operands(operands: &mut Arr<Operand>, map: &mut impl FnMut(TypeId) -> TypeId) {
+    let mut mapped: Vec<_> = operands.iter().cloned().collect();
+    for operand in &mut mapped {
+        operand.map_types(map);
+    }
+    *operands = Arr::from_vec(mapped);
+}
+
+impl Rvalue {
+    fn map_types(&mut self, map: &mut impl FnMut(TypeId) -> TypeId) {
+        match self {
+            Self::Use(operand)
+            | Self::Unary { operand, .. }
+            | Self::NegationOverflows(operand)
+            | Self::Length(operand) => operand.map_types(map),
+            Self::Binary { left, right, .. } | Self::Overflows { left, right, .. } => {
+                left.map_types(map);
+                right.map_types(map);
+            }
+            Self::Cast { operand, r#type } => {
+                operand.map_types(map);
+                *r#type = map(*r#type);
+            }
+            Self::Aggregate { fields, .. } => {
+                map_operands(fields, map);
+            }
+            Self::Reference { .. } => (),
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub enum StatementKind {
     /// `place = value`
@@ -135,6 +174,28 @@ pub enum AssertKind {
     ShiftOverflow,
 }
 
+/// What a call runs: a function with what each of its type parameters stands for, or one of its default
+/// values.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct FunctionRef {
+    pub function: DefId,
+    pub generics: Box<[TypeId]>,
+    /// set when what runs is the default value of the parameter at this position, which takes the
+    /// parameters before it
+    pub default: Option<usize>,
+}
+
+impl FunctionRef {
+    /// A function without type parameters.
+    pub fn plain(function: DefId) -> Self {
+        Self {
+            function,
+            generics: Box::default(),
+            default: None,
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct SwitchCase {
     pub value: Literal,
@@ -152,7 +213,7 @@ pub enum TerminatorKind {
         otherwise: BlockId,
     },
     Call {
-        function: DefId,
+        function: FunctionRef,
         arguments: Arr<Operand>,
         destination: Place,
         /// `None` when the function never returns
@@ -178,6 +239,30 @@ pub enum TerminatorKind {
     Unreachable,
 }
 
+impl TerminatorKind {
+    fn map_types(&mut self, map: &mut impl FnMut(TypeId) -> TypeId) {
+        match self {
+            Self::Switch { value, r#type, .. } => {
+                value.map_types(map);
+                *r#type = map(*r#type);
+            }
+            Self::Call {
+                function,
+                arguments,
+                ..
+            } => {
+                for argument in function.generics.iter_mut() {
+                    *argument = map(*argument);
+                }
+                map_operands(arguments, map);
+            }
+            Self::Assert { condition, .. } => condition.map_types(map),
+            Self::Goto(_) | Self::Drop { .. } | Self::Return | Self::Resume | Self::Unreachable => {
+            }
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Terminator {
     pub kind: TerminatorKind,
@@ -201,6 +286,27 @@ pub struct Body {
 }
 
 impl Body {
+    /// Replaces every type that the body names, those of the calls too.
+    pub fn map_types(&mut self, mut map: impl FnMut(TypeId) -> TypeId) {
+        let locals: Vec<_> = self.locals.iter().map(|(id, _)| id).collect();
+        for id in locals {
+            let local = self.locals.force_get_mut(id);
+            local.r#type = map(local.r#type);
+        }
+        let blocks: Vec<_> = self.blocks.iter().map(|(id, _)| id).collect();
+        for id in blocks {
+            let block = self.blocks.force_get_mut(id);
+            for statement in &mut block.statements {
+                if let StatementKind::Assign { value, .. } = &mut statement.kind {
+                    value.map_types(&mut map);
+                }
+            }
+            if let Some(terminator) = &mut block.terminator {
+                terminator.kind.map_types(&mut map);
+            }
+        }
+    }
+
     /// A body whose return value is declared at `span`.
     pub fn new(return_type: TypeId, span: Span) -> Self {
         let mut locals = IdArena::new();

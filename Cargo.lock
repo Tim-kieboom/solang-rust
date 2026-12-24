@@ -86,6 +86,7 @@ dependencies = [
  "layout",
  "lowering",
  "mir",
+ "mono",
  "parser",
  "resolve",
  "thir",
@@ -128,6 +129,7 @@ dependencies = [
  "collect",
  "layout",
  "mir",
+ "mono",
  "thir",
  "vocab",
 ]
@@ -192,6 +194,20 @@ dependencies = [
  "thir",
  "utils",
  "vocab",
+]
+
+[[package]]
+name = "mono"
+version = "0.0.1"
+dependencies = [
+ "ast",
+ "collect",
+ "faults",
+ "mir",
+ "resolve",
+ "thir",
+ "thiserror",
+ "utils",
 ]
 
 [[package]]

@@ -18,6 +18,9 @@ pub struct Mir {
     krate: CrateId,
     types: TypeTable,
     bodies: BTreeMap<DefId, Body>,
+    /// the default values as bodies of their own, by the function and the position of the parameter, for a
+    /// call that cannot have them written out in place
+    defaults: BTreeMap<(DefId, usize), Body>,
 }
 
 impl Mir {
@@ -27,6 +30,7 @@ impl Mir {
             krate,
             types,
             bodies: BTreeMap::new(),
+            defaults: BTreeMap::new(),
         }
     }
 
@@ -49,6 +53,14 @@ impl Mir {
 
     pub fn body(&self, def: DefId) -> Option<&Body> {
         self.bodies.get(&def)
+    }
+
+    pub fn insert_default(&mut self, function: DefId, position: usize, body: Body) {
+        self.defaults.insert((function, position), body);
+    }
+
+    pub fn default_value(&self, function: DefId, position: usize) -> Option<&Body> {
+        self.defaults.get(&(function, position))
     }
 
     pub fn bodies(&self) -> impl Iterator<Item = (DefId, &Body)> {

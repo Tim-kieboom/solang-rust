@@ -1,0 +1,39 @@
+//! What a nominal type holds, for what only needs its size and its parts: layout and the interpreter.
+
+use ast::AliasKind;
+use collect::DefId;
+
+use crate::{Item, Thir, TypeId};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Shape {
+    /// the types of the fields, in the order they are declared
+    Struct(Box<[TypeId]>),
+    /// the type a `distinct` type holds
+    Distinct(TypeId),
+}
+
+/// Where the shapes of the nominal types of one type table are.
+pub trait Shapes {
+    /// The shape of `def` with `arguments`; `None` when it is not known.
+    fn shape_of(&self, def: DefId, arguments: &[TypeId]) -> Option<Shape>;
+}
+
+/// A crate knows the shapes of its types without arguments: one with arguments gets its shape when it is
+/// monomorphized.
+impl Shapes for Thir {
+    fn shape_of(&self, def: DefId, arguments: &[TypeId]) -> Option<Shape> {
+        if !arguments.is_empty() {
+            return None;
+        }
+        match self.shape(def)? {
+            Item::Struct(structure) => Some(Shape::Struct(
+                structure.fields.iter().map(|field| field.r#type).collect(),
+            )),
+            Item::Alias(alias) if alias.alias == AliasKind::Distinct => {
+                Some(Shape::Distinct(alias.r#type))
+            }
+            _ => None,
+        }
+    }
+}

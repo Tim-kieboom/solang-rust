@@ -3,7 +3,7 @@
 
 use ast::CrateId;
 use faults::Faultable;
-use interpreter::{Program, RunError, Unit, Value};
+use interpreter::{Program, RunError, Value};
 use lowering::LowerFaultTag;
 use mir::AssertKind::{DivideByZero, Overflow, ShiftOverflow};
 use thir::Item;
@@ -36,21 +36,25 @@ fn run_f(compiler: &Compiler, krate: CrateId, target: Target) -> Result<Value, R
             _ => None,
         })
         .expect("a function `f`");
-    let crates = compiler
+    let sources: Vec<_> = compiler
         .crate_datas()
         .values()
-        .map(|data| Unit {
+        .map(|data| mono::Source {
             mir: data.mir().expect("lowered"),
-            items: data.thir().expect("typed"),
-            layouts: data.layouts().expect("laid out"),
+            thir: data.thir().expect("typed"),
         })
         .collect();
+    let program = mono::monomorphize(&sources, compiler.crates(), function).expect("monomorphized");
+    let (layouts, faults) =
+        layout::lay_out_types(&program, program.types(), compiler.crates(), target);
+    assert!(faults.is_empty(), "{faults:?}");
     let program = Program {
-        crates,
+        program: &program,
+        layouts: &layouts,
         target,
         step_limit: interpreter::STEP_LIMIT,
     };
-    interpreter::run(program, function, &mut std::io::sink())
+    interpreter::run(program, &mut std::io::sink())
 }
 
 #[track_caller]
@@ -784,5 +788,37 @@ fn an_endless_loop_ends_the_run_at_the_step_limit() {
     assert_eq!(
         compiler.run_main(krate, &mut Vec::new()),
         Some(Err(RunError::StepLimit))
+    );
+}
+
+#[test]
+fn generic_functions_run_for_each_type_they_are_used_with() {
+    returns(
+        "same<T>(x T) T => x\nf() int {\n    a := same(2)\n    b := same(true)\n    c := same(40u8)\n    if b { a + int.(c) } else { 0 }\n}",
+        Value::Int(42),
+    );
+    returns(
+        "read<T>(x &T) T => *x\nwrap<T>(x T) T => read(&x)\nf() u8 => wrap(7u8)",
+        Value::Uint(7),
+    );
+}
+
+#[test]
+fn generic_structs_and_their_methods_run() {
+    returns(
+        "struct Pair<A, B>(left A, right B)::{\n    first(&this) A => this.left\n    second(&this) B => this.right\n}\nf() int {\n    p := Pair(left: 40, right: 2u8)\n    p.first() + int.(p.second())\n}",
+        Value::Int(42),
+    );
+    returns(
+        "struct Wrap<T>(value T)\nmake<T>(value T) Wrap<Wrap<T>> => Wrap(value: Wrap(value: value))\nf() i64 => make(9i64).value.value",
+        Value::Int(9),
+    );
+}
+
+#[test]
+fn a_default_of_a_generic_function_is_computed_where_it_is_declared() {
+    returns(
+        "add<T>(x T, n int = 2, m int = n + 1) int => n + m\nf() int => add(true)",
+        Value::Int(5),
     );
 }

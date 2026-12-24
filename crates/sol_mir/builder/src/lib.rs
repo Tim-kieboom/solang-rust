@@ -12,7 +12,8 @@ mod place;
 pub use fault::{BuildFault, BuildFaultKind, BuildFaultTag};
 use faults::Faultable;
 use mir::Mir;
-use thir::{Item, Thir};
+use thir::{Item, Signature, Thir};
+use utils::collections::array::Arr;
 
 /// Lowers the typed function bodies of a crate.
 pub fn lower_crate(thir: &Thir) -> (Mir, Vec<BuildFault>) {
@@ -22,10 +23,6 @@ pub fn lower_crate(thir: &Thir) -> (Mir, Vec<BuildFault>) {
         let Some(Item::Function(signature)) = thir.item(def) else {
             continue;
         };
-        // a generic body is built once per instance
-        if !signature.generics.is_empty() {
-            continue;
-        }
         match body::lower(thir, &mut mir, signature, source) {
             Ok(Some(body)) => mir.insert_body(def, body),
             Ok(None) => (),
@@ -34,6 +31,31 @@ pub fn lower_crate(thir: &Thir) -> (Mir, Vec<BuildFault>) {
                 let kind = BuildFaultKind::NotYetSupported { what };
                 faults.push(BuildFault::new_error(kind, span));
             }
+        }
+    }
+    // what cannot be lowered of a default is reported where a call writes it out
+    for (def, position, source) in thir.defaults() {
+        let Some(Item::Function(signature)) = thir.item(def) else {
+            continue;
+        };
+        let Some(parameter) = signature.parameters.get(position) else {
+            continue;
+        };
+        let of_default = Signature {
+            this: None,
+            parameters: Arr::from_vec(
+                signature
+                    .parameters
+                    .iter()
+                    .take(position)
+                    .cloned()
+                    .collect(),
+            ),
+            return_type: parameter.r#type,
+            ..signature.clone()
+        };
+        if let Ok(Some(body)) = body::lower(thir, &mut mir, &of_default, source) {
+            mir.insert_default(def, position, body);
         }
     }
     (mir, faults)

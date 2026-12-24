@@ -56,7 +56,7 @@ where
 
     /// `r#type` of a generic item, with `parameters` in the place of its type parameters.
     pub(super) fn instantiate(&mut self, r#type: TypeId, parameters: &[Variable]) -> Variable {
-        if parameters.is_empty() || !self.has_parameter(r#type) {
+        if parameters.is_empty() || !self.checker.thir.types().has_parameter(r#type) {
             return self.inference.known(r#type);
         }
         let types = self.checker.thir.types();
@@ -74,13 +74,6 @@ where
             .map(|part| self.instantiate(part, parameters))
             .collect();
         self.inference.structure(shape, parts)
-    }
-
-    fn has_parameter(&self, r#type: TypeId) -> bool {
-        let found = self.checker.thir.types().get(r#type);
-        matches!(found, Type::Parameter { .. })
-            || Shape::of(found)
-                .is_some_and(|(_, parts)| parts.iter().any(|part| self.has_parameter(*part)))
     }
 
     /// Keeps the type arguments of the call at `expression` to write them down at the end.

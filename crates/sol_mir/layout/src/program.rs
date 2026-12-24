@@ -7,7 +7,7 @@ use collect::DefId;
 use faults::Faultable;
 use mir::Mir;
 use resolve::Crates;
-use thir::{Item, Thir, TypeId};
+use thir::{Item, Shapes, Thir, Type, TypeId, TypeTable};
 use vocab::Target;
 
 use crate::{Layout, LayoutError, LayoutFault, LayoutFaultKind, Layouts};
@@ -64,6 +64,48 @@ pub fn lay_out_crate(
     (program.found, program.faults)
 }
 
+/// The layouts of every type of `types`, those of a monomorphized program. An instance of a generic type that
+/// holds itself by value is found only here: its fault comes with the layouts.
+pub fn lay_out_types(
+    shapes: &dyn Shapes,
+    types: &TypeTable,
+    crates: &Crates,
+    target: Target,
+) -> (CrateLayouts, Vec<LayoutFault>) {
+    let mut layouts = Layouts::new(shapes, types, target);
+    let mut found = CrateLayouts::default();
+    let mut cycles = BTreeSet::new();
+    let mut faults = Vec::new();
+    for r#type in types.ids() {
+        let layout = layouts.of(r#type);
+        match layouts.addressable(layout) {
+            Ok(layout) => {
+                found.types.insert(r#type, layout);
+            }
+            // without type arguments the cycle is reported by the crate that declares it
+            Err(LayoutError::InfiniteSize(first))
+                if matches!(
+                    types.get(r#type),
+                    Type::Named { arguments, .. } if !arguments.is_empty()
+                ) && cycles.insert(first) =>
+            {
+                let definition = crates.definition(first);
+                let name = match definition {
+                    Some(definition) => (&**definition.name()).into(),
+                    None => "<missing definition>".into(),
+                };
+                let kind = LayoutFaultKind::InfiniteSize { name };
+                faults.push(match definition {
+                    Some(definition) => LayoutFault::new_error(kind, definition.span()),
+                    None => LayoutFault::new_empty_span(kind),
+                });
+            }
+            Err(_) => (),
+        }
+    }
+    (found, faults)
+}
+
 /// Whether the item is a type of its own: a struct or a `distinct` type.
 pub(crate) fn is_nominal(item: &Item) -> bool {
     match item {
@@ -84,7 +126,7 @@ struct Program<'a> {
 
 impl Program<'_> {
     fn item(&mut self, def: DefId) {
-        let layout = self.layouts.named(def);
+        let layout = self.layouts.named(def, &[]);
         match self.layouts.addressable(layout) {
             Ok(layout) => {
                 self.found.items.insert(def, layout);

@@ -8,13 +8,13 @@ mod tests;
 pub mod visualize;
 
 pub use fault::{LayoutFault, LayoutFaultKind, LayoutFaultTag};
-pub use program::{CrateLayouts, lay_out_crate};
+pub use program::{CrateLayouts, lay_out_crate, lay_out_types};
 
 use std::{cmp::Reverse, collections::HashMap};
 
-use ast::{AliasKind, ArrayKind};
+use ast::ArrayKind;
 use collect::DefId;
-use thir::{Item, Thir, Type, TypeId, TypeTable};
+use thir::{Shape, Shapes, Thir, Type, TypeId, TypeTable};
 use utils::collections::array::Arr;
 use vocab::{InternalType, PointerWidth, Target};
 
@@ -53,20 +53,23 @@ pub fn layout_of(
     layouts.addressable(layout)
 }
 
+/// A named type: its definition and type arguments.
+type Nominal = (DefId, Box<[TypeId]>);
+
 struct Layouts<'a> {
-    items: &'a Thir,
+    shapes: &'a dyn Shapes,
     types: &'a TypeTable,
     target: Target,
     /// the named types laid out so far: one that is used often is worked out once
-    done: HashMap<DefId, Layout>,
+    done: HashMap<Nominal, Layout>,
     /// the named types being laid out, each held by value by the one before it
-    open: Vec<DefId>,
+    open: Vec<Nominal>,
 }
 
 impl<'a> Layouts<'a> {
-    fn new(items: &'a Thir, types: &'a TypeTable, target: Target) -> Self {
+    fn new(shapes: &'a dyn Shapes, types: &'a TypeTable, target: Target) -> Self {
         Self {
-            items,
+            shapes,
             types,
             target,
             done: HashMap::new(),
@@ -89,35 +92,35 @@ impl<'a> Layouts<'a> {
             Type::Pointer(inner) | Type::RawPointer(inner) => Ok(self.pointer_to(*inner)),
             Type::Tuple(items) => self.aggregate(items),
             Type::Array { kind, element } => self.array(*kind, *element),
-            Type::Named { def, .. } => self.named(*def),
+            Type::Named { def, arguments } => {
+                self.named(*def, &arguments.iter().copied().collect::<Box<[_]>>())
+            }
             // a parameter has no layout until it is replaced by an argument
             Type::Parameter { .. } | Type::Error => Err(LayoutError::Unsupported),
         }
     }
 
     /// The layout of a struct or a `distinct` type.
-    fn named(&mut self, def: DefId) -> Result<Layout, LayoutError> {
-        if let Some(layout) = self.done.get(&def) {
+    fn named(&mut self, def: DefId, arguments: &[TypeId]) -> Result<Layout, LayoutError> {
+        let nominal: Nominal = (def, arguments.into());
+        if let Some(layout) = self.done.get(&nominal) {
             return Ok(layout.clone());
         }
-        if let Some(start) = self.open.iter().position(|open| *open == def) {
+        if let Some(start) = self.open.iter().position(|open| *open == nominal) {
             // one name for the whole cycle, wherever it was entered
-            let first = self.open[start..].iter().copied().min().unwrap_or(def);
-            return Err(LayoutError::InfiniteSize(first));
+            let first = self.open[start..].iter().map(|(def, _)| *def).min();
+            return Err(LayoutError::InfiniteSize(first.unwrap_or(def)));
         }
 
-        self.open.push(def);
-        let layout = match self.items.shape(def) {
-            Some(Item::Struct(structure)) => {
-                let fields: Vec<_> = structure.fields.iter().map(|field| field.r#type).collect();
-                self.aggregate(&fields)
-            }
-            Some(Item::Alias(alias)) if alias.alias == AliasKind::Distinct => self.of(alias.r#type),
-            _ => Err(LayoutError::Unsupported),
+        self.open.push(nominal.clone());
+        let layout = match self.shapes.shape_of(def, arguments) {
+            Some(Shape::Struct(fields)) => self.aggregate(&fields),
+            Some(Shape::Distinct(inner)) => self.of(inner),
+            None => Err(LayoutError::Unsupported),
         };
         self.open.pop();
         if let Ok(layout) = &layout {
-            self.done.insert(def, layout.clone());
+            self.done.insert(nominal, layout.clone());
         }
         layout
     }
@@ -151,26 +154,33 @@ impl<'a> Layouts<'a> {
     /// A reference is a pointer, except to a `distinct []T`: that one is short for a reference to what it
     /// owns, a slice (`&str` is `&str..`, GRAMMAR 3.3).
     fn reference_to(&self, pointee: TypeId) -> Result<Layout, LayoutError> {
-        let Type::Named { def, .. } = self.types.get(pointee) else {
+        let Type::Named { def, arguments } = self.types.get(pointee) else {
             return Ok(self.pointer_to(pointee));
         };
-        match self.items.shape(*def) {
-            Some(Item::Struct(_)) => Ok(self.words(1)),
-            Some(Item::Alias(alias)) => match self.types.get(alias.r#type) {
+        let arguments: Box<[_]> = arguments.iter().copied().collect();
+        match self.shapes.shape_of(*def, &arguments) {
+            Some(Shape::Struct(_)) => Ok(self.words(1)),
+            Some(Shape::Distinct(target)) => match self.types.get(target) {
                 Type::Array {
                     kind: ArrayKind::NoLen,
                     ..
                 } => Ok(self.words(2)),
                 // a `distinct` of a `distinct`: it is open whether that owns a slice (TODO.md)
-                Type::Named { def: inner, .. }
-                    if !matches!(self.items.shape(*inner), Some(Item::Struct(_))) =>
+                Type::Named {
+                    def: inner,
+                    arguments,
+                } if !matches!(
+                    self.shapes
+                        .shape_of(*inner, &arguments.iter().copied().collect::<Box<[_]>>()),
+                    Some(Shape::Struct(_))
+                ) =>
                 {
                     Err(LayoutError::Unsupported)
                 }
-                _ => Ok(self.pointer_to(alias.r#type)),
+                _ => Ok(self.pointer_to(target)),
             },
             // what the type is decides how wide the reference is
-            _ => Err(LayoutError::Unsupported),
+            None => Err(LayoutError::Unsupported),
         }
     }
 

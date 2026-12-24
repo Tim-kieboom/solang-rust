@@ -220,7 +220,7 @@ fn every_value_and_terminator() {
             &mut body,
             blocks[2],
             TerminatorKind::Call {
-                function: add,
+                function: mir::FunctionRef::plain(add),
                 arguments: Arr::from_array([copy(value), one.clone()]),
                 destination: destination.clone(),
                 target: Some(blocks[3]),
@@ -231,7 +231,7 @@ fn every_value_and_terminator() {
             &mut body,
             blocks[3],
             TerminatorKind::Call {
-                function: add,
+                function: mir::FunctionRef::plain(add),
                 arguments: Arr::from_array([]),
                 destination,
                 target: None,

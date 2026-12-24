@@ -7,14 +7,15 @@ mod operator;
 
 use collect::DefId;
 use layout::CrateLayouts;
-use mir::{AssertKind, Mir};
-use thir::Thir;
+use mir::AssertKind;
 use vocab::Target;
 
-/// What is run: every crate that may be called into.
-#[derive(Debug, Clone)]
+/// What is run: a monomorphized program.
+#[derive(Debug, Clone, Copy)]
 pub struct Program<'a> {
-    pub crates: Vec<Unit<'a>>,
+    pub program: &'a mono::Program,
+    /// the layouts of its types
+    pub layouts: &'a CrateLayouts,
     pub target: Target,
     /// how many blocks may run before the run is ended, so that an endless loop ends
     pub step_limit: u64,
@@ -22,15 +23,6 @@ pub struct Program<'a> {
 
 /// A limit that a program which ends does not come near.
 pub const STEP_LIMIT: u64 = 100_000_000;
-
-/// One compiled crate. Its types have ids of their own, which only its parts can read.
-#[derive(Debug, Clone, Copy)]
-pub struct Unit<'a> {
-    pub mir: &'a Mir,
-    /// what the named types hold
-    pub items: &'a Thir,
-    pub layouts: &'a CrateLayouts,
-}
 
 /// A value without parts, or a text: what a run can return.
 #[derive(Debug, Clone, PartialEq)]
@@ -64,12 +56,8 @@ pub enum RunError {
     NotSupported(&'static str),
 }
 
-/// Runs `function`, which takes no arguments, and gives what it returns. What the program writes to its
-/// standard output goes to `output`.
-pub fn run(
-    program: Program<'_>,
-    function: DefId,
-    output: &mut dyn std::io::Write,
-) -> Result<Value, RunError> {
-    machine::Machine::new(program, output).run(function)
+/// Runs the entry of the program, a function that takes no arguments, and gives what it returns. What the
+/// program writes to its standard output goes to `output`.
+pub fn run(program: Program<'_>, output: &mut dyn std::io::Write) -> Result<Value, RunError> {
+    machine::Machine::new(program, output).run()
 }

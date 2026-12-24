@@ -1,0 +1,359 @@
+//! Monomorphization: from one function, the concrete program that it reaches. Every generic function and type
+//! is copied for each set of type arguments it is used with, and the types of every crate come to be in one
+//! table, since an instance of a generic of `std` may name a type of the user (pipeline plan, "Monomorphization
+//! before the interpreter").
+
+mod fault;
+
+pub use fault::{MonoFault, MonoFaultKind, MonoFaultTag};
+
+use std::collections::{BTreeMap, HashSet, VecDeque};
+
+use ast::CrateId;
+use collect::DefId;
+use faults::Faultable;
+use mir::{Body, FunctionRef, Mir, TerminatorKind};
+use resolve::Crates;
+use thir::{Item, Shape, Shapes, Thir, Type, TypeId, TypeTable};
+use utils::{collections::array::Arr, span::Span, visualize::Writer};
+
+/// How deep instantiations may go, from the function that is run (pipeline plan, "Runaway instantiation").
+pub const DEPTH_LIMIT: usize = 128;
+
+/// One compiled crate, as it is before monomorphization.
+#[derive(Debug, Clone, Copy)]
+pub struct Source<'a> {
+    pub mir: &'a Mir,
+    pub thir: &'a Thir,
+}
+
+/// A function that is not written in sol.
+#[derive(Debug, Clone)]
+pub struct Foreign {
+    pub symbol: Box<str>,
+    pub parameters: Box<[TypeId]>,
+    pub return_type: TypeId,
+}
+
+/// A program without type parameters.
+#[derive(Debug, Clone)]
+pub struct Program {
+    entry: FunctionRef,
+    types: TypeTable,
+    bodies: BTreeMap<FunctionRef, Body>,
+    shapes: BTreeMap<(DefId, Box<[TypeId]>), Shape>,
+    /// every `extern "C"` declaration, also one that nothing calls
+    foreign: BTreeMap<DefId, Foreign>,
+}
+
+impl Program {
+    /// The function the program was made from.
+    pub fn entry(&self) -> &FunctionRef {
+        &self.entry
+    }
+
+    pub fn types(&self) -> &TypeTable {
+        &self.types
+    }
+
+    pub fn body(&self, function: &FunctionRef) -> Option<&Body> {
+        self.bodies.get(function)
+    }
+
+    pub fn foreign(&self, function: DefId) -> Option<&Foreign> {
+        self.foreign.get(&function)
+    }
+
+    pub fn foreign_functions(&self) -> impl Iterator<Item = &Foreign> {
+        self.foreign.values()
+    }
+}
+
+impl Shapes for Program {
+    fn shape_of(&self, def: DefId, arguments: &[TypeId]) -> Option<Shape> {
+        self.shapes.get(&(def, arguments.into())).cloned()
+    }
+}
+
+/// The program that runs `entry`, a function without parameters of types. `crates` says where the definitions
+/// are.
+pub fn monomorphize(
+    sources: &[Source<'_>],
+    crates: &Crates,
+    entry: DefId,
+) -> Result<Program, MonoFault> {
+    let entry = FunctionRef::plain(entry);
+    let mut builder = Builder {
+        sources,
+        crates,
+        program: Program {
+            entry: entry.clone(),
+            types: TypeTable::new(),
+            bodies: BTreeMap::new(),
+            shapes: BTreeMap::new(),
+            foreign: BTreeMap::new(),
+        },
+        instances: Vec::new(),
+        functions: HashSet::new(),
+        nominals: HashSet::new(),
+        pending: VecDeque::new(),
+    };
+    builder.foreign_functions();
+    builder.function(entry, None, Span::new_error());
+    while let Some(index) = builder.pending.pop_front() {
+        builder.instantiate(index)?;
+    }
+    Ok(builder.program)
+}
+
+/// Something to copy: a function, or the shape of a type.
+#[derive(Debug, Clone)]
+enum Wanted {
+    Function(FunctionRef),
+    Shape(DefId, Box<[TypeId]>),
+}
+
+#[derive(Debug, Clone)]
+struct Instance {
+    wanted: Wanted,
+    /// the instance that asked for it first
+    parent: Option<usize>,
+    /// how many instances with type arguments lead to it, itself too
+    depth: usize,
+    /// where it was asked for
+    span: Span,
+}
+
+struct Builder<'a> {
+    sources: &'a [Source<'a>],
+    crates: &'a Crates,
+    program: Program,
+    instances: Vec<Instance>,
+    functions: HashSet<FunctionRef>,
+    nominals: HashSet<(DefId, Box<[TypeId]>)>,
+    pending: VecDeque<usize>,
+}
+
+impl<'a> Builder<'a> {
+    fn source(&self, krate: CrateId) -> Option<Source<'a>> {
+        self.sources
+            .iter()
+            .find(|source| source.mir.krate() == krate)
+            .copied()
+    }
+
+    fn foreign_functions(&mut self) {
+        for source in self.sources {
+            for (def, item) in source.thir.items() {
+                let Item::Function(signature) = item else {
+                    continue;
+                };
+                let Some(foreign) = &signature.foreign else {
+                    continue;
+                };
+                let table = source.thir.types();
+                let parameters = signature
+                    .parameters
+                    .iter()
+                    .map(|parameter| self.translate(table, parameter.r#type, &[], None))
+                    .collect();
+                let return_type = self.translate(table, signature.return_type, &[], None);
+                let foreign = Foreign {
+                    symbol: (&*foreign.symbol).into(),
+                    parameters,
+                    return_type,
+                };
+                self.program.foreign.insert(def, foreign);
+            }
+        }
+    }
+
+    fn function(&mut self, function: FunctionRef, parent: Option<usize>, span: Span) {
+        if self.functions.insert(function.clone()) {
+            let generic = !function.generics.is_empty();
+            self.want(Wanted::Function(function), generic, parent, span);
+        }
+    }
+
+    fn nominal(&mut self, def: DefId, arguments: Box<[TypeId]>, parent: Option<usize>) {
+        if self.nominals.insert((def, arguments.clone())) {
+            let generic = !arguments.is_empty();
+            let span = parent.map_or_else(Span::new_error, |parent| self.instances[parent].span);
+            self.want(Wanted::Shape(def, arguments), generic, parent, span);
+        }
+    }
+
+    fn want(&mut self, wanted: Wanted, generic: bool, parent: Option<usize>, span: Span) {
+        let depth = parent.map_or(0, |parent| self.instances[parent].depth) + usize::from(generic);
+        self.pending.push_back(self.instances.len());
+        self.instances.push(Instance {
+            wanted,
+            parent,
+            depth,
+            span,
+        });
+    }
+
+    fn instantiate(&mut self, index: usize) -> Result<(), MonoFault> {
+        let instance = self.instances[index].clone();
+        if instance.depth > DEPTH_LIMIT {
+            let kind = MonoFaultKind::InstantiationTooDeep {
+                limit: DEPTH_LIMIT,
+                chain: self.chain(index),
+            };
+            return Err(MonoFault::new_error(kind, instance.span));
+        }
+        match instance.wanted {
+            Wanted::Function(function) => self.body(index, function),
+            Wanted::Shape(def, arguments) => self.shape(index, def, arguments),
+        }
+        Ok(())
+    }
+
+    /// Copies the body of `function`. One that is not there stays away: a foreign function has none, and the
+    /// run says so of any other.
+    fn body(&mut self, index: usize, function: FunctionRef) {
+        let Some(source) = self.source(function.function.krate()) else {
+            return;
+        };
+        let body = match function.default {
+            Some(position) => source.mir.default_value(function.function, position),
+            None => source.mir.body(function.function),
+        };
+        let Some(mut body) = body.cloned() else {
+            return;
+        };
+        let table = source.mir.types();
+        body.map_types(|r#type| self.translate(table, r#type, &function.generics, Some(index)));
+        let calls: Vec<_> = body
+            .blocks()
+            .filter_map(|(_, block)| block.terminator.as_ref())
+            .filter_map(|terminator| match &terminator.kind {
+                TerminatorKind::Call { function, .. } => Some((function.clone(), terminator.span)),
+                _ => None,
+            })
+            .collect();
+        for (callee, span) in calls {
+            self.function(callee, Some(index), span);
+        }
+        self.program.bodies.insert(function, body);
+    }
+
+    /// What `def` with `arguments` holds, read from the crate that declares it.
+    fn shape(&mut self, index: usize, def: DefId, arguments: Box<[TypeId]>) {
+        let Some(source) = self.source(def.krate()) else {
+            return;
+        };
+        let table = source.thir.types();
+        let shape = match source.thir.shape(def) {
+            Some(Item::Struct(structure)) => Shape::Struct(
+                structure
+                    .fields
+                    .iter()
+                    .map(|field| self.translate(table, field.r#type, &arguments, Some(index)))
+                    .collect(),
+            ),
+            Some(Item::Alias(alias)) => {
+                Shape::Distinct(self.translate(table, alias.r#type, &arguments, Some(index)))
+            }
+            _ => return,
+        };
+        self.program.shapes.insert((def, arguments), shape);
+    }
+
+    /// `r#type` of `table` as a type of the program, with `generics` in the place of the type parameters.
+    fn translate(
+        &mut self,
+        table: &TypeTable,
+        r#type: TypeId,
+        generics: &[TypeId],
+        parent: Option<usize>,
+    ) -> TypeId {
+        let part =
+            |builder: &mut Self, part: TypeId| builder.translate(table, part, generics, parent);
+        let translated = match table.get(r#type) {
+            Type::Parameter { index, .. } => {
+                return generics
+                    .get(*index as usize)
+                    .copied()
+                    .unwrap_or(TypeId::ERROR);
+            }
+            Type::Primitive(primitive) => Type::Primitive(*primitive),
+            Type::Error => Type::Error,
+            Type::Named { def, arguments } => {
+                let arguments: Vec<_> = arguments
+                    .iter()
+                    .map(|argument| part(self, *argument))
+                    .collect();
+                self.nominal(*def, arguments.clone().into(), parent);
+                Type::Named {
+                    def: *def,
+                    arguments: Arr::from_vec(arguments),
+                }
+            }
+            Type::Reference { mutable, inner } => Type::Reference {
+                mutable: *mutable,
+                inner: part(self, *inner),
+            },
+            Type::Pointer(inner) => Type::Pointer(part(self, *inner)),
+            Type::RawPointer(inner) => Type::RawPointer(part(self, *inner)),
+            Type::Tuple(items) => Type::Tuple(Arr::from_vec(
+                items.iter().map(|item| part(self, *item)).collect(),
+            )),
+            Type::Array { kind, element } => Type::Array {
+                kind: *kind,
+                element: part(self, *element),
+            },
+        };
+        self.program.types.intern(translated)
+    }
+
+    /// The instances that lead to the one at `index`, the first ones and the last.
+    fn chain(&self, index: usize) -> Box<str> {
+        const SHOWN: usize = 4;
+        let mut chain = Vec::new();
+        let mut next = Some(index);
+        while let Some(index) = next {
+            let instance = &self.instances[index];
+            if let Wanted::Function(function) = &instance.wanted {
+                chain.push(self.name(function));
+            }
+            next = instance.parent;
+        }
+        chain.reverse();
+        if chain.len() > 2 * SHOWN {
+            chain.splice(SHOWN..chain.len() - SHOWN, ["..".to_string()]);
+        }
+        chain.join(" -> ").into()
+    }
+
+    /// `grow<Wrap<int>>`
+    fn name(&self, function: &FunctionRef) -> String {
+        let mut name = self.crates.definition(function.function).map_or_else(
+            || "<missing definition>".to_string(),
+            |definition| definition.name().to_string(),
+        );
+        // a deep instance has a type too long to show
+        if !function.generics.is_empty() {
+            let mut writer = Writer::new();
+            for (index, argument) in function.generics.iter().enumerate() {
+                if index != 0 {
+                    writer.write(", ");
+                }
+                thir::visualize::write_type(
+                    &mut writer,
+                    &self.program.types,
+                    self.crates,
+                    *argument,
+                );
+            }
+            let mut arguments = writer.finish();
+            if let Some((end, _)) = arguments.char_indices().nth(40) {
+                arguments.truncate(end);
+                arguments.push_str("..");
+            }
+            name = format!("{name}<{arguments}>");
+        }
+        name
+    }
+}

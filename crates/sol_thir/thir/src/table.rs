@@ -42,6 +42,20 @@ impl TypeTable {
 
     /// # Panics
     /// For an id of another table.
+    /// Whether the type names a type parameter, so that it is concrete only in an instance.
+    pub fn has_parameter(&self, id: TypeId) -> bool {
+        let part = |id: &TypeId| self.has_parameter(*id);
+        match self.get(id) {
+            Type::Parameter { .. } => true,
+            Type::Named { arguments, .. } => arguments.iter().any(part),
+            Type::Reference { inner, .. } => part(inner),
+            Type::Pointer(inner) | Type::RawPointer(inner) => part(inner),
+            Type::Tuple(items) => items.iter().any(part),
+            Type::Array { element, .. } => part(element),
+            Type::Primitive(_) | Type::Error => false,
+        }
+    }
+
     pub fn get(&self, id: TypeId) -> &Type {
         self.types
             .get_value(id)

@@ -1265,15 +1265,12 @@ fn every_local_has_the_span_of_its_declaration() {
 }
 
 #[test]
-fn generic_code_is_not_built_before_it_is_monomorphized() {
-    // a generic body alone is no fault: it is built once per instance
+fn generic_code_is_built_once_over_its_parameters() {
     assert_eq!(build_faults("same<T>(x T) T => x"), (vec![], 0));
     assert_eq!(
         build_faults("same<T>(x T) T => x\nf() u8 => same(1)"),
-        (vec![BuildFaultTag::NotYetSupported], 1)
+        (vec![], 0)
     );
-    assert_eq!(
-        build_faults("struct Wrap<T>(value T)\nf() {\n    w := Wrap(value: 1u8)\n}"),
-        (vec![BuildFaultTag::NotYetSupported], 1)
-    );
+    let text = printed("same<T>(x T) T => x\nf() u8 => same(1)");
+    assert!(text.contains("same<u8>("), "{text}");
 }

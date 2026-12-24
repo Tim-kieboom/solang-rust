@@ -67,6 +67,9 @@ Implicit impls (GRAMMAR 5.14) are slice 4, so a type here writes `impl PartialEq
 - [ ] **4. Monomorphization** (new crate `crates/sol_mir/mono`): from `main`, one concrete program with **one** type table for all crates, since
   an instance of a `std` generic may name a type of the user. Layout and the interpreter read only that. `InstantiationTooDeep` at 128
   (pipeline plan). This also covers calls into another crate that omit a default.
+  (Built. A default that is not written out in place is a body of its own, called as `name::default0`. Left open: no test calls into another
+  crate with a default omitted, the limit is fixed at 128 until `Sol.toml` is read, and a default whose type names a type parameter of a
+  generic function cannot be omitted.)
 - [ ] **5. Traits and impls:** trait items, `::impl`, the compact and stacked forms, default bodies, calls of methods of traits in scope.
   `MissingTraitMethod`, `OverlappingImpl`, `AmbiguousMethod`, `FieldMethodClash`, `OrphanMethod` for impls.
 - [ ] **6. Bounds:** `<T: Trait>`, `where`, supertraits, methods called on a parameter, resolved to an impl at monomorphization. `impl Trait` as a parameter type is an

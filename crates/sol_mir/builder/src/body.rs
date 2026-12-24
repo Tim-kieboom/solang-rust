@@ -5,8 +5,8 @@ use std::collections::HashMap;
 use ast::BinaryOperatorKind;
 use collect::DefId;
 use mir::{
-    BlockId, Constant, ConstantKind, Mir, Operand, Place, Rvalue, Statement, StatementKind,
-    Terminator, TerminatorKind,
+    BlockId, Constant, ConstantKind, FunctionRef, Mir, Operand, Place, Rvalue, Statement,
+    StatementKind, Terminator, TerminatorKind,
 };
 use thir::{ExpressionId, ExpressionKind, LocalId, Signature, Thir, Type, TypeId};
 use utils::{collections::shared_str::SharedStrFactory, span::Span};
@@ -305,14 +305,19 @@ impl<'a> Builder<'a> {
                 generics,
                 receiver,
                 arguments,
-            } if generics.is_empty() => {
-                self.call(*function, *receiver, arguments, place, r#type, span)?
+            } => {
+                let function = FunctionRef {
+                    function: *function,
+                    generics: generics.iter().copied().collect(),
+                    default: None,
+                };
+                self.call(function, *receiver, arguments, place, r#type, span)?
             }
             ExpressionKind::Struct {
                 r#struct,
                 fields,
                 base,
-            } if !self.is_instance(r#type) => {
+            } => {
                 let value = self.aggregate(*r#struct, fields, *base)?;
                 self.assign(place, value, span);
             }
@@ -492,14 +497,6 @@ impl<'a> Builder<'a> {
                 .any(|value| self.may_write(value) || self.may_hold_mutable_reference(value)),
             _ => true,
         }
-    }
-
-    /// Whether `r#type` is a generic type with its arguments, which is built once it is monomorphized.
-    fn is_instance(&self, r#type: TypeId) -> bool {
-        matches!(
-            self.thir.types().get(r#type),
-            Type::Named { arguments, .. } if !arguments.is_empty()
-        )
     }
 
     fn may_hold_mutable_reference(&self, id: ExpressionId) -> bool {
