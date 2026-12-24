@@ -39,7 +39,7 @@ Each slice ends with a running program and tests. The parser grows when a slice 
   - calls into another crate that leave out an argument with a default;
   - `extern "C"`: more host functions than `abs` and `write` (`write` takes the standard output only), calls of `unsafe` ones (with `unsafe` blocks; `write` in `std.io` should then be `unsafe`, GRAMMAR 5.21), `MissingBody` for a bodiless function outside a block;
   - C types (GRAMMAR 5.21, O149): `tryFrom` and `lossy`, `CVoid`, `PtrMut`, `CStr`, `CString`, variadics `..` (O150), `c""` literals (O151, 5.24); `Target` has no operating system, so `CChar`, `CLong` and `CWChar` are those of Linux on x86;
-  - pointers and slices: `Ptr` of anything but `u8`, the pointer methods, `Ptr<u8>.(&[N]u8)`, the base cast of `distinct` types other than `str`, `len()` of arrays that are not slices, `str::len`;
+  - pointers and slices: making a `Ptr` of anything but `u8`, the pointer methods, `Ptr<u8>.(&[N]u8)`, the base cast of `distinct` types other than `str`, `len()` of arrays that are not slices;
   - `this` in the default value of a method parameter.
 
   Printing goes through `Display` since step 11 of slice 2. An integer is written one digit per call with a `match` for the digit, not the `[20]u8` buffer of the pipeline plan, which needs arrays and indexing first.
@@ -114,6 +114,10 @@ Implicit impls (GRAMMAR 5.14) are slice 4, so a type here writes `impl PartialEq
   design questions), `Display` of `char` and the floats, and a sink of a user's own, which needs a `Formatter` built outside `std.fmt`
   (the field is private, and another crate's struct literal is not lowered).)
 - [ ] **12. Cleanup:** `Ptr<T>` is the prelude's generic type, not a builtin; `str::len` in sol; methods on primitives.
+  (Built: `Ptr<T>` is `std.ptr`'s generic `distinct uint`, one word as a C pointer, which the real FFI of the pipeline plan hands to C as it
+  is; `distinct` types take type parameters; `str::len` and `impl Len` in `std.str`; `abs`, `min` and `max` of the numbers in `std.num`.
+  Open: `pow`, `root`, `sqrt`, `floor`, `ceil`, the methods of `char`, `f64.NAN` and the like, `T.parse`, and a pointer made from
+  anything but a text.)
 
 Not in this slice: `Deref`, `impl Trait` as a return type, implicit impls, `const` impls, `Index`, iterators and `for .. in`, closures.
 
@@ -214,6 +218,8 @@ Add them here as they come up; each one leaves as an O-decision in GRAMMAR.md (a
 - GRAMMAR 5.21 says nothing about casts from one C type to another (`CLong.(cInt)`) or between a C type and a float. Typeck reports `NotYetSupported`.
 - GRAMMAR 5.21 does not say whether a reference (`&i32`, `&mut Point`) may be in a foreign signature. Typeck reports `NotYetSupported` for it, and `NotFfiSafe` for text and arrays that own memory.
 - GRAMMAR 5.15 and 5.33 do not say what an integer `**` with a negative exponent is (`2 ** -1`): a panic, a compile fault when constant, or no operator for a signed exponent? The interpreter does not run it (`NotSupported`), and the MIR checks it as an overflow.
+- **Methods of the numbers:** `docs/PRELUDE.md` 4 names them without signatures. Built: `abs(this)` of the signed integers and floats
+  (none for the unsigned ones), `min(this, other)` and `max(this, other)`; for floats the one that is not `NaN` wins.
 - **Layout** (decided with the user): fields may be reordered, a compiler-chosen enum tag is the smallest that fits, and a primitive is aligned to its size. GRAMMAR 5.31 leaves layout unspecified, so it needs no change unless it wants to promise the tag size.
 - **Assignment order** (decided with the user): `place = value` and `place op= value` evaluate the value first, then the place, then write once, so `*bump(&mut y) += y` reads `y` before `bump` runs. Built in MIR; GRAMMAR 4.2 and 5.30 should say so.
 - GRAMMAR 5.15 names only `MIN / -1` as a panic. Does `MIN % -1` panic too? The MIR checks it.

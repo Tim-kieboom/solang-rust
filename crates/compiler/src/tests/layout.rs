@@ -84,6 +84,15 @@ fn a_struct_holds_the_structs_of_its_fields() {
 }
 
 #[test]
+fn a_pointer_is_as_wide_as_a_c_pointer() {
+    // GRAMMAR 5.31: whatever it points at; real FFI in the interpreter hands it to C as it is
+    let source = "import std.ptr.Ptr\nstruct Big(a u64, b u64)\nf(byte Ptr<u8>, big Ptr<Big>) {}";
+    for (width, word) in WIDTHS {
+        assert_sizes(width, source, &[(word, word), (word, word)]);
+    }
+}
+
+#[test]
 fn a_distinct_type_is_laid_out_as_its_base() {
     let source = "type Id := distinct u32\ntype Pair := distinct (bool, u64)\ntype Name := distinct []u8\nf(id Id, pair Pair, name Name) {}";
     for (width, word) in WIDTHS {

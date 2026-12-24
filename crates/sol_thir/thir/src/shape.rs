@@ -26,7 +26,17 @@ pub trait Shapes {
 impl Shapes for Thir {
     fn shape_of(&self, def: DefId, arguments: &[TypeId]) -> Option<Shape> {
         if !arguments.is_empty() {
-            return None;
+            // only a program that is monomorphized knows what an instance holds, unless that is the same in
+            // every instance, as for `Ptr<T>`
+            return match self.shape(def)? {
+                Item::Alias(alias)
+                    if alias.alias == AliasKind::Distinct
+                        && !self.types().has_parameter(alias.r#type) =>
+                {
+                    Some(Shape::Distinct(alias.r#type))
+                }
+                _ => None,
+            };
         }
         match self.shape(def)? {
             Item::Struct(structure) => Some(Shape::Struct(

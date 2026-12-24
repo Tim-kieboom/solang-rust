@@ -10,7 +10,7 @@ use utils::{collections::array::Arr, span::Span};
 use vocab::Ident;
 use vocab::InternalType;
 
-use crate::{Checker, TypeFault, TypeFaultKind, body::Context};
+use crate::{Checker, TypeFault, TypeFaultKind, body::Context, traits::names_of};
 
 /// What default values belong to.
 #[derive(Debug, Clone, Copy)]
@@ -64,6 +64,7 @@ where
                 let target = self.alias_target(item.def, item.span);
                 Some(thir::Item::Alias(thir::Alias {
                     alias: alias.alias,
+                    generics: names_of(&alias.generics),
                     r#type: target,
                 }))
             }
@@ -420,7 +421,9 @@ where
             Type::Primitive(InternalType::Int) => Some(("int", "CInt")),
             Type::Primitive(InternalType::Uint) => Some(("uint", "CUInt")),
             Type::Primitive(InternalType::Char) => Some(("char", "CChar")),
-            Type::Primitive(_) | Type::RawPointer(_) | Type::Error => return,
+            Type::Primitive(_) | Type::Error => return,
+            // `Ptr<T>` is a C pointer whatever it points at
+            Type::Named { def, .. } if Some(*def) == self.language.ptr => return,
             Type::Named { def, .. } if self.language.c_types.contains_key(def) => return,
             _ => None,
         };

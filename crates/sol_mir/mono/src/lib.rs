@@ -58,6 +58,8 @@ pub struct Program {
     vtables: Vec<VTable>,
     /// the calls that go through the table of the object they are made on
     virtual_calls: HashSet<FunctionRef>,
+    /// `Ptr` of `std`, which the program's host takes as an address
+    pointer: Option<DefId>,
 }
 
 impl Program {
@@ -77,6 +79,16 @@ impl Program {
     /// Every body, in definition order and then by type arguments.
     pub fn bodies(&self) -> impl Iterator<Item = (&FunctionRef, &Body)> {
         self.bodies.iter()
+    }
+
+    /// What `r#type` points at, when it is a `Ptr<T>`.
+    pub fn pointee(&self, r#type: TypeId) -> Option<TypeId> {
+        match self.types.get(r#type) {
+            Type::Named { def, arguments } if Some(*def) == self.pointer => {
+                arguments.first().copied()
+            }
+            _ => None,
+        }
     }
 
     /// The tables, in the order an object names them.
@@ -113,11 +125,12 @@ impl Shapes for Program {
 }
 
 /// The program that runs `entry`, a function without parameters of types. `crates` says where the definitions
-/// are.
+/// are, `pointer` is `Ptr` of `std`.
 pub fn monomorphize(
     sources: &[Source<'_>],
     crates: &Crates,
     entry: DefId,
+    pointer: Option<DefId>,
 ) -> Result<Program, MonoFault> {
     let entry = FunctionRef::plain(entry);
     let mut builder = Builder {
@@ -131,6 +144,7 @@ pub fn monomorphize(
             foreign: BTreeMap::new(),
             vtables: Vec::new(),
             virtual_calls: HashSet::new(),
+            pointer,
         },
         instances: Vec::new(),
         functions: HashSet::new(),
@@ -498,8 +512,7 @@ impl<'a> Builder<'a> {
                     inner: target,
                 },
             ) => mutable == other && all(&[*inner], &[*target]),
-            (Type::Pointer(inner), Type::Pointer(target))
-            | (Type::RawPointer(inner), Type::RawPointer(target)) => all(&[*inner], &[*target]),
+            (Type::Pointer(inner), Type::Pointer(target)) => all(&[*inner], &[*target]),
             (Type::Tuple(items), Type::Tuple(others)) => all(items, others),
             (
                 Type::Dyn {
@@ -602,7 +615,6 @@ impl<'a> Builder<'a> {
                 inner: part(self, *inner),
             },
             Type::Pointer(inner) => Type::Pointer(part(self, *inner)),
-            Type::RawPointer(inner) => Type::RawPointer(part(self, *inner)),
             Type::Tuple(items) => Type::Tuple(Arr::from_vec(
                 items.iter().map(|item| part(self, *item)).collect(),
             )),

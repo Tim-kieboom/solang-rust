@@ -183,7 +183,7 @@ where
             Type::Parameter { index, .. } => *index == this,
             Type::Named { arguments, .. } => arguments.iter().any(part),
             Type::Reference { inner, .. } => part(inner),
-            Type::Pointer(inner) | Type::RawPointer(inner) => part(inner),
+            Type::Pointer(inner) => part(inner),
             Type::Tuple(items) => items.iter().any(part),
             Type::Array { element, .. } => part(element),
             Type::Associated { .. } | Type::Dyn { .. } | Type::Primitive(_) | Type::Error => false,

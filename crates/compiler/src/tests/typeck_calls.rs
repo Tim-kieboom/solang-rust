@@ -482,10 +482,31 @@ fn a_pointer_goes_to_a_foreign_function() {
 }
 
 #[test]
+fn a_pointer_points_at_any_type() {
+    // GRAMMAR 5.31: `Ptr<T>` is the prelude's generic type
+    assert_bodies(
+        "import std.ptr.Ptr\nf(a Ptr<i32>, b Ptr<Ptr<u8>>) {\n    x := a\n    y := b\n}",
+        &["x Ptr<i32> := a", "y Ptr<Ptr<u8>> := b"],
+    );
+    assert_faults(
+        "import std.ptr.Ptr\nf(a Ptr<i32>) { b Ptr<u8> := a }",
+        // a value of the wrong type has no fault name yet
+        &[NotYetSupported],
+    );
+}
+
+#[test]
+fn a_distinct_type_takes_type_parameters() {
+    assert_bodies(
+        "type Id<T> := distinct uint\nf(a Id<int>) { b := a }",
+        &["b Id<int> := a"],
+    );
+}
+
+#[test]
 fn what_is_not_built_of_pointers_and_slices_is_not_typed() {
     for source in [
         "import std.ptr.Ptr\nf() { p := Ptr<u8>.(5) }",
-        "import std.ptr.Ptr\nf(p Ptr<i32>) {}",
         // only `Ptr<u8>` is made from a text (GRAMMAR 5.31)
         "import std.ptr.Ptr\nf() { p := Ptr<i64>.(\"ab\") }",
         "f() { b := [..]u8.(5) }",

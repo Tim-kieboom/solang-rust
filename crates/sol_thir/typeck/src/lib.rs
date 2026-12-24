@@ -35,7 +35,7 @@ pub use fault::{TypeFault, TypeFaultKind, TypeFaultTag};
 pub struct LanguageItems {
     /// the type of a string literal is a reference to it
     pub str: Option<DefId>,
-    /// `Ptr`, of which `Ptr<u8>` is builtin until generics
+    /// `Ptr<T>`, which C takes as a pointer and of which `Ptr<u8>` is made from a text
     pub ptr: Option<DefId>,
     /// `Option`, which `?T` is
     pub option: Option<DefId>,

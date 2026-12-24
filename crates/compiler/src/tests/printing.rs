@@ -37,7 +37,7 @@ fn streams(source: &str) -> (String, String) {
 }
 
 #[track_caller]
-fn prints(source: &str, expected: &str) {
+pub(super) fn prints(source: &str, expected: &str) {
     assert_eq!(
         streams(source),
         (expected.to_string(), String::new()),

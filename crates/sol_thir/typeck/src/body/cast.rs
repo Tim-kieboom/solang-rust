@@ -46,9 +46,11 @@ where
     /// What a cast to `target` gives when it is one of a `&str`: `Ptr<u8>.(text)` a pointer, and `[..]u8.(text)`,
     /// also written `<&[..]u8>.(text)`, the slice of its bytes.
     fn text_cast_result(&mut self, target: TypeId) -> Option<TypeId> {
+        if self.points_at_bytes(target) {
+            return Some(target);
+        }
         let types = self.checker.thir.types();
         let slice = match *types.get(target) {
-            Type::RawPointer(_) => return Some(target),
             Type::Reference {
                 mutable: Mutable::Immut,
                 inner,
@@ -69,6 +71,17 @@ where
                 inner: slice,
             })
         })
+    }
+
+    /// Whether the type is `Ptr<u8>`, the one pointer a text gives (GRAMMAR 5.31).
+    fn points_at_bytes(&self, r#type: TypeId) -> bool {
+        let types = self.checker.thir.types();
+        let Type::Named { def, arguments } = types.get(r#type) else {
+            return false;
+        };
+        Some(*def) == self.checker.language.ptr
+            && matches!(&**arguments, [pointee]
+                if matches!(types.get(*pointee), Type::Primitive(InternalType::U8)))
     }
 
     fn text_cast(&mut self, value: hir::ExpressionId, result: TypeId, span: Span) -> Typed {

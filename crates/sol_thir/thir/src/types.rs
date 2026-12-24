@@ -26,8 +26,6 @@ pub enum Type {
         inner: TypeId,
     },
     Pointer(TypeId),
-    /// `Ptr<T>`, an unowned and unchecked pointer; only `Ptr<u8>` until generics
-    RawPointer(TypeId),
     Tuple(Arr<TypeId>),
     Array {
         kind: ArrayKind,

@@ -117,6 +117,8 @@ pub struct Field {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Alias {
     pub alias: AliasKind,
+    /// the names of the type parameters, which only a `distinct` type has
+    pub generics: Arr<Ident>,
     pub r#type: TypeId,
 }
 

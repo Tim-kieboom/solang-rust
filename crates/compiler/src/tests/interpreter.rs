@@ -44,7 +44,13 @@ fn run_f(compiler: &Compiler, krate: CrateId, target: Target) -> Result<Value, R
             thir: data.thir().expect("typed"),
         })
         .collect();
-    let program = mono::monomorphize(&sources, compiler.crates(), function).expect("monomorphized");
+    let program = mono::monomorphize(
+        &sources,
+        compiler.crates(),
+        function,
+        compiler.pointer_type(),
+    )
+    .expect("monomorphized");
     let (layouts, faults) =
         layout::lay_out_types(&program, program.types(), compiler.crates(), target);
     assert!(faults.is_empty(), "{faults:?}");
@@ -645,6 +651,22 @@ fn write_goes_only_to_the_console() {
         Err(RunError::NotSupported(
             "writing to anything but the console",
         )),
+    );
+}
+
+#[test]
+fn a_pointer_goes_through_a_generic_function_to_c() {
+    prints(
+        "import std.ffi.{Ptr, CInt, CSize, CSSize}\nextern \"C\" ( write(fd CInt, buffer Ptr<u8>, length CSize) CSSize )\nstruct Held<T>(pointer Ptr<T>)\nkeep<T>(held Held<T>) Ptr<T> => held.pointer\npub main() {\n    held := Held(pointer: Ptr<u8>.(\"abc\"))\n    _ := write(1, keep(held), 3)\n}",
+        "abc",
+    );
+}
+
+#[test]
+fn a_host_function_takes_only_the_pointer_it_is_declared_with() {
+    assert_run(
+        "import std.ffi.{Ptr, CInt, CSize, CSSize}\nextern \"C\" ( write(fd CInt, buffer Ptr<i8>, length CSize) CSSize )\nf() {}",
+        Err(RunError::ForeignSignature("write".into())),
     );
 }
 

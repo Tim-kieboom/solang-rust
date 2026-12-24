@@ -200,7 +200,7 @@ impl Compiler {
                 })
             })
             .collect::<Option<Vec<_>>>()?;
-        let program = match mono::monomorphize(&sources, &self.crates, main) {
+        let program = match mono::monomorphize(&sources, &self.crates, main, self.pointer_type()) {
             Ok(program) => program,
             Err(fault) => {
                 self.faults.push(fault.into());
@@ -367,6 +367,16 @@ impl Compiler {
     }
 
     /// Types a lowered crate. `std` and the crate itself are all it can see so far.
+    /// `Ptr` of `std`.
+    pub(crate) fn pointer_type(&self) -> Option<collect::DefId> {
+        let standard = self.crates.by_name(standard::STANDARD_NAME)?;
+        let package = standard.package_by_names(&["ptr"])?;
+        standard
+            .named(package, Namespace::Type, "Ptr")
+            .first()
+            .copied()
+    }
+
     fn type_check(&mut self, krate: CrateId, hir: &hir::Hir, attached: &Attached) -> thir::Thir {
         let standard = self.crates.by_name(standard::STANDARD_NAME);
         let str = standard.and_then(|standard| {
@@ -376,13 +386,7 @@ impl Compiler {
                 .first()
                 .copied()
         });
-        let ptr = standard.and_then(|standard| {
-            let package = standard.package_by_names(&["ptr"])?;
-            standard
-                .named(package, Namespace::Type, "Ptr")
-                .first()
-                .copied()
-        });
+        let ptr = self.pointer_type();
         let named_type = |folder: &str, name: &str| {
             let standard = standard?;
             let package = standard.package_by_names(&[folder])?;

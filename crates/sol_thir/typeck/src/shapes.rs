@@ -7,7 +7,7 @@ use collect::DefId;
 use hir::ItemKind;
 use thir::{Type, TypeId};
 
-use crate::Checker;
+use crate::{Checker, traits::names_of};
 
 impl<'a, F> Checker<'a, F>
 where
@@ -69,6 +69,7 @@ where
                 self.faults.truncate(reported);
                 Some(thir::Item::Alias(thir::Alias {
                     alias: alias.alias,
+                    generics: names_of(&alias.generics),
                     r#type: target,
                 }))
             }

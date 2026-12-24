@@ -143,6 +143,7 @@ impl Printer<'_> {
             Item::Alias(alias) => {
                 self.write("type ");
                 self.name(def);
+                self.generics(&alias.generics);
                 self.write(" := ");
                 if alias.alias == AliasKind::Distinct {
                     self.write("distinct ");
@@ -243,11 +244,6 @@ pub fn write_type(writer: &mut Writer, types: &TypeTable, crates: &Crates, id: T
         Type::Reference { mutable, inner } => {
             writer.write(if mutable.is_mut() { "&mut " } else { "&" });
             write_type(writer, types, crates, *inner);
-        }
-        Type::RawPointer(inner) => {
-            writer.write("Ptr<");
-            write_type(writer, types, crates, *inner);
-            writer.write(">");
         }
         Type::Pointer(inner) => {
             writer.write("*");

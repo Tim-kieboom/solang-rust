@@ -136,6 +136,20 @@ volumeOf(shape &dyn Solid) int {
     shape.volume()
 }
 
+// a method of your own on a primitive
+int::squared(this) int => this * this
+
+methods() {
+    text := "héllo"
+    println(text.len())
+    println(text.isEmpty())
+    delta := -7
+    println(delta.abs().squared())
+    println(delta.max(3).min(100))
+    share := -0.5
+    println(share.abs() == 0.5)
+}
+
 pub main() {
     fizzBuzz(15)
     
@@ -191,4 +205,7 @@ pub main() {
     println("objects: ")
     show(&Line(length: 7))
     println(volumeOf(&Square(side: 3)))
+
+    println("methods: ")
+    methods()
 }

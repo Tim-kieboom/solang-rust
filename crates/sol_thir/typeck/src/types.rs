@@ -1,13 +1,11 @@
 //! A type as written, in the HIR, to the type it is, in the THIR.
 
+use crate::{Checker, TypeFaultKind, traits::names_of};
 use ast::{AliasKind, ArrayKind, Mutable, ViewKind};
 use collect::DefId;
 use hir::{ItemKind, Path, Resolution, TypeKind};
 use thir::{Type, TypeId};
 use utils::{collections::array::Arr, span::Span};
-use vocab::InternalType;
-
-use crate::{Checker, TypeFaultKind};
 
 /// How far the target of an alias is worked out.
 pub(crate) enum AliasState {
@@ -95,19 +93,6 @@ where
         if path.resolution == Resolution::Error {
             return TypeId::ERROR;
         }
-        if let Resolution::Definition(def) = path.resolution
-            && Some(def) == self.language.ptr
-            && path.tail.is_empty()
-            && let [pointee] = &*path.generics
-        {
-            let pointee = self.lower_type(pointee, this);
-            let byte = self.thir.intern(Type::Primitive(InternalType::U8));
-            return match pointee {
-                TypeId::ERROR => TypeId::ERROR,
-                _ if pointee == byte => self.thir.intern(Type::RawPointer(pointee)),
-                _ => self.unsupported_type("a `Ptr` of anything but `u8`", path.span),
-            };
-        }
         if !path.tail.is_empty() {
             return match (path.resolution, &*path.tail) {
                 (Resolution::ThisType | Resolution::Generic { .. }, [segment])
@@ -159,11 +144,16 @@ where
         }
     }
 
-    /// How many type arguments the struct `def` takes; `None` when it is no struct.
+    /// How many type arguments `def` takes; `None` when it is no struct, enum or generic `distinct` type.
     pub(crate) fn parameter_count(&self, def: DefId) -> Option<usize> {
         match &self.item_of(def)?.kind {
             ItemKind::Struct(declaration) => Some(declaration.generics.parameters.len()),
             ItemKind::Enum(declaration) => Some(declaration.generics.parameters.len()),
+            ItemKind::Alias(alias)
+                if alias.alias == AliasKind::Distinct && !alias.generics.parameters.is_empty() =>
+            {
+                Some(alias.generics.parameters.len())
+            }
             _ => None,
         }
     }
@@ -263,14 +253,18 @@ where
         if alias.alias == AliasKind::Alias {
             self.aliases.insert(def, AliasState::Resolving);
         }
-        let target = if !alias.generics.parameters.is_empty() {
+        let generic = !alias.generics.parameters.is_empty();
+        let target = if generic && alias.alias == AliasKind::Alias {
             self.unsupported_type("a generic type", item.span)
         } else if alias.view == ViewKind::View {
             self.unsupported_type("a view type", item.span)
         } else if alias.limit.is_some() {
             self.unsupported_type("a `limit` type", item.span)
+        } else if generic && self.type_parameters(&alias.generics, item.span).is_none() {
+            TypeId::ERROR
         } else {
-            self.lower_type(&alias.r#type, None)
+            let scope = vec![(def, names_of(&alias.generics))];
+            self.with_parameters(scope, |checker| checker.lower_type(&alias.r#type, None))
         };
         self.aliases.insert(def, AliasState::Done(target));
         target

@@ -93,7 +93,7 @@ impl<'a> Layouts<'a> {
         match self.types.get(r#type) {
             Type::Primitive(primitive) => Ok(self.primitive(*primitive)),
             Type::Reference { inner, .. } => self.reference_to(*inner),
-            Type::Pointer(inner) | Type::RawPointer(inner) => Ok(self.pointer_to(*inner)),
+            Type::Pointer(inner) => Ok(self.pointer_to(*inner)),
             Type::Tuple(items) => self.aggregate(items),
             Type::Array { kind, element } => self.array(*kind, *element),
             Type::Named { def, arguments } => {

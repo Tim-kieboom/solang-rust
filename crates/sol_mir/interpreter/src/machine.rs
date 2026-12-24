@@ -89,6 +89,17 @@ impl<'a, 'o> Machine<'a, 'o> {
         Err(RunError::StepLimit)
     }
 
+    /// Whether the type is `Ptr<u8>`, which the host takes as the address of bytes.
+    fn points_at_bytes(&self, r#type: TypeId) -> bool {
+        let program = self.program.program;
+        program.pointee(r#type).is_some_and(|pointee| {
+            matches!(
+                program.types().get(pointee),
+                Type::Primitive(InternalType::U8)
+            )
+        })
+    }
+
     /// Every `extern "C"` declaration names a function of the host, with its signature.
     fn check_foreign(&self) -> Result<(), RunError> {
         for foreign in self.program.program.foreign_functions() {
@@ -100,12 +111,14 @@ impl<'a, 'o> Machine<'a, 'o> {
     fn check_signature(&self, foreign: &Foreign) -> Result<(), RunError> {
         let function = host::function(&foreign.symbol)?;
         let target = self.program.target;
-        let declared = foreign.parameters.iter().map(|parameter| {
-            match self.program.program.types().get(*parameter) {
-                Type::RawPointer(_) => Ok(host::Kind::BytePointer),
-                _ => self.kind(*parameter).map(host::Kind::Number),
-            }
-        });
+        let declared =
+            foreign
+                .parameters
+                .iter()
+                .map(|parameter| match self.points_at_bytes(*parameter) {
+                    true => Ok(host::Kind::BytePointer),
+                    false => self.kind(*parameter).map(host::Kind::Number),
+                });
         let expected = function.parameters.iter().map(|parameter| match parameter {
             host::Kind::Number(kind) => host::Kind::Number(target.fixed_width(*kind)),
             host::Kind::BytePointer => host::Kind::BytePointer,
@@ -302,7 +315,7 @@ impl<'a, 'o> Machine<'a, 'o> {
         let mut values = Vec::with_capacity(arguments.len());
         for argument in arguments {
             let r#type = self.operand_type(argument)?;
-            if matches!(self.type_of(r#type)?, Type::RawPointer(_)) {
+            if self.points_at_bytes(r#type) {
                 let address = word(&self.operand(argument)?)?;
                 values.push(Value::Uint(address.into()));
             } else {
@@ -570,18 +583,21 @@ impl<'a, 'o> Machine<'a, 'o> {
                 let bytes = self.operand(slice)?;
                 return Ok(bytes[self.word() as usize..].to_vec());
             }
-            // the pointer of a text is its first word, and its bytes are the text as it is
-            Rvalue::Cast { operand, .. }
-                if matches!(self.type_of(r#type)?, Type::RawPointer(_)) =>
-            {
-                let mut bytes = self.operand(operand)?;
-                bytes.truncate(self.word() as usize);
-                return Ok(bytes);
-            }
             Rvalue::Cast { operand, .. }
                 if matches!(self.type_of(r#type)?, Type::Reference { .. }) =>
             {
                 return self.operand(operand);
+            }
+            // the only other cast of a reference gives the pointer of a text: its first word
+            Rvalue::Cast { operand, .. }
+                if matches!(
+                    self.type_of(self.operand_type(operand)?)?,
+                    Type::Reference { .. }
+                ) =>
+            {
+                let mut bytes = self.operand(operand)?;
+                bytes.truncate(self.word() as usize);
+                return Ok(bytes);
             }
             Rvalue::Cast { operand, .. } => {
                 let value = self.value(operand)?;
@@ -627,15 +643,15 @@ impl<'a, 'o> Machine<'a, 'o> {
     fn reference(&self, place: &Place, r#type: TypeId) -> Result<Vec<u8>, RunError> {
         let size = self.word();
         if self.layout(r#type)?.size != size {
-            // `&*object` is the object
-            if let Some((Projection::Dereference, pointer)) = place.projections.split_last()
-                && self.object_of(r#type).is_some()
-            {
-                let pointer = Place {
+            // a wide reference borrowed again, as in `&*object` or `&*text`, is the reference itself
+            if let Some((Projection::Dereference, pointer)) = place.projections.split_last() {
+                let pointer = self.slot(&Place {
                     local: place.local,
                     projections: pointer.to_vec(),
-                };
-                return self.load(self.slot(&pointer)?);
+                })?;
+                if self.layout(pointer.r#type)?.size == self.layout(r#type)?.size {
+                    return self.load(pointer);
+                }
             }
             return Err(RunError::NotSupported("a reference to a slice"));
         }
