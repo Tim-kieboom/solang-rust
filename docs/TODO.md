@@ -14,7 +14,6 @@ Each slice ends with a running program and tests. The parser grows when a slice 
 ### Slice 0: collect and the front door
 - [ ] Remove the old struct literal `Data{..}` (`ExpressionKind::Struct`) and `union` (`StatementKind::Union`) from the parser and AST. The frozen compiler fixture `crates/compiler/src/tests/fixtures/simple` and some parser tests still use them, so remove them together with a fixture decision.
 - [ ] The embedded prelude loader (virtual paths `<prelude>/io.sol`); in progress in the implementation session (`standard.rs`)
-- [ ] `Target { pointer_width, endianness }`
 
 ### Slice 1: fizzbuzz
 - [ ] **Lowering, what is left** (every package item is lowered, see `crates/sol_hir/lowering`): types, traits and impls declared inside a body, and generic nested functions (both report `NotYetLowered`), the legacy `Data{..}` and `union`, a `ShadowedName` for a local that hides a function or constant of the package, parameter types of closures, destructuring package constants, `invariant` and `law` (GRAMMAR 10, proposals: they report `NotYetLowered`).
@@ -37,7 +36,7 @@ Each slice ends with a running program and tests. The parser grows when a slice 
 
   Left of this item: calls and literals of other crates, string patterns, names bound inside an or-pattern.
 - [ ] Layout with a `Target` (64-bit and 32-bit, little-endian): the size, alignment and field offsets of each type, the same for the interpreter and LLVM. Crate `crates/sol_mir/layout`; every test runs on both targets. Fields of structs and tuples are reordered (decided with the user): a stable sort by alignment, largest first, so padding is only at the end; fields stay named and dropped by their written order. `#[repr("C")]`, when built, keeps the written order. A primitive is aligned to its size, on 32-bit too; LLVM has to agree (slice 5). One commit per step:
-  1. `Target { pointer_width, endianness }` in `vocab`, taken by the `Compiler` (64-bit unless told otherwise) and used by typeck for the range of `int` and `uint` (closes the `Target` item of slice 0; reading `pointerWidth` from `Sol.toml` stays in "Later") (built: `Compiler::with_target`; `match` exhaustiveness follows the target too)
+  1. `Target { pointer_width, endianness }` in `vocab`, taken by the `Compiler` (64-bit unless told otherwise) and used by typeck for the range of `int` and `uint` (reading `pointerWidth` from `Sol.toml` stays in "Later") (built: `Compiler::with_target`; `match` exhaustiveness follows the target too)
   2. layout of primitives (`none` and `never` take no bytes), references and pointers, tuples, fixed arrays, slices (`[]T`, `[&]T`, `[&mut]T`: pointer and length) and `[dyn]T` (pointer, length, capacity); `[..]T` has no size of its own
   3. structs and `distinct` types of this crate: field offsets and padding; a type that holds itself by value is `InfiniteSize`
   4. types of `std` and other crates: typeck records the shape of each foreign struct and `distinct` type it used (today the THIR keeps this crate's items only), so that `&str` is a pointer and a length
