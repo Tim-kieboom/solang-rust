@@ -10,7 +10,7 @@ use vocab::Ident;
 
 use crate::{
     AliasTarget, ClashingDeclaration, CollectFault, CollectFaultKind, DefId, DefKind, DefMap,
-    DefPath, Definition, ImportRecord, Namespace, NewDefinition, Package, PackageIndex,
+    DefPath, Definition, ImplTarget, ImportRecord, Namespace, NewDefinition, Package, PackageIndex,
     SegmentKind, UnattachedMember, Viewer, map::NameKey,
 };
 
@@ -37,6 +37,7 @@ impl DefMapBuilder {
                 names: HashMap::new(),
                 members: HashMap::new(),
                 aliases: HashMap::new(),
+                impl_targets: HashMap::new(),
             },
             path_counts: HashMap::new(),
         }
@@ -108,6 +109,12 @@ impl DefMapBuilder {
             DefKind::TypeAlias
         );
         self.map.aliases.insert(alias, AliasTarget { ty, distinct });
+    }
+
+    /// What the impl block `id` is for (see [`ImplTarget`]).
+    pub fn define_impl_target(&mut self, id: DefId, target: ImplTarget) {
+        assert_eq!(self.map.definitions[id.index as usize].kind, DefKind::Impl);
+        self.map.impl_targets.insert(id, target);
     }
 
     /// The items called `name` in `package` that a viewer in `file` can see, in id order: what a method block

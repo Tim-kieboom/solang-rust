@@ -68,14 +68,40 @@ impl<'a> Visualize<Printer<'a>> for Definition {
                 let receiver = receiver(self);
                 printer.annotated(&format!("{receiver}::{name}"), self);
             }
+            DefKind::ImplMethod => printer.annotated(&format!("{visibility}{name}()"), self),
             DefKind::Impl => {
-                let receiver = receiver(self);
+                let receiver = printer
+                    .map
+                    .impl_target(self.id)
+                    .map(|target| target.receiver_text.to_string())
+                    .unwrap_or_default();
                 let head = if receiver.is_empty() {
-                    "impl {}".to_string()
+                    "impl".to_string()
                 } else {
-                    format!("{receiver}::impl {{}}")
+                    format!("{receiver}::impl")
                 };
-                printer.annotated(&head, self);
+                if members.is_empty() {
+                    printer.annotated(&format!("{head} {{}}"), self);
+                    return;
+                }
+
+                printer.annotated(&format!("{head} {{"), self);
+                printer.indented(|printer| {
+                    for member in &members {
+                        printer.newline();
+                        let text = match member.kind {
+                            DefKind::AssociatedType => format!("type {}", &*member.name),
+                            _ => format!(
+                                "{}{}()",
+                                visibility_prefix(member.visibility),
+                                &*member.name
+                            ),
+                        };
+                        printer.annotated(&text, member);
+                    }
+                });
+                printer.newline();
+                printer.write("}");
             }
         }
     }
@@ -94,7 +120,11 @@ fn nested_members<'a>(map: &'a DefMap, parent: &Definition) -> Vec<&'a Definitio
 pub(super) fn is_nested(map: &DefMap, definition: &Definition) -> bool {
     let nested_kind = matches!(
         definition.kind,
-        DefKind::Field | DefKind::Variant | DefKind::TraitMethod | DefKind::AssociatedType
+        DefKind::Field
+            | DefKind::Variant
+            | DefKind::TraitMethod
+            | DefKind::AssociatedType
+            | DefKind::ImplMethod
     );
     let parent_is_here = definition
         .parent

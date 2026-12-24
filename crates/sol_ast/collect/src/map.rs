@@ -69,6 +69,16 @@ pub struct AliasTarget {
     pub distinct: bool,
 }
 
+/// What an `impl` block is for, kept as written: the type it belongs to and the traits it implements. Collect
+/// does not look the types up; the stage that checks traits does.
+#[derive(Debug, Clone)]
+pub struct ImplTarget {
+    pub receiver: TypeNode,
+    /// The receiver as sol writes it, for the printer.
+    pub receiver_text: SharedStr,
+    pub traits: Vec<TypeNode>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct NameKey {
     pub(crate) package: PackageIndex,
@@ -90,6 +100,7 @@ pub struct DefMap {
     pub(crate) names: HashMap<NameKey, HashMap<SharedStr, Vec<DefId>>>,
     pub(crate) members: HashMap<DefId, Vec<DefId>>,
     pub(crate) aliases: HashMap<DefId, AliasTarget>,
+    pub(crate) impl_targets: HashMap<DefId, ImplTarget>,
 }
 
 impl Package {
@@ -195,8 +206,8 @@ impl DefMap {
             .map(|index| &self.imports[*index])
     }
 
-    /// The impl blocks, in id order. They are in no namespace. Collect does not record the impl blocks of a
-    /// parsed file yet (`walk` skips them), so this is empty for a crate built by [`crate::collect`].
+    /// The impl blocks, in id order. They are in no namespace. An impl block of a type of its own package is
+    /// a child of that type (`app.Point::{impl#0}`), any other is a child of the package.
     pub fn impls(&self) -> &[DefId] {
         &self.impls
     }
@@ -204,6 +215,11 @@ impl DefMap {
     /// The methods and casts that no type of their own package claimed, in id order.
     pub fn unattached(&self) -> &[UnattachedMember] {
         &self.unattached
+    }
+
+    /// The receiver and the traits of the impl block `id`. `None` for anything that is not one.
+    pub fn impl_target(&self, id: DefId) -> Option<&ImplTarget> {
+        self.impl_targets.get(&id)
     }
 
     /// What the `type` declaration `alias` names. `None` for anything that is not one.

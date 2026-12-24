@@ -398,3 +398,131 @@ fn a_struct_and_a_function_of_one_name_are_fine() {
     assert_eq!(map.named(root(&map), Namespace::Type, "Point").len(), 1);
     assert_eq!(map.named(root(&map), Namespace::Value, "Point").len(), 1);
 }
+
+fn impl_names(map: &DefMap, id: DefId) -> Vec<String> {
+    map.members_of(id)
+        .iter()
+        .map(|member| {
+            let definition = map.definition(*member).expect("a member");
+            format!("{}:{}", definition.kind.name(), &*definition.name)
+        })
+        .collect()
+}
+
+#[test]
+fn an_impl_block_is_recorded_under_the_type_it_is_for() {
+    let map = one("
+        struct Point(x int)
+        Point::impl Display {
+            type Output := int
+            show(&this) str => \"\"
+            hide(&this) {}
+        }
+    ");
+
+    assert_eq!(map.impls().len(), 1);
+    let id = map.impls()[0];
+    let definition = map.definition(id).expect("the impl");
+    assert_eq!(definition.kind, DefKind::Impl);
+    assert_eq!(
+        definition.parent,
+        Some(only(&map, Namespace::Type, "Point"))
+    );
+    assert_eq!(definition.path.to_string(), "app.Point::{impl#0}");
+
+    let target = map.impl_target(id).expect("the target");
+    assert_eq!(&*target.receiver_text, "Point");
+    assert_eq!(target.traits.len(), 1);
+    assert_eq!(
+        impl_names(&map, id),
+        [
+            "impl_method:show",
+            "impl_method:hide",
+            "associated_type:Output"
+        ]
+    );
+}
+
+#[test]
+fn the_methods_of_an_impl_are_not_methods_of_the_type() {
+    let map = one("
+        struct Point(x int)
+        Point::area(&this) int => 1
+        Point::impl Display { show(&this) str => \"\" }
+    ");
+
+    let point = only(&map, Namespace::Type, "Point");
+    let owned: Vec<&str> = map
+        .members_of(point)
+        .iter()
+        .map(|member| &*map.definition(*member).expect("a member").name)
+        .collect();
+    assert_eq!(owned, ["x", "area"]);
+}
+
+#[test]
+fn two_impls_of_one_type_have_numbered_paths_and_may_repeat_a_method_name() {
+    let (map, faults) = collect(&[(
+        "src/main.sol",
+        "
+        struct Point(x int)
+        Point::impl Display { show(&this) str => \"\" }
+        Point::impl Debug { show(&this) str => \"\" }
+        ",
+    )]);
+
+    assert!(faults.is_empty(), "{faults:?}");
+    let impl_paths: Vec<String> = map
+        .impls()
+        .iter()
+        .map(|id| map.definition(*id).expect("an impl").path.to_string())
+        .collect();
+    assert_eq!(impl_paths, ["app.Point::{impl#0}", "app.Point::{impl#1}"]);
+}
+
+#[test]
+fn an_impl_for_a_type_of_no_package_hangs_on_the_package() {
+    let map = one("u8::impl Display { show(&this) str => \"\" }");
+
+    let id = map.impls()[0];
+    let definition = map.definition(id).expect("the impl");
+    assert_eq!(definition.parent, None);
+    assert_eq!(definition.path.to_string(), "app::{impl#0}");
+    assert_eq!(&*map.impl_target(id).expect("target").receiver_text, "u8");
+}
+
+#[test]
+fn a_stacked_impl_keeps_every_trait_and_has_no_members() {
+    let map = one("
+        struct Point(x int)
+        Point::impl(Debug, Clone) {}
+    ");
+
+    let id = map.impls()[0];
+    assert_eq!(map.impl_target(id).expect("target").traits.len(), 2);
+    assert!(map.members_of(id).is_empty());
+}
+
+#[test]
+fn impl_blocks_are_printed_with_their_members() {
+    let collected = collect_all(&[(
+        "src/main.sol",
+        "struct Point(x int)\nPoint::impl Display { show(&this) str => \"\" }\nu8::impl Debug {}",
+    )]);
+
+    let text = collected.visualized();
+    assert!(text.contains("Point::impl {"), "{text}");
+    assert!(text.contains("show()"), "{text}");
+    assert!(text.contains("u8::impl {}"), "{text}");
+}
+
+#[test]
+fn impl_blocks_are_in_no_namespace() {
+    let map = one("
+        struct Point(x int)
+        Point::impl Display { show(&this) str => \"\" }
+    ");
+
+    assert_eq!(map.named(root(&map), Namespace::Type, "show").len(), 0);
+    assert_eq!(map.named(root(&map), Namespace::Value, "show").len(), 0);
+}

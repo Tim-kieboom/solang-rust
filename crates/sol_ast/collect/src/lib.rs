@@ -22,6 +22,8 @@ mod walk;
 pub use builder::DefMapBuilder;
 pub use definition::{DefId, DefKind, Definition, Namespace, NewDefinition};
 pub use fault::{ClashingDeclaration, CollectFault, CollectFaultKind, CollectFaultTag};
-pub use map::{AliasTarget, DefMap, ImportRecord, Package, PackageIndex, UnattachedMember, Viewer};
+pub use map::{
+    AliasTarget, DefMap, ImplTarget, ImportRecord, Package, PackageIndex, UnattachedMember, Viewer,
+};
 pub use path::{DefPath, DefPathSegment, SegmentKind};
 pub use walk::{SourceUnit, collect_crate};

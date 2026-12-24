@@ -54,6 +54,9 @@ pub enum DefKind {
     AssociatedType,
     Field,
     Variant,
+    /// A method of an `impl` block. Its name belongs to the trait, so it is in no namespace and no type
+    /// claims it.
+    ImplMethod,
     /// An `impl` block. It has no name and is in no namespace; the [`DefMap`](crate::DefMap) lists them apart.
     Impl,
 }
@@ -76,6 +79,7 @@ impl DefKind {
             Self::AssociatedType => "associated_type",
             Self::Field => "field",
             Self::Variant => "variant",
+            Self::ImplMethod => "impl_method",
             Self::Impl => "impl",
         }
     }
@@ -93,6 +97,7 @@ impl DefKind {
             | Self::AssociatedType
             | Self::Field
             | Self::Variant
+            | Self::ImplMethod
             | Self::Impl => None,
         }
     }

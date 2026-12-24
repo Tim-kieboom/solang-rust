@@ -7,8 +7,8 @@
 use std::path::Path;
 
 use ast::{
-    Crate, DeclareKind, DeclarePattern, File, FunctionKind, FunctionSignature, StatementKind,
-    TypeModifier, TypeNode, Visibility, visualize::Visualizer,
+    Crate, DeclareKind, DeclarePattern, File, FunctionKind, FunctionSignature, ImplDeclaration,
+    StatementKind, TypeModifier, TypeNode, Visibility, visualize::Visualizer,
 };
 use utils::{
     collections::shared_str::SharedStr,
@@ -17,7 +17,8 @@ use utils::{
 use vocab::Ident;
 
 use crate::{
-    CollectFault, DefId, DefKind, DefMap, DefMapBuilder, Namespace, NewDefinition, PackageIndex,
+    CollectFault, DefId, DefKind, DefMap, DefMapBuilder, ImplTarget, Namespace, NewDefinition,
+    PackageIndex,
 };
 
 /// A parsed file and the package folder it is in (relative to the crate folder: `src`, `src/net`, `tests`).
@@ -38,12 +39,14 @@ pub fn collect_crate<'a>(
         krate,
         builder: DefMapBuilder::new(krate.id(), SharedStr::new(crate_name)),
         methods: vec![],
+        impls: vec![],
     };
 
     for unit in units {
         walker.unit(unit);
     }
     walker.attach_methods();
+    walker.define_impls();
     walker.builder.finish()
 }
 
@@ -54,10 +57,17 @@ struct PendingMethod {
     signature: FunctionSignature,
 }
 
+/// An impl block, waiting for the first pass to have defined every type.
+struct PendingImpl {
+    place: Place,
+    declaration: ImplDeclaration,
+}
+
 struct Walker<'a> {
     krate: &'a Crate,
     builder: DefMapBuilder,
     methods: Vec<PendingMethod>,
+    impls: Vec<PendingImpl>,
 }
 
 impl Walker<'_> {
@@ -125,8 +135,11 @@ impl Walker<'_> {
                         self.member(parent, DefKind::Variant, &variant.name, visibility, place);
                     }
                 }
-                // trait impls define nothing: their methods are found through the trait
-                StatementKind::Impl(_) => {}
+                // an impl block hangs on the type it is for, which the first pass has to define first
+                StatementKind::Impl(declaration) => self.impls.push(PendingImpl {
+                    place: at,
+                    declaration: declaration.clone(),
+                }),
                 StatementKind::TypeAlias(declaration) => {
                     let id = self.item(
                         DefKind::TypeAlias,
@@ -239,6 +252,70 @@ impl Walker<'_> {
                     self.builder
                         .define_unattached_member(text, receiver.clone(), definition);
                 }
+            }
+        }
+    }
+}
+
+impl Walker<'_> {
+    /// Gives each impl block an id, under the type it is for when that is a type of its own package, with its
+    /// methods and associated types as members. The names of a trait impl are the trait's, so no namespace
+    /// gets them.
+    fn define_impls(&mut self) {
+        for pending in std::mem::take(&mut self.impls) {
+            let PendingImpl { place, declaration } = pending;
+            let receiver = &declaration.receiver;
+            let owner = receiver_name(receiver).and_then(|name| {
+                self.builder
+                    .lookup(place.package, Namespace::Type, name, place.file)
+                    .first()
+                    .copied()
+            });
+
+            let definition = NewDefinition {
+                kind: DefKind::Impl,
+                name: SharedStr::new(""),
+                visibility: Visibility::default(),
+                package: place.package,
+                file: place.file,
+                span: place.span,
+            };
+            let id = self.builder.define_impl(owner, definition);
+            self.builder.define_impl_target(
+                id,
+                ImplTarget {
+                    receiver: receiver.clone(),
+                    receiver_text: SharedStr::new(&receiver_text(self.krate, receiver)),
+                    traits: declaration.traits.to_vec(),
+                },
+            );
+
+            for member in declaration.members.iter() {
+                let Ok(statement) = self.krate.statements().get(*member) else {
+                    continue;
+                };
+                let StatementKind::Function(function) = &statement.kind else {
+                    continue;
+                };
+                let Ok(function) = self.krate.functions().get(*function) else {
+                    continue;
+                };
+
+                let signature = &function.signature;
+                let at = place.with_span(signature.span);
+                let method =
+                    at.definition(DefKind::ImplMethod, &signature.name, signature.visibility);
+                self.builder.define_member(id, method);
+            }
+
+            for associated in declaration.associated_types.iter() {
+                let at = place.with_span(associated.name.span);
+                let definition = at.definition(
+                    DefKind::AssociatedType,
+                    &associated.name,
+                    Visibility::default(),
+                );
+                self.builder.define_member(id, definition);
             }
         }
     }
