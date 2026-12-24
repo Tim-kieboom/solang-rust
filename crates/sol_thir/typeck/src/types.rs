@@ -3,7 +3,7 @@
 use ast::{AliasKind, ArrayKind, ViewKind};
 use collect::DefId;
 use hir::{ItemKind, Path, Resolution, TypeKind};
-use thir::Type;
+use thir::{Type, TypeId};
 use utils::{collections::array::Arr, span::Span};
 
 use crate::Checker;
@@ -12,7 +12,7 @@ use crate::Checker;
 pub(crate) enum AliasState {
     /// asked for and not done yet: asking again is a cycle
     Resolving,
-    Done(Type),
+    Done(TypeId),
 }
 
 impl<'a, F> Checker<'a, F>
@@ -20,14 +20,14 @@ where
     F: Fn(ast::CrateId) -> Option<&'a hir::Hir>,
 {
     /// The type `written` stands for. `this` is what `This` means here.
-    pub(crate) fn lower_type(&mut self, written: &hir::Type, this: Option<&Type>) -> Type {
-        match &written.kind {
-            TypeKind::Path(path) => self.path_type(path, this),
+    pub(crate) fn lower_type(&mut self, written: &hir::Type, this: Option<TypeId>) -> TypeId {
+        let lowered = match &written.kind {
+            TypeKind::Path(path) => return self.path_type(path, this),
             TypeKind::Ref { mutable, inner, .. } => Type::Reference {
                 mutable: *mutable,
-                inner: Box::new(self.lower_type(inner, this)),
+                inner: self.lower_type(inner, this),
             },
-            TypeKind::Pointer(inner) => Type::Pointer(Box::new(self.lower_type(inner, this))),
+            TypeKind::Pointer(inner) => Type::Pointer(self.lower_type(inner, this)),
             TypeKind::Tuple(items) => Type::Tuple(Arr::from_vec(
                 items
                     .iter()
@@ -37,27 +37,34 @@ where
             TypeKind::Array {
                 kind: ArrayKind::Inferred,
                 ..
-            } => self.unsupported_type("`[_]` in a signature", written.span),
+            } => return self.unsupported_type("`[_]` in a signature", written.span),
             TypeKind::Array { kind, element, .. } => Type::Array {
                 kind: *kind,
-                element: Box::new(self.lower_type(element, this)),
+                element: self.lower_type(element, this),
             },
-            TypeKind::Bound { .. } => self.unsupported_type("an associated type", written.span),
-            TypeKind::Function { .. } => self.unsupported_type("a function type", written.span),
-            TypeKind::Weak(_) => self.unsupported_type("`weak`", written.span),
-            TypeKind::Optional(_) => self.unsupported_type("an optional type", written.span),
-            TypeKind::View { .. } => self.unsupported_type("a view type", written.span),
-            TypeKind::Dyn(_) => self.unsupported_type("`dyn`", written.span),
-            TypeKind::Opaque(_) => self.unsupported_type("`impl` as a type", written.span),
-            TypeKind::NamedTuple(_) => self.unsupported_type("a named tuple", written.span),
-            TypeKind::Infer => self.unsupported_type("`_` in a signature", written.span),
+            TypeKind::Bound { .. } => {
+                return self.unsupported_type("an associated type", written.span);
+            }
+            TypeKind::Function { .. } => {
+                return self.unsupported_type("a function type", written.span);
+            }
+            TypeKind::Weak(_) => return self.unsupported_type("`weak`", written.span),
+            TypeKind::Optional(_) => {
+                return self.unsupported_type("an optional type", written.span);
+            }
+            TypeKind::View { .. } => return self.unsupported_type("a view type", written.span),
+            TypeKind::Dyn(_) => return self.unsupported_type("`dyn`", written.span),
+            TypeKind::Opaque(_) => return self.unsupported_type("`impl` as a type", written.span),
+            TypeKind::NamedTuple(_) => return self.unsupported_type("a named tuple", written.span),
+            TypeKind::Infer => return self.unsupported_type("`_` in a signature", written.span),
             TypeKind::Error => Type::Error,
-        }
+        };
+        self.thir.intern(lowered)
     }
 
-    fn path_type(&mut self, path: &Path, this: Option<&Type>) -> Type {
+    fn path_type(&mut self, path: &Path, this: Option<TypeId>) -> TypeId {
         if path.resolution == Resolution::Error {
-            return Type::Error;
+            return TypeId::ERROR;
         }
         if !path.generics.is_empty() {
             return self.unsupported_type("a generic type", path.span);
@@ -66,29 +73,29 @@ where
             return self.unsupported_type("an associated type", path.span);
         }
         match (path.resolution, this) {
-            (Resolution::Primitive(primitive), _) => Type::Primitive(primitive),
+            (Resolution::Primitive(primitive), _) => self.thir.intern(Type::Primitive(primitive)),
             (Resolution::Definition(def), _) => self.named(def, path.span),
-            (Resolution::ThisType, Some(this)) => this.clone(),
+            (Resolution::ThisType, Some(this)) => this,
             _ => self.unsupported_type("this type", path.span),
         }
     }
 
     /// The type a definition names.
-    fn named(&mut self, def: DefId, span: Span) -> Type {
+    fn named(&mut self, def: DefId, span: Span) -> TypeId {
         let Some(item) = self.item_of(def) else {
             return self.unsupported_type("this type", span);
         };
         match &item.kind {
-            ItemKind::Struct(_) | ItemKind::Enum(_) => Type::Named(def),
+            ItemKind::Struct(_) | ItemKind::Enum(_) => self.thir.intern(Type::Named(def)),
             ItemKind::Alias(alias) => {
                 let distinct = alias.alias == AliasKind::Distinct;
                 match self.alias_target(def, span) {
-                    Type::Error => Type::Error,
-                    _ if distinct => Type::Named(def),
+                    TypeId::ERROR => TypeId::ERROR,
+                    _ if distinct => self.thir.intern(Type::Named(def)),
                     target => target,
                 }
             }
-            ItemKind::Error => Type::Error,
+            ItemKind::Error => TypeId::ERROR,
             ItemKind::Trait(_) => self.unsupported_type("a trait as a type", span),
             ItemKind::Function(_) | ItemKind::Implementation(_) | ItemKind::Global(_) => {
                 self.unsupported_type("this type", span)
@@ -98,19 +105,19 @@ where
 
     /// What the alias `def` names, worked out once, so that its faults are reported once. `asked_at` is where
     /// the alias is used.
-    pub(crate) fn alias_target(&mut self, def: DefId, asked_at: Span) -> Type {
+    pub(crate) fn alias_target(&mut self, def: DefId, asked_at: Span) -> TypeId {
         match self.aliases.get(&def) {
-            Some(AliasState::Done(target)) => return target.clone(),
+            Some(AliasState::Done(target)) => return *target,
             Some(AliasState::Resolving) => {
                 return self.unsupported_type("a type that names itself", asked_at);
             }
             None => (),
         }
         let Some(item) = self.item_of(def) else {
-            return Type::Error;
+            return TypeId::ERROR;
         };
         let ItemKind::Alias(alias) = &item.kind else {
-            return Type::Error;
+            return TypeId::ERROR;
         };
 
         // a `distinct` type is nominal, so it may hold itself behind a reference without a cycle here
@@ -126,7 +133,7 @@ where
         } else {
             self.lower_type(&alias.r#type, None)
         };
-        self.aliases.insert(def, AliasState::Done(target.clone()));
+        self.aliases.insert(def, AliasState::Done(target));
         target
     }
 }

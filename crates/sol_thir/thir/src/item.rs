@@ -7,7 +7,7 @@ use collect::DefId;
 use utils::collections::array::Arr;
 use vocab::Ident;
 
-use crate::Type;
+use crate::{Type, TypeId, TypeTable};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Item {
@@ -15,32 +15,32 @@ pub enum Item {
     Struct(Struct),
     Alias(Alias),
     /// a `const`, with its type
-    Global(Type),
+    Global(TypeId),
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Signature {
     pub name: Ident,
     /// the type a method or associated function is written on (`Point::`)
-    pub receiver: Option<Type>,
+    pub receiver: Option<TypeId>,
     /// the type of `this`, for a method that takes it: the receiver or a reference to it
     pub this: Option<This>,
     pub parameters: Arr<Parameter>,
-    pub return_type: Type,
+    pub return_type: TypeId,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct This {
     /// `mut this`: the binding can be assigned
     pub mutable: Mutable,
-    pub r#type: Type,
+    pub r#type: TypeId,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Parameter {
     pub name: Ident,
     pub mutable: Mutable,
-    pub r#type: Type,
+    pub r#type: TypeId,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -51,19 +51,20 @@ pub struct Struct {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Field {
     pub name: Ident,
-    pub r#type: Type,
+    pub r#type: TypeId,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Alias {
     pub alias: AliasKind,
-    pub r#type: Type,
+    pub r#type: TypeId,
 }
 
 /// The typed items of one crate, in definition order.
 #[derive(Debug, Clone)]
 pub struct Thir {
     krate: CrateId,
+    types: TypeTable,
     items: BTreeMap<DefId, Item>,
 }
 
@@ -71,12 +72,23 @@ impl Thir {
     pub fn new(krate: CrateId) -> Self {
         Self {
             krate,
+            types: TypeTable::new(),
             items: BTreeMap::new(),
         }
     }
 
     pub fn krate(&self) -> CrateId {
         self.krate
+    }
+
+    /// The types that the ids in the items stand for.
+    pub fn types(&self) -> &TypeTable {
+        &self.types
+    }
+
+    /// The id of `r#type` in this crate.
+    pub fn intern(&mut self, r#type: Type) -> TypeId {
+        self.types.intern(r#type)
     }
 
     pub fn insert(&mut self, def: DefId, item: Item) {

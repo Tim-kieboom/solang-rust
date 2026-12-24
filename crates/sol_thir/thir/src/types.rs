@@ -5,7 +5,9 @@ use collect::DefId;
 use utils::collections::array::Arr;
 use vocab::InternalType;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+use crate::TypeId;
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Type {
     /// a built-in type (`int`, `bool`, `none`, ..)
     Primitive(InternalType),
@@ -13,13 +15,13 @@ pub enum Type {
     Named(DefId),
     Reference {
         mutable: Mutable,
-        inner: Box<Type>,
+        inner: TypeId,
     },
-    Pointer(Box<Type>),
-    Tuple(Arr<Type>),
+    Pointer(TypeId),
+    Tuple(Arr<TypeId>),
     Array {
         kind: ArrayKind,
-        element: Box<Type>,
+        element: TypeId,
     },
     /// the type is wrong or not supported; its fault is already reported
     Error,

@@ -3,7 +3,7 @@
 use ast::{Constness, Semantics, ThisType, ViewKind};
 use collect::DefId;
 use hir::{FunctionKind, Item, ItemKind};
-use thir::Type;
+use thir::{Type, TypeId};
 use utils::{collections::array::Arr, span::Span};
 
 use crate::Checker;
@@ -57,7 +57,7 @@ where
             FunctionKind::Normal => (None, None),
             FunctionKind::Method { r#type, this } => {
                 let receiver = self.lower_type(r#type, None);
-                let this = this_parameter(this.ty, &receiver);
+                let this = self.this_parameter(this.ty, receiver);
                 (Some(receiver), this)
             }
             FunctionKind::Cast { .. } => return self.unsupported("a cast function", span),
@@ -68,10 +68,10 @@ where
             .map(|parameter| thir::Parameter {
                 name: parameter.name.clone(),
                 mutable: parameter.mutable,
-                r#type: self.lower_type(&parameter.r#type, receiver.as_ref()),
+                r#type: self.lower_type(&parameter.r#type, receiver),
             })
             .collect();
-        let return_type = self.lower_type(&function.return_type, receiver.as_ref());
+        let return_type = self.lower_type(&function.return_type, receiver);
 
         Some(thir::Signature {
             name: function.name.clone(),
@@ -104,6 +104,30 @@ where
             fields: Arr::from_vec(fields),
         })
     }
+
+    /// `this`, `mut this`, `&this` or `&mut this`; `None` for a function without one.
+    fn this_parameter(&mut self, written: ThisType, receiver: TypeId) -> Option<thir::This> {
+        if written == ThisType::NONE {
+            return None;
+        }
+        let mutable = ast::Mutable::from_keyword(written.contains(ThisType::HAS_MUT));
+        let this = if written.contains(ThisType::HAS_REF) {
+            let reference = Type::Reference {
+                mutable,
+                inner: receiver,
+            };
+            thir::This {
+                mutable: ast::Mutable::Immut,
+                r#type: self.thir.intern(reference),
+            }
+        } else {
+            thir::This {
+                mutable,
+                r#type: receiver,
+            }
+        };
+        Some(this)
+    }
 }
 
 /// The methods of traits and impls: their block is what is (not) typed, not each of them.
@@ -115,27 +139,4 @@ pub(crate) fn block_members<'a>(
         ItemKind::Implementation(implementation) => implementation.members.iter().copied(),
         _ => [].iter().copied(),
     })
-}
-
-/// `this`, `mut this`, `&this` or `&mut this`; `None` for a function without one.
-fn this_parameter(written: ThisType, receiver: &Type) -> Option<thir::This> {
-    if written == ThisType::NONE {
-        return None;
-    }
-    let mutable = ast::Mutable::from_keyword(written.contains(ThisType::HAS_MUT));
-    let this = if written.contains(ThisType::HAS_REF) {
-        thir::This {
-            mutable: ast::Mutable::Immut,
-            r#type: Type::Reference {
-                mutable,
-                inner: Box::new(receiver.clone()),
-            },
-        }
-    } else {
-        thir::This {
-            mutable,
-            r#type: receiver.clone(),
-        }
-    };
-    Some(this)
 }

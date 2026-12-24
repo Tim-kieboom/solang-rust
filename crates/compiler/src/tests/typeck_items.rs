@@ -1,13 +1,15 @@
 //! The type of each item, end to end: source in, the printed THIR and the faults out. The sources follow the
 //! `ok` lines of GRAMMAR sections 2 and 3.
 
+use ast::CrateId;
 use faults::Faultable;
-use typeck::TypeFaultTag;
+use thir::Thir;
+use typeck::{TypeFault, TypeFaultTag};
 
 use crate::{Compiler, MemoryFileSystem, Mode};
 
-/// The THIR of `source` as text, the tags of the type faults and the source text each one points at.
-fn typed(source: &str) -> (String, Vec<TypeFaultTag>, Vec<String>) {
+/// `source` compiled as a crate, `std` loaded.
+fn compiled(source: &str) -> (Compiler, CrateId) {
     let mut file_system = MemoryFileSystem::new();
     file_system.file("<crate>/src/main.sol", source);
     let mut compiler = Compiler::new(Mode::Normal);
@@ -15,10 +17,19 @@ fn typed(source: &str) -> (String, Vec<TypeFaultTag>, Vec<String>) {
     let krate = compiler
         .compile_crate_with("app", "<crate>", &file_system)
         .expect("compiles");
+    (compiler, krate)
+}
 
-    let (thir, faults) = typeck::check_crate(krate, |krate| {
+fn check(compiler: &Compiler, krate: CrateId) -> (Thir, Vec<TypeFault>) {
+    typeck::check_crate(krate, |krate| {
         compiler.crate_data(krate).map(|data| data.hir())
-    });
+    })
+}
+
+/// The THIR of `source` as text, the tags of the type faults and the source text each one points at.
+fn typed(source: &str) -> (String, Vec<TypeFaultTag>, Vec<String>) {
+    let (compiler, krate) = compiled(source);
+    let (thir, faults) = check(&compiler, krate);
     let text = thir::visualize::thir_to_code(&thir, compiler.crates());
 
     let tags = faults.iter().map(|fault| fault.kind().tag()).collect();
@@ -98,6 +109,28 @@ fn an_alias_is_the_type_it_names_and_a_distinct_type_is_its_own() {
          type Meters := distinct f64\n\
          f(a uint, b uint, c Meters) none\n",
     );
+}
+
+#[test]
+fn equal_types_have_one_id() {
+    let (compiler, krate) = compiled("type Id := uint\nf(a &Id, b &uint, c &mut uint) {}");
+    let (thir, _) = check(&compiler, krate);
+
+    let signature = thir
+        .items()
+        .find_map(|(_, item)| match item {
+            thir::Item::Function(signature) => Some(signature),
+            _ => None,
+        })
+        .expect("the function");
+    let types: Vec<_> = signature
+        .parameters
+        .iter()
+        .map(|parameter| parameter.r#type)
+        .collect();
+
+    assert_eq!(types[0], types[1]);
+    assert_ne!(types[0], types[2]);
 }
 
 #[test]

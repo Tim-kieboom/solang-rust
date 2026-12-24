@@ -11,7 +11,7 @@ use ast::CrateId;
 use collect::DefId;
 use faults::Faultable;
 use hir::{Hir, Item};
-use thir::{Thir, Type};
+use thir::{Thir, TypeId};
 use utils::span::Span;
 
 pub use fault::{TypeFault, TypeFaultKind, TypeFaultTag};
@@ -22,7 +22,7 @@ pub fn check_crate<'a>(
     krate: CrateId,
     hir_of: impl Fn(CrateId) -> Option<&'a Hir>,
 ) -> (Thir, Vec<TypeFault>) {
-    let mut thir = Thir::new(krate);
+    let thir = Thir::new(krate);
     let Some(hir) = hir_of(krate) else {
         return (thir, Vec::new());
     };
@@ -36,15 +36,16 @@ pub fn check_crate<'a>(
 
     let mut checker = Checker {
         hir_of,
+        thir,
         aliases: HashMap::new(),
         faults: Vec::new(),
     };
     for item in checked {
         if let Some(typed) = checker.item_type(item) {
-            thir.insert(item.def, typed);
+            checker.thir.insert(item.def, typed);
         }
     }
-    (thir, checker.faults)
+    (checker.thir, checker.faults)
 }
 
 struct Checker<'a, F>
@@ -52,6 +53,8 @@ where
     F: Fn(CrateId) -> Option<&'a Hir>,
 {
     hir_of: F,
+    /// what is built: the typed items and the table their types are in
+    thir: Thir,
     aliases: HashMap<DefId, types::AliasState>,
     faults: Vec<TypeFault>,
 }
@@ -75,7 +78,8 @@ where
     }
 
     /// [`Checker::unsupported`] where a type is wanted.
-    fn unsupported_type(&mut self, what: &str, span: Span) -> Type {
-        self.unsupported::<Type>(what, span).unwrap_or(Type::Error)
+    fn unsupported_type(&mut self, what: &str, span: Span) -> TypeId {
+        self.unsupported::<TypeId>(what, span)
+            .unwrap_or(TypeId::ERROR)
     }
 }

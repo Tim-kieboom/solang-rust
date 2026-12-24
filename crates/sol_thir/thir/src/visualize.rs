@@ -6,12 +6,13 @@ use collect::DefId;
 use resolve::Crates;
 use utils::visualize::Writer;
 
-use crate::{Field, Item, Signature, Thir, This, Type};
+use crate::{Field, Item, Signature, Thir, This, Type, TypeId, TypeTable};
 
 /// Prints every item of the crate in definition order. `crates` names the definitions.
 pub fn thir_to_code(thir: &Thir, crates: &Crates) -> String {
     let mut printer = Printer {
         crates,
+        types: thir.types(),
         writer: Writer::new(),
     };
     for (def, item) in thir.items() {
@@ -23,6 +24,7 @@ pub fn thir_to_code(thir: &Thir, crates: &Crates) -> String {
 
 struct Printer<'a> {
     crates: &'a Crates,
+    types: &'a TypeTable,
     writer: Writer,
 }
 
@@ -58,13 +60,13 @@ impl Printer<'_> {
                 if alias.alias == AliasKind::Distinct {
                     self.write("distinct ");
                 }
-                self.ty(&alias.r#type);
+                self.ty(alias.r#type);
             }
             Item::Global(r#type) => {
                 self.write("const ");
                 self.name(def);
                 self.write(" ");
-                self.ty(r#type);
+                self.ty(*r#type);
             }
         }
     }
@@ -72,12 +74,12 @@ impl Printer<'_> {
     fn field(&mut self, field: &Field) {
         self.write(field.name.as_str());
         self.write(" ");
-        self.ty(&field.r#type);
+        self.ty(field.r#type);
     }
 
     fn signature(&mut self, signature: &Signature) {
         if let Some(receiver) = &signature.receiver {
-            self.ty(receiver);
+            self.ty(*receiver);
             self.write("::");
         }
         self.write(signature.name.as_str());
@@ -93,14 +95,14 @@ impl Printer<'_> {
             }
             self.write(parameter.name.as_str());
             self.write(" ");
-            self.ty(&parameter.r#type);
+            self.ty(parameter.r#type);
         }
         self.write(") ");
-        self.ty(&signature.return_type);
+        self.ty(signature.return_type);
     }
 
     fn this(&mut self, this: &This) {
-        if let Type::Reference { mutable, .. } = &this.r#type {
+        if let Type::Reference { mutable, .. } = self.types.get(this.r#type) {
             self.write(if mutable.is_mut() { "&mut " } else { "&" });
         } else if this.mutable.is_mut() {
             self.write("mut ");
@@ -115,29 +117,30 @@ impl Printer<'_> {
         }
     }
 
-    fn ty(&mut self, ty: &Type) {
-        match ty {
+    fn ty(&mut self, id: TypeId) {
+        let types = self.types;
+        match types.get(id) {
             Type::Primitive(primitive) => self.write(primitive.as_str()),
             Type::Named(def) => self.name(*def),
             Type::Reference { mutable, inner } => {
                 self.write(if mutable.is_mut() { "&mut " } else { "&" });
-                self.ty(inner);
+                self.ty(*inner);
             }
             Type::Pointer(inner) => {
                 self.write("*");
-                self.ty(inner);
+                self.ty(*inner);
             }
             Type::Tuple(items) => {
                 self.write("(");
                 for (index, item) in items.iter().enumerate() {
                     self.separator(index);
-                    self.ty(item);
+                    self.ty(*item);
                 }
                 self.write(")");
             }
             Type::Array { kind, element } => {
                 self.array_kind(*kind);
-                self.ty(element);
+                self.ty(*element);
             }
             Type::Error => self.write("<error>"),
         }

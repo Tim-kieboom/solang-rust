@@ -94,7 +94,7 @@ pub struct TupleField {
     pub ty: TypeNode,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ArrayKind {
     /// `[3]int`
     Fixed(u64),
