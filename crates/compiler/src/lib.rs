@@ -47,6 +47,7 @@ pub struct Compiler {
 pub struct CrateData {
     parsed: ParsedCrate,
     attached: Attached,
+    hir: hir::Hir,
 }
 
 impl CrateData {
@@ -58,6 +59,11 @@ impl CrateData {
     /// What the crate attached to the types it does not own (see [`Attached`]).
     pub fn attached(&self) -> &Attached {
         &self.attached
+    }
+
+    /// The functions of the crate, lowered to the HIR.
+    pub fn hir(&self) -> &hir::Hir {
+        &self.hir
     }
 }
 
@@ -80,6 +86,10 @@ impl Compiler {
     /// The context the files are parsed into: it knows the files and their faults.
     pub fn ast_context(&self) -> &AstContext {
         &self.ast_context
+    }
+
+    pub fn crate_datas(&self) -> &VecMap<CrateId, CrateData> {
+        &self.data
     }
 
     pub fn crates(&self) -> &Crates {
@@ -146,7 +156,21 @@ impl Compiler {
         let parsed = self.parse_crate(krate, crate_folder, file_system);
         let def_map = self.collect(&parsed, name)?;
         let attached = self.check_crate(def_map)?;
-        self.data.insert(krate, CrateData { parsed, attached });
+        let hir = if name == standard::STANDARD_NAME {
+            // the stubs of `std` name things the stubs do not define yet (`str`, `Res`, `assert`): its bodies are
+            // lowered when they are needed, once `std` is more than a stub
+            hir::Hir::new(krate)
+        } else {
+            self.lower(krate, &parsed, &attached)?
+        };
+        self.data.insert(
+            krate,
+            CrateData {
+                parsed,
+                attached,
+                hir,
+            },
+        );
         Ok(krate)
     }
 
@@ -172,6 +196,28 @@ impl Compiler {
     fn collect(&mut self, parsed: &ParsedCrate, name: &str) -> Result<DefMap, CompileFault> {
         let krate = self.ast_context.get_crate(parsed.krate())?;
         Ok(collect_into(krate, parsed, name, &mut self.faults))
+    }
+
+    /// Lowers the functions of a checked crate to the HIR.
+    fn lower(
+        &mut self,
+        krate: CrateId,
+        parsed: &ParsedCrate,
+        attached: &Attached,
+    ) -> Result<hir::Hir, CompileFault> {
+        let syntax = self.ast_context.get_crate(krate)?;
+        let files: Vec<_> = parsed
+            .files
+            .iter()
+            .map(|file| lowering::SourceFile {
+                package: &file.package,
+                file: &file.file,
+            })
+            .collect();
+        let (hir, faults) = lowering::lower_crate(syntax, &files, &self.crates, attached);
+        self.faults
+            .extend(faults.into_iter().map(CompileFault::from));
+        Ok(hir)
     }
 
     /// Registers a collected crate and checks it: its imports and where its members attach.

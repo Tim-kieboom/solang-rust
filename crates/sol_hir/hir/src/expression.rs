@@ -22,6 +22,8 @@ pub struct Expression {
 pub enum ExpressionKind {
     /// `()`
     Unit,
+    /// `_` as the target of an assignment
+    Discard,
     Literal(Literal),
     /// a name: a local, a definition, a capture
     Path(Path),
@@ -141,6 +143,12 @@ pub enum ExpressionKind {
         generator: ExpressionId,
     },
     Closure(Closure),
+    /// `[for i, el in xs => f(el)]`: the iteration of `source`; `item` is the generator closure that makes the
+    /// item of each step (`None` for the shorthand `[for xs]`, whose items are the elements)
+    Generator {
+        source: ExpressionId,
+        item: Option<ExpressionId>,
+    },
     /// `(1, "a")`
     Tuple(Arr<ExpressionId>),
     /// `(id: 1, name: "a")`

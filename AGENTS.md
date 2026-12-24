@@ -16,7 +16,8 @@ This repository is the sol compiler, written in Rust (edition 2024).
 | `crates/sol_ast/parser` | the parser; its tests are in `src/tests/` |
 | `crates/sol_ast/collect` | the `DefMap`: every definition of a crate, by package and namespace |
 | `crates/sol_ast/resolve` | imports, paths and attached members over `DefMap`s |
-| `crates/hir` | the HIR model: names resolved, sugar taken out, bodies in arenas and its printer `hir::visualize` (the lowering from the AST comes later) |
+| `crates/sol_hir/hir` | the HIR model: names resolved, sugar taken out, bodies in arenas, and its printer `hir::visualize` |
+| `crates/sol_hir/lowering` | the AST to HIR lowering (resolve and lowering in one pass, per body); the `Compiler` runs it for every crate but `std` and keeps the `Hir` in `CrateData` |
 | `crates/compiler` | the `Compiler` driver (`compile_crate` runs parse, collect and the import and member checks for every crate, `std` included, and keeps each crate's results in `CrateData`; finds `.sol` and `.gol` files, `MixedPackage`), `CompileFault`, `FileSystem`, the prelude loader; snapshot tests |
 | `crates/tester` | the default binary: runs the compiler over `testMol/` and writes printouts to `testMol/<package>/output/visualize/*.solc`, plus `output/faults.log` when there are faults |
 | `crates/utils` | collections, spans, ids, colours and the shared printer (`utils::visualize`) |

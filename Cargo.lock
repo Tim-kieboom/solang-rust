@@ -66,6 +66,8 @@ dependencies = [
  "ast",
  "collect",
  "faults",
+ "hir",
+ "lowering",
  "parser",
  "resolve",
  "thiserror",
@@ -102,6 +104,20 @@ name = "libc"
 version = "0.2.192"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
+
+[[package]]
+name = "lowering"
+version = "0.0.1"
+dependencies = [
+ "ast",
+ "collect",
+ "faults",
+ "hir",
+ "resolve",
+ "thiserror",
+ "utils",
+ "vocab",
+]
 
 [[package]]
 name = "memchr"
@@ -193,6 +209,7 @@ dependencies = [
  "collect",
  "compiler",
  "faults",
+ "hir",
  "parser",
  "resolve",
  "thiserror",

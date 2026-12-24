@@ -16,6 +16,7 @@ impl Visualizer<'_> {
 
         match &expression.kind {
             ExpressionKind::Unit => self.write("()"),
+            ExpressionKind::Discard => self.write("_"),
             ExpressionKind::Literal(literal) => write_literal(self, literal),
             ExpressionKind::Path(path) => self.path(path, &[]),
             ExpressionKind::Unary { operator, operand } => {
@@ -228,6 +229,15 @@ impl Visualizer<'_> {
                 self.write("]");
             }
             ExpressionKind::Closure(closure) => self.closure(closure),
+            ExpressionKind::Generator { source, item } => {
+                self.write("[for ");
+                self.expression(*source);
+                if let Some(item) = item {
+                    self.write(" => ");
+                    self.expression(*item);
+                }
+                self.write("]");
+            }
             ExpressionKind::Tuple(items) => {
                 self.write("(");
                 self.expressions(items);
@@ -284,6 +294,7 @@ impl Visualizer<'_> {
         let plain = matches!(
             self.current().expression(id).kind,
             ExpressionKind::Unit
+                | ExpressionKind::Discard
                 | ExpressionKind::Literal(_)
                 | ExpressionKind::Path(_)
                 | ExpressionKind::Call { .. }

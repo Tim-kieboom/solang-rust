@@ -17,8 +17,7 @@ Each slice ends with a running program and tests. The parser grows when a slice 
 - [ ] `Target { pointer_width, endianness }`
 
 ### Slice 1: fizzbuzz
-- [ ] The lowering from the AST to the HIR (the model and its printer are in `crates/hir`; no abbreviations in its names)
-- [ ] Resolve of bodies (locals, paths in expressions) on top of the import and member resolution that exists
+- [ ] **Lowering, what is left** (functions, methods and casts are lowered, see `crates/sol_hir/lowering`): the other items (struct, enum, trait, alias, impl, global signatures), items declared inside a body (hoisted, `LocalFromOuterFunction`), the legacy struct literal `Data{..}`, a `ShadowedName` for a local that hides a function or constant of the package, parameter types of closures, `std` itself (skipped: its stubs miss `str`, `Res`, `assert`, `panic`, `Map`, ..; once they exist lower it like any crate). `cargo run -- sol|tally|gol` now report lowering faults; nearly all are those missing `std` names.
 - [ ] Typeck for non-generic code: builtin operators, literal defaults
 - [ ] Lower to MIR, layout
 - [ ] The interpreter with the `write` host function; prelude `println` and `printInt` in sol; builtin `Ptr<u8>`

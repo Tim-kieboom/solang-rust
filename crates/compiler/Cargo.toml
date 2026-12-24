@@ -14,3 +14,5 @@ parser = { path = "../sol_ast/parser" }
 ast = { path = "../sol_ast/ast" }
 collect = { path = "../sol_ast/collect" }
 resolve = { path = "../sol_ast/resolve" }
+hir = { path = "../sol_hir/hir" }
+lowering = { path = "../sol_hir/lowering" }

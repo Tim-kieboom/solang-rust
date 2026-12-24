@@ -218,6 +218,7 @@ impl Visualizer<'_> {
                 self.write(&format!("<generic {index} of {name}>"));
             }
             Resolution::Language(item) => self.write(language_item_name(item)),
+            Resolution::Expected => self.write("<expected>"),
             Resolution::Error => self.write("<unresolved>"),
         }
     }
@@ -234,8 +235,14 @@ fn language_item_name(item: LanguageItem) -> &'static str {
         LanguageItem::IntoIterator => "IntoIterator",
         LanguageItem::IntoIteratorIntoIter => "IntoIterator.intoIter",
         LanguageItem::IteratorNext => "Iterator.next",
+        LanguageItem::IteratorEnumerate => "Iterator.enumerate",
         LanguageItem::CopyCopy => "Copy.copy",
         LanguageItem::Range => "Range",
         LanguageItem::RangeInclusive => "RangeInclusive",
+        LanguageItem::TryBranch => "Try.branch",
+        LanguageItem::TryFromResidual => "Try.fromResidual",
+        LanguageItem::ControlFlowContinue => "ControlFlow.Continue",
+        LanguageItem::ControlFlowBreak => "ControlFlow.Break",
+        LanguageItem::ContractOld => "old",
     }
 }

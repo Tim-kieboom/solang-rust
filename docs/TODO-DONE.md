@@ -5,6 +5,8 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 ## Implementation
 
 ### Slice 1: fizzbuzz (started early)
+- 2026-12-24 `7e4a8a3` The HIR printer (`hir::visualize`): the desugared tree with a `// desugared: ..` comment on desugared lines
+- 2026-12-24 `75d2c54` The HIR model (`crates/sol_hir/hir`): resolved paths, types, patterns, expressions, item signatures, body arenas, the per-crate store
 - 2026-12-23 `87194f0` Design question answered (O148): a method on a plain alias is judged and attached as one on the type it names; `distinct` is a local type
 - 2026-12-23 `cea7d24` Design question answered (O147): two members of one owner with one name are a `DuplicateItem`
 - 2026-12-23 `6d0b37f` Design questions answered (O144, O145): `UnterminatedComment`; `**` and `&&` at the start of a line continue the previous line

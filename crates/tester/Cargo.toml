@@ -15,3 +15,4 @@ ast = { path = "../sol_ast/ast" }
 collect = { path = "../sol_ast/collect" }
 resolve = { path = "../sol_ast/resolve" }
 compiler = { path = "../compiler" }
+hir = { path = "../sol_hir/hir" }

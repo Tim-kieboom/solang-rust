@@ -26,6 +26,8 @@ pub enum Resolution {
     Generic { owner: DefId, index: u32 },
     /// An item the compiler itself needs, which the prelude defines (see [`LanguageItem`]).
     Language(LanguageItem),
+    /// The enum of an inferred variant (`.Some(x)`): it comes from the expected type, typeck fills it in.
+    Expected,
     /// The name did not resolve; resolve already reported it.
     Error,
 }
@@ -45,11 +47,20 @@ pub enum LanguageItem {
     IntoIterator,
     IntoIteratorIntoIter,
     IteratorNext,
+    /// `Iterator.enumerate`, for `for i, el in xs`
+    IteratorEnumerate,
     /// `Copy.copy`, for `x.copy`
     CopyCopy,
     /// the range types, for `a..b` when typeck wants the struct
     Range,
     RangeInclusive,
+    /// `Try.branch` and `Try.fromResidual` with the two variants of the `ControlFlow` enum it returns, for `?`
+    TryBranch,
+    TryFromResidual,
+    ControlFlowContinue,
+    ControlFlowBreak,
+    /// `old(x)` in an `ensures` condition: the value of `x` when the function was entered
+    ContractOld,
 }
 
 /// A path as written, with what resolve could decide. `resolution` is the longest prefix that names a definition,
@@ -133,6 +144,8 @@ pub enum DesugarKind {
     LabeledBlock,
     /// the `Some`/`None` of an optional value written `?T`
     Optional,
+    /// a closure parameter that is a pattern: `Fn{(a, b) => ..}`
+    ClosureParameter,
 }
 
 impl DesugarKind {
@@ -146,6 +159,7 @@ impl DesugarKind {
             Self::Generator => "generator",
             Self::LabeledBlock => "labelled block",
             Self::Optional => "optional value",
+            Self::ClosureParameter => "closure parameter pattern",
         }
     }
 }

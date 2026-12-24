@@ -9,6 +9,7 @@ use utils::{
 
 use crate::error::CompileResult;
 
+const HIR_OUTPUT: &str = "visualize/hir.solc";
 const AST_OUTPUT: &str = "visualize/ast.solc";
 const TOKENS_OUTPUT: &str = "visualize/tokens.solc";
 const COLLECT_OUTPUT: &str = "visualize/collect.solc";
@@ -20,6 +21,13 @@ fn path_text(sources: &SourceMap, id: FileId) -> String {
         .get(id)
         .map(|path| path.to_string_lossy().into_owned())
         .unwrap_or_default()
+}
+
+pub fn hir(out: &Path, hir: &hir::Hir, names: &DefMap) -> CompileResult {
+    let code = hir::visualize::hir_to_code(hir, names);
+    write_output(out, HIR_OUTPUT, &code)?;
+    println!("collect as code written to {HIR_OUTPUT}");
+    Ok(())
 }
 
 pub fn collect(out: &Path, def_map: &DefMap, sources: &SourceMap) -> CompileResult {

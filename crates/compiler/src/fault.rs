@@ -93,6 +93,7 @@ pub enum CompileFault {
     Parse(parser::Fault),
     Collect(CollectFault),
     Resolve(ResolveFault),
+    Lower(lowering::LowerFault),
 }
 
 impl CompileFault {
@@ -102,6 +103,7 @@ impl CompileFault {
             Self::Parse(fault) => fault.mode,
             Self::Collect(fault) => fault.mode,
             Self::Resolve(fault) => fault.mode,
+            Self::Lower(fault) => fault.mode,
         }
     }
 
@@ -111,6 +113,7 @@ impl CompileFault {
             Self::Parse(fault) => &fault.span,
             Self::Collect(fault) => &fault.span,
             Self::Resolve(fault) => &fault.span,
+            Self::Lower(fault) => &fault.span,
         }
     }
 
@@ -121,6 +124,7 @@ impl CompileFault {
             Self::Parse(fault) => fault.kind.to_string(),
             Self::Collect(fault) => fault.kind.to_string(),
             Self::Resolve(fault) => fault.kind.to_string(),
+            Self::Lower(fault) => fault.kind.to_string(),
         }
     }
 
@@ -131,6 +135,7 @@ impl CompileFault {
             Self::Parse(fault) => fault.to_display(files, mode).to_string(),
             Self::Collect(fault) => fault.to_display(files, mode).to_string(),
             Self::Resolve(fault) => fault.to_display(files, mode).to_string(),
+            Self::Lower(fault) => fault.to_display(files, mode).to_string(),
         }
     }
 }
@@ -156,6 +161,12 @@ impl From<CollectFault> for CompileFault {
 impl From<ResolveFault> for CompileFault {
     fn from(fault: ResolveFault) -> Self {
         Self::Resolve(fault)
+    }
+}
+
+impl From<lowering::LowerFault> for CompileFault {
+    fn from(fault: lowering::LowerFault) -> Self {
+        Self::Lower(fault)
     }
 }
 
