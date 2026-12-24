@@ -3,8 +3,10 @@
 
 use ast::CrateId;
 use faults::Faultable;
-use thir::Thir;
+use thir::{Item, Thir, Type};
 use typeck::{TypeFault, TypeFaultTag};
+use utils::{collections::array::Arr, visualize::Writer};
+use vocab::InternalType;
 
 use crate::{CompileFault, Compiler, MemoryFileSystem, Mode, Target};
 
@@ -253,4 +255,29 @@ fn a_distinct_type_may_name_itself() {
         let (_, tags, _) = typed(source);
         assert!(tags.is_empty(), "{tags:?}\n{source}");
     }
+}
+
+#[test]
+fn type_parameters_and_arguments_are_printed() {
+    // nothing writes them yet: generics do
+    let (compiler, krate) = compiled("struct Pair(left int)\nf(a Pair) {}");
+    let data = compiler.crate_data(krate).expect("compiled");
+    let mut thir = data.thir().expect("typed").clone();
+    let def = thir
+        .items()
+        .find_map(|(def, item)| matches!(item, Item::Struct(_)).then_some(def))
+        .expect("`Pair`");
+    let parameter = thir.intern(Type::Parameter {
+        index: 0,
+        name: "T".into(),
+    });
+    let int = thir.intern(Type::Primitive(InternalType::Int));
+    let pair = thir.intern(Type::Named {
+        def,
+        arguments: Arr::from_vec(vec![parameter, int]),
+    });
+
+    let mut writer = Writer::new();
+    thir::visualize::write_type(&mut writer, thir.types(), compiler.crates(), pair);
+    assert_eq!(writer.finish(), "Pair<T, int>");
 }

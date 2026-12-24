@@ -63,7 +63,7 @@ where
     /// The definition behind `This`, when it has a name.
     fn receiver_named(&self) -> Option<DefId> {
         match self.checker.thir.types().get(self.receiver?) {
-            Type::Named(def) => Some(*def),
+            Type::Named { def, .. } => Some(*def),
             _ => None,
         }
     }

@@ -237,7 +237,7 @@ where
             Type::Primitive(InternalType::Uint) => Some(("uint", "CUInt")),
             Type::Primitive(InternalType::Char) => Some(("char", "CChar")),
             Type::Primitive(_) | Type::RawPointer(_) | Type::Error => return,
-            Type::Named(def) if self.language.c_types.contains_key(def) => return,
+            Type::Named { def, .. } if self.language.c_types.contains_key(def) => return,
             _ => None,
         };
         if let Some((r#type, suggested)) = kind {
@@ -259,14 +259,16 @@ where
         match *self.thir.types().get(r#type) {
             Type::Reference { inner, .. } => self.owns_memory(inner),
             Type::Array { kind, .. } => !matches!(kind, ArrayKind::Fixed(_)),
-            Type::Named(def) if Some(def) == self.language.str => true,
-            Type::Named(def) => match self.item_of(def).map(|item| (&item.kind, item.span)) {
-                Some((ItemKind::Alias(_), span)) => {
-                    let target = self.alias_target(def, span);
-                    self.owns_memory(target)
+            Type::Named { def, .. } if Some(def) == self.language.str => true,
+            Type::Named { def, .. } => {
+                match self.item_of(def).map(|item| (&item.kind, item.span)) {
+                    Some((ItemKind::Alias(_), span)) => {
+                        let target = self.alias_target(def, span);
+                        self.owns_memory(target)
+                    }
+                    _ => false,
                 }
-                _ => false,
-            },
+            }
             _ => false,
         }
     }

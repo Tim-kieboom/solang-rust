@@ -1,12 +1,16 @@
 //! The patterns of a `match`: wildcards, bindings, literals, ranges and `|` (GRAMMAR 5.6).
 
 use ast::Mutable;
-use thir::{PatternKind, Type, TypeId};
+use thir::{PatternKind, TypeId};
 use utils::{collections::array::Arr, span::Span};
 use vocab::Literal;
 
 use super::BodyChecker;
-use crate::{TypeFaultKind, checks::Requirement, infer::Variable};
+use crate::{
+    TypeFaultKind,
+    checks::Requirement,
+    infer::{Shape, Variable},
+};
 
 /// The value a pattern tests.
 pub(super) struct Tested {
@@ -79,16 +83,14 @@ where
 
     /// The type of a name bound to the tested value.
     fn bound(&mut self, tested: &Tested) -> Variable {
-        let (Some(mutable), Some(inner)) =
-            (tested.reference, self.inference.known_type(tested.variable))
-        else {
+        let Some(mutable) = tested.reference else {
             return tested.variable;
         };
-        if inner == TypeId::ERROR {
+        if self.inference.is_error(tested.variable) {
             return tested.variable;
         }
-        let reference = self.checker.thir.intern(Type::Reference { mutable, inner });
-        self.inference.known(reference)
+        self.inference
+            .structure(Shape::Reference(mutable), vec![tested.variable])
     }
 
     fn literal_pattern(&mut self, literal: &Literal, tested: &Tested, span: Span) {
@@ -96,10 +98,11 @@ where
             return;
         };
         // a string literal is a `&str`, and the pattern tests the `str`
-        if let Some(r#type) = self.inference.known_type(variable)
-            && let Type::Reference { inner, .. } = *self.checker.thir.types().get(r#type)
+        if let Some((_, inner)) = self
+            .inference
+            .reference(variable, self.checker.thir.types())
         {
-            variable = self.inference.known(inner);
+            variable = inner;
         }
         self.coerce(variable, tested.variable, span);
         if let Some(number) = number {

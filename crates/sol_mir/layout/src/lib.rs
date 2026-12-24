@@ -89,8 +89,9 @@ impl<'a> Layouts<'a> {
             Type::Pointer(inner) | Type::RawPointer(inner) => Ok(self.pointer_to(*inner)),
             Type::Tuple(items) => self.aggregate(items),
             Type::Array { kind, element } => self.array(*kind, *element),
-            Type::Named(def) => self.named(*def),
-            Type::Error => Err(LayoutError::Unsupported),
+            Type::Named { def, .. } => self.named(*def),
+            // a parameter has no layout until it is replaced by an argument
+            Type::Parameter { .. } | Type::Error => Err(LayoutError::Unsupported),
         }
     }
 
@@ -150,7 +151,7 @@ impl<'a> Layouts<'a> {
     /// A reference is a pointer, except to a `distinct []T`: that one is short for a reference to what it
     /// owns, a slice (`&str` is `&str..`, GRAMMAR 3.3).
     fn reference_to(&self, pointee: TypeId) -> Result<Layout, LayoutError> {
-        let Type::Named(def) = self.types.get(pointee) else {
+        let Type::Named { def, .. } = self.types.get(pointee) else {
             return Ok(self.pointer_to(pointee));
         };
         match self.items.shape(*def) {
@@ -161,7 +162,7 @@ impl<'a> Layouts<'a> {
                     ..
                 } => Ok(self.words(2)),
                 // a `distinct` of a `distinct`: it is open whether that owns a slice (TODO.md)
-                Type::Named(inner)
+                Type::Named { def: inner, .. }
                     if !matches!(self.items.shape(*inner), Some(Item::Struct(_))) =>
                 {
                     Err(LayoutError::Unsupported)

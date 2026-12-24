@@ -148,7 +148,7 @@ where
                 Type::Primitive(primitive) => (!number
                     .fits(self.checker.target.fixed_width(*primitive)))
                 .then(|| primitive.as_str()),
-                Type::Named(def) => self
+                Type::Named { def, .. } => self
                     .checker
                     .language
                     .c_types
@@ -169,7 +169,7 @@ where
             if *found == Type::Primitive(InternalType::Never) {
                 continue;
             }
-            let c_type = matches!(found, Type::Named(def) if self.checker.language.c_types.contains_key(def));
+            let c_type = matches!(found, Type::Named { def, .. } if self.checker.language.c_types.contains_key(def));
             if !requirement.holds(found, c_type) {
                 self.unsupported("this operator on these types", span);
             }
@@ -295,17 +295,7 @@ where
 
     /// An operand may be a reference to the value the operator works on (O47): it is read through it.
     fn operand(&mut self, (value, variable): Typed) -> Typed {
-        let referenced = self.inference.known_type(variable).is_some_and(|r#type| {
-            matches!(
-                self.checker.thir.types().get(r#type),
-                Type::Reference { .. }
-            )
-        });
-        if !referenced {
-            return (value, variable);
-        }
-        let (value, r#type) = self.dereferenced(value, variable);
-        (value, self.inference.known(r#type))
+        self.peel(value, variable)
     }
 
     fn expression(&mut self, id: hir::ExpressionId) -> Typed {
@@ -439,7 +429,7 @@ where
                     self.fault(TypeFaultKind::MissingLangItem { item: "str" }, span);
                     return None;
                 };
-                let inner = self.checker.thir.intern(Type::Named(str));
+                let inner = self.checker.thir.intern(Type::named(str));
                 let r#type = self.checker.thir.intern(Type::Reference {
                     mutable: ast::Mutable::Immut,
                     inner,

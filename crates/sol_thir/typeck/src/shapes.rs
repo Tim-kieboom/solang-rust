@@ -23,7 +23,9 @@ where
             let found: Vec<DefId> = types
                 .ids()
                 .filter_map(|id| match types.get(id) {
-                    Type::Named(def) if def.krate() != krate && !seen.contains(def) => Some(*def),
+                    Type::Named { def, .. } if def.krate() != krate && !seen.contains(def) => {
+                        Some(*def)
+                    }
                     _ => None,
                 })
                 .collect();

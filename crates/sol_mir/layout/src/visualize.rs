@@ -83,7 +83,7 @@ impl Printer<'_> {
         let Some(layout) = self.layouts.of(r#type) else {
             return;
         };
-        if let Type::Named(def) = self.mir.types().get(r#type)
+        if let Type::Named { def, .. } = self.mir.types().get(r#type)
             && self.thir.item(*def).is_some()
         {
             return;

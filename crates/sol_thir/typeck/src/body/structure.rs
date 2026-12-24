@@ -41,7 +41,7 @@ where
             given: vec![false; fields.fields.len()],
             fields,
         };
-        let r#type = self.checker.thir.intern(Type::Named(r#struct));
+        let r#type = self.checker.thir.intern(Type::named(r#struct));
 
         let source = self.source;
         let mut base = None;
@@ -124,10 +124,10 @@ where
     fn update_base(&mut self, value: hir::ExpressionId, r#type: TypeId) -> thir::ExpressionId {
         let (value, variable) = self.expression(value);
         let span = self.body.expression(value).span;
-        let reference = self.inference.known_type(variable).is_some_and(|found| {
-            matches!(self.checker.thir.types().get(found), Type::Reference { .. })
-        });
-        if reference {
+        let reference = self
+            .inference
+            .reference(variable, self.checker.thir.types());
+        if reference.is_some() {
             self.fault(TypeFaultKind::UpdateFromReference, span);
         } else {
             let expected = self.inference.known(r#type);
@@ -174,7 +174,7 @@ where
             return self.error_node(span);
         }
         let def = match self.checker.thir.types().get(base) {
-            Type::Named(def) => Some(*def),
+            Type::Named { def, .. } => Some(*def),
             _ => None,
         };
         let found = def.and_then(|def| {
@@ -216,17 +216,28 @@ where
     /// or `f64` from here on (GRAMMAR 5.26).
     pub(super) fn dereferenced(
         &mut self,
-        mut value: thir::ExpressionId,
+        value: thir::ExpressionId,
         variable: Variable,
     ) -> (thir::ExpressionId, TypeId) {
-        let mut r#type = self.inference.decide(variable, &mut self.checker.thir);
-        while let Type::Reference { inner, .. } = *self.checker.thir.types().get(r#type) {
-            let span = self.body.expression(value).span;
-            value = self
-                .typed(ExpressionKind::Dereference(value), span, inner)
-                .0;
-            r#type = inner;
-        }
+        let (value, variable) = self.peel(value, variable);
+        let r#type = self.inference.decide(variable, &mut self.checker.thir);
         (value, r#type)
+    }
+
+    /// The value behind every reference of `value`, whose type stays as open as it was.
+    pub(super) fn peel(
+        &mut self,
+        mut value: thir::ExpressionId,
+        mut variable: Variable,
+    ) -> (thir::ExpressionId, Variable) {
+        while let Some((_, inner)) = self
+            .inference
+            .reference(variable, self.checker.thir.types())
+        {
+            let span = self.body.expression(value).span;
+            value = self.node(ExpressionKind::Dereference(value), span, inner).0;
+            variable = inner;
+        }
+        (value, variable)
     }
 }

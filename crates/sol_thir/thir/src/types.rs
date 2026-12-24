@@ -11,8 +11,16 @@ use crate::TypeId;
 pub enum Type {
     /// a built-in type (`int`, `bool`, `none`, ..)
     Primitive(InternalType),
-    /// a nominal type: a struct or a `distinct` type (`str`)
-    Named(DefId),
+    /// a nominal type: a struct or a `distinct` type (`str`), with the type arguments it was given
+    Named {
+        def: DefId,
+        arguments: Arr<TypeId>,
+    },
+    /// a type parameter of the item around it, numbered in the order they are declared
+    Parameter {
+        index: u32,
+        name: Box<str>,
+    },
     Reference {
         mutable: Mutable,
         inner: TypeId,
@@ -27,4 +35,14 @@ pub enum Type {
     },
     /// the type is wrong or not supported; its fault is already reported
     Error,
+}
+
+impl Type {
+    /// The nominal type `def`, which takes no arguments.
+    pub fn named(def: DefId) -> Self {
+        Self::Named {
+            def,
+            arguments: Arr::new(),
+        }
+    }
 }

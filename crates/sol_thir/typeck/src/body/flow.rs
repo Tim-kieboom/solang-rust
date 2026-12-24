@@ -1,6 +1,6 @@
 //! `if`, loops, `break`, `continue` and `match`, and the type a value that never ends goes with.
 
-use thir::{Arm, ExpressionKind, Loop, Type, TypeId};
+use thir::{Arm, ExpressionKind, Loop, TypeId};
 use utils::{collections::array::Arr, span::Span};
 use vocab::InternalType;
 
@@ -181,25 +181,18 @@ where
     }
 
     /// What the patterns of a `match` see: the value behind every reference, and whether there was one.
-    fn tested(&mut self, variable: Variable) -> Tested {
-        let Some(mut r#type) = self.inference.known_type(variable) else {
-            return Tested {
-                variable,
-                reference: None,
-            };
-        };
+    fn tested(&mut self, mut variable: Variable) -> Tested {
         let mut reference = None;
-        while let Type::Reference { mutable, inner } = *self.checker.thir.types().get(r#type) {
+        while let Some((mutable, inner)) = self
+            .inference
+            .reference(variable, self.checker.thir.types())
+        {
             // behind one `&` everything is shared
             if reference != Some(ast::Mutable::Immut) {
                 reference = Some(mutable);
             }
-            r#type = inner;
+            variable = inner;
         }
-        let variable = match reference {
-            Some(_) => self.inference.known(r#type),
-            None => variable,
-        };
         Tested {
             variable,
             reference,

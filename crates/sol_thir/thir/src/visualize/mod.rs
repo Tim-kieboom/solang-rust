@@ -179,7 +179,20 @@ impl Printer<'_> {
 pub fn write_type(writer: &mut Writer, types: &TypeTable, crates: &Crates, id: TypeId) {
     match types.get(id) {
         Type::Primitive(primitive) => writer.write(primitive.as_str()),
-        Type::Named(def) => write_name(writer, crates, *def),
+        Type::Named { def, arguments } => {
+            write_name(writer, crates, *def);
+            if !arguments.is_empty() {
+                writer.write("<");
+                for (index, argument) in arguments.iter().enumerate() {
+                    if index != 0 {
+                        writer.write(", ");
+                    }
+                    write_type(writer, types, crates, *argument);
+                }
+                writer.write(">");
+            }
+        }
+        Type::Parameter { name, .. } => writer.write(name),
         Type::Reference { mutable, inner } => {
             writer.write(if mutable.is_mut() { "&mut " } else { "&" });
             write_type(writer, types, crates, *inner);

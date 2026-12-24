@@ -5,7 +5,7 @@ use thir::{ExpressionKind, Type, TypeId};
 use utils::span::Span;
 
 use super::{BodyChecker, Typed};
-use crate::TypeFaultKind;
+use crate::{TypeFaultKind, infer::Shape};
 
 impl<'a, F> BodyChecker<'_, 'a, F>
 where
@@ -19,18 +19,22 @@ where
             ExpressionKind::This => self.this.as_ref().is_some_and(|this| this.mutable.is_mut()),
             ExpressionKind::Field { target, .. } => self.is_mutable_place(*target),
             ExpressionKind::Dereference(operand) => {
-                let r#type = self.body.expression(*operand).r#type;
-                !matches!(
-                    self.checker.thir.types().get(r#type),
-                    Type::Reference { mutable, .. } if !mutable.is_mut()
-                )
+                // asked of its variable: what it points at may not be decided yet
+                let variable = self
+                    .expression_types
+                    .iter()
+                    .rev()
+                    .find_map(|(id, variable)| (id == operand).then_some(*variable));
+                let types = self.checker.thir.types();
+                variable
+                    .and_then(|variable| self.inference.mutability(variable, types))
+                    .is_none_or(|mutable| mutable.is_mut())
             }
             _ => true,
         }
     }
 
-    /// `&operand` and `&mut operand`. The type of the operand is decided here: a number that is borrowed is
-    /// an `int` or `f64` unless something said otherwise before.
+    /// `&operand` and `&mut operand`. A number that is borrowed stays as undecided as it was.
     pub(super) fn address_of(
         &mut self,
         mutable: Mutable,
@@ -38,26 +42,33 @@ where
         span: Span,
     ) -> Typed {
         let (operand, variable) = self.expression(operand);
-        let inner = self.inference.decide(variable, &mut self.checker.thir);
-        if inner == TypeId::ERROR {
+        if self.inference.is_error(variable) {
             return self.error_node(span);
         }
         if mutable.is_mut() && !self.is_mutable_place(operand) {
             self.unsupported("`&mut` of a place that is not `mut`", span);
         }
-        let r#type = self.checker.thir.intern(Type::Reference { mutable, inner });
-        self.typed(ExpressionKind::Reference { mutable, operand }, span, r#type)
+        let reference = self
+            .inference
+            .structure(Shape::Reference(mutable), vec![variable]);
+        self.node(
+            ExpressionKind::Reference { mutable, operand },
+            span,
+            reference,
+        )
     }
 
     /// `*operand`, of a reference. `Deref` of other types needs traits.
     pub(super) fn dereference(&mut self, operand: hir::ExpressionId, span: Span) -> Typed {
         let (operand, variable) = self.expression(operand);
-        let r#type = self.inference.decide(variable, &mut self.checker.thir);
-        match *self.checker.thir.types().get(r#type) {
-            Type::Reference { inner, .. } => {
-                self.typed(ExpressionKind::Dereference(operand), span, inner)
-            }
-            Type::Error => self.error_node(span),
+        let reference = self
+            .inference
+            .reference(variable, self.checker.thir.types());
+        if let Some((_, inner)) = reference {
+            return self.node(ExpressionKind::Dereference(operand), span, inner);
+        }
+        match self.inference.decide(variable, &mut self.checker.thir) {
+            TypeId::ERROR => self.error_node(span),
             _ => self.not_yet("a dereference of this type", span),
         }
     }
@@ -81,7 +92,7 @@ where
             return;
         };
         let target = self.body.expression(*target).r#type;
-        let Type::Named(r#struct) = *self.checker.thir.types().get(target) else {
+        let Type::Named { def: r#struct, .. } = *self.checker.thir.types().get(target) else {
             return;
         };
         let Some(declared) = self.checker.declared_struct(r#struct) else {

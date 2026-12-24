@@ -241,3 +241,39 @@ fn a_value_that_never_ends_is_an_operand_of_any_type() {
         assert_bodies(source, &["return 2"]);
     }
 }
+
+#[test]
+fn a_borrowed_number_stays_undecided() {
+    // GRAMMAR 5.24: a literal takes its type from the context, also after it was borrowed
+    assert_bodies(
+        "f() {\n    x := 5\n    r := &x\n    y u8 := x\n}",
+        &["x u8 := 5u8", "r &u8 := &x"],
+    );
+    assert_bodies(
+        "f() {\n    x := 5\n    r := &x\n    y u8 := *r\n}",
+        &["x u8 := 5u8", "r &u8 := &x", "y u8 := *r"],
+    );
+    assert_bodies(
+        "f() {\n    mut x := 5\n    r := &mut x\n    *r = 7u8\n}",
+        &["mut x u8 := 5u8", "r &mut u8 := &mut x"],
+    );
+    assert_bodies(
+        "f() {\n    x := 1.5\n    r := &&x\n    y f32 := **r\n}",
+        &["x f32 := 1.5f32", "r &&f32 := &&x"],
+    );
+    assert_bodies(
+        "f() {\n    x := 5\n    r := &x\n    match r {\n        1 => 0,\n        _ => 1,\n    }\n    y u8 := x\n}",
+        &["x u8 := 5u8"],
+    );
+}
+
+#[test]
+fn what_is_behind_a_reference_is_still_checked() {
+    assert_faults(
+        "f() {\n    x := 300\n    r := &x\n    y u8 := *r\n}",
+        &[LiteralOutOfRange],
+    );
+    // a shared reference is not written through, whatever it points at turns out to be
+    assert_not_yet("f() {\n    x := 5\n    r := &x\n    *r = 6\n}");
+    assert_not_yet("f() {\n    x := 5\n    r := &x\n    y u8 := x\n    z i32 := *r\n}");
+}

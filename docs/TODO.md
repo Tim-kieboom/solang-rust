@@ -58,6 +58,8 @@ Implicit impls (GRAMMAR 5.14) are slice 4, so a type here writes `impl PartialEq
   A local of a default written into a caller still has the span and name of the callee.)
 - [ ] **2. Types that hold types** (review 2, Y3): type parameters and type arguments in `thir::Type`, inference variables inside structure,
   and an occurs check. A literal stays undecided through `&`, `*` and fields (GRAMMAR 5.24: `x := 5`, `r := &x`, `y u8 := x`).
+  (Built: `Type::Parameter` and arguments of `Type::Named`, which nothing writes until step 3; `Slot::Holds` in `infer.rs`. A method call,
+  a field and a cast still decide their receiver or source first.)
 - [ ] **3. Generic functions and structs without bounds:** the body is checked once against the parameters; arguments written `<..>` or
   inferred (`SpacedGenericArgs` is the parser's). Also `?T` for a parameter, `Sized` by default.
 - [ ] **4. Monomorphization** (new crate `crates/sol_mir/mono`): from `main`, one concrete program with **one** type table for all crates, since

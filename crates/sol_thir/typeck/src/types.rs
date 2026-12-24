@@ -117,11 +117,11 @@ where
             return self.unsupported_type("this type", span);
         };
         match &item.kind {
-            ItemKind::Struct(_) | ItemKind::Enum(_) => self.thir.intern(Type::Named(def)),
+            ItemKind::Struct(_) | ItemKind::Enum(_) => self.thir.intern(Type::named(def)),
             // nominal: naming it does not ask what it holds, which may be itself; its faults are reported where
             // it is declared
             ItemKind::Alias(alias) if alias.alias == AliasKind::Distinct => {
-                self.thir.intern(Type::Named(def))
+                self.thir.intern(Type::named(def))
             }
             ItemKind::Alias(_) => self.alias_target(def, span),
             ItemKind::Error => TypeId::ERROR,

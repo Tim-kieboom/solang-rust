@@ -82,7 +82,7 @@ where
         let text = matches!(
             types.get(source),
             Type::Reference { inner, .. }
-                if matches!(types.get(*inner), Type::Named(def) if Some(*def) == self.checker.language.str)
+                if matches!(types.get(*inner), Type::Named { def, .. } if Some(*def) == self.checker.language.str)
         );
         if !text {
             return self.not_yet("this cast", span);
@@ -114,7 +114,7 @@ where
             Type::Primitive(primitive) if is_integer(*primitive) || is_float(*primitive) => {
                 Some(Numeric::Primitive(*primitive))
             }
-            Type::Named(def) => self
+            Type::Named { def, .. } => self
                 .checker
                 .language
                 .c_types

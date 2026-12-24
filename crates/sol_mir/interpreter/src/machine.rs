@@ -386,7 +386,7 @@ impl<'a, 'o> Machine<'a, 'o> {
 
     /// The field of the struct in `slot`.
     fn field(&self, slot: Slot, index: usize) -> Result<Slot, RunError> {
-        let Type::Named(def) = self.unit()?.mir.types().get(slot.r#type) else {
+        let Type::Named { def, .. } = self.unit()?.mir.types().get(slot.r#type) else {
             return Err(RunError::NotSupported("a field of this value"));
         };
         let Some(Item::Struct(structure)) = self.unit()?.items.shape(*def) else {
@@ -441,7 +441,7 @@ impl<'a, 'o> Machine<'a, 'o> {
         match unit.mir.types().get(r#type) {
             Type::Primitive(primitive) => Ok(self.program.target.fixed_width(*primitive)),
             // a `distinct` number, as the C types are, is read as what it holds
-            Type::Named(def) => match unit.items.shape(*def) {
+            Type::Named { def, .. } => match unit.items.shape(*def) {
                 Some(Item::Alias(alias)) => self.kind_in(unit, alias.r#type),
                 _ => Err(RunError::NotSupported("a value with parts")),
             },
@@ -662,7 +662,7 @@ fn is_text(unit: Unit<'_>, r#type: TypeId) -> bool {
     let Type::Reference { inner, .. } = types.get(r#type) else {
         return false;
     };
-    let Type::Named(def) = types.get(*inner) else {
+    let Type::Named { def, .. } = types.get(*inner) else {
         return false;
     };
     let Some(Item::Alias(alias)) = unit.items.shape(*def) else {

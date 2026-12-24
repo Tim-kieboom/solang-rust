@@ -64,7 +64,7 @@ where
     /// typeck can find (a type without a name), `Some(None)` when it has none of that name.
     pub(crate) fn method(&mut self, receiver: TypeId, name: &str) -> Option<Option<DefId>> {
         let (owner, own) = match self.thir.types().get(receiver) {
-            Type::Named(def) => {
+            Type::Named { def, .. } => {
                 let own = self
                     .program
                     .crates
