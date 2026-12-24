@@ -21,6 +21,7 @@ mod typeck_calls;
 mod typeck_driver;
 mod typeck_flow;
 mod typeck_items;
+mod typeck_target;
 
 /// Whether `fault` only says that typeck cannot type something yet. The tests of the earlier stages use what it
 /// does not do yet; any other fault of its still fails them.

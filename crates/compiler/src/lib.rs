@@ -30,9 +30,11 @@ pub use file_system::{DiskFileSystem, Entry, EntryKind, FileSystem, MemoryFileSy
 pub use parse::{ParsedCrate, ParsedFile};
 use resolve::{ResolveFault, ResolveFaultKind};
 use utils::collections::{shared_str::SharedStrFactory, vec_map::VecMap};
+pub use vocab::{Endianness, PointerWidth, Target};
 
 pub struct Compiler {
     mode: Mode,
+    target: Target,
     ast_context: AstContext,
     faults: Vec<CompileFault>,
     factory: SharedStrFactory,
@@ -84,12 +86,19 @@ impl Compiler {
     pub fn new(mode: Mode) -> Self {
         Self {
             mode,
+            target: Target::default(),
             faults: vec![],
             ast_context: AstContext::new(),
             factory: SharedStrFactory::new(),
             crates: Crates::new(),
             data: VecMap::new(),
         }
+    }
+
+    /// Compiles for `target` instead of the default, a 64-bit one.
+    pub fn with_target(mut self, target: Target) -> Self {
+        self.target = target;
+        self
     }
 
     pub fn faults(&self) -> &[CompileFault] {
@@ -253,13 +262,19 @@ impl Compiler {
                 .chain([attached])
                 .collect(),
         };
-        let (thir, faults) = typeck::check_crate(krate, LanguageItems { str }, program, |asked| {
-            if asked == krate {
-                Some(hir)
-            } else {
-                self.data.get(asked).map(CrateData::hir)
-            }
-        });
+        let (thir, faults) = typeck::check_crate(
+            krate,
+            self.target,
+            LanguageItems { str },
+            program,
+            |asked| {
+                if asked == krate {
+                    Some(hir)
+                } else {
+                    self.data.get(asked).map(CrateData::hir)
+                }
+            },
+        );
         self.faults
             .extend(faults.into_iter().map(CompileFault::from));
         thir

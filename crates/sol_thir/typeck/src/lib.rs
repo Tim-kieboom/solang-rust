@@ -19,6 +19,7 @@ use hir::{Hir, Item};
 use resolve::{Attached, Crates};
 use thir::{Thir, TypeId};
 use utils::span::Span;
+use vocab::Target;
 
 pub use fault::{TypeFault, TypeFaultKind, TypeFaultTag};
 
@@ -37,10 +38,11 @@ pub struct Program<'a> {
     pub attached: Vec<&'a Attached>,
 }
 
-/// Types every item of `krate`. `hir_of` gives the HIR of a crate: this one, and the ones it uses, which are
+/// Types every item of `krate` for `target`. `hir_of` gives the HIR of a crate: this one, and the ones it uses, which are
 /// read only as far as this crate asks.
 pub fn check_crate<'a>(
     krate: CrateId,
+    target: Target,
     language: LanguageItems,
     program: Program<'a>,
     hir_of: impl Fn(CrateId) -> Option<&'a Hir>,
@@ -59,6 +61,7 @@ pub fn check_crate<'a>(
 
     let mut checker = Checker {
         hir_of,
+        target,
         language,
         program,
         thir,
@@ -80,6 +83,7 @@ where
     F: Fn(CrateId) -> Option<&'a Hir>,
 {
     hir_of: F,
+    target: Target,
     language: LanguageItems,
     program: Program<'a>,
     /// what [`Checker::signature_of`] and [`Checker::structure_of`] worked out

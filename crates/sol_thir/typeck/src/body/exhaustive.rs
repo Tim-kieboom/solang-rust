@@ -3,7 +3,7 @@
 
 use ast::RangeKind;
 use thir::{Arm, Body, PatternId, PatternKind, Type, TypeId, TypeTable};
-use vocab::{InternalType, Literal, NumberValue};
+use vocab::{InternalType, Literal, NumberValue, Target};
 
 use crate::{
     checks::{maximum, minimum},
@@ -12,6 +12,7 @@ use crate::{
 
 /// `None` when it cannot be told: the value or a pattern was not typed.
 pub(super) fn is_exhaustive(
+    target: Target,
     body: &Body,
     types: &TypeTable,
     mut scrutinee: TypeId,
@@ -47,6 +48,7 @@ pub(super) fn is_exhaustive(
         Some(InternalType::Char) => covers(&patterns, char_key, 0, char_key_of(char::MAX)),
         Some(primitive) if is_integer(primitive) => {
             // numbers in the order of the type, the smallest at zero
+            let primitive = target.fixed_width(primitive);
             let first = minimum(primitive) as u128;
             let key = |literal: &Literal| Some(bits(literal)?.wrapping_sub(first));
             covers(&patterns, key, 0, maximum(primitive).wrapping_sub(first))

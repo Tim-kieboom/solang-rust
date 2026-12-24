@@ -53,7 +53,8 @@ impl Requirement {
 }
 
 impl Number {
-    /// Whether the number is a value of `primitive`. `int` and `uint` are 64 bits until there is a target.
+    /// Whether the number is a value of `primitive`, `int` and `uint` as the target has them
+    /// ([`vocab::Target::fixed_width`]).
     pub(crate) fn fits(self, primitive: InternalType) -> bool {
         match self {
             Self::Signed(value) if value < 0 => {

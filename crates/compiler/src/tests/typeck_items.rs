@@ -6,7 +6,7 @@ use faults::Faultable;
 use thir::Thir;
 use typeck::{TypeFault, TypeFaultTag};
 
-use crate::{CompileFault, Compiler, MemoryFileSystem, Mode};
+use crate::{CompileFault, Compiler, MemoryFileSystem, Mode, Target};
 
 /// `source` compiled as a crate, `std` loaded.
 pub(super) fn compiled(source: &str) -> (Compiler, CrateId) {
@@ -15,11 +15,16 @@ pub(super) fn compiled(source: &str) -> (Compiler, CrateId) {
 
 /// The files of a crate compiled, `std` loaded.
 fn compiled_files(files: &[(&str, &str)]) -> (Compiler, CrateId) {
+    compiled_for(Target::default(), files)
+}
+
+/// [`compiled_files`] for `target`.
+pub(super) fn compiled_for(target: Target, files: &[(&str, &str)]) -> (Compiler, CrateId) {
     let mut file_system = MemoryFileSystem::new();
     for (path, source) in files {
         file_system.file(path, source);
     }
-    let mut compiler = Compiler::new(Mode::Normal);
+    let mut compiler = Compiler::new(Mode::Normal).with_target(target);
     compiler.load_standard().expect("std");
     let krate = compiler
         .compile_crate_with("app", "<crate>", &file_system)

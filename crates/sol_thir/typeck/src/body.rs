@@ -140,7 +140,7 @@ where
         for (variable, number, span) in std::mem::take(&mut self.numbers) {
             let r#type = self.inference.finish(variable, &mut self.checker.thir);
             if let Type::Primitive(primitive) = self.checker.thir.types().get(r#type)
-                && !number.fits(*primitive)
+                && !number.fits(self.checker.target.fixed_width(*primitive))
             {
                 let r#type = primitive.as_str().into();
                 self.fault(TypeFaultKind::LiteralOutOfRange { r#type }, span);
@@ -164,7 +164,9 @@ where
         };
         let scrutinee = self.body.expression(*scrutinee).r#type;
         let types = self.checker.thir.types();
-        if exhaustive::is_exhaustive(&self.body, types, scrutinee, arms) == Some(false) {
+        if exhaustive::is_exhaustive(self.checker.target, &self.body, types, scrutinee, arms)
+            == Some(false)
+        {
             let span = expression.span;
             self.fault(TypeFaultKind::NonExhaustiveMatch, span);
         }

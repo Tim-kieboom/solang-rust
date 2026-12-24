@@ -2,6 +2,7 @@
 //! types. They live here so that name resolution does not depend on the token representation.
 
 pub mod internal_type;
+mod target;
 
 use std::fmt::Display;
 
@@ -11,6 +12,7 @@ use utils::{
 };
 
 pub use internal_type::InternalType;
+pub use target::{Endianness, PointerWidth, Target};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DocKind {

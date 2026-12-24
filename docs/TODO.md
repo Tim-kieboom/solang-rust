@@ -21,7 +21,7 @@ Each slice ends with a running program and tests. The parser grows when a slice 
 - [ ] **`std` stubs, what is left:** the prelude names types, traits and functions only, with placeholder bodies; container and text methods (`Map.insert`, `str.len`, ..) come when typeck needs them. `Dir`, `IoFault` (GRAMMAR 11), `Gen`, `Arbitrary` (GRAMMAR 12) and gol's `Sync<T>` and `Sol` are left out.
 - [ ] Typeck for non-generic code: builtin operators, literal defaults; `UntypedGenerator` and `UntypedEmptyArray` (GRAMMAR 5.7, nothing reports them yet). Crates `crates/sol_thir/{thir,typeck}`; `std` signatures are read on demand and its bodies are not checked; fizzbuzz uses a condition loop (`for i <= 100`) until traits exist. One commit per step:
   1. the type model, the type of each item, a minimal THIR and its printer (built: `typeck::check_crate`; structs, functions, methods, aliases and constants with a written type, everything else is `NotYetSupported`)
-  2. literals, locals, operators, `int`/`f64` defaults (`MismatchedOperands`, `LiteralOutOfRange`) (built for function bodies and constants; `int` and `uint` are taken as 64 bits until there is a target; default values are checked since step 5)
+  2. literals, locals, operators, `int`/`f64` defaults (`MismatchedOperands`, `LiteralOutOfRange`) (built for function bodies and constants; `int` and `uint` follow the target since layout step 1; default values are checked since step 5)
   3. calls, returns, struct literals, fields, methods (`UntypedReceiver`) (built; `UntypedReceiver` has no case yet, since every value that exists so far has a type once its numbers are defaulted: it comes with closures and generics. Not built: default values are still not checked, calls of closures and of function values, type arguments, `&value`, the `&mut` to `&` coercion, constants used by name)
   4. `if`, loops, `break` values, `never`, `match` on literals (built, with `NonExhaustiveMatch` and `MutBindingInRefMode`. Not built: variant, tuple and struct patterns, `is`, `for .. in`, labelled blocks, the `UnreachableArm` warning)
   5. `NotYetSupported` for the rest, run by the `Compiler`, tried on `testMol/compiler` (built: the `Compiler` runs typeck for every crate but `std`, default values are typed, and the tester writes `visualize/thir.solc`)
@@ -36,7 +36,16 @@ Each slice ends with a running program and tests. The parser grows when a slice 
   5. structs: literals with defaults and `..base`, fields, methods with their `&this`, default values of parameters (built. A default is written out where it is left out; one that needs itself is left out of the MIR. Calls and literals of another crate's functions and structs are left out: typeck keeps only this crate's items in the THIR, which changes when `std` bodies are needed for `println`)
 
   Left of this item: calls and literals of other crates, string patterns, names bound inside an or-pattern.
-- [ ] Layout with a `Target` (64-bit and 32-bit, little-endian)
+- [ ] Layout with a `Target` (64-bit and 32-bit, little-endian): the size, alignment and field offsets of each type, the same for the interpreter and LLVM. Crate `crates/sol_mir/layout`; every test runs on both targets. Fields of structs and tuples are reordered (decided with the user): a stable sort by alignment, largest first, so padding is only at the end; fields stay named and dropped by their written order. `#[repr("C")]`, when built, keeps the written order. A primitive is aligned to its size, on 32-bit too; LLVM has to agree (slice 5). One commit per step:
+  1. `Target { pointer_width, endianness }` in `vocab`, taken by the `Compiler` (64-bit unless told otherwise) and used by typeck for the range of `int` and `uint` (closes the `Target` item of slice 0; reading `pointerWidth` from `Sol.toml` stays in "Later") (built: `Compiler::with_target`; `match` exhaustiveness follows the target too)
+  2. layout of primitives (`none` and `never` take no bytes), references and pointers, tuples, fixed arrays, slices (`[]T`, `[&]T`, `[&mut]T`: pointer and length) and `[dyn]T` (pointer, length, capacity); `[..]T` has no size of its own
+  3. structs and `distinct` types of this crate: field offsets and padding; a type that holds itself by value is `InfiniteSize`
+  4. types of `std` and other crates: typeck records the shape of each foreign struct and `distinct` type it used (today the THIR keeps this crate's items only), so that `&str` is a pointer and a length
+  5. run by the `Compiler` for the types in the MIR, printed by the tester to `visualize/layout.solc`
+
+  Not in this item: enum tags and payloads, niches, `#[repr(..)]`, generic types (each comes with what first needs it).
+
+  For enums, when typeck types them (decided with the user): a tag the compiler chooses is the smallest that fits (none for one variant, `u8` up to 256 variants, `u16` up to 65536, else `u32`), and each variant's fields may use the padding after the tag. With `as T` of an integer the tag is the value, and `#[repr("u8")]` and so on set the size (GRAMMAR 5.31).
 - [ ] The interpreter with the `write` host function; prelude `println` and `printInt` in sol; builtin `Ptr<u8>`
 - [ ] `extern "C"` blocks in the parser
 - [ ] Tests: fizzbuzz output; rejected programs (unknown name, mismatched operands, wrong argument count) by fault kind
@@ -109,6 +118,8 @@ Add them here as they come up; each one leaves as an O-decision in GRAMMAR.md (a
 - GRAMMAR 5.24 says a literal "takes the type the context expects", and a float literal "the expected float type". May an integer literal be a float (`x f64 := 1`)? Typeck reports `NotYetSupported`.
 - The parser reports an out-of-range literal as `IntegerOutOfRange`; GRAMMAR 5.24 names it `LiteralOutOfRange` (typeck uses that name). One of the two has to change.
 - **An omitted default is evaluated after the written arguments, the omitted ones in declaration order** (decided with the user); struct field defaults under `..` follow the listed fields the same way. Built in MIR; GRAMMAR 5.38 and 5.7 should say so.
+- **A struct that holds itself by value (`type A struct { next A }`) is `InfiniteSize`** (decided with the user); GRAMMAR should name the fault.
+- **Layout** (decided with the user): fields may be reordered, a compiler-chosen enum tag is the smallest that fits, and a primitive is aligned to its size. GRAMMAR 5.31 leaves layout unspecified, so it needs no change unless it wants to promise the tag size.
 - **Formatter and sinks (decided with the user, not yet in GRAMMAR or PRELUDE.md).** One formatting path for strings, files and the console:
   - `pub type FmtError := distinct none` only means "stop"; anyone may construct it. The sink keeps its own real error.
   - `pub trait Sink { write(&mut this, text &str) Res<none, FmtError> }`, `pub struct Formatter&(sink &mut dyn Sink)` (one concrete type), `Display` and `Debug` have `fmt(&this, f &mut Formatter) Res<none, FmtError>`.
