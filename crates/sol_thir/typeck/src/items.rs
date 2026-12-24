@@ -70,7 +70,7 @@ where
             ItemKind::Global(global) => Some(thir::Item::Global(self.global(item.def, global))),
             ItemKind::Enum(_) => self.enum_of(item.def).map(thir::Item::Enum),
             ItemKind::Trait(declaration) => {
-                self.trait_item(declaration, item.span);
+                self.trait_item(item.def, declaration, item.span);
                 None
             }
             ItemKind::Implementation(implementation) => {

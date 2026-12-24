@@ -9,10 +9,7 @@ use thir::{Type, TypeId};
 use utils::{collections::array::Arr, span::Span};
 use vocab::Ident;
 
-use crate::{Checker, TypeFaultKind, infer::Shape};
-
-/// The name of the crate that may implement any trait for any type.
-const STANDARD_CRATE: &str = "std";
+use crate::{Checker, STANDARD_CRATE, TypeFaultKind, infer::Shape};
 
 /// What a method is written in.
 #[derive(Clone, Copy)]
@@ -65,13 +62,44 @@ where
         let Resolution::Definition(def) = path.resolution else {
             return None;
         };
-        if !path.tail.is_empty() || !path.generics.is_empty() {
+        // arguments that stand for `This` are what leaving them out means
+        if !path.tail.is_empty() || !path.generics.iter().all(|it| self.stands_for_this(it)) {
             return None;
         }
         match &self.item_of(def)?.kind {
             ItemKind::Trait(declaration) => Some((def, declaration)),
             _ => None,
         }
+    }
+
+    /// `This`, or a type parameter of a trait that is `This` unless an impl says otherwise.
+    fn stands_for_this(&self, written: &hir::Type) -> bool {
+        let TypeKind::Path(path) = &written.kind else {
+            return false;
+        };
+        if !path.tail.is_empty() {
+            return false;
+        }
+        match path.resolution {
+            Resolution::ThisType => true,
+            Resolution::Generic { owner, index } => self.is_this_parameter(owner, index),
+            _ => false,
+        }
+    }
+
+    /// Whether the parameter at `index` of the trait `owner` is declared `= This`.
+    pub(crate) fn is_this_parameter(&self, owner: DefId, index: u32) -> bool {
+        let Some(ItemKind::Trait(declaration)) = self.item_of(owner).map(|it| &it.kind) else {
+            return false;
+        };
+        declaration
+            .generics
+            .parameters
+            .get(index as usize)
+            .and_then(|parameter| parameter.default.as_ref())
+            .is_some_and(|default| {
+                matches!(&default.kind, TypeKind::Path(path) if path.resolution == Resolution::ThisType)
+            })
     }
 
     /// Every impl of every crate, in definition order.
@@ -440,8 +468,10 @@ where
     }
 
     /// Types the methods of a trait: what it requires, and the bodies it has.
-    pub(crate) fn trait_item(&mut self, declaration: &hir::Trait, span: Span) {
-        if !declaration.generics.parameters.is_empty() {
+    pub(crate) fn trait_item(&mut self, def: DefId, declaration: &hir::Trait, span: Span) {
+        // the only type parameters yet are those that are `This`, as no impl can give another type
+        let parameters = 0..declaration.generics.parameters.len() as u32;
+        if !{ parameters }.all(|index| self.is_this_parameter(def, index)) {
             self.unsupported::<()>("a generic trait", span);
             return;
         }

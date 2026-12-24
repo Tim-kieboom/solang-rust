@@ -95,6 +95,10 @@ Implicit impls (GRAMMAR 5.14) are slice 4, so a type here writes `impl PartialEq
 - [ ] **9. Operators through impls:** `std.ops` with `Add` to `Shr`, `Neg`, `Not` and `*Assign`, bound by `#[operator]` (O143:
   `OperatorOutsideStd`, `OperatorNotOnTraitMethod`, `UnknownOperator`, `DuplicateOperator`, `MissingLangItem`); impls for the primitives in
   `std` with the builtin path kept as the fast one; `==`, `<` and the compound fallback (O54) on user types; `max` and `min` run.
+  (Built: the operators of user types and of bounded type parameters, `!` included; the fallback; the impls of the primitives in
+  `std.ops` and `std.cmp`. A type parameter of a trait declared `= This` is `This`. Open: prefix `-` on user types (see the design
+  questions), an impl or bound with type arguments (`Point::impl Add<int>`), `*Assign` impls for primitives, `[]` (`Index`), operators on
+  `&str` and other `distinct` references, and `T.Output` while `T` is only an undecided number (`twice(21)`).)
 - [ ] **10. Trait objects** (GRAMMAR 5.18, decided with the user to be in this slice): `&dyn Trait` and `&mut dyn Trait`, coercion where the
   expected type names it, upcasting to a supertrait, vtables in the MIR, layout and interpreter; `NotCallableOnDyn`, `NotObjectSafe`,
   `UnspecifiedAssocType`, `UnsizedByValue`. `*dyn` and `Rc<dyn ..>` need a heap and are not in this slice.
@@ -153,6 +157,8 @@ Not in this slice: `Deref`, `impl Trait` as a return type, implicit impls, `cons
   impl's type does not implement; both are `NotYetSupported` for now.
 
 - GRAMMAR 5.18 names the fault for impls that can overlap `OverlappingImpls`, 5.26 names it `OverlappingImpl`. The compiler uses `OverlappingImpl`.
+- GRAMMAR 5.15 (O143) binds an operator by its token, but prefix `-` (`Neg`) and binary `-` (`Sub`) have the same one. Which text binds
+  `Neg`? Until it is decided `Neg::neg` is not bound and `-point` is `NotYetSupported`.
 - No fault name for `.Variant` where no enum is expected (`x := .None`); the compiler reports `NotYetSupported`.
 - No fault name for a variant pattern with a field the variant does not have, or one that leaves fields out without `..`; the compiler
   reports `NotYetSupported`. The same for a type argument of an enum that nothing decides (`x := None`).

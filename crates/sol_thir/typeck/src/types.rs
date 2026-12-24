@@ -120,6 +120,11 @@ where
             (Resolution::Primitive(primitive), _) => self.thir.intern(Type::Primitive(primitive)),
             (Resolution::Definition(def), _) => self.named(def, path.span),
             (Resolution::ThisType, Some(this)) => this,
+            (Resolution::Generic { owner, index }, Some(this))
+                if self.is_this_parameter(owner, index) =>
+            {
+                this
+            }
             (Resolution::Generic { owner, index }, _) => {
                 // what is declared around the item comes first
                 let before: usize = self

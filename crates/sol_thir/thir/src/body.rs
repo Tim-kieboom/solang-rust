@@ -34,6 +34,8 @@ pub enum OperatorResolution {
     Builtin,
     /// through a trait impl (slice 2)
     TraitMethod(DefId),
+    /// `a op= b` without an impl of `op=`: `a = a op b`, through the method of `op`
+    AssignThrough(DefId),
 }
 
 /// A value given to a parameter or a field.

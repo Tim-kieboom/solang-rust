@@ -1,13 +1,141 @@
 //! Calls of functions, associated functions and methods.
 
-use mir::{FunctionRef, Operand, Place, TerminatorKind, Unwind};
-use thir::{Argument, ExpressionId, Item, Type, TypeId};
+use ast::{BinaryOperatorKind, Mutable};
+use collect::DefId;
+use mir::{FunctionRef, Operand, Place, Rvalue, TerminatorKind, Unwind};
+use thir::{Argument, ExpressionId, Item, OperatorResolution, Type, TypeId};
 use utils::{collections::array::Arr, span::Span};
 use vocab::InternalType;
 
 use crate::body::{Builder, Lowered, Stop};
 
+/// How an operand reaches the method of its operator.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Passed {
+    ByValue,
+    /// the comparisons, which take neither side away
+    ByReference,
+}
+
+impl Passed {
+    pub(crate) fn of(operator: BinaryOperatorKind) -> Self {
+        use BinaryOperatorKind::*;
+        match operator {
+            Eq | NotEq | Lesser | Greater | LesserEQ | GreaterEq => Self::ByReference,
+            _ => Self::ByValue,
+        }
+    }
+}
+
 impl Builder<'_> {
+    /// An operator of a trait: a call of `method` for the type of the first operand.
+    pub(crate) fn operator_call(
+        &mut self,
+        destination: Place,
+        method: DefId,
+        operands: &[ExpressionId],
+        passed: Passed,
+        span: Span,
+    ) -> Lowered<()> {
+        let Some(first) = operands.first() else {
+            return Err(Stop::Unsupported);
+        };
+        let this = self.checked(*first)?.r#type;
+        let mut values = self.operands(operands)?;
+        if passed == Passed::ByReference {
+            values = values
+                .into_iter()
+                .map(|value| self.reference_of(value, this, Mutable::Immut, span))
+                .collect();
+        }
+        self.method_call(destination, method, this, values, span);
+        Ok(())
+    }
+
+    /// `left op= right` through a trait: the method of `op=`, or `left = left op right`.
+    pub(crate) fn operator_assign(
+        &mut self,
+        operator: BinaryOperatorKind,
+        resolution: OperatorResolution,
+        left: ExpressionId,
+        right: ExpressionId,
+        span: Span,
+    ) -> Lowered<()> {
+        let this = self.checked(left)?.r#type;
+        let value = self.operand_before(right, &[left])?;
+        let place = self.place_of(left)?;
+        match resolution {
+            OperatorResolution::TraitMethod(method) => {
+                let reference = self.reference_of(Operand::Copy(place), this, Mutable::Mut, span);
+                let none = self.mir.intern(Type::Primitive(InternalType::None));
+                let result = Place::local(self.temporary(none, span));
+                self.method_call(result, method, this, vec![reference, value], span);
+            }
+            OperatorResolution::AssignThrough(method) => {
+                let result = Place::local(self.temporary(this, span));
+                let operands = vec![Operand::Copy(place.clone()), value];
+                self.method_call(result.clone(), method, this, operands, span);
+                self.assign(place, Rvalue::Use(Operand::Copy(result)), span);
+            }
+            OperatorResolution::Builtin => {
+                let current = Operand::Copy(place.clone());
+                let value = self.checked_binary(operator, current, value, this, span)?;
+                self.assign(place, value, span);
+            }
+        }
+        Ok(())
+    }
+
+    /// A reference to `value`, which is of the type `r#type`. A value without a place gets one.
+    fn reference_of(
+        &mut self,
+        value: Operand,
+        r#type: TypeId,
+        mutable: Mutable,
+        span: Span,
+    ) -> Operand {
+        let place = match value {
+            Operand::Copy(place) => place,
+            value @ Operand::Constant(_) => {
+                let place = Place::local(self.temporary(r#type, span));
+                self.assign(place.clone(), Rvalue::Use(value), span);
+                place
+            }
+        };
+        let reference = self.mir.intern(Type::Reference {
+            mutable,
+            inner: r#type,
+        });
+        let result = Place::local(self.temporary(reference, span));
+        self.assign(result.clone(), Rvalue::Reference { mutable, place }, span);
+        Operand::Copy(result)
+    }
+
+    fn method_call(
+        &mut self,
+        destination: Place,
+        method: DefId,
+        this: TypeId,
+        arguments: Vec<Operand>,
+        span: Span,
+    ) {
+        let next = self.body.alloc_block();
+        let call = TerminatorKind::Call {
+            function: FunctionRef {
+                function: method,
+                // a method of a trait has one type parameter: `This`
+                generics: Box::new([this]),
+                default: None,
+            },
+            arguments: Arr::from_vec(arguments),
+            destination,
+            target: Some(next),
+            unwind: Unwind::Continue,
+        };
+        self.terminate(call, span);
+        self.block = next;
+    }
+
     pub(crate) fn call(
         &mut self,
         function: FunctionRef,

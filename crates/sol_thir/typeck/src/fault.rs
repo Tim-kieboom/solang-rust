@@ -19,6 +19,14 @@ define_tagged_enum! {
         PositionalNamedField,
         #[error("`?` on a type without a `#[pass]` variant")]
         NotTryType,
+        #[error("only `std` binds an operator")]
+        OperatorOutsideStd,
+        #[error("an operator is bound to a method of a trait")]
+        OperatorNotOnTraitMethod,
+        #[error("this is no operator")]
+        UnknownOperator,
+        #[error("this operator has a method already")]
+        DuplicateOperator,
         #[error("the function does not return an enum with the exits of this `?`")]
         QuestionMismatch,
         #[error("a type used with `?` has one variant without `#[pass]`")]

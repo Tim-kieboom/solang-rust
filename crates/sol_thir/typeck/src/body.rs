@@ -6,6 +6,7 @@ mod cast;
 mod exhaustive;
 mod flow;
 mod generics;
+mod operator;
 mod pattern;
 mod place;
 mod structure;
@@ -540,6 +541,9 @@ where
     ) -> Typed {
         let operand = self.expression(operand);
         let (operand, variable) = self.operand(operand);
+        if operator == ast::UnaryOperatorKind::Not && self.overloaded(variable).is_some() {
+            return self.overloaded_not(operand, variable, span);
+        }
         let requirement = match operator {
             ast::UnaryOperatorKind::Negative => Requirement::Signed,
             ast::UnaryOperatorKind::Not => Requirement::BoolOrInteger,
@@ -569,6 +573,13 @@ where
         let (right, right_variable) = self.operand(right);
 
         let operands = self.same_operands(left_variable, right_variable, span);
+        let logical = matches!(
+            operator,
+            ast::BinaryOperatorKind::LogicalAnd | ast::BinaryOperatorKind::LogicalOr
+        );
+        if !logical && self.overloaded(operands).is_some() {
+            return self.overloaded_binary(operator, (left, right), operands, span);
+        }
         self.requirements.push((operands, requirement, span));
         let result = if is_comparison {
             let bool = self.primitive(InternalType::Bool);
@@ -609,6 +620,9 @@ where
         self.assignable(left, span);
         let (right, value) = self.operand(right);
         let operands = self.same_operands(place, value, span);
+        if self.overloaded(operands).is_some() {
+            return self.overloaded_assign(operator, (left, right), operands, span);
+        }
         self.requirements.push((operands, requirement, span));
 
         let none = self.primitive(InternalType::None);

@@ -105,6 +105,16 @@ half(n int) ?int => if n % 2 == 0 { .Some(n / 2) } else { .None }
 
 quarter(n int) ?int => Some(half(half(n)?)?)
 
+struct Vector(x int, y int)
+
+// an operator of your own type is the method of its trait
+Vector::impl Add {
+    type Output := Vector
+    add(this, right Vector) This.Output => Vector(x: this.x + right.x, y: this.y + right.y)
+}
+
+Vector::impl PartialEq eq(&this, other &Vector) bool => this.x == other.x && this.y == other.y
+
 pub main() {
     fizzBuzz(15)
     
@@ -148,4 +158,14 @@ pub main() {
     if quarter(6) is None {
         println("6 has no quarter")
     }
+
+    println("operators: ")
+    mut position := Vector(x: 1, y: 2)
+    position += Vector(x: 10, y: 20)
+    printInt(position.x * 100 + position.y)
+    println("")
+    if position == Vector(x: 11, y: 22) && position != Vector(x: 0, y: 0) {
+        printInt(max(3, 9) * 10 + min(3, 9))
+    }
+    println("")
 }

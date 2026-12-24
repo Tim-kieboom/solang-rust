@@ -5,6 +5,7 @@ mod discover;
 mod enums;
 mod file_system;
 mod memory;
+mod operators;
 mod parse;
 mod resolve;
 mod snapshot;

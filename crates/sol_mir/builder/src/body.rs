@@ -8,11 +8,13 @@ use mir::{
     BlockId, Constant, ConstantKind, FunctionRef, Mir, Operand, Place, Rvalue, Statement,
     StatementKind, Terminator, TerminatorKind,
 };
-use thir::{ExpressionId, ExpressionKind, LocalId, Signature, Thir, Type, TypeId};
+use thir::{
+    ExpressionId, ExpressionKind, LocalId, OperatorResolution, Signature, Thir, Type, TypeId,
+};
 use utils::{collections::shared_str::SharedStrFactory, span::Span};
 use vocab::{Ident, InternalType, Literal};
 
-use crate::flow::LoopTarget;
+use crate::{call::Passed, flow::LoopTarget};
 
 /// Why lowering of an expression did not go on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -279,6 +281,20 @@ impl<'a> Builder<'a> {
         let (span, r#type) = (expression.span, expression.r#type);
         match &source.expression(id).kind {
             ExpressionKind::Unary {
+                operand,
+                resolution: OperatorResolution::TraitMethod(method),
+                ..
+            } => self.operator_call(place, *method, &[*operand], Passed::ByValue, span)?,
+            ExpressionKind::Binary {
+                operator,
+                left,
+                right,
+                resolution: OperatorResolution::TraitMethod(method),
+            } => {
+                let passed = Passed::of(*operator);
+                self.operator_call(place, *method, &[*left, *right], passed, span)?
+            }
+            ExpressionKind::Unary {
                 operator, operand, ..
             } => {
                 let value = self.unary(*operator, *operand, r#type, span)?;
@@ -439,7 +455,11 @@ impl<'a> Builder<'a> {
     }
 
     /// The value of `id`, which what is evaluated after it, `later`, cannot change.
-    fn operand_before(&mut self, id: ExpressionId, later: &[ExpressionId]) -> Lowered<Operand> {
+    pub(crate) fn operand_before(
+        &mut self,
+        id: ExpressionId,
+        later: &[ExpressionId],
+    ) -> Lowered<Operand> {
         let operand = self.operand(id)?;
         let source = self.source.expression(id);
         let reads_place = matches!(
@@ -479,6 +499,14 @@ impl<'a> Builder<'a> {
                 | ExpressionKind::Match { .. }
                 | ExpressionKind::Loop { .. }
                 | ExpressionKind::Is { .. }
+                | ExpressionKind::Binary {
+                    resolution: OperatorResolution::TraitMethod(_),
+                    ..
+                }
+                | ExpressionKind::Unary {
+                    resolution: OperatorResolution::TraitMethod(_),
+                    ..
+                }
                 | ExpressionKind::Try { .. }
                 | ExpressionKind::Block { .. }
                 | ExpressionKind::Binary {
@@ -539,6 +567,14 @@ impl<'a> Builder<'a> {
         let span = self.checked(id)?.span;
         match &source.expression(id).kind {
             ExpressionKind::Assign { left, right } => self.assignment(*left, *right, span)?,
+            ExpressionKind::AssignOperator {
+                operator,
+                left,
+                right,
+                resolution:
+                    resolution @ (OperatorResolution::TraitMethod(_)
+                    | OperatorResolution::AssignThrough(_)),
+            } => self.operator_assign(*operator, *resolution, *left, *right, span)?,
             ExpressionKind::AssignOperator {
                 operator,
                 left,

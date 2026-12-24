@@ -9,6 +9,7 @@ mod fault;
 mod infer;
 mod items;
 mod members;
+mod operators;
 mod shapes;
 mod traits;
 mod types;
@@ -51,6 +52,9 @@ pub struct Program<'a> {
     pub attached: Vec<&'a Attached>,
 }
 
+/// The name of the crate that may implement any trait for any type, and binds the operators.
+const STANDARD_CRATE: &str = "std";
+
 /// Types every item of `krate` for `target`. `hir_of` gives the HIR of a crate: this one, and the ones it uses, which are
 /// read only as far as this crate asks.
 pub fn check_crate<'a>(
@@ -85,6 +89,7 @@ pub fn check_crate<'a>(
         scope: Vec::new(),
         bounds: Arr::new(),
         normalizing: 0,
+        operators: None,
         faults: Vec::new(),
     };
     for item in checked {
@@ -92,6 +97,7 @@ pub fn check_crate<'a>(
             checker.thir.insert(item.def, typed);
         }
     }
+    checker.operator_bindings();
     checker.record_foreign_shapes();
     (checker.thir, checker.faults)
 }
@@ -117,6 +123,8 @@ where
     bounds: Arr<thir::Bounds>,
     /// how many associated types are being looked up inside one another
     normalizing: usize,
+    /// the method each operator calls, read from `std` when one is first asked for
+    operators: Option<HashMap<String, DefId>>,
     faults: Vec<TypeFault>,
 }
 
