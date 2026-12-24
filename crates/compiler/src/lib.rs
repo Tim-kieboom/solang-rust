@@ -50,6 +50,7 @@ pub struct CrateData {
     attached: Attached,
     hir: hir::Hir,
     thir: Option<thir::Thir>,
+    mir: Option<mir::Mir>,
 }
 
 impl CrateData {
@@ -71,6 +72,11 @@ impl CrateData {
     /// The typed items and bodies; `None` for `std`, which is only read for its signatures.
     pub fn thir(&self) -> Option<&thir::Thir> {
         self.thir.as_ref()
+    }
+
+    /// The function bodies lowered from the THIR, those that can be.
+    pub fn mir(&self) -> Option<&mir::Mir> {
+        self.mir.as_ref()
     }
 }
 
@@ -166,6 +172,7 @@ impl Compiler {
         let hir = self.lower(krate, &parsed, &attached)?;
         let thir =
             (name != standard::STANDARD_NAME).then(|| self.type_check(krate, &hir, &attached));
+        let mir = thir.as_ref().map(builder::lower_crate);
         self.data.insert(
             krate,
             CrateData {
@@ -173,6 +180,7 @@ impl Compiler {
                 attached,
                 hir,
                 thir,
+                mir,
             },
         );
         Ok(krate)

@@ -13,6 +13,7 @@ mod lower;
 mod lower_items;
 mod lower_nested;
 mod lower_printout;
+mod mir_lower;
 mod mir_print;
 mod type_spans;
 mod typeck_bodies;

@@ -42,6 +42,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "builder"
+version = "0.0.1"
+dependencies = [
+ "ast",
+ "collect",
+ "mir",
+ "thir",
+ "utils",
+ "vocab",
+]
+
+[[package]]
 name = "cfg-if"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -64,6 +76,7 @@ name = "compiler"
 version = "0.0.1"
 dependencies = [
  "ast",
+ "builder",
  "collect",
  "faults",
  "hir",
@@ -226,6 +239,7 @@ dependencies = [
  "compiler",
  "faults",
  "hir",
+ "mir",
  "parser",
  "resolve",
  "thir",

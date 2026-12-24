@@ -6,6 +6,7 @@ license.workspace = true
 authors.workspace = true
 
 [dependencies]
+mir = { path = "../sol_mir/mir" }
 faults = { path = "../faults" }
 thiserror = { workspace = true }
 utils = { path = "../utils" }

@@ -9,6 +9,7 @@ use utils::{
 use crate::error::CompileResult;
 
 const THIR_OUTPUT: &str = "visualize/thir.solc";
+const MIR_OUTPUT: &str = "visualize/mir.solc";
 const HIR_OUTPUT: &str = "visualize/hir.solc";
 const AST_OUTPUT: &str = "visualize/ast.solc";
 const TOKENS_OUTPUT: &str = "visualize/tokens.solc";
@@ -62,6 +63,7 @@ pub fn compiled(
         resolve(out, crates, sources),
         hir(out, compiler),
         thir(out, root, compiler),
+        mir(out, root, compiler),
     ];
 
     Some(results.into_iter().flat_map(|res| res.err()))
@@ -139,6 +141,17 @@ fn thir(out: &Path, root: CrateId, compiler: &compiler::Compiler) -> CompileResu
 
     write_output(out, THIR_OUTPUT, &code)?;
     println!("thir as code written to {THIR_OUTPUT}");
+    Ok(())
+}
+
+fn mir(out: &Path, root: CrateId, compiler: &compiler::Compiler) -> CompileResult {
+    let Some(mir) = compiler.crate_data(root).and_then(|data| data.mir()) else {
+        return Ok(());
+    };
+    let code = mir::visualize::mir_to_code(mir, compiler.crates());
+
+    write_output(out, MIR_OUTPUT, &code)?;
+    println!("mir as code written to {MIR_OUTPUT}");
     Ok(())
 }
 

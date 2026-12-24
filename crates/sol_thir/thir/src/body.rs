@@ -197,6 +197,8 @@ pub struct Body {
     expressions: IdArena<ExpressionId, Expression>,
     patterns: IdArena<PatternId, Pattern>,
     loops: IdArena<LoopId, Loop>,
+    /// the locals that the parameters are, in order
+    parameters: Vec<LocalId>,
     /// the value of the body; `None` until it is finished
     value: Option<ExpressionId>,
 }
@@ -222,12 +224,20 @@ impl Body {
         self.loops.force_get(id)
     }
 
+    pub fn parameters(&self) -> &[LocalId] {
+        &self.parameters
+    }
+
     pub fn value(&self) -> Option<ExpressionId> {
         self.value
     }
 
     pub fn alloc_local(&mut self, local: Local) -> LocalId {
         self.locals.alloc(local)
+    }
+
+    pub fn add_parameter(&mut self, local: LocalId) {
+        self.parameters.push(local);
     }
 
     pub fn alloc_expression(&mut self, expression: Expression) -> ExpressionId {

@@ -1,0 +1,322 @@
+//! One body. Every function here gives `None` when the body cannot be lowered, which leaves it out.
+
+use std::collections::HashMap;
+
+use mir::{
+    BlockId, Constant, ConstantKind, Mir, Operand, Place, Rvalue, Statement, Terminator,
+    TerminatorKind, Unwind,
+};
+use thir::{ExpressionId, ExpressionKind, Item, LocalId, Signature, Thir, Type, TypeId};
+use utils::{collections::array::Arr, span::Span};
+use vocab::InternalType;
+
+pub(crate) fn lower(
+    thir: &Thir,
+    mir: &mut Mir,
+    signature: &Signature,
+    source: &thir::Body,
+) -> Option<mir::Body> {
+    // `this` comes with the methods (MIR step 5)
+    if signature.this.is_some() || signature.return_type == TypeId::ERROR {
+        return None;
+    }
+    let value = source.value()?;
+    let mut body = mir::Body::new(signature.return_type);
+    let mut locals = HashMap::new();
+    for local in source.parameters() {
+        let declared = declaration(source, *local)?;
+        locals.insert(*local, body.alloc_parameter(declared));
+    }
+    let entry = body.alloc_block();
+
+    let mut builder = Builder {
+        thir,
+        mir,
+        source,
+        body,
+        locals,
+        block: entry,
+    };
+    let result = Place::local(builder.body.return_local());
+    builder.write_into(result, value)?;
+    builder.terminate(TerminatorKind::Return, source.expression(value).span);
+    Some(builder.body)
+}
+
+fn declaration(source: &thir::Body, id: LocalId) -> Option<mir::Local> {
+    let local = source.local(id);
+    (local.r#type != TypeId::ERROR).then(|| mir::Local {
+        name: Some(local.name.clone()),
+        mutable: local.mutable,
+        r#type: local.r#type,
+    })
+}
+
+pub(crate) struct Builder<'a> {
+    pub(crate) thir: &'a Thir,
+    pub(crate) mir: &'a mut Mir,
+    pub(crate) source: &'a thir::Body,
+    pub(crate) body: mir::Body,
+    locals: HashMap<LocalId, mir::LocalId>,
+    /// the block that what comes next is added to
+    pub(crate) block: BlockId,
+}
+
+impl Builder<'_> {
+    pub(crate) fn assign(&mut self, place: Place, value: Rvalue, span: Span) {
+        let statement = Statement { place, value, span };
+        self.body.block_mut(self.block).statements.push(statement);
+    }
+
+    pub(crate) fn terminate(&mut self, kind: TerminatorKind, span: Span) {
+        self.body.block_mut(self.block).terminator = Some(Terminator { kind, span });
+    }
+
+    /// A local that the source has no name for.
+    pub(crate) fn temporary(&mut self, r#type: TypeId) -> mir::LocalId {
+        self.body.alloc_local(mir::Local {
+            name: None,
+            mutable: ast::Mutable::Immut,
+            r#type,
+        })
+    }
+
+    fn unit(&mut self) -> Operand {
+        let r#type = self.mir.intern(Type::Primitive(InternalType::None));
+        Operand::Constant(Constant {
+            kind: ConstantKind::Unit,
+            r#type,
+        })
+    }
+
+    /// The expression, when it and its type are fine.
+    fn checked(&self, id: ExpressionId) -> Option<&thir::Expression> {
+        let expression = self.source.expression(id);
+        let failed =
+            matches!(expression.kind, ExpressionKind::Error) || expression.r#type == TypeId::ERROR;
+        (!failed).then_some(expression)
+    }
+
+    /// Writes the value of `id` to `place`.
+    fn write_into(&mut self, place: Place, id: ExpressionId) -> Option<()> {
+        let source = self.source;
+        let expression = self.checked(id)?;
+        let (span, r#type) = (expression.span, expression.r#type);
+        match &source.expression(id).kind {
+            ExpressionKind::Unary {
+                operator, operand, ..
+            } => {
+                let value = self.unary(*operator, *operand, r#type, span)?;
+                self.assign(place, value, span);
+            }
+            ExpressionKind::Binary {
+                operator,
+                left,
+                right,
+                ..
+            } => {
+                let value = self.binary(*operator, *left, *right, span)?;
+                self.assign(place, value, span);
+            }
+            ExpressionKind::Call {
+                function,
+                receiver: None,
+                arguments,
+            } => self.call(*function, arguments, place, r#type, span)?,
+            ExpressionKind::Block {
+                statements,
+                tail: Some(tail),
+            } => {
+                self.statements(statements)?;
+                self.write_into(place, *tail)?;
+            }
+            ExpressionKind::Block { tail: None, .. }
+            | ExpressionKind::Assign { .. }
+            | ExpressionKind::AssignOperator { .. } => {
+                self.effect(id)?;
+                let unit = self.unit();
+                self.assign(place, Rvalue::Use(unit), span);
+            }
+            ExpressionKind::Unit | ExpressionKind::Literal(_) | ExpressionKind::Local(_) => {
+                let operand = self.operand(id)?;
+                self.assign(place, Rvalue::Use(operand), span);
+            }
+            // control flow and structs are the later steps
+            _ => return None,
+        }
+        Some(())
+    }
+
+    /// The value of `id`, to be read.
+    pub(crate) fn operand(&mut self, id: ExpressionId) -> Option<Operand> {
+        let source = self.source;
+        let expression = self.checked(id)?;
+        let r#type = expression.r#type;
+        let kind = match &source.expression(id).kind {
+            ExpressionKind::Unit => ConstantKind::Unit,
+            ExpressionKind::Literal(literal) => ConstantKind::Literal(literal.clone()),
+            ExpressionKind::Local(local) => {
+                return Some(Operand::Copy(Place::local(*self.locals.get(local)?)));
+            }
+            _ => {
+                if let Some(constant) = self.negated_literal(id) {
+                    return Some(Operand::Constant(constant));
+                }
+                let temporary = Place::local(self.temporary(r#type));
+                self.write_into(temporary.clone(), id)?;
+                return Some(Operand::Copy(temporary));
+            }
+        };
+        Some(Operand::Constant(Constant { kind, r#type }))
+    }
+
+    /// The values of `ids`, evaluated left to right. One that is read from a local is copied first when
+    /// what comes after it may write the local.
+    pub(crate) fn operands(&mut self, ids: &[ExpressionId]) -> Option<Vec<Operand>> {
+        let mut operands = Vec::with_capacity(ids.len());
+        for (position, id) in ids.iter().enumerate() {
+            let mut operand = self.operand(*id)?;
+            let reads_local = matches!(self.source.expression(*id).kind, ExpressionKind::Local(_));
+            if reads_local && ids[position + 1..].iter().any(|id| self.may_write(*id)) {
+                let r#type = self.source.expression(*id).r#type;
+                let temporary = Place::local(self.temporary(r#type));
+                let span = self.source.expression(*id).span;
+                self.assign(temporary.clone(), Rvalue::Use(operand), span);
+                operand = Operand::Copy(temporary);
+            }
+            operands.push(operand);
+        }
+        Some(operands)
+    }
+
+    /// Whether evaluating `id` may change a local that was there before it.
+    fn may_write(&self, id: ExpressionId) -> bool {
+        match &self.source.expression(id).kind {
+            ExpressionKind::Unit | ExpressionKind::Literal(_) | ExpressionKind::Local(_) => false,
+            ExpressionKind::Unary { operand, .. } => self.may_write(*operand),
+            ExpressionKind::Binary { left, right, .. } => {
+                self.may_write(*left) || self.may_write(*right)
+            }
+            // a call writes a local of its caller only through a reference it is given
+            ExpressionKind::Call {
+                receiver: None,
+                arguments,
+                ..
+            } => arguments
+                .iter()
+                .any(|argument| self.may_write(argument.value)),
+            _ => true,
+        }
+    }
+
+    /// Evaluates `id` without keeping its value.
+    fn effect(&mut self, id: ExpressionId) -> Option<()> {
+        let source = self.source;
+        let span = self.checked(id)?.span;
+        match &source.expression(id).kind {
+            ExpressionKind::Assign { left, right } => {
+                let place = self.place(*left)?;
+                self.write_into(place, *right)?;
+            }
+            ExpressionKind::AssignOperator {
+                operator,
+                left,
+                right,
+                ..
+            } => {
+                let value = self.operand(*right)?;
+                let place = self.place(*left)?;
+                let r#type = source.expression(*left).r#type;
+                let current = Operand::Copy(place.clone());
+                let value = self.checked_binary(*operator, current, value, r#type, span)?;
+                self.assign(place, value, span);
+            }
+            ExpressionKind::Block { statements, tail } => {
+                self.statements(statements)?;
+                if let Some(tail) = tail {
+                    self.effect(*tail)?;
+                }
+            }
+            // evaluated for its checks and calls
+            _ => {
+                self.operand(id)?;
+            }
+        }
+        Some(())
+    }
+
+    fn place(&mut self, id: ExpressionId) -> Option<Place> {
+        match &self.checked(id)?.kind {
+            ExpressionKind::Local(local) => self.locals.get(local).copied().map(Place::local),
+            _ => None,
+        }
+    }
+
+    fn statements(&mut self, statements: &[thir::Statement]) -> Option<()> {
+        for statement in statements {
+            match statement {
+                thir::Statement::Let {
+                    local: Some(local),
+                    initializer,
+                } => {
+                    let declared = declaration(self.source, *local)?;
+                    let declared = self.body.alloc_local(declared);
+                    self.locals.insert(*local, declared);
+                    self.write_into(Place::local(declared), *initializer)?;
+                }
+                thir::Statement::Let {
+                    local: None,
+                    initializer,
+                } => self.effect(*initializer)?,
+                thir::Statement::Expression(expression) => self.effect(*expression)?,
+            }
+        }
+        Some(())
+    }
+
+    fn call(
+        &mut self,
+        function: collect::DefId,
+        arguments: &[thir::Argument],
+        destination: Place,
+        r#type: TypeId,
+        span: Span,
+    ) -> Option<()> {
+        // the parameters of another crate's function and defaults come later (MIR step 5); a function
+        // that never returns comes with control flow (step 3)
+        let Some(Item::Function(signature)) = self.thir.item(function) else {
+            return None;
+        };
+        let never = matches!(
+            self.thir.types().get(r#type),
+            Type::Primitive(InternalType::Never)
+        );
+        if never || arguments.len() != signature.parameters.len() {
+            return None;
+        }
+
+        let values: Vec<_> = arguments.iter().map(|argument| argument.value).collect();
+        let mut operands: Vec<_> = arguments
+            .iter()
+            .map(|argument| argument.index)
+            .zip(self.operands(&values)?)
+            .collect();
+        operands.sort_by_key(|(index, _)| *index);
+
+        let next = self.body.alloc_block();
+        self.terminate(
+            TerminatorKind::Call {
+                function,
+                arguments: Arr::from_vec(
+                    operands.into_iter().map(|(_, operand)| operand).collect(),
+                ),
+                destination,
+                target: Some(next),
+                unwind: Unwind::Continue,
+            },
+            span,
+        );
+        self.block = next;
+        Some(())
+    }
+}

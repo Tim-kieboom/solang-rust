@@ -101,7 +101,8 @@ where
         };
         for (local, r#type) in source.parameters().iter().zip(context.parameters) {
             let variable = checker.inference.known(r#type);
-            checker.declare(*local, variable);
+            let declared = checker.declare(*local, variable);
+            checker.body.add_parameter(declared);
         }
 
         let (value, variable) = checker.expression(source.value());

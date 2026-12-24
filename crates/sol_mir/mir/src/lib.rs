@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 
 use ast::CrateId;
 use collect::DefId;
-use thir::TypeTable;
+use thir::{Type, TypeId, TypeTable};
 
 pub use body::*;
 
@@ -36,6 +36,11 @@ impl Mir {
 
     pub fn types(&self) -> &TypeTable {
         &self.types
+    }
+
+    /// The id of `r#type`, also for a type that only the MIR needs.
+    pub fn intern(&mut self, r#type: Type) -> TypeId {
+        self.types.intern(r#type)
     }
 
     pub fn insert_body(&mut self, def: DefId, body: Body) {
