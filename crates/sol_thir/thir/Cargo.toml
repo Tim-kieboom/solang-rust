@@ -1,0 +1,13 @@
+[package]
+name = "thir"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+utils = { path = "../../utils" }
+ast = { path = "../../sol_ast/ast" }
+collect = { path = "../../sol_ast/collect" }
+resolve = { path = "../../sol_ast/resolve" }
+vocab = { path = "../../vocab" }

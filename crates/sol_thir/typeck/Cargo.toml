@@ -1,0 +1,15 @@
+[package]
+name = "typeck"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+faults = { path = "../../faults" }
+thiserror = { workspace = true }
+utils = { path = "../../utils" }
+ast = { path = "../../sol_ast/ast" }
+collect = { path = "../../sol_ast/collect" }
+hir = { path = "../../sol_hir/hir" }
+thir = { path = "../thir" }

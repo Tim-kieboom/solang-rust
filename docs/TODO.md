@@ -19,7 +19,12 @@ Each slice ends with a running program and tests. The parser grows when a slice 
 ### Slice 1: fizzbuzz
 - [ ] **Lowering, what is left** (every package item is lowered, see `crates/sol_hir/lowering`): types, traits and impls declared inside a body, and generic nested functions (both report `NotYetLowered`), the legacy `Data{..}` and `union`, a `ShadowedName` for a local that hides a function or constant of the package, parameter types of closures, destructuring package constants, `invariant` and `law` (GRAMMAR 10, proposals: they report `NotYetLowered`).
 - [ ] **`std` stubs, what is left:** the prelude names types, traits and functions only, with placeholder bodies; container and text methods (`Map.insert`, `str.len`, ..) come when typeck needs them. `Dir`, `IoFault` (GRAMMAR 11), `Gen`, `Arbitrary` (GRAMMAR 12) and gol's `Sync<T>` and `Sol` are left out.
-- [ ] Typeck for non-generic code: builtin operators, literal defaults; `UntypedGenerator` and `UntypedEmptyArray` (GRAMMAR 5.7, nothing reports them yet)
+- [ ] Typeck for non-generic code: builtin operators, literal defaults; `UntypedGenerator` and `UntypedEmptyArray` (GRAMMAR 5.7, nothing reports them yet). Crates `crates/sol_thir/{thir,typeck}`; `std` signatures are read on demand and its bodies are not checked; fizzbuzz uses a condition loop (`for i <= 100`) until traits exist. One commit per step:
+  1. the type model, the type of each item, a minimal THIR and its printer (built: `typeck::check_crate`; structs, functions, methods, aliases and constants with a written type, everything else is `NotYetSupported`)
+  2. literals, locals, operators, `int`/`f64` defaults (`MismatchedOperands`, `LiteralOutOfRange`)
+  3. calls, returns, struct literals, fields, methods (`UntypedReceiver`)
+  4. `if`, loops, `break` values, `never`, `match` on literals
+  5. `NotYetSupported` for the rest, run by the `Compiler`, tried on `testMol/compiler`
 - [ ] Lower to MIR, layout
 - [ ] The interpreter with the `write` host function; prelude `println` and `printInt` in sol; builtin `Ptr<u8>`
 - [ ] `extern "C"` blocks in the parser
@@ -81,6 +86,8 @@ Add them here as they come up; each one leaves as an O-decision in GRAMMAR.md (a
 - A folder `src/tests` and the folder `tests/` next to `src/` both become the package `[tests]` (collect `package_names`), so a lookup returns whichever package came first. Is `src/tests` legal, or is a `tests` child of the root a `DuplicatePackage` fault? (review, collect Minor)
 - The pipeline plan (Resolve and HIR, point 2) says "the AST has no expression ids, so there is no side table", and merges resolve and lowering into one pass because of it. But `ast::Crate` has `ExpressionId`, `StatementId` and `BodyId` arenas, which side tables need. Keep the merge, or keep resolve a separate stage that writes `ExpressionId -> Res`? (review AR8)
 - gol is inside the sol parser (a `Language` flag, gol nodes in the shared AST). Does gol desugar into sol's AST, or into HIR, at one boundary? Decide before gol is built, or every stage grows `if language == Gol`. (review AR9)
+- GRAMMAR names no fault for the most common type errors: a value of the wrong type (`x int := "a"`, a wrong argument or return type), a condition that is not `bool`, and a call with too many positional arguments. It has `MismatchedOperands` and `MissingArgument` only. Typeck needs the names before it can report them (proposal: `MismatchedTypes`, `UnexpectedArgument`).
+- GRAMMAR names no fault for a type that names itself (`type A := B`, `type B := A`). Typeck reports `NotYetSupported` until it has a name (proposal: `TypeCycle`).
 - **Formatter and sinks (decided with the user, not yet in GRAMMAR or PRELUDE.md).** One formatting path for strings, files and the console:
   - `pub type FmtError := distinct none` only means "stop"; anyone may construct it. The sink keeps its own real error.
   - `pub trait Sink { write(&mut this, text &str) Res<none, FmtError> }`, `pub struct Formatter&(sink &mut dyn Sink)` (one concrete type), `Display` and `Debug` have `fmt(&this, f &mut Formatter) Res<none, FmtError>`.

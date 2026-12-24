@@ -1,0 +1,132 @@
+//! A type as written, in the HIR, to the type it is, in the THIR.
+
+use ast::{AliasKind, ArrayKind, ViewKind};
+use collect::DefId;
+use hir::{ItemKind, Path, Resolution, TypeKind};
+use thir::Type;
+use utils::{collections::array::Arr, span::Span};
+
+use crate::Checker;
+
+/// How far the target of an alias is worked out.
+pub(crate) enum AliasState {
+    /// asked for and not done yet: asking again is a cycle
+    Resolving,
+    Done(Type),
+}
+
+impl<'a, F> Checker<'a, F>
+where
+    F: Fn(ast::CrateId) -> Option<&'a hir::Hir>,
+{
+    /// The type `written` stands for. `this` is what `This` means here.
+    pub(crate) fn lower_type(&mut self, written: &hir::Type, this: Option<&Type>) -> Type {
+        match &written.kind {
+            TypeKind::Path(path) => self.path_type(path, this),
+            TypeKind::Ref { mutable, inner, .. } => Type::Reference {
+                mutable: *mutable,
+                inner: Box::new(self.lower_type(inner, this)),
+            },
+            TypeKind::Pointer(inner) => Type::Pointer(Box::new(self.lower_type(inner, this))),
+            TypeKind::Tuple(items) => Type::Tuple(Arr::from_vec(
+                items
+                    .iter()
+                    .map(|item| self.lower_type(item, this))
+                    .collect(),
+            )),
+            TypeKind::Array {
+                kind: ArrayKind::Inferred,
+                ..
+            } => self.unsupported_type("`[_]` in a signature", written.span),
+            TypeKind::Array { kind, element, .. } => Type::Array {
+                kind: *kind,
+                element: Box::new(self.lower_type(element, this)),
+            },
+            TypeKind::Bound { .. } => self.unsupported_type("an associated type", written.span),
+            TypeKind::Function { .. } => self.unsupported_type("a function type", written.span),
+            TypeKind::Weak(_) => self.unsupported_type("`weak`", written.span),
+            TypeKind::Optional(_) => self.unsupported_type("an optional type", written.span),
+            TypeKind::View { .. } => self.unsupported_type("a view type", written.span),
+            TypeKind::Dyn(_) => self.unsupported_type("`dyn`", written.span),
+            TypeKind::Opaque(_) => self.unsupported_type("`impl` as a type", written.span),
+            TypeKind::NamedTuple(_) => self.unsupported_type("a named tuple", written.span),
+            TypeKind::Infer => self.unsupported_type("`_` in a signature", written.span),
+            TypeKind::Error => Type::Error,
+        }
+    }
+
+    fn path_type(&mut self, path: &Path, this: Option<&Type>) -> Type {
+        if path.resolution == Resolution::Error {
+            return Type::Error;
+        }
+        if !path.generics.is_empty() {
+            return self.unsupported_type("a generic type", path.span);
+        }
+        if !path.tail.is_empty() {
+            return self.unsupported_type("an associated type", path.span);
+        }
+        match (path.resolution, this) {
+            (Resolution::Primitive(primitive), _) => Type::Primitive(primitive),
+            (Resolution::Definition(def), _) => self.named(def, path.span),
+            (Resolution::ThisType, Some(this)) => this.clone(),
+            _ => self.unsupported_type("this type", path.span),
+        }
+    }
+
+    /// The type a definition names.
+    fn named(&mut self, def: DefId, span: Span) -> Type {
+        let Some(item) = self.item_of(def) else {
+            return self.unsupported_type("this type", span);
+        };
+        match &item.kind {
+            ItemKind::Struct(_) | ItemKind::Enum(_) => Type::Named(def),
+            ItemKind::Alias(alias) => {
+                let distinct = alias.alias == AliasKind::Distinct;
+                match self.alias_target(def, span) {
+                    Type::Error => Type::Error,
+                    _ if distinct => Type::Named(def),
+                    target => target,
+                }
+            }
+            ItemKind::Error => Type::Error,
+            ItemKind::Trait(_) => self.unsupported_type("a trait as a type", span),
+            ItemKind::Function(_) | ItemKind::Implementation(_) | ItemKind::Global(_) => {
+                self.unsupported_type("this type", span)
+            }
+        }
+    }
+
+    /// What the alias `def` names, worked out once, so that its faults are reported once. `asked_at` is where
+    /// the alias is used.
+    pub(crate) fn alias_target(&mut self, def: DefId, asked_at: Span) -> Type {
+        match self.aliases.get(&def) {
+            Some(AliasState::Done(target)) => return target.clone(),
+            Some(AliasState::Resolving) => {
+                return self.unsupported_type("a type that names itself", asked_at);
+            }
+            None => (),
+        }
+        let Some(item) = self.item_of(def) else {
+            return Type::Error;
+        };
+        let ItemKind::Alias(alias) = &item.kind else {
+            return Type::Error;
+        };
+
+        // a `distinct` type is nominal, so it may hold itself behind a reference without a cycle here
+        if alias.alias == AliasKind::Alias {
+            self.aliases.insert(def, AliasState::Resolving);
+        }
+        let target = if !alias.generics.parameters.is_empty() {
+            self.unsupported_type("a generic type", item.span)
+        } else if alias.view == ViewKind::View {
+            self.unsupported_type("a view type", item.span)
+        } else if alias.limit.is_some() {
+            self.unsupported_type("a `limit` type", item.span)
+        } else {
+            self.lower_type(&alias.r#type, None)
+        };
+        self.aliases.insert(def, AliasState::Done(target.clone()));
+        target
+    }
+}

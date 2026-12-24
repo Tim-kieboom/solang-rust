@@ -1,0 +1,154 @@
+//! The type of each item, end to end: source in, the printed THIR and the faults out. The sources follow the
+//! `ok` lines of GRAMMAR sections 2 and 3.
+
+use faults::Faultable;
+use typeck::TypeFaultTag;
+
+use crate::{Compiler, MemoryFileSystem, Mode};
+
+/// The THIR of `source` as text, the tags of the type faults and the source text each one points at.
+fn typed(source: &str) -> (String, Vec<TypeFaultTag>, Vec<String>) {
+    let mut file_system = MemoryFileSystem::new();
+    file_system.file("<crate>/src/main.sol", source);
+    let mut compiler = Compiler::new(Mode::Normal);
+    compiler.load_standard().expect("std");
+    let krate = compiler
+        .compile_crate_with("app", "<crate>", &file_system)
+        .expect("compiles");
+
+    let (thir, faults) = typeck::check_crate(krate, |krate| {
+        compiler.crate_data(krate).map(|data| data.hir())
+    });
+    let text = thir::visualize::thir_to_code(&thir, compiler.crates());
+
+    let tags = faults.iter().map(|fault| fault.kind().tag()).collect();
+    let texts = faults
+        .iter()
+        .map(|fault| {
+            let span = fault.span();
+            let line = source.lines().nth(span.start.line - 1).expect("the line");
+            let end = if span.end.line == span.start.line {
+                span.end.offset
+            } else {
+                line.len()
+            };
+            line[span.start.offset..end].to_string()
+        })
+        .collect();
+    (text, tags, texts)
+}
+
+/// `source` types without faults and prints as `expected`.
+fn assert_types(source: &str, expected: &str) {
+    let (text, tags, _) = typed(source);
+    assert!(tags.is_empty(), "{tags:?}\n{source}\n{text}");
+    assert_eq!(text, expected, "{source}");
+}
+
+/// Every type fault of `source` is `NotYetSupported`, and there are `count` of them.
+fn assert_not_yet(source: &str, count: usize) {
+    let (text, tags, _) = typed(source);
+    assert_eq!(
+        tags,
+        vec![TypeFaultTag::NotYetSupported; count],
+        "{source}\n{text}"
+    );
+}
+
+#[test]
+fn a_function_has_the_types_of_its_parameters_and_result() {
+    assert_types(
+        "add(a int, mut b i32) int => a\nmain() {}",
+        "add(a int, mut b i32) int\nmain() none\n",
+    );
+}
+
+#[test]
+fn a_struct_has_the_types_of_its_fields_and_its_methods_their_receiver() {
+    assert_types(
+        "struct Point(x int, y f64)\n\
+         Point::{\n    \
+             read(&this) int => this.x\n    \
+             set(&mut this, x int) {}\n    \
+             take(mut this) Point => this\n    \
+             origin() Point => Point(x: 0, y: 0.0)\n\
+         }",
+        "struct Point(x int, y f64)\n\
+         Point::read(&this) int\n\
+         Point::set(&mut this, x int) none\n\
+         Point::take(mut this) Point\n\
+         Point::origin() Point\n",
+    );
+}
+
+#[test]
+fn references_pointers_tuples_and_arrays_keep_their_shape() {
+    assert_types(
+        "f(a &str, b &mut [20]u8, c [&]int, d (int, bool), e *u8, g [dyn]char) {}",
+        "f(a &str, b &mut [20]u8, c [&]int, d (int, bool), e *u8, g [dyn]char) none\n",
+    );
+}
+
+#[test]
+fn an_alias_is_the_type_it_names_and_a_distinct_type_is_its_own() {
+    assert_types(
+        "type Id := uint\ntype Other := Id\ntype Meters := distinct f64\nf(a Id, b Other, c Meters) {}",
+        "type Id := uint\n\
+         type Other := uint\n\
+         type Meters := distinct f64\n\
+         f(a uint, b uint, c Meters) none\n",
+    );
+}
+
+#[test]
+fn a_constant_with_a_written_type_has_it() {
+    assert_types("const LIMIT u8 := 10", "const LIMIT u8\n");
+}
+
+#[test]
+fn a_name_that_did_not_resolve_is_not_reported_again() {
+    let (text, tags, _) = typed("f(a Missing) {}");
+
+    assert!(tags.is_empty(), "{tags:?}");
+    assert_eq!(text, "f(a <error>) none\n");
+}
+
+#[test]
+fn what_the_checker_cannot_type_yet_is_one_fault_each() {
+    assert_not_yet("f<T>(x T) T => x", 1);
+    assert_not_yet("struct Stack<T>(top T)", 1);
+    assert_not_yet("enum Color (Red, Green)", 1);
+    assert_not_yet("trait Named {\n    name(&this) int\n}", 1);
+    assert_not_yet("struct Data(v int)\ntrait A {}\nData::impl A {}", 2);
+    assert_not_yet("type Percent := u8 limit 0..=100", 1);
+    assert_not_yet("const MAX := 10", 1);
+    assert_not_yet("async f() {}", 1);
+}
+
+#[test]
+fn a_type_the_checker_cannot_do_yet_is_reported_where_it_is_written() {
+    let (text, tags, texts) = typed("f(a int, b ?int) {}");
+
+    assert_eq!(tags, [TypeFaultTag::NotYetSupported]);
+    assert_eq!(texts, ["?int"]);
+    assert_eq!(text, "f(a int, b <error>) none\n");
+}
+
+#[test]
+fn a_use_of_a_generic_type_is_not_yet_supported() {
+    // one fault for the generic struct, one for the use of it
+    assert_not_yet("struct Stack<T>(top T)\nf(s Stack<int>) {}", 2);
+}
+
+/// GRAMMAR has no fault name for this yet (docs/TODO.md), it must only not hang.
+#[test]
+fn an_alias_that_names_itself_ends() {
+    let (text, tags, _) = typed("type A := B\ntype B := A\nf(x A) {}");
+
+    assert!(!tags.is_empty(), "{text}");
+    assert!(
+        tags.iter().all(|tag| *tag == TypeFaultTag::NotYetSupported),
+        "{tags:?}"
+    );
+    assert!(text.contains("f(x <error>) none"), "{text}");
+}
