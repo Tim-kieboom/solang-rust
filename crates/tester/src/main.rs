@@ -49,7 +49,7 @@ fn run(input: &mut Input) -> CompileResult {
     compiler.load_standard()?;
     let output = project.join("output");
 
-    let compiled = compiler.compile_crate(&package, project);
+    let compiled = compiler.compile_crate(package, project);
     let sources = compiler.ast_context().sources();
 
     for fault in compiler.faults() {

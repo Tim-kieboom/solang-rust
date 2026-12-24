@@ -48,9 +48,7 @@ pub fn compiled(
     root: CrateId,
     compiler: &compiler::Compiler,
 ) -> Option<impl Iterator<Item = compiler::CompileFault>> {
-    let Some(data) = compiler.crate_data(root) else {
-        return None;
-    };
+    let data = compiler.crate_data(root)?;
 
     let context = compiler.ast_context();
     let sources = context.sources();
