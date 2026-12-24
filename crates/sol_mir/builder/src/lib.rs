@@ -3,6 +3,7 @@
 //! is still to come (docs/TODO.md).
 
 mod body;
+mod flow;
 mod operator;
 
 use mir::Mir;

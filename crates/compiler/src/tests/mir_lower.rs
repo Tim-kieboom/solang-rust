@@ -1,5 +1,5 @@
-//! THIR to MIR, end to end: source in, the printed MIR out. Straight-line code: operators, assignments and
-//! calls, with the checks of GRAMMAR 5.15.
+//! THIR to MIR, end to end: source in, the printed MIR out. Operators with the checks of GRAMMAR 5.15,
+//! assignments, calls and control flow (GRAMMAR 5.4 to 5.6).
 
 use crate::tests::typeck_items::compiled;
 
@@ -253,13 +253,301 @@ fn an_operand_is_read_before_what_comes_after_it() {
 #[test]
 fn a_body_that_cannot_be_lowered_is_left_out() {
     assert_mir(
-        r#"branches(a bool) int => if a { 1 } else { 2 }
+        r#"branches(a int) int => match a { 0 => 1, _ => 2 }
 one() int => 1
 unknown() int => nope()"#,
         r#"one => {
     _0 int
     bb0: {
         _0 = 1int
+        return
+    }
+}
+"#,
+    );
+}
+
+#[test]
+fn both_branches_of_an_if_write_its_value() {
+    assert_mir(
+        r#"f(c bool) int => if c { 1 } else { 2 }"#,
+        r#"f => {
+    _0 int
+    _1 bool                                 // c
+    bb0: {
+        switch _1 { false => bb2, _ => bb1 }
+    }
+    bb1: {
+        _0 = 1int
+        goto bb3
+    }
+    bb2: {
+        _0 = 2int
+        goto bb3
+    }
+    bb3: {
+        return
+    }
+}
+"#,
+    );
+}
+
+#[test]
+fn an_if_without_else_goes_on_when_false() {
+    assert_mir(
+        r#"f(c bool) {
+    mut x := 0
+    if c { x = 1 }
+    x = 2
+}"#,
+        r#"f => {
+    _0 none
+    _1 bool                                 // c
+    mut _2 int                              // x
+    bb0: {
+        _2 = 0int
+        switch _1 { false => bb2, _ => bb1 }
+    }
+    bb1: {
+        _2 = 1int
+        goto bb2
+    }
+    bb2: {
+        _2 = 2int
+        _0 = ()
+        return
+    }
+}
+"#,
+    );
+}
+
+#[test]
+fn a_loop_is_left_by_its_break_and_repeated_by_continue() {
+    assert_mir(
+        r#"f(c bool) int {
+    for {
+        if c { continue }
+        break 3
+    }
+}"#,
+        r#"f => {
+    _0 int
+    _1 bool                                 // c
+    bb0: {
+        goto bb1
+    }
+    bb1: {
+        switch _1 { false => bb3, _ => bb2 }
+    }
+    bb2: {
+        goto bb1
+    }
+    bb3: {
+        _0 = 3int
+        goto bb4
+    }
+    bb4: {
+        return
+    }
+}
+"#,
+    );
+}
+
+#[test]
+fn a_condition_loop_tests_before_each_round() {
+    assert_mir(
+        r#"f() int {
+    mut i := 0
+    for i < 10 { i += 1 }
+    i
+}"#,
+        r#"f => {
+    _0 int
+    mut _1 int                              // i
+    _2 bool
+    _3 bool
+    bb0: {
+        _1 = 0int
+        goto bb1
+    }
+    bb1: {
+        _2 = _1 < 10int
+        switch _2 { false => bb3, _ => bb2 }
+    }
+    bb2: {
+        _3 = overflows(_1 + 1int)
+        assert(!_3, Overflow) -> bb4
+    }
+    bb3: {
+        goto bb6
+    }
+    bb4: {
+        _1 = _1 + 1int
+        goto bb5
+    }
+    bb5: {
+        goto bb1
+    }
+    bb6: {
+        _0 = _1
+        return
+    }
+}
+"#,
+    );
+}
+
+#[test]
+fn a_return_leaves_at_once() {
+    assert_mir(
+        r#"f(c bool) int {
+    if c { return 1 }
+    2
+}"#,
+        r#"f => {
+    _0 int
+    _1 bool                                 // c
+    bb0: {
+        switch _1 { false => bb2, _ => bb1 }
+    }
+    bb1: {
+        _0 = 1int
+        return
+    }
+    bb2: {
+        _0 = 2int
+        return
+    }
+}
+"#,
+    );
+}
+
+#[test]
+fn nothing_follows_an_if_whose_branches_both_leave() {
+    assert_mir(
+        r#"f(c bool) int {
+    if c { return 1 } else { return 2 }
+}"#,
+        r#"f => {
+    _0 int
+    _1 bool                                 // c
+    bb0: {
+        switch _1 { false => bb2, _ => bb1 }
+    }
+    bb1: {
+        _0 = 1int
+        return
+    }
+    bb2: {
+        _0 = 2int
+        return
+    }
+}
+"#,
+    );
+}
+
+#[test]
+fn what_comes_after_a_return_is_not_lowered() {
+    assert_mir(
+        r#"f() int {
+    return 1
+    2
+}"#,
+        r#"f => {
+    _0 int
+    bb0: {
+        _0 = 1int
+        return
+    }
+}
+"#,
+    );
+}
+
+#[test]
+fn and_only_reads_the_right_side_when_the_left_is_true() {
+    assert_mir(
+        r#"f(a bool, b bool) bool => a && b"#,
+        r#"f => {
+    _0 bool
+    _1 bool                                 // a
+    _2 bool                                 // b
+    bb0: {
+        switch _1 { false => bb2, _ => bb1 }
+    }
+    bb1: {
+        _0 = _2
+        goto bb3
+    }
+    bb2: {
+        _0 = false
+        goto bb3
+    }
+    bb3: {
+        return
+    }
+}
+"#,
+    );
+}
+
+#[test]
+fn or_only_reads_the_right_side_when_the_left_is_false() {
+    assert_mir(
+        r#"f(a bool, b bool) bool => a || b"#,
+        r#"f => {
+    _0 bool
+    _1 bool                                 // a
+    _2 bool                                 // b
+    bb0: {
+        switch _1 { false => bb1, _ => bb2 }
+    }
+    bb1: {
+        _0 = _2
+        goto bb3
+    }
+    bb2: {
+        _0 = true
+        goto bb3
+    }
+    bb3: {
+        return
+    }
+}
+"#,
+    );
+}
+
+#[test]
+fn a_call_that_never_returns_has_no_block_after_it() {
+    assert_mir(
+        r#"die() never => die()
+f(c bool) int => if c { die() } else { 1 }"#,
+        r#"die => {
+    _0 never
+    bb0: {
+        _0 = die()
+    }
+}
+f => {
+    _0 int
+    _1 bool                                 // c
+    bb0: {
+        switch _1 { false => bb2, _ => bb1 }
+    }
+    bb1: {
+        _0 = die()
+    }
+    bb2: {
+        _0 = 1int
+        goto bb3
+    }
+    bb3: {
         return
     }
 }

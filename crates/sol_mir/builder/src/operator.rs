@@ -7,7 +7,7 @@ use thir::{ExpressionId, ExpressionKind, Type, TypeId};
 use utils::span::Span;
 use vocab::{InternalType, Literal, NumberValue, SuffixedNumber};
 
-use crate::body::Builder;
+use crate::body::{Builder, Lowered, Stop};
 
 /// What the operand of an operator is, for the checks it needs.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -24,16 +24,16 @@ impl Builder<'_> {
         operand: ExpressionId,
         r#type: TypeId,
         span: Span,
-    ) -> Option<Rvalue> {
+    ) -> Lowered<Rvalue> {
         if let Some(constant) = self.negated(operator, operand, r#type) {
-            return Some(Rvalue::Use(Operand::Constant(constant)));
+            return Ok(Rvalue::Use(Operand::Constant(constant)));
         }
         let operand = self.operand(operand)?;
         if operator == UnaryOperatorKind::Negative && self.numeric(r#type) == Numeric::Signed {
             let overflows = Rvalue::NegationOverflows(operand.clone());
             self.check(overflows, false, AssertKind::Overflow, span);
         }
-        Some(Rvalue::Unary { operator, operand })
+        Ok(Rvalue::Unary { operator, operand })
     }
 
     /// The constant that `id` is, when it is a `-` before a number.
@@ -82,10 +82,12 @@ impl Builder<'_> {
         left: ExpressionId,
         right: ExpressionId,
         span: Span,
-    ) -> Option<Rvalue> {
+    ) -> Lowered<Rvalue> {
         let r#type = self.source.expression(left).r#type;
         let mut operands = self.operands(&[left, right])?.into_iter();
-        let (left, right) = (operands.next()?, operands.next()?);
+        let (Some(left), Some(right)) = (operands.next(), operands.next()) else {
+            return Err(Stop::Unsupported);
+        };
         self.checked_binary(operator, left, right, r#type, span)
     }
 
@@ -97,7 +99,7 @@ impl Builder<'_> {
         right: Operand,
         r#type: TypeId,
         span: Span,
-    ) -> Option<Rvalue> {
+    ) -> Lowered<Rvalue> {
         use BinaryOperatorKind as Operator;
 
         let numeric = self.numeric(r#type);
@@ -128,11 +130,11 @@ impl Builder<'_> {
             | Operator::Greater
             | Operator::LesserEQ
             | Operator::GreaterEq => {}
-            // the short circuits are control flow (MIR step 3); ranges and the operators of GRAMMAR 12
-            // are not built
-            _ => return None,
+            // the short circuits are control flow (`flow`); ranges and the operators of GRAMMAR 12 are
+            // not built
+            _ => return Err(Stop::Unsupported),
         }
-        Some(Rvalue::Binary {
+        Ok(Rvalue::Binary {
             operator,
             left,
             right,

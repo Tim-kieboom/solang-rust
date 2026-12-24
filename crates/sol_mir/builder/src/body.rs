@@ -1,7 +1,8 @@
-//! One body. Every function here gives `None` when the body cannot be lowered, which leaves it out.
+//! One body. Lowering stops early in two cases, both carried by [`Stop`].
 
 use std::collections::HashMap;
 
+use ast::BinaryOperatorKind;
 use mir::{
     BlockId, Constant, ConstantKind, Mir, Operand, Place, Rvalue, Statement, Terminator,
     TerminatorKind, Unwind,
@@ -9,6 +10,19 @@ use mir::{
 use thir::{ExpressionId, ExpressionKind, Item, LocalId, Signature, Thir, Type, TypeId};
 use utils::{collections::array::Arr, span::Span};
 use vocab::InternalType;
+
+use crate::flow::LoopTarget;
+
+/// Why lowering of an expression did not go on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Stop {
+    /// the body cannot be lowered, which leaves it out
+    Unsupported,
+    /// control left: the block is terminated and what would follow is never run
+    Diverged,
+}
+
+pub(crate) type Lowered<T> = Result<T, Stop>;
 
 pub(crate) fn lower(
     thir: &Thir,
@@ -24,7 +38,7 @@ pub(crate) fn lower(
     let mut body = mir::Body::new(signature.return_type);
     let mut locals = HashMap::new();
     for local in source.parameters() {
-        let declared = declaration(source, *local)?;
+        let declared = declaration(source, *local).ok()?;
         locals.insert(*local, body.alloc_parameter(declared));
     }
     let entry = body.alloc_block();
@@ -36,16 +50,23 @@ pub(crate) fn lower(
         body,
         locals,
         block: entry,
+        loops: Vec::new(),
     };
     let result = Place::local(builder.body.return_local());
-    builder.write_into(result, value)?;
-    builder.terminate(TerminatorKind::Return, source.expression(value).span);
+    match builder.write_into(result, value) {
+        Ok(()) => builder.terminate(TerminatorKind::Return, source.expression(value).span),
+        Err(Stop::Diverged) => {}
+        Err(Stop::Unsupported) => return None,
+    }
     Some(builder.body)
 }
 
-fn declaration(source: &thir::Body, id: LocalId) -> Option<mir::Local> {
+fn declaration(source: &thir::Body, id: LocalId) -> Lowered<mir::Local> {
     let local = source.local(id);
-    (local.r#type != TypeId::ERROR).then(|| mir::Local {
+    if local.r#type == TypeId::ERROR {
+        return Err(Stop::Unsupported);
+    }
+    Ok(mir::Local {
         name: Some(local.name.clone()),
         mutable: local.mutable,
         r#type: local.r#type,
@@ -60,6 +81,8 @@ pub(crate) struct Builder<'a> {
     locals: HashMap<LocalId, mir::LocalId>,
     /// the block that what comes next is added to
     pub(crate) block: BlockId,
+    /// the loops around the expression, the innermost last
+    pub(crate) loops: Vec<LoopTarget>,
 }
 
 impl Builder<'_> {
@@ -81,7 +104,7 @@ impl Builder<'_> {
         })
     }
 
-    fn unit(&mut self) -> Operand {
+    pub(crate) fn unit(&mut self) -> Operand {
         let r#type = self.mir.intern(Type::Primitive(InternalType::None));
         Operand::Constant(Constant {
             kind: ConstantKind::Unit,
@@ -90,15 +113,18 @@ impl Builder<'_> {
     }
 
     /// The expression, when it and its type are fine.
-    fn checked(&self, id: ExpressionId) -> Option<&thir::Expression> {
+    pub(crate) fn checked(&self, id: ExpressionId) -> Lowered<&thir::Expression> {
         let expression = self.source.expression(id);
         let failed =
             matches!(expression.kind, ExpressionKind::Error) || expression.r#type == TypeId::ERROR;
-        (!failed).then_some(expression)
+        if failed {
+            return Err(Stop::Unsupported);
+        }
+        Ok(expression)
     }
 
     /// Writes the value of `id` to `place`.
-    fn write_into(&mut self, place: Place, id: ExpressionId) -> Option<()> {
+    pub(crate) fn write_into(&mut self, place: Place, id: ExpressionId) -> Lowered<()> {
         let source = self.source;
         let expression = self.checked(id)?;
         let (span, r#type) = (expression.span, expression.r#type);
@@ -109,6 +135,13 @@ impl Builder<'_> {
                 let value = self.unary(*operator, *operand, r#type, span)?;
                 self.assign(place, value, span);
             }
+            ExpressionKind::Binary {
+                operator:
+                    operator @ (BinaryOperatorKind::LogicalAnd | BinaryOperatorKind::LogicalOr),
+                left,
+                right,
+                ..
+            } => self.short_circuit(*operator, place, *left, *right, span)?,
             ExpressionKind::Binary {
                 operator,
                 left,
@@ -141,14 +174,23 @@ impl Builder<'_> {
                 let operand = self.operand(id)?;
                 self.assign(place, Rvalue::Use(operand), span);
             }
-            // control flow and structs are the later steps
-            _ => return None,
+            ExpressionKind::If {
+                condition,
+                then,
+                otherwise,
+            } => self.r#if(Some(place), *condition, *then, *otherwise, span)?,
+            ExpressionKind::Loop { id, body } => self.r#loop(Some(place), *id, *body, span)?,
+            ExpressionKind::Return(_)
+            | ExpressionKind::Break { .. }
+            | ExpressionKind::Continue { .. } => return Err(self.jump(id)),
+            // `match` and structs are the later steps
+            _ => return Err(Stop::Unsupported),
         }
-        Some(())
+        Ok(())
     }
 
     /// The value of `id`, to be read.
-    pub(crate) fn operand(&mut self, id: ExpressionId) -> Option<Operand> {
+    pub(crate) fn operand(&mut self, id: ExpressionId) -> Lowered<Operand> {
         let source = self.source;
         let expression = self.checked(id)?;
         let r#type = expression.r#type;
@@ -156,23 +198,26 @@ impl Builder<'_> {
             ExpressionKind::Unit => ConstantKind::Unit,
             ExpressionKind::Literal(literal) => ConstantKind::Literal(literal.clone()),
             ExpressionKind::Local(local) => {
-                return Some(Operand::Copy(Place::local(*self.locals.get(local)?)));
+                return Ok(Operand::Copy(self.local_place(*local)?));
             }
+            ExpressionKind::Return(_)
+            | ExpressionKind::Break { .. }
+            | ExpressionKind::Continue { .. } => return Err(self.jump(id)),
             _ => {
                 if let Some(constant) = self.negated_literal(id) {
-                    return Some(Operand::Constant(constant));
+                    return Ok(Operand::Constant(constant));
                 }
                 let temporary = Place::local(self.temporary(r#type));
                 self.write_into(temporary.clone(), id)?;
-                return Some(Operand::Copy(temporary));
+                return Ok(Operand::Copy(temporary));
             }
         };
-        Some(Operand::Constant(Constant { kind, r#type }))
+        Ok(Operand::Constant(Constant { kind, r#type }))
     }
 
     /// The values of `ids`, evaluated left to right. One that is read from a local is copied first when
     /// what comes after it may write the local.
-    pub(crate) fn operands(&mut self, ids: &[ExpressionId]) -> Option<Vec<Operand>> {
+    pub(crate) fn operands(&mut self, ids: &[ExpressionId]) -> Lowered<Vec<Operand>> {
         let mut operands = Vec::with_capacity(ids.len());
         for (position, id) in ids.iter().enumerate() {
             let mut operand = self.operand(*id)?;
@@ -186,7 +231,7 @@ impl Builder<'_> {
             }
             operands.push(operand);
         }
-        Some(operands)
+        Ok(operands)
     }
 
     /// Whether evaluating `id` may change a local that was there before it.
@@ -210,7 +255,7 @@ impl Builder<'_> {
     }
 
     /// Evaluates `id` without keeping its value.
-    fn effect(&mut self, id: ExpressionId) -> Option<()> {
+    pub(crate) fn effect(&mut self, id: ExpressionId) -> Lowered<()> {
         let source = self.source;
         let span = self.checked(id)?.span;
         match &source.expression(id).kind {
@@ -237,22 +282,36 @@ impl Builder<'_> {
                     self.effect(*tail)?;
                 }
             }
+            ExpressionKind::If {
+                condition,
+                then,
+                otherwise,
+            } => self.r#if(None, *condition, *then, *otherwise, span)?,
+            ExpressionKind::Loop { id, body } => self.r#loop(None, *id, *body, span)?,
+            ExpressionKind::Return(_)
+            | ExpressionKind::Break { .. }
+            | ExpressionKind::Continue { .. } => return Err(self.jump(id)),
             // evaluated for its checks and calls
             _ => {
                 self.operand(id)?;
             }
         }
-        Some(())
+        Ok(())
     }
 
-    fn place(&mut self, id: ExpressionId) -> Option<Place> {
+    fn place(&mut self, id: ExpressionId) -> Lowered<Place> {
         match &self.checked(id)?.kind {
-            ExpressionKind::Local(local) => self.locals.get(local).copied().map(Place::local),
-            _ => None,
+            ExpressionKind::Local(local) => self.local_place(*local),
+            _ => Err(Stop::Unsupported),
         }
     }
 
-    fn statements(&mut self, statements: &[thir::Statement]) -> Option<()> {
+    fn local_place(&self, local: LocalId) -> Lowered<Place> {
+        let declared = self.locals.get(&local).ok_or(Stop::Unsupported)?;
+        Ok(Place::local(*declared))
+    }
+
+    fn statements(&mut self, statements: &[thir::Statement]) -> Lowered<()> {
         for statement in statements {
             match statement {
                 thir::Statement::Let {
@@ -271,7 +330,7 @@ impl Builder<'_> {
                 thir::Statement::Expression(expression) => self.effect(*expression)?,
             }
         }
-        Some(())
+        Ok(())
     }
 
     fn call(
@@ -281,18 +340,17 @@ impl Builder<'_> {
         destination: Place,
         r#type: TypeId,
         span: Span,
-    ) -> Option<()> {
-        // the parameters of another crate's function and defaults come later (MIR step 5); a function
-        // that never returns comes with control flow (step 3)
+    ) -> Lowered<()> {
+        // the parameters of another crate's function and defaults come later (MIR step 5)
         let Some(Item::Function(signature)) = self.thir.item(function) else {
-            return None;
+            return Err(Stop::Unsupported);
         };
         let never = matches!(
             self.thir.types().get(r#type),
             Type::Primitive(InternalType::Never)
         );
-        if never || arguments.len() != signature.parameters.len() {
-            return None;
+        if arguments.len() != signature.parameters.len() {
+            return Err(Stop::Unsupported);
         }
 
         let values: Vec<_> = arguments.iter().map(|argument| argument.value).collect();
@@ -303,7 +361,8 @@ impl Builder<'_> {
             .collect();
         operands.sort_by_key(|(index, _)| *index);
 
-        let next = self.body.alloc_block();
+        // a function that never returns has no block to go on in
+        let next = (!never).then(|| self.body.alloc_block());
         self.terminate(
             TerminatorKind::Call {
                 function,
@@ -311,12 +370,12 @@ impl Builder<'_> {
                     operands.into_iter().map(|(_, operand)| operand).collect(),
                 ),
                 destination,
-                target: Some(next),
+                target: next,
                 unwind: Unwind::Continue,
             },
             span,
         );
-        self.block = next;
-        Some(())
+        self.block = next.ok_or(Stop::Diverged)?;
+        Ok(())
     }
 }
