@@ -29,6 +29,8 @@ pub use fault::{TypeFault, TypeFaultKind, TypeFaultTag};
 pub struct LanguageItems {
     /// the type of a string literal is a reference to it
     pub str: Option<DefId>,
+    /// `Ptr`, of which `Ptr<u8>` is builtin until generics
+    pub ptr: Option<DefId>,
     /// the types of `std.ffi` whose size depends on the target
     pub c_types: HashMap<DefId, CType>,
 }

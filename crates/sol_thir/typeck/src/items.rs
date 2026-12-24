@@ -214,7 +214,7 @@ where
             Type::Primitive(InternalType::Int) => Some(("int", "CInt")),
             Type::Primitive(InternalType::Uint) => Some(("uint", "CUInt")),
             Type::Primitive(InternalType::Char) => Some(("char", "CChar")),
-            Type::Primitive(_) | Type::Error => return,
+            Type::Primitive(_) | Type::RawPointer(_) | Type::Error => return,
             Type::Named(def) if self.language.c_types.contains_key(def) => return,
             _ => None,
         };

@@ -493,6 +493,24 @@ impl<'a> Machine<'a> {
             Rvalue::Use(operand) => return self.operand(operand),
             Rvalue::Reference { place, .. } => return self.reference(place, r#type),
             Rvalue::Aggregate { fields, .. } => return self.aggregate(fields, r#type),
+            // the length is the second word, after the address
+            Rvalue::Length(slice) => {
+                let bytes = self.operand(slice)?;
+                return Ok(bytes[self.word() as usize..].to_vec());
+            }
+            // the pointer of a text is its first word, and its bytes are the text as it is
+            Rvalue::Cast { operand, .. }
+                if matches!(self.type_of(r#type)?, Type::RawPointer(_)) =>
+            {
+                let mut bytes = self.operand(operand)?;
+                bytes.truncate(self.word() as usize);
+                return Ok(bytes);
+            }
+            Rvalue::Cast { operand, .. }
+                if matches!(self.type_of(r#type)?, Type::Reference { .. }) =>
+            {
+                return self.operand(operand);
+            }
             Rvalue::Cast { operand, .. } => {
                 let value = self.value(operand)?;
                 widen(value, self.kind(r#type)?)
@@ -526,6 +544,11 @@ impl<'a> Machine<'a> {
             )),
         };
         Ok(encode(value, self.kind(r#type)?))
+    }
+
+    /// The type `r#type` of the crate that is running.
+    fn type_of(&self, r#type: TypeId) -> Result<&'a Type, RunError> {
+        Ok(self.unit()?.mir.types().get(r#type))
     }
 
     /// The address of `place`, as a value of the reference type `r#type`.

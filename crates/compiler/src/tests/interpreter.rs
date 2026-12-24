@@ -521,3 +521,20 @@ fn a_c_value_casts_to_a_sol_number() {
         Value::Int(6),
     );
 }
+
+#[test]
+fn the_bytes_of_a_text_have_its_length() {
+    returns("f() uint => [..]u8.(\"héllo\").len()", Value::Uint(6));
+    returns(
+        "length(bytes &[..]u8) uint => bytes.len()\nf() uint {\n    text := \"abc\"\n    length([..]u8.(text)) + length([..]u8.(\"\"))\n}",
+        Value::Uint(3),
+    );
+}
+
+#[test]
+fn a_pointer_is_one_word_of_a_struct() {
+    returns(
+        "import std.ptr.Ptr\nstruct Buffer(data Ptr<u8>, length uint)\nf() uint {\n    text := \"abcd\"\n    buffer := Buffer(data: Ptr<u8>.(text), length: [..]u8.(text).len())\n    buffer.length\n}",
+        Value::Uint(4),
+    );
+}

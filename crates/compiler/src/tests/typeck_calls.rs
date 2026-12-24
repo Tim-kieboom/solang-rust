@@ -456,3 +456,40 @@ fn a_cast_the_grammar_does_not_list_is_not_typed() {
         assert_faults(source, &[NotYetSupported]);
     }
 }
+
+#[test]
+fn a_pointer_and_the_bytes_of_a_text_are_typed() {
+    // GRAMMAR 2.10 and 5.31: the casts that println needs
+    assert_bodies(
+        "import std.ptr.Ptr\nf(text &str) {\n    p := Ptr<u8>.(text)\n    b := [..]u8.(text)\n    c := <&[..]u8>.(text)\n    n := b.len()\n}",
+        &[
+            "p Ptr<u8> := Ptr<u8>.(text)",
+            "b &[..]u8 := <&[..]u8>.(text)",
+            "c &[..]u8 := <&[..]u8>.(text)",
+            "n uint := b.len()",
+        ],
+    );
+    assert_bodies("f(a [&]u8) uint => a.len()", &["a.len()"]);
+}
+
+#[test]
+fn a_pointer_goes_to_a_foreign_function() {
+    // GRAMMAR 5.21: `std.ffi` re-exports `Ptr`
+    assert_bodies(
+        "import std.ffi.{Ptr, CSize}\nextern \"C\" ( take(data Ptr<u8>, length CSize) )\nf() {\n    take(Ptr<u8>.(\"ab\"), CSize.([..]u8.(\"ab\").len()))\n}",
+        &["take(data: Ptr<u8>.("],
+    );
+}
+
+#[test]
+fn what_is_not_built_of_pointers_and_slices_is_not_typed() {
+    for source in [
+        "import std.ptr.Ptr\nf() { p := Ptr<u8>.(5) }",
+        "import std.ptr.Ptr\nf(p Ptr<i32>) {}",
+        "f() { b := [..]u8.(5) }",
+    ] {
+        assert_faults(source, &[NotYetSupported]);
+    }
+    // only an array type has `len()` (GRAMMAR 2.4)
+    assert_faults("f(a int) { n := a.len() }", &[TypeFaultTag::UnknownItem]);
+}

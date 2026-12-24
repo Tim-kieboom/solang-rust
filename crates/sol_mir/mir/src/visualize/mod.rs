@@ -100,6 +100,10 @@ impl Printer<'_> {
     fn rvalue(&mut self, value: &Rvalue) {
         match value {
             Rvalue::Use(operand) => self.operand(operand),
+            Rvalue::Length(slice) => {
+                self.operand(slice);
+                self.write(".len()");
+            }
             Rvalue::Cast { operand, r#type } => {
                 self.ty(*r#type);
                 self.write(".(");

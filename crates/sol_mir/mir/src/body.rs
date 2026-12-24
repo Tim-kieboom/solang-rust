@@ -83,7 +83,9 @@ pub enum Rvalue {
     },
     /// whether `-operand` overflows the type of `operand`
     NegationOverflows(Operand),
-    /// `operand` as a number of the type of the place, which loses nothing
+    /// the number of elements of a slice
+    Length(Operand),
+    /// `operand` as a value of `type`, which loses nothing
     Cast {
         operand: Operand,
         r#type: TypeId,

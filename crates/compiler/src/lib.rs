@@ -276,6 +276,13 @@ impl Compiler {
                 .first()
                 .copied()
         });
+        let ptr = standard.and_then(|standard| {
+            let package = standard.package_by_names(&["ptr"])?;
+            standard
+                .named(package, Namespace::Type, "Ptr")
+                .first()
+                .copied()
+        });
         let c_types = standard
             .and_then(|standard| {
                 let package = standard.package_by_names(&["ffi"])?;
@@ -300,7 +307,7 @@ impl Compiler {
         let (thir, faults) = typeck::check_crate(
             krate,
             self.target,
-            LanguageItems { str, c_types },
+            LanguageItems { str, ptr, c_types },
             program,
             |asked| {
                 if asked == krate {

@@ -184,6 +184,11 @@ pub fn write_type(writer: &mut Writer, types: &TypeTable, crates: &Crates, id: T
             writer.write(if mutable.is_mut() { "&mut " } else { "&" });
             write_type(writer, types, crates, *inner);
         }
+        Type::RawPointer(inner) => {
+            writer.write("Ptr<");
+            write_type(writer, types, crates, *inner);
+            writer.write(">");
+        }
         Type::Pointer(inner) => {
             writer.write("*");
             write_type(writer, types, crates, *inner);

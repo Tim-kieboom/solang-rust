@@ -5,6 +5,7 @@ use collect::DefId;
 use hir::{ItemKind, Path, Resolution, TypeKind};
 use thir::{Type, TypeId};
 use utils::{collections::array::Arr, span::Span};
+use vocab::InternalType;
 
 use crate::Checker;
 
@@ -65,6 +66,19 @@ where
     fn path_type(&mut self, path: &Path, this: Option<TypeId>) -> TypeId {
         if path.resolution == Resolution::Error {
             return TypeId::ERROR;
+        }
+        if let Resolution::Definition(def) = path.resolution
+            && Some(def) == self.language.ptr
+            && path.tail.is_empty()
+            && let [pointee] = &*path.generics
+        {
+            let pointee = self.lower_type(pointee, this);
+            let byte = self.thir.intern(Type::Primitive(InternalType::U8));
+            return match pointee {
+                TypeId::ERROR => TypeId::ERROR,
+                _ if pointee == byte => self.thir.intern(Type::RawPointer(pointee)),
+                _ => self.unsupported_type("a `Ptr` of anything but `u8`", path.span),
+            };
         }
         if !path.generics.is_empty() {
             return self.unsupported_type("a generic type", path.span);

@@ -218,6 +218,10 @@ impl<'a> Builder<'a> {
                 };
                 self.assign(place, value, span);
             }
+            ExpressionKind::Length(slice) => {
+                let value = Rvalue::Length(self.operand(*slice)?);
+                self.assign(place, value, span);
+            }
             ExpressionKind::Cast(operand) => {
                 let value = Rvalue::Cast {
                     operand: self.operand(*operand)?,

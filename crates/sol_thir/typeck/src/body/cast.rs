@@ -1,8 +1,10 @@
-//! `T.(x)` between numbers (GRAMMAR 5.15 and 5.21). Only the lossless casts are typed.
+//! `T.(x)`: the lossless casts between numbers (GRAMMAR 5.15 and 5.21), and the two that give the pointer and
+//! the bytes of a `&str` (2.10 and 5.31).
 
+use ast::{ArrayKind, Mutable};
 use thir::{ExpressionKind, Type, TypeId};
 use utils::span::Span;
-use vocab::{Literal, Numeric};
+use vocab::{InternalType, Literal, Numeric};
 
 use super::{BodyChecker, Typed};
 use crate::{
@@ -22,6 +24,9 @@ where
     ) -> Typed {
         let this = self.this.as_ref().map(|this| this.r#type);
         let target = self.checker.lower_type(written, this);
+        if let Some(result) = self.text_cast_result(target) {
+            return self.text_cast(value, result, span);
+        }
         let typed = self.expression(value);
         let (operand, variable) = self.operand(typed);
         if target == TypeId::ERROR {
@@ -36,6 +41,54 @@ where
         }
         self.casts.push((variable, target, span));
         let result = self.inference.known(target);
+        self.node(ExpressionKind::Cast(operand), span, result)
+    }
+
+    /// What a cast to `target` gives when it is one of a `&str`: `Ptr<u8>.(text)` a pointer, and `[..]u8.(text)`,
+    /// also written `<&[..]u8>.(text)`, the slice of its bytes.
+    fn text_cast_result(&mut self, target: TypeId) -> Option<TypeId> {
+        let types = self.checker.thir.types();
+        let slice = match *types.get(target) {
+            Type::RawPointer(_) => return Some(target),
+            Type::Reference {
+                mutable: Mutable::Immut,
+                inner,
+            } => inner,
+            _ => target,
+        };
+        let Type::Array {
+            kind: ArrayKind::Unsized,
+            element,
+        } = *types.get(slice)
+        else {
+            return None;
+        };
+        let byte = matches!(types.get(element), Type::Primitive(InternalType::U8));
+        byte.then(|| {
+            self.checker.thir.intern(Type::Reference {
+                mutable: Mutable::Immut,
+                inner: slice,
+            })
+        })
+    }
+
+    fn text_cast(&mut self, value: hir::ExpressionId, result: TypeId, span: Span) -> Typed {
+        let (operand, variable) = self.expression(value);
+        // the source is known here: a call is typed in source order
+        let source = self.inference.decide(variable, &mut self.checker.thir);
+        if source == TypeId::ERROR {
+            return self.error_node(span);
+        }
+        let types = self.checker.thir.types();
+        let text = matches!(
+            types.get(source),
+            Type::Reference { inner, .. }
+                if matches!(types.get(*inner), Type::Named(def) if Some(*def) == self.checker.language.str)
+        );
+        if !text {
+            return self.not_yet("this cast", span);
+        }
+        let result = self.inference.known(result);
         self.node(ExpressionKind::Cast(operand), span, result)
     }
 

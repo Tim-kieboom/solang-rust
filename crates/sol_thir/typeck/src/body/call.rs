@@ -1,14 +1,14 @@
 //! Calls of functions, associated functions and methods, and how their arguments go to the parameters.
 
-use ast::Safety;
+use ast::{ArrayKind, Safety};
 use collect::DefId;
 use hir::{ItemKind, Resolution};
 use thir::{Argument, ExpressionKind, Type, TypeId};
 use utils::{collections::array::Arr, span::Span};
-use vocab::Ident;
+use vocab::{Ident, InternalType};
 
 use super::{BodyChecker, Typed};
-use crate::TypeFaultKind;
+use crate::{TypeFaultKind, infer::Variable};
 
 /// What an argument can go to.
 pub(super) struct Parameter {
@@ -167,6 +167,10 @@ where
         span: Span,
     ) -> Typed {
         let (receiver, variable) = self.expression(receiver);
+        if name.as_str() == "len" && arguments.is_empty() && self.is_slice(variable) {
+            let uint = self.primitive(InternalType::Uint);
+            return self.typed(ExpressionKind::Length(receiver), span, uint);
+        }
         let (receiver, base) = self.dereferenced(receiver, variable);
         if base == TypeId::ERROR {
             return self.unchecked_call(arguments, span);
@@ -183,6 +187,26 @@ where
         };
         let receiver = self.receiver_as(receiver, this.r#type, span);
         self.finish_call(method, &signature, Some(receiver), arguments, span)
+    }
+
+    /// Whether the type is `&[..]T`, also written `[&]T` and `[&mut]T`: every array type has a builtin `len()`
+    /// (GRAMMAR 2.4), and these are the ones that are typed.
+    fn is_slice(&mut self, variable: Variable) -> bool {
+        let r#type = self.inference.decide(variable, &mut self.checker.thir);
+        let types = self.checker.thir.types();
+        match types.get(r#type) {
+            Type::Array { kind, .. } => {
+                matches!(kind, ArrayKind::RefSlice | ArrayKind::MutRefSlice)
+            }
+            Type::Reference { inner, .. } => matches!(
+                types.get(*inner),
+                Type::Array {
+                    kind: ArrayKind::Unsized,
+                    ..
+                }
+            ),
+            _ => false,
+        }
     }
 
     /// `receiver`, which is no reference, as the method takes it: itself, or a reference to it.
