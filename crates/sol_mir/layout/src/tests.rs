@@ -1,11 +1,18 @@
 //! Every test runs on both targets: 64-bit and 32-bit.
 
 use ast::{ArrayKind, Mutable};
-use thir::{Type, TypeId, TypeTable};
+use thir::{Thir, Type, TypeId, TypeTable};
 use utils::collections::array::Arr;
+use utils::ids::IdAlloc;
 use vocab::{InternalType, PointerWidth, Target};
 
-use crate::{LayoutError, layout_of};
+use crate::{Layout, LayoutError};
+
+/// [`crate::layout_of`] for a type that names nothing.
+fn layout_of(types: &TypeTable, target: Target, r#type: TypeId) -> Result<Layout, LayoutError> {
+    let items = Thir::new(ast::CrateId::error());
+    crate::layout_of(&items, types, target, r#type)
+}
 
 const WIDTHS: [(PointerWidth, u64); 2] = [(PointerWidth::Bits64, 8), (PointerWidth::Bits32, 4)];
 

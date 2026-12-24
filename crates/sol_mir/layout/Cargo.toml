@@ -10,3 +10,4 @@ utils = { path = "../../utils" }
 vocab = { path = "../../vocab" }
 thir = { path = "../../sol_thir/thir" }
 ast = { path = "../../sol_ast/ast" }
+collect = { path = "../../sol_ast/collect" }

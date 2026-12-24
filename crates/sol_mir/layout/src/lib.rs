@@ -4,10 +4,11 @@
 #[cfg(test)]
 mod tests;
 
-use std::cmp::Reverse;
+use std::{cmp::Reverse, collections::HashMap};
 
-use ast::ArrayKind;
-use thir::{Type, TypeId, TypeTable};
+use ast::{AliasKind, ArrayKind};
+use collect::DefId;
+use thir::{Item, Thir, Type, TypeId, TypeTable};
 use utils::collections::array::Arr;
 use vocab::{InternalType, PointerWidth, Target};
 
@@ -17,7 +18,7 @@ pub struct Layout {
     pub size: u64,
     /// a power of two; the size is a multiple of it
     pub align: u64,
-    /// where each field of a tuple starts, in the order the fields are written
+    /// where each field of a tuple or struct starts, in the order the fields are written
     pub offsets: Arr<u64>,
 }
 
@@ -30,11 +31,25 @@ pub enum LayoutError {
     TooLarge,
     /// a type whose layout is not built yet, or a wrong one
     Unsupported,
+    /// the struct or `distinct` type holds itself by value
+    InfiniteSize(DefId),
 }
 
-/// The layout of `r#type`, a type of `types`, on `target`.
-pub fn layout_of(types: &TypeTable, target: Target, r#type: TypeId) -> Result<Layout, LayoutError> {
-    let layout = Layouts { types, target }.of(r#type)?;
+/// The layout of `r#type`, a type of `types`, on `target`. `items` says what the named types hold.
+pub fn layout_of(
+    items: &Thir,
+    types: &TypeTable,
+    target: Target,
+    r#type: TypeId,
+) -> Result<Layout, LayoutError> {
+    let mut layouts = Layouts {
+        items,
+        types,
+        target,
+        done: HashMap::new(),
+        open: Vec::new(),
+    };
+    let layout = layouts.of(r#type)?;
     if layout.size > largest(target) {
         return Err(LayoutError::TooLarge);
     }
@@ -42,19 +57,51 @@ pub fn layout_of(types: &TypeTable, target: Target, r#type: TypeId) -> Result<La
 }
 
 struct Layouts<'a> {
+    items: &'a Thir,
     types: &'a TypeTable,
     target: Target,
+    /// the named types laid out so far: one that is used often is worked out once
+    done: HashMap<DefId, Layout>,
+    /// the named types being laid out, each held by value by the one before it
+    open: Vec<DefId>,
 }
 
 impl Layouts<'_> {
-    fn of(&self, r#type: TypeId) -> Result<Layout, LayoutError> {
+    fn of(&mut self, r#type: TypeId) -> Result<Layout, LayoutError> {
         match self.types.get(r#type) {
             Type::Primitive(primitive) => Ok(self.primitive(*primitive)),
-            Type::Reference { inner, .. } | Type::Pointer(inner) => Ok(self.pointer_to(*inner)),
+            Type::Reference { inner, .. } => self.reference_to(*inner),
+            Type::Pointer(inner) => Ok(self.pointer_to(*inner)),
             Type::Tuple(items) => self.aggregate(items),
             Type::Array { kind, element } => self.array(*kind, *element),
-            Type::Named(_) | Type::Error => Err(LayoutError::Unsupported),
+            Type::Named(def) => self.named(*def),
+            Type::Error => Err(LayoutError::Unsupported),
         }
+    }
+
+    /// The layout of a struct or a `distinct` type.
+    fn named(&mut self, def: DefId) -> Result<Layout, LayoutError> {
+        if let Some(layout) = self.done.get(&def) {
+            return Ok(layout.clone());
+        }
+        if self.open.contains(&def) {
+            return Err(LayoutError::InfiniteSize(def));
+        }
+
+        self.open.push(def);
+        let layout = match self.items.item(def) {
+            Some(Item::Struct(structure)) => {
+                let fields: Vec<_> = structure.fields.iter().map(|field| field.r#type).collect();
+                self.aggregate(&fields)
+            }
+            Some(Item::Alias(alias)) if alias.alias == AliasKind::Distinct => self.of(alias.r#type),
+            _ => Err(LayoutError::Unsupported),
+        };
+        self.open.pop();
+        if let Ok(layout) = &layout {
+            self.done.insert(def, layout.clone());
+        }
+        layout
     }
 
     fn primitive(&self, primitive: InternalType) -> Layout {
@@ -83,6 +130,30 @@ impl Layouts<'_> {
         Layout::scalar(words * self.word(), self.word())
     }
 
+    /// A reference is a pointer, except to a `distinct []T`: that one is short for a reference to what it
+    /// owns, a slice (`&str` is `&str..`, GRAMMAR 3.3).
+    fn reference_to(&self, pointee: TypeId) -> Result<Layout, LayoutError> {
+        let Type::Named(def) = self.types.get(pointee) else {
+            return Ok(self.pointer_to(pointee));
+        };
+        match self.items.item(*def) {
+            Some(Item::Struct(_)) => Ok(self.words(1)),
+            Some(Item::Alias(alias)) => match self.types.get(alias.r#type) {
+                Type::Array {
+                    kind: ArrayKind::NoLen,
+                    ..
+                } => Ok(self.words(2)),
+                // a `distinct` of a `distinct`: it is open whether that owns a slice (TODO.md)
+                Type::Named(inner) if !matches!(self.items.item(*inner), Some(Item::Struct(_))) => {
+                    Err(LayoutError::Unsupported)
+                }
+                _ => Ok(self.pointer_to(alias.r#type)),
+            },
+            // what the type is decides how wide the reference is
+            _ => Err(LayoutError::Unsupported),
+        }
+    }
+
     /// A pointer to `[..]T` carries the length too.
     fn pointer_to(&self, pointee: TypeId) -> Layout {
         match self.types.get(pointee) {
@@ -94,7 +165,7 @@ impl Layouts<'_> {
         }
     }
 
-    fn array(&self, kind: ArrayKind, element: TypeId) -> Result<Layout, LayoutError> {
+    fn array(&mut self, kind: ArrayKind, element: TypeId) -> Result<Layout, LayoutError> {
         match kind {
             ArrayKind::Fixed(length) => {
                 let element = self.of(element)?;
@@ -116,7 +187,7 @@ impl Layouts<'_> {
 
     /// Fields one after the other, the largest alignment first and otherwise as written, so that there is
     /// padding only at the end.
-    fn aggregate(&self, fields: &[TypeId]) -> Result<Layout, LayoutError> {
+    fn aggregate(&mut self, fields: &[TypeId]) -> Result<Layout, LayoutError> {
         let fields = fields
             .iter()
             .map(|field| self.of(*field))

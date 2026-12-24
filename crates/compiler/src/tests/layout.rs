@@ -1,0 +1,145 @@
+//! The layout of structs and `distinct` types (GRAMMAR 3.3, 5.31), on both targets. The types looked at are
+//! those of the parameters of a function `f` in the source.
+
+use layout::{Layout, LayoutError, layout_of};
+use thir::Item;
+
+use super::typeck_items::compiled;
+use crate::{PointerWidth, Target};
+
+const WIDTHS: [(PointerWidth, u64); 2] = [(PointerWidth::Bits64, 8), (PointerWidth::Bits32, 4)];
+
+/// The layout of each parameter of `f` in `source`.
+fn parameters(pointer_width: PointerWidth, source: &str) -> Vec<Result<Layout, LayoutError>> {
+    let (compiler, krate) = compiled(source);
+    assert!(compiler.faults().is_empty(), "{source}");
+    let thir = compiler
+        .crate_data(krate)
+        .and_then(|data| data.thir())
+        .expect("typed");
+    let target = Target {
+        pointer_width,
+        ..Target::default()
+    };
+    let signature = thir
+        .items()
+        .find_map(|(_, item)| match item {
+            Item::Function(signature) if signature.name.as_str() == "f" => Some(signature),
+            _ => None,
+        })
+        .expect("a function `f`");
+    signature
+        .parameters
+        .iter()
+        .map(|parameter| layout_of(thir, thir.types(), target, parameter.r#type))
+        .collect()
+}
+
+/// The parameters of `f` have these sizes and alignments.
+#[track_caller]
+fn assert_sizes(width: PointerWidth, source: &str, expected: &[(u64, u64)]) {
+    let found: Vec<_> = parameters(width, source)
+        .into_iter()
+        .map(|layout| {
+            let layout = layout.expect("a layout");
+            (layout.size, layout.align)
+        })
+        .collect();
+    assert_eq!(found, expected, "{width:?}\n{source}");
+}
+
+#[test]
+fn a_struct_places_the_largest_alignment_first() {
+    let source = "struct A(a bool, b int, c bool)\nf(a A) {}";
+    for (width, size, offsets) in [
+        (PointerWidth::Bits64, (16, 8), [8, 0, 9]),
+        (PointerWidth::Bits32, (8, 4), [4, 0, 5]),
+    ] {
+        let layout = parameters(width, source).remove(0).expect("a layout");
+        assert_eq!((layout.size, layout.align), size, "{width:?}");
+        assert_eq!(&*layout.offsets, offsets, "{width:?}");
+    }
+}
+
+#[test]
+fn a_struct_holds_the_structs_of_its_fields() {
+    let source =
+        "struct Inner(a u16, b bool)\nstruct Outer(c bool, inner Inner, d u64)\nf(o Outer) {}";
+    for (width, _) in WIDTHS {
+        assert_sizes(width, source, &[(16, 8)]);
+    }
+}
+
+#[test]
+fn a_distinct_type_is_laid_out_as_its_base() {
+    let source = "type Id := distinct u32\ntype Pair := distinct (bool, u64)\ntype Name := distinct []u8\nf(id Id, pair Pair, name Name) {}";
+    for (width, word) in WIDTHS {
+        assert_sizes(width, source, &[(4, 4), (16, 8), (2 * word, word)]);
+    }
+}
+
+#[test]
+fn a_reference_to_an_owner_of_a_slice_is_a_pointer_and_a_length() {
+    let source = "type Name := distinct []u8\ntype Text := distinct [dyn]u8\nf(a &Name, b &mut Name, c &Text) {}";
+    for (width, word) in WIDTHS {
+        let fat = (2 * word, word);
+        assert_sizes(width, source, &[fat, fat, (word, word)]);
+    }
+}
+
+#[test]
+fn a_reference_to_a_struct_or_another_distinct_type_is_a_word() {
+    let source = "struct A(x u8)\ntype Id := distinct u64\nf(a &A, b &mut A, c &Id) {}";
+    for (width, word) in WIDTHS {
+        assert_sizes(width, source, &[(word, word); 3]);
+    }
+}
+
+#[test]
+fn a_struct_may_hold_itself_behind_a_reference_or_in_a_slice() {
+    let source = "struct A(next &A, all [dyn]A, some []A)\nf(a A) {}";
+    for (width, word) in WIDTHS {
+        assert_sizes(width, source, &[(6 * word, word)]);
+    }
+}
+
+#[test]
+fn a_distinct_type_may_hold_itself_behind_a_reference() {
+    let source = "type List := distinct (&List, u8)\nf(l List) {}";
+    for (width, word) in WIDTHS {
+        assert_sizes(width, source, &[(2 * word, word)]);
+    }
+}
+
+#[test]
+fn a_type_that_holds_itself_by_value_has_an_infinite_size() {
+    let sources = [
+        "struct A(next A)\nf(a A) {}",
+        "struct A(b B)\nstruct B(a A)\nf(a A) {}",
+        "struct A(all [2]A)\nf(a A) {}",
+        "type A := distinct (A, u8)\nf(a A) {}",
+    ];
+    for source in sources {
+        for (width, _) in WIDTHS {
+            let layout = parameters(width, source).remove(0);
+            assert!(
+                matches!(layout, Err(LayoutError::InfiniteSize(_))),
+                "{layout:?}\n{source}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_struct_that_is_used_often_is_laid_out_once() {
+    // laid out again at each use this would take 2^64 steps
+    let mut source = String::from("struct S0(a none)\n");
+    for depth in 1..=64 {
+        let inner = depth - 1;
+        source.push_str(&format!("struct S{depth}(a S{inner}, b S{inner})\n"));
+    }
+    source.push_str("f(s S64) {}");
+    for (width, _) in WIDTHS {
+        assert_sizes(width, &source, &[(0, 1)]);
+    }
+}
