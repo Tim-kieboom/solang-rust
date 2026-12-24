@@ -130,6 +130,27 @@ HIR is only read up to typeck; lowering reads THIR alone.
     `Ptr<u8>` (making one is safe, using it is `unsafe`). Generics only arrive in slice 2, so in slice 1 typeck knows `Ptr<u8>` as a
     **builtin type** (the only instance it accepts); slice 2 replaces it with the prelude's generic `Ptr<T>`. Slice 1 also needs a way to get the pointer and length of a `&str`, `u8` arrays and
     `uint` arithmetic.
+- **Real FFI in the interpreter: DECIDED, built later** (after the LLVM slice; until then the host table above is the only FFI).
+  The interpreter stays: it is the const evaluator (point 5), the oracle of the LLVM differential tests, and it can check `unsafe`
+  code as Miri does. To call real C it moves from virtual to **real host addresses**.
+  - **Memory.** The stack is one fixed region reserved once (`mmap`) that never moves, statics are one allocation that lives for the
+    run, and the heap is the real `malloc` / `free`. A pointer in the interpreter is the host address. An **allocation map** (start,
+    length, alive) keeps the checks for interpreted code: out of bounds, use after free and misalignment stay `RunError`s. Memory C
+    allocated is unknown to the map, so reads through it are unchecked, as in compiled code.
+  - **Calls.** The host table is asked first, so tests stay deterministic and `write` still reaches the injected sink. A symbol it
+    lacks is looked up with `dlsym` in the libraries the crate links (`#[link("..")]`, loaded with `dlopen`) and called through
+    libffi with a call interface built from the declaration's layouts; variadic calls (O150) use libffi's variadic interface with
+    the promoted types of the arguments. A symbol found nowhere is still `UnknownSymbol`, not a crash.
+  - **Callbacks.** An `extern "C" Fn` value handed to C (O68) becomes a libffi closure whose handler re-enters the interpreter on the
+    same machine; it lives as long as the function item, that is the whole run.
+  - **Only on the host target.** Real FFI runs only when the `Target` is the host's; on any other target the interpreter keeps the
+    host table alone (the 32-bit layout tests stay as they are). Real calls also need the crate's `ffi` grant (GRAMMAR K6) once
+    capabilities exist.
+  - **Unchanged.** Const evaluation never calls an `extern` function (5.29). A panic that reaches the boundary aborts (O81). The Rust
+    crate shims of O110 are loaded the same way (`dlopen`, then the same call path).
+  - **Cost.** The interpreter gains `unsafe` Rust and two dependencies (`libloading`, `libffi`, the latter needs the C libffi from the
+    dev shell); the `Vec<u8>` memory of slice 1 is replaced, so its address model must not leak into tests (compare output, never
+    addresses).
 - **Prelude loading: DECIDED.** `PRELUDE.md` is sol source, collected and checked like any crate, with these differences.
   (Superseded in part by "Resolve and HIR: DECIDED": the prelude is a package of the one embedded crate `std`, not a crate of its own.)
   - **Lang items.** The prelude marks the items the compiler needs with `#[lang(kind)]` (`Range`, `Option`, `Res`, `Display`,
@@ -276,7 +297,7 @@ What the later grammar decisions mean for each stage. Nothing here changes the d
   enum's `as` type and constants elide to `'static` (O134).
 - **Layout.** An integer `as T` enum stores its value as the tag; a limited type has its base layout plus niches outside the range.
 - **Rust crates (O110, later).** A driver and build feature: rustdoc JSON to generated sol declarations plus a shim crate, loaded by the
-  interpreter as a shared library through the host-function table.
+  interpreter as a shared library through the host-function table (with real FFI, see "Real FFI in the interpreter").
 - **Operators bound in the prelude (O143).** Typeck finds an operator's method through `#[operator("..")]` in the prelude (see "Prelude loading"), slice 2.
 
 ## Slices (each ends with a running program and tests)
@@ -308,7 +329,7 @@ fuel, reflection data, implicit traits, resolution of the open decision above.
 **Slice 5 - LLVM.** Backend from concrete MIR and the shared layout. Differential tests: every slice-1..4 program runs on the
 interpreter and as an executable and the outputs must match. Linking stays a separate step at first (as in the old plan).
 
-**Later.** Closures and captures, iterators, async (`task`, `spawn`, async closures), concurrency, FFI, `unsafe`, patterns (`is`, slice patterns),
+**Later.** Closures and captures, iterators, async (`task`, `spawn`, async closures), concurrency, FFI (real calls from the interpreter on host addresses, see "Real FFI in the interpreter"), `unsafe`, patterns (`is`, slice patterns),
 type aliases, `Sol.toml` driven multi-crate builds.
 
 ## Testing
