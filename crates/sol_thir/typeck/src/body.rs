@@ -1,0 +1,533 @@
+//! One body, HIR to THIR, in source order. What is not built yet is one `NotYetSupported` fault and an
+//! error node; an error goes with every type, so it causes no second fault.
+
+use std::collections::HashMap;
+
+use faults::Faultable;
+use thir::{ExpressionKind, Local, OperatorResolution, Statement, Type, TypeId};
+use utils::{collections::array::Arr, span::Span};
+use vocab::{InternalType, Literal, NumberValue, StringKind};
+
+use crate::{
+    Checker, TypeFault, TypeFaultKind,
+    checks::{Number, Requirement},
+    infer::{Class, Conflict, Inference, Variable},
+};
+
+/// A checked expression and its type.
+type Typed = (thir::ExpressionId, Variable);
+
+struct BodyChecker<'c, 'a, F>
+where
+    F: Fn(ast::CrateId) -> Option<&'a hir::Hir>,
+{
+    checker: &'c mut Checker<'a, F>,
+    source: &'a hir::Body,
+    body: thir::Body,
+    inference: Inference,
+    /// what `this` is in a method
+    this: Option<TypeId>,
+    locals: HashMap<hir::LocalId, (thir::LocalId, Variable)>,
+    /// the variable of every node, to write its type once the body is checked
+    expression_types: Vec<(thir::ExpressionId, Variable)>,
+    numbers: Vec<(Variable, Number, Span)>,
+    requirements: Vec<(Variable, Requirement, Span)>,
+}
+
+impl<'a, F> Checker<'a, F>
+where
+    F: Fn(ast::CrateId) -> Option<&'a hir::Hir>,
+{
+    /// Checks a body whose value must be `expected`, or has any type without it. `parameters` are the types
+    /// of the body's parameters, in order. Gives the THIR and the type of the value.
+    pub(crate) fn check_body(
+        &mut self,
+        source: &'a hir::Body,
+        parameters: &[TypeId],
+        this: Option<TypeId>,
+        expected: Option<TypeId>,
+    ) -> (thir::Body, TypeId) {
+        let mut checker = BodyChecker {
+            checker: self,
+            source,
+            body: thir::Body::new(),
+            inference: Inference::default(),
+            this,
+            locals: HashMap::new(),
+            expression_types: Vec::new(),
+            numbers: Vec::new(),
+            requirements: Vec::new(),
+        };
+        for (local, r#type) in source.parameters().iter().zip(parameters) {
+            let variable = checker.inference.known(*r#type);
+            checker.declare(*local, variable);
+        }
+
+        let (value, variable) = checker.expression(source.value());
+        if let Some(expected) = expected {
+            let expected = checker.inference.known(expected);
+            checker.coerce(variable, expected, source.expression(source.value()).span);
+        }
+        checker.body.set_value(value);
+        checker.finish(variable)
+    }
+}
+
+impl<'a, F> BodyChecker<'_, 'a, F>
+where
+    F: Fn(ast::CrateId) -> Option<&'a hir::Hir>,
+{
+    fn finish(mut self, value: Variable) -> (thir::Body, TypeId) {
+        for (expression, variable) in &self.expression_types {
+            let r#type = self.inference.finish(*variable, &mut self.checker.thir);
+            self.body.set_expression_type(*expression, r#type);
+        }
+        for (local, variable) in self.locals.values() {
+            let r#type = self.inference.finish(*variable, &mut self.checker.thir);
+            self.body.set_local_type(*local, r#type);
+        }
+
+        for (variable, number, span) in std::mem::take(&mut self.numbers) {
+            let r#type = self.inference.finish(variable, &mut self.checker.thir);
+            if let Type::Primitive(primitive) = self.checker.thir.types().get(r#type)
+                && !number.fits(*primitive)
+            {
+                let r#type = primitive.as_str().into();
+                self.fault(TypeFaultKind::LiteralOutOfRange { r#type }, span);
+            }
+        }
+        for (variable, requirement, span) in std::mem::take(&mut self.requirements) {
+            let r#type = self.inference.finish(variable, &mut self.checker.thir);
+            if !requirement.holds(self.checker.thir.types().get(r#type)) {
+                self.unsupported("this operator on these types", span);
+            }
+        }
+
+        let r#type = self.inference.finish(value, &mut self.checker.thir);
+        (self.body, r#type)
+    }
+
+    fn fault(&mut self, kind: TypeFaultKind, span: Span) {
+        self.checker.faults.push(TypeFault::new_error(kind, span));
+    }
+
+    fn unsupported(&mut self, what: &str, span: Span) {
+        self.fault(TypeFaultKind::NotYetSupported { what: what.into() }, span);
+    }
+
+    /// A node of the THIR whose type is `variable`.
+    fn node(&mut self, kind: ExpressionKind, span: Span, variable: Variable) -> Typed {
+        let expression = self.body.alloc_expression(thir::Expression {
+            kind,
+            r#type: TypeId::ERROR,
+            span,
+        });
+        self.expression_types.push((expression, variable));
+        (expression, variable)
+    }
+
+    fn typed(&mut self, kind: ExpressionKind, span: Span, r#type: TypeId) -> Typed {
+        let variable = self.inference.known(r#type);
+        self.node(kind, span, variable)
+    }
+
+    fn primitive(&mut self, primitive: InternalType) -> TypeId {
+        self.checker.thir.intern(Type::Primitive(primitive))
+    }
+
+    /// The node of something that cannot be typed, after its fault.
+    fn error_node(&mut self, span: Span) -> Typed {
+        self.typed(ExpressionKind::Error, span, TypeId::ERROR)
+    }
+
+    fn not_yet(&mut self, what: &str, span: Span) -> Typed {
+        self.unsupported(what, span);
+        self.error_node(span)
+    }
+
+    fn declare(&mut self, source: hir::LocalId, variable: Variable) -> thir::LocalId {
+        let local = self.source.local(source);
+        let declared = self.body.alloc_local(Local {
+            name: local.name.clone(),
+            mutable: local.mutable,
+            r#type: TypeId::ERROR,
+        });
+        self.locals.insert(source, (declared, variable));
+        declared
+    }
+
+    /// A value of type `value` is used where `expected` is wanted.
+    fn coerce(&mut self, value: Variable, expected: Variable, span: Span) {
+        match self
+            .inference
+            .unify(value, expected, self.checker.thir.types())
+        {
+            Ok(()) => (),
+            Err(Conflict::FloatToInt) => self.fault(TypeFaultKind::FloatToInt, span),
+            Err(Conflict::IntegerAsFloat) => {
+                self.unsupported("an integer literal where a float is wanted", span)
+            }
+            Err(Conflict::Mismatch) => self.unsupported(
+                "a value of the wrong type (GRAMMAR has no fault name for it)",
+                span,
+            ),
+        }
+    }
+
+    /// Both operands of an operator have one type: that one, or the error type.
+    fn same_operands(&mut self, left: Variable, right: Variable, span: Span) -> Variable {
+        let failed = self.inference.is_error(left) || self.inference.is_error(right);
+        match self.inference.unify(left, right, self.checker.thir.types()) {
+            Ok(()) if !failed => return left,
+            Ok(()) => (),
+            Err(Conflict::FloatToInt) => self.fault(TypeFaultKind::FloatToInt, span),
+            Err(Conflict::Mismatch | Conflict::IntegerAsFloat) => {
+                self.fault(TypeFaultKind::MismatchedOperands, span)
+            }
+        }
+        self.inference.known(TypeId::ERROR)
+    }
+
+    /// An operand may be a reference to the value the operator works on (O47).
+    fn operand(&mut self, variable: Variable) -> Variable {
+        let Some(mut r#type) = self.inference.known_type(variable) else {
+            return variable;
+        };
+        let mut referenced = false;
+        while let Type::Reference { inner, .. } = self.checker.thir.types().get(r#type) {
+            r#type = *inner;
+            referenced = true;
+        }
+        if referenced {
+            self.inference.known(r#type)
+        } else {
+            variable
+        }
+    }
+
+    fn expression(&mut self, id: hir::ExpressionId) -> Typed {
+        use hir::ExpressionKind as Source;
+
+        let source = self.source;
+        let expression = source.expression(id);
+        let span = expression.span;
+        match &expression.kind {
+            Source::Unit => {
+                let none = self.primitive(InternalType::None);
+                self.typed(ExpressionKind::Unit, span, none)
+            }
+            Source::Discard => {
+                let variable = self.inference.unknown(Class::Any);
+                self.node(ExpressionKind::Discard, span, variable)
+            }
+            Source::Literal(literal) => self.literal(literal, span),
+            Source::Path(path) => self.path(path, span),
+            Source::Unary { operator, operand } => self.unary(*operator, *operand, span),
+            Source::Binary {
+                operator,
+                left,
+                right,
+            } => self.binary(*operator, *left, *right, span),
+            Source::Assign { left, right } => self.assign(*left, *right, span),
+            Source::AssignOperator {
+                operator,
+                left,
+                right,
+            } => self.assign_operator(*operator, *left, *right, span),
+            Source::Block(block) => self.block(block, span),
+            Source::Error => self.error_node(span),
+            Source::Call { .. } => self.not_yet("a call", span),
+            Source::MethodCall { .. } => self.not_yet("a method call", span),
+            Source::Field { .. } => self.not_yet("a field", span),
+            Source::Index { .. } => self.not_yet("indexing", span),
+            Source::If { .. } => self.not_yet("`if`", span),
+            Source::Loop { .. } => self.not_yet("a loop", span),
+            Source::Match { .. } => self.not_yet("`match`", span),
+            Source::Break { .. } => self.not_yet("`break`", span),
+            Source::Continue { .. } => self.not_yet("`continue`", span),
+            Source::Return(_) => self.not_yet("`return`", span),
+            Source::AddressOf { .. } => self.not_yet("`&`", span),
+            Source::Dereference(_) => self.not_yet("a dereference", span),
+            Source::Range { .. } => self.not_yet("a range", span),
+            Source::InferredVariant { .. }
+            | Source::VariantAccess { .. }
+            | Source::VariantElse { .. }
+            | Source::Is { .. } => self.not_yet("a variant", span),
+            Source::Cast { .. } => self.not_yet("a cast", span),
+            Source::Array(_) | Source::ArrayCast { .. } => self.not_yet("an array", span),
+            Source::FromGenerator { .. } | Source::Generator { .. } => {
+                self.not_yet("a generator", span)
+            }
+            Source::Closure(_) => self.not_yet("a closure", span),
+            Source::Tuple(_) | Source::NamedTuple(_) => self.not_yet("a tuple", span),
+            Source::Await(_) | Source::Task { .. } | Source::Spawn { .. } => {
+                self.not_yet("`async`", span)
+            }
+            Source::SolBlock(_) => self.not_yet("a `sol` block", span),
+            Source::Const(_) => self.not_yet("`const` code", span),
+        }
+    }
+
+    fn literal(&mut self, literal: &Literal, span: Span) -> Typed {
+        let (variable, number) = match literal {
+            Literal::Int(value) => (
+                self.inference.unknown(Class::Integer),
+                Some(Number::Signed((*value).into())),
+            ),
+            Literal::Uint(value) => (
+                self.inference.unknown(Class::Integer),
+                Some(Number::Unsigned(*value)),
+            ),
+            Literal::Float(value) => (
+                self.inference.unknown(Class::Float),
+                Some(Number::Float(*value)),
+            ),
+            Literal::Suffixed(suffixed) => {
+                let r#type = self.primitive(suffixed.suffix);
+                let number = match suffixed.value {
+                    NumberValue::Uint(value) => Number::Unsigned(value),
+                    NumberValue::Int(value) => Number::Signed(value),
+                    NumberValue::Float(value) => Number::Float(value),
+                };
+                (self.inference.known(r#type), Some(number))
+            }
+            Literal::Char(_) => {
+                let r#type = self.primitive(InternalType::Char);
+                (self.inference.known(r#type), None)
+            }
+            Literal::Bool(_) => {
+                let r#type = self.primitive(InternalType::Bool);
+                (self.inference.known(r#type), None)
+            }
+            Literal::String(string) if string.kind == StringKind::Plain => {
+                let Some(str) = self.checker.language.str else {
+                    self.fault(TypeFaultKind::MissingLangItem { item: "str" }, span);
+                    return self.error_node(span);
+                };
+                let inner = self.checker.thir.intern(Type::Named(str));
+                let r#type = self.checker.thir.intern(Type::Reference {
+                    mutable: ast::Mutable::Immut,
+                    inner,
+                });
+                (self.inference.known(r#type), None)
+            }
+            Literal::String(_) => return self.not_yet("an f-string", span),
+            Literal::Bytes(_) => return self.not_yet("a byte string", span),
+        };
+        if let Some(number) = number {
+            self.numbers.push((variable, number, span));
+        }
+        self.node(ExpressionKind::Literal(literal.clone()), span, variable)
+    }
+
+    fn path(&mut self, path: &hir::Path, span: Span) -> Typed {
+        if path.resolution == hir::Resolution::Error {
+            return self.error_node(span);
+        }
+        if !path.tail.is_empty() || !path.generics.is_empty() {
+            return self.not_yet("this path", span);
+        }
+        match (path.resolution, self.this) {
+            (hir::Resolution::Local(local), _) => match self.locals.get(&local) {
+                Some(&(declared, variable)) => {
+                    self.node(ExpressionKind::Local(declared), span, variable)
+                }
+                // declared by a pattern that was not typed, and reported there
+                None => self.error_node(span),
+            },
+            (hir::Resolution::ThisValue, Some(this)) => {
+                self.typed(ExpressionKind::This, span, this)
+            }
+            _ => self.not_yet("the use of an item", span),
+        }
+    }
+
+    fn unary(
+        &mut self,
+        operator: ast::UnaryOperatorKind,
+        operand: hir::ExpressionId,
+        span: Span,
+    ) -> Typed {
+        let (operand, variable) = self.expression(operand);
+        let variable = self.operand(variable);
+        let requirement = match operator {
+            ast::UnaryOperatorKind::Negative => Requirement::Signed,
+            ast::UnaryOperatorKind::Not => Requirement::BoolOrInteger,
+        };
+        self.requirements.push((variable, requirement, span));
+        let kind = ExpressionKind::Unary {
+            operator,
+            operand,
+            resolution: OperatorResolution::Builtin,
+        };
+        self.node(kind, span, variable)
+    }
+
+    fn binary(
+        &mut self,
+        operator: ast::BinaryOperatorKind,
+        left: hir::ExpressionId,
+        right: hir::ExpressionId,
+        span: Span,
+    ) -> Typed {
+        let Some((requirement, is_comparison)) = built_in(operator) else {
+            return self.not_yet("this operator", span);
+        };
+        let (left, left_variable) = self.expression(left);
+        let (right, right_variable) = self.expression(right);
+        let left_variable = self.operand(left_variable);
+        let right_variable = self.operand(right_variable);
+
+        let operands = self.same_operands(left_variable, right_variable, span);
+        self.requirements.push((operands, requirement, span));
+        let result = if is_comparison {
+            let bool = self.primitive(InternalType::Bool);
+            self.inference.known(bool)
+        } else {
+            operands
+        };
+        let kind = ExpressionKind::Binary {
+            operator,
+            left,
+            right,
+            resolution: OperatorResolution::Builtin,
+        };
+        self.node(kind, span, result)
+    }
+
+    /// Only a `mut` local can be assigned. GRAMMAR has no fault name for it (docs/TODO.md).
+    fn assignable(&mut self, place: thir::ExpressionId, span: Span) {
+        if let ExpressionKind::Local(local) = self.body.expression(place).kind
+            && !self.body.local(local).mutable.is_mut()
+        {
+            self.unsupported("assigning to a local that is not `mut`", span);
+        }
+    }
+
+    fn assign(&mut self, left: hir::ExpressionId, right: hir::ExpressionId, span: Span) -> Typed {
+        let (left, place) = self.expression(left);
+        let (right, value) = self.expression(right);
+        self.assignable(left, span);
+        self.coerce(value, place, self.body.expression(right).span);
+        let none = self.primitive(InternalType::None);
+        self.typed(ExpressionKind::Assign { left, right }, span, none)
+    }
+
+    fn assign_operator(
+        &mut self,
+        operator: ast::BinaryOperatorKind,
+        left: hir::ExpressionId,
+        right: hir::ExpressionId,
+        span: Span,
+    ) -> Typed {
+        let Some((requirement, false)) = built_in(operator) else {
+            return self.not_yet("this operator", span);
+        };
+        let (left, place) = self.expression(left);
+        let (right, value) = self.expression(right);
+        self.assignable(left, span);
+        let value = self.operand(value);
+        let operands = self.same_operands(place, value, span);
+        self.requirements.push((operands, requirement, span));
+
+        let none = self.primitive(InternalType::None);
+        let kind = ExpressionKind::AssignOperator {
+            operator,
+            left,
+            right,
+            resolution: OperatorResolution::Builtin,
+        };
+        self.typed(kind, span, none)
+    }
+
+    fn block(&mut self, block: &hir::Block, span: Span) -> Typed {
+        if block.label.is_some() {
+            return self.not_yet("a labelled block", span);
+        }
+        let statements: Vec<_> = block
+            .statements
+            .iter()
+            .filter_map(|statement| self.statement(statement))
+            .collect();
+        let (tail, variable) = match block.tail {
+            Some(tail) => {
+                let (tail, variable) = self.expression(tail);
+                (Some(tail), variable)
+            }
+            None => {
+                let none = self.primitive(InternalType::None);
+                (None, self.inference.known(none))
+            }
+        };
+        let kind = ExpressionKind::Block {
+            statements: Arr::from_vec(statements),
+            tail,
+        };
+        self.node(kind, span, variable)
+    }
+
+    fn statement(&mut self, statement: &hir::Statement) -> Option<Statement> {
+        match &statement.kind {
+            hir::StatementKind::Let {
+                pattern,
+                r#type,
+                initializer,
+            } => self.declaration(*pattern, r#type.as_ref(), *initializer),
+            hir::StatementKind::Expression(expression) => {
+                Some(Statement::Expression(self.expression(*expression).0))
+            }
+            hir::StatementKind::Function(_) => {
+                self.unsupported("a nested function", statement.span);
+                None
+            }
+        }
+    }
+
+    fn declaration(
+        &mut self,
+        pattern: hir::PatternId,
+        written: Option<&hir::Type>,
+        initializer: hir::ExpressionId,
+    ) -> Option<Statement> {
+        let (initializer, mut variable) = self.expression(initializer);
+        if let Some(written) = written
+            && written.kind != hir::TypeKind::Infer
+        {
+            let this = self.this;
+            let declared = self.checker.lower_type(written, this);
+            let declared = self.inference.known(declared);
+            let span = self.body.expression(initializer).span;
+            self.coerce(variable, declared, span);
+            variable = declared;
+        }
+
+        let pattern = self.source.pattern(pattern);
+        let local = match pattern.kind {
+            hir::PatternKind::Wild => None,
+            hir::PatternKind::Binding {
+                local, sub: None, ..
+            } => Some(self.declare(local, variable)),
+            _ => {
+                self.unsupported("this pattern", pattern.span);
+                return None;
+            }
+        };
+        Some(Statement::Let { local, initializer })
+    }
+}
+
+/// The types a binary operator is built in for and whether it compares, or `None` for one that is not built.
+fn built_in(operator: ast::BinaryOperatorKind) -> Option<(Requirement, bool)> {
+    use ast::BinaryOperatorKind::*;
+    let built_in = match operator {
+        Add | Sub | Mul | Div | Rem | Pow => (Requirement::Numeric, false),
+        And | Or | Xor => (Requirement::BoolOrInteger, false),
+        ShiftLeft | ShiftRight => (Requirement::Integer, false),
+        Eq | NotEq => (Requirement::Equatable, true),
+        Lesser | Greater | LesserEQ | GreaterEq => (Requirement::Ordered, true),
+        LogicalAnd | LogicalOr => (Requirement::Bool, true),
+        // `</`, the overflow operators, `implies` and ranges
+        _ => return None,
+    };
+    Some(built_in)
+}

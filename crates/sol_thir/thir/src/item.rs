@@ -7,7 +7,7 @@ use collect::DefId;
 use utils::collections::array::Arr;
 use vocab::Ident;
 
-use crate::{Type, TypeId, TypeTable};
+use crate::{Body, Type, TypeId, TypeTable};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Item {
@@ -66,6 +66,8 @@ pub struct Thir {
     krate: CrateId,
     types: TypeTable,
     items: BTreeMap<DefId, Item>,
+    /// the typed body of a function or the initializer of a constant, by the item
+    bodies: BTreeMap<DefId, Body>,
 }
 
 impl Thir {
@@ -74,6 +76,7 @@ impl Thir {
             krate,
             types: TypeTable::new(),
             items: BTreeMap::new(),
+            bodies: BTreeMap::new(),
         }
     }
 
@@ -93,6 +96,18 @@ impl Thir {
 
     pub fn insert(&mut self, def: DefId, item: Item) {
         self.items.insert(def, item);
+    }
+
+    pub fn insert_body(&mut self, def: DefId, body: Body) {
+        self.bodies.insert(def, body);
+    }
+
+    pub fn body(&self, def: DefId) -> Option<&Body> {
+        self.bodies.get(&def)
+    }
+
+    pub fn bodies(&self) -> impl Iterator<Item = (DefId, &Body)> {
+        self.bodies.iter().map(|(def, body)| (*def, body))
     }
 
     pub fn item(&self, def: DefId) -> Option<&Item> {

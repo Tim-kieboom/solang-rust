@@ -1,0 +1,176 @@
+//! Typing of bodies, end to end: literals, locals and operators (GRAMMAR 4.1, 4.2, 5.15, 5.24). The printout
+//! writes the type of every local and, as a suffix, of every number.
+
+use typeck::TypeFaultTag::{self, FloatToInt, LiteralOutOfRange, MismatchedOperands};
+
+use super::typeck_items::typed_bodies;
+
+/// `source` types without faults and its bodies hold every one of `expected`.
+fn assert_bodies(source: &str, expected: &[&str]) {
+    let (text, tags) = typed_bodies(source);
+    assert!(tags.is_empty(), "{tags:?}\n{source}\n{text}");
+    for part in expected {
+        assert!(text.contains(part), "missing `{part}` in:\n{text}");
+    }
+}
+
+/// The type faults of `source` are exactly `expected`.
+fn assert_faults(source: &str, expected: &[TypeFaultTag]) {
+    let (text, tags) = typed_bodies(source);
+    assert_eq!(tags, expected, "{source}\n{text}");
+}
+
+fn assert_not_yet(source: &str) {
+    assert_faults(source, &[TypeFaultTag::NotYetSupported]);
+}
+
+#[test]
+fn a_declaration_has_the_type_of_its_value_or_the_written_one() {
+    assert_bodies(
+        "f() {\n    var := true\n    var2 int := 1\n    mut var3 := 'f'\n    mut var4 char := 'f'\n    s := \"a\"\n    u := ()\n}",
+        &[
+            "var bool := true",
+            "var2 int := 1int",
+            "mut var3 char := 'f'",
+            "mut var4 char := 'f'",
+            "s &str := \"a\"",
+            "u none := ()",
+        ],
+    );
+}
+
+#[test]
+fn a_number_without_a_suffix_defaults_to_int_or_f64() {
+    assert_bodies(
+        "f() {\n    a := 1\n    b := 1.5\n    _ := 2\n}",
+        &["a int := 1int", "b f64 := 1.5f64", "_ := 2int"],
+    );
+}
+
+#[test]
+fn a_number_takes_the_type_the_context_expects() {
+    assert_bodies(
+        "f(big i64) u8 {\n    x u8 := 1 + 2\n    y f32 := 0.5\n    z := big + 1\n    a := 1\n    b i16 := a\n    3\n}",
+        &[
+            "x u8 := 1u8 + 2u8",
+            "y f32 := 0.5f32",
+            "z i64 := big + 1i64",
+            "a i16 := 1i16",
+            "3u8",
+        ],
+    );
+}
+
+#[test]
+fn a_suffix_names_the_type() {
+    assert_bodies(
+        "f() {\n    mask := 0xFF_u8\n    big := 1_000_000u64\n    half := 0.5f32\n    low := -128i8\n}",
+        &[
+            "mask u8 := 255u8",
+            "big u64 := 1000000u64",
+            "half f32 := 0.5f32",
+            "low i8 := -128i8",
+        ],
+    );
+}
+
+#[test]
+fn a_literal_outside_its_type_is_out_of_range() {
+    // a number with a suffix is checked by the parser; here the type comes from the context
+    assert_faults("f() { x u8 := 300 }", &[LiteralOutOfRange]);
+    assert_faults("f() { x i8 := -129 }", &[LiteralOutOfRange]);
+    assert_faults("f() u8 => 256", &[LiteralOutOfRange]);
+    assert_faults("const C u8 := 300", &[LiteralOutOfRange]);
+}
+
+#[test]
+fn a_float_is_never_an_integer() {
+    assert_faults("f() { x int := 1.5 }", &[FloatToInt]);
+    assert_faults("f(a u8) { x := a + 1.5 }", &[FloatToInt]);
+}
+
+#[test]
+fn operators_on_primitives_give_their_operands_type_or_bool() {
+    assert_bodies(
+        "f(a int, b int, c &int, d bool) int {\n    total := a + b * 2\n    sum := c + a\n    less := a < b\n    both := d && less || !d\n    negative := -a\n    bits := a << 2 & b\n    total\n}",
+        &[
+            "total int := a + (b * 2int)",
+            "sum int := c + a",
+            "less bool := a < b",
+            "both bool := (d && less) || !d",
+            "negative int := -a",
+            "bits int := (a << 2int) & b",
+        ],
+    );
+}
+
+#[test]
+fn an_assignment_checks_the_value_against_the_place() {
+    assert_bodies(
+        "f() {\n    mut total := 0.0\n    total += 1.5\n    total = 2.0\n}",
+        &[
+            "mut total f64 := 0.0f64",
+            "total += 1.5f64",
+            "total = 2.0f64",
+        ],
+    );
+}
+
+#[test]
+fn operands_of_two_types_are_mismatched() {
+    assert_faults(
+        "f(small int, big i64) { x := small + big }",
+        &[MismatchedOperands],
+    );
+    assert_faults("f(a int, b u8) { x := a == b }", &[MismatchedOperands]);
+    assert_faults("f() { x := 1 + true }", &[MismatchedOperands]);
+    assert_faults(
+        "f() {\n    mut x := 1\n    x += 1.5\n}",
+        &[MismatchedOperands],
+    );
+    assert_faults("f() { x := 1 + 2.0 }", &[MismatchedOperands]);
+}
+
+#[test]
+fn one_fault_does_not_cause_a_second() {
+    assert_faults(
+        "f(a int, b i64) {\n    x := a + b\n    y := x + 1\n    z u8 := y\n}",
+        &[MismatchedOperands],
+    );
+}
+
+#[test]
+fn a_constant_without_a_written_type_has_the_type_of_its_value() {
+    assert_bodies("const MAX := 10", &["MAX => 10int"]);
+}
+
+/// GRAMMAR has no fault name for these yet (docs/TODO.md): they must not pass silently.
+#[test]
+fn a_value_of_the_wrong_type_is_not_accepted() {
+    assert_not_yet("f() { x int := \"a\" }");
+    assert_not_yet("f() u8 => true");
+    assert_not_yet("f() int {}");
+    assert_not_yet("f(a int) { x bool := a }");
+    assert_not_yet("f() {\n    mut x := 1\n    x = true\n}");
+    assert_not_yet("f() { x f64 := 1 }");
+    assert_not_yet("f() { x := true + false }");
+    assert_not_yet("f() { x := !1.5 }");
+    assert_not_yet("f(a u8) { x := -a }");
+    assert_not_yet("f() { x := 1 && 2 }");
+}
+
+#[test]
+fn what_the_checker_cannot_type_in_a_body_is_reported_once() {
+    assert_not_yet("g() {}\nf() { g() }");
+    assert_not_yet("f() { x := [1, 2] }");
+    assert_not_yet("f() {\n    if true {}\n}");
+    assert_not_yet("f() {\n    return\n}");
+    assert_not_yet("struct Data(v int)\nf(d Data) { x := d.v + 1 }");
+}
+
+/// Nor for this: an assignment to a local that is not `mut`.
+#[test]
+fn an_assignment_to_a_local_without_mut_is_not_accepted() {
+    assert_not_yet("f() {\n    x := 1\n    x = 2\n}");
+    assert_not_yet("f(a int) {\n    a += 1\n}");
+}

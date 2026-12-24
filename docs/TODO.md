@@ -21,7 +21,7 @@ Each slice ends with a running program and tests. The parser grows when a slice 
 - [ ] **`std` stubs, what is left:** the prelude names types, traits and functions only, with placeholder bodies; container and text methods (`Map.insert`, `str.len`, ..) come when typeck needs them. `Dir`, `IoFault` (GRAMMAR 11), `Gen`, `Arbitrary` (GRAMMAR 12) and gol's `Sync<T>` and `Sol` are left out.
 - [ ] Typeck for non-generic code: builtin operators, literal defaults; `UntypedGenerator` and `UntypedEmptyArray` (GRAMMAR 5.7, nothing reports them yet). Crates `crates/sol_thir/{thir,typeck}`; `std` signatures are read on demand and its bodies are not checked; fizzbuzz uses a condition loop (`for i <= 100`) until traits exist. One commit per step:
   1. the type model, the type of each item, a minimal THIR and its printer (built: `typeck::check_crate`; structs, functions, methods, aliases and constants with a written type, everything else is `NotYetSupported`)
-  2. literals, locals, operators, `int`/`f64` defaults (`MismatchedOperands`, `LiteralOutOfRange`)
+  2. literals, locals, operators, `int`/`f64` defaults (`MismatchedOperands`, `LiteralOutOfRange`) (built for function bodies and constants; `int` and `uint` are taken as 64 bits until there is a target; default values of parameters and fields are not checked yet)
   3. calls, returns, struct literals, fields, methods (`UntypedReceiver`)
   4. `if`, loops, `break` values, `never`, `match` on literals
   5. `NotYetSupported` for the rest, run by the `Compiler`, tried on `testMol/compiler`
@@ -88,6 +88,9 @@ Add them here as they come up; each one leaves as an O-decision in GRAMMAR.md (a
 - gol is inside the sol parser (a `Language` flag, gol nodes in the shared AST). Does gol desugar into sol's AST, or into HIR, at one boundary? Decide before gol is built, or every stage grows `if language == Gol`. (review AR9)
 - GRAMMAR names no fault for the most common type errors: a value of the wrong type (`x int := "a"`, a wrong argument or return type), a condition that is not `bool`, and a call with too many positional arguments. It has `MismatchedOperands` and `MissingArgument` only. Typeck needs the names before it can report them (proposal: `MismatchedTypes`, `UnexpectedArgument`).
 - GRAMMAR names no fault for a type that names itself (`type A := B`, `type B := A`). Typeck reports `NotYetSupported` until it has a name (proposal: `TypeCycle`).
+- GRAMMAR names no fault for assigning to a local that is not `mut` (`x := 1` then `x = 2`). Typeck reports `NotYetSupported` until it has a name (proposal: `AssignToImmutable`).
+- GRAMMAR 5.24 says a literal "takes the type the context expects", and a float literal "the expected float type". May an integer literal be a float (`x f64 := 1`)? Typeck reports `NotYetSupported`.
+- The parser reports an out-of-range literal as `IntegerOutOfRange`; GRAMMAR 5.24 names it `LiteralOutOfRange` (typeck uses that name). One of the two has to change.
 - **Formatter and sinks (decided with the user, not yet in GRAMMAR or PRELUDE.md).** One formatting path for strings, files and the console:
   - `pub type FmtError := distinct none` only means "stop"; anyone may construct it. The sink keeps its own real error.
   - `pub trait Sink { write(&mut this, text &str) Res<none, FmtError> }`, `pub struct Formatter&(sink &mut dyn Sink)` (one concrete type), `Display` and `Debug` have `fmt(&this, f &mut Formatter) Res<none, FmtError>`.

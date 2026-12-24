@@ -15,9 +15,11 @@ where
     /// The type of `item`, or `None` for an item that has none or that cannot be typed.
     pub(crate) fn item_type(&mut self, item: &Item) -> Option<thir::Item> {
         match &item.kind {
-            ItemKind::Function(function) => self
-                .signature(function, item.span)
-                .map(thir::Item::Function),
+            ItemKind::Function(function) => {
+                let signature = self.signature(function, item.span)?;
+                self.function_body(item.def, function.body, &signature);
+                Some(thir::Item::Function(signature))
+            }
             ItemKind::Struct(declaration) => self
                 .structure(declaration, item.span)
                 .map(thir::Item::Struct),
@@ -28,15 +30,47 @@ where
                     r#type: target,
                 }))
             }
-            ItemKind::Global(global) => match &global.r#type {
-                Some(written) => Some(thir::Item::Global(self.lower_type(written, None))),
-                None => self.unsupported("a constant without a written type", item.span),
-            },
+            ItemKind::Global(global) => Some(thir::Item::Global(self.global(item.def, global))),
             ItemKind::Enum(_) => self.unsupported("`enum`", item.span),
             ItemKind::Trait(_) => self.unsupported("`trait`", item.span),
             ItemKind::Implementation(_) => self.unsupported("`impl`", item.span),
             ItemKind::Error => None,
         }
+    }
+
+    /// The body of a function, when it has one that lowered.
+    fn function_body(
+        &mut self,
+        def: DefId,
+        body: Option<hir::BodyId>,
+        signature: &thir::Signature,
+    ) {
+        let Some(source) = body.and_then(|body| self.body_of(body)) else {
+            return;
+        };
+        let parameters: Vec<_> = signature
+            .parameters
+            .iter()
+            .map(|parameter| parameter.r#type)
+            .collect();
+        let this = signature.this.as_ref().map(|this| this.r#type);
+        let (body, _) = self.check_body(source, &parameters, this, Some(signature.return_type));
+        self.thir.insert_body(def, body);
+    }
+
+    /// The type of a constant: the written one, or that of its value.
+    fn global(&mut self, def: DefId, global: &hir::Global) -> TypeId {
+        let written = global
+            .r#type
+            .as_ref()
+            .filter(|written| written.kind != hir::TypeKind::Infer)
+            .map(|written| self.lower_type(written, None));
+        let Some(source) = self.body_of(global.value) else {
+            return written.unwrap_or(TypeId::ERROR);
+        };
+        let (body, value) = self.check_body(source, &[], None, written);
+        self.thir.insert_body(def, body);
+        written.unwrap_or(value)
     }
 
     fn signature(&mut self, function: &hir::Function, span: Span) -> Option<thir::Signature> {

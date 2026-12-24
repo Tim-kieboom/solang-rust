@@ -1,6 +1,8 @@
 //! Dev tool: prints the THIR in sol syntax, on the shared writer of `utils::visualize`. A name that typeck
 //! worked out (an alias, `This`) prints as what it stands for.
 
+mod body;
+
 use ast::{AliasKind, ArrayKind};
 use collect::DefId;
 use resolve::Crates;
@@ -17,6 +19,25 @@ pub fn thir_to_code(thir: &Thir, crates: &Crates) -> String {
     };
     for (def, item) in thir.items() {
         printer.item(def, item);
+        printer.writer.newline();
+    }
+    printer.writer.finish()
+}
+
+/// Prints every typed body of the crate in definition order, as `name => value`.
+pub fn bodies_to_code(thir: &Thir, crates: &Crates) -> String {
+    let mut printer = Printer {
+        crates,
+        types: thir.types(),
+        writer: Writer::new(),
+    };
+    for (def, body) in thir.bodies() {
+        let Some(value) = body.value() else {
+            continue;
+        };
+        printer.name(def);
+        printer.write(" => ");
+        printer.expression(body, value);
         printer.writer.newline();
     }
     printer.writer.finish()

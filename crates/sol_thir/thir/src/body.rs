@@ -1,0 +1,132 @@
+//! Typed bodies: every expression and local has its type.
+
+use ast::{BinaryOperatorKind, Mutable, UnaryOperatorKind};
+use collect::DefId;
+use utils::{
+    collections::{array::Arr, id_arena::IdArena},
+    impl_sol_ids,
+    span::Span,
+};
+use vocab::{Ident, Literal};
+
+use crate::TypeId;
+
+impl_sol_ids!(ExpressionId, LocalId);
+
+#[derive(Debug, Clone)]
+pub struct Local {
+    pub name: Ident,
+    pub mutable: Mutable,
+    pub r#type: TypeId,
+}
+
+#[derive(Debug, Clone)]
+pub struct Expression {
+    pub kind: ExpressionKind,
+    pub r#type: TypeId,
+    pub span: Span,
+}
+
+/// How an operator is done (pipeline plan, "Operators stay operators").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OperatorResolution {
+    /// on primitives, done by the compiler
+    Builtin,
+    /// through a trait impl (slice 2)
+    TraitMethod(DefId),
+}
+
+#[derive(Debug, Clone)]
+pub enum ExpressionKind {
+    /// `()`
+    Unit,
+    /// `_` as the target of an assignment
+    Discard,
+    Literal(Literal),
+    Local(LocalId),
+    This,
+    Unary {
+        operator: UnaryOperatorKind,
+        operand: ExpressionId,
+        resolution: OperatorResolution,
+    },
+    Binary {
+        operator: BinaryOperatorKind,
+        left: ExpressionId,
+        right: ExpressionId,
+        resolution: OperatorResolution,
+    },
+    Assign {
+        left: ExpressionId,
+        right: ExpressionId,
+    },
+    AssignOperator {
+        operator: BinaryOperatorKind,
+        left: ExpressionId,
+        right: ExpressionId,
+        resolution: OperatorResolution,
+    },
+    Block {
+        statements: Arr<Statement>,
+        tail: Option<ExpressionId>,
+    },
+    /// the expression could not be typed; its fault is already reported
+    Error,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum Statement {
+    /// `local` is `None` for `_ :=`
+    Let {
+        local: Option<LocalId>,
+        initializer: ExpressionId,
+    },
+    Expression(ExpressionId),
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Body {
+    locals: IdArena<LocalId, Local>,
+    expressions: IdArena<ExpressionId, Expression>,
+    /// the value of the body; `None` until it is finished
+    value: Option<ExpressionId>,
+}
+
+impl Body {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn local(&self, id: LocalId) -> &Local {
+        self.locals.force_get(id)
+    }
+
+    pub fn expression(&self, id: ExpressionId) -> &Expression {
+        self.expressions.force_get(id)
+    }
+
+    pub fn value(&self) -> Option<ExpressionId> {
+        self.value
+    }
+
+    pub fn alloc_local(&mut self, local: Local) -> LocalId {
+        self.locals.alloc(local)
+    }
+
+    pub fn alloc_expression(&mut self, expression: Expression) -> ExpressionId {
+        self.expressions.alloc(expression)
+    }
+
+    /// The types of locals and expressions are only known once the whole body is checked.
+    pub fn set_local_type(&mut self, id: LocalId, r#type: TypeId) {
+        self.locals.force_get_mut(id).r#type = r#type;
+    }
+
+    pub fn set_expression_type(&mut self, id: ExpressionId, r#type: TypeId) {
+        self.expressions.force_get_mut(id).r#type = r#type;
+    }
+
+    pub fn set_value(&mut self, value: ExpressionId) {
+        self.value = Some(value);
+    }
+}

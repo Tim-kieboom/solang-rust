@@ -1,7 +1,11 @@
 //! Typeck: reads the HIR and emits the THIR (pipeline plan, "Where inference variables live: DECIDED"). So far
-//! it gives every item its type; bodies are not checked yet. What it cannot type is a `NotYetSupported` fault.
+//! it gives every item its type and checks literals, locals and
+//! operators in function bodies and constants. What it cannot type is a `NotYetSupported` fault.
 
+mod body;
+mod checks;
 mod fault;
+mod infer;
 mod items;
 mod types;
 
@@ -16,10 +20,18 @@ use utils::span::Span;
 
 pub use fault::{TypeFault, TypeFaultKind, TypeFaultTag};
 
+/// The definitions of `std` that typeck needs by name.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct LanguageItems {
+    /// the type of a string literal is a reference to it
+    pub str: Option<DefId>,
+}
+
 /// Types every item of `krate`. `hir_of` gives the HIR of a crate: this one, and the ones it uses, which are
 /// read only as far as this crate asks.
 pub fn check_crate<'a>(
     krate: CrateId,
+    language: LanguageItems,
     hir_of: impl Fn(CrateId) -> Option<&'a Hir>,
 ) -> (Thir, Vec<TypeFault>) {
     let thir = Thir::new(krate);
@@ -36,6 +48,7 @@ pub fn check_crate<'a>(
 
     let mut checker = Checker {
         hir_of,
+        language,
         thir,
         aliases: HashMap::new(),
         faults: Vec::new(),
@@ -53,6 +66,7 @@ where
     F: Fn(CrateId) -> Option<&'a Hir>,
 {
     hir_of: F,
+    language: LanguageItems,
     /// what is built: the typed items and the table their types are in
     thir: Thir,
     aliases: HashMap<DefId, types::AliasState>,
@@ -66,6 +80,13 @@ where
     /// The HIR of a definition of any crate.
     fn item_of(&self, def: DefId) -> Option<&'a Item> {
         (self.hir_of)(def.krate())?.item(def)
+    }
+
+    /// A body that lowered without faults, of the crate that is checked.
+    fn body_of(&self, id: hir::BodyId) -> Option<&'a hir::Body> {
+        (self.hir_of)(id.owner().krate())?
+            .body(id)
+            .filter(|body| !body.has_errors())
     }
 
     /// Reports that `what` cannot be typed yet.

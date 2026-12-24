@@ -2,11 +2,12 @@
 //! `ok` lines of GRAMMAR sections 2 and 3.
 
 use ast::CrateId;
+use collect::Namespace;
 use faults::Faultable;
 use thir::Thir;
-use typeck::{TypeFault, TypeFaultTag};
+use typeck::{LanguageItems, TypeFault, TypeFaultTag};
 
-use crate::{Compiler, MemoryFileSystem, Mode};
+use crate::{CompileFault, Compiler, MemoryFileSystem, Mode};
 
 /// `source` compiled as a crate, `std` loaded.
 fn compiled(source: &str) -> (Compiler, CrateId) {
@@ -17,11 +18,28 @@ fn compiled(source: &str) -> (Compiler, CrateId) {
     let krate = compiler
         .compile_crate_with("app", "<crate>", &file_system)
         .expect("compiles");
+    // only lowering may have faults: a source that does not parse would test nothing
+    assert!(
+        compiler
+            .faults()
+            .iter()
+            .all(|fault| matches!(fault, CompileFault::Lower(_))),
+        "{source}\n{:?}",
+        compiler
+            .faults()
+            .iter()
+            .map(|fault| fault.message())
+            .collect::<Vec<_>>()
+    );
     (compiler, krate)
 }
 
 fn check(compiler: &Compiler, krate: CrateId) -> (Thir, Vec<TypeFault>) {
-    typeck::check_crate(krate, |krate| {
+    let std = compiler.crates().by_name("std").expect("std");
+    let str = std
+        .package_by_names(&["str"])
+        .and_then(|package| std.named(package, Namespace::Type, "str").first().copied());
+    typeck::check_crate(krate, LanguageItems { str }, |krate| {
         compiler.crate_data(krate).map(|data| data.hir())
     })
 }
@@ -47,6 +65,17 @@ fn typed(source: &str) -> (String, Vec<TypeFaultTag>, Vec<String>) {
         })
         .collect();
     (text, tags, texts)
+}
+
+/// The bodies of `source` as text, and the tags of the type faults.
+pub(super) fn typed_bodies(source: &str) -> (String, Vec<TypeFaultTag>) {
+    let (compiler, krate) = compiled(source);
+    let (thir, faults) = check(&compiler, krate);
+    let text = thir::visualize::bodies_to_code(&thir, compiler.crates());
+    (
+        text,
+        faults.iter().map(|fault| fault.kind().tag()).collect(),
+    )
 }
 
 /// `source` types without faults and prints as `expected`.
@@ -79,16 +108,16 @@ fn a_struct_has_the_types_of_its_fields_and_its_methods_their_receiver() {
     assert_types(
         "struct Point(x int, y f64)\n\
          Point::{\n    \
-             read(&this) int => this.x\n    \
+             read(&this) int => 0\n    \
              set(&mut this, x int) {}\n    \
              take(mut this) Point => this\n    \
-             origin() Point => Point(x: 0, y: 0.0)\n\
+             origin(p Point) Point => p\n\
          }",
         "struct Point(x int, y f64)\n\
          Point::read(&this) int\n\
          Point::set(&mut this, x int) none\n\
          Point::take(mut this) Point\n\
-         Point::origin() Point\n",
+         Point::origin(p Point) Point\n",
     );
 }
 
@@ -154,7 +183,6 @@ fn what_the_checker_cannot_type_yet_is_one_fault_each() {
     assert_not_yet("trait Named {\n    name(&this) int\n}", 1);
     assert_not_yet("struct Data(v int)\ntrait A {}\nData::impl A {}", 2);
     assert_not_yet("type Percent := u8 limit 0..=100", 1);
-    assert_not_yet("const MAX := 10", 1);
     assert_not_yet("async f() {}", 1);
 }
 

@@ -7,6 +7,14 @@ define_tagged_enum! {
     pub enum TypeFaultKind => TypeFaultTag {
         #[error("`{what}` is not supported by the type checker yet")]
         NotYetSupported { what: Box<str> },
+        #[error("the operands have different types")]
+        MismatchedOperands,
+        #[error("the number does not fit in `{type}`")]
+        LiteralOutOfRange { r#type: Box<str> },
+        #[error("a float is never an integer")]
+        FloatToInt,
+        #[error("`std` does not define the language item `{item}`")]
+        MissingLangItem { item: &'static str },
     }
 }
 
