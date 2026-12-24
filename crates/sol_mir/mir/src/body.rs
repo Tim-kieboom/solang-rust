@@ -1,0 +1,245 @@
+//! A body: its locals and its basic blocks.
+
+use ast::{BinaryOperatorKind, Mutable, UnaryOperatorKind};
+use collect::DefId;
+use thir::TypeId;
+use utils::{
+    collections::{array::Arr, id_arena::IdArena},
+    impl_sol_ids,
+    span::Span,
+};
+use vocab::{Ident, Literal};
+
+impl_sol_ids!(LocalId, BlockId);
+
+#[derive(Debug, Clone)]
+pub struct Local {
+    /// what the source calls it; `None` for the return value and temporaries
+    pub name: Option<Ident>,
+    pub mutable: Mutable,
+    pub r#type: TypeId,
+}
+
+/// Memory a value is in: a local, then fields and dereferences from it.
+#[derive(Debug, Clone)]
+pub struct Place {
+    pub local: LocalId,
+    pub projections: Vec<Projection>,
+}
+
+impl Place {
+    pub fn local(local: LocalId) -> Self {
+        Self {
+            local,
+            projections: Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub enum Projection {
+    Field { index: usize, name: Ident },
+    Dereference,
+}
+
+#[derive(Debug, Clone)]
+pub struct Constant {
+    pub kind: ConstantKind,
+    pub r#type: TypeId,
+}
+
+#[derive(Debug, Clone)]
+pub enum ConstantKind {
+    /// `()`
+    Unit,
+    Literal(Literal),
+}
+
+/// A value that is read. Every value of slice 1 is copied; moves come with ownership (slice 3).
+#[derive(Debug, Clone)]
+pub enum Operand {
+    Copy(Place),
+    Constant(Constant),
+}
+
+/// How a value is computed. Operators are the built in ones: an operator of a trait is a call.
+#[derive(Debug, Clone)]
+pub enum Rvalue {
+    Use(Operand),
+    Unary {
+        operator: UnaryOperatorKind,
+        operand: Operand,
+    },
+    Binary {
+        operator: BinaryOperatorKind,
+        left: Operand,
+        right: Operand,
+    },
+    /// whether `left operator right` overflows the type of its operands
+    Overflows {
+        operator: BinaryOperatorKind,
+        left: Operand,
+        right: Operand,
+    },
+    /// whether `-operand` overflows the type of `operand`
+    NegationOverflows(Operand),
+    Reference {
+        mutable: Mutable,
+        place: Place,
+    },
+    /// a struct value, with its fields in declaration order
+    Aggregate {
+        r#struct: DefId,
+        fields: Arr<Operand>,
+    },
+}
+
+/// `place = value`
+#[derive(Debug, Clone)]
+pub struct Statement {
+    pub place: Place,
+    pub value: Rvalue,
+    pub span: Span,
+}
+
+/// Where a panic goes from a terminator that can have one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unwind {
+    /// on to the caller: there is nothing to clean up here
+    Continue,
+    Cleanup(BlockId),
+}
+
+/// What an [`TerminatorKind::Assert`] panics with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AssertKind {
+    Overflow,
+    DivideByZero,
+    ShiftOverflow,
+}
+
+#[derive(Debug, Clone)]
+pub struct SwitchCase {
+    pub value: Literal,
+    pub target: BlockId,
+}
+
+#[derive(Debug, Clone)]
+pub enum TerminatorKind {
+    Goto(BlockId),
+    Switch {
+        value: Operand,
+        /// the type of `value` and of the cases
+        r#type: TypeId,
+        cases: Arr<SwitchCase>,
+        otherwise: BlockId,
+    },
+    Call {
+        function: DefId,
+        arguments: Arr<Operand>,
+        destination: Place,
+        /// `None` when the function never returns
+        target: Option<BlockId>,
+        unwind: Unwind,
+    },
+    /// goes on when `condition` is `expected`, panics otherwise
+    Assert {
+        condition: Operand,
+        expected: bool,
+        kind: AssertKind,
+        target: BlockId,
+        unwind: Unwind,
+    },
+    Drop {
+        place: Place,
+        target: BlockId,
+        unwind: Unwind,
+    },
+    Return,
+    /// goes on unwinding after the cleanup of a panic
+    Resume,
+    Unreachable,
+}
+
+#[derive(Debug, Clone)]
+pub struct Terminator {
+    pub kind: TerminatorKind,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct BasicBlock {
+    pub statements: Vec<Statement>,
+    /// `None` until the block is finished
+    pub terminator: Option<Terminator>,
+}
+
+/// The first local is the return value and the parameters follow it; the first block is the entry.
+#[derive(Debug, Clone)]
+pub struct Body {
+    locals: IdArena<LocalId, Local>,
+    blocks: IdArena<BlockId, BasicBlock>,
+    return_local: LocalId,
+    parameters: Vec<LocalId>,
+}
+
+impl Body {
+    pub fn new(return_type: TypeId) -> Self {
+        let mut locals = IdArena::new();
+        let return_local = locals.alloc(Local {
+            name: None,
+            mutable: Mutable::Immut,
+            r#type: return_type,
+        });
+        Self {
+            locals,
+            blocks: IdArena::new(),
+            return_local,
+            parameters: Vec::new(),
+        }
+    }
+
+    pub fn return_local(&self) -> LocalId {
+        self.return_local
+    }
+
+    /// The parameters, `this` first, in order.
+    pub fn parameters(&self) -> &[LocalId] {
+        &self.parameters
+    }
+
+    /// Parameters are added before any other local.
+    pub fn alloc_parameter(&mut self, local: Local) -> LocalId {
+        let id = self.locals.alloc(local);
+        self.parameters.push(id);
+        id
+    }
+
+    pub fn alloc_local(&mut self, local: Local) -> LocalId {
+        self.locals.alloc(local)
+    }
+
+    pub fn alloc_block(&mut self) -> BlockId {
+        self.blocks.alloc(BasicBlock::default())
+    }
+
+    pub fn local(&self, id: LocalId) -> &Local {
+        self.locals.force_get(id)
+    }
+
+    pub fn locals(&self) -> impl Iterator<Item = (LocalId, &Local)> {
+        self.locals.iter()
+    }
+
+    pub fn block(&self, id: BlockId) -> &BasicBlock {
+        self.blocks.force_get(id)
+    }
+
+    pub fn block_mut(&mut self, id: BlockId) -> &mut BasicBlock {
+        self.blocks.force_get_mut(id)
+    }
+
+    pub fn blocks(&self) -> impl Iterator<Item = (BlockId, &BasicBlock)> {
+        self.blocks.iter()
+    }
+}

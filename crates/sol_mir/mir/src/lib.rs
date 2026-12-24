@@ -1,0 +1,52 @@
+//! The MIR: each body as a control flow graph of basic blocks over places, which the interpreter runs and
+//! LLVM is made from (pipeline plan, "Pipeline"). Types are those of the THIR.
+
+mod body;
+pub mod visualize;
+
+use std::collections::BTreeMap;
+
+use ast::CrateId;
+use collect::DefId;
+use thir::TypeTable;
+
+pub use body::*;
+
+/// The lowered bodies of one crate, in definition order.
+#[derive(Debug, Clone)]
+pub struct Mir {
+    krate: CrateId,
+    types: TypeTable,
+    bodies: BTreeMap<DefId, Body>,
+}
+
+impl Mir {
+    /// `types` are those of the crate's THIR, which the bodies name.
+    pub fn new(krate: CrateId, types: TypeTable) -> Self {
+        Self {
+            krate,
+            types,
+            bodies: BTreeMap::new(),
+        }
+    }
+
+    pub fn krate(&self) -> CrateId {
+        self.krate
+    }
+
+    pub fn types(&self) -> &TypeTable {
+        &self.types
+    }
+
+    pub fn insert_body(&mut self, def: DefId, body: Body) {
+        self.bodies.insert(def, body);
+    }
+
+    pub fn body(&self, def: DefId) -> Option<&Body> {
+        self.bodies.get(&def)
+    }
+
+    pub fn bodies(&self) -> impl Iterator<Item = (DefId, &Body)> {
+        self.bodies.iter().map(|(def, body)| (*def, body))
+    }
+}

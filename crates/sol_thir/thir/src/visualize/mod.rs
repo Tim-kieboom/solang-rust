@@ -73,10 +73,7 @@ impl Printer<'_> {
     }
 
     fn name(&mut self, def: DefId) {
-        match self.crates.definition(def) {
-            Some(definition) => self.writer.write(definition.name()),
-            None => self.write("<missing definition>"),
-        }
+        write_name(&mut self.writer, self.crates, def);
     }
 
     /// The name of the parameter or field at `position` of `def`.
@@ -174,43 +171,57 @@ impl Printer<'_> {
     }
 
     fn ty(&mut self, id: TypeId) {
-        let types = self.types;
-        match types.get(id) {
-            Type::Primitive(primitive) => self.write(primitive.as_str()),
-            Type::Named(def) => self.name(*def),
-            Type::Reference { mutable, inner } => {
-                self.write(if mutable.is_mut() { "&mut " } else { "&" });
-                self.ty(*inner);
-            }
-            Type::Pointer(inner) => {
-                self.write("*");
-                self.ty(*inner);
-            }
-            Type::Tuple(items) => {
-                self.write("(");
-                for (index, item) in items.iter().enumerate() {
-                    self.separator(index);
-                    self.ty(*item);
-                }
-                self.write(")");
-            }
-            Type::Array { kind, element } => {
-                self.array_kind(*kind);
-                self.ty(*element);
-            }
-            Type::Error => self.write("<error>"),
-        }
+        write_type(&mut self.writer, self.types, self.crates, id);
     }
+}
 
-    fn array_kind(&mut self, kind: ArrayKind) {
-        match kind {
-            ArrayKind::Fixed(length) => self.writer.write_fmt(format_args!("[{length}]")),
-            ArrayKind::Inferred => self.write("[_]"),
-            ArrayKind::NoLen => self.write("[]"),
-            ArrayKind::RefSlice => self.write("[&]"),
-            ArrayKind::MutRefSlice => self.write("[&mut]"),
-            ArrayKind::Dynamic => self.write("[dyn]"),
-            ArrayKind::Unsized => self.write("[..]"),
+/// The type `id` of `types` in sol syntax. The printer of the MIR writes types with it too.
+pub fn write_type(writer: &mut Writer, types: &TypeTable, crates: &Crates, id: TypeId) {
+    match types.get(id) {
+        Type::Primitive(primitive) => writer.write(primitive.as_str()),
+        Type::Named(def) => write_name(writer, crates, *def),
+        Type::Reference { mutable, inner } => {
+            writer.write(if mutable.is_mut() { "&mut " } else { "&" });
+            write_type(writer, types, crates, *inner);
         }
+        Type::Pointer(inner) => {
+            writer.write("*");
+            write_type(writer, types, crates, *inner);
+        }
+        Type::Tuple(items) => {
+            writer.write("(");
+            for (index, item) in items.iter().enumerate() {
+                if index != 0 {
+                    writer.write(", ");
+                }
+                write_type(writer, types, crates, *item);
+            }
+            writer.write(")");
+        }
+        Type::Array { kind, element } => {
+            write_array_kind(writer, *kind);
+            write_type(writer, types, crates, *element);
+        }
+        Type::Error => writer.write("<error>"),
+    }
+}
+
+/// What the definition `def` is called.
+pub fn write_name(writer: &mut Writer, crates: &Crates, def: DefId) {
+    match crates.definition(def) {
+        Some(definition) => writer.write(definition.name()),
+        None => writer.write("<missing definition>"),
+    }
+}
+
+fn write_array_kind(writer: &mut Writer, kind: ArrayKind) {
+    match kind {
+        ArrayKind::Fixed(length) => writer.write_fmt(format_args!("[{length}]")),
+        ArrayKind::Inferred => writer.write("[_]"),
+        ArrayKind::NoLen => writer.write("[]"),
+        ArrayKind::RefSlice => writer.write("[&]"),
+        ArrayKind::MutRefSlice => writer.write("[&mut]"),
+        ArrayKind::Dynamic => writer.write("[dyn]"),
+        ArrayKind::Unsized => writer.write("[..]"),
     }
 }

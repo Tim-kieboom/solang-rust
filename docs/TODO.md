@@ -28,7 +28,13 @@ Each slice ends with a running program and tests. The parser grows when a slice 
 
   Left of this item: `UntypedReceiver`, `UntypedGenerator` and `UntypedEmptyArray` (no case reaches them yet).
 - [ ] **A default value cannot use an earlier parameter** (GRAMMAR 5.38 allows it): lowering gives a default body no parameters in scope, so the name is `UnknownName`.
-- [ ] Lower to MIR, layout
+- [ ] Lower THIR to MIR. Crates `crates/sol_mir/{mir,builder}`; MIR is generic-ready but slice 1 lowers only what typeck types, so every value is copied and nothing is dropped (moves and drop elaboration are slice 3). A body with an `Error` node is not lowered. One commit per step:
+  1. the model and its printer: locals (`_0` is the return value), places (a local, then fields and dereferences), operands, rvalues, basic blocks; terminators `goto`, `switch`, `call`, `assert`, `return`, `unreachable`, `drop`, `resume`. `call`, `assert` and `drop` have an unwind edge from the start (built: `mir::Mir` and `mir::visualize`)
+  2. straight-line bodies: literals, locals, `:=`, operators, assignment and compound assignment, calls, and the `assert`s for overflow and division by zero (GRAMMAR 5.15); run by the `Compiler`, printed by the tester to `visualize/mir.solc`
+  3. control flow: `if`, loops, `break` with a value, `continue`, `return`, `never`, the short circuit of `&&` and `||`
+  4. `match` on literals: ranges, or-patterns, bindings, guards
+  5. structs: literals with defaults and `..base`, fields, methods with their `&this`, default values of parameters
+- [ ] Layout with a `Target` (64-bit and 32-bit, little-endian)
 - [ ] The interpreter with the `write` host function; prelude `println` and `printInt` in sol; builtin `Ptr<u8>`
 - [ ] `extern "C"` blocks in the parser
 - [ ] Tests: fizzbuzz output; rejected programs (unknown name, mismatched operands, wrong argument count) by fault kind
@@ -100,6 +106,7 @@ Add them here as they come up; each one leaves as an O-decision in GRAMMAR.md (a
 - GRAMMAR names no fault for assigning to a local that is not `mut` (`x := 1` then `x = 2`). Typeck reports `NotYetSupported` until it has a name (proposal: `AssignToImmutable`).
 - GRAMMAR 5.24 says a literal "takes the type the context expects", and a float literal "the expected float type". May an integer literal be a float (`x f64 := 1`)? Typeck reports `NotYetSupported`.
 - The parser reports an out-of-range literal as `IntegerOutOfRange`; GRAMMAR 5.24 names it `LiteralOutOfRange` (typeck uses that name). One of the two has to change.
+- GRAMMAR 5.38 does not say when the default of an omitted parameter is evaluated among the written arguments (`f(c: g())` with `a int = h()`): after all of them, in declaration order? MIR step 5 needs it. (5.7 already says `..base` comes after the listed fields.)
 - **Formatter and sinks (decided with the user, not yet in GRAMMAR or PRELUDE.md).** One formatting path for strings, files and the console:
   - `pub type FmtError := distinct none` only means "stop"; anyone may construct it. The sink keeps its own real error.
   - `pub trait Sink { write(&mut this, text &str) Res<none, FmtError> }`, `pub struct Formatter&(sink &mut dyn Sink)` (one concrete type), `Display` and `Debug` have `fmt(&this, f &mut Formatter) Res<none, FmtError>`.

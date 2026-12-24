@@ -10,6 +10,7 @@ members = [
     "crates/sol_ast/*",
     "crates/sol_hir/*",
     "crates/sol_thir/*",
+    "crates/sol_mir/*",
 ]
 default-members = ["crates/tester"]
  
