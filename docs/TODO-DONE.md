@@ -5,6 +5,7 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 ## Implementation
 
 ### Slice 1: fizzbuzz (started early)
+- 2026-12-24 `c6f610e` The interpreter (`crates/sol_mir/interpreter`; steps `91b4434`, `cae6441`, `33376aa`, `b53a600` with the casts of `b991e9b`, `c24a941`): numbers, structs, references and text in byte-addressed memory, calls into `std`, `extern "C"` blocks and host functions, the C types of `std.ffi`, `println` and `printInt`, and the tester runs `main`, so fizzbuzz runs. What is left stays in TODO
 - 2026-12-24 `6d1ec6b` Layout with a `Target` (`crates/sol_mir/layout`; steps `782fd61`, `00714c9`, `6929bb6`, `36343d9`): size, alignment and field offsets on 64-bit and 32-bit, fields of structs and tuples reordered largest alignment first, `InfiniteSize`, printed to `visualize/layout.solc`. Enums and what else is left stay in TODO
 - 2026-12-24 `7e4a8a3` The HIR printer (`hir::visualize`): the desugared tree with a `// desugared: ..` comment on desugared lines
 - 2026-12-24 `75d2c54` The HIR model (`crates/sol_hir/hir`): resolved paths, types, patterns, expressions, item signatures, body arenas, the per-crate store
