@@ -135,6 +135,157 @@ where
         matches!(looked_up, Ok(Some(Res::Definition(def))) if def == r#trait)
     }
 
+    /// The trait or impl around what is typed.
+    fn surrounding(&self) -> Option<Container<'a>> {
+        let (def, _) = self.scope.last()?;
+        self.container(*def)
+            .or_else(|| match &self.item_of(*def)?.kind {
+                ItemKind::Trait(_) => Some(Container::Trait(*def)),
+                ItemKind::Implementation(implementation) => {
+                    Some(Container::Implementation(*def, implementation))
+                }
+                _ => None,
+            })
+    }
+
+    /// `This.Name`, or `T.Name` for a type parameter: an associated type of one of its traits.
+    pub(crate) fn associated_type(
+        &mut self,
+        path: &hir::Path,
+        name: &Ident,
+        this: Option<TypeId>,
+    ) -> TypeId {
+        let (base, traits) = match path.resolution {
+            Resolution::Generic { owner, index } => {
+                let mut head = path.clone();
+                head.tail = Arr::new();
+                let written = hir::Type::new(TypeKind::Path(head), path.span);
+                let base = self.lower_type(&written, this);
+                let traits = self
+                    .item_of(owner)
+                    .and_then(|item| match &item.kind {
+                        ItemKind::Function(function) => Some(&function.generics),
+                        ItemKind::Implementation(implementation) => Some(&implementation.generics),
+                        _ => None,
+                    })
+                    .and_then(|generics| generics.parameters.get(index as usize))
+                    .map(|parameter| self.bounds_of(&parameter.bounds).traits.to_vec())
+                    .unwrap_or_default();
+                (base, traits)
+            }
+            _ => {
+                let Some(this) = this else {
+                    return self.unsupported_type("an associated type here", path.span);
+                };
+                let traits = match self.surrounding() {
+                    Some(Container::Trait(r#trait)) => vec![r#trait],
+                    Some(Container::Implementation(_, implementation)) => implementation
+                        .traits
+                        .iter()
+                        .filter_map(|written| self.trait_of(written).map(|(def, _)| def))
+                        .collect(),
+                    None => Vec::new(),
+                };
+                (this, traits)
+            }
+        };
+        if base == TypeId::ERROR {
+            return TypeId::ERROR;
+        }
+
+        let found: Vec<DefId> = self
+            .with_supertraits(&traits)
+            .into_iter()
+            .filter_map(|r#trait| match &self.item_of(r#trait)?.kind {
+                ItemKind::Trait(declaration) => declaration
+                    .associated_types
+                    .iter()
+                    .find(|associated| associated.name.as_str() == name.as_str()),
+                _ => None,
+            })
+            .map(|associated| associated.def)
+            .collect();
+        match *found {
+            [associated] => {
+                let r#type = self.thir.intern(Type::Associated { base, associated });
+                self.normalize(r#type)
+            }
+            [] => {
+                let name = name.as_str().into();
+                self.report(TypeFaultKind::UnknownItem { name }, path.span);
+                TypeId::ERROR
+            }
+            _ => self.unsupported_type("an associated type that two traits declare", path.span),
+        }
+    }
+
+    /// `r#type`, when it is an associated type of a type that an impl is for, as what the impl gives.
+    pub(crate) fn normalize(&mut self, r#type: TypeId) -> TypeId {
+        // one that is given in terms of itself
+        const DEPTH_LIMIT: usize = 32;
+        let Type::Associated { base, associated } = self.thir.types().get(r#type) else {
+            return r#type;
+        };
+        let (base, associated) = (*base, *associated);
+        if matches!(self.thir.types().get(base), Type::Parameter { .. })
+            || self.normalizing >= DEPTH_LIMIT
+        {
+            return r#type;
+        }
+        let Some(name) = self.definition(associated).map(|it| it.name().to_string()) else {
+            return r#type;
+        };
+        let r#trait = self.definition(associated).and_then(|it| it.parent());
+
+        for (def, implementation) in self.implementations() {
+            let of_trait = implementation
+                .traits
+                .iter()
+                .any(|written| self.trait_of(written).map(|(it, _)| it) == r#trait);
+            let Some(given) = implementation
+                .associated_types
+                .iter()
+                .find(|given| given.name.as_str() == name)
+                .filter(|_| of_trait)
+            else {
+                continue;
+            };
+            let pattern = self.implemented_type(def, implementation);
+            let mut bound = Vec::new();
+            if !self.matches(pattern, base, &mut bound) {
+                continue;
+            }
+            self.normalizing += 1;
+            let given = self.given_type(def, implementation, &given.r#type, pattern);
+            let mut arguments = vec![TypeId::ERROR; implementation.generics.parameters.len()];
+            for (index, argument) in bound {
+                if let Some(slot) = arguments.get_mut(index as usize) {
+                    *slot = argument;
+                }
+            }
+            let given = self.substitute(given, &arguments);
+            self.normalizing -= 1;
+            return given;
+        }
+        r#type
+    }
+
+    /// The type an impl for `receiver` writes for an associated type. Its faults are reported at the impl.
+    fn given_type(
+        &mut self,
+        def: DefId,
+        implementation: &hir::Implementation,
+        written: &hir::Type,
+        receiver: TypeId,
+    ) -> TypeId {
+        let reported = self.faults.len();
+        let scope = vec![(def, names_of(&implementation.generics))];
+        let given =
+            self.with_parameters(scope, |checker| checker.lower_type(written, Some(receiver)));
+        self.faults.truncate(reported);
+        given
+    }
+
     /// `traits` and their supertraits, each once.
     fn with_supertraits(&self, traits: &[DefId]) -> Vec<DefId> {
         let mut found = traits.to_vec();
@@ -305,6 +456,14 @@ where
             );
             return;
         }
+        for associated in &*declaration.associated_types {
+            if let Some(default) = &associated.default {
+                self.report(TypeFaultKind::AssocTypeDefault, default.span);
+            }
+            if let Some(bound) = associated.bounds.first() {
+                self.unsupported::<()>("a bound on an associated type", bound.span);
+            }
+        }
         for method in &*declaration.methods {
             self.member_item(*method);
         }
@@ -317,9 +476,6 @@ where
         implementation: &'a hir::Implementation,
         span: Span,
     ) {
-        if !implementation.associated_types.is_empty() {
-            self.unsupported::<()>("an associated type", span);
-        }
         let scope = vec![(def, names_of(&implementation.generics))];
         let receiver = self.with_parameters(scope, |checker| {
             checker
@@ -362,10 +518,12 @@ where
             self.overlap(def, r#trait, receiver, span);
             self.implemented(implementation, declaration, receiver, span);
         }
+        let associated_types = self.associated_types(def, implementation, &traits, receiver, span);
         self.thir.insert_implementation(thir::Implementation {
             receiver,
             parameters: implementation.generics.parameters.len(),
             methods: Arr::from_vec(methods),
+            associated_types: Arr::from_vec(associated_types),
         });
         // a member that no trait has
         if traits.len() == implementation.traits.len() {
@@ -384,6 +542,56 @@ where
                 }
             }
         }
+    }
+
+    /// The associated types of an impl: each that its traits declare, and no other.
+    fn associated_types(
+        &mut self,
+        def: DefId,
+        implementation: &hir::Implementation,
+        traits: &[(DefId, &hir::Trait)],
+        receiver: TypeId,
+        span: Span,
+    ) -> Vec<(DefId, TypeId)> {
+        let mut given = Vec::new();
+        for written in &*implementation.associated_types {
+            let scope = vec![(def, names_of(&implementation.generics))];
+            let r#type = self.with_parameters(scope, |checker| {
+                checker.lower_type(&written.r#type, Some(receiver))
+            });
+            let declared = traits.iter().find_map(|(_, declaration)| {
+                declaration
+                    .associated_types
+                    .iter()
+                    .find(|associated| associated.name.as_str() == written.name.as_str())
+            });
+            match declared {
+                Some(declared) => given.push((declared.def, r#type)),
+                None => {
+                    let what = format!(
+                        "an associated type that is not of the trait (GRAMMAR has no fault name for it): `{}`",
+                        written.name.as_str()
+                    );
+                    self.unsupported::<()>(&what, span);
+                }
+            }
+        }
+        for (_, declaration) in traits {
+            for declared in &*declaration.associated_types {
+                let found = implementation
+                    .associated_types
+                    .iter()
+                    .any(|written| written.name.as_str() == declared.name.as_str());
+                if !found {
+                    let what = format!(
+                        "an impl without an associated type of its trait (GRAMMAR has no fault name for it): `{}`",
+                        declared.name.as_str()
+                    );
+                    self.unsupported::<()>(&what, span);
+                }
+            }
+        }
+        given
     }
 
     /// The trait or the type has to be of this crate (GRAMMAR 2.3).
@@ -531,7 +739,8 @@ where
             .into_iter()
             .map(|part| self.substitute(part, arguments))
             .collect();
-        self.thir.intern(shape.holding(parts))
+        let r#type = self.thir.intern(shape.holding(parts));
+        self.normalize(r#type)
     }
 
     /// A field and a method of one name is a fault (GRAMMAR 5.26).

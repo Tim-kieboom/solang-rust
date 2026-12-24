@@ -189,6 +189,12 @@ impl Walker<'_> {
                         declaration.visibility,
                         at,
                     );
+                    for associated in declaration.associated_types.iter() {
+                        let name = &associated.name;
+                        let place = at.with_span(name.span);
+                        let visibility = declaration.visibility;
+                        self.member(parent, MemberKind::AssociatedType, name, visibility, place);
+                    }
                     for method in declaration.methods.iter() {
                         let name = &method.signature.name;
                         let place = at.with_span(name.span);

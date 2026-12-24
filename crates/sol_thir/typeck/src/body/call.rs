@@ -395,8 +395,9 @@ where
                     .is_some_and(|parameter| parameter.default.is_some()),
             })
             .collect();
-        let result = self.instantiate(signature.return_type, &types);
         let arguments = self.arguments(&parameters, arguments, span);
+        // after the arguments, which decide what an associated type of the result is one of
+        let result = self.instantiate(signature.return_type, &types);
         let kind = ExpressionKind::Call {
             function,
             generics: Default::default(),

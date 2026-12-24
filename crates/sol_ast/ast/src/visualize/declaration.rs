@@ -278,15 +278,32 @@ impl Visualize<Visualizer<'_>> for TraitDeclaration {
             v.write(if index == 0 { ": " } else { " + " });
             v.ty(supertrait);
         }
-        if self.methods.is_empty() && self.laws.is_empty() {
+        if self.associated_types.is_empty() && self.methods.is_empty() && self.laws.is_empty() {
             v.write(" {}");
             return;
         }
 
         v.write(" ");
         v.braces(|v| {
-            for (index, method) in self.methods.iter().enumerate() {
+            for (index, associated) in self.associated_types.iter().enumerate() {
                 if index != 0 {
+                    v.newline();
+                }
+
+                v.write("type ");
+                v.write(associated.name.as_str());
+                for (index, bound) in associated.bounds.iter().enumerate() {
+                    v.write(if index == 0 { ": " } else { " + " });
+                    v.ty(bound);
+                }
+                if let Some(default) = &associated.default {
+                    v.write(" := ");
+                    v.ty(default);
+                }
+            }
+
+            for (index, method) in self.methods.iter().enumerate() {
+                if index != 0 || !self.associated_types.is_empty() {
                     v.newline();
                 }
 
@@ -300,7 +317,7 @@ impl Visualize<Visualizer<'_>> for TraitDeclaration {
             }
 
             for (index, law) in self.laws.iter().enumerate() {
-                if index != 0 || !self.methods.is_empty() {
+                if index != 0 || !self.methods.is_empty() || !self.associated_types.is_empty() {
                     v.newline();
                 }
 

@@ -31,6 +31,8 @@ pub(crate) enum Shape {
     RawPointer,
     Tuple,
     Array(ArrayKind),
+    /// an associated type, of the type it holds
+    Associated(DefId),
 }
 
 impl Shape {
@@ -46,6 +48,7 @@ impl Shape {
             Type::RawPointer(inner) => (Self::RawPointer, vec![*inner]),
             Type::Tuple(items) => (Self::Tuple, items.iter().copied().collect()),
             Type::Array { kind, element } => (Self::Array(*kind), vec![*element]),
+            Type::Associated { base, associated } => (Self::Associated(*associated), vec![*base]),
         })
     }
 
@@ -67,6 +70,10 @@ impl Shape {
             Self::Array(kind) => Type::Array {
                 kind: *kind,
                 element: only(),
+            },
+            Self::Associated(associated) => Type::Associated {
+                base: only(),
+                associated: *associated,
             },
         }
     }

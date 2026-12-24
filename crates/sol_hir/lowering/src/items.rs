@@ -287,6 +287,24 @@ impl Context<'_> {
         let generics = lowerer.generics_of(Vec::new(), &Arr::new(), &declaration.generics);
         let supertraits = lowerer.types(&declaration.supertraits);
         let outer = lowerer.generics.clone();
+        let mut lowered = Vec::new();
+        for associated in declaration.associated_types.iter() {
+            let bounds = lowerer.types(&associated.bounds);
+            let default = associated.default.as_ref().map(|it| lowerer.lower_type(it));
+            lowered.push((associated.name.clone(), bounds, default));
+        }
+        let associated_types: Vec<_> = lowered
+            .into_iter()
+            .filter_map(|(name, bounds, default)| {
+                let def = self.definition(viewer.file, name.span, name.as_str())?;
+                Some(hir::TraitAssociatedType {
+                    def,
+                    name,
+                    bounds,
+                    default,
+                })
+            })
+            .collect();
 
         let mut methods = Vec::new();
         for method in declaration.methods.iter() {
@@ -320,6 +338,7 @@ impl Context<'_> {
         .item(ItemKind::Trait(hir::Trait {
             generics,
             supertraits,
+            associated_types: Arr::from_vec(associated_types),
             methods: Arr::from_vec(methods),
             laws: Arr::new(),
         }));

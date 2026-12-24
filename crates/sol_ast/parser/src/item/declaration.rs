@@ -6,7 +6,7 @@ use crate::support::recover_statement;
 use ast::{
     AliasKind, EnumDeclaration, EnumVariant, GenericType, GenericTypeKind, Invariant,
     InvariantKind, Law, LifetimeParameter, PayloadItem, Spanned, StatementId, StatementKind,
-    StructDeclaration, StructField, TraitDeclaration, TraitMethod, TupleField,
+    StructDeclaration, StructField, TraitAssociatedType, TraitDeclaration, TraitMethod, TupleField,
     TypeAliasDeclaration, TypeNode, TypeNodeKind, UnionDeclaration, UnionVariant, VariantKind,
     ViewKind, Visibility,
 };
@@ -420,6 +420,7 @@ pub(crate) fn trait_declaration<'source, 'sinks, P: StatementHost<'source, 'sink
     };
     expect_symbol(parser.cursor(), Symbol::CurlyOpen)?;
 
+    let mut associated_types = vec![];
     let mut methods = vec![];
     let mut laws = vec![];
     let mut progress = Progress::new(parser.cursor());
@@ -433,6 +434,11 @@ pub(crate) fn trait_declaration<'source, 'sinks, P: StatementHost<'source, 'sink
         if at_law(parser.cursor()) {
             match law(parser) {
                 Ok(item) => laws.push(item),
+                Err(Abort) => recover_statement(parser.cursor(), Scope::Block, position),
+            }
+        } else if parser.cursor().at(&TokenKind::Keyword(Keyword::Type)) {
+            match trait_associated_type(parser) {
+                Ok(item) => associated_types.push(item),
                 Err(Abort) => recover_statement(parser.cursor(), Scope::Block, position),
             }
         } else {
@@ -455,6 +461,7 @@ pub(crate) fn trait_declaration<'source, 'sinks, P: StatementHost<'source, 'sink
         name,
         generics: Arr::from_vec(generics),
         supertraits,
+        associated_types: Arr::from_vec(associated_types),
         methods: Arr::from_vec(methods),
         laws: Arr::from_vec(laws),
     };
@@ -462,6 +469,30 @@ pub(crate) fn trait_declaration<'source, 'sinks, P: StatementHost<'source, 'sink
     let trait_ = Spanned::new(StatementKind::Trait(declaration), span);
     statements.push(parser.alloc_statement(trait_));
     Ok(())
+}
+
+/// `type Name [: bounds] [:= default]`, at the `type`.
+fn trait_associated_type<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
+    parser: &mut P,
+) -> AbortResult<TraitAssociatedType> {
+    parser.cursor().bump_keyword(Keyword::Type);
+    let name = expect_ident(parser.cursor())?;
+    let bounds = if parser.cursor().eat_symbol(Symbol::Colon) {
+        crate::ty::bounds(parser)?
+    } else {
+        Arr::new()
+    };
+    let default = if parser.cursor().eat_symbol(Symbol::Declare) {
+        Some(ty(parser)?)
+    } else {
+        None
+    };
+    finish_statement(parser.cursor())?;
+    Ok(TraitAssociatedType {
+        name,
+        bounds,
+        default,
+    })
 }
 
 /// `[vis] [mut(crate) | mut(this)] name type [= default]`

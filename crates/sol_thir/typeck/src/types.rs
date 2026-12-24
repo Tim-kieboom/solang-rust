@@ -98,7 +98,14 @@ where
             };
         }
         if !path.tail.is_empty() {
-            return self.unsupported_type("an associated type", path.span);
+            return match (path.resolution, &*path.tail) {
+                (Resolution::ThisType | Resolution::Generic { .. }, [segment])
+                    if path.generics.is_empty() && segment.generics.is_empty() =>
+                {
+                    self.associated_type(path, &segment.name, this)
+                }
+                _ => self.unsupported_type("an associated type of this", path.span),
+            };
         }
         if let Resolution::Definition(def) = path.resolution
             && let Some(expected) = self.parameter_count(def)

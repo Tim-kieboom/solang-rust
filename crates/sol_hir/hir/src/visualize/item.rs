@@ -259,8 +259,23 @@ impl Visualizer<'_> {
         }
         self.write(" ");
         self.braces(|v| {
-            for (index, method) in declaration.methods.iter().enumerate() {
+            for (index, associated) in declaration.associated_types.iter().enumerate() {
                 if index != 0 {
+                    v.newline();
+                }
+                v.write("type ");
+                v.write(associated.name.as_str());
+                for (index, bound) in associated.bounds.iter().enumerate() {
+                    v.write(if index == 0 { ": " } else { " + " });
+                    v.ty(bound);
+                }
+                if let Some(default) = &associated.default {
+                    v.write(" := ");
+                    v.ty(default);
+                }
+            }
+            for (index, method) in declaration.methods.iter().enumerate() {
+                if index != 0 || !declaration.associated_types.is_empty() {
                     v.newline();
                 }
                 v.member(*method, Outer::Block);

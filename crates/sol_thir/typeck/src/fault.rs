@@ -11,6 +11,8 @@ define_tagged_enum! {
         MissingTraitMethod { name: Box<str> },
         #[error("another impl of the trait is for this type too")]
         OverlappingImpl,
+        #[error("an associated type has no default")]
+        AssocTypeDefault,
         #[error("more than one trait in scope has a method `{name}` for this type")]
         AmbiguousMethod { name: Box<str> },
         #[error("`{name}` is a field of this type already")]

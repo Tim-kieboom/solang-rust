@@ -279,6 +279,33 @@ impl<'a> Builder<'a> {
         None
     }
 
+    /// The type that the impl for `base` gives for the associated type `associated`.
+    fn associated(&mut self, base: TypeId, associated: DefId, parent: Option<usize>) -> TypeId {
+        let sources = self.sources;
+        for source in sources {
+            for implementation in source.thir.implementations() {
+                let Some(&(_, given)) = implementation
+                    .associated_types
+                    .iter()
+                    .find(|(declared, _)| *declared == associated)
+                else {
+                    continue;
+                };
+                let mut found = vec![None; implementation.parameters];
+                let table = source.thir.types();
+                if !self.matches(table, implementation.receiver, base, &mut found) {
+                    continue;
+                }
+                let generics: Vec<_> = found
+                    .into_iter()
+                    .map(|argument| argument.unwrap_or(TypeId::ERROR))
+                    .collect();
+                return self.translate(table, given, &generics, parent);
+            }
+        }
+        TypeId::ERROR
+    }
+
     /// Whether `concrete`, a type of the program, is an instance of `pattern` of `table`, and what each type
     /// parameter of the pattern stands for then.
     fn matches(
@@ -367,6 +394,10 @@ impl<'a> Builder<'a> {
                     .get(*index as usize)
                     .copied()
                     .unwrap_or(TypeId::ERROR);
+            }
+            Type::Associated { base, associated } => {
+                let base = part(self, *base);
+                return self.associated(base, *associated, parent);
             }
             Type::Primitive(primitive) => Type::Primitive(*primitive),
             Type::Error => Type::Error,

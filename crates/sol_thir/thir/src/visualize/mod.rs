@@ -235,6 +235,14 @@ pub fn write_type(writer: &mut Writer, types: &TypeTable, crates: &Crates, id: T
             write_array_kind(writer, *kind);
             write_type(writer, types, crates, *element);
         }
+        Type::Associated { base, associated } => {
+            write_type(writer, types, crates, *base);
+            writer.write(".");
+            match crates.definition(*associated) {
+                Some(definition) => writer.write(definition.name()),
+                None => writer.write("<missing definition>"),
+            }
+        }
         Type::Error => writer.write("<error>"),
     }
 }

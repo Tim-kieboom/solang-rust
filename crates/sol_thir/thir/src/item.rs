@@ -60,6 +60,8 @@ pub struct Implementation {
     pub parameters: usize,
     /// each method of a trait that the impl writes, with the one it writes
     pub methods: Arr<(DefId, DefId)>,
+    /// each associated type of a trait that the impl gives, with the type, over the type parameters
+    pub associated_types: Arr<(DefId, TypeId)>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

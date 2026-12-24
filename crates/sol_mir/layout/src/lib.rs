@@ -96,7 +96,9 @@ impl<'a> Layouts<'a> {
                 self.named(*def, &arguments.iter().copied().collect::<Box<[_]>>())
             }
             // a parameter has no layout until it is replaced by an argument
-            Type::Parameter { .. } | Type::Error => Err(LayoutError::Unsupported),
+            Type::Parameter { .. } | Type::Associated { .. } | Type::Error => {
+                Err(LayoutError::Unsupported)
+            }
         }
     }
 

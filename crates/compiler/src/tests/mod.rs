@@ -1,3 +1,4 @@
+mod associated;
 mod bounds;
 mod compile;
 mod discover;

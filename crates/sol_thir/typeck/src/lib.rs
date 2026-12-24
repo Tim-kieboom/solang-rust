@@ -78,6 +78,7 @@ pub fn check_crate<'a>(
         aliases: HashMap::new(),
         scope: Vec::new(),
         bounds: Arr::new(),
+        normalizing: 0,
         faults: Vec::new(),
     };
     for item in checked {
@@ -107,6 +108,8 @@ where
     scope: Vec<(DefId, Arr<Ident>)>,
     /// what the type parameters of the body that is typed are bounded by
     bounds: Arr<thir::Bounds>,
+    /// how many associated types are being looked up inside one another
+    normalizing: usize,
     faults: Vec<TypeFault>,
 }
 

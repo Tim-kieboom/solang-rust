@@ -65,6 +65,21 @@ where
                 None => self.inference.known(TypeId::ERROR),
             };
         }
+        if let Type::Associated { base, associated } = types.get(r#type) {
+            let (base, associated) = (*base, *associated);
+            let base = self.instantiate(base, parameters);
+            // the impl is found by the type: while that is not decided the associated type stays as it is, which
+            // nothing fits
+            let Some(base) = self.inference.known_type(base) else {
+                return self.inference.known(r#type);
+            };
+            let r#type = self
+                .checker
+                .thir
+                .intern(Type::Associated { base, associated });
+            let r#type = self.checker.normalize(r#type);
+            return self.inference.known(r#type);
+        }
         let Some((shape, parts)) = Shape::of(types.get(r#type)) else {
             return self.inference.known(r#type);
         };

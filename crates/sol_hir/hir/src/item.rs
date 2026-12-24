@@ -184,9 +184,19 @@ pub struct NamedField {
 pub struct Trait {
     pub generics: Generics,
     pub supertraits: Arr<Type>,
+    pub associated_types: Arr<TraitAssociatedType>,
     /// the methods, each a definition of its own
     pub methods: Arr<DefId>,
     pub laws: Arr<Law>,
+}
+
+#[derive(Debug, Clone)]
+pub struct TraitAssociatedType {
+    /// its definition, a member of the trait
+    pub def: DefId,
+    pub name: Ident,
+    pub bounds: Arr<Type>,
+    pub default: Option<Type>,
 }
 
 #[derive(Debug, Clone)]

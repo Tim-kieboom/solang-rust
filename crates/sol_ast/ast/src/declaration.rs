@@ -137,8 +137,18 @@ pub struct TraitDeclaration {
     pub generics: Arr<Generic>,
     /// `trait Combine: Clone + Eq`
     pub supertraits: Arr<TypeNode>,
+    pub associated_types: Arr<TraitAssociatedType>,
     pub methods: Arr<TraitMethod>,
     pub laws: Arr<Law>,
+}
+
+/// `type Item`, `type Key: Clone`, in a trait.
+#[derive(Debug, Clone)]
+pub struct TraitAssociatedType {
+    pub name: Ident,
+    pub bounds: Arr<TypeNode>,
+    /// `:= int`
+    pub default: Option<TypeNode>,
 }
 
 #[derive(Debug, Clone)]

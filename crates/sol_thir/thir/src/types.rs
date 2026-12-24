@@ -33,6 +33,13 @@ pub enum Type {
         kind: ArrayKind,
         element: TypeId,
     },
+    /// `T.Item`, the associated type of a trait for a type that is not known yet. A program has none: the impl
+    /// gives the type.
+    Associated {
+        base: TypeId,
+        /// as the trait declares it
+        associated: DefId,
+    },
     /// the type is wrong or not supported; its fault is already reported
     Error,
 }

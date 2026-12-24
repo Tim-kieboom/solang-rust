@@ -63,9 +63,20 @@ trait Solid: Area {
     volume(&this) int => this.area() * 3
 }
 
+// each impl gives the associated type
+trait Shrink {
+    type Small
+    shrink(&this) This.Small
+}
+
+
 struct Square(side int)::{
     impl Solid {}
     impl Area area(&this) int => this.side * this.side
+    impl Shrink {
+        type Small := Line
+        shrink(&this) This.Small => Line(length: this.side)
+    }
 }
 
 struct Line(length int)::impl Area {
@@ -78,6 +89,8 @@ measure<T: Solid>(shape &T) int => shape.doubled() + shape.volume()
 
 // `impl Trait` is a type parameter without a name
 twice(shape impl Area) int => shape.doubled()
+
+shrunk<T: Shrink>(value &T) T.Small => value.shrink()
 
 pub main() {
     fizzBuzz(15)
@@ -106,5 +119,8 @@ pub main() {
     printInt(measure(&Square(side: 3)))
     println("")
     printInt(twice(Line(length: 7)))
+    println("")
+    small := shrunk(&Square(side: 5))
+    printInt(small.doubled())
     println("")
 }

@@ -631,6 +631,21 @@ fn traits_take_generics_and_supertraits() {
 }
 
 #[test]
+fn traits_declare_associated_types() {
+    let code = ok(
+        "trait Get {\n type Item\n type Key: Clone + Eq\n type Output := int\n get(&this) This.Item\n}",
+    );
+    for line in [
+        "type Item\n",
+        "type Key: Clone + Eq\n",
+        "type Output := int\n",
+        "get(&this) This.Item",
+    ] {
+        assert!(code.contains(line), "{line}\n{code}");
+    }
+}
+
+#[test]
 fn generators_print_back() {
     let code = ok(
         "f() {\n a := [for s in lex(x) => s.token]\n b := List.[for i, el in list => (i, el)]\n c := [dyn]&str.[for line.split(\",\")]\n d := []u8.[for _ in 3 => 0]\n e := [for 4]\n g := [for el in xs => [for y in el => y]]\n}",

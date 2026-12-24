@@ -52,6 +52,7 @@ impl TypeTable {
             Type::Pointer(inner) | Type::RawPointer(inner) => part(inner),
             Type::Tuple(items) => items.iter().any(part),
             Type::Array { element, .. } => part(element),
+            Type::Associated { base, .. } => part(base),
             Type::Primitive(_) | Type::Error => false,
         }
     }
