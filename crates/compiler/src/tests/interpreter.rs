@@ -462,13 +462,23 @@ fn a_symbol_the_host_does_not_have_ends_the_run() {
 
 #[test]
 fn a_host_function_declared_otherwise_is_not_called() {
-    assert!(matches!(
-        run_for(
-            PointerWidth::Bits64,
-            "extern \"C\" ( abs(x i64) i64 )\nf() i64 => abs(-1)"
-        ),
-        Err(RunError::NotSupported(_))
-    ));
+    assert_run(
+        "extern \"C\" ( abs(x i64) i64 )\nf() i64 => abs(-1)",
+        Err(RunError::ForeignSignature("abs".into())),
+    );
+}
+
+#[test]
+fn every_foreign_declaration_is_checked_before_anything_runs() {
+    // the pipeline plan: a symbol the host table lacks is a fault, whether or not it is called
+    assert_run(
+        "extern \"C\" ( nothing() )\nf() int => 1",
+        Err(RunError::UnknownSymbol("nothing".into())),
+    );
+    assert_run(
+        "extern \"C\" ( abs(x i32) i64 )\nf() int => 1",
+        Err(RunError::ForeignSignature("abs".into())),
+    );
 }
 
 #[test]

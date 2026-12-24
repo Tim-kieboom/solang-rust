@@ -75,12 +75,53 @@ impl<'a, 'o> Machine<'a, 'o> {
     }
 
     pub(crate) fn run(mut self, function: DefId) -> Result<Value, RunError> {
+        self.check_foreign()?;
         self.enter(function, &[], None)?;
         loop {
             if let Some(result) = self.step()? {
                 return Ok(result);
             }
         }
+    }
+
+    /// Every `extern "C"` declaration names a function of the host, with its signature.
+    fn check_foreign(&self) -> Result<(), RunError> {
+        for &unit in &self.program.crates {
+            for (_, item) in unit.items.items() {
+                if let Item::Function(signature) = item
+                    && let Some(foreign) = &signature.foreign
+                {
+                    self.check_signature(unit, signature, &foreign.symbol)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn check_signature(
+        &self,
+        unit: Unit<'a>,
+        signature: &Signature,
+        symbol: &str,
+    ) -> Result<(), RunError> {
+        let function = host::function(symbol)?;
+        let target = self.program.target;
+        let declared = signature.parameters.iter().map(|parameter| {
+            match unit.mir.types().get(parameter.r#type) {
+                Type::RawPointer(_) => Ok(host::Kind::BytePointer),
+                _ => self.kind_in(unit, parameter.r#type).map(host::Kind::Number),
+            }
+        });
+        let expected = function.parameters.iter().map(|parameter| match parameter {
+            host::Kind::Number(kind) => host::Kind::Number(target.fixed_width(*kind)),
+            host::Kind::BytePointer => host::Kind::BytePointer,
+        });
+        let declared = declared.collect::<Result<Vec<_>, _>>()?;
+        let result = self.kind_in(unit, signature.return_type)?;
+        if !expected.eq(declared) || result != target.fixed_width(function.result) {
+            return Err(RunError::ForeignSignature(symbol.into()));
+        }
+        Ok(())
     }
 
     /// Runs one block of the innermost call; `Some` once the first function returned.
@@ -253,30 +294,17 @@ impl<'a, 'o> Machine<'a, 'o> {
             return Err(RunError::NotSupported("a host call of a function of sol"));
         };
         let function = host::function(&foreign.symbol)?;
-        let mut parameters = Vec::with_capacity(arguments.len());
         let mut values = Vec::with_capacity(arguments.len());
         for argument in arguments {
             let r#type = self.operand_type(argument)?;
             if matches!(self.type_of(r#type)?, Type::RawPointer(_)) {
-                parameters.push(host::Kind::BytePointer);
                 let address = word(&self.operand(argument)?)?;
                 values.push(Value::Uint(address.into()));
             } else {
-                parameters.push(host::Kind::Number(self.kind(r#type)?));
                 values.push(self.value(argument)?);
             }
         }
         let result = self.kind(resume.destination.r#type)?;
-        let target = self.program.target;
-        let declared = function.parameters.iter().map(|parameter| match parameter {
-            host::Kind::Number(kind) => host::Kind::Number(target.fixed_width(*kind)),
-            host::Kind::BytePointer => host::Kind::BytePointer,
-        });
-        if !declared.eq(parameters) || result != target.fixed_width(function.result) {
-            return Err(RunError::NotSupported(
-                "a host function declared with another signature",
-            ));
-        }
 
         let (memory, statics) = (&self.memory, &self.statics);
         let bytes = |address, length| bytes_at(memory, statics, address, length);

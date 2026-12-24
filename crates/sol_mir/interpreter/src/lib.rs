@@ -51,6 +51,8 @@ pub enum RunError {
     NoBody(DefId),
     /// a foreign function whose symbol the host table lacks
     UnknownSymbol(Box<str>),
+    /// a foreign function declared with another signature than the host's
+    ForeignSignature(Box<str>),
     /// something the interpreter cannot run yet
     NotSupported(&'static str),
 }
