@@ -42,14 +42,45 @@ Each slice ends with a running program and tests. The parser grows when a slice 
   - pointers and slices: `Ptr` of anything but `u8`, the pointer methods, `Ptr<u8>.(&[N]u8)`, the base cast of `distinct` types other than `str`, `len()` of arrays that are not slices, `str::len`;
   - `this` in the default value of a method parameter.
 
-  Until traits work (slice 2) printing is temporary (decided with the user): `println(text &str)` and `printInt(value int)`, which ends no line; `println(value impl Display)` comes back then, and `print` and `eprintln` stay stubs. `printInt` writes one digit per call of itself with a `match` for the digit, not the `[20]u8` buffer of the pipeline plan, which would need arrays, indexing and integer conversions first.
+  Until traits work (slice 2) printing is temporary (decided with the user): `println(text &str)` and `printInt(value int)`, which ends no line; `println(value impl Display)`, `print` and `eprintln` come back with step 11 of slice 2. `printInt` writes one digit per call of itself with a `match` for the digit, not the `[20]u8` buffer of the pipeline plan, which would need arrays, indexing and integer conversions first.
 
-- [ ] **Code review 2, what is left** (`docs/review.md`): M3 (scopes and drops in the MIR) and Y3 (inference variables that hold structure), both before slice 2; Y4; the rest of I6 (`MissingMain` for a `main.sol` without any `main`, `MultipleMain`, `MainInLibrary`, checking a `Res<none, E>` result once it is typed, and the always-`Some` fields of `CrateData`); the findings under "Smaller"; and the tests it lists as missing.
+- [ ] **Code review 2, what is left** (`docs/review.md`): Y4 (with step 4 of slice 2 or before); the rest of I6 (`MissingMain` for a `main.sol` without any `main`, `MultipleMain`, `MainInLibrary`, checking a `Res<none, E>` result once it is typed, and the always-`Some` fields of `CrateData`); the findings under "Smaller"; and the tests it lists as missing.
 
 ### Slice 2: traits and operators
-- [ ] `impl` blocks, trait definitions with default bodies, generic parameters and bounds
-- [ ] Trait resolution; operators through impls (the builtin path stays as the fast path)
-- [ ] Associated types; generics with monomorphization
+One commit per step, each test-first and ending with a program that runs or is rejected by its fault. The finish: a generic `struct` and
+function, a trait with a default body implemented for a user type, `==`, `<`, `+` and `max` on that type, a call through `&dyn Trait`, and
+`println` of the type through its `Display`, run by the interpreter.
+Implicit impls (GRAMMAR 5.14) are slice 4, so a type here writes `impl PartialEq` itself.
+
+- [ ] **1. MIR scopes** (review 2, M3): `StorageLive` and `StorageDead`, a span on every local, and a first assignment told apart from a
+  later one, so that a local declared in a loop is not assigned twice. Drops and cleanup blocks stay in slice 3.
+- [ ] **2. Types that hold types** (review 2, Y3): type parameters and type arguments in `thir::Type`, inference variables inside structure,
+  and an occurs check. A literal stays undecided through `&`, `*` and fields (GRAMMAR 5.24: `x := 5`, `r := &x`, `y u8 := x`).
+- [ ] **3. Generic functions and structs without bounds:** the body is checked once against the parameters; arguments written `<..>` or
+  inferred (`SpacedGenericArgs` is the parser's). Also `?T` for a parameter, `Sized` by default.
+- [ ] **4. Monomorphization** (new crate `crates/sol_mir/mono`): from `main`, one concrete program with **one** type table for all crates, since
+  an instance of a `std` generic may name a type of the user. Layout and the interpreter read only that. `InstantiationTooDeep` at 128
+  (pipeline plan). This also covers calls into another crate that omit a default.
+- [ ] **5. Traits and impls:** trait items, `::impl`, the compact and stacked forms, default bodies, calls of methods of traits in scope.
+  `MissingTraitMethod`, `OverlappingImpl`, `AmbiguousMethod`, `FieldMethodClash`, `OrphanMethod` for impls.
+- [ ] **6. Bounds:** `<T: Trait>`, `where`, supertraits, methods called on a parameter, resolved to an impl at monomorphization. `impl Trait` as a parameter type is an
+  unnamed generic parameter with that bound, not `dyn` (GRAMMAR 3).
+- [ ] **7. Associated types:** `type Output`, `This.Output`, `type Output := ..` in an impl, `AssocTypeDefault`.
+- [ ] **8. Enums:** typed, laid out (the tag decided under "Layout, what is left"), constructed, matched by variant, `is`, and `?T` as the
+  enum it is, generic ones (`Res<T, E>`) included, and `?`. Needed here because the default bodies of `PartialOrd` are
+  `partialCmp(..) is Some(.Less)`, and `fmt` returns `Res`.
+- [ ] **9. Operators through impls:** `std.ops` with `Add` to `Shr`, `Neg`, `Not` and `*Assign`, bound by `#[operator]` (O143:
+  `OperatorOutsideStd`, `OperatorNotOnTraitMethod`, `UnknownOperator`, `DuplicateOperator`, `MissingLangItem`); impls for the primitives in
+  `std` with the builtin path kept as the fast one; `==`, `<` and the compound fallback (O54) on user types; `max` and `min` run.
+- [ ] **10. Trait objects** (GRAMMAR 5.18, decided with the user to be in this slice): `&dyn Trait` and `&mut dyn Trait`, coercion where the
+  expected type names it, upcasting to a supertrait, vtables in the MIR, layout and interpreter; `NotCallableOnDyn`, `NotObjectSafe`,
+  `UnspecifiedAssocType`, `UnsizedByValue`. `*dyn` and `Rc<dyn ..>` need a heap and are not in this slice.
+- [ ] **11. Printing through `Display`:** `Sink`, `Formatter` (a view struct, typed without borrow checking), `Display` impls for the
+  primitives and `&str` in `std`; `println(value impl Display)`, `print` and `eprintln` through a console sink (the host `write` takes
+  the error stream too). `printInt` goes. `toString`, `pad` and f-strings stay stubs: they build an owned `str`, which needs a heap.
+- [ ] **12. Cleanup:** `Ptr<T>` is the prelude's generic type, not a builtin; `str::len` in sol; methods on primitives.
+
+Not in this slice: `Deref`, `impl Trait` as a return type, implicit impls, `const` impls, `Index`, iterators and `for .. in`, closures.
 
 ### Slice 3: ownership
 - [ ] Moves, borrows and lifetimes on generic MIR: view types (O133, O138, O140), elision rule 4 (O135), reborrow coercion (O139)
@@ -89,6 +120,8 @@ Each slice ends with a running program and tests. The parser grows when a slice 
 - [ ] **std packages beyond the prelude** (docs/PRELUDE.md 8): drafted when a sample needs them.
 
 ## Design questions found while implementing
+
+- GRAMMAR names no fault for a wrong number of type arguments, a type argument that cannot be inferred, or a bound that is not met.
 
 Add them here as they come up; each one leaves as an O-decision in GRAMMAR.md (and moves to TODO-DONE.md).
 
