@@ -11,6 +11,8 @@ pub enum Shape {
     Struct(Box<[TypeId]>),
     /// the type a `distinct` type holds
     Distinct(TypeId),
+    /// the types of the fields of each variant
+    Enum(Box<[Box<[TypeId]>]>),
 }
 
 /// Where the shapes of the nominal types of one type table are.
@@ -29,6 +31,13 @@ impl Shapes for Thir {
         match self.shape(def)? {
             Item::Struct(structure) => Some(Shape::Struct(
                 structure.fields.iter().map(|field| field.r#type).collect(),
+            )),
+            Item::Enum(enumeration) => Some(Shape::Enum(
+                enumeration
+                    .variants
+                    .iter()
+                    .map(|variant| variant.fields.iter().map(|field| field.r#type).collect())
+                    .collect(),
             )),
             Item::Alias(alias) if alias.alias == AliasKind::Distinct => {
                 Some(Shape::Distinct(alias.r#type))

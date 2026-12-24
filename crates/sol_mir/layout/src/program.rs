@@ -106,10 +106,10 @@ pub fn lay_out_types(
     (found, faults)
 }
 
-/// Whether the item is a type of its own: a struct or a `distinct` type.
+/// Whether the item is a type of its own: a struct, an enum or a `distinct` type.
 pub(crate) fn is_nominal(item: &Item) -> bool {
     match item {
-        Item::Struct(_) => true,
+        Item::Struct(_) | Item::Enum(_) => true,
         Item::Alias(alias) => alias.alias == AliasKind::Distinct,
         Item::Function(_) | Item::Global(_) => false,
     }

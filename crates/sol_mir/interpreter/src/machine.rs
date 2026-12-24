@@ -338,6 +338,9 @@ impl<'a, 'o> Machine<'a, 'o> {
             slot = match projection {
                 Projection::Field { index, .. } => self.field(slot, *index)?,
                 Projection::Dereference => self.dereference(slot)?,
+                Projection::Variant { variant, index, .. } => {
+                    self.variant_field(slot, *variant, *index)?
+                }
             };
         }
         Ok(slot)
@@ -350,6 +353,22 @@ impl<'a, 'o> Machine<'a, 'o> {
         };
         let offset = self.layout(slot.r#type)?.offsets.get(index);
         let (Some(field), Some(offset)) = (fields.get(index), offset) else {
+            return Err(RunError::NotSupported("a field that is not there"));
+        };
+        Ok(Slot {
+            address: slot.address + offset,
+            r#type: *field,
+        })
+    }
+
+    /// The field of a variant of the enum in `slot`.
+    fn variant_field(&self, slot: Slot, variant: usize, index: usize) -> Result<Slot, RunError> {
+        let Some(Shape::Enum(variants)) = self.shape(slot.r#type) else {
+            return Err(RunError::NotSupported("a variant of this value"));
+        };
+        let offsets = self.layout(slot.r#type)?.variants.get(variant);
+        let field = variants.get(variant).and_then(|fields| fields.get(index));
+        let (Some(field), Some(offset)) = (field, offsets.and_then(|it| it.get(index))) else {
             return Err(RunError::NotSupported("a field that is not there"));
         };
         Ok(Slot {
@@ -494,6 +513,10 @@ impl<'a, 'o> Machine<'a, 'o> {
             Rvalue::Use(operand) => return self.operand(operand),
             Rvalue::Reference { place, .. } => return self.reference(place, r#type),
             Rvalue::Aggregate { fields, .. } => return self.aggregate(fields, r#type),
+            Rvalue::Variant {
+                variant, fields, ..
+            } => return self.variant(*variant, fields, r#type),
+            Rvalue::Tag(place) => return self.tag(place),
             // the length is the second word, after the address
             Rvalue::Length(slice) => {
                 let bytes = self.operand(slice)?;
@@ -571,6 +594,38 @@ impl<'a, 'o> Machine<'a, 'o> {
             let start = *offset as usize;
             bytes[start..start + value.len()].copy_from_slice(&value);
         }
+        Ok(bytes)
+    }
+
+    /// The variant `variant` of the enum `r#type`: its tag and then each field at its offset.
+    fn variant(
+        &mut self,
+        variant: usize,
+        fields: &[Operand],
+        r#type: TypeId,
+    ) -> Result<Vec<u8>, RunError> {
+        let layout = self.layout(r#type)?;
+        let Some(offsets) = layout.variants.get(variant) else {
+            return Err(RunError::NotSupported("a variant that is not there"));
+        };
+        let mut bytes = vec![0; layout.size as usize];
+        let tag = encode_word(variant as u64, layout.tag);
+        bytes[..tag.len()].copy_from_slice(&tag);
+        for (field, offset) in fields.iter().zip(offsets) {
+            let value = self.operand(field)?;
+            let start = *offset as usize;
+            bytes[start..start + value.len()].copy_from_slice(&value);
+        }
+        Ok(bytes)
+    }
+
+    /// Which variant the enum in `place` is, as the bytes of a `u32`.
+    fn tag(&mut self, place: &Place) -> Result<Vec<u8>, RunError> {
+        let slot = self.slot(place)?;
+        let size = self.layout(slot.r#type)?.tag;
+        // without a tag there is one variant, the first
+        let mut bytes = self.bytes(slot.address, size)?.to_vec();
+        bytes.resize(4, 0);
         Ok(bytes)
     }
 

@@ -8,6 +8,7 @@ mod flow;
 mod operator;
 mod pattern;
 mod place;
+mod variant;
 
 pub use fault::{BuildFault, BuildFaultKind, BuildFaultTag};
 use faults::Faultable;

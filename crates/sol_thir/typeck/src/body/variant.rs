@@ -1,0 +1,354 @@
+//! Enum values: making a variant, the pattern of one, `is` and `?`.
+
+use ast::IsKind;
+use thir::{Exit, ExpressionKind, PatternKind, TryExit, TryPayload, Type, TypeId};
+use utils::{collections::array::Arr, span::Span};
+
+use super::{BodyChecker, Typed, call::Parameter, pattern::Tested};
+use crate::{
+    TypeFaultKind,
+    enums::VariantName,
+    infer::{Shape, Variable},
+};
+
+impl<'a, F> BodyChecker<'_, 'a, F>
+where
+    F: Fn(ast::CrateId) -> Option<&'a hir::Hir>,
+{
+    /// `Shape.Empty`, `Shape.Circle(1)`, `Some(x)`
+    pub(super) fn variant(
+        &mut self,
+        named: VariantName,
+        arguments: &[hir::Argument],
+        span: Span,
+    ) -> Typed {
+        let Some(enumeration) = self.checker.enum_of(named.enumeration) else {
+            self.unsupported("a variant of this enum", span);
+            return self.unchecked_call(arguments, span);
+        };
+        let Some((position, variant)) = enumeration
+            .variants
+            .iter()
+            .enumerate()
+            .find(|(_, variant)| variant.name.as_str() == named.name)
+        else {
+            let name = named.name.as_str().into();
+            self.fault(TypeFaultKind::UnknownItem { name }, span);
+            return self.unchecked_call(arguments, span);
+        };
+        let variables = self.type_variables(enumeration.generics.len());
+        // fields with names are given by name
+        if variant
+            .fields
+            .iter()
+            .any(|field| !is_position(field.name.as_str()))
+        {
+            for argument in arguments.iter().filter(|argument| argument.name.is_none()) {
+                let value = self.source.expression(argument.value).span;
+                self.fault(TypeFaultKind::StructPositionalArg, value);
+            }
+        }
+        let parameters: Vec<_> = variant
+            .fields
+            .iter()
+            .map(|field| Parameter {
+                name: field.name.clone(),
+                r#type: self.instantiate(field.r#type, &variables),
+                has_default: false,
+            })
+            .collect();
+        let fields = self.arguments(&parameters, arguments, span);
+        let result = self.enum_type(named.enumeration, variables);
+        if !enumeration.generics.is_empty() {
+            self.variants.push((result, span));
+        }
+        let kind = ExpressionKind::Variant {
+            variant: position,
+            name: variant.name.clone(),
+            fields,
+        };
+        self.node(kind, span, result)
+    }
+
+    /// The type of the enum `def` with `arguments`.
+    fn enum_type(&mut self, def: collect::DefId, arguments: Vec<Variable>) -> Variable {
+        if arguments.is_empty() {
+            let r#type = self.checker.thir.intern(Type::named(def));
+            return self.inference.known(r#type);
+        }
+        self.inference.structure(Shape::Named(def), arguments)
+    }
+
+    pub(super) fn variant_pattern(
+        &mut self,
+        path: &hir::Path,
+        inferred: bool,
+        fields: Option<&hir::PatternFields>,
+        tested: &Tested,
+        span: Span,
+    ) -> PatternKind {
+        let named = if inferred {
+            // `.Some`: the enum is that of the value
+            self.inference
+                .named(tested.variable, self.checker.thir.types())
+                .zip(path.tail.last())
+                .map(|((enumeration, _), name)| VariantName {
+                    enumeration,
+                    name: name.name.as_str().to_string(),
+                })
+        } else {
+            self.checker.variant_named(path)
+        };
+        let found = named.and_then(|named| {
+            let enumeration = self.checker.enum_of(named.enumeration)?;
+            Some((named, enumeration))
+        });
+        let Some((named, enumeration)) = found else {
+            if !self.inference.is_error(tested.variable) {
+                self.unsupported("this pattern", span);
+            }
+            self.skip_fields(fields);
+            return PatternKind::Error;
+        };
+
+        let variables = self.type_variables(enumeration.generics.len());
+        let expected = self.enum_type(named.enumeration, variables.clone());
+        self.coerce(tested.variable, expected, span);
+        let Some((position, variant)) = enumeration
+            .variants
+            .iter()
+            .enumerate()
+            .find(|(_, variant)| variant.name.as_str() == named.name)
+        else {
+            let name = named.name.as_str().into();
+            self.fault(TypeFaultKind::UnknownItem { name }, span);
+            self.skip_fields(fields);
+            return PatternKind::Error;
+        };
+
+        let mut patterns = Vec::new();
+        let Some(fields) = fields else {
+            return PatternKind::Variant {
+                variant: position,
+                name: variant.name.clone(),
+                fields: Arr::new(),
+            };
+        };
+        for (at, field) in fields.fields.iter().enumerate() {
+            let pattern_span = self.source.pattern(field.pattern).span;
+            let index = match &field.name {
+                Some(name) => variant
+                    .fields
+                    .iter()
+                    .position(|it| it.name.as_str() == name.as_str()),
+                None => Some(at).filter(|at| *at < variant.fields.len()),
+            };
+            let declared = index.and_then(|index| variant.fields.get(index));
+            let (Some(index), Some(declared)) = (index, declared) else {
+                self.unsupported(
+                    "a field that the variant does not have (GRAMMAR has no fault name for it)",
+                    pattern_span,
+                );
+                self.skip_pattern(field.pattern);
+                continue;
+            };
+            if field.name.is_none() && !is_position(declared.name.as_str()) {
+                self.fault(TypeFaultKind::PositionalNamedField, pattern_span);
+            }
+            let variable = self.instantiate(declared.r#type, &variables);
+            let of_reference = self
+                .inference
+                .reference(variable, self.checker.thir.types())
+                .is_some();
+            let binds = matches!(
+                self.source.pattern(field.pattern).kind,
+                hir::PatternKind::Wild | hir::PatternKind::Binding { sub: None, .. }
+            );
+            if of_reference && !binds {
+                self.unsupported("matching through a field that is a reference", pattern_span);
+            }
+            let inside = Tested {
+                variable,
+                reference: tested.reference,
+            };
+            patterns.push((index, self.pattern(field.pattern, &inside)));
+        }
+        if !fields.rest.is_present() && patterns.len() < variant.fields.len() {
+            self.unsupported(
+                "a variant pattern that leaves fields out without `..` (GRAMMAR has no fault name for it)",
+                span,
+            );
+        }
+        PatternKind::Variant {
+            variant: position,
+            name: variant.name.clone(),
+            fields: Arr::from_vec(patterns),
+        }
+    }
+
+    fn skip_fields(&mut self, fields: Option<&hir::PatternFields>) {
+        for field in fields.iter().flat_map(|fields| fields.fields.iter()) {
+            self.skip_pattern(field.pattern);
+        }
+    }
+
+    /// Types a pattern that nothing can be said of, so that its names are declared.
+    fn skip_pattern(&mut self, pattern: hir::PatternId) {
+        let variable = self.inference.known(TypeId::ERROR);
+        let tested = Tested {
+            variable,
+            reference: None,
+        };
+        self.pattern(pattern, &tested);
+    }
+
+    /// `value is pattern`
+    pub(super) fn is(
+        &mut self,
+        value: hir::ExpressionId,
+        pattern: hir::PatternId,
+        kind: IsKind,
+        span: Span,
+    ) -> Typed {
+        let (value, variable) = self.expression(value);
+        let tested = self.tested(variable);
+        if kind == IsKind::IsNot && self.binds_names(pattern) {
+            let span = self.source.pattern(pattern).span;
+            self.fault(TypeFaultKind::BindingInNegatedPattern, span);
+        }
+        let pattern = self.pattern(pattern, &tested);
+        let bool = self.primitive(vocab::InternalType::Bool);
+        let kind = ExpressionKind::Is {
+            value,
+            pattern,
+            kind,
+        };
+        self.typed(kind, span, bool)
+    }
+
+    fn binds_names(&self, id: hir::PatternId) -> bool {
+        match &self.source.pattern(id).kind {
+            hir::PatternKind::Binding { .. } => true,
+            hir::PatternKind::Or(patterns) => {
+                patterns.iter().any(|pattern| self.binds_names(*pattern))
+            }
+            hir::PatternKind::Path {
+                fields: Some(fields),
+                ..
+            } => fields
+                .fields
+                .iter()
+                .any(|field| self.binds_names(field.pattern)),
+            _ => false,
+        }
+    }
+
+    /// `value?`. `branch` is the call of `Try.branch(value)` that lowering made of it.
+    pub(super) fn r#try(&mut self, branch: hir::ExpressionId, span: Span) -> Typed {
+        let source = self.source;
+        let value = match &source.expression(branch).kind {
+            hir::ExpressionKind::Call { arguments, .. } => {
+                arguments.first().map(|argument| argument.value)
+            }
+            hir::ExpressionKind::MethodCall { receiver, .. } => Some(*receiver),
+            _ => None,
+        };
+        let Some(value) = value else {
+            return self.not_yet("`?` here", span);
+        };
+        let (value, variable) = self.expression(value);
+        if self.inference.is_error(variable) {
+            return self.error_node(span);
+        }
+        let Some((def, arguments)) = self.inference.named(variable, self.checker.thir.types())
+        else {
+            return self.not_yet("`?` on a type that is not known to be an enum", span);
+        };
+        let Some(enumeration) = self.checker.enum_of(def) else {
+            return self.not_yet("`?` on this type", span);
+        };
+        if enumeration
+            .variants
+            .iter()
+            .all(|variant| variant.exit == Exit::Stays)
+        {
+            self.fault(TypeFaultKind::NotTryType, span);
+            return self.error_node(span);
+        }
+        let mut staying = enumeration
+            .variants
+            .iter()
+            .enumerate()
+            .filter(|(_, variant)| variant.exit == Exit::Stays);
+        let (success, payload) = match (staying.next(), staying.next()) {
+            (Some(found), None) => found,
+            (None, _) => {
+                self.fault(TypeFaultKind::NoValueVariant, span);
+                return self.error_node(span);
+            }
+            _ => {
+                self.fault(TypeFaultKind::ManyValueVariants, span);
+                return self.error_node(span);
+            }
+        };
+        let result = match &*payload.fields {
+            [] => {
+                let none = self.primitive(vocab::InternalType::None);
+                self.inference.known(none)
+            }
+            [field] => self.instantiate(field.r#type, &arguments),
+            _ => return self.not_yet("`?` with a payload of several fields", span),
+        };
+
+        // each exit goes to the variant of the same name of what the function returns
+        let returned = self.returns.and_then(|returns| {
+            let returns = self.inference.known(returns);
+            let (def, arguments) = self.inference.named(returns, self.checker.thir.types())?;
+            Some((self.checker.enum_of(def)?, arguments))
+        });
+        let mut exits = Vec::new();
+        for (position, variant) in enumeration.variants.iter().enumerate() {
+            if variant.exit == Exit::Stays {
+                continue;
+            }
+            let target = returned.as_ref().and_then(|(returned, _)| {
+                returned.variants.iter().enumerate().find(|(_, it)| {
+                    it.exit == Exit::Passes
+                        && it.name.as_str() == variant.name.as_str()
+                        && it.fields.len() == variant.fields.len()
+                })
+            });
+            let (Some((at, target)), Some((_, returned_arguments))) = (target, returned.as_ref())
+            else {
+                self.fault(TypeFaultKind::QuestionMismatch, span);
+                break;
+            };
+            for (field, expected) in variant.fields.iter().zip(&*target.fields) {
+                let found = self.instantiate(field.r#type, &arguments);
+                let expected = self.instantiate(expected.r#type, returned_arguments);
+                self.coerce(found, expected, span);
+            }
+            exits.push(TryExit {
+                name: variant.name.clone(),
+                fields: variant.fields.len(),
+                from: position,
+                to: at,
+            });
+        }
+        let success = TryPayload {
+            variant: success,
+            name: payload.name.clone(),
+        };
+        let kind = ExpressionKind::Try {
+            value,
+            success,
+            exits: Arr::from_vec(exits),
+        };
+        self.node(kind, span, result)
+    }
+}
+
+/// Whether a field is one of a tuple-like variant, which is named by its position.
+fn is_position(name: &str) -> bool {
+    name.starts_with(|first: char| first.is_ascii_digit())
+}

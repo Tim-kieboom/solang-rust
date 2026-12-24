@@ -1,17 +1,30 @@
-//! `match` on literals: the arms are tried in order, each one testing its pattern, binding its names and then
+//! `match`, and the tests `is` and `?` make: the arms are tried in order, each one testing its pattern, binding its names and then
 //! testing its guard. A value that no arm takes is unreachable: typeck checked that there is none.
 
 use ast::{BinaryOperatorKind, RangeKind};
 use mir::{BlockId, Operand, Place, Projection, Rvalue, SwitchCase, TerminatorKind};
 use thir::{Arm, ExpressionId, PatternId, PatternKind, Type, TypeId};
 use utils::{collections::array::Arr, span::Span};
-use vocab::{InternalType, Literal};
+use vocab::{Ident, InternalType, Literal};
 
 use crate::body::{Builder, Lowered, Stop};
 
 /// The value the patterns of a `match` test, behind the references it is matched through.
-struct Tested {
-    place: Place,
+pub(crate) struct Tested {
+    pub(crate) place: Place,
+}
+
+impl Tested {
+    /// The field at `index` of the value, once it is known to be the variant `variant`.
+    fn field(&self, variant: usize, name: &Ident, index: usize) -> Self {
+        let mut place = self.place.clone();
+        place.projections.push(Projection::Variant {
+            variant,
+            name: name.clone(),
+            index,
+        });
+        Self { place }
+    }
 }
 
 impl Builder<'_> {
@@ -52,7 +65,7 @@ impl Builder<'_> {
     }
 
     /// The place the scrutinee is in. A local that a guard may write is copied first.
-    fn tested(&mut self, scrutinee: ExpressionId, arms: &[Arm]) -> Lowered<Tested> {
+    pub(crate) fn tested(&mut self, scrutinee: ExpressionId, arms: &[Arm]) -> Lowered<Tested> {
         let expression = self.checked(scrutinee)?;
         let (mut r#type, span) = (expression.r#type, expression.span);
         let guard_writes = arms
@@ -75,7 +88,12 @@ impl Builder<'_> {
     }
 
     /// Goes on when the pattern takes the value, and to `fail` when not.
-    fn test(&mut self, id: PatternId, tested: &Tested, fail: &mut Option<BlockId>) -> Lowered<()> {
+    pub(crate) fn test(
+        &mut self,
+        id: PatternId,
+        tested: &Tested,
+        fail: &mut Option<BlockId>,
+    ) -> Lowered<()> {
         let source = self.source;
         let pattern = source.pattern(id);
         let (r#type, span) = (pattern.r#type, pattern.span);
@@ -104,6 +122,18 @@ impl Builder<'_> {
                 Ok(())
             }
             PatternKind::Or(patterns) => self.test_any(patterns, r#type, tested, fail, span),
+            PatternKind::Variant {
+                variant,
+                name,
+                fields,
+            } => {
+                self.test_variant(*variant, tested, fail, span);
+                for (index, field) in fields.iter() {
+                    let inside = tested.field(*variant, name, *index);
+                    self.test(*field, &inside, fail)?;
+                }
+                Ok(())
+            }
             PatternKind::Error => Err(Stop::Failed),
         }
     }
@@ -157,6 +187,9 @@ impl Builder<'_> {
         match &self.source.pattern(id).kind {
             PatternKind::Binding { .. } => true,
             PatternKind::Or(patterns) => patterns.iter().any(|pattern| self.binds(*pattern)),
+            PatternKind::Variant { fields, .. } => {
+                fields.iter().any(|(_, field)| self.binds(*field))
+            }
             _ => false,
         }
     }
@@ -189,6 +222,33 @@ impl Builder<'_> {
         self.terminate(kind, span);
         self.block = taken;
         Ok(())
+    }
+
+    /// Goes on when the value is the variant `variant`, and to `fail` when not.
+    pub(crate) fn test_variant(
+        &mut self,
+        variant: usize,
+        tested: &Tested,
+        fail: &mut Option<BlockId>,
+        span: Span,
+    ) {
+        let u32 = self.mir.intern(Type::Primitive(InternalType::U32));
+        let tag = Place::local(self.temporary(u32, span));
+        self.assign(tag.clone(), Rvalue::Tag(tested.place.clone()), span);
+        let taken = self.body.alloc_block();
+        let otherwise = *fail.get_or_insert_with(|| self.body.alloc_block());
+        let case = SwitchCase {
+            value: Literal::Uint(variant as u128),
+            target: taken,
+        };
+        let kind = TerminatorKind::Switch {
+            value: Operand::Copy(tag),
+            r#type: u32,
+            cases: Arr::from_vec(vec![case]),
+            otherwise,
+        };
+        self.terminate(kind, span);
+        self.block = taken;
     }
 
     /// Goes on when `value operator bound` holds, and to `fail` when not.
@@ -236,9 +296,20 @@ impl Builder<'_> {
     }
 
     /// Declares and fills the names of `id`. A name of a reference type borrows the value.
-    fn bind(&mut self, id: PatternId, tested: &Tested) -> Lowered<()> {
+    pub(crate) fn bind(&mut self, id: PatternId, tested: &Tested) -> Lowered<()> {
         let source = self.source;
         let pattern = source.pattern(id);
+        if let PatternKind::Variant {
+            variant,
+            name,
+            fields,
+        } = &pattern.kind
+        {
+            for (index, field) in fields.iter() {
+                self.bind(*field, &tested.field(*variant, name, *index))?;
+            }
+            return Ok(());
+        }
         let PatternKind::Binding { local, sub } = &pattern.kind else {
             return Ok(());
         };

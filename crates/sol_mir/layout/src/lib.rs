@@ -26,6 +26,10 @@ pub struct Layout {
     pub align: u64,
     /// where each field of a tuple or struct starts, in the order the fields are written
     pub offsets: Arr<u64>,
+    /// the bytes of the number at the start of an enum that says which variant it is: none with one variant
+    pub tag: u64,
+    /// where each field of each variant of an enum starts
+    pub variants: Arr<Arr<u64>>,
 }
 
 /// Why a type has no layout.
@@ -118,6 +122,7 @@ impl<'a> Layouts<'a> {
         let layout = match self.shapes.shape_of(def, arguments) {
             Some(Shape::Struct(fields)) => self.aggregate(&fields),
             Some(Shape::Distinct(inner)) => self.of(inner),
+            Some(Shape::Enum(variants)) => self.enumeration(&variants),
             None => Err(LayoutError::Unsupported),
         };
         self.open.pop();
@@ -161,7 +166,7 @@ impl<'a> Layouts<'a> {
         };
         let arguments: Box<[_]> = arguments.iter().copied().collect();
         match self.shapes.shape_of(*def, &arguments) {
-            Some(Shape::Struct(_)) => Ok(self.words(1)),
+            Some(Shape::Struct(_) | Shape::Enum(_)) => Ok(self.words(1)),
             Some(Shape::Distinct(target)) => match self.types.get(target) {
                 Type::Array {
                     kind: ArrayKind::NoLen,
@@ -174,7 +179,7 @@ impl<'a> Layouts<'a> {
                 } if !matches!(
                     self.shapes
                         .shape_of(*inner, &arguments.iter().copied().collect::<Box<[_]>>()),
-                    Some(Shape::Struct(_))
+                    Some(Shape::Struct(_) | Shape::Enum(_))
                 ) =>
                 {
                     Err(LayoutError::Unsupported)
@@ -242,6 +247,53 @@ impl<'a> Layouts<'a> {
                 .ok_or(LayoutError::TooLarge)?,
             align,
             offsets: Arr::from_vec(offsets),
+            ..Layout::scalar(0, 1)
+        })
+    }
+
+    /// The tag and then, for each variant, its fields, the smallest alignment first so that they fill the
+    /// bytes after the tag. The variants share those bytes.
+    fn enumeration(&mut self, variants: &[Box<[TypeId]>]) -> Result<Layout, LayoutError> {
+        let tag: u64 = match variants.len() {
+            0 | 1 => 0,
+            2..=0x100 => 1,
+            0x101..=0x1_0000 => 2,
+            _ => 4,
+        };
+        let mut align = tag.max(1);
+        let mut end = tag;
+        let mut all = Vec::with_capacity(variants.len());
+        for variant in variants {
+            let fields = variant
+                .iter()
+                .map(|field| self.of(*field))
+                .collect::<Result<Vec<_>, _>>()?;
+            let mut order: Vec<usize> = (0..fields.len()).collect();
+            order.sort_by_key(|&field| fields[field].align);
+
+            let mut offsets = vec![0; fields.len()];
+            let mut offset = tag;
+            for field in order {
+                offset = offset
+                    .checked_next_multiple_of(fields[field].align)
+                    .ok_or(LayoutError::TooLarge)?;
+                offsets[field] = offset;
+                offset = offset
+                    .checked_add(fields[field].size)
+                    .ok_or(LayoutError::TooLarge)?;
+                align = align.max(fields[field].align);
+            }
+            end = end.max(offset);
+            all.push(Arr::from_vec(offsets));
+        }
+        Ok(Layout {
+            size: end
+                .checked_next_multiple_of(align)
+                .ok_or(LayoutError::TooLarge)?,
+            align,
+            variants: Arr::from_vec(all),
+            tag,
+            ..Layout::scalar(0, 1)
         })
     }
 }
@@ -253,6 +305,8 @@ impl Layout {
             size,
             align,
             offsets: Arr::from_vec(Vec::new()),
+            tag: 0,
+            variants: Arr::from_vec(Vec::new()),
         }
     }
 }

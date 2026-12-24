@@ -45,6 +45,25 @@ pub struct Argument {
     pub value: ExpressionId,
 }
 
+/// The variant whose payload is the value of a `?`.
+#[derive(Debug, Clone)]
+pub struct TryPayload {
+    pub variant: usize,
+    pub name: Ident,
+}
+
+/// A variant that `?` returns early with.
+#[derive(Debug, Clone)]
+pub struct TryExit {
+    pub name: Ident,
+    /// how many fields it has
+    pub fields: usize,
+    /// its position in the enum of the value
+    pub from: usize,
+    /// the position of the variant of that name in the enum the function returns
+    pub to: usize,
+}
+
 /// Where the fields a struct literal does not list come from.
 #[derive(Debug, Clone, Copy)]
 pub enum StructBase {
@@ -92,6 +111,12 @@ pub enum PatternKind {
         kind: RangeKind,
     },
     Or(Arr<PatternId>),
+    /// a variant of an enum, with the patterns of the fields that are tested or bound
+    Variant {
+        variant: usize,
+        name: Ident,
+        fields: Arr<(usize, PatternId)>,
+    },
     /// the pattern could not be typed; its fault is already reported
     Error,
 }
@@ -182,6 +207,25 @@ pub enum ExpressionKind {
     Match {
         scrutinee: ExpressionId,
         arms: Arr<Arm>,
+    },
+    /// a value of a variant; the enum is the type of the node
+    Variant {
+        variant: usize,
+        name: Ident,
+        fields: Arr<Argument>,
+    },
+    /// `value is pattern`, `value is not pattern`
+    Is {
+        value: ExpressionId,
+        pattern: PatternId,
+        kind: ast::IsKind,
+    },
+    /// `value?`: the payload of the variant `success`, and for each other one the function returns the variant
+    /// of its own enum given in `exits`
+    Try {
+        value: ExpressionId,
+        success: TryPayload,
+        exits: Arr<TryExit>,
     },
     /// the expression could not be typed; its fault is already reported
     Error,

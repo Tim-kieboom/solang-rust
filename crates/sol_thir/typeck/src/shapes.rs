@@ -62,6 +62,7 @@ where
                 });
                 Some(thir::Item::Struct(structure))
             }
+            ItemKind::Enum(_) => self.enum_of(def).map(thir::Item::Enum),
             ItemKind::Alias(alias) => {
                 let reported = self.faults.len();
                 let target = self.alias_target(def, item.span);

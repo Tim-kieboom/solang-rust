@@ -4,6 +4,7 @@
 
 mod body;
 mod checks;
+mod enums;
 mod fault;
 mod infer;
 mod items;
@@ -34,6 +35,10 @@ pub struct LanguageItems {
     pub str: Option<DefId>,
     /// `Ptr`, of which `Ptr<u8>` is builtin until generics
     pub ptr: Option<DefId>,
+    /// `Option`, which `?T` is
+    pub option: Option<DefId>,
+    /// `Res`
+    pub result: Option<DefId>,
     /// the types of `std.ffi` whose size depends on the target
     pub c_types: HashMap<DefId, CType>,
 }
@@ -75,6 +80,7 @@ pub fn check_crate<'a>(
         thir,
         signatures: HashMap::new(),
         structures: HashMap::new(),
+        enumerations: HashMap::new(),
         aliases: HashMap::new(),
         scope: Vec::new(),
         bounds: Arr::new(),
@@ -101,6 +107,7 @@ where
     /// what [`Checker::signature_of`] and [`Checker::structure_of`] worked out
     signatures: HashMap<DefId, Option<thir::Signature>>,
     structures: HashMap<DefId, Option<thir::Struct>>,
+    enumerations: HashMap<DefId, Option<thir::Enum>>,
     /// what is built: the typed items and the table their types are in
     thir: Thir,
     aliases: HashMap<DefId, types::AliasState>,

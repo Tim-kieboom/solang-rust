@@ -88,6 +88,11 @@ Implicit impls (GRAMMAR 5.14) are slice 4, so a type here writes `impl PartialEq
 - [ ] **8. Enums:** typed, laid out (the tag decided under "Layout, what is left"), constructed, matched by variant, `is`, and `?T` as the
   enum it is, generic ones (`Res<T, E>`) included, and `?`. Needed here because the default bodies of `PartialOrd` are
   `partialCmp(..) is Some(.Less)`, and `fmt` returns `Res`.
+  (Built: variants are made by their enum (`Shape.Rect(w: 1, h: 2)`, `Some(1)`), matched and tested with `is`, nested and through
+  references; `?T` is `Option<T>`; `?` returns the same-named `#[pass]` variant; layout, MIR and interpreter. Open: `.Some(x)` and
+  `return .None` as values (the enum from the expected type), `as T` values and `#[repr]`, reflection (`VARIANTS`, `tryFrom`, `T.(e)`),
+  `shared` and view enums, bounds on the parameters of an enum, variant access blocks (`x.Some{..}`), names bound in an or-pattern, a
+  cast of the payload in `?`, an enum as a `const`.)
 - [ ] **9. Operators through impls:** `std.ops` with `Add` to `Shr`, `Neg`, `Not` and `*Assign`, bound by `#[operator]` (O143:
   `OperatorOutsideStd`, `OperatorNotOnTraitMethod`, `UnknownOperator`, `DuplicateOperator`, `MissingLangItem`); impls for the primitives in
   `std` with the builtin path kept as the fast one; `==`, `<` and the compound fallback (O54) on user types; `max` and `min` run.
@@ -149,6 +154,11 @@ Not in this slice: `Deref`, `impl Trait` as a return type, implicit impls, `cons
   impl's type does not implement; both are `NotYetSupported` for now.
 
 - GRAMMAR 5.18 names the fault for impls that can overlap `OverlappingImpls`, 5.26 names it `OverlappingImpl`. The compiler uses `OverlappingImpl`.
+- No fault name for a variant pattern with a field the variant does not have, or one that leaves fields out without `..`; the compiler
+  reports `NotYetSupported`. The same for a type argument of an enum that nothing decides (`x := None`).
+- GRAMMAR 2.7 names no fault for a positional argument of a variant with named fields; the compiler uses `StructPositionalArg`.
+- GRAMMAR 5.11 puts `NoValueVariant` and `ManyValueVariants` at the declaration of a type that is used with `?`; the compiler reports them
+  at the `?`, which is where the use is seen.
 - GRAMMAR names no fault for a method in a trait impl that the trait does not have, or one declared unlike the trait's; both are
   `NotYetSupported` for now.
 

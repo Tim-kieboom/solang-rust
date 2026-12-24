@@ -291,3 +291,28 @@ fn layouts_are_printed_with_the_fields_where_they_are() {
         assert!(text.contains(expected), "missing `{expected}` in:\n{text}");
     }
 }
+
+#[test]
+fn an_enum_has_a_small_tag_whose_padding_the_fields_use() {
+    let (compiler, krate) = compiled(
+        "enum Shape (Empty, Circle(int), Mixed(c int, a u8, b u16))\nenum One (Only(u32))\nf(s Shape, o One) {}",
+    );
+    let data = compiler.crate_data(krate).expect("compiled");
+    let text = layout_to_code(
+        data.layouts().expect("laid out"),
+        data.thir().expect("typed"),
+        data.mir().expect("lowered"),
+        compiler.crates(),
+    );
+    let lines: Vec<String> = text
+        .lines()
+        .map(|line| line.split_whitespace().collect::<Vec<_>>().join(" "))
+        .collect();
+    let text = lines.join("\n");
+    for expected in [
+        "enum Shape( // size 16, align 8\nEmpty,\nCircle(int), // 8\nMixed(int, u8, u16), // 8, 1, 2\n)",
+        "enum One( // size 4, align 4\nOnly(u32), // 0\n)",
+    ] {
+        assert!(text.contains(expected), "missing `{expected}` in:\n{text}");
+    }
+}

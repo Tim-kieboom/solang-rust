@@ -67,8 +67,9 @@ where
                 return self.unsupported_type("a function type", written.span);
             }
             TypeKind::Weak(_) => return self.unsupported_type("`weak`", written.span),
-            TypeKind::Optional(_) => {
-                return self.unsupported_type("an optional type", written.span);
+            TypeKind::Optional(inner) => {
+                let inner = self.lower_type(inner, this);
+                return self.optional(inner, written.span);
             }
             TypeKind::View { .. } => return self.unsupported_type("a view type", written.span),
             TypeKind::Dyn(_) => return self.unsupported_type("`dyn`", written.span),
@@ -147,6 +148,7 @@ where
     pub(crate) fn parameter_count(&self, def: DefId) -> Option<usize> {
         match &self.item_of(def)?.kind {
             ItemKind::Struct(declaration) => Some(declaration.generics.parameters.len()),
+            ItemKind::Enum(declaration) => Some(declaration.generics.parameters.len()),
             _ => None,
         }
     }

@@ -146,6 +146,29 @@ impl Inference {
         }
     }
 
+    /// The definition and type arguments of a named type, also while the arguments are not decided.
+    pub(crate) fn named(
+        &mut self,
+        variable: Variable,
+        table: &TypeTable,
+    ) -> Option<(DefId, Vec<Variable>)> {
+        match &self.slots[self.root(variable).0] {
+            Slot::Holds(Shape::Named(def), parts) => Some((*def, parts.clone())),
+            Slot::Known(r#type) => match table.get(*r#type) {
+                Type::Named { def, arguments } => {
+                    let def = *def;
+                    let arguments: Vec<_> = arguments.iter().copied().collect();
+                    Some((
+                        def,
+                        arguments.into_iter().map(|it| self.known(it)).collect(),
+                    ))
+                }
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
     /// What a reference refers to, when `variable` is one, also while that is not decided.
     pub(crate) fn reference(
         &mut self,

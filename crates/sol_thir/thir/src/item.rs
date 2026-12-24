@@ -13,6 +13,7 @@ use crate::{Body, Type, TypeId, TypeTable};
 pub enum Item {
     Function(Signature),
     Struct(Struct),
+    Enum(Enum),
     Alias(Alias),
     /// a `const`, with its type
     Global(TypeId),
@@ -82,6 +83,29 @@ pub struct Parameter {
 pub struct Struct {
     pub generics: Arr<Ident>,
     pub fields: Arr<Field>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Enum {
+    pub generics: Arr<Ident>,
+    pub variants: Arr<Variant>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Variant {
+    pub name: Ident,
+    /// those of a tuple-like variant are called `0`, `1`, ..
+    pub fields: Arr<Field>,
+    pub exit: Exit,
+}
+
+/// What `?` does with a value of a variant (GRAMMAR 5.11).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Exit {
+    /// its payload is the value of the `?`
+    Stays,
+    /// `#[pass]`: the function returns
+    Passes,
 }
 
 #[derive(Debug, Clone, PartialEq)]

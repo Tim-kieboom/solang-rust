@@ -2,6 +2,7 @@ mod associated;
 mod bounds;
 mod compile;
 mod discover;
+mod enums;
 mod file_system;
 mod memory;
 mod parse;

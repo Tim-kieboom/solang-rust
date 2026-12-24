@@ -1,0 +1,219 @@
+//! Enums (GRAMMAR 2.7, 5.6, 5.11): variants with and without payloads, `match` on them, `is`, `?T` as the
+//! `Option` it is, and `?`.
+
+use faults::Faultable;
+use interpreter::Value;
+
+use super::{interpreter::returns, typeck_items::typed_bodies};
+use crate::{CompileFault, Compiler, MemoryFileSystem, Mode};
+
+/// The tags of every fault of `source`.
+fn faults(source: &str) -> Vec<String> {
+    let mut file_system = MemoryFileSystem::new();
+    file_system.file("<crate>/src/main.sol", source);
+    let mut compiler = Compiler::new(Mode::Normal);
+    compiler.load_standard().expect("std");
+    compiler
+        .compile_crate_with("app", "<crate>", &file_system)
+        .expect("compiled");
+    compiler
+        .faults()
+        .iter()
+        .map(|fault| match fault {
+            CompileFault::Type(fault) => format!("{:?}", fault.kind().tag()),
+            CompileFault::Layout(fault) => format!("{:?}", fault.kind().tag()),
+            other => format!("{other:?}"),
+        })
+        .collect()
+}
+
+#[track_caller]
+fn assert_faults(source: &str, expected: &[&str]) {
+    let (text, _) = typed_bodies(source);
+    assert_eq!(faults(source), expected, "{source}\n{text}");
+}
+
+const SHAPE: &str = "enum Shape (Empty, Circle(int), Rect(w int, h int))\n\
+    area(shape Shape) int => match shape {\n\
+        .Empty => 0,\n\
+        .Circle(r) => r * r * 3,\n\
+        .Rect(w:, h:) if w == h => w * w,\n\
+        Shape.Rect(w:, h: tall) => w * tall,\n\
+    }\n";
+
+fn shape(rest: &str) -> String {
+    format!("{SHAPE}{rest}")
+}
+
+#[test]
+fn a_variant_is_made_and_matched() {
+    returns(
+        &shape(
+            "f() int => area(Shape.Empty) + area(Shape.Circle(2)) * 100 + area(Shape.Rect(w: 2, h: 3)) * 10000 + area(Shape.Rect(h: 4, w: 4))",
+        ),
+        Value::Int(61216),
+    );
+}
+
+#[test]
+fn a_match_sees_through_a_reference() {
+    returns(
+        &shape(
+            "side(shape &Shape) int => match shape {\n    .Rect(w:, ..) => *w,\n    .Circle(r) => *r,\n    .Empty => -1,\n}\n\
+             f() int {\n    s := Shape.Rect(w: 5, h: 6)\n    side(&s) + side(&Shape.Empty)\n}",
+        ),
+        Value::Int(4),
+    );
+}
+
+#[test]
+fn patterns_nest() {
+    returns(
+        "enum Inner (A(bool), B)\nenum Outer (One(Inner), Two)\n\
+         g(o Outer) int => match o {\n    .One(.A(true)) => 1,\n    .One(.A(false)) => 2,\n    .One(.B) => 3,\n    .Two => 4,\n}\n\
+         f() int => g(Outer.One(Inner.A(true))) + g(Outer.One(Inner.A(false))) * 10 + g(Outer.One(Inner.B)) * 100 + g(Outer.Two) * 1000",
+        Value::Int(4321),
+    );
+}
+
+#[test]
+fn an_enum_can_be_generic() {
+    returns(
+        "enum Maybe<T> (Yes(T), No)\n\
+         or<T>(m Maybe<T>, other T) T => match m {\n    .Yes(v) => v,\n    .No => other,\n}\n\
+         f() int => or(Maybe.Yes(3), 9) + if or(Maybe.No, true) { 10 } else { 0 }",
+        Value::Int(13),
+    );
+}
+
+#[test]
+fn an_optional_type_is_the_option_of_the_prelude() {
+    returns(
+        "half(n int) ?int => if n % 2 == 0 { Some(n / 2) } else { None }\n\
+         or(m ?int, other int) int => match m {\n    Some(v) => v,\n    None => other,\n}\n\
+         f() int => or(half(8), 100) + or(half(3), 100)",
+        Value::Int(104),
+    );
+}
+
+#[test]
+fn is_tests_a_pattern_and_binds_its_names() {
+    returns(
+        &shape(
+            "g(s Shape) int {\n    if s is .Circle(r) { return r }\n    if s is not .Empty { return 100 }\n    0\n}\n\
+             f() int => g(Shape.Circle(7)) + g(Shape.Rect(w: 1, h: 1)) + g(Shape.Empty)",
+        ),
+        Value::Int(107),
+    );
+}
+
+#[test]
+fn a_method_of_a_trait_can_be_implemented_for_an_enum() {
+    returns(
+        "enum Coin (Head, Tail)\ntrait Worth {\n    worth(&this) int\n}\n\
+         Coin::impl Worth worth(&this) int => match this {\n    .Head => 1,\n    .Tail => 2,\n}\n\
+         f() int => Coin.Head.worth() + Coin.Tail.worth() * 10",
+        Value::Int(21),
+    );
+}
+
+#[test]
+fn question_returns_early_with_the_exit_of_the_function() {
+    returns(
+        "half(n int) ?int => if n % 2 == 0 { Some(n / 2) } else { None }\n\
+         quarter(n int) ?int => Some(half(half(n)?)?)\n\
+         or(m ?int, other int) int => match m {\n    Some(v) => v,\n    None => other,\n}\n\
+         f() int => or(quarter(12), 100) * 1000 + or(quarter(6), 100)",
+        Value::Int(3100),
+    );
+    returns(
+        "check(n int) Res<int, bool> => if n > 0 { Ok(n) } else { Err(true) }\n\
+         twice(n int) Res<int, bool> {\n    v := check(n)?\n    Ok(v * 2)\n}\n\
+         get(r Res<int, bool>) int => match r {\n    Ok(v) => v,\n    Err(_) => -1,\n}\n\
+         f() int => get(twice(21)) * 100 + get(twice(0))",
+        Value::Int(4199),
+    );
+}
+
+#[test]
+fn a_match_names_every_variant() {
+    assert_faults(
+        &shape("g(s Shape) int => match s {\n    .Empty => 0,\n    .Circle(_) => 1,\n}"),
+        &["NonExhaustiveMatch"],
+    );
+    assert_faults(
+        "enum E (A(bool), B)\ng(e E) int => match e {\n    .A(true) => 0,\n    .B => 1,\n}",
+        &["NonExhaustiveMatch"],
+    );
+}
+
+#[test]
+fn what_is_wrong_with_a_variant_is_a_fault() {
+    assert_faults(&shape("g() { s := Shape.Square }"), &["UnknownItem"]);
+    assert_faults(
+        &shape("g() { s := Shape.Rect(w: 1) }"),
+        &["MissingArgument"],
+    );
+    assert_faults(
+        &shape("g(s Shape) { if s is .Rect(a, b) {} }"),
+        &["PositionalNamedField", "PositionalNamedField"],
+    );
+    assert_faults(
+        &shape("g(s Shape) { if s is not .Circle(r) {} }"),
+        &["BindingInNegatedPattern"],
+    );
+}
+
+#[test]
+fn question_needs_an_exit_that_the_function_has_too() {
+    assert_faults(
+        "enum E (A, B)\ng(e E) ?int {\n    e?\n    None\n}",
+        &["NotTryType"],
+    );
+    assert_faults("g(m ?int) int => m?", &["QuestionMismatch"]);
+    assert_faults("g(m ?int) Res<int, bool> => Ok(m?)", &["QuestionMismatch"]);
+}
+
+#[test]
+fn an_enum_that_holds_itself_by_value_has_no_size() {
+    assert_eq!(
+        faults(
+            "enum List (End, More(int, List))\nmake() List => List.End\npub main() {\n    x := make()\n}"
+        ),
+        ["InfiniteSize"]
+    );
+}
+
+#[test]
+fn an_enum_and_its_values_print_in_sol_syntax() {
+    let (text, tags) = typed_bodies(
+        "enum Shape (Empty, Circle(int), Rect(w int, h int))\n\
+         f(s Shape) bool {\n    a := Shape.Rect(h: 2, w: 1)\n    b := Shape.Circle(3)\n    s is .Rect(h:, ..)\n}",
+    );
+    assert!(tags.is_empty(), "{tags:?}\n{text}");
+    assert_eq!(
+        text,
+        "f() {\n    a Shape := Shape.Rect(h: 2int, w: 1int)\n    b Shape := Shape.Circle(3int)\n    s is .Rect(1: h)\n}\n"
+    );
+}
+
+#[test]
+fn is_binds_in_a_loop_and_next_to_a_condition() {
+    returns(
+        "enum One (Only(int))\n\
+         next(n int) ?int => if n > 0 { Some(n) } else { None }\n\
+         f() int {\n    mut n := 4\n    mut sum := 0\n    for next(n) is Some(v) {\n        sum += v\n        n -= 1\n    }\n    o := One.Only(5)\n    if o is .Only(x) && x > 4 { sum += x * 100 }\n    sum\n}",
+        Value::Int(510),
+    );
+}
+
+#[test]
+fn or_patterns_take_several_variants() {
+    returns(
+        &shape(
+            "g(s Shape) int => match s {\n    .Empty | .Circle(_) => 1,\n    .Rect(..) => 2,\n}\n\
+             f() int => g(Shape.Empty) + g(Shape.Circle(1)) * 10 + g(Shape.Rect(w: 1, h: 2)) * 100",
+        ),
+        Value::Int(211),
+    );
+}

@@ -181,7 +181,7 @@ where
     }
 
     /// What the patterns of a `match` see: the value behind every reference, and whether there was one.
-    fn tested(&mut self, mut variable: Variable) -> Tested {
+    pub(super) fn tested(&mut self, mut variable: Variable) -> Tested {
         let mut reference = None;
         while let Some((mutable, inner)) = self
             .inference

@@ -381,6 +381,16 @@ impl Compiler {
                 .first()
                 .copied()
         });
+        let named_type = |folder: &str, name: &str| {
+            let standard = standard?;
+            let package = standard.package_by_names(&[folder])?;
+            standard
+                .named(package, Namespace::Type, name)
+                .first()
+                .copied()
+        };
+        let option = named_type("option", "Option");
+        let result = named_type("error", "Res");
         let c_types = standard
             .and_then(|standard| {
                 let package = standard.package_by_names(&["ffi"])?;
@@ -405,7 +415,13 @@ impl Compiler {
         let (thir, faults) = typeck::check_crate(
             krate,
             self.target,
-            LanguageItems { str, ptr, c_types },
+            LanguageItems {
+                str,
+                ptr,
+                option,
+                result,
+                c_types,
+            },
             program,
             |asked| {
                 if asked == krate {

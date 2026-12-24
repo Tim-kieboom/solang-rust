@@ -66,6 +66,34 @@ impl Printer<'_> {
                 self.writer.newline();
                 self.writer.write(")");
             }
+            Item::Enum(enumeration) => {
+                self.writer.write("enum ");
+                write_name(&mut self.writer, self.crates, def);
+                self.writer.write("(");
+                self.size(layout);
+                self.writer.enter();
+                for (variant, offsets) in enumeration.variants.iter().zip(&*layout.variants) {
+                    self.writer.newline();
+                    self.writer.write(variant.name.as_str());
+                    if variant.fields.is_empty() {
+                        self.writer.write(",");
+                        continue;
+                    }
+                    self.writer.write("(");
+                    for (index, field) in variant.fields.iter().enumerate() {
+                        if index != 0 {
+                            self.writer.write(", ");
+                        }
+                        self.write_type(field.r#type);
+                    }
+                    self.writer.write("),");
+                    let offsets: Vec<_> = offsets.iter().map(u64::to_string).collect();
+                    self.writer.comment(&offsets.join(", "));
+                }
+                self.writer.leave();
+                self.writer.newline();
+                self.writer.write(")");
+            }
             Item::Alias(alias) if is_nominal(item) => {
                 self.writer.write("type ");
                 write_name(&mut self.writer, self.crates, def);

@@ -40,8 +40,17 @@ impl Place {
 
 #[derive(Debug, Clone)]
 pub enum Projection {
-    Field { index: usize, name: Ident },
+    Field {
+        index: usize,
+        name: Ident,
+    },
     Dereference,
+    /// the field at `index` of a value that is the variant `name`
+    Variant {
+        variant: usize,
+        name: Ident,
+        index: usize,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -105,6 +114,14 @@ pub enum Rvalue {
         place: Place,
     },
     /// a struct value, with its fields in declaration order
+    /// which variant the value of an enum is, as a `u32`: its position in the declaration
+    Tag(Place),
+    /// a value of the variant `name` of the enum that is written
+    Variant {
+        variant: usize,
+        name: Ident,
+        fields: Arr<Operand>,
+    },
     Aggregate {
         r#struct: DefId,
         fields: Arr<Operand>,
@@ -134,7 +151,8 @@ impl Rvalue {
                 operand.map_types(map);
                 *r#type = map(*r#type);
             }
-            Self::Aggregate { fields, .. } => {
+            Self::Tag(_) => {}
+            Self::Aggregate { fields, .. } | Self::Variant { fields, .. } => {
                 map_operands(fields, map);
             }
             Self::Reference { .. } => (),

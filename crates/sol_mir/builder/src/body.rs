@@ -356,6 +356,24 @@ impl<'a> Builder<'a> {
             ExpressionKind::Match { scrutinee, arms } => {
                 self.r#match(Some(place), *scrutinee, arms, span)?
             }
+            ExpressionKind::Variant {
+                variant,
+                name,
+                fields,
+            } => {
+                let value = self.variant(*variant, name, fields)?;
+                self.assign(place, value, span);
+            }
+            ExpressionKind::Is {
+                value,
+                pattern,
+                kind,
+            } => self.is(place, *value, *pattern, *kind, span)?,
+            ExpressionKind::Try {
+                value,
+                success,
+                exits,
+            } => self.r#try(place, r#type, *value, success, exits, span)?,
             ExpressionKind::Unit
             | ExpressionKind::Literal(_)
             | ExpressionKind::Local(_)
@@ -460,6 +478,8 @@ impl<'a> Builder<'a> {
                 | ExpressionKind::If { .. }
                 | ExpressionKind::Match { .. }
                 | ExpressionKind::Loop { .. }
+                | ExpressionKind::Is { .. }
+                | ExpressionKind::Try { .. }
                 | ExpressionKind::Block { .. }
                 | ExpressionKind::Binary {
                     operator: BinaryOperatorKind::LogicalAnd | BinaryOperatorKind::LogicalOr,

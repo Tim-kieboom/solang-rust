@@ -11,7 +11,7 @@ use resolve::Crates;
 use utils::visualize::Writer;
 use vocab::Ident;
 
-use crate::{Field, Item, Signature, Thir, This, Type, TypeId, TypeTable};
+use crate::{Exit, Field, Item, Signature, Thir, This, Type, TypeId, TypeTable};
 
 /// Prints every item of the crate in definition order. `crates` names the definitions.
 pub fn thir_to_code(thir: &Thir, crates: &Crates) -> String {
@@ -105,6 +105,38 @@ impl Printer<'_> {
                 for (index, field) in declaration.fields.iter().enumerate() {
                     self.separator(index);
                     self.field(field);
+                }
+                self.write(")");
+            }
+            Item::Enum(enumeration) => {
+                self.write("enum ");
+                self.name(def);
+                self.generics(&enumeration.generics);
+                self.write("(");
+                for (index, variant) in enumeration.variants.iter().enumerate() {
+                    self.separator(index);
+                    if variant.exit == Exit::Passes {
+                        self.write("#[pass] ");
+                    }
+                    self.write(variant.name.as_str());
+                    if variant.fields.is_empty() {
+                        continue;
+                    }
+                    self.write("(");
+                    for (index, field) in variant.fields.iter().enumerate() {
+                        self.separator(index);
+                        // the fields of a tuple-like variant have no name
+                        if field
+                            .name
+                            .as_str()
+                            .starts_with(|it: char| it.is_ascii_digit())
+                        {
+                            self.ty(field.r#type);
+                        } else {
+                            self.field(field);
+                        }
+                    }
+                    self.write(")");
                 }
                 self.write(")");
             }

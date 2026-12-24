@@ -13,6 +13,18 @@ define_tagged_enum! {
         OverlappingImpl,
         #[error("an associated type has no default")]
         AssocTypeDefault,
+        #[error("a name cannot be bound by `is not`")]
+        BindingInNegatedPattern,
+        #[error("this variant names its fields")]
+        PositionalNamedField,
+        #[error("`?` on a type without a `#[pass]` variant")]
+        NotTryType,
+        #[error("the function does not return an enum with the exits of this `?`")]
+        QuestionMismatch,
+        #[error("a type used with `?` has one variant without `#[pass]`")]
+        NoValueVariant,
+        #[error("a type used with `?` has one variant without `#[pass]`, not more")]
+        ManyValueVariants,
         #[error("more than one trait in scope has a method `{name}` for this type")]
         AmbiguousMethod { name: Box<str> },
         #[error("`{name}` is a field of this type already")]

@@ -41,6 +41,17 @@ where
         if path.resolution == Resolution::Error {
             return self.unchecked_call(arguments, span);
         }
+        if let Some(variant) = self.checker.variant_named(path) {
+            return self.variant(variant, arguments, span);
+        }
+        // `Coin.Head.worth()`: a method of the value
+        if let Resolution::Definition(def) = path.resolution
+            && let [method] = &*path.tail
+            && let Some(variant) = self.checker.variant_of(def)
+        {
+            let receiver = self.variant(variant, &[], span);
+            return self.method_on(receiver, &method.name, &method.generics, arguments, span);
+        }
         // those after the name; the parser reads none after a type head yet (`List<int>.make()`)
         let written = match &*path.tail {
             [] => &path.generics,
@@ -282,7 +293,18 @@ where
         arguments: &[hir::Argument],
         span: Span,
     ) -> Typed {
-        let (receiver, variable) = self.expression(receiver);
+        let receiver = self.expression(receiver);
+        self.method_on(receiver, name, written, arguments, span)
+    }
+
+    fn method_on(
+        &mut self,
+        (receiver, variable): Typed,
+        name: &Ident,
+        written: &[hir::Type],
+        arguments: &[hir::Argument],
+        span: Span,
+    ) -> Typed {
         if name.as_str() == "len" && arguments.is_empty() && self.is_slice(variable) {
             let uint = self.primitive(InternalType::Uint);
             return self.typed(ExpressionKind::Length(receiver), span, uint);
@@ -410,7 +432,7 @@ where
     }
 
     /// Each argument with the parameter it goes to: by position, then by name (GRAMMAR 5.2, 5.38).
-    fn arguments(
+    pub(super) fn arguments(
         &mut self,
         parameters: &[Parameter],
         arguments: &[hir::Argument],

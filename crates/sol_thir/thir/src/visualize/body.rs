@@ -1,6 +1,6 @@
 //! Typed bodies in sol syntax. A local is written with its type and a number with its type as a suffix.
 
-use ast::{RangeKind, visualize::write_literal};
+use ast::{IsKind, RangeKind, visualize::write_literal};
 use collect::DefId;
 use vocab::Literal;
 
@@ -175,6 +175,45 @@ impl Printer<'_> {
                 self.expression(body, *scrutinee);
                 self.arms(body, arms);
             }
+            ExpressionKind::Variant { name, fields, .. } => {
+                if let Type::Named { def, .. } = self.types.get(expression.r#type) {
+                    self.name(*def);
+                }
+                self.write(".");
+                self.write(name.as_str());
+                if !fields.is_empty() {
+                    self.write("(");
+                    for (position, field) in fields.iter().enumerate() {
+                        self.separator(position);
+                        if !field
+                            .name
+                            .as_str()
+                            .starts_with(|it: char| it.is_ascii_digit())
+                        {
+                            self.write(field.name.as_str());
+                            self.write(": ");
+                        }
+                        self.expression(body, field.value);
+                    }
+                    self.write(")");
+                }
+            }
+            ExpressionKind::Is {
+                value,
+                pattern,
+                kind,
+            } => {
+                self.operand(body, *value);
+                self.write(match kind {
+                    IsKind::Is => " is ",
+                    IsKind::IsNot => " is not ",
+                });
+                self.pattern(body, *pattern);
+            }
+            ExpressionKind::Try { value, .. } => {
+                self.target(body, *value);
+                self.write("?");
+            }
             ExpressionKind::Error => self.write("<error>"),
         }
     }
@@ -243,6 +282,22 @@ impl Printer<'_> {
                         self.write(" | ");
                     }
                     self.pattern(body, *pattern);
+                }
+            }
+            PatternKind::Variant { name, fields, .. } => {
+                self.write(".");
+                self.write(name.as_str());
+                if !fields.is_empty() {
+                    self.write("(");
+                    for (position, (index, field)) in fields.iter().enumerate() {
+                        self.separator(position);
+                        // which field, when it is not the one in this place
+                        if *index != position {
+                            self.writer.write_fmt(format_args!("{index}: "));
+                        }
+                        self.pattern(body, *field);
+                    }
+                    self.write(")");
                 }
             }
             PatternKind::Error => self.write("<error>"),

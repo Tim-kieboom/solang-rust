@@ -193,6 +193,25 @@ impl Printer<'_> {
                 self.write(if mutable.is_mut() { "&mut " } else { "&" });
                 self.place(place);
             }
+            Rvalue::Tag(place) => {
+                self.write("tag(");
+                self.place(place);
+                self.write(")");
+            }
+            Rvalue::Variant { name, fields, .. } => {
+                self.write(".");
+                self.write(name.as_str());
+                if !fields.is_empty() {
+                    self.write("(");
+                    for (index, field) in fields.iter().enumerate() {
+                        if index != 0 {
+                            self.write(", ");
+                        }
+                        self.operand(field);
+                    }
+                    self.write(")");
+                }
+            }
             Rvalue::Aggregate { r#struct, fields } => {
                 write_name(&mut self.writer, self.crates, *r#struct);
                 self.arguments(fields);
@@ -320,6 +339,18 @@ impl Printer<'_> {
                 }
                 self.write(".");
                 self.write(name.as_str());
+            }
+            Projection::Variant { name, index, .. } => {
+                let dereferenced = matches!(rest.last(), Some(Projection::Dereference));
+                if dereferenced {
+                    self.write("(");
+                }
+                self.projected(local, rest);
+                if dereferenced {
+                    self.write(")");
+                }
+                self.writer
+                    .write_fmt(format_args!(".{}.{index}", name.as_str()));
             }
         }
     }

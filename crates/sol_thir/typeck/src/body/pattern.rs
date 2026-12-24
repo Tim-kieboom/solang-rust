@@ -65,6 +65,11 @@ where
                     .collect(),
             )),
             hir::PatternKind::Error => PatternKind::Error,
+            hir::PatternKind::Path {
+                path,
+                inferred,
+                fields,
+            } => self.variant_pattern(path, *inferred, fields.as_ref(), tested, span),
             _ => {
                 if !self.inference.is_error(tested.variable) {
                     self.unsupported("this pattern", span);

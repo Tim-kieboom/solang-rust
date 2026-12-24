@@ -205,7 +205,7 @@ fn a_name_that_did_not_resolve_is_not_reported_again() {
 
 #[test]
 fn what_the_checker_cannot_type_yet_is_one_fault_each() {
-    assert_not_yet("enum Color (Red, Green)", 1);
+    assert_not_yet("enum Color (Red = 1, Green = 2)", 1);
     assert_not_yet("trait Named<T> {}", 1);
     assert_not_yet("trait B: Into<u8> {}", 1);
     assert_not_yet("type Percent := u8 limit 0..=100", 1);
@@ -214,10 +214,10 @@ fn what_the_checker_cannot_type_yet_is_one_fault_each() {
 
 #[test]
 fn a_type_the_checker_cannot_do_yet_is_reported_where_it_is_written() {
-    let (text, tags, texts) = typed("f(a int, b ?int) {}");
+    let (text, tags, texts) = typed("f(a int, b async Fn() int) {}");
 
     assert_eq!(tags, [TypeFaultTag::NotYetSupported]);
-    assert_eq!(texts, ["?int"]);
+    assert_eq!(texts, ["async Fn() int"]);
     assert_eq!(text, "f(a int, b <error>) none\n");
 }
 

@@ -1,6 +1,7 @@
 // std.iter (docs/PRELUDE.md 8): iteration. A stub: the adaptors come when a mock needs them.
 
 pub trait Iterator {
+    type Item
     next(&mut this) ?This.Item
 }
 

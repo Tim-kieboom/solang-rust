@@ -183,7 +183,7 @@ impl Builder<'_> {
         Ok(exit)
     }
 
-    fn assign_unit(&mut self, destination: Place, span: Span) {
+    pub(crate) fn assign_unit(&mut self, destination: Place, span: Span) {
         let unit = self.unit();
         self.assign(destination, Rvalue::Use(unit), span);
     }

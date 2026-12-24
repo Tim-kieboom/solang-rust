@@ -92,6 +92,19 @@ twice(shape impl Area) int => shape.doubled()
 
 shrunk<T: Shrink>(value &T) T.Small => value.shrink()
 
+enum Shape(Empty, Circle(int), Rect(width int, height int))
+
+size(shape &Shape) int => match shape {
+    .Empty => 0,
+    .Circle(r) => *r * *r * 3,
+    .Rect(width:, height:) => *width * *height,
+}
+
+// `?` returns the `None` early
+half(n int) ?int => if n % 2 == 0 { Some(n / 2) } else { None }
+
+quarter(n int) ?int => Some(half(half(n)?)?)
+
 pub main() {
     fizzBuzz(15)
     
@@ -123,4 +136,16 @@ pub main() {
     small := shrunk(&Square(side: 5))
     printInt(small.doubled())
     println("")
+
+    println("enums: ")
+    rect := Shape.Rect(width: 4, height: 5)
+    printInt(size(&rect) + size(&Shape.Circle(2)) + size(&Shape.Empty))
+    println("")
+    if quarter(12) is Some(q) && rect is .Rect(width:, ..) {
+        printInt(q * 10 + width)
+    }
+    println("")
+    if quarter(6) is None {
+        println("6 has no quarter")
+    }
 }

@@ -370,6 +370,21 @@ impl<'a> Builder<'a> {
                     .map(|field| self.translate(table, field.r#type, &arguments, Some(index)))
                     .collect(),
             ),
+            Some(Item::Enum(enumeration)) => Shape::Enum(
+                enumeration
+                    .variants
+                    .iter()
+                    .map(|variant| {
+                        variant
+                            .fields
+                            .iter()
+                            .map(|field| {
+                                self.translate(table, field.r#type, &arguments, Some(index))
+                            })
+                            .collect()
+                    })
+                    .collect(),
+            ),
             Some(Item::Alias(alias)) => {
                 Shape::Distinct(self.translate(table, alias.r#type, &arguments, Some(index)))
             }

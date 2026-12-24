@@ -9,6 +9,7 @@ mod generics;
 mod pattern;
 mod place;
 mod structure;
+mod variant;
 
 use std::collections::HashMap;
 
@@ -70,6 +71,8 @@ where
     loops: Vec<LoopScope>,
     /// the `match`es, checked for missing arms once the types are known
     matches: Vec<thir::ExpressionId>,
+    /// the made variants of generic enums, whose type arguments have to be decided by the end
+    variants: Vec<(Variable, Span)>,
     numbers: Vec<(Variable, Number, Span)>,
     requirements: Vec<(Variable, Requirement, Span)>,
     /// the source and target of each cast, judged once the types of the body are known
@@ -103,6 +106,7 @@ where
             pattern_types: Vec::new(),
             loops: Vec::new(),
             matches: Vec::new(),
+            variants: Vec::new(),
             numbers: Vec::new(),
             requirements: Vec::new(),
             casts: Vec::new(),
@@ -144,6 +148,15 @@ where
         }
         for call in std::mem::take(&mut self.calls) {
             self.finish_generics(call);
+        }
+        for (variable, span) in std::mem::take(&mut self.variants) {
+            let r#type = self.inference.finish(variable, &mut self.checker.thir);
+            if r#type == TypeId::ERROR && !self.inference.is_error(variable) {
+                self.unsupported(
+                    "a type argument that nothing decides (GRAMMAR has no fault name for it)",
+                    span,
+                );
+            }
         }
         for expression in std::mem::take(&mut self.matches) {
             self.check_exhaustive(expression);
@@ -191,15 +204,39 @@ where
     }
 
     fn check_exhaustive(&mut self, expression: thir::ExpressionId) {
+        // how many fields each variant has, of the enums that the patterns test
+        let tested: Vec<_> = self
+            .pattern_types
+            .iter()
+            .map(|(pattern, _)| self.body.pattern(*pattern).r#type)
+            .collect();
+        let mut enums = HashMap::new();
+        for r#type in tested {
+            if let Type::Named { def, .. } = self.checker.thir.types().get(r#type) {
+                let def = *def;
+                if let Some(enumeration) = self.checker.enum_of(def) {
+                    let fields: Vec<_> = enumeration
+                        .variants
+                        .iter()
+                        .map(|variant| variant.fields.len())
+                        .collect();
+                    enums.insert(def, fields);
+                }
+            }
+        }
+
         let expression = self.body.expression(expression);
         let ExpressionKind::Match { scrutinee, arms } = &expression.kind else {
             return;
         };
         let scrutinee = self.body.expression(*scrutinee).r#type;
-        let types = self.checker.thir.types();
-        if exhaustive::is_exhaustive(self.checker.target, &self.body, types, scrutinee, arms)
-            == Some(false)
-        {
+        let values = exhaustive::Values {
+            target: self.checker.target,
+            body: &self.body,
+            types: self.checker.thir.types(),
+            enums: &enums,
+        };
+        if values.cover(scrutinee, arms) == Some(false) {
             let span = expression.span;
             self.fault(TypeFaultKind::NonExhaustiveMatch, span);
         }
@@ -311,6 +348,9 @@ where
         let source = self.source;
         let expression = source.expression(id);
         let span = expression.span;
+        if let Some(scrutinee) = tried(expression) {
+            return self.r#try(scrutinee, span);
+        }
         if let Some(what) = unsupported_sugar(expression) {
             return self.not_yet(what, span);
         }
@@ -361,10 +401,14 @@ where
             Source::AddressOf { mutable, operand } => self.address_of(*mutable, *operand, span),
             Source::Dereference(operand) => self.dereference(*operand, span),
             Source::Range { .. } => self.not_yet("a range", span),
+            Source::Is {
+                value,
+                pattern,
+                kind,
+            } => self.is(*value, *pattern, *kind, span),
             Source::InferredVariant { .. }
             | Source::VariantAccess { .. }
-            | Source::VariantElse { .. }
-            | Source::Is { .. } => self.not_yet("a variant", span),
+            | Source::VariantElse { .. } => self.not_yet("a variant without its enum", span),
             Source::Cast {
                 r#type,
                 value: Some(value),
@@ -457,6 +501,9 @@ where
     fn path(&mut self, path: &hir::Path, span: Span) -> Typed {
         if path.resolution == hir::Resolution::Error {
             return self.error_node(span);
+        }
+        if let Some(variant) = self.checker.variant_named(path) {
+            return self.variant(variant, &[], span);
         }
         if !path.tail.is_empty() || !path.generics.is_empty() {
             return self.not_yet("this path", span);
@@ -685,8 +732,21 @@ fn unsupported_sugar(expression: &hir::Expression) -> Option<&'static str> {
     };
     match (kind, &expression.kind) {
         (DesugarKind::ForLoop, ExpressionKind::Block(_)) => Some("a loop over items"),
-        (DesugarKind::Try, ExpressionKind::Match { .. }) => Some("`?`"),
         (DesugarKind::Copy, ExpressionKind::Call { .. }) => Some("`.copy`"),
+        _ => None,
+    }
+}
+
+/// What the `match` that lowering made of `value?` matches on.
+fn tried(expression: &hir::Expression) -> Option<hir::ExpressionId> {
+    match (&expression.origin, &expression.kind) {
+        (
+            hir::Origin::Desugar {
+                kind: hir::DesugarKind::Try,
+                ..
+            },
+            hir::ExpressionKind::Match { scrutinee, .. },
+        ) => Some(*scrutinee),
         _ => None,
     }
 }
