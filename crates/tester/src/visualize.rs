@@ -10,6 +10,7 @@ use crate::error::CompileResult;
 
 const THIR_OUTPUT: &str = "visualize/thir.solc";
 const MIR_OUTPUT: &str = "visualize/mir.solc";
+const MONO_OUTPUT: &str = "visualize/mirMono.solc";
 const LAYOUT_OUTPUT: &str = "visualize/layout.solc";
 const HIR_OUTPUT: &str = "visualize/hir.solc";
 const AST_OUTPUT: &str = "visualize/ast.solc";
@@ -65,6 +66,7 @@ pub fn compiled(
         hir(out, compiler),
         thir(out, root, compiler),
         mir(out, root, compiler),
+        mir_mono(out, root, compiler),
         layout(out, root, compiler),
     ];
 
@@ -151,6 +153,16 @@ fn mir(out: &Path, root: CrateId, compiler: &compiler::Compiler) -> CompileResul
 
     write_output(out, MIR_OUTPUT, &code)?;
     Ok(())
+}
+
+/// The program that runs `main`. Without one, the printout an earlier run left is removed.
+fn mir_mono(out: &Path, root: CrateId, compiler: &compiler::Compiler) -> CompileResult {
+    let Some(code) = compiler.monomorphized_to_code(root) else {
+        let _ = std::fs::remove_file(out.join(MONO_OUTPUT));
+        return Ok(());
+    };
+
+    write_output(out, MONO_OUTPUT, &code)
 }
 
 fn layout(out: &Path, root: CrateId, compiler: &compiler::Compiler) -> CompileResult {

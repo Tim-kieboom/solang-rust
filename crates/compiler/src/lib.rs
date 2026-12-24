@@ -145,6 +145,17 @@ impl Compiler {
         &self.crates
     }
 
+    /// The program that runs the `main` of `krate`, printed: only what `main` reaches, generic code once for each
+    /// set of types. `None` when the crate has no program, as with faults or without a `main`.
+    pub fn monomorphized_to_code(&self, krate: CrateId) -> Option<String> {
+        let program = &self.data.get(krate)?.concrete.as_ref()?.program;
+        Some(mir::visualize::instances_to_code(
+            program.bodies(),
+            program.types(),
+            &self.crates,
+        ))
+    }
+
     /// What was made of `krate`, once it was compiled.
     pub fn crate_data(&self, krate: CrateId) -> Option<&CrateData> {
         self.data.get(krate)

@@ -48,3 +48,31 @@ fn a_generic_struct_that_holds_itself_is_reported_where_the_program_has_it() {
         [format!("{:?}", LayoutFaultTag::InfiniteSize)]
     );
 }
+
+#[test]
+fn the_program_that_runs_has_one_copy_of_a_body_per_set_of_types() {
+    let source = "gen<T>(v T) T => v\nunused() {}\npub main() {\n    a := gen(1)\n    b := gen(true)\n    c := gen(2)\n}";
+    let mut file_system = MemoryFileSystem::new();
+    file_system.file("<crate>/src/main.sol", source);
+    let mut compiler = Compiler::new(Mode::Normal);
+    compiler.load_standard().expect("std");
+    let krate = compiler
+        .compile_crate_with("app", "<crate>", &file_system)
+        .expect("compiled");
+    assert!(compiler.faults().is_empty(), "{:?}", compiler.faults());
+
+    let code = compiler.monomorphized_to_code(krate).expect("a program");
+
+    assert_eq!(
+        code.matches("gen<int>() {\n    _0 int\n").count(),
+        1,
+        "{code}"
+    );
+    assert_eq!(
+        code.matches("gen<bool>() {\n    _0 bool\n").count(),
+        1,
+        "{code}"
+    );
+    assert!(!code.contains("unused"), "{code}");
+    assert!(!code.contains(" T"), "{code}");
+}

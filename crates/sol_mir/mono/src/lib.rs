@@ -60,6 +60,11 @@ impl Program {
         self.bodies.get(function)
     }
 
+    /// Every body, in definition order and then by type arguments.
+    pub fn bodies(&self) -> impl Iterator<Item = (&FunctionRef, &Body)> {
+        self.bodies.iter()
+    }
+
     pub fn foreign(&self, function: DefId) -> Option<&Foreign> {
         self.foreign.get(&function)
     }

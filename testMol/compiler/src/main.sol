@@ -52,9 +52,16 @@ fizzBuzz(last int) {
     }
 }
 
+gen<T>(v T) T => v
+
 pub main() {
     fizzBuzz(15)
-
+    
+    gen1 := gen(1)
+    gen2 := gen<u8>(1)
+    println("\ngen: ")
+    printInt(gen1 + int.(gen2))
+    
 
     mut counter := Counter(..)
     counter.bump()

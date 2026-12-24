@@ -2,7 +2,6 @@
 //! then its blocks; `_0` is the return value. What the source calls a local is in its comment.
 
 use ast::visualize::write_literal;
-use collect::DefId;
 use resolve::Crates;
 use thir::{
     Type, TypeId, TypeTable,
@@ -12,8 +11,8 @@ use utils::{collections::vec_map::VecMapIndex, visualize::Writer};
 use vocab::Literal;
 
 use crate::{
-    BasicBlock, BlockId, Body, Constant, ConstantKind, LocalId, Mir, Operand, Place, Projection,
-    Rvalue, StatementKind, Terminator, TerminatorKind, Unwind,
+    BasicBlock, BlockId, Body, Constant, ConstantKind, FunctionRef, LocalId, Mir, Operand, Place,
+    Projection, Rvalue, StatementKind, Terminator, TerminatorKind, Unwind,
 };
 
 /// Prints every body of the crate in definition order. `crates` names the definitions.
@@ -24,7 +23,26 @@ pub fn mir_to_code(mir: &Mir, crates: &Crates) -> String {
         writer: Writer::new(),
     };
     for (def, body) in mir.bodies() {
-        printer.body(def, body);
+        printer.body(&FunctionRef::plain(def), body);
+        printer.writer.newline();
+    }
+    printer.writer.finish()
+}
+
+/// Prints bodies that have their type arguments filled in, such as those of a monomorphized program, each named
+/// as a call of it is written.
+pub fn instances_to_code<'a>(
+    bodies: impl Iterator<Item = (&'a FunctionRef, &'a Body)>,
+    types: &'a TypeTable,
+    crates: &'a Crates,
+) -> String {
+    let mut printer = Printer {
+        crates,
+        types,
+        writer: Writer::new(),
+    };
+    for (function, body) in bodies {
+        printer.body(function, body);
         printer.writer.newline();
     }
     printer.writer.finish()
@@ -46,8 +64,25 @@ impl Printer<'_> {
         self.writer.write(text);
     }
 
-    fn body(&mut self, def: DefId, body: &Body) {
-        write_name(&mut self.writer, self.crates, def);
+    fn function(&mut self, function: &FunctionRef) {
+        write_name(&mut self.writer, self.crates, function.function);
+        if let Some(position) = function.default {
+            self.write(&format!("::default{position}"));
+        }
+        if !function.generics.is_empty() {
+            self.write("<");
+            for (index, argument) in function.generics.iter().enumerate() {
+                if index != 0 {
+                    self.write(", ");
+                }
+                self.ty(*argument);
+            }
+            self.write(">");
+        }
+    }
+
+    fn body(&mut self, function: &FunctionRef, body: &Body) {
+        self.function(function);
         self.write("() {");
         self.writer.enter();
         for (id, _) in body.locals() {
@@ -199,20 +234,7 @@ impl Printer<'_> {
             } => {
                 self.place(destination);
                 self.write(" = ");
-                write_name(&mut self.writer, self.crates, function.function);
-                if let Some(position) = function.default {
-                    self.write(&format!("::default{position}"));
-                }
-                if !function.generics.is_empty() {
-                    self.write("<");
-                    for (index, argument) in function.generics.iter().enumerate() {
-                        if index != 0 {
-                            self.write(", ");
-                        }
-                        self.ty(*argument);
-                    }
-                    self.write(">");
-                }
+                self.function(function);
                 self.arguments(arguments);
                 if let Some(target) = target {
                     self.edges(*target, *unwind);
