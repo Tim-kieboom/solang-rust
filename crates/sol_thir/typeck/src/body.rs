@@ -73,6 +73,8 @@ where
     matches: Vec<thir::ExpressionId>,
     /// the made variants of generic enums, whose type arguments have to be decided by the end
     variants: Vec<(Variable, Span)>,
+    /// the `.Variant(..)`s, made once the type that is expected of them is known
+    dot_variants: Vec<variant::DotVariant<'a>>,
     numbers: Vec<(Variable, Number, Span)>,
     requirements: Vec<(Variable, Requirement, Span)>,
     /// the source and target of each cast, judged once the types of the body are known
@@ -107,6 +109,7 @@ where
             loops: Vec::new(),
             matches: Vec::new(),
             variants: Vec::new(),
+            dot_variants: Vec::new(),
             numbers: Vec::new(),
             requirements: Vec::new(),
             casts: Vec::new(),
@@ -133,6 +136,8 @@ where
     F: Fn(ast::CrateId) -> Option<&'a hir::Hir>,
 {
     fn finish(mut self, value: Variable) -> (thir::Body, TypeId) {
+        // first: it writes nodes and decides types that the rest reads
+        self.finish_dot_variants();
         for (expression, variable) in &self.expression_types {
             let r#type = self.inference.finish(*variable, &mut self.checker.thir);
             self.body.set_expression_type(*expression, r#type);
@@ -406,9 +411,12 @@ where
                 pattern,
                 kind,
             } => self.is(*value, *pattern, *kind, span),
-            Source::InferredVariant { .. }
-            | Source::VariantAccess { .. }
-            | Source::VariantElse { .. } => self.not_yet("a variant without its enum", span),
+            Source::InferredVariant { name, arguments } => {
+                self.dot_variant(name, arguments.as_deref().unwrap_or_default(), span)
+            }
+            Source::VariantAccess { .. } | Source::VariantElse { .. } => {
+                self.not_yet("a variant block", span)
+            }
             Source::Cast {
                 r#type,
                 value: Some(value),

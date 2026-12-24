@@ -3,13 +3,24 @@
 use ast::IsKind;
 use thir::{Exit, ExpressionKind, PatternKind, TryExit, TryPayload, Type, TypeId};
 use utils::{collections::array::Arr, span::Span};
+use vocab::Ident;
 
 use super::{BodyChecker, Typed, call::Parameter, pattern::Tested};
 use crate::{
     TypeFaultKind,
     enums::VariantName,
-    infer::{Shape, Variable},
+    infer::{Class, Shape, Variable},
 };
+
+/// A `.Variant(..)` whose enum is not known yet.
+pub(super) struct DotVariant<'a> {
+    node: thir::ExpressionId,
+    variable: Variable,
+    name: &'a Ident,
+    arguments: &'a [hir::Argument],
+    values: Vec<Typed>,
+    span: Span,
+}
 
 impl<'a, F> BodyChecker<'_, 'a, F>
 where
@@ -22,9 +33,92 @@ where
         arguments: &[hir::Argument],
         span: Span,
     ) -> Typed {
+        let values = self.values(arguments);
+        let (kind, result) = self.made(named, arguments, &values, span);
+        self.node(kind, span, result)
+    }
+
+    /// `.Empty`, `.Circle(1)`: the node is written once the enum is known.
+    pub(super) fn dot_variant(
+        &mut self,
+        name: &'a Ident,
+        arguments: &'a [hir::Argument],
+        span: Span,
+    ) -> Typed {
+        let values = self.values(arguments);
+        let variable = self.inference.unknown(Class::Any);
+        let (node, variable) = self.node(ExpressionKind::Error, span, variable);
+        self.dot_variants.push(DotVariant {
+            node,
+            variable,
+            name,
+            arguments,
+            values,
+            span,
+        });
+        (node, variable)
+    }
+
+    fn values(&mut self, arguments: &[hir::Argument]) -> Vec<Typed> {
+        arguments
+            .iter()
+            .map(|argument| self.expression(argument.value))
+            .collect()
+    }
+
+    /// Makes each `.Variant` whose enum is known, which can make that of another one known.
+    pub(super) fn finish_dot_variants(&mut self) {
+        let mut waiting = std::mem::take(&mut self.dot_variants);
+        loop {
+            let count = waiting.len();
+            waiting.retain(|dot| !self.make_dot_variant(dot));
+            if waiting.len() == count {
+                break;
+            }
+        }
+        for dot in waiting {
+            if !self.inference.is_error(dot.variable) {
+                self.unsupported(
+                    "`.Variant` where no enum is expected (GRAMMAR has no fault name for it)",
+                    dot.span,
+                );
+            }
+        }
+    }
+
+    /// Gives whether the enum was known.
+    fn make_dot_variant(&mut self, dot: &DotVariant<'a>) -> bool {
+        let Some((enumeration, _)) = self
+            .inference
+            .named(dot.variable, self.checker.thir.types())
+        else {
+            return false;
+        };
+        let named = VariantName {
+            enumeration,
+            name: dot.name.as_str().to_string(),
+        };
+        let (kind, result) = self.made(named, dot.arguments, &dot.values, dot.span);
+        self.coerce(result, dot.variable, dot.span);
+        self.body.set_expression_kind(dot.node, kind);
+        true
+    }
+
+    /// The variant `named` made of the typed `values`, and its type.
+    fn made(
+        &mut self,
+        named: VariantName,
+        arguments: &[hir::Argument],
+        values: &[Typed],
+        span: Span,
+    ) -> (ExpressionKind, Variable) {
+        let failed = |checker: &mut Self| {
+            let variable = checker.inference.known(TypeId::ERROR);
+            (ExpressionKind::Error, variable)
+        };
         let Some(enumeration) = self.checker.enum_of(named.enumeration) else {
-            self.unsupported("a variant of this enum", span);
-            return self.unchecked_call(arguments, span);
+            self.unsupported("a variant of this type", span);
+            return failed(self);
         };
         let Some((position, variant)) = enumeration
             .variants
@@ -34,7 +128,7 @@ where
         else {
             let name = named.name.as_str().into();
             self.fault(TypeFaultKind::UnknownItem { name }, span);
-            return self.unchecked_call(arguments, span);
+            return failed(self);
         };
         let variables = self.type_variables(enumeration.generics.len());
         // fields with names are given by name
@@ -57,7 +151,7 @@ where
                 has_default: false,
             })
             .collect();
-        let fields = self.arguments(&parameters, arguments, span);
+        let fields = self.match_arguments(&parameters, arguments, values, span);
         let result = self.enum_type(named.enumeration, variables);
         if !enumeration.generics.is_empty() {
             self.variants.push((result, span));
@@ -67,7 +161,7 @@ where
             name: variant.name.clone(),
             fields,
         };
-        self.node(kind, span, result)
+        (kind, result)
     }
 
     /// The type of the enum `def` with `arguments`.

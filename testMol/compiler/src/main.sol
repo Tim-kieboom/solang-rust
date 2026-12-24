@@ -101,7 +101,7 @@ size(shape &Shape) int => match shape {
 }
 
 // `?` returns the `None` early
-half(n int) ?int => if n % 2 == 0 { Some(n / 2) } else { None }
+half(n int) ?int => if n % 2 == 0 { .Some(n / 2) } else { .None }
 
 quarter(n int) ?int => Some(half(half(n)?)?)
 
@@ -139,7 +139,7 @@ pub main() {
 
     println("enums: ")
     rect := Shape.Rect(width: 4, height: 5)
-    printInt(size(&rect) + size(&Shape.Circle(2)) + size(&Shape.Empty))
+    printInt(size(&rect) + size(&.Circle(2)) + size(&.Empty))
     println("")
     if quarter(12) is Some(q) && rect is .Rect(width:, ..) {
         printInt(q * 10 + width)

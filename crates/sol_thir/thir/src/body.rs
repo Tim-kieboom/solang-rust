@@ -315,6 +315,11 @@ impl Body {
         self.expressions.force_get_mut(id).r#type = r#type;
     }
 
+    /// Writes what the node at `id` is, when that is only known after the nodes around it.
+    pub fn set_expression_kind(&mut self, id: ExpressionId, kind: ExpressionKind) {
+        self.expressions.force_get_mut(id).kind = kind;
+    }
+
     /// Writes what each type parameter of the function stands for into the call at `id`.
     pub fn set_call_generics(&mut self, id: ExpressionId, arguments: Arr<TypeId>) {
         if let ExpressionKind::Call { generics, .. } = &mut self.expressions.force_get_mut(id).kind

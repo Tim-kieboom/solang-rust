@@ -217,3 +217,35 @@ fn or_patterns_take_several_variants() {
         Value::Int(211),
     );
 }
+
+#[test]
+fn a_dot_variant_is_a_variant_of_the_expected_enum() {
+    returns(
+        &shape(
+            "square() Shape => .Rect(w: 3, h: 3)\n\
+             pick(n int) Shape {\n    if n == 0 { return .Empty }\n    if n == 1 {\n        .Circle(1)\n    } else { square() }\n}\n\
+             f() int {\n    mut s Shape := .Circle(2)\n    a := area(s)\n    s = .Empty\n    a + area(s) * 100 + area(.Rect(w: 1, h: 2)) * 1000 + area(pick(1)) * 10000 + area(pick(2)) * 100000 + area(pick(0))\n}",
+        ),
+        Value::Int(932012),
+    );
+}
+
+#[test]
+fn a_dot_variant_of_an_optional_type_nests_and_is_behind_a_reference() {
+    returns(
+        "struct Holder(value ??int)\n\
+         get(m ??int) int => match m {\n    .Some(.Some(v)) => v,\n    .Some(.None) => 1,\n    .None => 2,\n}\n\
+         by(m &?int) int => match m {\n    .Some(v) => *v,\n    .None => 0,\n}\n\
+         empty() ?int => .None\n\
+         f() int {\n    h := Holder(value: .Some(.Some(5)))\n    get(h.value) * 100 + get(.Some(.None)) * 10 + get(.None) + by(&.Some(7)) * 1000 + by(&empty())\n}",
+        Value::Int(7512),
+    );
+}
+
+#[test]
+fn a_dot_variant_needs_an_enum_that_is_expected() {
+    assert_faults("g() { x := .None }", &["NotYetSupported"]);
+    assert_faults("g() { x int := .None }", &["NotYetSupported"]);
+    assert_faults(&shape("g() { s Shape := .Square }"), &["UnknownItem"]);
+    assert_faults(&shape("g() { s Shape := .Circle() }"), &["MissingArgument"]);
+}

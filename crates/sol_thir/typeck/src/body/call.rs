@@ -438,10 +438,24 @@ where
         arguments: &[hir::Argument],
         span: Span,
     ) -> Arr<Argument> {
+        let values: Vec<_> = arguments
+            .iter()
+            .map(|argument| self.expression(argument.value))
+            .collect();
+        self.match_arguments(parameters, arguments, &values, span)
+    }
+
+    /// Gives each of the typed `values` of `arguments` to its parameter.
+    pub(super) fn match_arguments(
+        &mut self,
+        parameters: &[Parameter],
+        arguments: &[hir::Argument],
+        values: &[Typed],
+        span: Span,
+    ) -> Arr<Argument> {
         let mut given = vec![false; parameters.len()];
         let mut matched = Vec::with_capacity(arguments.len());
-        for (position, argument) in arguments.iter().enumerate() {
-            let (value, variable) = self.expression(argument.value);
+        for (position, (argument, &(value, variable))) in arguments.iter().zip(values).enumerate() {
             let value_span = self.body.expression(value).span;
             let index = match &argument.name {
                 Some(name) => parameters
