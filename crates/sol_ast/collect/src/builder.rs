@@ -1,17 +1,20 @@
 use faults::Faultable;
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     path::{Component, Path},
 };
 
 use ast::{CrateId, Import, ImportRoot, ImportTarget, TypeNode};
-use utils::{collections::shared_str::SharedStr, span::FileId};
+use utils::{
+    collections::{shared_str::SharedStr, vec_map::VecMap},
+    span::FileId,
+};
 use vocab::Ident;
 
 use crate::{
     AliasTarget, ClashingDeclaration, CollectFault, CollectFaultKind, DefId, DefKind, DefMap,
     DefPath, Definition, ImplTarget, ImportRecord, ItemKind, MemberKind, Namespace, NewDefinition,
-    Package, PackageIndex, SegmentKind, UnattachedMember, Viewer, map::NameKey,
+    Package, PackageIndex, SegmentKind, UnattachedMember, Viewer,
 };
 
 /// Builds a [`DefMap`]. The caller defines in the order the ids should have: files sorted, items in source order.
@@ -33,10 +36,10 @@ impl DefMapBuilder {
                 packages: vec![],
                 definitions: vec![],
                 imports: vec![],
-                imports_by_package: HashMap::new(),
+                imports_by_package: VecMap::new(),
                 impls: vec![],
                 unattached: vec![],
-                names: HashMap::new(),
+                names: VecMap::new(),
                 members: HashMap::new(),
                 aliases: HashMap::new(),
                 impl_targets: HashMap::new(),
@@ -75,8 +78,8 @@ impl DefMapBuilder {
 
         self.map
             .names
-            .entry(NameKey { package, namespace })
-            .or_default()
+            .get_mut_or_default(package)
+            .of_mut(namespace)
             .entry(name)
             .or_default()
             .push(id);
@@ -169,8 +172,7 @@ impl DefMapBuilder {
         let index = self.map.imports.len();
         self.map
             .imports_by_package
-            .entry(package)
-            .or_default()
+            .get_mut_or_default(package)
             .push(index);
         self.map.imports.push(ImportRecord {
             package,
@@ -269,11 +271,19 @@ fn package_names(folder: &Path) -> Vec<SharedStr> {
     }
 }
 
+const NAMESPACES: [Namespace; 2] = [Namespace::Type, Namespace::Value];
+
 fn duplicate_items(map: &DefMap) -> Vec<CollectFault> {
     let mut faults = vec![];
 
-    for (key, names) in &map.names {
-        for ids in names.values().filter(|ids| ids.len() > 1) {
+    for names in map.names.values() {
+        for (namespace, ids) in NAMESPACES.into_iter().flat_map(|namespace| {
+            names
+                .of(namespace)
+                .values()
+                .filter(|ids| ids.len() > 1)
+                .map(move |ids| (namespace, ids))
+        }) {
             for id in ids.iter().skip(1) {
                 let later = &map.definitions[id.index as usize];
                 // one package is one namespace: every file sees every item (no modifier is the package)
@@ -281,7 +291,7 @@ fn duplicate_items(map: &DefMap) -> Vec<CollectFault> {
                 faults.push(CollectFault::new_error(
                     CollectFaultKind::DuplicateItem {
                         name: later.name.to_string().into_boxed_str(),
-                        namespace: Some(key.namespace),
+                        namespace: Some(namespace),
                         first: first.span,
                     },
                     later.span,
@@ -342,55 +352,64 @@ fn sort_by_position(faults: &mut [CollectFault]) {
 /// not matter: a path segment must mean one thing. Globs are exempt here, resolve checks them once it knows what
 /// they bring in.
 fn package_item_clashes(map: &DefMap) -> Vec<CollectFault> {
-    let mut faults = vec![];
-
+    // the names of the child packages of each package, once: a definition or an import then costs one lookup
+    let mut children: VecMap<PackageIndex, HashSet<&str>> = VecMap::new();
     for package in map.packages() {
-        let children: Vec<&str> = map
+        let names: HashSet<&str> = map
             .child_packages(package.index)
             .filter_map(|child| map.package(child).names.last())
             .map(|name| &**name)
             .collect();
-        if children.is_empty() {
+        if !names.is_empty() {
+            children.insert(package.index, names);
+        }
+    }
+    if children.is_empty() {
+        return vec![];
+    }
+
+    let clash = |package: PackageIndex, name: &str, declared, span| {
+        let names = children.get(package)?;
+        names.contains(name).then(|| {
+            CollectFault::new_error(
+                CollectFaultKind::PackageItemClash {
+                    name: name.into(),
+                    declared,
+                },
+                span,
+            )
+        })
+    };
+
+    let mut faults = vec![];
+    for definition in map.named_definitions() {
+        if definition.kind.is_item() {
+            faults.extend(clash(
+                definition.package,
+                &definition.name,
+                ClashingDeclaration::Item,
+                definition.span,
+            ));
+        }
+    }
+
+    for record in map.imports() {
+        let Some(package) = children
+            .contains(record.package)
+            .then(|| map.package(record.package))
+        else {
             continue;
-        }
-
-        let clash = |name: &str, declared, span| {
-            children.contains(&name).then(|| {
-                CollectFault::new_error(
-                    CollectFaultKind::PackageItemClash {
-                        name: name.into(),
-                        declared,
-                    },
-                    span,
-                )
-            })
         };
-
-        for definition in map.named_definitions() {
-            if definition.package == package.index && definition.kind.is_item() {
-                faults.extend(clash(
-                    &definition.name,
-                    ClashingDeclaration::Item,
-                    definition.span,
-                ));
+        for (binding, path) in import_bindings(&record.import) {
+            if denotes_child_package(&record.import, &path, package, &binding.str) {
+                continue;
             }
-        }
-
-        for record in map
-            .imports()
-            .iter()
-            .filter(|record| record.package == package.index)
-        {
-            for (binding, path) in import_bindings(&record.import) {
-                if denotes_child_package(&record.import, &path, package, &binding.str) {
-                    continue;
-                }
-                faults.extend(clash(
-                    &binding.str,
-                    ClashingDeclaration::ImportBinding,
-                    binding.span,
-                ));
-            }
+            faults.extend(clash(
+                record.package,
+                &binding.str,
+                ClashingDeclaration::ImportBinding,
+                binding.span,
+            ));
         }
     }
 

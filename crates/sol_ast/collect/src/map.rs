@@ -4,13 +4,29 @@ use std::{
 };
 
 use ast::{CrateId, Import, TypeNode, Visibility};
-use utils::{collections::shared_str::SharedStr, span::FileId};
+use utils::{
+    collections::{
+        shared_str::SharedStr,
+        vec_map::{VecMap, VecMapIndex},
+    },
+    span::FileId,
+};
 
 use crate::{DefId, DefKind, DefPath, Definition, Namespace};
 
 /// A package of the crate: a folder, relative to the crate folder (`src`, `src/net`, `tests`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct PackageIndex(pub(crate) u32);
+
+impl VecMapIndex for PackageIndex {
+    fn new_index(value: usize) -> Self {
+        Self(value as u32)
+    }
+
+    fn index(&self) -> usize {
+        self.0 as usize
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct Package {
@@ -136,10 +152,27 @@ impl ImplTarget {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) struct NameKey {
-    pub(crate) package: PackageIndex,
-    pub(crate) namespace: Namespace,
+/// The items of one package by name, per namespace.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Names {
+    types: HashMap<SharedStr, Vec<DefId>>,
+    values: HashMap<SharedStr, Vec<DefId>>,
+}
+
+impl Names {
+    pub(crate) fn of(&self, namespace: Namespace) -> &HashMap<SharedStr, Vec<DefId>> {
+        match namespace {
+            Namespace::Type => &self.types,
+            Namespace::Value => &self.values,
+        }
+    }
+
+    pub(crate) fn of_mut(&mut self, namespace: Namespace) -> &mut HashMap<SharedStr, Vec<DefId>> {
+        match namespace {
+            Namespace::Type => &mut self.types,
+            Namespace::Value => &mut self.values,
+        }
+    }
 }
 
 /// Every definition of one crate.
@@ -151,10 +184,10 @@ pub struct DefMap {
     pub(crate) definitions: Vec<Definition>,
     pub(crate) imports: Vec<ImportRecord>,
     /// Indexes into `imports`, per package, so a lookup does not read the imports of every other package.
-    pub(crate) imports_by_package: HashMap<PackageIndex, Vec<usize>>,
+    pub(crate) imports_by_package: VecMap<PackageIndex, Vec<usize>>,
     pub(crate) impls: Vec<DefId>,
     pub(crate) unattached: Vec<UnattachedMember>,
-    pub(crate) names: HashMap<NameKey, HashMap<SharedStr, Vec<DefId>>>,
+    pub(crate) names: VecMap<PackageIndex, Names>,
     pub(crate) members: HashMap<DefId, Vec<DefId>>,
     pub(crate) aliases: HashMap<DefId, AliasTarget>,
     pub(crate) impl_targets: HashMap<DefId, ImplTarget>,
@@ -257,7 +290,7 @@ impl DefMap {
     /// The imports written in `package`, in source order.
     pub fn imports_in(&self, package: PackageIndex) -> impl Iterator<Item = &ImportRecord> {
         self.imports_by_package
-            .get(&package)
+            .get(package)
             .into_iter()
             .flatten()
             .map(|index| &self.imports[*index])
@@ -308,8 +341,8 @@ impl DefMap {
     /// The items called `name` in `package`, whoever can see them, in id order.
     pub fn named(&self, package: PackageIndex, namespace: Namespace, name: &str) -> &[DefId] {
         self.names
-            .get(&NameKey { package, namespace })
-            .and_then(|names| names.get(name))
+            .get(package)
+            .and_then(|names| names.of(namespace).get(name))
             .map(Vec::as_slice)
             .unwrap_or(&[])
     }
@@ -318,8 +351,8 @@ impl DefMap {
     pub fn names_in(&self, package: PackageIndex, namespace: Namespace) -> Vec<SharedStr> {
         let mut names: Vec<SharedStr> = self
             .names
-            .get(&NameKey { package, namespace })
-            .map(|names| names.keys().cloned().collect())
+            .get(package)
+            .map(|names| names.of(namespace).keys().cloned().collect())
             .unwrap_or_default();
         names.sort_by(|left, right| str::cmp(left, right));
         names

@@ -388,3 +388,18 @@ fn a_raw_newline_inside_a_hex_escape_is_counted() {
 fn a_raw_newline_inside_a_unicode_escape_is_counted() {
     assert_eq!(line_of_last_ident("\"\\u{\n\"\nc"), 3);
 }
+
+#[test]
+fn an_overlong_or_truncated_utf8_sequence_is_not_a_character() {
+    // `C0 80` is an overlong NUL, `E2 82` a euro sign cut short: both are invalid UTF-8, never a character
+    for source in [&b"a \xC0\x80 b"[..], &b"a \xE2\x82"[..]] as [&'static [u8]; 2] {
+        let faults = all_faults(source);
+        assert!(
+            faults
+                .iter()
+                .any(|(kind, _)| matches!(kind, TokenFaultKind::InvalidUtf8)),
+            "{source:?}: {faults:?}"
+        );
+        assert!(finishes(source));
+    }
+}

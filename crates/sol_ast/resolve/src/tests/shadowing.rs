@@ -84,7 +84,9 @@ fn a_method_with_the_name_of_a_standard_method_is_a_warning() {
             if &**receiver == "int" && &**name == "abs"
     ));
     assert_eq!(
-        attached.members_of(&Owner::Primitive(InternalType::Int)),
+        attached
+            .members_of(&Owner::Primitive(InternalType::Int))
+            .collect::<Vec<_>>(),
         [method],
         "the method of the crate wins, it is still attached"
     );

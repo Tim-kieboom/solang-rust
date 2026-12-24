@@ -61,14 +61,12 @@ impl Attached {
 
     /// The members this crate attached to `owner`, in the order they were defined. A member is only usable from
     /// where its own visibility reaches ([`Definition::is_visible_to`]).
-    pub fn members_of(&self, owner: &Owner) -> Vec<DefId> {
-        let Some(indexes) = self.by_owner.get(owner) else {
-            return vec![];
-        };
-        indexes
-            .iter()
+    pub fn members_of(&self, owner: &Owner) -> impl Iterator<Item = DefId> + '_ {
+        self.by_owner
+            .get(owner)
+            .into_iter()
+            .flatten()
             .map(|index| self.attachments[*index].member)
-            .collect()
     }
 
     fn push(&mut self, attachment: Attachment) {

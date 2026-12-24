@@ -1,6 +1,8 @@
 //! parse -> print -> parse -> print: the printed code must parse again, without a fault, into the tree it came
 //! from (review A1). Comparing the two printouts is enough, as the printer shows what the tree holds.
 
+use ast::{Assoc, BinaryOperatorKind};
+
 use super::file::parse;
 
 fn round_trip(source: &str) -> String {
@@ -69,4 +71,57 @@ fn expressions_that_need_no_parentheses_print_without() {
         let code = round_trip(source);
         assert!(code.contains(wanted), "{source}: printed {code:?}");
     }
+}
+
+/// How the printer groups `a OP1 b OP2 c`, found by parsing it and reading the parentheses back.
+fn grouping(first: BinaryOperatorKind, second: BinaryOperatorKind) -> Option<String> {
+    let source = format!("f() => a {first} b {second} c");
+    let parsed = parse(&source);
+    if !parsed.faults.is_empty() {
+        return None;
+    }
+
+    // the printer parenthesises every nested operator, and the printout parses again to itself
+    assert_eq!(round_trip(&source), parsed.code, "{source}");
+    Some(parsed.code)
+}
+
+#[test]
+fn the_parser_groups_every_pair_of_binary_operators_as_the_ast_table_says() {
+    // the table of the AST (precedence, associativity) is the one the parser reads (review AR2)
+    let mut chained = 0;
+    for &first in BinaryOperatorKind::VARIANTS {
+        for &second in BinaryOperatorKind::VARIANTS {
+            let Some(code) = grouping(first, second) else {
+                // only an operator that cannot chain with the other may fail to parse
+                assert!(
+                    first.assoc() == Assoc::None && first.precedence() == second.precedence()
+                        || second.is_range()
+                        || first.is_range()
+                        || first.is_relational() && second.is_relational(),
+                    "`a {first} b {second} c` does not parse"
+                );
+                continue;
+            };
+            chained += 1;
+
+            let left_first = match first.precedence().cmp(&second.precedence()) {
+                std::cmp::Ordering::Greater => true,
+                std::cmp::Ordering::Less => false,
+                std::cmp::Ordering::Equal => first.assoc() != Assoc::Right,
+            };
+            let wanted = if left_first {
+                format!("(a {first} b) {second} c")
+            } else {
+                format!("a {first} (b {second} c)")
+            };
+            // ranges print without spaces: only the parentheses and the operators matter here
+            let squeeze = |text: &str| text.split_whitespace().collect::<String>();
+            assert!(
+                squeeze(&code).contains(&squeeze(&wanted)),
+                "`a {first} b {second} c` printed {code:?}, wanted {wanted:?}"
+            );
+        }
+    }
+    assert!(chained > 500, "only {chained} pairs parsed");
 }

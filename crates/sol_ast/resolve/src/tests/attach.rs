@@ -85,7 +85,9 @@ fn a_method_of_an_imported_type_of_another_package_is_attached() {
 
     assert!(faults.is_empty(), "{:?}", faults);
     assert_eq!(
-        attached.members_of(&Owner::Definition(s.point_type)),
+        attached
+            .members_of(&Owner::Definition(s.point_type))
+            .collect::<Vec<_>>(),
         [method]
     );
 }
@@ -119,7 +121,9 @@ fn a_cast_is_attached_like_a_method() {
     let (attached, _faults) = attach(&crates, s.krate);
 
     assert_eq!(
-        attached.members_of(&Owner::Definition(s.point_type)),
+        attached
+            .members_of(&Owner::Definition(s.point_type))
+            .collect::<Vec<_>>(),
         [cast]
     );
 }
@@ -185,7 +189,9 @@ fn a_generic_receiver_is_found_by_its_name() {
     let (attached, _faults) = attach(&crates, s.krate);
 
     assert_eq!(
-        attached.members_of(&Owner::Definition(s.point_type)),
+        attached
+            .members_of(&Owner::Definition(s.point_type))
+            .collect::<Vec<_>>(),
         [method]
     );
 }
@@ -229,7 +235,9 @@ fn members_of_one_owner_come_in_the_order_they_were_defined() {
     let (attached, _faults) = attach(&crates, s.krate);
 
     assert_eq!(
-        attached.members_of(&Owner::Definition(s.point_type)),
+        attached
+            .members_of(&Owner::Definition(s.point_type))
+            .collect::<Vec<_>>(),
         [first, second]
     );
 }
@@ -439,7 +447,9 @@ fn a_private_or_crate_visible_method_of_a_primitive_is_attached() {
 
         assert!(faults.is_empty(), "{visibility:?}");
         assert_eq!(
-            attached.members_of(&Owner::Primitive(InternalType::Int)),
+            attached
+                .members_of(&Owner::Primitive(InternalType::Int))
+                .collect::<Vec<_>>(),
             [method],
             "{visibility:?}"
         );
@@ -458,7 +468,9 @@ fn std_may_add_public_methods_to_primitives() {
 
     assert!(faults.is_empty(), "{:?}", faults);
     assert_eq!(
-        attached.members_of(&Owner::Primitive(InternalType::Int)),
+        attached
+            .members_of(&Owner::Primitive(InternalType::Int))
+            .collect::<Vec<_>>(),
         [abs]
     );
 }
@@ -495,7 +507,9 @@ fn a_structural_receiver_follows_the_same_rule() {
         crates.definition(public).expect("defined").span()
     );
     assert_eq!(
-        attached.members_of(&Owner::Structural("[]u8".into())),
+        attached
+            .members_of(&Owner::Structural("[]u8".into()))
+            .collect::<Vec<_>>(),
         [private]
     );
 }
@@ -543,7 +557,12 @@ fn a_private_method_of_a_type_of_another_crate_is_attached() {
     let (attached, faults) = attach(&crates, s.krate);
 
     assert!(faults.is_empty(), "{:?}", faults);
-    assert_eq!(attached.members_of(&Owner::Definition(text)), [method]);
+    assert_eq!(
+        attached
+            .members_of(&Owner::Definition(text))
+            .collect::<Vec<_>>(),
+        [method]
+    );
 }
 
 #[test]
@@ -579,6 +598,7 @@ fn members_of_an_owner_without_members_are_empty() {
     assert!(
         attached
             .members_of(&Owner::Primitive(InternalType::Bool))
+            .collect::<Vec<_>>()
             .is_empty()
     );
 }
@@ -636,7 +656,12 @@ fn a_private_method_on_an_alias_of_a_foreign_type_is_attached_to_the_foreign_typ
     let (attached, faults) = attach(&crates, krate);
 
     assert!(faults.is_empty(), "{faults:?}");
-    assert_eq!(attached.members_of(&Owner::Definition(text)), [method]);
+    assert_eq!(
+        attached
+            .members_of(&Owner::Definition(text))
+            .collect::<Vec<_>>(),
+        [method]
+    );
 }
 
 #[test]
@@ -647,7 +672,12 @@ fn a_public_method_on_a_distinct_type_is_attached_to_it() {
     let (attached, faults) = attach(&crates, krate);
 
     assert!(faults.is_empty(), "{faults:?}");
-    assert_eq!(attached.members_of(&Owner::Definition(alias)), [method]);
+    assert_eq!(
+        attached
+            .members_of(&Owner::Definition(alias))
+            .collect::<Vec<_>>(),
+        [method]
+    );
 }
 
 #[test]
@@ -682,7 +712,12 @@ fn a_public_method_on_an_alias_of_a_type_of_this_crate_is_attached_to_that_type(
     let (attached, faults) = attach(&crates, s.krate);
 
     assert!(faults.is_empty(), "{faults:?}");
-    assert_eq!(attached.members_of(&Owner::Definition(mine)), [method]);
+    assert_eq!(
+        attached
+            .members_of(&Owner::Definition(mine))
+            .collect::<Vec<_>>(),
+        [method]
+    );
 }
 
 #[test]

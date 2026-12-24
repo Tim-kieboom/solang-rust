@@ -260,15 +260,17 @@ impl<'a> Resolver<'a> {
                 break;
             }
 
+            let owner = Owner::Definition(current);
             let attached = self
                 .attached
-                .map(|attached| attached.members_of(&Owner::Definition(current)))
-                .unwrap_or_default();
+                .into_iter()
+                .flat_map(|attached| attached.members_of(&owner));
             let mut candidates: Vec<&collect::Definition> = map
                 .members_of(current)
                 .iter()
-                .chain(&attached)
-                .filter_map(|id| self.crates.definition(*id))
+                .copied()
+                .chain(attached)
+                .filter_map(|id| self.crates.definition(id))
                 .filter(|member| is_path_member(member.kind()) && *member.name() == segment.name)
                 .collect();
             // a variant is a value of the enum, so it wins over a method of the same name

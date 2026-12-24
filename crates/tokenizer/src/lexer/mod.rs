@@ -492,44 +492,23 @@ fn is_end_line(ch: char) -> bool {
     ch == '\r' || ch == '\n'
 }
 
+/// The character that starts at byte `index` and its size; `None` at the end and at bytes that are not UTF-8.
 #[inline]
 fn char_at(bytes: &[u8], index: usize) -> Option<(char, usize)> {
-    let b = bytes.get(index)?;
+    let rest = bytes.get(index..)?;
+    let first = *rest.first()?;
+    if first < 0x80 {
+        return Some((char::from(first), 1));
+    }
 
-    let (ch, len) = if *b < 0x80 {
-        (*b as char, 1)
-    } else if b & 0xE0 == 0xC0 {
-        let b2 = bytes.get(index + 1)?;
-        if b2 & 0xC0 != 0x80 {
-            return None;
-        }
-        let c = ((*b & 0x1F) as u32) << 6 | (*b2 & 0x3F) as u32;
-        (char::from_u32(c)?, 2)
-    } else if b & 0xF0 == 0xE0 {
-        let b2 = bytes.get(index + 1)?;
-        let b3 = bytes.get(index + 2)?;
-        if b2 & 0xC0 != 0x80 || b3 & 0xC0 != 0x80 {
-            return None;
-        }
-        let c = ((*b & 0x0F) as u32) << 12 | ((*b2 & 0x3F) as u32) << 6 | (*b3 & 0x3F) as u32;
-        (char::from_u32(c)?, 3)
-    } else if b & 0xF8 == 0xF0 {
-        let b2 = bytes.get(index + 1)?;
-        let b3 = bytes.get(index + 2)?;
-        let b4 = bytes.get(index + 3)?;
-        if b2 & 0xC0 != 0x80 || b3 & 0xC0 != 0x80 || b4 & 0xC0 != 0x80 {
-            return None;
-        }
-        let c = ((*b & 0x07) as u32) << 18
-            | ((*b2 & 0x3F) as u32) << 12
-            | ((*b3 & 0x3F) as u32) << 6
-            | (*b4 & 0x3F) as u32;
-        (char::from_u32(c)?, 4)
-    } else {
-        return None;
+    let size = match first {
+        0xC0..=0xDF => 2,
+        0xE0..=0xEF => 3,
+        0xF0..=0xF7 => 4,
+        _ => return None,
     };
-
-    Some((ch, len))
+    let ch = str::from_utf8(rest.get(..size)?).ok()?.chars().next()?;
+    Some((ch, size))
 }
 
 #[cfg(test)]
