@@ -1,6 +1,6 @@
 //! A type as written, in the HIR, to the type it is, in the THIR.
 
-use ast::{AliasKind, ArrayKind, ViewKind};
+use ast::{AliasKind, ArrayKind, Mutable, ViewKind};
 use collect::DefId;
 use hir::{ItemKind, Path, Resolution, TypeKind};
 use thir::{Type, TypeId};
@@ -39,6 +39,23 @@ where
                 kind: ArrayKind::Inferred,
                 ..
             } => return self.unsupported_type("`[_]` in a signature", written.span),
+            // `[&]T` and `[&mut]T` are `&[..]T` and `&mut [..]T` (GRAMMAR 3.3)
+            TypeKind::Array {
+                kind: kind @ (ArrayKind::RefSlice | ArrayKind::MutRefSlice),
+                element,
+                ..
+            } => {
+                let element = self.lower_type(element, this);
+                let inner = self.thir.intern(Type::Array {
+                    kind: ArrayKind::Unsized,
+                    element,
+                });
+                let mutable = match kind {
+                    ArrayKind::MutRefSlice => Mutable::Mut,
+                    _ => Mutable::Immut,
+                };
+                Type::Reference { mutable, inner }
+            }
             TypeKind::Array { kind, element, .. } => Type::Array {
                 kind: *kind,
                 element: self.lower_type(element, this),

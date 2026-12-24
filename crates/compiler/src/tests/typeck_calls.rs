@@ -493,3 +493,17 @@ fn what_is_not_built_of_pointers_and_slices_is_not_typed() {
     // only an array type has `len()` (GRAMMAR 2.4)
     assert_faults("f(a int) { n := a.len() }", &[TypeFaultTag::UnknownItem]);
 }
+
+#[test]
+fn the_two_ways_to_write_a_slice_reference_are_one_type() {
+    // GRAMMAR 3.3
+    assert_bodies(
+        "f(a [&]u8, b &[..]u8, c [&mut]int, d &mut [..]int) {\n    x [&]u8 := b\n    y &[..]u8 := a\n    z [&mut]int := d\n    w &mut [..]int := c\n}",
+        &[
+            "x &[..]u8 := b",
+            "y &[..]u8 := a",
+            "z &mut [..]int := d",
+            "w &mut [..]int := c",
+        ],
+    );
+}

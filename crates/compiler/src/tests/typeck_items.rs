@@ -148,7 +148,7 @@ fn a_struct_has_the_types_of_its_fields_and_its_methods_their_receiver() {
 fn references_pointers_tuples_and_arrays_keep_their_shape() {
     assert_types(
         "f(a &str, b &mut [20]u8, c [&]int, d (int, bool), e *u8, g [dyn]char) {}",
-        "f(a &str, b &mut [20]u8, c [&]int, d (int, bool), e *u8, g [dyn]char) none\n",
+        "f(a &str, b &mut [20]u8, c &[..]int, d (int, bool), e *u8, g [dyn]char) none\n",
     );
 }
 

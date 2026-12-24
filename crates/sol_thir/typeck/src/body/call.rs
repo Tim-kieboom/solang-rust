@@ -194,19 +194,16 @@ where
     fn is_slice(&mut self, variable: Variable) -> bool {
         let r#type = self.inference.decide(variable, &mut self.checker.thir);
         let types = self.checker.thir.types();
-        match types.get(r#type) {
-            Type::Array { kind, .. } => {
-                matches!(kind, ArrayKind::RefSlice | ArrayKind::MutRefSlice)
+        let Type::Reference { inner, .. } = types.get(r#type) else {
+            return false;
+        };
+        matches!(
+            types.get(*inner),
+            Type::Array {
+                kind: ArrayKind::Unsized,
+                ..
             }
-            Type::Reference { inner, .. } => matches!(
-                types.get(*inner),
-                Type::Array {
-                    kind: ArrayKind::Unsized,
-                    ..
-                }
-            ),
-            _ => false,
-        }
+        )
     }
 
     /// `receiver`, which is no reference, as the method takes it: itself, or a reference to it.

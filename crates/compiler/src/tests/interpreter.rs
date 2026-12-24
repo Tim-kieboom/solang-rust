@@ -681,3 +681,12 @@ fn a_default_uses_the_parameters_before_it() {
         Value::Int(105),
     );
 }
+
+#[test]
+fn a_slice_reference_has_one_type_however_it_is_written() {
+    // GRAMMAR 3.3: `[&]T` is `&[..]T`
+    returns(
+        "length(bytes [&]u8) uint => bytes.len()\nf() uint => length([..]u8.(\"ab\"))",
+        Value::Uint(2),
+    );
+}
