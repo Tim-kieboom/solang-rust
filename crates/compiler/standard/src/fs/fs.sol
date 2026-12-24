@@ -15,10 +15,8 @@ pub struct File(path str)::{
     /// Writes out the buffer and reports a failed write. A file dropped without `close` loses that error, and
     /// with it possibly the end of the file.
     pub close(this) Res<none, IoError> => todo()
-}
 
-File::impl Sink {
-    write(&mut this, text &str) Res<none, FmtError> => todo()
+    impl Sink write(&mut this, text &str) Res<none, FmtError> => todo()
 }
 
 pub readToString(path &str) Res<str, IoError> => todo()
