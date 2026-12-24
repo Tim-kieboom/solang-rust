@@ -8,6 +8,7 @@ use utils::{
 
 use crate::error::CompileResult;
 
+const THIR_OUTPUT: &str = "visualize/thir.solc";
 const HIR_OUTPUT: &str = "visualize/hir.solc";
 const AST_OUTPUT: &str = "visualize/ast.solc";
 const TOKENS_OUTPUT: &str = "visualize/tokens.solc";
@@ -60,6 +61,7 @@ pub fn compiled(
         collect(out, crates, sources),
         resolve(out, crates, sources),
         hir(out, compiler),
+        thir(out, root, compiler),
     ];
 
     Some(results.into_iter().flat_map(|res| res.err()))
@@ -123,6 +125,20 @@ fn hir(out: &Path, compiler: &compiler::Compiler) -> CompileResult {
 
     write_output(out, HIR_OUTPUT, &code)?;
     println!("hir as code written to {HIR_OUTPUT}");
+    Ok(())
+}
+
+/// The typed items, bodies and default values of the compiled crate. `std` is not typed.
+fn thir(out: &Path, root: CrateId, compiler: &compiler::Compiler) -> CompileResult {
+    let Some(thir) = compiler.crate_data(root).and_then(|data| data.thir()) else {
+        return Ok(());
+    };
+    let mut code = thir::visualize::thir_to_code(thir, compiler.crates());
+    code.push('\n');
+    code.push_str(&thir::visualize::bodies_to_code(thir, compiler.crates()));
+
+    write_output(out, THIR_OUTPUT, &code)?;
+    println!("thir as code written to {THIR_OUTPUT}");
     Ok(())
 }
 

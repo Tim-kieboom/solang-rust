@@ -214,6 +214,7 @@ dependencies = [
  "hir",
  "parser",
  "resolve",
+ "thir",
  "thiserror",
  "tokenizer",
  "utils",

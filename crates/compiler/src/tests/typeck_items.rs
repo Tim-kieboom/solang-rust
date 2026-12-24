@@ -2,15 +2,14 @@
 //! `ok` lines of GRAMMAR sections 2 and 3.
 
 use ast::CrateId;
-use collect::Namespace;
 use faults::Faultable;
 use thir::Thir;
-use typeck::{LanguageItems, Program, TypeFault, TypeFaultTag};
+use typeck::{TypeFault, TypeFaultTag};
 
 use crate::{CompileFault, Compiler, MemoryFileSystem, Mode};
 
 /// `source` compiled as a crate, `std` loaded.
-fn compiled(source: &str) -> (Compiler, CrateId) {
+pub(super) fn compiled(source: &str) -> (Compiler, CrateId) {
     compiled_files(&[("<crate>/src/main.sol", source)])
 }
 
@@ -25,12 +24,12 @@ fn compiled_files(files: &[(&str, &str)]) -> (Compiler, CrateId) {
     let krate = compiler
         .compile_crate_with("app", "<crate>", &file_system)
         .expect("compiles");
-    // only lowering may have faults: a source that does not parse would test nothing
+    // only lowering and typeck may have faults: a source that does not parse would test nothing
     assert!(
         compiler
             .faults()
             .iter()
-            .all(|fault| matches!(fault, CompileFault::Lower(_))),
+            .all(|fault| matches!(fault, CompileFault::Lower(_) | CompileFault::Type(_))),
         "{files:?}\n{:?}",
         compiler
             .faults()
@@ -41,29 +40,28 @@ fn compiled_files(files: &[(&str, &str)]) -> (Compiler, CrateId) {
     (compiler, krate)
 }
 
-fn check(compiler: &Compiler, krate: CrateId) -> (Thir, Vec<TypeFault>) {
-    let std = compiler.crates().by_name("std").expect("std");
-    let str = std
-        .package_by_names(&["str"])
-        .and_then(|package| std.named(package, Namespace::Type, "str").first().copied());
-    let attached = [std.krate(), krate]
-        .into_iter()
-        .filter_map(|krate| compiler.attached(krate))
+/// What compiling made of the crate: its THIR and its type faults.
+fn check(compiler: &Compiler, krate: CrateId) -> (&Thir, Vec<&TypeFault>) {
+    let thir = compiler
+        .crate_data(krate)
+        .and_then(|data| data.thir())
+        .expect("typed");
+    let faults = compiler
+        .faults()
+        .iter()
+        .filter_map(|fault| match fault {
+            CompileFault::Type(fault) => Some(fault),
+            _ => None,
+        })
         .collect();
-    let program = Program {
-        crates: compiler.crates(),
-        attached,
-    };
-    typeck::check_crate(krate, LanguageItems { str }, program, |krate| {
-        compiler.crate_data(krate).map(|data| data.hir())
-    })
+    (thir, faults)
 }
 
 /// The THIR of `source` as text, the tags of the type faults and the source text each one points at.
 fn typed(source: &str) -> (String, Vec<TypeFaultTag>, Vec<String>) {
     let (compiler, krate) = compiled(source);
     let (thir, faults) = check(&compiler, krate);
-    let text = thir::visualize::thir_to_code(&thir, compiler.crates());
+    let text = thir::visualize::thir_to_code(thir, compiler.crates());
 
     let tags = faults.iter().map(|fault| fault.kind().tag()).collect();
     let texts = faults
@@ -91,7 +89,7 @@ pub(super) fn typed_bodies(source: &str) -> (String, Vec<TypeFaultTag>) {
 pub(super) fn typed_crate(files: &[(&str, &str)]) -> (String, Vec<TypeFaultTag>) {
     let (compiler, krate) = compiled_files(files);
     let (thir, faults) = check(&compiler, krate);
-    let text = thir::visualize::bodies_to_code(&thir, compiler.crates());
+    let text = thir::visualize::bodies_to_code(thir, compiler.crates());
     (
         text,
         faults.iter().map(|fault| fault.kind().tag()).collect(),

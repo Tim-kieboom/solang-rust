@@ -205,3 +205,17 @@ fn a_variant_pattern_is_not_yet_supported() {
         &[NotYetSupported],
     );
 }
+
+#[test]
+fn a_question_mark_is_not_yet_supported_once() {
+    assert_faults("f(a int) { _ := a? }", &[NotYetSupported]);
+}
+
+/// `testMol/sol` writes `for .. { this.bump() }` with a `bump` that returns a value.
+#[test]
+fn the_value_of_a_loop_body_is_dropped() {
+    assert_bodies(
+        "one() int => 1\nf(c bool) {\n    for c { one() }\n    for {\n        if c { break }\n        one()\n    }\n}",
+        &["one()"],
+    );
+}

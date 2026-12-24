@@ -16,7 +16,5 @@ collect = { path = "../sol_ast/collect" }
 resolve = { path = "../sol_ast/resolve" }
 hir = { path = "../sol_hir/hir" }
 lowering = { path = "../sol_hir/lowering" }
-
-[dev-dependencies]
 thir = { path = "../sol_thir/thir" }
 typeck = { path = "../sol_thir/typeck" }

@@ -16,5 +16,17 @@ mod lower_printout;
 mod type_spans;
 mod typeck_bodies;
 mod typeck_calls;
+mod typeck_driver;
 mod typeck_flow;
 mod typeck_items;
+
+/// Whether `fault` only says that typeck cannot type something yet. The tests of the earlier stages use what it
+/// does not do yet; any other fault of its still fails them.
+pub(crate) fn is_not_yet_supported(fault: &crate::CompileFault) -> bool {
+    use faults::Faultable;
+
+    matches!(
+        fault,
+        crate::CompileFault::Type(fault) if fault.kind().tag() == typeck::TypeFaultTag::NotYetSupported
+    )
+}

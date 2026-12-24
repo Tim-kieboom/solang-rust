@@ -68,6 +68,8 @@ pub struct Thir {
     items: BTreeMap<DefId, Item>,
     /// the typed body of a function or the initializer of a constant, by the item
     bodies: BTreeMap<DefId, Body>,
+    /// the typed default values, by the function or struct and the position of the parameter or field
+    defaults: BTreeMap<(DefId, usize), Body>,
 }
 
 impl Thir {
@@ -77,6 +79,7 @@ impl Thir {
             types: TypeTable::new(),
             items: BTreeMap::new(),
             bodies: BTreeMap::new(),
+            defaults: BTreeMap::new(),
         }
     }
 
@@ -112,6 +115,21 @@ impl Thir {
 
     pub(crate) fn items_by_def(&self) -> &BTreeMap<DefId, Item> {
         &self.items
+    }
+
+    pub fn insert_default(&mut self, def: DefId, position: usize, body: Body) {
+        self.defaults.insert((def, position), body);
+    }
+
+    /// The default value of a parameter of a function or a field of a struct.
+    pub fn default_value(&self, def: DefId, position: usize) -> Option<&Body> {
+        self.defaults.get(&(def, position))
+    }
+
+    pub fn defaults(&self) -> impl Iterator<Item = (DefId, usize, &Body)> {
+        self.defaults
+            .iter()
+            .map(|((def, position), body)| (*def, *position, body))
     }
 
     pub fn item(&self, def: DefId) -> Option<&Item> {

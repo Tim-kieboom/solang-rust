@@ -94,8 +94,8 @@ where
             id,
             result: None,
         });
-        let (body, variable) = self.expression(body);
-        self.discarded(body, variable);
+        // a value the body ends in is dropped
+        let (body, _) = self.expression(body);
         let result = self.loops.pop().and_then(|scope| scope.result);
         // without a `break` the loop never ends
         let result = match result {

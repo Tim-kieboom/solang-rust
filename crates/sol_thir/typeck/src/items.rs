@@ -18,9 +18,24 @@ where
             ItemKind::Function(function) => {
                 let signature = self.signature_of(item.def)?;
                 self.function_body(item.def, function.body, &signature);
+                let parameters = function
+                    .parameters
+                    .iter()
+                    .zip(&*signature.parameters)
+                    .map(|(declared, typed)| (declared.default, typed.r#type));
+                self.default_values(item.def, signature.receiver, parameters);
                 Some(thir::Item::Function(signature))
             }
-            ItemKind::Struct(_) => self.structure_of(item.def).map(thir::Item::Struct),
+            ItemKind::Struct(declaration) => {
+                let structure = self.structure_of(item.def)?;
+                let fields = declaration
+                    .fields
+                    .iter()
+                    .zip(&*structure.fields)
+                    .map(|(declared, typed)| (declared.default, typed.r#type));
+                self.default_values(item.def, None, fields);
+                Some(thir::Item::Struct(structure))
+            }
             ItemKind::Alias(alias) => {
                 let target = self.alias_target(item.def, item.span);
                 Some(thir::Item::Alias(thir::Alias {
@@ -60,6 +75,30 @@ where
         };
         let (body, _) = self.check_body(source, context);
         self.thir.insert_body(def, body);
+    }
+
+    /// The default values of the parameters of a function or the fields of a struct, each with the type of
+    /// what it is the default of.
+    fn default_values(
+        &mut self,
+        def: DefId,
+        receiver: Option<TypeId>,
+        values: impl Iterator<Item = (Option<hir::BodyId>, TypeId)>,
+    ) {
+        for (position, (default, expected)) in values.enumerate() {
+            let Some(source) = default.and_then(|default| self.body_of(default)) else {
+                continue;
+            };
+            let context = Context {
+                def,
+                receiver,
+                this: None,
+                parameters: Vec::new(),
+                expected: Some(expected),
+            };
+            let (body, _) = self.check_body(source, context);
+            self.thir.insert_default(def, position, body);
+        }
     }
 
     /// The type of a constant: the written one, or that of its value.

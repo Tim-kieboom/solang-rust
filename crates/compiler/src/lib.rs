@@ -18,10 +18,11 @@ mod tests;
 use faults::Faultable;
 use std::path::Path;
 
-use ::collect::{DefMap, SourceUnit, collect_crate};
+use ::collect::{DefMap, Namespace, SourceUnit, collect_crate};
 pub use ::resolve::Crates;
 pub use ::resolve::visualize::imports_to_code;
 use ::resolve::{Attached, Resolver};
+use ::typeck::{LanguageItems, Program};
 use ast::{AstContext, Crate, CrateId};
 pub use discover::{Mode, SourceFile};
 pub use fault::{CompileFault, DriverFault, DriverFaultKind, DriverFaultTag, PathError};
@@ -48,6 +49,7 @@ pub struct CrateData {
     parsed: ParsedCrate,
     attached: Attached,
     hir: hir::Hir,
+    thir: Option<thir::Thir>,
 }
 
 impl CrateData {
@@ -64,6 +66,11 @@ impl CrateData {
     /// The functions of the crate, lowered to the HIR.
     pub fn hir(&self) -> &hir::Hir {
         &self.hir
+    }
+
+    /// The typed items and bodies; `None` for `std`, which is only read for its signatures.
+    pub fn thir(&self) -> Option<&thir::Thir> {
+        self.thir.as_ref()
     }
 }
 
@@ -157,12 +164,15 @@ impl Compiler {
         let def_map = self.collect(&parsed, name)?;
         let attached = self.check_crate(def_map)?;
         let hir = self.lower(krate, &parsed, &attached)?;
+        let thir =
+            (name != standard::STANDARD_NAME).then(|| self.type_check(krate, &hir, &attached));
         self.data.insert(
             krate,
             CrateData {
                 parsed,
                 attached,
                 hir,
+                thir,
             },
         );
         Ok(krate)
@@ -212,6 +222,39 @@ impl Compiler {
         self.faults
             .extend(faults.into_iter().map(CompileFault::from));
         Ok(hir)
+    }
+
+    /// Types a lowered crate. `std` and the crate itself are all it can see so far.
+    fn type_check(&mut self, krate: CrateId, hir: &hir::Hir, attached: &Attached) -> thir::Thir {
+        let standard = self.crates.by_name(standard::STANDARD_NAME);
+        let str = standard.and_then(|standard| {
+            let package = standard.package_by_names(&["str"])?;
+            standard
+                .named(package, Namespace::Type, "str")
+                .first()
+                .copied()
+        });
+        let standard = standard.map(DefMap::krate);
+        let standard_data = standard.and_then(|standard| self.data.get(standard));
+
+        let program = Program {
+            crates: &self.crates,
+            attached: standard_data
+                .map(CrateData::attached)
+                .into_iter()
+                .chain([attached])
+                .collect(),
+        };
+        let (thir, faults) = typeck::check_crate(krate, LanguageItems { str }, program, |asked| {
+            if asked == krate {
+                Some(hir)
+            } else {
+                self.data.get(asked).map(CrateData::hir)
+            }
+        });
+        self.faults
+            .extend(faults.into_iter().map(CompileFault::from));
+        thir
     }
 
     /// Registers a collected crate and checks it: its imports and where its members attach.

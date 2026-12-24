@@ -27,7 +27,8 @@ pub fn thir_to_code(thir: &Thir, crates: &Crates) -> String {
     printer.writer.finish()
 }
 
-/// Prints every typed body of the crate in definition order, as `name => value`.
+/// Prints every typed body of the crate in definition order, as `name => value`, then every default value as
+/// `owner.name = value`.
 pub fn bodies_to_code(thir: &Thir, crates: &Crates) -> String {
     let mut printer = Printer {
         crates,
@@ -41,6 +42,17 @@ pub fn bodies_to_code(thir: &Thir, crates: &Crates) -> String {
         };
         printer.name(def);
         printer.write(" => ");
+        printer.expression(body, value);
+        printer.writer.newline();
+    }
+    for (def, position, body) in thir.defaults() {
+        let Some(value) = body.value() else {
+            continue;
+        };
+        printer.name(def);
+        printer.write(".");
+        printer.parameter_name(def, position);
+        printer.write(" = ");
         printer.expression(body, value);
         printer.writer.newline();
     }
@@ -64,6 +76,23 @@ impl Printer<'_> {
         match self.crates.definition(def) {
             Some(definition) => self.writer.write(definition.name()),
             None => self.write("<missing definition>"),
+        }
+    }
+
+    /// The name of the parameter or field at `position` of `def`.
+    fn parameter_name(&mut self, def: DefId, position: usize) {
+        let name = match self.items.get(&def) {
+            Some(Item::Function(signature)) => signature
+                .parameters
+                .get(position)
+                .map(|parameter| &parameter.name),
+            Some(Item::Struct(declaration)) => {
+                declaration.fields.get(position).map(|field| &field.name)
+            }
+            _ => None,
+        };
+        if let Some(name) = name {
+            self.writer.write(name.as_str());
         }
     }
 

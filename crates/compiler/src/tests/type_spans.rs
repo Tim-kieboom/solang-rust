@@ -15,7 +15,7 @@ fn lowering_fault_texts(source: &str) -> Vec<&str> {
     let earlier: Vec<_> = compiler
         .faults()
         .iter()
-        .filter(|fault| !matches!(fault, CompileFault::Lower(_)))
+        .filter(|fault| !matches!(fault, CompileFault::Lower(_) | CompileFault::Type(_)))
         .collect();
     assert!(earlier.is_empty(), "{source}\n{earlier:?}");
 

@@ -37,6 +37,7 @@ where
             return self.not_yet("a call with type arguments", span);
         }
         match (path.resolution, &*path.tail) {
+            (Resolution::Language(_), _) => self.not_yet("a variant", span),
             (Resolution::Definition(def), []) => self.definition_call(def, arguments, span),
             (Resolution::Definition(def), [name]) => {
                 let receiver = self.checker.named(def, span);
@@ -128,7 +129,14 @@ where
     fn signature(&mut self, function: DefId, span: Span) -> Option<thir::Signature> {
         let signature = self.checker.signature_of(function);
         if signature.is_none() && function.krate() != self.checker.thir.krate() {
-            self.unsupported("calling this function of another crate", span);
+            let name = self
+                .checker
+                .definition(function)
+                .map_or_else(String::new, |definition| definition.name().to_string());
+            self.unsupported(
+                &format!("calling `{name}`, a function of another crate with such a signature,"),
+                span,
+            );
         }
         signature
     }

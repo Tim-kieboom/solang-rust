@@ -280,6 +280,9 @@ where
         let source = self.source;
         let expression = source.expression(id);
         let span = expression.span;
+        if let Some(what) = unsupported_sugar(expression) {
+            return self.not_yet(what, span);
+        }
         match &expression.kind {
             Source::Unit => {
                 let none = self.primitive(InternalType::None);
@@ -303,10 +306,6 @@ where
                 left,
                 right,
             } => self.assign_operator(*operator, *left, *right, span),
-            // needs `IntoIterator` and `Iterator`: one fault for the whole loop, not one per call it is made of
-            Source::Block(_) if is_loop_over_items(expression.origin) => {
-                self.not_yet("a loop over items", span)
-            }
             Source::Block(block) => self.block(block, span),
             Source::Error => self.error_node(span),
             Source::Call { callee, arguments } => self.call(*callee, arguments, span),
@@ -643,15 +642,19 @@ where
     }
 }
 
-/// Whether lowering made a node from a `for .. in`.
-fn is_loop_over_items(origin: hir::Origin) -> bool {
-    matches!(
-        origin,
-        hir::Origin::Desugar {
-            kind: hir::DesugarKind::ForLoop,
-            ..
-        }
-    )
+/// Sugar that needs traits: one fault for the whole of what lowering made of it, not one per call inside.
+fn unsupported_sugar(expression: &hir::Expression) -> Option<&'static str> {
+    use hir::{DesugarKind, ExpressionKind, Origin};
+
+    let Origin::Desugar { kind, .. } = expression.origin else {
+        return None;
+    };
+    match (kind, &expression.kind) {
+        (DesugarKind::ForLoop, ExpressionKind::Block(_)) => Some("a loop over items"),
+        (DesugarKind::Try, ExpressionKind::Match { .. }) => Some("`?`"),
+        (DesugarKind::Copy, ExpressionKind::Call { .. }) => Some("`.copy`"),
+        _ => None,
+    }
 }
 
 /// The types a binary operator is built in for and whether it compares, or `None` for one that is not built.
