@@ -205,8 +205,6 @@ fn a_name_that_did_not_resolve_is_not_reported_again() {
 
 #[test]
 fn what_the_checker_cannot_type_yet_is_one_fault_each() {
-    assert_not_yet("f<T>(x T) T => x", 1);
-    assert_not_yet("struct Stack<T>(top T)", 1);
     assert_not_yet("enum Color (Red, Green)", 1);
     assert_not_yet("trait Named {\n    name(&this) int\n}", 1);
     assert_not_yet("struct Data(v int)\ntrait A {}\nData::impl A {}", 2);
@@ -224,9 +222,11 @@ fn a_type_the_checker_cannot_do_yet_is_reported_where_it_is_written() {
 }
 
 #[test]
-fn a_use_of_a_generic_type_is_not_yet_supported() {
-    // one fault for the generic struct, one for the use of it
-    assert_not_yet("struct Stack<T>(top T)\nf(s Stack<int>) {}", 2);
+fn a_generic_item_and_its_use_are_printed_with_their_parameters() {
+    assert_types(
+        "struct Stack<T>(top T)\nf<T>(x T, s Stack<int>) T => x",
+        "struct Stack<T>(top T)\nf<T>(x T, s Stack<int>) T\n",
+    );
 }
 
 /// GRAMMAR has no fault name for this yet (docs/TODO.md), it must only not hang.

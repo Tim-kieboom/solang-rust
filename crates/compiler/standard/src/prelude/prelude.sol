@@ -7,7 +7,7 @@ pub import (
     crate.collections.Map
     crate.error.{Res, Error}
     crate.str.{str, StringBuilder}
-    crate.marker.{Clone, AutoCopy}
+    crate.marker.{Clone, AutoCopy, Sized}
     crate.io.{print, println, printInt, eprintln}
     crate.iter.{Iterator, IntoIterator, Len}
     crate.fmt.{Formatter, FmtError, Sink, Display, Debug}

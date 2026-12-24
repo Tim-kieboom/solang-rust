@@ -22,6 +22,7 @@ mod typeck_bodies;
 mod typeck_calls;
 mod typeck_driver;
 mod typeck_flow;
+mod typeck_generics;
 mod typeck_items;
 mod typeck_target;
 

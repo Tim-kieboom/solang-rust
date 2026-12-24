@@ -6,6 +6,8 @@ use collect::{DefId, DefKind, Definition, Viewer};
 use hir::ItemKind;
 use resolve::Owner;
 use thir::{Type, TypeId};
+use utils::collections::array::Arr;
+use vocab::Ident;
 
 use crate::Checker;
 
@@ -24,7 +26,9 @@ where
             return None;
         };
         let reported = self.faults.len();
-        let mut signature = self.signature(function, item.span);
+        let names = names_of(&function.generics);
+        let mut signature =
+            self.with_parameters(def, names, |checker| checker.signature(function, item.span));
         if def.krate() != self.thir.krate() && self.faults.len() > reported {
             self.faults.truncate(reported);
             signature = None;
@@ -43,7 +47,10 @@ where
             return None;
         };
         let reported = self.faults.len();
-        let mut structure = self.structure(declaration, item.span);
+        let names = names_of(&declaration.generics);
+        let mut structure = self.with_parameters(def, names, |checker| {
+            checker.structure(declaration, item.span)
+        });
         if def.krate() != self.thir.krate() && self.faults.len() > reported {
             self.faults.truncate(reported);
             structure = None;
@@ -149,4 +156,14 @@ fn viewer(definition: &Definition) -> Viewer {
         package: definition.package(),
         file: definition.file(),
     }
+}
+
+fn names_of(generics: &hir::Generics) -> Arr<Ident> {
+    Arr::from_vec(
+        generics
+            .parameters
+            .iter()
+            .map(|parameter| parameter.name.clone())
+            .collect(),
+    )
 }

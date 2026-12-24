@@ -22,6 +22,10 @@ pub fn lower_crate(thir: &Thir) -> (Mir, Vec<BuildFault>) {
         let Some(Item::Function(signature)) = thir.item(def) else {
             continue;
         };
+        // a generic body is built once per instance
+        if !signature.generics.is_empty() {
+            continue;
+        }
         match body::lower(thir, &mut mir, signature, source) {
             Ok(Some(body)) => mir.insert_body(def, body),
             Ok(None) => (),

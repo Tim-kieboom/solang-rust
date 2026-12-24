@@ -446,7 +446,8 @@ fn is_entry_point(thir: &thir::Thir, def: collect::DefId) -> bool {
         return false;
     };
     let nothing = thir::Type::Primitive(InternalType::None);
-    signature.parameters.is_empty()
+    signature.generics.is_empty()
+        && signature.parameters.is_empty()
         && (signature.return_type == thir::TypeId::ERROR
             || *thir.types().get(signature.return_type) == nothing)
 }

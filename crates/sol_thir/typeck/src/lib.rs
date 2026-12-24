@@ -19,7 +19,9 @@ use faults::Faultable;
 use hir::{Hir, Item};
 use resolve::{Attached, Crates};
 use thir::{Thir, TypeId};
+use utils::collections::array::Arr;
 use utils::span::Span;
+use vocab::Ident;
 use vocab::{CType, Target};
 
 pub use fault::{TypeFault, TypeFaultKind, TypeFaultTag};
@@ -73,6 +75,7 @@ pub fn check_crate<'a>(
         signatures: HashMap::new(),
         structures: HashMap::new(),
         aliases: HashMap::new(),
+        scope: None,
         faults: Vec::new(),
     };
     for item in checked {
@@ -98,6 +101,8 @@ where
     /// what is built: the typed items and the table their types are in
     thir: Thir,
     aliases: HashMap<DefId, types::AliasState>,
+    /// the item that is typed and the names of its type parameters
+    scope: Option<(DefId, Arr<Ident>)>,
     faults: Vec<TypeFault>,
 }
 
@@ -115,6 +120,19 @@ where
         (self.hir_of)(id.owner().krate())?
             .body(id)
             .filter(|body| !body.has_errors())
+    }
+
+    /// Runs `typed` with the type parameters of `def` in scope.
+    fn with_parameters<T>(
+        &mut self,
+        def: DefId,
+        names: Arr<Ident>,
+        typed: impl FnOnce(&mut Self) -> T,
+    ) -> T {
+        let outer = self.scope.replace((def, names));
+        let result = typed(self);
+        self.scope = outer;
+        result
     }
 
     /// Reports that `what` cannot be typed yet.

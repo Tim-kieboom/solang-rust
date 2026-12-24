@@ -97,18 +97,89 @@ where
                 _ => self.unsupported_type("a `Ptr` of anything but `u8`", path.span),
             };
         }
-        if !path.generics.is_empty() {
-            return self.unsupported_type("a generic type", path.span);
-        }
         if !path.tail.is_empty() {
             return self.unsupported_type("an associated type", path.span);
+        }
+        if let Resolution::Definition(def) = path.resolution
+            && let Some(expected) = self.parameter_count(def)
+        {
+            return self.struct_type(def, expected, path, this);
+        }
+        if !path.generics.is_empty() {
+            return self.unsupported_type("a generic type", path.span);
         }
         match (path.resolution, this) {
             (Resolution::Primitive(primitive), _) => self.thir.intern(Type::Primitive(primitive)),
             (Resolution::Definition(def), _) => self.named(def, path.span),
             (Resolution::ThisType, Some(this)) => this,
+            (Resolution::Generic { owner, index }, _) => {
+                let name = self
+                    .scope
+                    .as_ref()
+                    .filter(|(def, _)| *def == owner)
+                    .and_then(|(_, names)| names.get(index as usize));
+                let Some(name) = name else {
+                    return self.unsupported_type("this type parameter", path.span);
+                };
+                let name = name.as_str().into();
+                self.thir.intern(Type::Parameter { index, name })
+            }
             _ => self.unsupported_type("this type", path.span),
         }
+    }
+
+    /// How many type arguments the struct `def` takes; `None` when it is no struct.
+    pub(crate) fn parameter_count(&self, def: DefId) -> Option<usize> {
+        match &self.item_of(def)?.kind {
+            ItemKind::Struct(declaration) => Some(declaration.generics.parameters.len()),
+            _ => None,
+        }
+    }
+
+    /// `Pair<int, u8>` written as a type.
+    fn struct_type(
+        &mut self,
+        def: DefId,
+        expected: usize,
+        path: &Path,
+        this: Option<TypeId>,
+    ) -> TypeId {
+        if path.generics.len() != expected {
+            return self.unsupported_type(
+                "this number of type arguments (GRAMMAR has no fault name for it)",
+                path.span,
+            );
+        }
+        let arguments: Vec<_> = path
+            .generics
+            .iter()
+            .map(|argument| self.lower_type(argument, this))
+            .collect();
+        if arguments.contains(&TypeId::ERROR) {
+            return TypeId::ERROR;
+        }
+        self.thir.intern(Type::Named {
+            def,
+            arguments: Arr::from_vec(arguments),
+        })
+    }
+
+    /// Whether `bound` is `?Sized`, the one maybe-bound.
+    pub(crate) fn is_maybe_sized(&self, bound: &hir::Type) -> bool {
+        let TypeKind::Optional(inner) = &bound.kind else {
+            return false;
+        };
+        let TypeKind::Path(path) = &inner.kind else {
+            return false;
+        };
+        let Resolution::Definition(def) = path.resolution else {
+            return false;
+        };
+        self.item_of(def)
+            .is_some_and(|item| matches!(&item.kind, ItemKind::Trait(_)))
+            && self
+                .definition(def)
+                .is_some_and(|definition| &**definition.name() == "Sized")
     }
 
     /// The type a definition names.

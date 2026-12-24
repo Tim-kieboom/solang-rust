@@ -57,6 +57,7 @@ impl Printer<'_> {
             ExpressionKind::Block { statements, tail } => self.block(body, statements, *tail),
             ExpressionKind::Call {
                 function,
+                generics,
                 receiver,
                 arguments,
             } => {
@@ -68,6 +69,14 @@ impl Printer<'_> {
                     None => self.owner(*function),
                 }
                 self.name(*function);
+                if !generics.is_empty() {
+                    self.write("<");
+                    for (index, argument) in generics.iter().enumerate() {
+                        self.separator(index);
+                        self.ty(*argument);
+                    }
+                    self.write(">");
+                }
                 self.write("(");
                 self.arguments(body, arguments);
                 self.write(")");

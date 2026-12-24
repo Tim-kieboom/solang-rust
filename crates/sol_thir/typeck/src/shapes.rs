@@ -49,6 +49,7 @@ where
         match &item.kind {
             ItemKind::Struct(declaration) => {
                 let structure = self.structure_of(def).unwrap_or_else(|| thir::Struct {
+                    generics: Default::default(),
                     fields: declaration
                         .fields
                         .iter()

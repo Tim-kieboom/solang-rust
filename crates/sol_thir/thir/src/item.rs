@@ -21,6 +21,9 @@ pub enum Item {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Signature {
     pub name: Ident,
+    /// the names of the type parameters, those of the type head first; [`Type::Parameter`](crate::Type)
+    /// counts into them
+    pub generics: Arr<Ident>,
     /// the type a method or associated function is written on (`Point::`)
     pub receiver: Option<TypeId>,
     /// the type of `this`, for a method that takes it: the receiver or a reference to it
@@ -47,6 +50,7 @@ pub struct Parameter {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Struct {
+    pub generics: Arr<Ident>,
     pub fields: Arr<Field>,
 }
 

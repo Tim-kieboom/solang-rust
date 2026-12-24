@@ -5,6 +5,7 @@ mod call;
 mod cast;
 mod exhaustive;
 mod flow;
+mod generics;
 mod pattern;
 mod place;
 mod structure;
@@ -73,6 +74,8 @@ where
     requirements: Vec<(Variable, Requirement, Span)>,
     /// the source and target of each cast, judged once the types of the body are known
     casts: Vec<(Variable, thir::TypeId, Span)>,
+    /// the calls of generic functions, whose type arguments are known at the end
+    calls: Vec<generics::GenericCall>,
 }
 
 impl<'a, F> Checker<'a, F>
@@ -103,6 +106,7 @@ where
             numbers: Vec::new(),
             requirements: Vec::new(),
             casts: Vec::new(),
+            calls: Vec::new(),
         };
         for (local, r#type) in source.parameters().iter().zip(context.parameters) {
             let variable = checker.inference.known(r#type);
@@ -137,6 +141,9 @@ where
         for (pattern, variable) in &self.pattern_types {
             let r#type = self.inference.finish(*variable, &mut self.checker.thir);
             self.body.set_pattern_type(*pattern, r#type);
+        }
+        for call in std::mem::take(&mut self.calls) {
+            self.finish_generics(call);
         }
         for expression in std::mem::take(&mut self.matches) {
             self.check_exhaustive(expression);
@@ -338,8 +345,7 @@ where
                 name,
                 generics,
                 arguments,
-            } if generics.is_empty() => self.method_call(*receiver, name, arguments, span),
-            Source::MethodCall { .. } => self.not_yet("a method call with type arguments", span),
+            } => self.method_call(*receiver, name, generics, arguments, span),
             Source::Field { target, name } => self.field(*target, name, span),
             Source::Index { .. } => self.not_yet("indexing", span),
             Source::If {

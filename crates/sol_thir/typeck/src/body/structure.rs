@@ -14,6 +14,8 @@ struct Literal<'a> {
     declared: &'a hir::Struct,
     fields: thir::Struct,
     given: Vec<bool>,
+    /// what stands for each type parameter of the struct
+    parameters: Vec<Variable>,
 }
 
 impl<'a, F> BodyChecker<'_, 'a, F>
@@ -23,6 +25,7 @@ where
     pub(super) fn struct_literal(
         &mut self,
         r#struct: DefId,
+        written: &[hir::Type],
         arguments: &[hir::Argument],
         span: Span,
     ) -> Typed {
@@ -35,13 +38,17 @@ where
             }
             return self.unchecked_call(arguments, span);
         };
+        let parameters = self.type_variables(fields.generics.len());
+        self.type_arguments(written, &parameters, span);
+        let own = self.own_type(r#struct, &fields.generics);
         let mut literal = Literal {
             r#struct,
             declared,
             given: vec![false; fields.fields.len()],
             fields,
+            parameters,
         };
-        let r#type = self.checker.thir.intern(Type::named(r#struct));
+        let result = self.instantiate(own, &literal.parameters);
 
         let source = self.source;
         let mut base = None;
@@ -68,7 +75,7 @@ where
                 self.fault(TypeFaultKind::UpdateNotLast, value.span);
             }
             base = Some(match end {
-                Some(end) => StructBase::Value(self.update_base(end, r#type)),
+                Some(end) => StructBase::Value(self.update_base(end, result)),
                 None => StructBase::Defaults,
             });
         }
@@ -81,7 +88,7 @@ where
             fields: Arr::from_vec(matched),
             base,
         };
-        self.typed(kind, span, r#type)
+        self.node(kind, span, result)
     }
 
     /// `name: value`
@@ -111,7 +118,8 @@ where
             return None;
         }
         self.visible_field(literal.declared, literal.r#struct, index, span);
-        let expected = self.inference.known(literal.fields.fields[index].r#type);
+        let r#type = literal.fields.fields[index].r#type;
+        let expected = self.instantiate(r#type, &literal.parameters);
         self.coerce(variable, expected, span);
         Some(Argument {
             index,
@@ -121,7 +129,7 @@ where
     }
 
     /// The value of `..value`: the same struct, not a reference to it.
-    fn update_base(&mut self, value: hir::ExpressionId, r#type: TypeId) -> thir::ExpressionId {
+    fn update_base(&mut self, value: hir::ExpressionId, expected: Variable) -> thir::ExpressionId {
         let (value, variable) = self.expression(value);
         let span = self.body.expression(value).span;
         let reference = self
@@ -130,7 +138,6 @@ where
         if reference.is_some() {
             self.fault(TypeFaultKind::UpdateFromReference, span);
         } else {
-            let expected = self.inference.known(r#type);
             self.coerce(variable, expected, span);
         }
         value
@@ -164,6 +171,22 @@ where
             let name = field.name.as_str().into();
             self.fault(TypeFaultKind::PrivateItem { name }, span);
         }
+    }
+
+    /// The type of the struct in its own declaration: each of its parameters as its argument.
+    fn own_type(&mut self, def: DefId, generics: &[Ident]) -> TypeId {
+        let arguments: Vec<_> = generics
+            .iter()
+            .zip(0..)
+            .map(|(name, index)| {
+                let name = name.as_str().into();
+                self.checker.thir.intern(Type::Parameter { index, name })
+            })
+            .collect();
+        self.checker.thir.intern(Type::Named {
+            def,
+            arguments: Arr::from_vec(arguments),
+        })
     }
 
     /// `target.name`
@@ -209,7 +232,16 @@ where
             index,
             name: field.name,
         };
-        self.typed(kind, span, field.r#type)
+        let arguments = match self.checker.thir.types().get(base) {
+            Type::Named { arguments, .. } => arguments.iter().copied().collect(),
+            _ => Vec::new(),
+        };
+        let parameters: Vec<_> = arguments
+            .into_iter()
+            .map(|argument| self.inference.known(argument))
+            .collect();
+        let r#type = self.instantiate(field.r#type, &parameters);
+        self.node(kind, span, r#type)
     }
 
     /// The value behind every reference of `value`, and its type. A number not decided yet is an `int`

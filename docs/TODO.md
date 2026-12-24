@@ -62,6 +62,8 @@ Implicit impls (GRAMMAR 5.14) are slice 4, so a type here writes `impl PartialEq
   a field and a cast still decide their receiver or source first.)
 - [ ] **3. Generic functions and structs without bounds:** the body is checked once against the parameters; arguments written `<..>` or
   inferred (`SpacedGenericArgs` is the parser's). Also `?T` for a parameter, `Sized` by default.
+  (Built in typeck, with `?T` read as `T: ?Sized`. Generic bodies and calls are not built into MIR before step 4. Left open: the parser
+  reads no `List<int>.make()`, a `?Sized` parameter used by value is not rejected, and default type arguments (`<R = This>`) are not typed.)
 - [ ] **4. Monomorphization** (new crate `crates/sol_mir/mono`): from `main`, one concrete program with **one** type table for all crates, since
   an instance of a `std` generic may name a type of the user. Layout and the interpreter read only that. `InstantiationTooDeep` at 128
   (pipeline plan). This also covers calls into another crate that omit a default.

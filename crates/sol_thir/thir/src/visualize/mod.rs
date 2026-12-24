@@ -9,6 +9,7 @@ use ast::{AliasKind, ArrayKind};
 use collect::DefId;
 use resolve::Crates;
 use utils::visualize::Writer;
+use vocab::Ident;
 
 use crate::{Field, Item, Signature, Thir, This, Type, TypeId, TypeTable};
 
@@ -99,6 +100,7 @@ impl Printer<'_> {
             Item::Struct(declaration) => {
                 self.write("struct ");
                 self.name(def);
+                self.generics(&declaration.generics);
                 self.write("(");
                 for (index, field) in declaration.fields.iter().enumerate() {
                     self.separator(index);
@@ -136,6 +138,7 @@ impl Printer<'_> {
             self.write("::");
         }
         self.write(signature.name.as_str());
+        self.generics(&signature.generics);
         self.write("(");
         if let Some(this) = &signature.this {
             self.this(this);
@@ -152,6 +155,18 @@ impl Printer<'_> {
         }
         self.write(") ");
         self.ty(signature.return_type);
+    }
+
+    fn generics(&mut self, generics: &[Ident]) {
+        if generics.is_empty() {
+            return;
+        }
+        self.write("<");
+        for (index, name) in generics.iter().enumerate() {
+            self.separator(index);
+            self.write(name.as_str());
+        }
+        self.write(">");
     }
 
     fn this(&mut self, this: &This) {

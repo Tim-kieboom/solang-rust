@@ -6,6 +6,7 @@ use faults::Faultable;
 use hir::{FunctionKind, Item, ItemKind};
 use thir::{Type, TypeId};
 use utils::{collections::array::Arr, span::Span};
+use vocab::Ident;
 use vocab::InternalType;
 
 use crate::{Checker, TypeFault, TypeFaultKind, body::Context};
@@ -27,6 +28,8 @@ where
         match &item.kind {
             ItemKind::Function(function) => {
                 let signature = self.signature_of(item.def)?;
+                let names = signature.generics.clone();
+                let outer = self.scope.replace((item.def, names));
                 self.function_body(item.def, function.body, &signature);
                 let parameters = function
                     .parameters
@@ -39,6 +42,7 @@ where
                     Defaults::Parameters,
                     parameters,
                 );
+                self.scope = outer;
                 Some(thir::Item::Function(signature))
             }
             ItemKind::Struct(declaration) => {
@@ -48,7 +52,9 @@ where
                     .iter()
                     .zip(&*structure.fields)
                     .map(|(declared, typed)| (declared.default, typed.r#type));
-                self.default_values(item.def, None, Defaults::Fields, fields);
+                self.with_parameters(item.def, structure.generics.clone(), |checker| {
+                    checker.default_values(item.def, None, Defaults::Fields, fields);
+                });
                 Some(thir::Item::Struct(structure))
             }
             ItemKind::Alias(alias) => {
@@ -158,12 +164,11 @@ where
         if function.constness == Constness::Const {
             return self.unsupported("a `const` function", span);
         }
-        if !function.generics.parameters.is_empty() {
-            return self.unsupported("a generic function", span);
-        }
         if !function.contracts.is_empty() {
             return self.unsupported("a contract", span);
         }
+
+        let generics = self.type_parameters(&function.generics, span)?;
 
         let (receiver, this) = match &function.kind {
             FunctionKind::Normal => (None, None),
@@ -193,6 +198,7 @@ where
 
         Some(thir::Signature {
             name: function.name.clone(),
+            generics,
             receiver,
             this,
             parameters: Arr::from_vec(parameters),
@@ -201,14 +207,35 @@ where
         })
     }
 
+    /// The names of the type parameters of an item, when all of them can be typed.
+    fn type_parameters(&mut self, generics: &hir::Generics, span: Span) -> Option<Arr<Ident>> {
+        for parameter in &*generics.parameters {
+            if parameter.default.is_some() {
+                return self.unsupported("a default type argument", span);
+            }
+            if let Some(bound) = parameter
+                .bounds
+                .iter()
+                .find(|bound| !self.is_maybe_sized(bound))
+            {
+                return self.unsupported("a bound on a type parameter", bound.span);
+            }
+        }
+        Some(Arr::from_vec(
+            generics
+                .parameters
+                .iter()
+                .map(|parameter| parameter.name.clone())
+                .collect(),
+        ))
+    }
+
     pub(crate) fn structure(
         &mut self,
         declaration: &hir::Struct,
         span: Span,
     ) -> Option<thir::Struct> {
-        if !declaration.generics.parameters.is_empty() {
-            return self.unsupported("a generic struct", span);
-        }
+        let generics = self.type_parameters(&declaration.generics, span)?;
         if declaration.semantics == Semantics::Shared {
             return self.unsupported("`shared struct`", span);
         }
@@ -224,6 +251,7 @@ where
             })
             .collect();
         Some(thir::Struct {
+            generics,
             fields: Arr::from_vec(fields),
         })
     }

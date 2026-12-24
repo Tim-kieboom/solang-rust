@@ -302,14 +302,17 @@ impl<'a> Builder<'a> {
             }
             ExpressionKind::Call {
                 function,
+                generics,
                 receiver,
                 arguments,
-            } => self.call(*function, *receiver, arguments, place, r#type, span)?,
+            } if generics.is_empty() => {
+                self.call(*function, *receiver, arguments, place, r#type, span)?
+            }
             ExpressionKind::Struct {
                 r#struct,
                 fields,
                 base,
-            } => {
+            } if !self.is_instance(r#type) => {
                 let value = self.aggregate(*r#struct, fields, *base)?;
                 self.assign(place, value, span);
             }
@@ -489,6 +492,14 @@ impl<'a> Builder<'a> {
                 .any(|value| self.may_write(value) || self.may_hold_mutable_reference(value)),
             _ => true,
         }
+    }
+
+    /// Whether `r#type` is a generic type with its arguments, which is built once it is monomorphized.
+    fn is_instance(&self, r#type: TypeId) -> bool {
+        matches!(
+            self.thir.types().get(r#type),
+            Type::Named { arguments, .. } if !arguments.is_empty()
+        )
     }
 
     fn may_hold_mutable_reference(&self, id: ExpressionId) -> bool {

@@ -1,6 +1,6 @@
 //! Calls of functions, associated functions and methods, and how their arguments go to the parameters.
 
-use ast::{ArrayKind, Safety};
+use ast::{ArrayKind, Mutable, Safety};
 use collect::DefId;
 use hir::{ItemKind, Resolution};
 use thir::{Argument, ExpressionKind, Type, TypeId};
@@ -13,8 +13,15 @@ use crate::{TypeFaultKind, infer::Variable};
 /// What an argument can go to.
 pub(super) struct Parameter {
     pub(super) name: Ident,
-    pub(super) r#type: TypeId,
+    pub(super) r#type: Variable,
     pub(super) has_default: bool,
+}
+
+/// The function that is called and what stands for its type parameters.
+struct Instance<'s> {
+    function: DefId,
+    signature: &'s thir::Signature,
+    parameters: Vec<Variable>,
 }
 
 impl<'a, F> BodyChecker<'_, 'a, F>
@@ -34,26 +41,32 @@ where
         if path.resolution == Resolution::Error {
             return self.unchecked_call(arguments, span);
         }
-        if !path.generics.is_empty() {
-            return self.not_yet("a call with type arguments", span);
-        }
+        // those after the name; the parser reads none after a type head yet (`List<int>.make()`)
+        let written = match &*path.tail {
+            [] => &path.generics,
+            [name, ..] => &name.generics,
+        };
         match (path.resolution, &*path.tail) {
             (Resolution::Language(_), _) => self.not_yet("a variant", span),
-            (Resolution::Definition(def), []) => self.definition_call(def, arguments, span),
+            (Resolution::Definition(def), []) => {
+                self.definition_call(def, written, arguments, span)
+            }
             (Resolution::Definition(def), [name]) => {
                 let receiver = self.checker.named(def, span);
-                self.associated_call(receiver, &name.name, arguments, span)
+                self.associated_call(receiver, &name.name, written, arguments, span)
             }
             (Resolution::Primitive(primitive), [name]) => {
                 let receiver = self.primitive(primitive);
-                self.associated_call(receiver, &name.name, arguments, span)
+                self.associated_call(receiver, &name.name, written, arguments, span)
             }
             (Resolution::ThisType, []) => match self.receiver_named() {
-                Some(def) => self.definition_call(def, arguments, span),
+                Some(def) => self.definition_call(def, written, arguments, span),
                 None => self.not_yet("this call", span),
             },
             (Resolution::ThisType, [name]) => match self.receiver {
-                Some(receiver) => self.associated_call(receiver, &name.name, arguments, span),
+                Some(receiver) => {
+                    self.associated_call(receiver, &name.name, written, arguments, span)
+                }
                 None => self.not_yet("this call", span),
             },
             _ => self.not_yet("this call", span),
@@ -69,10 +82,16 @@ where
     }
 
     /// `name(..)`: a function or a struct literal.
-    fn definition_call(&mut self, def: DefId, arguments: &[hir::Argument], span: Span) -> Typed {
+    fn definition_call(
+        &mut self,
+        def: DefId,
+        written: &[hir::Type],
+        arguments: &[hir::Argument],
+        span: Span,
+    ) -> Typed {
         match self.checker.item_of(def).map(|item| &item.kind) {
-            Some(ItemKind::Function(_)) => self.function_call(def, arguments, span),
-            Some(ItemKind::Struct(_)) => self.struct_literal(def, arguments, span),
+            Some(ItemKind::Function(_)) => self.function_call(def, None, written, arguments, span),
+            Some(ItemKind::Struct(_)) => self.struct_literal(def, written, arguments, span),
             _ => self.not_yet("this call", span),
         }
     }
@@ -82,6 +101,7 @@ where
         &mut self,
         receiver: TypeId,
         name: &Ident,
+        written: &[hir::Type],
         arguments: &[hir::Argument],
         span: Span,
     ) -> Typed {
@@ -89,7 +109,7 @@ where
             return self.unchecked_call(arguments, span);
         }
         match self.find_method(receiver, name, span) {
-            Some(method) => self.function_call(method, arguments, span),
+            Some(method) => self.function_call(method, Some(receiver), written, arguments, span),
             None => self.unchecked_call(arguments, span),
         }
     }
@@ -114,7 +134,14 @@ where
         Some(method)
     }
 
-    fn function_call(&mut self, function: DefId, arguments: &[hir::Argument], span: Span) -> Typed {
+    fn function_call(
+        &mut self,
+        function: DefId,
+        receiver: Option<TypeId>,
+        written: &[hir::Type],
+        arguments: &[hir::Argument],
+        span: Span,
+    ) -> Typed {
         let Some(signature) = self.signature(function, span) else {
             return self.unchecked_call(arguments, span);
         };
@@ -131,7 +158,39 @@ where
             self.unsupported("calling a method on its type", span);
             return self.unchecked_call(arguments, span);
         }
-        self.finish_call(function, &signature, None, arguments, span)
+        let parameters = self.type_variables(signature.generics.len());
+        // `Pair.make(..)`: the type the function is called on says what its head takes
+        if let (Some(receiver), Some(declared)) = (receiver, signature.receiver)
+            && !parameters.is_empty()
+        {
+            self.head(receiver, declared, &parameters, span);
+        }
+        let head = parameters.len().saturating_sub(written.len());
+        let own = match written.len() {
+            0 => &[][..],
+            _ => &parameters[head..],
+        };
+        self.type_arguments(written, own, span);
+        let call = Instance {
+            function,
+            signature: &signature,
+            parameters,
+        };
+        self.finish_call(call, None, arguments, span)
+    }
+
+    /// Unifies the type a function is written on with the one it is called on.
+    fn head(&mut self, receiver: TypeId, declared: TypeId, parameters: &[Variable], span: Span) {
+        // a generic type that is only named says nothing of its arguments
+        let only_named = matches!(
+            self.checker.thir.types().get(receiver),
+            Type::Named { arguments, .. } if arguments.is_empty()
+        );
+        if !only_named {
+            let declared = self.instantiate(declared, parameters);
+            let on = self.inference.known(receiver);
+            self.coerce(on, declared, span);
+        }
     }
 
     /// The signature of the callee. A function of this crate that cannot be typed has its fault at its
@@ -163,6 +222,7 @@ where
         &mut self,
         receiver: hir::ExpressionId,
         name: &Ident,
+        written: &[hir::Type],
         arguments: &[hir::Argument],
         span: Span,
     ) -> Typed {
@@ -185,8 +245,31 @@ where
             self.unsupported("calling an associated function on a value", span);
             return self.unchecked_call(arguments, span);
         };
-        let receiver = self.receiver_as(receiver, this.r#type, span);
-        self.finish_call(method, &signature, Some(receiver), arguments, span)
+        let parameters = self.type_variables(signature.generics.len());
+        if let Some(declared) = signature.receiver
+            && !parameters.is_empty()
+        {
+            let declared = self.instantiate(declared, &parameters);
+            let found = self.inference.known(base);
+            self.coerce(found, declared, span);
+        }
+        let head = parameters.len().saturating_sub(written.len());
+        let own = match written.len() {
+            0 => &[][..],
+            _ => &parameters[head..],
+        };
+        self.type_arguments(written, own, span);
+        let by_reference = match self.checker.thir.types().get(this.r#type) {
+            Type::Reference { mutable, .. } => Some(*mutable),
+            _ => None,
+        };
+        let receiver = self.receiver_as(receiver, by_reference, base, span);
+        let call = Instance {
+            function: method,
+            signature: &signature,
+            parameters,
+        };
+        self.finish_call(call, Some(receiver), arguments, span)
     }
 
     /// Whether the type is `&[..]T`, also written `[&]T` and `[&mut]T`: every array type has a builtin `len()`
@@ -210,10 +293,11 @@ where
     fn receiver_as(
         &mut self,
         receiver: thir::ExpressionId,
-        this: TypeId,
+        by_reference: Option<Mutable>,
+        base: TypeId,
         span: Span,
     ) -> thir::ExpressionId {
-        let Type::Reference { mutable, .. } = *self.checker.thir.types().get(this) else {
+        let Some(mutable) = by_reference else {
             return receiver;
         };
         if mutable.is_mut() && !self.is_mutable_place(receiver) {
@@ -224,17 +308,25 @@ where
             mutable,
             operand: receiver,
         };
-        self.typed(kind, span, this).0
+        let r#type = self.checker.thir.intern(Type::Reference {
+            mutable,
+            inner: base,
+        });
+        self.typed(kind, span, r#type).0
     }
 
     fn finish_call(
         &mut self,
-        function: DefId,
-        signature: &thir::Signature,
+        call: Instance,
         receiver: Option<thir::ExpressionId>,
         arguments: &[hir::Argument],
         span: Span,
     ) -> Typed {
+        let Instance {
+            function,
+            signature,
+            parameters: types,
+        } = call;
         let declared = match self.checker.item_of(function).map(|item| &item.kind) {
             Some(ItemKind::Function(declared)) => Some(declared),
             _ => None,
@@ -245,19 +337,36 @@ where
             .enumerate()
             .map(|(index, parameter)| Parameter {
                 name: parameter.name.clone(),
-                r#type: parameter.r#type,
+                r#type: self.instantiate(parameter.r#type, &types),
                 has_default: declared
                     .and_then(|declared| declared.parameters.get(index))
                     .is_some_and(|parameter| parameter.default.is_some()),
             })
             .collect();
+        let result = self.instantiate(signature.return_type, &types);
         let arguments = self.arguments(&parameters, arguments, span);
         let kind = ExpressionKind::Call {
             function,
+            generics: Default::default(),
             receiver,
             arguments,
         };
-        self.typed(kind, span, signature.return_type)
+        let typed = self.node(kind, span, result);
+        let maybe_sized = declared.map_or_else(Vec::new, |declared| {
+            declared
+                .generics
+                .parameters
+                .iter()
+                .map(|parameter| {
+                    parameter
+                        .bounds
+                        .iter()
+                        .any(|bound| self.checker.is_maybe_sized(bound))
+                })
+                .collect()
+        });
+        self.generic_call(typed.0, types, maybe_sized);
+        typed
     }
 
     /// Each argument with the parameter it goes to: by position, then by name (GRAMMAR 5.2, 5.38).
@@ -293,8 +402,7 @@ where
                 continue;
             }
             let parameter = &parameters[index];
-            let expected = self.inference.known(parameter.r#type);
-            self.coerce(variable, expected, value_span);
+            self.coerce(variable, parameter.r#type, value_span);
             matched.push(Argument {
                 index,
                 name: parameter.name.clone(),

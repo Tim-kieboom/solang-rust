@@ -134,6 +134,8 @@ pub enum ExpressionKind {
     /// it takes. The arguments are in the order they are written; a parameter without one takes its default.
     Call {
         function: DefId,
+        /// what each type parameter of the function stands for in this call
+        generics: Arr<TypeId>,
         receiver: Option<ExpressionId>,
         arguments: Arr<Argument>,
     },
@@ -267,6 +269,14 @@ impl Body {
 
     pub fn set_expression_type(&mut self, id: ExpressionId, r#type: TypeId) {
         self.expressions.force_get_mut(id).r#type = r#type;
+    }
+
+    /// Writes what each type parameter of the function stands for into the call at `id`.
+    pub fn set_call_generics(&mut self, id: ExpressionId, arguments: Arr<TypeId>) {
+        if let ExpressionKind::Call { generics, .. } = &mut self.expressions.force_get_mut(id).kind
+        {
+            *generics = arguments;
+        }
     }
 
     pub fn set_value(&mut self, value: ExpressionId) {
