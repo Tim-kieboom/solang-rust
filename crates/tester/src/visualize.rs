@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use ast::AstContext;
+use ast::{AstContext, CrateId};
 use utils::{
     collections::shared_str::SharedStrFactory,
     span::{FileId, SourceMap},
@@ -43,8 +43,54 @@ impl hir::visualize::DefinitionNames for CrateNames<'_> {
     }
 }
 
+pub fn compiled(
+    out: &Path,
+    root: CrateId,
+    compiler: &compiler::Compiler,
+) -> Option<impl Iterator<Item = compiler::CompileFault>> {
+    let Some(data) = compiler.crate_data(root) else {
+        return None;
+    };
+
+    let context = compiler.ast_context();
+    let sources = context.sources();
+    let crates = compiler.crates();
+    let parsed = data.parsed();
+    let results = [
+        tokens(out, parsed, &mut SharedStrFactory::new()),
+        ast(out, parsed, context),
+        collect(out, crates, sources),
+        resolve(out, crates, sources),
+        hir(out, compiler),
+    ];
+
+    Some(results.into_iter().flat_map(|res| res.err()))
+}
+
+/// `output/faults.log`: every fault of the run, without colour. The file exists only when there are faults;
+/// a clean run removes the one an earlier run left.
+pub fn write_fault_log(
+    out: &Path,
+    compiler: &compiler::Compiler,
+    files: &utils::span::SourceMap,
+) -> CompileResult {
+    let log = out.join("faults.log");
+    if compiler.faults().is_empty() {
+        let _ = std::fs::remove_file(&log);
+        return Ok(());
+    }
+
+    let text: Vec<String> = compiler
+        .faults()
+        .iter()
+        .map(|fault| fault.display(files, crate::LOG_MODE).to_string())
+        .collect();
+
+    write_output(out, "faults.log", &text.join("\n\n"))
+}
+
 /// The `DefMap` of every crate, `std` first, each behind a `// crate` line.
-pub fn collect(out: &Path, crates: &compiler::Crates, sources: &SourceMap) -> CompileResult {
+fn collect(out: &Path, crates: &compiler::Crates, sources: &SourceMap) -> CompileResult {
     let mut code = String::new();
     for map in crates.iter() {
         code.push_str(&collect::visualize::map_to_code(map, |id| {
@@ -59,7 +105,7 @@ pub fn collect(out: &Path, crates: &compiler::Crates, sources: &SourceMap) -> Co
 }
 
 /// The HIR of every crate, `std` first, each behind a `// crate` line. A crate without lowered items says so.
-pub fn hir(out: &Path, compiler: &compiler::Compiler) -> CompileResult {
+fn hir(out: &Path, compiler: &compiler::Compiler) -> CompileResult {
     let crates = compiler.crates();
     let mut code = String::new();
     for map in crates.iter() {
@@ -83,7 +129,7 @@ pub fn hir(out: &Path, compiler: &compiler::Compiler) -> CompileResult {
 }
 
 /// The imports of every crate, `std` first.
-pub fn resolve(out: &Path, crates: &compiler::Crates, sources: &SourceMap) -> CompileResult {
+fn resolve(out: &Path, crates: &compiler::Crates, sources: &SourceMap) -> CompileResult {
     let mut code = String::new();
     for map in crates.iter() {
         code.push_str(&compiler::imports_to_code(crates, map.krate(), |id| {
@@ -98,7 +144,7 @@ pub fn resolve(out: &Path, crates: &compiler::Crates, sources: &SourceMap) -> Co
 }
 
 /// Every file, one after the other, each behind a `// file` line with its package and path.
-pub fn ast(out: &Path, parsed: &compiler::ParsedCrate, context: &AstContext) -> CompileResult {
+fn ast(out: &Path, parsed: &compiler::ParsedCrate, context: &AstContext) -> CompileResult {
     let mut code = String::new();
     for parsed_file in parsed.files() {
         code.push_str(&file_header(parsed_file));
@@ -112,7 +158,7 @@ pub fn ast(out: &Path, parsed: &compiler::ParsedCrate, context: &AstContext) -> 
     Ok(())
 }
 
-pub fn tokens(
+fn tokens(
     out: &Path,
     parsed: &compiler::ParsedCrate,
     factory: &mut SharedStrFactory,
@@ -141,7 +187,7 @@ fn file_header(parsed_file: &compiler::ParsedFile) -> String {
 }
 
 /// Writes `content` to `path` inside the package's output folder.
-pub fn write_output(out: &Path, path: &str, content: &str) -> CompileResult {
+fn write_output(out: &Path, path: &str, content: &str) -> CompileResult {
     let pathbuf = out.join(path);
     if let Some(folder) = pathbuf.parent()
         && let Err(err) = std::fs::create_dir_all(folder)

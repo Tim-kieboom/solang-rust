@@ -7,11 +7,7 @@ use crate::error::CompileResult;
 use compiler::Compiler;
 use faults::DisplayErrorMode;
 use std::process::ExitCode;
-use std::{
-    path::{Path, PathBuf},
-    sync::LazyLock,
-};
-use utils::collections::shared_str::SharedStrFactory;
+use std::{path::PathBuf, sync::LazyLock};
 
 const COMPILER_MODE: compiler::Mode = compiler::Mode::Test;
 static TEST_PROJECTS_PATH: LazyLock<PathBuf> =
@@ -29,96 +25,90 @@ const ERROR_MODE: DisplayErrorMode = DisplayErrorMode::NONE
 const LOG_MODE: DisplayErrorMode = DisplayErrorMode::NONE.add(DisplayErrorMode::WITH_PREVIEW);
 
 fn main() -> ExitCode {
-    let package = std::env::args()
-        .nth(1)
-        .unwrap_or_else(|| DEFAULT_PACKAGE.to_string());
-
-    let mut compiler = Compiler::new(COMPILER_MODE);
-    let result = run(&mut compiler, &package);
+    let mut input = Input::new();
+    let result = run(&mut input);
     if let Err(err) = &result {
-        let sources = compiler.ast_context().sources();
-        eprintln!("{}", err.display(sources, ERROR_MODE))
-    }
-
-    // scripts and CI read the exit status
-    if result.is_err() || !compiler.faults().is_empty() {
+        eprintln!("{}", err.display(input.sources(), ERROR_MODE));
         return ExitCode::FAILURE;
     }
+
+    if any_fault(&input) {
+        return ExitCode::FAILURE;
+    }
+
     ExitCode::SUCCESS
 }
 
-fn run(compiler: &mut Compiler, package: &str) -> CompileResult {
+fn run(input: &mut Input) -> CompileResult {
+    let Input { compiler, package } = input;
+
     // canonical, so the `// file` headers do not show `crates/tester/../../testMol`
-    let folder = TEST_PROJECTS_PATH.join(package);
+    let folder = TEST_PROJECTS_PATH.join(&package);
     let project = folder.canonicalize().unwrap_or(folder);
 
-    // the printouts and `faults.log` live in the package, in `<package>/output`
-    let out = project.join("output");
     compiler.load_standard()?;
-    let compiled = compiler.compile_crate(package, project);
+    let output = project.join("output");
 
+    let compiled = compiler.compile_crate(&package, project);
     let sources = compiler.ast_context().sources();
+
     for fault in compiler.faults() {
         eprintln!("{}", fault.display(sources, ERROR_MODE));
     }
-    write_fault_log(&out, compiler, sources)?;
+
+    visualize::write_fault_log(&output, compiler, sources)?;
+
     let root = compiled?;
     let Some(data) = compiler.crate_data(root) else {
         return Ok(());
     };
-    let parsed = data.parsed();
 
-    // one printout that cannot be written does not stop the others: each failure is shown, the first one is returned
-    let tokens = visualize::tokens(&out, parsed, &mut SharedStrFactory::new());
-    let context = compiler.ast_context();
-    let def_map = compiler.crates().get(root);
-    let results = [
-        tokens,
-        visualize::ast(&out, parsed, context),
-        visualize::collect(&out, compiler.crates(), context.sources()),
-        visualize::resolve(&out, compiler.crates(), context.sources()),
-        visualize::hir(&out, compiler),
-    ];
-    let mut first_failure = None;
-    for result in results {
-        if let Err(error) = result {
+    if let Some(errors) = visualize::compiled(&output, root, compiler) {
+        let mut first_failure = None;
+        for error in errors {
             eprintln!("{error}");
             first_failure.get_or_insert(error);
         }
+
+        if let Some(error) = first_failure {
+            return Err(error);
+        }
     }
-    if let Some(error) = first_failure {
-        return Err(error);
-    }
-    let Some(def_map) = def_map else {
+
+    let Some(def_map) = compiler.crates().get(root) else {
         return Ok(());
     };
 
     println!(
         "{} files parsed, {} definitions collected, {} faults",
-        parsed.files().len(),
+        data.parsed().files().len(),
         def_map.definitions().len(),
         compiler.faults().len()
     );
     Ok(())
 }
 
-/// `output/faults.log`: every fault of the run, without colour. The file exists only when there are faults;
-/// a clean run removes the one an earlier run left.
-fn write_fault_log(
-    out: &Path,
-    compiler: &Compiler,
-    files: &utils::span::SourceMap,
-) -> CompileResult {
-    let log = out.join("faults.log");
-    if compiler.faults().is_empty() {
-        let _ = std::fs::remove_file(&log);
-        return Ok(());
+struct Input {
+    compiler: Compiler,
+    package: String,
+}
+impl Input {
+    fn new() -> Input {
+        let package = std::env::args()
+            .nth(1)
+            .unwrap_or_else(|| DEFAULT_PACKAGE.to_string());
+
+        Input {
+            package,
+            compiler: Compiler::new(COMPILER_MODE),
+        }
     }
 
-    let text: Vec<String> = compiler
-        .faults()
-        .iter()
-        .map(|fault| fault.display(files, LOG_MODE).to_string())
-        .collect();
-    visualize::write_output(out, "faults.log", &text.join("\n\n"))
+    fn sources(&self) -> &utils::span::SourceMap {
+        self.compiler.ast_context().sources()
+    }
+}
+
+fn any_fault(input: &Input) -> bool {
+    !input.compiler.faults().is_empty()
 }
