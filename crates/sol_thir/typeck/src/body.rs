@@ -260,21 +260,19 @@ where
         self.inference.known(TypeId::ERROR)
     }
 
-    /// An operand may be a reference to the value the operator works on (O47).
-    fn operand(&mut self, variable: Variable) -> Variable {
-        let Some(mut r#type) = self.inference.known_type(variable) else {
-            return variable;
-        };
-        let mut referenced = false;
-        while let Type::Reference { inner, .. } = self.checker.thir.types().get(r#type) {
-            r#type = *inner;
-            referenced = true;
+    /// An operand may be a reference to the value the operator works on (O47): it is read through it.
+    fn operand(&mut self, (value, variable): Typed) -> Typed {
+        let referenced = self.inference.known_type(variable).is_some_and(|r#type| {
+            matches!(
+                self.checker.thir.types().get(r#type),
+                Type::Reference { .. }
+            )
+        });
+        if !referenced {
+            return (value, variable);
         }
-        if referenced {
-            self.inference.known(r#type)
-        } else {
-            variable
-        }
+        let (value, r#type) = self.dereferenced(value, variable);
+        (value, self.inference.known(r#type))
     }
 
     fn expression(&mut self, id: hir::ExpressionId) -> Typed {
@@ -331,8 +329,8 @@ where
             Source::Break { label, value } => self.r#break(*label, *value, span),
             Source::Continue { label } => self.r#continue(*label, span),
             Source::Return(value) => self.r#return(*value, span),
-            Source::AddressOf { .. } => self.not_yet("`&`", span),
-            Source::Dereference(_) => self.not_yet("a dereference", span),
+            Source::AddressOf { mutable, operand } => self.address_of(*mutable, *operand, span),
+            Source::Dereference(operand) => self.dereference(*operand, span),
             Source::Range { .. } => self.not_yet("a range", span),
             Source::InferredVariant { .. }
             | Source::VariantAccess { .. }
@@ -452,8 +450,8 @@ where
         operand: hir::ExpressionId,
         span: Span,
     ) -> Typed {
-        let (operand, variable) = self.expression(operand);
-        let variable = self.operand(variable);
+        let operand = self.expression(operand);
+        let (operand, variable) = self.operand(operand);
         let requirement = match operator {
             ast::UnaryOperatorKind::Negative => Requirement::Signed,
             ast::UnaryOperatorKind::Not => Requirement::BoolOrInteger,
@@ -477,10 +475,10 @@ where
         let Some((requirement, is_comparison)) = built_in(operator) else {
             return self.not_yet("this operator", span);
         };
-        let (left, left_variable) = self.expression(left);
-        let (right, right_variable) = self.expression(right);
-        let left_variable = self.operand(left_variable);
-        let right_variable = self.operand(right_variable);
+        let left = self.expression(left);
+        let right = self.expression(right);
+        let (left, left_variable) = self.operand(left);
+        let (right, right_variable) = self.operand(right);
 
         let operands = self.same_operands(left_variable, right_variable, span);
         self.requirements.push((operands, requirement, span));
@@ -519,9 +517,9 @@ where
             return self.not_yet("this operator", span);
         };
         let (left, place) = self.expression(left);
-        let (right, value) = self.expression(right);
+        let right = self.expression(right);
         self.assignable(left, span);
-        let value = self.operand(value);
+        let (right, value) = self.operand(right);
         let operands = self.same_operands(place, value, span);
         self.requirements.push((operands, requirement, span));
 

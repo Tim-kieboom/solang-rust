@@ -95,7 +95,7 @@ fn operators_on_primitives_give_their_operands_type_or_bool() {
         "f(a int, b int, c &int, d bool) int {\n    total := a + b * 2\n    sum := c + a\n    less := a < b\n    both := d && less || !d\n    negative := -a\n    bits := a << 2 & b\n    total\n}",
         &[
             "total int := a + (b * 2int)",
-            "sum int := c + a",
+            "sum int := *c + a",
             "less bool := a < b",
             "both bool := (d && less) || !d",
             "negative int := -a",
@@ -164,7 +164,6 @@ fn what_the_checker_cannot_type_in_a_body_is_reported_once() {
     assert_not_yet("g() {}\nf() { x := g }");
     assert_not_yet("f() { x := [1, 2] }");
     assert_not_yet("f() { x := (1, 2) }");
-    assert_not_yet("f(a int) { x := &a }");
     assert_not_yet("f(a [2]int) { x := a[0] + 1 }");
 }
 
@@ -173,4 +172,39 @@ fn what_the_checker_cannot_type_in_a_body_is_reported_once() {
 fn an_assignment_to_a_local_without_mut_is_not_accepted() {
     assert_not_yet("f() {\n    x := 1\n    x = 2\n}");
     assert_not_yet("f(a int) {\n    a += 1\n}");
+}
+
+#[test]
+fn a_reference_has_the_type_of_what_it_points_at() {
+    assert_bodies(
+        "f() {\n    mut a := 1\n    r := &a\n    m := &mut a\n    b := *r\n    *m = b\n    *m += 1\n}",
+        &[
+            "r &int := &a",
+            "m &mut int := &mut a",
+            "b int := *r",
+            "*m = b",
+            "*m += 1int",
+        ],
+    );
+}
+
+#[test]
+fn an_operand_that_is_a_reference_is_read_through() {
+    assert_bodies(
+        "f(a &int, mut b &mut u8) {\n    c := a + 1\n    d := -a\n    *b += 1\n}",
+        &["c int := *a + 1int", "d int := -*a", "*b += 1u8"],
+    );
+}
+
+#[test]
+fn what_is_not_mutable_is_not_written_through_a_reference() {
+    // GRAMMAR has no fault name for these (docs/TODO.md)
+    assert_not_yet("f() {\n    a := 1\n    r := &mut a\n}");
+    assert_not_yet("f(r &int) {\n    *r = 1\n}");
+    assert_not_yet("f(r &int) {\n    m := &mut *r\n}");
+}
+
+#[test]
+fn only_a_reference_is_dereferenced() {
+    assert_not_yet("f(a int) {\n    b := *a\n}");
 }

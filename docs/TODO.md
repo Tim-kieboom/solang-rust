@@ -110,7 +110,7 @@ Add them here as they come up; each one leaves as an O-decision in GRAMMAR.md (a
 - **A loop body may end in a value, which is dropped** (decided with the user: `testMol/sol/src/lexer/lexer.sol` writes `for .. { this.bump() }` with `bump` returning a `char`). Built; GRAMMAR 5.5 should say so.
 - GRAMMAR 5.4 says an `if` without `else` is `none`: may its block end in a value that is then dropped (`if c { 1 }`)? Typeck wants `none` and reports the wrong-type case above. The same for `break value` in a `for cond` loop.
 - GRAMMAR names no fault for a type that names itself (`type A := B`, `type B := A`). Typeck reports `NotYetSupported` until it has a name (proposal: `TypeCycle`).
-- GRAMMAR names no fault for assigning to a local that is not `mut` (`x := 1` then `x = 2`). Typeck reports `NotYetSupported` until it has a name (proposal: `AssignToImmutable`).
+- GRAMMAR names no fault for assigning to a local that is not `mut` (`x := 1` then `x = 2`). Typeck reports `NotYetSupported` until it has a name (proposal: `AssignToImmutable`). The same goes for `&mut` of a place that is not `mut`.
 - GRAMMAR 5.24 says a literal "takes the type the context expects", and a float literal "the expected float type". May an integer literal be a float (`x f64 := 1`)? Typeck reports `NotYetSupported`.
 - The parser reports an out-of-range literal as `IntegerOutOfRange`; GRAMMAR 5.24 names it `LiteralOutOfRange` (typeck uses that name). One of the two has to change.
 - **An omitted default is evaluated after the written arguments, the omitted ones in declaration order** (decided with the user); struct field defaults under `..` follow the listed fields the same way. Built in MIR; GRAMMAR 5.38 and 5.7 should say so.

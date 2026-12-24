@@ -1,9 +1,10 @@
 //! Which expressions can be written to.
 
-use thir::{ExpressionKind, Type};
+use ast::Mutable;
+use thir::{ExpressionKind, Type, TypeId};
 use utils::span::Span;
 
-use super::BodyChecker;
+use super::{BodyChecker, Typed};
 use crate::TypeFaultKind;
 
 impl<'a, F> BodyChecker<'_, 'a, F>
@@ -25,6 +26,39 @@ where
                 )
             }
             _ => true,
+        }
+    }
+
+    /// `&operand` and `&mut operand`. The type of the operand is decided here: a number that is borrowed is
+    /// an `int` or `f64` unless something said otherwise before.
+    pub(super) fn address_of(
+        &mut self,
+        mutable: Mutable,
+        operand: hir::ExpressionId,
+        span: Span,
+    ) -> Typed {
+        let (operand, variable) = self.expression(operand);
+        let inner = self.inference.decide(variable, &mut self.checker.thir);
+        if inner == TypeId::ERROR {
+            return self.error_node(span);
+        }
+        if mutable.is_mut() && !self.is_mutable_place(operand) {
+            self.unsupported("`&mut` of a place that is not `mut`", span);
+        }
+        let r#type = self.checker.thir.intern(Type::Reference { mutable, inner });
+        self.typed(ExpressionKind::Reference { mutable, operand }, span, r#type)
+    }
+
+    /// `*operand`, of a reference. `Deref` of other types needs traits.
+    pub(super) fn dereference(&mut self, operand: hir::ExpressionId, span: Span) -> Typed {
+        let (operand, variable) = self.expression(operand);
+        let r#type = self.inference.decide(variable, &mut self.checker.thir);
+        match *self.checker.thir.types().get(r#type) {
+            Type::Reference { inner, .. } => {
+                self.typed(ExpressionKind::Dereference(operand), span, inner)
+            }
+            Type::Error => self.error_node(span),
+            _ => self.not_yet("a dereference of this type", span),
         }
     }
 
