@@ -44,7 +44,7 @@ Each slice ends with a running program and tests. The parser grows when a slice 
 
   Until traits work (slice 2) printing is temporary (decided with the user): `println(text &str)` and `printInt(value int)`, which ends no line; `println(value impl Display)` comes back then, and `print` and `eprintln` stay stubs. `printInt` writes one digit per call of itself with a `match` for the digit, not the `[20]u8` buffer of the pipeline plan, which would need arrays, indexing and integer conversions first.
 
-- [ ] **Code review 2, what is left** (`docs/review.md`): M3 (scopes and drops in the MIR) and Y3 (inference variables that hold structure), both before slice 2; Y4, M5, I6, I7, I1; the findings under "Smaller"; and the tests it lists as missing.
+- [ ] **Code review 2, what is left** (`docs/review.md`): M3 (scopes and drops in the MIR) and Y3 (inference variables that hold structure), both before slice 2; Y4; the rest of I6 (`MissingMain` for a `main.sol` without any `main`, `MultipleMain`, `MainInLibrary`, checking a `Res<none, E>` result once it is typed, and the always-`Some` fields of `CrateData`); the findings under "Smaller"; and the tests it lists as missing.
 
 ### Slice 2: traits and operators
 - [ ] `impl` blocks, trait definitions with default bodies, generic parameters and bounds

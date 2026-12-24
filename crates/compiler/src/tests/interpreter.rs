@@ -45,7 +45,11 @@ fn run_f(compiler: &Compiler, krate: CrateId, target: Target) -> Result<Value, R
             layouts: data.layouts().expect("laid out"),
         })
         .collect();
-    let program = Program { crates, target };
+    let program = Program {
+        crates,
+        target,
+        step_limit: interpreter::STEP_LIMIT,
+    };
     interpreter::run(program, function, &mut std::io::sink())
 }
 
@@ -768,4 +772,17 @@ fn main_takes_nothing_and_returns_nothing() {
 #[test]
 fn a_main_that_is_not_pub_is_no_main() {
     assert_eq!(main_faults("main() {}"), [DriverFaultTag::MissingMain]);
+}
+
+#[test]
+fn an_endless_loop_ends_the_run_at_the_step_limit() {
+    let (compiler, krate) = compiled_for(
+        Target::default(),
+        &[("<crate>/src/main.sol", "pub main() { for { } }")],
+    );
+    let compiler = compiler.with_step_limit(1_000);
+    assert_eq!(
+        compiler.run_main(krate, &mut Vec::new()),
+        Some(Err(RunError::StepLimit))
+    );
 }

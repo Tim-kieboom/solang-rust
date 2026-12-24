@@ -38,6 +38,8 @@ pub use vocab::{Endianness, PointerWidth, Target};
 pub struct Compiler {
     mode: Mode,
     target: Target,
+    /// see [`interpreter::Program::step_limit`]
+    step_limit: u64,
     ast_context: AstContext,
     faults: Vec<CompileFault>,
     factory: SharedStrFactory,
@@ -96,6 +98,7 @@ impl Compiler {
         Self {
             mode,
             target: Target::default(),
+            step_limit: interpreter::STEP_LIMIT,
             faults: vec![],
             ast_context: AstContext::new(),
             factory: SharedStrFactory::new(),
@@ -107,6 +110,12 @@ impl Compiler {
     /// Compiles for `target` instead of the default, a 64-bit one.
     pub fn with_target(mut self, target: Target) -> Self {
         self.target = target;
+        self
+    }
+
+    /// Ends a run of `main` after `step_limit` blocks instead of the default.
+    pub fn with_step_limit(mut self, step_limit: u64) -> Self {
+        self.step_limit = step_limit;
         self
     }
 
@@ -156,6 +165,7 @@ impl Compiler {
         let program = interpreter::Program {
             crates,
             target: self.target,
+            step_limit: self.step_limit,
         };
         Some(interpreter::run(program, main, output).map(|_| ()))
     }

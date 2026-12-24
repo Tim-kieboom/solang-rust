@@ -16,7 +16,12 @@ use vocab::Target;
 pub struct Program<'a> {
     pub crates: Vec<Unit<'a>>,
     pub target: Target,
+    /// how many blocks may run before the run is ended, so that an endless loop ends
+    pub step_limit: u64,
 }
+
+/// A limit that a program which ends does not come near.
+pub const STEP_LIMIT: u64 = 100_000_000;
 
 /// One compiled crate. Its types have ids of their own, which only its parts can read.
 #[derive(Debug, Clone, Copy)]
@@ -45,6 +50,8 @@ pub enum Value {
 pub enum RunError {
     /// a failed check (GRAMMAR 5.15)
     Panic(AssertKind),
+    /// more blocks run than [`Program::step_limit`]
+    StepLimit,
     /// calls nested deeper than the machine allows
     StackOverflow,
     /// the function is not in the MIR

@@ -77,11 +77,12 @@ impl<'a, 'o> Machine<'a, 'o> {
     pub(crate) fn run(mut self, function: DefId) -> Result<Value, RunError> {
         self.check_foreign()?;
         self.enter(function, &[], None)?;
-        loop {
+        for _ in 0..self.program.step_limit {
             if let Some(result) = self.step()? {
                 return Ok(result);
             }
         }
+        Err(RunError::StepLimit)
     }
 
     /// Every `extern "C"` declaration names a function of the host, with its signature.
