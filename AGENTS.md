@@ -11,7 +11,7 @@ This repository is the sol compiler, written in Rust (edition 2024).
 | path | holds |
 |---|---|
 | `crates/tokenizer` | the lexer and tokens |
-| `crates/vocab` | the words the lexer and the later stages share: `Ident`, `Literal`, `InternalType`, `DocKind`, and the `Target` compiled for (collect and resolve depend on this, not on the tokenizer) |
+| `crates/vocab` | the words the lexer and the later stages share: `Ident`, `Literal`, `InternalType`, `DocKind`, and the `Target` compiled for and the C types it sizes (`CType`) (collect and resolve depend on this, not on the tokenizer) |
 | `crates/sol_ast/ast` | the syntax tree |
 | `crates/sol_ast/parser` | the parser; its tests are in `src/tests/` |
 | `crates/sol_ast/collect` | the `DefMap`: every definition of a crate, by package and namespace |
@@ -19,11 +19,11 @@ This repository is the sol compiler, written in Rust (edition 2024).
 | `crates/sol_hir/hir` | the HIR model: names resolved, sugar taken out, bodies in arenas, and its printer `hir::visualize` |
 | `crates/sol_hir/lowering` | the AST to HIR lowering (resolve and lowering in one pass, per body); the `Compiler` runs it for every crate, `std` included, and keeps the `Hir` in `CrateData` |
 | `crates/sol_thir/thir` | the THIR model (interned types, item types, typed bodies) and its printer `thir::visualize` |
-| `crates/sol_thir/typeck` | HIR to THIR; reads other crates' HIR on demand. So far item types, and in bodies literals, locals, operators, calls, `return`, struct literals, fields, methods, `if`, loops and `match` on literals, `&`, `&mut` and `*` of references; the `Compiler` runs it for every crate, `std` included (where `NotYetSupported` is not shown), and keeps the `Thir` in `CrateData` (its tests are in `crates/compiler`) |
+| `crates/sol_thir/typeck` | HIR to THIR; reads other crates' HIR on demand. So far item types, and in bodies literals, locals, operators, calls, `return`, struct literals, fields, methods, `if`, loops and `match` on literals, `&`, `&mut` and `*` of references, `extern "C"` signatures and their calls; the `Compiler` runs it for every crate, `std` included (where `NotYetSupported` is not shown), and keeps the `Thir` in `CrateData` (its tests are in `crates/compiler`) |
 | `crates/sol_mir/mir` | the MIR model (bodies as basic blocks over places, types those of the THIR) and its printer `mir::visualize` (its tests are in `crates/compiler`) |
 | `crates/sol_mir/builder` | THIR to MIR; so far function bodies with literals, locals, operators with their overflow and division checks, assignments, calls, control flow (`if`, loops, jumps, `&&`, `||`), `match` on literals, structs, fields, methods and defaults; the `Compiler` runs it for every crate and keeps the `Mir` in `CrateData` |
 | `crates/sol_mir/layout` | the size, alignment and field offsets of a type on a `Target`; so far no enums; the `Compiler` runs it for every crate, reports `InfiniteSize`, keeps the `CrateLayouts` in `CrateData`, and it prints them with `layout::visualize` (its tests are in `src/tests.rs`, those of structs, `distinct` types and the printout in `crates/compiler`) |
-| `crates/sol_mir/interpreter` | runs the MIR on byte-addressed memory; so far numbers, `bool`, `char`, operators with their checks, jumps, calls (also into other crates), structs, references and string literals (its tests are in `crates/compiler`) |
+| `crates/sol_mir/interpreter` | runs the MIR on byte-addressed memory; so far numbers, `bool`, `char`, operators with their checks, jumps, calls (also into other crates and to host functions), structs, references and string literals (its tests are in `crates/compiler`) |
 | `crates/compiler` | the `Compiler` driver (`compile_crate` runs parse, collect and the import and member checks for every crate, `std` included, and keeps each crate's results in `CrateData`; finds `.sol` and `.gol` files, `MixedPackage`), `CompileFault`, `FileSystem`, the prelude loader; snapshot tests |
 | `crates/tester` | the default binary: runs the compiler over `testMol/` and writes printouts to `testMol/<package>/output/visualize/*.solc`, plus `output/faults.log` when there are faults |
 | `crates/utils` | collections, spans, ids, colours and the shared printer (`utils::visualize`) |

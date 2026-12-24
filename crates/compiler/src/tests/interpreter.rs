@@ -438,3 +438,64 @@ fn a_wrong_body_of_std_is_reported() {
         "{faults:?}"
     );
 }
+
+#[test]
+fn a_foreign_function_is_called_on_the_host_by_its_symbol() {
+    returns(
+        "extern \"C\" (\n    abs(x i32) i32\n)\nf() i32 => abs(-7)",
+        Value::Int(7),
+    );
+    returns(
+        "extern \"C\" (\n    #[extern(name(\"abs\"))]\n    magnitude(x i32) i32\n)\nf() i32 => magnitude(-3) + magnitude(4)",
+        Value::Int(7),
+    );
+}
+
+#[test]
+fn a_symbol_the_host_does_not_have_ends_the_run() {
+    assert_run(
+        "extern \"C\" ( nothing() )\nf() { nothing() }",
+        Err(RunError::UnknownSymbol("nothing".into())),
+    );
+}
+
+#[test]
+fn a_host_function_declared_otherwise_is_not_called() {
+    assert!(matches!(
+        run_for(
+            PointerWidth::Bits64,
+            "extern \"C\" ( abs(x i64) i64 )\nf() i64 => abs(-1)"
+        ),
+        Err(RunError::NotSupported(_))
+    ));
+}
+
+#[test]
+fn a_foreign_function_of_another_crate_is_called_on_the_host() {
+    let target = Target::default();
+    let (compiler, krate) = with_standard(
+        target,
+        "extern \"C\" (\n    pub abs(x i32) i32\n)",
+        "abs",
+        "f() i32 => abs(-9)",
+    );
+
+    assert!(compiler.faults().is_empty(), "{:?}", compiler.faults());
+    assert_eq!(run_f(&compiler, krate, target), Ok(Value::Int(9)));
+}
+
+#[test]
+fn a_foreign_function_takes_and_gives_c_types() {
+    let source = "import std.ffi.CInt\nextern \"C\" ( abs(x CInt) CInt )\nf() CInt => abs(-7)";
+    returns(source, Value::Int(7));
+    returns(
+        "import std.ffi.CInt\nextern \"C\" ( abs(x CInt) CInt )\nf() bool => abs(-2) < abs(3) && abs(1) == 1",
+        Value::Bool(true),
+    );
+}
+
+#[test]
+fn a_long_is_as_wide_as_the_target_says() {
+    let source = "import std.ffi.{CLong, CULong}\nstruct Pair(a CLong, b u8)\nf() CLong {\n    p := Pair(a: -5, b: 1u8)\n    p.a\n}";
+    returns(source, Value::Int(-5));
+}

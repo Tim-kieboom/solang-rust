@@ -1,6 +1,7 @@
 //! The words of the source text that the lexer and the later stages share: names, literals and the built-in
 //! types. They live here so that name resolution does not depend on the token representation.
 
+mod c_type;
 pub mod internal_type;
 mod target;
 
@@ -11,6 +12,7 @@ use utils::{
     span::Span,
 };
 
+pub use c_type::CType;
 pub use internal_type::InternalType;
 pub use target::{Endianness, PointerWidth, Target};
 

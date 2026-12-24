@@ -21,6 +21,15 @@ define_tagged_enum! {
         #[error("{0}")]
         Token(#[from] tokenizer::error::TokenFaultKind),
 
+        #[error("`{0}` is no ABI an `extern` block can have: only `\"C\"` is")]
+        UnknownAbi(Box<str>),
+
+        #[error("a function in an `extern` block has no body")]
+        BodyInExternBlock,
+
+        #[error("`#[extern(..)]` belongs to a function of an `extern` block")]
+        MisplacedExternAttribute,
+
         #[error("expected ident got `{0}`")]
         ExpectedIdent(Box<str>),
 

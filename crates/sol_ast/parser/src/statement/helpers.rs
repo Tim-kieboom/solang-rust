@@ -53,6 +53,7 @@ pub(crate) fn add_attributes_to(
         StatementKind::Trait(declaration) => prepend(&mut declaration.attributes, attributes),
         StatementKind::TypeAlias(declaration) => prepend(&mut declaration.attributes, attributes),
         StatementKind::Impl(declaration) => prepend(&mut declaration.attributes, attributes),
+        StatementKind::ExternBlock(block) => prepend(&mut block.attributes, attributes),
         StatementKind::Function(function) => {
             let function = functions.force_get_mut(*function);
             prepend(

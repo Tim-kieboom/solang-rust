@@ -135,3 +135,11 @@ fn a_generator_is_a_closure_handed_to_the_cast_with_its_iterable() {
 "#,
     );
 }
+
+#[test]
+fn a_function_of_an_extern_block_is_a_signature() {
+    assert_printout(
+        "extern \"C\" (\n    abs(x i32) i32\n    unsafe stop()\n)",
+        "extern \"C\" abs(x i32) i32\nextern \"C\" unsafe stop() none\n",
+    );
+}

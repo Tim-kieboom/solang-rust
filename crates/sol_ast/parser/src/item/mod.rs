@@ -1,6 +1,7 @@
 //! Items at the top level of a file (GRAMMAR 2): the dispatch, the item list, and what is not supported yet.
 
 mod declaration;
+mod foreign;
 mod function;
 mod function_helpers;
 mod implementation;
@@ -17,6 +18,8 @@ pub(crate) use function::{
     method_block, method_block_body, visibility, visibility_restriction,
 };
 pub(crate) use import::import;
+
+use foreign::extern_block;
 
 use crate::support::recover_statement;
 use ast::{Attribute, Import, StatementId};
@@ -132,6 +135,18 @@ pub(crate) fn item_list<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
 pub(crate) fn leading_attributes<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     parser: &mut P,
 ) -> AbortResult<Vec<Attribute>> {
+    let written = all_attributes(parser)?;
+    for attribute in written.iter().filter(|it| &*it.name == "extern") {
+        let kind = FaultKind::MisplacedExternAttribute;
+        _ = fault_at(parser.cursor(), kind, attribute.span);
+    }
+    Ok(written)
+}
+
+/// [`leading_attributes`] where `#[extern(..)]` may stand: in an `extern` block.
+fn all_attributes<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
+    parser: &mut P,
+) -> AbortResult<Vec<Attribute>> {
     let mut written = Vec::new();
     code_docs(parser, &mut written);
     for attribute in attributes(parser.cursor())? {
@@ -224,6 +239,7 @@ fn item_without_docs<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
             import(parser, &mut items.imports)?;
             return Ok(());
         }
+        StatementStart::Keyword(Keyword::Extern) => extern_block(parser)?,
         StatementStart::Keyword(_) | StatementStart::Expression => {
             return Err(fault_here(parser.cursor(), FaultKind::ExpectedItem));
         }

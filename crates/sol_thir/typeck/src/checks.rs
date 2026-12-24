@@ -30,7 +30,11 @@ pub(crate) enum Requirement {
 }
 
 impl Requirement {
-    pub(crate) fn holds(self, r#type: &Type) -> bool {
+    /// `c_type` says that `type` is one of `std.ffi`, which has the comparisons and no other operator.
+    pub(crate) fn holds(self, r#type: &Type, c_type: bool) -> bool {
+        if c_type {
+            return matches!(self, Self::Equatable | Self::Ordered);
+        }
         let primitive = match r#type {
             // reported where the error was made
             Type::Error => return true,
@@ -53,6 +57,16 @@ impl Requirement {
 }
 
 impl Number {
+    /// Whether the number is an integer from `low` to `high`.
+    pub(crate) fn within(self, (low, high): (i128, u128)) -> bool {
+        match self {
+            Self::Signed(value) if value < 0 => value >= low,
+            Self::Signed(value) => value as u128 <= high,
+            Self::Unsigned(value) => value <= high,
+            Self::Float(_) => true,
+        }
+    }
+
     /// Whether the number is a value of `primitive`, `int` and `uint` as the target has them
     /// ([`vocab::Target::fixed_width`]).
     pub(crate) fn fits(self, primitive: InternalType) -> bool {

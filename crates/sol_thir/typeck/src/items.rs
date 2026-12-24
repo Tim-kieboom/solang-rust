@@ -1,12 +1,14 @@
 //! The type of each item of the crate that is checked.
 
-use ast::{Constness, Semantics, ThisType, ViewKind};
+use ast::{ArrayKind, Constness, Semantics, ThisType, ViewKind};
 use collect::DefId;
+use faults::Faultable;
 use hir::{FunctionKind, Item, ItemKind};
 use thir::{Type, TypeId};
 use utils::{collections::array::Arr, span::Span};
+use vocab::InternalType;
 
-use crate::{Checker, body::Context};
+use crate::{Checker, TypeFault, TypeFaultKind, body::Context};
 
 impl<'a, F> Checker<'a, F>
 where
@@ -158,8 +160,14 @@ where
                 mutable: parameter.mutable,
                 r#type: self.lower_type(&parameter.r#type, receiver),
             })
-            .collect();
+            .collect::<Vec<_>>();
         let return_type = self.lower_type(&function.return_type, receiver);
+        if function.foreign.is_some() {
+            for (written, parameter) in function.parameters.iter().zip(&parameters) {
+                self.c_compatible(parameter.r#type, written.r#type.span);
+            }
+            self.c_compatible(return_type, function.return_type.span);
+        }
 
         Some(thir::Signature {
             name: function.name.clone(),
@@ -167,6 +175,7 @@ where
             this,
             parameters: Arr::from_vec(parameters),
             return_type,
+            foreign: function.foreign.clone(),
         })
     }
 
@@ -195,6 +204,49 @@ where
         Some(thir::Struct {
             fields: Arr::from_vec(fields),
         })
+    }
+
+    /// Reports a type that C does not have (GRAMMAR 5.21). The primitives of a fixed width, `bool` and the C
+    /// types are all there is for now.
+    fn c_compatible(&mut self, r#type: TypeId, span: Span) {
+        let kind = match self.thir.types().get(r#type) {
+            // these three differ from their namesakes in C
+            Type::Primitive(InternalType::Int) => Some(("int", "CInt")),
+            Type::Primitive(InternalType::Uint) => Some(("uint", "CUInt")),
+            Type::Primitive(InternalType::Char) => Some(("char", "CChar")),
+            Type::Primitive(_) | Type::Error => return,
+            Type::Named(def) if self.language.c_types.contains_key(def) => return,
+            _ => None,
+        };
+        if let Some((r#type, suggested)) = kind {
+            let kind = TypeFaultKind::NotCType { r#type, suggested };
+            self.faults.push(TypeFault::new_error(kind, span));
+            return;
+        }
+        if self.owns_memory(r#type) {
+            let fault = TypeFault::new_error(TypeFaultKind::NotFfiSafe, span);
+            self.faults.push(fault);
+        } else {
+            self.unsupported_type("this type in the signature of a foreign function", span);
+        }
+    }
+
+    /// Whether the type is, or is a reference to, text or an array whose size is not part of it: `str`, `[dyn]T`
+    /// and the like, which C has no form of.
+    fn owns_memory(&mut self, r#type: TypeId) -> bool {
+        match *self.thir.types().get(r#type) {
+            Type::Reference { inner, .. } => self.owns_memory(inner),
+            Type::Array { kind, .. } => !matches!(kind, ArrayKind::Fixed(_)),
+            Type::Named(def) if Some(def) == self.language.str => true,
+            Type::Named(def) => match self.item_of(def).map(|item| (&item.kind, item.span)) {
+                Some((ItemKind::Alias(_), span)) => {
+                    let target = self.alias_target(def, span);
+                    self.owns_memory(target)
+                }
+                _ => false,
+            },
+            _ => false,
+        }
     }
 
     /// `this`, `mut this`, `&this` or `&mut this`; `None` for a function without one.

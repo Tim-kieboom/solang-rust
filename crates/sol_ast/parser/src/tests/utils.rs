@@ -90,6 +90,7 @@ impl<'source, 'sinks> Host<'source, 'sinks> {
                 Some(value) => format!("(return {})", expression(*value)),
                 None => "(return)".to_string(),
             },
+            StatementKind::ExternBlock(block) => format!("(extern {})", block.functions.len()),
             StatementKind::Declare(declare) => {
                 let visibility = show_visibility(declare.visibility);
                 format!(

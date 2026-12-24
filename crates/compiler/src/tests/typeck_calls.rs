@@ -320,3 +320,84 @@ fn a_method_and_an_associated_function_are_called_their_own_way() {
     assert_point_faults("f(p Point) { Point.read(p) }", &[NotYetSupported]);
     assert_point_faults("f(p Point) { p.origin() }", &[NotYetSupported]);
 }
+
+#[test]
+fn a_foreign_signature_holds_what_c_has() {
+    // GRAMMAR 5.21: the primitives are C-compatible, `str` and the arrays that own memory are not
+    assert_bodies(
+        "extern \"C\" (\n    take(a i32, b u64, c f32, d bool)\n)\nf() {\n    take(1, 2, 3.0, true)\n}",
+        &["take(a: 1i32, b: 2u64, c: 3.0f32, d: true)"],
+    );
+    assert_faults("extern \"C\" ( take(a &str) )", &[TypeFaultTag::NotFfiSafe]);
+    assert_faults("extern \"C\" ( make() str )", &[TypeFaultTag::NotFfiSafe]);
+    assert_faults(
+        "extern \"C\" ( make() [dyn]u8 )",
+        &[TypeFaultTag::NotFfiSafe],
+    );
+}
+
+#[test]
+fn a_call_of_an_unsafe_foreign_function_is_not_typed_yet() {
+    // `unsafe` blocks are not typed, so no call of it may be accepted
+    assert_faults(
+        "extern \"C\" ( unsafe stop() )\nf() { stop() }",
+        &[NotYetSupported],
+    );
+}
+
+#[test]
+fn int_uint_and_char_are_no_c_types() {
+    // the `err` lines of GRAMMAR 5.21
+    assert_faults(
+        "extern \"C\" ( abs(x int) int )",
+        &[TypeFaultTag::NotCType; 2],
+    );
+    assert_faults("extern \"C\" ( put(x uint) )", &[TypeFaultTag::NotCType]);
+    assert_faults(
+        "extern \"C\" ( putchar(c char) )",
+        &[TypeFaultTag::NotCType],
+    );
+}
+
+#[test]
+fn a_c_type_takes_literals_and_compares() {
+    assert_bodies(
+        "import std.ffi.{CInt, CSize, CChar}\nextern \"C\" (\n    abs(x CInt) CInt\n    take(a CSize, b CChar)\n)\nf() {\n    x := abs(-3)\n    less := x < 4\n    same := x == abs(3)\n    take(5, 65)\n}",
+        &["less bool := x < ", "same bool := x == "],
+    );
+}
+
+#[test]
+fn a_c_type_has_no_arithmetic_and_is_no_primitive() {
+    // GRAMMAR 5.21: `a + b` on two `CInt` is a missing impl, an `i32` is never a `CInt`; neither fault has a
+    // name here yet
+    assert_faults(
+        "import std.ffi.CInt\nf(a CInt, b CInt) { c := a + b }",
+        &[NotYetSupported],
+    );
+    assert_faults(
+        "import std.ffi.CInt\nf(a i32) CInt => a",
+        &[NotYetSupported],
+    );
+}
+
+#[test]
+fn a_literal_of_a_c_type_fits_it_on_every_target() {
+    // `long` is 32 bit on some targets, `char` is signed on some
+    assert_faults(
+        "import std.ffi.CLong\nf() { x CLong := 3000000000 }",
+        &[TypeFaultTag::LiteralOutOfRange],
+    );
+    assert_faults(
+        "import std.ffi.CChar\nf() { x CChar := 200 }",
+        &[TypeFaultTag::LiteralOutOfRange],
+    );
+    assert_faults(
+        "import std.ffi.CUInt\nf() { x CUInt := -1 }",
+        &[TypeFaultTag::LiteralOutOfRange],
+    );
+    assert_bodies(
+        "import std.ffi.CLong\nf() { x CLong := -2147483648 }",
+        &["x CLong := "],
+    );
+}

@@ -77,8 +77,10 @@ pub struct Function {
     pub parameters: Arr<Parameter>,
     pub return_type: Type,
     pub contracts: Arr<Contract>,
-    /// `None` for a trait method without a default
+    /// `None` for a trait method without a default and for a foreign function
     pub body: Option<BodyId>,
+    /// set for a function of an `extern` block
+    pub foreign: Option<ast::Foreign>,
 }
 
 #[derive(Debug, Clone)]

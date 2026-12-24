@@ -334,6 +334,7 @@ fn the_crate_printout_lists_items_in_definition_order() {
             attributes: Arr::new(),
             visibility: ast::Visibility::Private,
             kind: crate::ItemKind::Function(Box::new(crate::Function {
+                foreign: None,
                 name: ident(name),
                 kind: crate::FunctionKind::Normal,
                 asyncness: ast::Asyncness::Sync,

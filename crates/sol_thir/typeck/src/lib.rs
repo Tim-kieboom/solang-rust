@@ -20,15 +20,17 @@ use hir::{Hir, Item};
 use resolve::{Attached, Crates};
 use thir::{Thir, TypeId};
 use utils::span::Span;
-use vocab::Target;
+use vocab::{CType, Target};
 
 pub use fault::{TypeFault, TypeFaultKind, TypeFaultTag};
 
 /// The definitions of `std` that typeck needs by name.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct LanguageItems {
     /// the type of a string literal is a reference to it
     pub str: Option<DefId>,
+    /// the types of `std.ffi` whose size depends on the target
+    pub c_types: HashMap<DefId, CType>,
 }
 
 /// What names definitions and members: every crate, and what each crate that `krate` can see attached to

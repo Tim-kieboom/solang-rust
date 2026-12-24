@@ -27,6 +27,8 @@ pub struct Signature {
     pub this: Option<This>,
     pub parameters: Arr<Parameter>,
     pub return_type: TypeId,
+    /// set for a function that is not written in sol
+    pub foreign: Option<ast::Foreign>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

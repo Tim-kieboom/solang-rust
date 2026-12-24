@@ -1,5 +1,6 @@
 //! Calls of functions, associated functions and methods, and how their arguments go to the parameters.
 
+use ast::Safety;
 use collect::DefId;
 use hir::{ItemKind, Resolution};
 use thir::{Argument, ExpressionKind, Type, TypeId};
@@ -117,6 +118,15 @@ where
         let Some(signature) = self.signature(function, span) else {
             return self.unchecked_call(arguments, span);
         };
+        if signature
+            .foreign
+            .as_ref()
+            .is_some_and(|foreign| foreign.safety == Safety::Unsafe)
+        {
+            // `unsafe` blocks are not typed, so no call is known to be allowed
+            self.unsupported("calling an `unsafe` function", span);
+            return self.unchecked_call(arguments, span);
+        }
         if signature.this.is_some() {
             self.unsupported("calling a method on its type", span);
             return self.unchecked_call(arguments, span);

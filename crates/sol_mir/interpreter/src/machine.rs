@@ -11,10 +11,10 @@ use mir::{
     BlockId, Body, Constant, ConstantKind, LocalId, Operand, Place, Projection, Rvalue, SwitchCase,
     TerminatorKind,
 };
-use thir::{Item, Type, TypeId};
+use thir::{Item, Signature, Type, TypeId};
 use vocab::{InternalType, Literal, NumberValue, PointerWidth, StringKind};
 
-use crate::{Program, RunError, Unit, Value, operator};
+use crate::{Program, RunError, Unit, Value, host, operator};
 
 /// The calls that may be open at once.
 const MAX_DEPTH: usize = 1 << 16;
@@ -113,15 +113,20 @@ impl<'a> Machine<'a> {
                 target,
                 ..
             } => {
-                let arguments = arguments
-                    .iter()
-                    .map(|argument| self.operand(argument))
-                    .collect::<Result<Vec<_>, _>>()?;
                 let resume = Resume {
                     destination: self.slot(destination)?,
                     target: *target,
                 };
-                self.enter(*function, &arguments, Some(resume))?;
+                match self.foreign(*function) {
+                    Some(signature) => self.host_call(signature, arguments, resume)?,
+                    None => {
+                        let arguments = arguments
+                            .iter()
+                            .map(|argument| self.operand(argument))
+                            .collect::<Result<Vec<_>, _>>()?;
+                        self.enter(*function, &arguments, Some(resume))?;
+                    }
+                }
             }
             TerminatorKind::Assert {
                 condition,
@@ -220,6 +225,55 @@ impl<'a> Machine<'a> {
             self.store(slot.address, argument)?;
         }
         Ok(())
+    }
+
+    /// The signature of `function`, when it is not written in sol.
+    fn foreign(&self, function: DefId) -> Option<&'a Signature> {
+        let unit = self
+            .program
+            .crates
+            .iter()
+            .find(|unit| unit.mir.krate() == function.krate())?;
+        match unit.items.item(function)? {
+            Item::Function(signature) if signature.foreign.is_some() => Some(signature),
+            _ => None,
+        }
+    }
+
+    /// Calls the host function with the symbol of `signature` and goes on in the caller.
+    fn host_call(
+        &mut self,
+        signature: &Signature,
+        arguments: &[Operand],
+        resume: Resume,
+    ) -> Result<(), RunError> {
+        let Some(foreign) = &signature.foreign else {
+            return Err(RunError::NotSupported("a host call of a function of sol"));
+        };
+        let function = host::function(&foreign.symbol)?;
+        let values = arguments
+            .iter()
+            .map(|argument| self.value(argument))
+            .collect::<Result<Vec<_>, _>>()?;
+        let parameters = arguments
+            .iter()
+            .map(|argument| self.operand_kind(argument))
+            .collect::<Result<Vec<_>, _>>()?;
+        let result = self.kind(resume.destination.r#type)?;
+        if parameters != function.parameters || result != function.result {
+            return Err(RunError::NotSupported(
+                "a host function declared with another signature",
+            ));
+        }
+
+        let value = (function.call)(&values)?;
+        self.store(resume.destination.address, &encode(value, result))?;
+        match resume.target {
+            Some(target) => self.jump(target),
+            None => Err(RunError::NotSupported(
+                "a return from a call that never returns",
+            )),
+        }
     }
 
     /// Ends the innermost call and hands its result to the caller.
@@ -335,6 +389,11 @@ impl<'a> Machine<'a> {
     fn kind_in(&self, unit: Unit<'a>, r#type: TypeId) -> Result<InternalType, RunError> {
         match unit.mir.types().get(r#type) {
             Type::Primitive(primitive) => Ok(self.program.target.fixed_width(*primitive)),
+            // a `distinct` number, as the C types are, is read as what it holds
+            Type::Named(def) => match unit.items.shape(*def) {
+                Some(Item::Alias(alias)) => self.kind_in(unit, alias.r#type),
+                _ => Err(RunError::NotSupported("a value with parts")),
+            },
             _ => Err(RunError::NotSupported("a value with parts")),
         }
     }

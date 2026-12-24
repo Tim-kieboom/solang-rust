@@ -38,6 +38,10 @@ pub(crate) fn statement_start(cursor: &mut FaultCursor) -> StatementStart {
     };
 
     if let TokenKind::Keyword(keyword) = cursor.nth(i).kind {
+        // `extern "C"` is a block; `extern.name` is a path, the start of an expression
+        if keyword == Keyword::Extern && matches!(cursor.nth(i + 1).kind, TokenKind::Literal(_)) {
+            return StatementStart::Keyword(keyword);
+        }
         return keyword_start(keyword);
     }
 

@@ -1,6 +1,9 @@
 use std::sync::Arc;
 
-use utils::{bitflags, collections::array::Arr, define_str_enum, impl_sol_ids, span::Span};
+use utils::{
+    bitflags, collections::array::Arr, collections::shared_str::SharedStr, define_str_enum,
+    impl_sol_ids, span::Span,
+};
 use vocab::Ident;
 
 use crate::{
@@ -38,6 +41,7 @@ pub enum StatementKind {
     Trait(TraitDeclaration),
     TypeAlias(TypeAliasDeclaration),
     Impl(ImplDeclaration),
+    ExternBlock(ExternBlock),
 }
 
 #[derive(Debug, Clone)]
@@ -55,6 +59,35 @@ pub struct Function {
 }
 
 pub type FunctionSignature = Arc<InnerFunctionSignature>;
+
+/// `extern "C" ( .. )` (GRAMMAR 5.21): functions that are not written in sol. `"C"` is the only ABI there is.
+#[derive(Debug, Clone)]
+pub struct ExternBlock {
+    pub attributes: Arr<Attribute>,
+    pub functions: Arr<ExternFunction>,
+}
+
+/// A signature in an `extern` block.
+#[derive(Debug, Clone)]
+pub struct ExternFunction {
+    pub foreign: Foreign,
+    pub signature: FunctionSignature,
+}
+
+/// What makes a function foreign.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Foreign {
+    /// the name the linker knows it by: that of `#[extern(name(".."))]`, or its own
+    pub symbol: SharedStr,
+    pub safety: Safety,
+}
+
+/// Whether a call needs an `unsafe` block.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Safety {
+    Safe,
+    Unsafe,
+}
 #[derive(Debug, Clone)]
 pub struct InnerFunctionSignature {
     pub span: Span,
@@ -314,6 +347,7 @@ define_str_enum! {
         Trait => "Trait",
         TypeAlias => "Type alias",
         Impl => "Impl",
+        ExternBlock => "Extern block",
     }
 }
 
@@ -332,6 +366,7 @@ impl StatementKind {
             StatementKind::Trait(_) => StatementTag::Trait,
             StatementKind::TypeAlias(_) => StatementTag::TypeAlias,
             StatementKind::Impl(_) => StatementTag::Impl,
+            StatementKind::ExternBlock(_) => StatementTag::ExternBlock,
         }
     }
 }

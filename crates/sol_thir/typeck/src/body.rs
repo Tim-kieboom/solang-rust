@@ -82,11 +82,12 @@ where
         source: &'a hir::Body,
         context: Context,
     ) -> (thir::Body, TypeId) {
+        let inference = Inference::new(self.language.c_types.keys().copied());
         let mut checker = BodyChecker {
             checker: self,
             source,
             body: thir::Body::new(),
-            inference: Inference::default(),
+            inference,
             def: context.def,
             receiver: context.receiver,
             this: context.this,
@@ -139,16 +140,29 @@ where
 
         for (variable, number, span) in std::mem::take(&mut self.numbers) {
             let r#type = self.inference.finish(variable, &mut self.checker.thir);
-            if let Type::Primitive(primitive) = self.checker.thir.types().get(r#type)
-                && !number.fits(self.checker.target.fixed_width(*primitive))
-            {
-                let r#type = primitive.as_str().into();
+            let out_of_range = match self.checker.thir.types().get(r#type) {
+                Type::Primitive(primitive) => (!number
+                    .fits(self.checker.target.fixed_width(*primitive)))
+                .then(|| primitive.as_str()),
+                Type::Named(def) => self
+                    .checker
+                    .language
+                    .c_types
+                    .get(def)
+                    .filter(|c_type| !number.within(c_type.literal_range()))
+                    .map(|c_type| c_type.name()),
+                _ => None,
+            };
+            if let Some(name) = out_of_range {
+                let r#type = name.into();
                 self.fault(TypeFaultKind::LiteralOutOfRange { r#type }, span);
             }
         }
         for (variable, requirement, span) in std::mem::take(&mut self.requirements) {
             let r#type = self.inference.finish(variable, &mut self.checker.thir);
-            if !requirement.holds(self.checker.thir.types().get(r#type)) {
+            let found = self.checker.thir.types().get(r#type);
+            let c_type = matches!(found, Type::Named(def) if self.checker.language.c_types.contains_key(def));
+            if !requirement.holds(found, c_type) {
                 self.unsupported("this operator on these types", span);
             }
         }

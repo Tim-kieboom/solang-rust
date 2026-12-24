@@ -1,8 +1,8 @@
 //! The items of a file and their signatures.
 
 use ast::{
-    DeclareKind, EnumDeclaration, ImplDeclaration, StatementId, StatementKind, StructDeclaration,
-    TraitDeclaration, TypeAliasDeclaration, VariantKind, Visibility,
+    DeclareKind, EnumDeclaration, ExternBlock, ImplDeclaration, StatementId, StatementKind,
+    StructDeclaration, TraitDeclaration, TypeAliasDeclaration, VariantKind, Visibility,
 };
 use collect::{DefId, Viewer};
 use hir::{BodyKind, Item, ItemKind};
@@ -80,12 +80,14 @@ impl Context<'_> {
                         viewer,
                         signature,
                         body: Some(function.body),
+                        foreign: None,
                         span,
                         outer: Vec::new(),
                         declares_head: true,
                     },
                 );
             }
+            StatementKind::ExternBlock(block) => self.extern_block(viewer, block),
             StatementKind::Struct(declaration) => self.structure(viewer, span, declaration),
             StatementKind::Enum(declaration) => self.enumeration(viewer, span, declaration),
             StatementKind::TypeAlias(declaration) => self.alias(viewer, span, declaration),
@@ -98,6 +100,29 @@ impl Context<'_> {
             | StatementKind::Expression { .. }
             | StatementKind::Assign { .. }
             | StatementKind::Return { .. } => {}
+        }
+    }
+
+    fn extern_block(&mut self, viewer: Viewer, block: &ExternBlock) {
+        for function in block.functions.iter() {
+            let signature = &function.signature;
+            let Some(owner) = self.definition(viewer.file, signature.span, signature.name.as_str())
+            else {
+                continue;
+            };
+            Lowerer::lower_function(
+                self,
+                FunctionSource {
+                    owner,
+                    viewer,
+                    signature,
+                    body: None,
+                    foreign: Some(function.foreign.clone()),
+                    span: signature.span,
+                    outer: Vec::new(),
+                    declares_head: true,
+                },
+            );
         }
     }
 
@@ -278,6 +303,7 @@ impl Context<'_> {
                     viewer,
                     signature,
                     body: method.body,
+                    foreign: None,
                     span: signature.span,
                     outer: outer.clone(),
                     declares_head: false,
@@ -371,6 +397,7 @@ impl Context<'_> {
                     viewer,
                     signature,
                     body: Some(function.body),
+                    foreign: None,
                     span: statement.span,
                     outer: outer.to_vec(),
                     declares_head: false,

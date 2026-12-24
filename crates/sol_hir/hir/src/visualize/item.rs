@@ -1,4 +1,4 @@
-use ast::{AliasKind, Constness, ParameterThis, Semantics, ThisType, ViewKind, Visibility};
+use ast::{AliasKind, Constness, ParameterThis, Safety, Semantics, ThisType, ViewKind, Visibility};
 use collect::DefId;
 
 use crate::{
@@ -46,6 +46,12 @@ impl Visualizer<'_> {
 
     /// `outer` is how the function is written in a trait or impl: without its receiver type.
     fn function(&mut self, function: &Function, outer: Outer) {
+        if let Some(foreign) = &function.foreign {
+            self.write("extern \"C\" ");
+            if foreign.safety == Safety::Unsafe {
+                self.write("unsafe ");
+            }
+        }
         if function.asyncness.is_async() {
             self.write("async ");
         }

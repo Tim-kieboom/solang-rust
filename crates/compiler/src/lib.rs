@@ -31,6 +31,7 @@ pub use file_system::{DiskFileSystem, Entry, EntryKind, FileSystem, MemoryFileSy
 pub use parse::{ParsedCrate, ParsedFile};
 use resolve::{ResolveFault, ResolveFaultKind};
 use utils::collections::{shared_str::SharedStrFactory, vec_map::VecMap};
+use vocab::CType;
 pub use vocab::{Endianness, PointerWidth, Target};
 
 pub struct Compiler {
@@ -275,6 +276,16 @@ impl Compiler {
                 .first()
                 .copied()
         });
+        let c_types = standard
+            .and_then(|standard| {
+                let package = standard.package_by_names(&["ffi"])?;
+                let found = CType::ALL.into_iter().filter_map(|c_type| {
+                    let defined = standard.named(package, Namespace::Type, c_type.name());
+                    Some((*defined.first()?, c_type))
+                });
+                Some(found.collect())
+            })
+            .unwrap_or_default();
         let standard = standard.map(DefMap::krate);
         let standard_data = standard.and_then(|standard| self.data.get(standard));
 
@@ -289,7 +300,7 @@ impl Compiler {
         let (thir, faults) = typeck::check_crate(
             krate,
             self.target,
-            LanguageItems { str },
+            LanguageItems { str, c_types },
             program,
             |asked| {
                 if asked == krate {

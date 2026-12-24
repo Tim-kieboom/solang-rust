@@ -39,6 +39,7 @@ fn the_store_finds_items_and_bodies_by_their_ids() {
         attributes: Arr::new(),
         visibility: Visibility::Private,
         kind: ItemKind::Function(Box::new(Function {
+            foreign: None,
             name: super::ident("first"),
             kind: FunctionKind::Normal,
             asyncness: ast::Asyncness::Sync,

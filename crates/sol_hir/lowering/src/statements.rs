@@ -150,7 +150,8 @@ impl Lowerer<'_, '_> {
             | Syntax::Enum(_)
             | Syntax::Trait(_)
             | Syntax::TypeAlias(_)
-            | Syntax::Impl(_) => {
+            | Syntax::Impl(_)
+            | Syntax::ExternBlock(_) => {
                 self.cx.fault(
                     LowerFaultKind::NotYetLowered {
                         what: "an item declared inside a body".into(),

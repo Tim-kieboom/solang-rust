@@ -1,6 +1,9 @@
 //! The inference variables of one body. A variable is a type, or a number whose type is not known yet, and
 //! unifying two makes them one. A variable never stands for a type with variables inside it.
 
+use std::collections::HashSet;
+
+use collect::DefId;
 use thir::{Type, TypeId, TypeTable};
 use vocab::InternalType;
 
@@ -37,9 +40,18 @@ pub(crate) enum Conflict {
 #[derive(Debug, Default)]
 pub(crate) struct Inference {
     slots: Vec<Slot>,
+    /// the named types that a number without a suffix may be: the C types
+    integers: HashSet<DefId>,
 }
 
 impl Inference {
+    pub(crate) fn new(integers: impl IntoIterator<Item = DefId>) -> Self {
+        Self {
+            slots: Vec::new(),
+            integers: integers.into_iter().collect(),
+        }
+    }
+
     pub(crate) fn unknown(&mut self, class: Class) -> Variable {
         self.push(Slot::Unknown(class))
     }
@@ -122,6 +134,7 @@ impl Inference {
     ) -> Result<(), Conflict> {
         let conflict = match (class, table.get(r#type)) {
             (Class::Any, _) => None,
+            (Class::Integer, Type::Named(def)) if self.integers.contains(def) => None,
             // a number stays a number, so that its own checks are still made
             (_, Type::Error) => return Ok(()),
             (Class::Integer, Type::Primitive(primitive)) if is_integer(*primitive) => None,

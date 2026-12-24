@@ -91,6 +91,18 @@ impl Walker<'_> {
             };
             match &statement.kind {
                 StatementKind::Function(id) => self.function(*id, at),
+                StatementKind::ExternBlock(block) => {
+                    for function in block.functions.iter() {
+                        let signature = &function.signature;
+                        let place = at.with_span(signature.span);
+                        self.item(
+                            ItemKind::Function,
+                            &signature.name,
+                            signature.visibility,
+                            place,
+                        );
+                    }
+                }
                 StatementKind::Declare(declare) => {
                     let kind = if declare.pattern.modifier == TypeModifier::Comptime {
                         ItemKind::Constant

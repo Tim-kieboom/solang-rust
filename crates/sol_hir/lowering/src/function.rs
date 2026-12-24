@@ -16,6 +16,8 @@ pub(crate) struct FunctionSource<'f> {
     pub(crate) signature: &'f InnerFunctionSignature,
     /// `None` for a trait method without a default
     pub(crate) body: Option<ast::BodyId>,
+    /// set for a function of an `extern` block
+    pub(crate) foreign: Option<ast::Foreign>,
     pub(crate) span: Span,
     /// the generic parameters of the trait or impl around the function
     pub(crate) outer: Vec<ScopedGeneric>,
@@ -80,7 +82,10 @@ impl<'c, 'a> Lowerer<'c, 'a> {
         } else {
             Vec::new()
         };
-        let item = lowerer.function_item(signature, source.body, source.span, head);
+        let mut item = lowerer.function_item(signature, source.body, source.span, head);
+        if let ItemKind::Function(function) = &mut item.kind {
+            function.foreign = source.foreign;
+        }
         lowerer.cx.hir.insert_item(item);
     }
 
@@ -169,6 +174,7 @@ impl<'c, 'a> Lowerer<'c, 'a> {
             return_type,
             contracts,
             body,
+            foreign: None,
         }
     }
 

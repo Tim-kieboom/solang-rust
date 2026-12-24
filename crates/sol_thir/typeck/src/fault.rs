@@ -11,6 +11,10 @@ define_tagged_enum! {
         MismatchedOperands,
         #[error("the number does not fit in `{type}`")]
         LiteralOutOfRange { r#type: Box<str> },
+        #[error("this type has no C layout, so it cannot be in the signature of a foreign function")]
+        NotFfiSafe,
+        #[error("`{type}` is not a C type: `std.ffi.{suggested}` may be meant")]
+        NotCType { r#type: &'static str, suggested: &'static str },
         #[error("a float is never an integer")]
         FloatToInt,
         #[error("`std` does not define the language item `{item}`")]

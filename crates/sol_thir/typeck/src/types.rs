@@ -111,6 +111,11 @@ where
             }
             None => (),
         }
+        // what a C type holds is the target's to say, not the declaration's
+        if let Some(c_type) = self.language.c_types.get(&def) {
+            let primitive = c_type.primitive(self.target);
+            return self.thir.intern(Type::Primitive(primitive));
+        }
         let Some(item) = self.item_of(def) else {
             return TypeId::ERROR;
         };

@@ -1,5 +1,8 @@
+use utils::collections::array::Arr;
+
 use crate::{
-    Declare, DeclareKind, DeclarePattern, Statement, StatementKind, TypeModifier,
+    Declare, DeclareKind, DeclarePattern, ExternBlock, Safety, Statement, StatementKind,
+    TypeModifier, Visibility,
     visualize::{Visualize, Visualizer, declaration::visibility},
 };
 
@@ -44,7 +47,37 @@ impl Visualize<Visualizer<'_>> for Statement {
             StatementKind::Trait(node) => node.visualize(v),
             StatementKind::TypeAlias(node) => node.visualize(v),
             StatementKind::Impl(node) => node.visualize(v),
+            StatementKind::ExternBlock(node) => node.visualize(v),
         }
+    }
+}
+
+impl Visualize<Visualizer<'_>> for ExternBlock {
+    fn visualize(&self, v: &mut Visualizer<'_>) {
+        v.attributes(&self.attributes);
+        v.write("extern \"C\" (");
+        if self.functions.is_empty() {
+            v.write(")");
+            return;
+        }
+
+        v.indented(|v| {
+            for function in self.functions.iter() {
+                v.newline();
+                // `unsafe` stands between the visibility and the name
+                let mut signature = (*function.signature).clone();
+                v.attributes(&signature.attributes);
+                visibility(v, signature.visibility);
+                signature.attributes = Arr::new();
+                signature.visibility = Visibility::Private;
+                if function.foreign.safety == Safety::Unsafe {
+                    v.write("unsafe ");
+                }
+                v.signature(&signature, false);
+            }
+        });
+        v.newline();
+        v.write(")");
     }
 }
 

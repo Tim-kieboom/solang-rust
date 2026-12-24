@@ -1,6 +1,7 @@
 //! The interpreter: runs MIR on byte-addressed memory with the layouts of the target (pipeline plan, "The first
 //! executor is a MIR interpreter").
 
+mod host;
 mod machine;
 mod operator;
 
@@ -40,7 +41,7 @@ pub enum Value {
 }
 
 /// Why a run ended early.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RunError {
     /// a failed check (GRAMMAR 5.15)
     Panic(AssertKind),
@@ -48,6 +49,8 @@ pub enum RunError {
     StackOverflow,
     /// the function is not in the MIR
     NoBody(DefId),
+    /// a foreign function whose symbol the host table lacks
+    UnknownSymbol(Box<str>),
     /// something the interpreter cannot run yet
     NotSupported(&'static str),
 }
