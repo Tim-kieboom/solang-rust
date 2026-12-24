@@ -11,7 +11,7 @@ This repository is the sol compiler, written in Rust (edition 2024).
 | path | holds |
 |---|---|
 | `crates/tokenizer` | the lexer and tokens |
-| `crates/vocab` | the words the lexer and the later stages share: `Ident`, `Literal`, `InternalType`, `DocKind`, and the `Target` compiled for and the C types it sizes (`CType`) (collect and resolve depend on this, not on the tokenizer) |
+| `crates/sol_common/vocab` | the words the lexer and the later stages share: `Ident`, `Literal`, `InternalType`, `DocKind`, and the `Target` compiled for and the C types it sizes (`CType`) (collect and resolve depend on this, not on the tokenizer) |
 | `crates/sol_ast/ast` | the syntax tree |
 | `crates/sol_ast/parser` | the parser; its tests are in `src/tests/` |
 | `crates/sol_ast/collect` | the `DefMap`: every definition of a crate, by package and namespace |
@@ -26,8 +26,8 @@ This repository is the sol compiler, written in Rust (edition 2024).
 | `crates/sol_mir/interpreter` | runs the MIR on byte-addressed memory; so far numbers, `bool`, `char`, operators with their checks, jumps, calls (also into other crates and to host functions), structs, references and string literals, and writes to a sink through the host's `write` (its tests are in `crates/compiler`) |
 | `crates/compiler` | the `Compiler` driver (`compile_crate` runs parse, collect and the import and member checks for every crate, `std` included, and keeps each crate's results in `CrateData`; finds `.sol` and `.gol` files, `MixedPackage`), `CompileFault`, `FileSystem`, the prelude loader; snapshot tests |
 | `crates/tester` | the default binary: runs the compiler over `testMol/` and writes printouts to `testMol/<package>/output/visualize/*.solc`, plus `output/faults.log` when there are faults, and otherwise runs `main` |
-| `crates/utils` | collections, spans, ids, colours and the shared printer (`utils::visualize`) |
-| `crates/faults` | the fault machinery: `Faultable`, `FaultMode`, `DisplayErrorMode`, `Backtrace` (the only crate with a `backtrace` dependency) |
+| `crates/sol_common/utils` | collections, spans, ids, colours and the shared printer (`utils::visualize`) |
+| `crates/sol_common/faults` | the fault machinery: `Faultable`, `FaultMode`, `DisplayErrorMode`, `Backtrace` (the only crate with a `backtrace` dependency) |
 | `testMol/` | sample sol crates (`sol` is the calc sample, `tally`; `compiler` is a scratch package agents may edit to try the compiler) and a gol one (`gol`): the finish line, not test fixtures to edit |
 
 ## Which document decides

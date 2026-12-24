@@ -1,11 +1,9 @@
 [workspace]
 resolver = "3"
 members = [
-    "crates/utils",
+    "crates/sol_common/*",
     "crates/tester",
     "crates/tokenizer",
-    "crates/vocab",
-    "crates/faults",
     "crates/compiler",
     "crates/sol_ast/*",
     "crates/sol_hir/*",

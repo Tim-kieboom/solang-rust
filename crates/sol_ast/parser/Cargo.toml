@@ -6,9 +6,9 @@ license.workspace = true
 authors.workspace = true
 
 [dependencies]
-faults = { path = "../../faults" }
+faults = { path = "../../sol_common/faults" }
 ast = { path = "../ast" }
-utils = { path = "../../utils" }
+utils = { path = "../../sol_common/utils" }
 tokenizer = { path = "../../tokenizer" }
 
 thiserror = { workspace = true }

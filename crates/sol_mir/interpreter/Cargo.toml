@@ -11,4 +11,4 @@ collect = { path = "../../sol_ast/collect" }
 thir = { path = "../../sol_thir/thir" }
 mir = { path = "../mir" }
 layout = { path = "../layout" }
-vocab = { path = "../../vocab" }
+vocab = { path = "../../sol_common/vocab" }

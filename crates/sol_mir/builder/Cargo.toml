@@ -6,9 +6,9 @@ license.workspace = true
 authors.workspace = true
 
 [dependencies]
-utils = { path = "../../utils" }
+utils = { path = "../../sol_common/utils" }
 ast = { path = "../../sol_ast/ast" }
 collect = { path = "../../sol_ast/collect" }
-vocab = { path = "../../vocab" }
+vocab = { path = "../../sol_common/vocab" }
 thir = { path = "../../sol_thir/thir" }
 mir = { path = "../mir" }

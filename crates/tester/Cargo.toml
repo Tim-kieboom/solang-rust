@@ -8,9 +8,9 @@ authors.workspace = true
 [dependencies]
 mir = { path = "../sol_mir/mir" }
 layout = { path = "../sol_mir/layout" }
-faults = { path = "../faults" }
+faults = { path = "../sol_common/faults" }
 thiserror = { workspace = true }
-utils = { path = "../utils" }
+utils = { path = "../sol_common/utils" }
 tokenizer = { path = "../tokenizer" }
 parser = { path = "../sol_ast/parser" }
 ast = { path = "../sol_ast/ast" }
