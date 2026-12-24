@@ -155,6 +155,9 @@ pub enum FunctionKind {
     Cast {
         ty: TypeNode,
     },
+    /// `const NAME Type [=> value]` in a trait or an impl, an associated constant (GRAMMAR 2.3). The signature
+    /// has no parameters; its return type is the type of the constant.
+    Constant,
 }
 
 #[derive(Debug, Clone, PartialEq)]

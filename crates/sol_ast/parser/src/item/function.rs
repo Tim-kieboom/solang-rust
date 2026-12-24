@@ -603,6 +603,67 @@ impl Head {
     }
 }
 
+/// Whether `const` starts an associated constant, `const NAME Type`, and not a `const` function.
+pub(crate) fn at_associated_constant(cursor: &mut FaultCursor) -> bool {
+    matches!(cursor.kind(), TokenKind::Keyword(Keyword::Const))
+        && matches!(cursor.nth(1).kind, TokenKind::Ident(_))
+        && matches!(cursor.nth(2).kind, ref next if starts_type(next))
+        && !matches!(
+            cursor.nth(2).kind,
+            TokenKind::Symbol(Symbol::RoundOpen | Symbol::Lesser)
+        )
+}
+
+/// `const NAME Type [=> value]`, at the `const` (GRAMMAR 2.3).
+pub(crate) fn associated_constant<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
+    parser: &mut P,
+) -> AbortResult<(InnerFunctionSignature, Option<BodyId>)> {
+    let start = parser.cursor().span();
+    parser.cursor().bump_keyword(Keyword::Const);
+    let name = expect_ident(parser.cursor())?;
+    let return_type = ty(parser)?;
+    let body = if parser.cursor().at_symbol(Symbol::Arrow) {
+        Some(arrow_body(parser)?)
+    } else {
+        None
+    };
+    finish_statement(parser.cursor())?;
+
+    let signature = InnerFunctionSignature {
+        span: span_since(parser, start),
+        attributes: Arr::new(),
+        lifetimes: Arr::new(),
+        name,
+        kind: FunctionKind::Constant,
+        // what a function without a modifier has
+        modifier: TypeModifier::Mut,
+        asyncness: Asyncness::Sync,
+        generics: Arr::new(),
+        parameters: Arr::new(),
+        return_type,
+        this_bounds: Arr::new(),
+        contracts: Arr::new(),
+        visibility: Visibility::default(),
+    };
+    Ok((signature, body))
+}
+
+/// The associated constant of an impl, which always has a value, as a function statement.
+pub(crate) fn constant_member<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
+    parser: &mut P,
+) -> AbortResult<StatementId> {
+    let (signature, body) = associated_constant(parser)?;
+    let Some(body) = body else {
+        return Err(expected(
+            parser.cursor(),
+            "`=>` and the value of the constant",
+        ));
+    };
+    let span = signature.span;
+    let function = parser.alloc_function(Function::new(signature, body));
+    Ok(parser.alloc_statement(Spanned::new(StatementKind::Function(function), span)))
+}
+
 /// Everything after the name. `receiver` is the type of a method.
 fn function_rest<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     parser: &mut P,

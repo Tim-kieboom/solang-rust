@@ -163,6 +163,7 @@ impl<'c, 'a> Lowerer<'c, 'a> {
             FunctionKind::Cast { ty } => hir::FunctionKind::Cast {
                 r#type: self.lower_type(ty),
             },
+            FunctionKind::Constant => hir::FunctionKind::Constant,
         };
         let body = body.map(|(id, body)| self.function_body(id, signature, body));
 
@@ -343,7 +344,7 @@ pub(crate) fn head_generics(signature: &InnerFunctionSignature) -> Vec<ast::Gene
         FunctionKind::Method { ty, .. } | FunctionKind::Cast { ty } => {
             type_head_generics(ty, signature.span)
         }
-        FunctionKind::Normal => Vec::new(),
+        FunctionKind::Normal | FunctionKind::Constant => Vec::new(),
     }
 }
 

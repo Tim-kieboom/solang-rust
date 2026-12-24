@@ -227,6 +227,8 @@ impl Walker<'_> {
                     place,
                 );
             }
+            // only in a trait or an impl, whose members are defined with it
+            FunctionKind::Constant => (),
             FunctionKind::Method { .. } | FunctionKind::Cast { .. } => {
                 self.methods.push(PendingMethod {
                     package: at.package,
@@ -261,7 +263,7 @@ impl Walker<'_> {
             let (receiver, kind) = match &signature.kind {
                 FunctionKind::Method { ty, .. } => (ty, MemberKind::Method),
                 FunctionKind::Cast { ty } => (ty, MemberKind::Cast),
-                FunctionKind::Normal => continue,
+                FunctionKind::Normal | FunctionKind::Constant => continue,
             };
 
             let at = Place {

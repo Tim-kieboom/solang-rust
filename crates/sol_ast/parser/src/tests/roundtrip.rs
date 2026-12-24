@@ -125,3 +125,16 @@ fn the_parser_groups_every_pair_of_binary_operators_as_the_ast_table_says() {
     }
     assert!(chained > 500, "only {chained} pairs parsed");
 }
+
+#[test]
+fn an_associated_constant_is_read_in_a_trait_and_an_impl() {
+    // GRAMMAR 2.3: `assoc_const = 'const' IDENT type [ '=>' expr ]`
+    for (source, wanted) in [
+        ("trait A { const MAX This }", "const MAX This"),
+        ("trait A { const SIDES u8 => 4 }", "const SIDES u8 => 4"),
+        ("u8::impl A { const MAX u8 => 255 }", "const MAX u8 => 255"),
+    ] {
+        let code = round_trip(source);
+        assert!(code.contains(wanted), "{source}: printed {code:?}");
+    }
+}

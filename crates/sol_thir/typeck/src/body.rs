@@ -519,6 +519,12 @@ where
         if let Some(variant) = self.checker.variant_named(path) {
             return self.variant(variant, &[], span);
         }
+        if let [name] = &*path.tail
+            && name.generics.is_empty()
+            && path.generics.is_empty()
+        {
+            return self.constant(path, &name.name, span);
+        }
         if !path.tail.is_empty() || !path.generics.is_empty() {
             return self.not_yet("this path", span);
         }

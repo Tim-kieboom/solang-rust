@@ -13,7 +13,8 @@ use crate::{
     Abort, AbortResult, FaultKind, Progress, Scope, StatementHost, expect_ident, expect_symbol,
     fault_here,
     item::function::{
-        function_modifier, generics_definition, method_block_member, span_since, where_clause,
+        at_associated_constant, constant_member, function_modifier, generics_definition,
+        method_block_member, span_since, where_clause,
     },
     statement::finish_statement,
     ty,
@@ -107,6 +108,8 @@ fn single<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
         let position = cursor.position();
         let member = if cursor.at(&TokenKind::Keyword(Keyword::Type)) {
             associated_type(parser).map(|item| associated_types.push(item))
+        } else if at_associated_constant(parser.cursor()) {
+            constant_member(parser).map(|item| members.push(item))
         } else {
             method_block_member(parser, &receiver).map(|item| members.push(item))
         };

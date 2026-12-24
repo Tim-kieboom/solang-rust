@@ -19,7 +19,9 @@ use crate::{
     Abort, AbortResult, FaultKind, Progress, Scope, StatementHost, StructLiterals, expect_ident,
     expect_symbol, expression, fault_at, fault_here, finish_statement, function_modifier,
     generics_definition,
-    item::function::{parameter, signature_rest, span_since},
+    item::function::{
+        associated_constant, at_associated_constant, parameter, signature_rest, span_since,
+    },
     leading_attributes, list, method_block_body, starts_type,
     statement::{arrow_body, block},
     try_lifetime, ty, visibility, visibility_restriction,
@@ -439,6 +441,14 @@ pub(crate) fn trait_declaration<'source, 'sinks, P: StatementHost<'source, 'sink
         } else if parser.cursor().at(&TokenKind::Keyword(Keyword::Type)) {
             match trait_associated_type(parser) {
                 Ok(item) => associated_types.push(item),
+                Err(Abort) => recover_statement(parser.cursor(), Scope::Block, position),
+            }
+        } else if at_associated_constant(parser.cursor()) {
+            match associated_constant(parser) {
+                Ok((signature, body)) => methods.push(TraitMethod {
+                    signature: Arc::new(signature),
+                    body,
+                }),
                 Err(Abort) => recover_statement(parser.cursor(), Scope::Block, position),
             }
         } else {

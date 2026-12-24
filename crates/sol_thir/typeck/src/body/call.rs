@@ -120,8 +120,39 @@ where
             return self.unchecked_call(arguments, span);
         }
         match self.find_method(receiver, name, span) {
+            Some(method) if self.checker.is_constant(method) => {
+                self.unsupported("calling a constant", span);
+                self.unchecked_call(arguments, span)
+            }
             Some(method) => self.function_call(method, Some(receiver), written, arguments, span),
             None => self.unchecked_call(arguments, span),
+        }
+    }
+
+    /// `Type.NAME`, an associated constant (GRAMMAR 5.13): it is read by running the function that gives it.
+    pub(super) fn constant(&mut self, path: &hir::Path, name: &Ident, span: Span) -> Typed {
+        let receiver = match path.resolution {
+            Resolution::Definition(def) => self.checker.named(def, span),
+            Resolution::Primitive(primitive) => self.primitive(primitive),
+            Resolution::ThisType | Resolution::Generic { .. } => {
+                let head = hir::Path {
+                    tail: Default::default(),
+                    ..path.clone()
+                };
+                let written = hir::Type::new(hir::TypeKind::Path(head), span);
+                self.checker.lower_type(&written, self.receiver)
+            }
+            _ => return self.not_yet("the use of an item", span),
+        };
+        if receiver == TypeId::ERROR {
+            return self.error_node(span);
+        }
+        match self.find_method(receiver, name, span) {
+            Some(method) if self.checker.is_constant(method) => {
+                self.function_call(method, Some(receiver), &[], &[], span)
+            }
+            Some(_) => self.not_yet("a function as a value", span),
+            None => self.error_node(span),
         }
     }
 

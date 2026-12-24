@@ -171,6 +171,15 @@ where
         })
     }
 
+    /// Whether `def` is an associated constant.
+    pub(crate) fn is_constant(&self, def: DefId) -> bool {
+        matches!(
+            self.item_of(def).map(|item| &item.kind),
+            Some(ItemKind::Function(function))
+                if matches!(function.kind, hir::FunctionKind::Constant)
+        )
+    }
+
     pub(crate) fn definition(&self, def: DefId) -> Option<&'a Definition> {
         self.program.crates.definition(def)
     }

@@ -96,6 +96,8 @@ pub enum FunctionKind {
     Cast {
         r#type: Type,
     },
+    /// an associated constant of a trait or an impl, a function without parameters that gives its value
+    Constant,
 }
 
 #[derive(Debug, Clone)]

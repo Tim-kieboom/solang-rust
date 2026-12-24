@@ -74,6 +74,7 @@ UPDATE_SNAPSHOTS=1 cargo test -p compiler    # accept changed snapshots, then re
 
 ## Conventions in this codebase
 
+- **Impls of the primitives in `std`** that are one block per type go in the package's `impls.sol` (`std.cmp`, `std.fmt`, `std.num`, `std.ops`); the traits and the rest stay in the file named after the package. Where a type has several, they are nested in one `Type::{ .. }` block (`u8::{ impl MaxValue { .. } }`), not repeated as `u8::impl ..`.
 - **Faults have names**, the ones in docs/GRAMMAR.md (`DuplicateItem`, `ShadowedName`, ..). Each stage has its own fault type; the driver wraps them in `CompileFault`.
 - **Tests name the fault kind, never the message.** Every checker gets positive and negative cases. A fault kind has a typed tag: `fault.kind.tag() == FaultTag::PositionalAfterNamed` (`FaultTag` is the parser's, in `parser::fault`; `TokenFaultTag`, `ParseTag`, generated next to the enum by `define_tagged_enum!`); parser tests use `assert_fault(src, FaultTag::..)` and `fails(src, FaultTag::..)`, never a `contains("..")` on a message.
 - **Every stage has a printer** built on `utils::visualize` (`Writer`, the `Visualize` trait) that writes sol syntax; tests compare printouts.

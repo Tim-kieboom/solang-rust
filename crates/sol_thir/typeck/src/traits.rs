@@ -750,6 +750,13 @@ where
         else {
             return;
         };
+        if self.is_constant(method) != self.is_constant(member) {
+            let what = format!(
+                "a constant for a method, or the other way round (GRAMMAR has no fault name for it): `{name}`"
+            );
+            self.unsupported::<()>(&what, span);
+            return;
+        }
         // the parameters of the method itself, then `This`
         let own = declared.generics.len().saturating_sub(1);
         let before = written.generics.len().saturating_sub(own);

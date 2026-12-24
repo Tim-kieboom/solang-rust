@@ -1,6 +1,6 @@
 use crate::{
-    Function, FunctionKind, Generic, GenericType, InnerFunctionSignature, Parameter, ParameterThis,
-    ThisType,
+    BodyId, Function, FunctionKind, Generic, GenericType, InnerFunctionSignature, Parameter,
+    ParameterThis, StatementKind, ThisType,
     visualize::{
         Visualize, Visualizer,
         declaration::{generics, visibility},
@@ -10,12 +10,33 @@ use crate::{
 impl Visualize<Visualizer<'_>> for Function {
     fn visualize(&self, v: &mut Visualizer<'_>) {
         v.signature(&self.signature, true);
+        if matches!(self.signature.kind, FunctionKind::Constant) {
+            v.constant_value(self.body);
+            return;
+        }
         v.before_body(&self.signature.contracts);
         v.body(self.body);
     }
 }
 
 impl<'a> Visualizer<'a> {
+    /// ` => value` of an associated constant, whose body is that one expression.
+    pub(super) fn constant_value(&mut self, body: BodyId) {
+        let krate = self.krate;
+        let value = krate.bodies.get(body).ok().and_then(|body| {
+            let statement = krate.statements.get(*body.statements.first()?).ok()?;
+            match statement.kind {
+                StatementKind::Expression { value, .. } => Some(value),
+                _ => None,
+            }
+        });
+        self.write(" => ");
+        match value {
+            Some(value) => self.expression(value),
+            None => self.unprinted("missing value"),
+        }
+    }
+
     /// What stands between a signature and its body: a space, or one clause per line and the body on its own
     /// line when there are contracts.
     pub(super) fn before_body(&mut self, contracts: &[crate::Contract]) {
@@ -60,6 +81,13 @@ impl<'a> Visualizer<'a> {
         let mut this = ParameterThis::default();
         match &signature.kind {
             FunctionKind::Normal => (),
+            FunctionKind::Constant => {
+                self.write("const ");
+                self.write(signature.name.as_str());
+                self.write(" ");
+                self.ty(&signature.return_type);
+                return;
+            }
             // `Data.(name str)`: the return type is the type itself
             FunctionKind::Cast { ty } => {
                 self.ty(ty);

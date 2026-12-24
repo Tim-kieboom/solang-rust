@@ -1,7 +1,7 @@
 use crate::{
-    Constness, EnumDeclaration, Generic, ImplDeclaration, Invariant, InvariantKind, Lifetime,
-    LifetimeParameter, StructDeclaration, TraitDeclaration, TypeAliasDeclaration, TypeNode,
-    UnionDeclaration, VariantKind, ViewKind, Visibility,
+    Constness, EnumDeclaration, FunctionKind, Generic, ImplDeclaration, Invariant, InvariantKind,
+    Lifetime, LifetimeParameter, StructDeclaration, TraitDeclaration, TypeAliasDeclaration,
+    TypeNode, UnionDeclaration, VariantKind, ViewKind, Visibility,
     visualize::{Visualize, Visualizer, Writer},
 };
 
@@ -308,7 +308,11 @@ impl Visualize<Visualizer<'_>> for TraitDeclaration {
                 }
 
                 v.signature(&method.signature, false);
-                if let Some(body) = method.body {
+                if matches!(method.signature.kind, FunctionKind::Constant) {
+                    if let Some(body) = method.body {
+                        v.constant_value(body);
+                    }
+                } else if let Some(body) = method.body {
                     v.before_body(&method.signature.contracts);
                     v.body(body);
                 } else {

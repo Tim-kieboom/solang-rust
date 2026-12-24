@@ -58,6 +58,17 @@ impl Visualizer<'_> {
         if function.constness == Constness::Const {
             self.write("const ");
         }
+        if matches!(function.kind, FunctionKind::Constant) {
+            self.write("const ");
+            self.write(function.name.as_str());
+            self.write(" ");
+            self.ty(&function.return_type);
+            if let Some(body) = function.body {
+                self.write(" => ");
+                self.inline_body(body);
+            }
+            return;
+        }
         let head = function.generics.from_head;
         let this = match &function.kind {
             FunctionKind::Normal => None,
@@ -68,6 +79,7 @@ impl Visualizer<'_> {
                 }
                 Some(this)
             }
+            FunctionKind::Constant => None,
             FunctionKind::Cast { r#type } => {
                 self.ty(r#type);
                 self.write("::This.");

@@ -102,9 +102,8 @@ Implicit impls (GRAMMAR 5.14) are slice 4, so a type here writes `impl PartialEq
 - [ ] **10. Trait objects** (GRAMMAR 5.18, decided with the user to be in this slice): `&dyn Trait` and `&mut dyn Trait`, coercion where the
   expected type names it, upcasting to a supertrait, vtables in the MIR, layout and interpreter; `NotCallableOnDyn`, `NotObjectSafe`,
   `UnspecifiedAssocType`, `UnsizedByValue`. `*dyn` and `Rc<dyn ..>` need a heap and are not in this slice.
-  (Built: all of the above but `NotObjectSafe`, with `UnsizedValue` for a `dyn` that is not behind a reference; `where This: Sized` in the
-  parser and HIR, written in `std.ops` and `std.iter`. Open: `dyn A + B` and marker bounds; associated constants are not parsed, so no
-  trait can be `NotObjectSafe` yet; a method that names `This` (see the design questions); a field initialiser is coerced like an argument
+  (Built: all of the above, with `UnsizedValue` for a `dyn` that is not behind a reference; `where This: Sized` in the
+  parser and HIR, written in `std.ops` and `std.iter`. Open: `dyn A + B` and marker bounds; a method that names `This` (see the design questions); a field initialiser is coerced like an argument
   but has no test, as view structs are not typed.)
 - [ ] **11. Printing through `Display`:** `Sink`, `Formatter` (a view struct, typed without borrow checking), `Display` impls for the
   primitives and `&str` in `std`; `println(value impl Display)`, `print` and `eprintln` through a console sink (the host `write` takes
@@ -116,6 +115,8 @@ Implicit impls (GRAMMAR 5.14) are slice 4, so a type here writes `impl PartialEq
 - [ ] **12. Cleanup:** `Ptr<T>` is the prelude's generic type, not a builtin; `str::len` in sol; methods on primitives.
   (Built: `Ptr<T>` is `std.ptr`'s generic `distinct uint`, one word as a C pointer, which the real FFI of the pipeline plan hands to C as it
   is; `distinct` types take type parameters; `str::len` and `impl Len` in `std.str`; `abs`, `min` and `max` of the numbers in `std.num`.
+  After the step: associated constants (GRAMMAR 2.3 and 5.13) through every stage, their value a literal until the constant evaluator of
+  slice 4, and `NotObjectSafe`; `MaxValue` and `MinValue` in `std.num`, without `int`.
   Open: `pow`, `root`, `sqrt`, `floor`, `ceil`, the methods of `char`, `f64.NAN` and the like, `T.parse`, and a pointer made from
   anything but a text.)
 
@@ -220,6 +221,9 @@ Add them here as they come up; each one leaves as an O-decision in GRAMMAR.md (a
 - GRAMMAR 5.15 and 5.33 do not say what an integer `**` with a negative exponent is (`2 ** -1`): a panic, a compile fault when constant, or no operator for a signed exponent? The interpreter does not run it (`NotSupported`), and the MIR checks it as an overflow.
 - **Methods of the numbers:** `docs/PRELUDE.md` 4 names them without signatures. Built: `abs(this)` of the signed integers and floats
   (none for the unsigned ones), `min(this, other)` and `max(this, other)`; for floats the one that is not `NaN` wins.
+- **`int.MAX` and `int.MIN`** (GRAMMAR 5.33) depend on the target. An associated constant is a literal so far and `std` has no literal for
+  them, so `int` has no `MaxValue` or `MinValue`. It needs the constant evaluator, or a way for `std` to ask the width of `int`.
+- **`MaxValue` and `MinValue`** are not in `docs/PRELUDE.md`; they are in the prelude, so `u8.MAX` needs no import.
 - **Layout** (decided with the user): fields may be reordered, a compiler-chosen enum tag is the smallest that fits, and a primitive is aligned to its size. GRAMMAR 5.31 leaves layout unspecified, so it needs no change unless it wants to promise the tag size.
 - **Assignment order** (decided with the user): `place = value` and `place op= value` evaluate the value first, then the place, then write once, so `*bump(&mut y) += y` reads `y` before `bump` runs. Built in MIR; GRAMMAR 4.2 and 5.30 should say so.
 - GRAMMAR 5.15 names only `MIN / -1` as a panic. Does `MIN % -1` panic too? The MIR checks it.

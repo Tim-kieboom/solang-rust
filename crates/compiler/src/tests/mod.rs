@@ -1,6 +1,7 @@
 mod associated;
 mod bounds;
 mod compile;
+mod constants;
 mod discover;
 mod enums;
 mod file_system;

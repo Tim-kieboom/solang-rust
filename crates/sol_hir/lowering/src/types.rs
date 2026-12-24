@@ -143,7 +143,7 @@ impl Lowerer<'_, '_> {
     }
 
     /// `This` or a generic parameter in scope.
-    fn local_type(&self, name: &str) -> Option<Resolution> {
+    pub(crate) fn local_type(&self, name: &str) -> Option<Resolution> {
         if name == "This" {
             return Some(Resolution::ThisType);
         }

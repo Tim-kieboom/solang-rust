@@ -9,6 +9,8 @@ define_tagged_enum! {
         NotYetSupported { what: Box<str> },
         #[error("the trait requires `{name}`, which this impl does not have")]
         MissingTraitMethod { name: Box<str> },
+        #[error("a trait with an associated constant has no objects")]
+        NotObjectSafe,
         #[error("another impl of the trait is for this type too")]
         OverlappingImpl,
         #[error("`{name}` cannot be called through a trait object")]

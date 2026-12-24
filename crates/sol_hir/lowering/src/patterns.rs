@@ -261,6 +261,10 @@ impl Lowerer<'_, '_> {
         if rest.is_empty() {
             return self.single_name_path(first, span);
         }
+        // `T.NAME`: what follows a type parameter is for typeck
+        if let Some(resolution) = self.local_type(first.as_str()) {
+            return Self::rooted_path(resolution, rest, span);
+        }
 
         let raw = resolve::RawPath {
             root: resolve::PathRoot::Name,

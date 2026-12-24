@@ -150,6 +150,16 @@ methods() {
     println(share.abs() == 0.5)
 }
 
+// the largest value of whichever type is asked for
+largest<T: MaxValue>() T => T.MAX
+
+limits() {
+    byte u8 := largest()
+    println(byte)
+    println(i64.MIN)
+    println(u128.MAX)
+}
+
 pub main() {
     fizzBuzz(15)
     
@@ -208,4 +218,7 @@ pub main() {
 
     println("methods: ")
     methods()
+
+    println("limits: ")
+    limits()
 }

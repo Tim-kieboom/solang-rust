@@ -35,6 +35,11 @@ where
             return self.unsupported_type("a `dyn` of this", bound.span);
         };
 
+        if self.has_constant(r#trait) {
+            self.report(TypeFaultKind::NotObjectSafe, bound.span);
+            return TypeId::ERROR;
+        }
+
         let declared: Vec<_> = self
             .with_supertraits(&[r#trait])
             .into_iter()
@@ -76,6 +81,19 @@ where
             r#trait,
             associated: Arr::from_vec(associated),
         })
+    }
+
+    /// Whether `r#trait` or a supertrait of it has an associated constant, which no object could give
+    /// (GRAMMAR 5.18).
+    fn has_constant(&self, r#trait: DefId) -> bool {
+        self.with_supertraits(&[r#trait])
+            .into_iter()
+            .filter_map(|r#trait| match &self.item_of(r#trait)?.kind {
+                ItemKind::Trait(declaration) => Some(declaration),
+                _ => None,
+            })
+            .flat_map(|declaration| declaration.methods.iter())
+            .any(|method| self.is_constant(*method))
     }
 
     /// Whether a call through a trait object can run `method` of a trait: it takes `this`, has no type
@@ -213,6 +231,10 @@ where
         let ItemKind::Function(function) = &item.kind else {
             return;
         };
+        // `const MAX This` is how a trait names a value of its type (GRAMMAR 5.13)
+        if matches!(function.kind, FunctionKind::Constant) {
+            return;
+        }
         if let Some(bound) = function.this_bounds.iter().find(|it| !self.is_sized(it)) {
             self.unsupported_type("a bound on `This` other than `Sized`", bound.span);
             return;

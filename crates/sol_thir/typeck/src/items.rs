@@ -85,6 +85,9 @@ where
     /// A function with its signature, its body and its default values.
     fn function_item(&mut self, def: DefId, function: &hir::Function) -> Option<thir::Item> {
         let signature = self.signature_of(def)?;
+        if matches!(function.kind, FunctionKind::Constant) {
+            self.literal_value(function);
+        }
         let scope = self.scope_of(def, &function.generics);
         let outer = std::mem::replace(&mut self.bounds, signature.bounds.clone());
         self.with_parameters(scope, |checker| {
@@ -143,6 +146,18 @@ where
         };
         let (body, _) = self.check_body(source, context);
         self.thir.insert_body(def, body);
+    }
+
+    /// There is no constant evaluator yet, so the value of an associated constant has to be a literal, maybe
+    /// under `-` or `!`, which gives the same at compile time and when it runs.
+    fn literal_value(&mut self, constant: &hir::Function) {
+        let Some(body) = constant.body.and_then(|body| self.body_of(body)) else {
+            return;
+        };
+        if !is_literal(body, body.value()) {
+            let what = "a constant whose value is not a literal";
+            self.unsupported::<()>(what, body.span());
+        }
     }
 
     /// The default values of the parameters of a function or the fields of a struct, each with the type of
@@ -225,8 +240,10 @@ where
                 Some(member.receiver),
                 self.this_parameter(this.ty, member.receiver),
             ),
-            (FunctionKind::Normal, Some(member)) => (Some(member.receiver), None),
-            (FunctionKind::Normal, None) => (None, None),
+            (FunctionKind::Normal | FunctionKind::Constant, Some(member)) => {
+                (Some(member.receiver), None)
+            }
+            (FunctionKind::Normal | FunctionKind::Constant, None) => (None, None),
             (FunctionKind::Method { r#type, this }, None) => {
                 let receiver = self.lower_type(r#type, None);
                 let this = self.this_parameter(this.ty, receiver);
@@ -494,4 +511,16 @@ pub(crate) fn block_members<'a>(
         ItemKind::Implementation(implementation) => implementation.members.iter().copied(),
         _ => [].iter().copied(),
     })
+}
+
+/// Whether the expression is a literal, maybe under `-` or `!`.
+fn is_literal(body: &hir::Body, expression: hir::ExpressionId) -> bool {
+    match &body.expression(expression).kind {
+        hir::ExpressionKind::Literal(_) => true,
+        hir::ExpressionKind::Unary { operand, .. } => is_literal(body, *operand),
+        hir::ExpressionKind::Block(block) => {
+            block.statements.is_empty() && block.tail.is_some_and(|tail| is_literal(body, tail))
+        }
+        _ => false,
+    }
 }
