@@ -106,6 +106,7 @@ impl<'a> Builder<'a> {
     pub(crate) fn inline(
         &mut self,
         source: &'a thir::Body,
+        parameters: &[Operand],
         destination: Place,
         value: ExpressionId,
     ) -> Lowered<()> {
@@ -113,12 +114,36 @@ impl<'a> Builder<'a> {
         let locals = std::mem::take(&mut self.locals);
         let loops = std::mem::take(&mut self.loops);
         let this = self.this.take();
-        let result = self.write_into(destination, value);
+        let result = self
+            .declare_values(parameters)
+            .and_then(|()| self.write_into(destination, value));
         self.source = outer;
         self.locals = locals;
         self.loops = loops;
         self.this = this;
         result
+    }
+
+    /// A local for each parameter of the body being written, holding its value: the one the value is in
+    /// already, unless the parameter is `mut` or there is none.
+    fn declare_values(&mut self, values: &[Operand]) -> Lowered<()> {
+        let source = self.source;
+        for (local, value) in source.parameters().iter().zip(values) {
+            let parameter = source.local(*local);
+            match value {
+                Operand::Copy(place)
+                    if place.projections.is_empty() && !parameter.mutable.is_mut() =>
+                {
+                    self.locals.insert(*local, place.local);
+                }
+                _ => {
+                    let declared = self.declare(*local)?;
+                    let value = Rvalue::Use(value.clone());
+                    self.assign(Place::local(declared), value, parameter.name.span);
+                }
+            }
+        }
+        Ok(())
     }
 
     pub(crate) fn assign(&mut self, place: Place, value: Rvalue, span: Span) {

@@ -36,13 +36,15 @@ impl Builder<'_> {
         for (argument, operand) in arguments.iter().zip(operands) {
             *given.get_mut(argument.index).ok_or(Stop::Unsupported)? = Some(operand);
         }
-        let mut passed: Vec<_> = receiver.into_iter().collect();
+        let mut parameters: Vec<Operand> = Vec::with_capacity(given.len());
         for (position, operand) in given.into_iter().enumerate() {
-            passed.push(match operand {
+            let value = match operand {
                 Some(operand) => operand,
-                None => self.default_value(function, position)?,
-            });
+                None => self.default_value(function, position, &parameters)?,
+            };
+            parameters.push(value);
         }
+        let passed: Vec<_> = receiver.into_iter().chain(parameters).collect();
 
         // a function that never returns has no block to go on in
         let next = (!never).then(|| self.body.alloc_block());

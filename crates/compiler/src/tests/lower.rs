@@ -219,3 +219,19 @@ fn a_generic_nested_function_is_not_lowered_yet() {
         &[LowerFaultTag::NotYetLowered],
     );
 }
+
+#[test]
+fn a_default_sees_only_the_parameters_before_it() {
+    // GRAMMAR 5.38
+    assert_faults("f(a int, b int = a) {}", &[]);
+    assert_faults("f(a int = a) {}", &[LowerFaultTag::UnknownName]);
+    assert_faults("f(a int = b, b int = 1) {}", &[LowerFaultTag::UnknownName]);
+}
+
+#[test]
+fn a_parameter_is_at_fault_once_however_many_defaults_see_it() {
+    assert_faults(
+        "f(a int, a int, b int = 1, c int = 2) {}",
+        &[LowerFaultTag::ShadowedName],
+    );
+}

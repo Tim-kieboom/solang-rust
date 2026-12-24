@@ -26,7 +26,6 @@ Each slice ends with a running program and tests. The parser grows when a slice 
   5. `NotYetSupported` for the rest, run by the `Compiler`, tried on `testMol/compiler` (built: the `Compiler` runs typeck for every crate but `std`, default values are typed, and the tester writes `visualize/thir.solc`)
 
   Left of this item: `UntypedReceiver`, `UntypedGenerator` and `UntypedEmptyArray` (no case reaches them yet).
-- [ ] **A default value cannot use an earlier parameter** (GRAMMAR 5.38 allows it): lowering gives a default body no parameters in scope, so the name is `UnknownName`.
 - [ ] Lower THIR to MIR. Crates `crates/sol_mir/{mir,builder}`; MIR is generic-ready but slice 1 lowers only what typeck types, so every value is copied and nothing is dropped (moves and drop elaboration are slice 3). A body with an `Error` node is not lowered. One commit per step:
   1. the model and its printer: locals (`_0` is the return value), places (a local, then fields and dereferences), operands, rvalues, basic blocks; terminators `goto`, `switch`, `call`, `assert`, `return`, `unreachable`, `drop`, `resume`. `call`, `assert` and `drop` have an unwind edge from the start (built: `mir::Mir` and `mir::visualize`)
   2. straight-line bodies: literals, locals, `:=`, operators, assignment and compound assignment, calls, and the `assert`s for overflow and division by zero (GRAMMAR 5.15); run by the `Compiler`, printed by the tester to `visualize/mir.solc` (built: `builder::lower_crate`, kept in `CrateData`. A body with anything of a later step is left out without a fault; calls that omit a default wait for step 5, calls that never return for step 3. The checks are those of a debug build: release wrapping needs a profile)
@@ -40,7 +39,8 @@ Each slice ends with a running program and tests. The parser grows when a slice 
   - calls into another crate that leave out an argument with a default;
   - `extern "C"`: more host functions than `abs` and `write` (`write` takes the standard output only), calls of `unsafe` ones (with `unsafe` blocks; `write` in `std.io` should then be `unsafe`, GRAMMAR 5.21), `MissingBody` for a bodiless function outside a block;
   - C types (GRAMMAR 5.21, O149): `tryFrom` and `lossy`, `CVoid`, `PtrMut`, `CStr`, `CString`, variadics `..` (O150), `c""` literals (O151, 5.24); `Target` has no operating system, so `CChar`, `CLong` and `CWChar` are those of Linux on x86;
-  - pointers and slices: `Ptr` of anything but `u8`, the pointer methods, `Ptr<u8>.(&[N]u8)`, the base cast of `distinct` types other than `str`, `len()` of arrays that are not slices, `str::len`; `[&]u8` and `&[..]u8` are still two types to typeck, against GRAMMAR 3.3.
+  - pointers and slices: `Ptr` of anything but `u8`, the pointer methods, `Ptr<u8>.(&[N]u8)`, the base cast of `distinct` types other than `str`, `len()` of arrays that are not slices, `str::len`; `[&]u8` and `&[..]u8` are still two types to typeck, against GRAMMAR 3.3;
+  - `this` in the default value of a method parameter.
 
   Until traits work (slice 2) printing is temporary (decided with the user): `println(text &str)` and `printInt(value int)`, which ends no line; `println(value impl Display)` comes back then, and `print` and `eprintln` stay stubs. `printInt` writes one digit per call of itself with a `match` for the digit, not the `[20]u8` buffer of the pipeline plan, which would need arrays, indexing and integer conversions first.
 

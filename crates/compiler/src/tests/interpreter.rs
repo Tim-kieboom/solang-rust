@@ -664,3 +664,20 @@ fn a_program_that_is_wrong_is_rejected_by_its_fault() {
         "{found:?}"
     );
 }
+
+#[test]
+fn a_default_uses_the_parameters_before_it() {
+    // GRAMMAR 5.38
+    returns(
+        "g(a int, b int = a * 10) int => a + b\nf() int => g(2)",
+        Value::Int(22),
+    );
+    returns(
+        "g(a int = 1, b int = a + 1, c int = a * 10 + b) int => c\nf() int => g() * 10000 + g(5) * 100 + g(b: 7)",
+        Value::Int(12 * 10000 + 56 * 100 + 17),
+    );
+    returns(
+        "struct P(x int)\nP::sum(&this, a int, b int = a + 1) int => this.x + a + b\nf() int {\n    p := P(x: 100)\n    p.sum(2)\n}",
+        Value::Int(105),
+    );
+}

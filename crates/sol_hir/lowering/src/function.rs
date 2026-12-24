@@ -138,7 +138,8 @@ impl<'c, 'a> Lowerer<'c, 'a> {
             signature
                 .parameters
                 .iter()
-                .map(|parameter| self.parameter(parameter))
+                .enumerate()
+                .map(|(index, parameter)| self.parameter(parameter, &signature.parameters[..index]))
                 .collect(),
         );
         let return_type = self.lower_type(&signature.return_type);
@@ -222,7 +223,8 @@ impl<'c, 'a> Lowerer<'c, 'a> {
         }
     }
 
-    fn parameter(&mut self, parameter: &ast::Parameter) -> Parameter {
+    /// One parameter; its default sees the parameters `before` it (GRAMMAR 5.38).
+    fn parameter(&mut self, parameter: &ast::Parameter, before: &[ast::Parameter]) -> Parameter {
         let span = parameter.name.span;
         Parameter {
             attributes: parameter.attributes.clone(),
@@ -231,7 +233,7 @@ impl<'c, 'a> Lowerer<'c, 'a> {
             r#type: self.lower_type(&parameter.ty),
             default: parameter
                 .default
-                .map(|value| self.standalone_body(BodyKind::Default, value, &[], span)),
+                .map(|value| self.standalone_body(BodyKind::Default, value, before, span)),
         }
     }
 
@@ -273,7 +275,7 @@ impl<'c, 'a> Lowerer<'c, 'a> {
     }
 
     /// A body that is one expression (a default argument, a contract, an initializer), with `parameters`
-    /// in scope.
+    /// in scope. What is wrong with their names is reported by the body of their function, not again here.
     pub(crate) fn standalone_body(
         &mut self,
         kind: BodyKind,
@@ -283,7 +285,13 @@ impl<'c, 'a> Lowerer<'c, 'a> {
     ) -> BodyId {
         let id = self.next_body_id();
         self.push_body(id, kind, span);
-        self.declare_parameters(parameters);
+        for parameter in parameters {
+            let local = self
+                .top()
+                .builder
+                .param(parameter.name.clone(), parameter.mutable);
+            self.rebind(parameter.name.as_str(), local);
+        }
         let value = self.expression(value);
         self.pop_body(value)
     }

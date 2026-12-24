@@ -10,6 +10,14 @@ use vocab::InternalType;
 
 use crate::{Checker, TypeFault, TypeFaultKind, body::Context};
 
+/// What default values belong to.
+#[derive(Debug, Clone, Copy)]
+enum Defaults {
+    /// each sees the parameters before it (GRAMMAR 5.38)
+    Parameters,
+    Fields,
+}
+
 impl<'a, F> Checker<'a, F>
 where
     F: Fn(ast::CrateId) -> Option<&'a hir::Hir>,
@@ -25,7 +33,12 @@ where
                     .iter()
                     .zip(&*signature.parameters)
                     .map(|(declared, typed)| (declared.default, typed.r#type));
-                self.default_values(item.def, signature.receiver, parameters);
+                self.default_values(
+                    item.def,
+                    signature.receiver,
+                    Defaults::Parameters,
+                    parameters,
+                );
                 Some(thir::Item::Function(signature))
             }
             ItemKind::Struct(declaration) => {
@@ -35,7 +48,7 @@ where
                     .iter()
                     .zip(&*structure.fields)
                     .map(|(declared, typed)| (declared.default, typed.r#type));
-                self.default_values(item.def, None, fields);
+                self.default_values(item.def, None, Defaults::Fields, fields);
                 Some(thir::Item::Struct(structure))
             }
             ItemKind::Alias(alias) => {
@@ -85,9 +98,11 @@ where
         &mut self,
         def: DefId,
         receiver: Option<TypeId>,
+        of: Defaults,
         values: impl Iterator<Item = (Option<hir::BodyId>, TypeId)>,
     ) {
-        for (position, (default, expected)) in values.enumerate() {
+        let values: Vec<_> = values.collect();
+        for (position, &(default, expected)) in values.iter().enumerate() {
             let Some(source) = default.and_then(|default| self.body_of(default)) else {
                 continue;
             };
@@ -95,7 +110,14 @@ where
                 def,
                 receiver,
                 this: None,
-                parameters: Vec::new(),
+                // a default of a parameter sees those before it; a field has none
+                parameters: match of {
+                    Defaults::Parameters => values[..position]
+                        .iter()
+                        .map(|(_, r#type)| *r#type)
+                        .collect(),
+                    Defaults::Fields => Vec::new(),
+                },
                 expected: Some(expected),
             };
             let (body, _) = self.check_body(source, context);

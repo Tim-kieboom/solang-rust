@@ -118,6 +118,12 @@ impl Lowerer<'_, '_> {
         self.check_repeated(repeated, name, span);
     }
 
+    /// [`Lowerer::bind`] for a name that was checked where it is declared.
+    pub(crate) fn rebind(&mut self, name: &str, local: LocalId) {
+        let scope = self.top().scopes.last_mut().expect("a scope");
+        scope.locals.insert(name.to_owned(), local);
+    }
+
     /// Makes `name` mean the nested function `id` in the current scope.
     pub(crate) fn bind_function(&mut self, name: &str, id: BodyId, span: Span) {
         let scope = self.top().scopes.last_mut().expect("a scope");

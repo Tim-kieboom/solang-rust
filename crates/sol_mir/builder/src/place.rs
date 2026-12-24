@@ -83,7 +83,7 @@ impl Builder<'_> {
                     });
                     Operand::Copy(place)
                 }
-                (None, None) => self.default_value(r#struct, index)?,
+                (None, None) => self.default_value(r#struct, index, &[])?,
             });
         }
         Ok(Rvalue::Aggregate {
@@ -93,8 +93,14 @@ impl Builder<'_> {
     }
 
     /// The default value of a parameter or field, evaluated where it is left out: after the written values,
-    /// those left out in declaration order.
-    pub(crate) fn default_value(&mut self, def: DefId, position: usize) -> Lowered<Operand> {
+    /// those left out in declaration order. A parameter's default reads `earlier`, the values of the
+    /// parameters before it.
+    pub(crate) fn default_value(
+        &mut self,
+        def: DefId,
+        position: usize,
+        earlier: &[Operand],
+    ) -> Lowered<Operand> {
         let thir = self.thir;
         let default = thir.default_value(def, position).ok_or(Stop::Unsupported)?;
         let value = default.value().ok_or(Stop::Unsupported)?;
@@ -111,7 +117,7 @@ impl Builder<'_> {
         }
         let temporary = Place::local(self.temporary(expression.r#type));
         self.defaults.push((def, position));
-        let result = self.inline(default, temporary.clone(), value);
+        let result = self.inline(default, earlier, temporary.clone(), value);
         self.defaults.pop();
         result?;
         Ok(Operand::Copy(temporary))
