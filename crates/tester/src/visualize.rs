@@ -10,6 +10,7 @@ use crate::error::CompileResult;
 
 const THIR_OUTPUT: &str = "visualize/thir.solc";
 const MIR_OUTPUT: &str = "visualize/mir.solc";
+const LAYOUT_OUTPUT: &str = "visualize/layout.solc";
 const HIR_OUTPUT: &str = "visualize/hir.solc";
 const AST_OUTPUT: &str = "visualize/ast.solc";
 const TOKENS_OUTPUT: &str = "visualize/tokens.solc";
@@ -64,6 +65,7 @@ pub fn compiled(
         hir(out, compiler),
         thir(out, root, compiler),
         mir(out, root, compiler),
+        layout(out, root, compiler),
     ];
 
     Some(results.into_iter().flat_map(|res| res.err()))
@@ -152,6 +154,20 @@ fn mir(out: &Path, root: CrateId, compiler: &compiler::Compiler) -> CompileResul
 
     write_output(out, MIR_OUTPUT, &code)?;
     println!("mir as code written to {MIR_OUTPUT}");
+    Ok(())
+}
+
+fn layout(out: &Path, root: CrateId, compiler: &compiler::Compiler) -> CompileResult {
+    let Some(data) = compiler.crate_data(root) else {
+        return Ok(());
+    };
+    let (Some(layouts), Some(thir), Some(mir)) = (data.layouts(), data.thir(), data.mir()) else {
+        return Ok(());
+    };
+    let code = layout::visualize::layout_to_code(layouts, thir, mir, compiler.crates());
+
+    write_output(out, LAYOUT_OUTPUT, &code)?;
+    println!("layout as code written to {LAYOUT_OUTPUT}");
     Ok(())
 }
 

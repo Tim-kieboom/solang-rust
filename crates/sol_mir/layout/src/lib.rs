@@ -1,8 +1,14 @@
 //! The layout of a type on a [`Target`]: its size, its alignment and where its fields are. The interpreter and
 //! LLVM both read it, so they agree on the bytes (pipeline plan, "Layout is a stage with a `Target`").
 
+mod fault;
+mod program;
 #[cfg(test)]
 mod tests;
+pub mod visualize;
+
+pub use fault::{LayoutFault, LayoutFaultKind, LayoutFaultTag};
+pub use program::{CrateLayouts, lay_out_crate};
 
 use std::{cmp::Reverse, collections::HashMap};
 
@@ -31,7 +37,7 @@ pub enum LayoutError {
     TooLarge,
     /// a type whose layout is not built yet, or a wrong one
     Unsupported,
-    /// the struct or `distinct` type holds itself by value
+    /// a struct or `distinct` type holds itself by value: the first of those that hold each other
     InfiniteSize(DefId),
 }
 
@@ -42,18 +48,9 @@ pub fn layout_of(
     target: Target,
     r#type: TypeId,
 ) -> Result<Layout, LayoutError> {
-    let mut layouts = Layouts {
-        items,
-        types,
-        target,
-        done: HashMap::new(),
-        open: Vec::new(),
-    };
-    let layout = layouts.of(r#type)?;
-    if layout.size > largest(target) {
-        return Err(LayoutError::TooLarge);
-    }
-    Ok(layout)
+    let mut layouts = Layouts::new(items, types, target);
+    let layout = layouts.of(r#type);
+    layouts.addressable(layout)
 }
 
 struct Layouts<'a> {
@@ -66,7 +63,25 @@ struct Layouts<'a> {
     open: Vec<DefId>,
 }
 
-impl Layouts<'_> {
+impl<'a> Layouts<'a> {
+    fn new(items: &'a Thir, types: &'a TypeTable, target: Target) -> Self {
+        Self {
+            items,
+            types,
+            target,
+            done: HashMap::new(),
+            open: Vec::new(),
+        }
+    }
+
+    /// `layout`, unless it is more than the target can address.
+    fn addressable(&self, layout: Result<Layout, LayoutError>) -> Result<Layout, LayoutError> {
+        match layout {
+            Ok(layout) if layout.size > largest(self.target) => Err(LayoutError::TooLarge),
+            other => other,
+        }
+    }
+
     fn of(&mut self, r#type: TypeId) -> Result<Layout, LayoutError> {
         match self.types.get(r#type) {
             Type::Primitive(primitive) => Ok(self.primitive(*primitive)),
@@ -84,8 +99,10 @@ impl Layouts<'_> {
         if let Some(layout) = self.done.get(&def) {
             return Ok(layout.clone());
         }
-        if self.open.contains(&def) {
-            return Err(LayoutError::InfiniteSize(def));
+        if let Some(start) = self.open.iter().position(|open| *open == def) {
+            // one name for the whole cycle, wherever it was entered
+            let first = self.open[start..].iter().copied().min().unwrap_or(def);
+            return Err(LayoutError::InfiniteSize(first));
         }
 
         self.open.push(def);

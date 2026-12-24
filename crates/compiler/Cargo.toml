@@ -21,6 +21,4 @@ typeck = { path = "../sol_thir/typeck" }
 mir = { path = "../sol_mir/mir" }
 builder = { path = "../sol_mir/builder" }
 vocab = { path = "../vocab" }
-
-[dev-dependencies]
 layout = { path = "../sol_mir/layout" }

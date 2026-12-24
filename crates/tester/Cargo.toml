@@ -7,6 +7,7 @@ authors.workspace = true
 
 [dependencies]
 mir = { path = "../sol_mir/mir" }
+layout = { path = "../sol_mir/layout" }
 faults = { path = "../faults" }
 thiserror = { workspace = true }
 utils = { path = "../utils" }

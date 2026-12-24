@@ -6,6 +6,10 @@ license.workspace = true
 authors.workspace = true
 
 [dependencies]
+faults = { path = "../../faults" }
+thiserror = { workspace = true }
+mir = { path = "../mir" }
+resolve = { path = "../../sol_ast/resolve" }
 utils = { path = "../../utils" }
 vocab = { path = "../../vocab" }
 thir = { path = "../../sol_thir/thir" }

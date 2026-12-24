@@ -95,6 +95,7 @@ pub enum CompileFault {
     Resolve(ResolveFault),
     Lower(lowering::LowerFault),
     Type(typeck::TypeFault),
+    Layout(layout::LayoutFault),
 }
 
 impl CompileFault {
@@ -106,6 +107,7 @@ impl CompileFault {
             Self::Resolve(fault) => fault.mode,
             Self::Lower(fault) => fault.mode,
             Self::Type(fault) => fault.mode,
+            Self::Layout(fault) => fault.mode,
         }
     }
 
@@ -117,6 +119,7 @@ impl CompileFault {
             Self::Resolve(fault) => &fault.span,
             Self::Lower(fault) => &fault.span,
             Self::Type(fault) => &fault.span,
+            Self::Layout(fault) => &fault.span,
         }
     }
 
@@ -129,6 +132,7 @@ impl CompileFault {
             Self::Resolve(fault) => fault.kind.to_string(),
             Self::Lower(fault) => fault.kind.to_string(),
             Self::Type(fault) => fault.kind.to_string(),
+            Self::Layout(fault) => fault.kind.to_string(),
         }
     }
 
@@ -141,6 +145,7 @@ impl CompileFault {
             Self::Resolve(fault) => fault.to_display(files, mode).to_string(),
             Self::Lower(fault) => fault.to_display(files, mode).to_string(),
             Self::Type(fault) => fault.to_display(files, mode).to_string(),
+            Self::Layout(fault) => fault.to_display(files, mode).to_string(),
         }
     }
 }
@@ -178,6 +183,12 @@ impl From<lowering::LowerFault> for CompileFault {
 impl From<typeck::TypeFault> for CompileFault {
     fn from(fault: typeck::TypeFault) -> Self {
         Self::Type(fault)
+    }
+}
+
+impl From<layout::LayoutFault> for CompileFault {
+    fn from(fault: layout::LayoutFault) -> Self {
+        Self::Layout(fault)
     }
 }
 

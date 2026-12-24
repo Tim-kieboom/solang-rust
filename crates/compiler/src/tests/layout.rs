@@ -1,18 +1,31 @@
 //! The layout of structs and `distinct` types (GRAMMAR 3.3, 5.31), on both targets. The types looked at are
 //! those of the parameters of a function `f` in the source.
 
-use layout::{Layout, LayoutError, layout_of};
+use faults::Faultable;
+use layout::{
+    Layout, LayoutError,
+    LayoutFaultTag::{self, InfiniteSize, NotYetSupported},
+    layout_of,
+    visualize::layout_to_code,
+};
 use thir::Item;
 
-use super::typeck_items::compiled;
-use crate::{PointerWidth, Target};
+use super::typeck_items::{compiled, compiled_for};
+use crate::{CompileFault, PointerWidth, Target};
 
 const WIDTHS: [(PointerWidth, u64); 2] = [(PointerWidth::Bits64, 8), (PointerWidth::Bits32, 4)];
 
 /// The layout of each parameter of `f` in `source`.
 fn parameters(pointer_width: PointerWidth, source: &str) -> Vec<Result<Layout, LayoutError>> {
     let (compiler, krate) = compiled(source);
-    assert!(compiler.faults().is_empty(), "{source}");
+    // a type without a layout is a fault of the layout stage, which some sources here are for
+    assert!(
+        compiler
+            .faults()
+            .iter()
+            .all(|fault| matches!(fault, CompileFault::Layout(_))),
+        "{source}"
+    );
     let thir = compiler
         .crate_data(krate)
         .and_then(|data| data.thir())
@@ -194,5 +207,87 @@ fn a_struct_that_is_used_often_is_laid_out_once() {
     source.push_str("f(s S64) {}");
     for (width, _) in WIDTHS {
         assert_sizes(width, &source, &[(0, 1)]);
+    }
+}
+
+/// The layout faults of `source` compiled for pointers of `pointer_width`.
+fn faults(pointer_width: PointerWidth, source: &str) -> Vec<LayoutFaultTag> {
+    let target = Target {
+        pointer_width,
+        ..Target::default()
+    };
+    let (compiler, _) = compiled_for(target, &[("<crate>/src/main.sol", source)]);
+    compiler
+        .faults()
+        .iter()
+        .map(|fault| match fault {
+            CompileFault::Layout(fault) => fault.kind().tag(),
+            other => panic!("{other}\n{source}"),
+        })
+        .collect()
+}
+
+#[test]
+fn the_compiler_reports_a_type_of_infinite_size_once_for_each_cycle() {
+    for (source, expected) in [
+        ("struct A(next A)", vec![InfiniteSize]),
+        (
+            "struct A(b B)\nstruct B(a A)\nstruct C(a A, b B)\nf(c C) {}",
+            vec![InfiniteSize],
+        ),
+        (
+            "struct A(a A)\nstruct B(b B)",
+            vec![InfiniteSize, InfiniteSize],
+        ),
+        ("type A := distinct (A, u8)", vec![InfiniteSize]),
+        ("struct A(next &A)", vec![]),
+    ] {
+        for (width, _) in WIDTHS {
+            assert_eq!(faults(width, source), expected, "{width:?}\n{source}");
+        }
+    }
+}
+
+#[test]
+fn the_compiler_reports_a_type_too_large_for_the_target() {
+    // GRAMMAR has no name for it yet (TODO.md)
+    for source in [
+        "struct Big(a [1000000000000]u8)",
+        "f(a [1000000000000]u8) {}",
+    ] {
+        assert_eq!(
+            faults(PointerWidth::Bits32, source),
+            [NotYetSupported],
+            "{source}"
+        );
+        assert_eq!(faults(PointerWidth::Bits64, source), [], "{source}");
+    }
+}
+
+#[test]
+fn layouts_are_printed_with_the_fields_where_they_are() {
+    let (compiler, krate) = compiled(
+        "struct A(a bool, b int)\ntype Id := distinct u32\nf(x &A, id Id, t (u8, u64)) {}",
+    );
+    let data = compiler.crate_data(krate).expect("compiled");
+    let text = layout_to_code(
+        data.layouts().expect("laid out"),
+        data.thir().expect("typed"),
+        data.mir().expect("lowered"),
+        compiler.crates(),
+    );
+    // without the column the comments are lined up in
+    let lines: Vec<String> = text
+        .lines()
+        .map(|line| line.split_whitespace().collect::<Vec<_>>().join(" "))
+        .collect();
+    let text = lines.join("\n");
+    for expected in [
+        "struct A( // size 16, align 8\nb int, // 0\na bool, // 8\n)",
+        "type Id := distinct u32 // size 4, align 4",
+        "\n&A // size 8, align 8",
+        "\n(u8, u64) // size 16, align 8, offsets 8, 0",
+    ] {
+        assert!(text.contains(expected), "missing `{expected}` in:\n{text}");
     }
 }

@@ -123,7 +123,11 @@ version = "0.0.1"
 dependencies = [
  "ast",
  "collect",
+ "faults",
+ "mir",
+ "resolve",
  "thir",
+ "thiserror",
  "utils",
  "vocab",
 ]
@@ -251,6 +255,7 @@ dependencies = [
  "compiler",
  "faults",
  "hir",
+ "layout",
  "mir",
  "parser",
  "resolve",

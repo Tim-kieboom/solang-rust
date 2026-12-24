@@ -40,7 +40,7 @@ Each slice ends with a running program and tests. The parser grows when a slice 
   2. layout of primitives (`none` and `never` take no bytes), references and pointers, tuples, fixed arrays, slices (`[]T`, `[&]T`, `[&mut]T`: pointer and length) and `[dyn]T` (pointer, length, capacity); `[..]T` has no size of its own (built: `layout::layout_of`; a value larger than the target can address is `LayoutError::TooLarge`)
   3. structs and `distinct` types of this crate: field offsets and padding; a type that holds itself by value is `InfiniteSize` (built: `&O` of a `distinct []T` is two words; a named type the THIR does not have is `Unsupported`)
   4. types of `std` and other crates: typeck records the shape of each foreign struct and `distinct` type it used (today the THIR keeps this crate's items only), so that `&str` is a pointer and a length (built: `Thir::shape`; a foreign struct with a field typeck cannot type is still a struct, so a reference to it is a word)
-  5. run by the `Compiler` for the types in the MIR, printed by the tester to `visualize/layout.solc`
+  5. run by the `Compiler` for the types in the MIR, printed by the tester to `visualize/layout.solc` (built: `layout::lay_out_crate`, also for every struct and `distinct` type of the crate, used or not. `InfiniteSize` is reported once for each cycle; a type too large for the target is `NotYetSupported` until it has a name)
 
   Not in this item: enum tags and payloads, niches, `#[repr(..)]`, generic types (each comes with what first needs it).
 
@@ -118,7 +118,7 @@ Add them here as they come up; each one leaves as an O-decision in GRAMMAR.md (a
 - The parser reports an out-of-range literal as `IntegerOutOfRange`; GRAMMAR 5.24 names it `LiteralOutOfRange` (typeck uses that name). One of the two has to change.
 - **An omitted default is evaluated after the written arguments, the omitted ones in declaration order** (decided with the user); struct field defaults under `..` follow the listed fields the same way. Built in MIR; GRAMMAR 5.38 and 5.7 should say so.
 - **A struct that holds itself by value (`struct A(next A)`) is `InfiniteSize`** (decided with the user); GRAMMAR should name the fault.
-- GRAMMAR names no fault for a type larger than the target can address (`[1000000000000]u8` on 32-bit). Needed when layout faults are reported (layout step 5; proposal: `TypeTooLarge`).
+- GRAMMAR names no fault for a type larger than the target can address (`[1000000000000]u8` on 32-bit). Layout reports `NotYetSupported` until then (proposal: `TypeTooLarge`).
 - GRAMMAR 3.3 makes `&O` short for `&O..` when `O` is declared `distinct []U`. Is a `distinct` of such a type (`type Name := distinct str`) one too? Layout reports a reference to any `distinct` of a `distinct` as `Unsupported` for now.
 - **Layout** (decided with the user): fields may be reordered, a compiler-chosen enum tag is the smallest that fits, and a primitive is aligned to its size. GRAMMAR 5.31 leaves layout unspecified, so it needs no change unless it wants to promise the tag size.
 - **Formatter and sinks (decided with the user, not yet in GRAMMAR or PRELUDE.md).** One formatting path for strings, files and the console:

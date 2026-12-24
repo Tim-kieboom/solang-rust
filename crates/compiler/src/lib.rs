@@ -53,6 +53,7 @@ pub struct CrateData {
     hir: hir::Hir,
     thir: Option<thir::Thir>,
     mir: Option<mir::Mir>,
+    layouts: Option<layout::CrateLayouts>,
 }
 
 impl CrateData {
@@ -79,6 +80,11 @@ impl CrateData {
     /// The function bodies lowered from the THIR, those that can be.
     pub fn mir(&self) -> Option<&mir::Mir> {
         self.mir.as_ref()
+    }
+
+    /// The layouts of the types of the crate for the target.
+    pub fn layouts(&self) -> Option<&layout::CrateLayouts> {
+        self.layouts.as_ref()
     }
 }
 
@@ -182,6 +188,10 @@ impl Compiler {
         let thir =
             (name != standard::STANDARD_NAME).then(|| self.type_check(krate, &hir, &attached));
         let mir = thir.as_ref().map(builder::lower_crate);
+        let layouts = thir
+            .as_ref()
+            .zip(mir.as_ref())
+            .map(|(thir, mir)| self.lay_out(thir, mir));
         self.data.insert(
             krate,
             CrateData {
@@ -190,6 +200,7 @@ impl Compiler {
                 hir,
                 thir,
                 mir,
+                layouts,
             },
         );
         Ok(krate)
@@ -278,6 +289,14 @@ impl Compiler {
         self.faults
             .extend(faults.into_iter().map(CompileFault::from));
         thir
+    }
+
+    /// Lays out the types of a crate for the target.
+    fn lay_out(&mut self, thir: &thir::Thir, mir: &mir::Mir) -> layout::CrateLayouts {
+        let (layouts, faults) = layout::lay_out_crate(thir, mir, &self.crates, self.target);
+        self.faults
+            .extend(faults.into_iter().map(CompileFault::from));
+        layouts
     }
 
     /// Registers a collected crate and checks it: its imports and where its members attach.
