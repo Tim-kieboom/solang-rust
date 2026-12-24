@@ -12,16 +12,7 @@ and record the change as the next O-decision (O143 onwards).
 Each slice ends with a running program and tests. The parser grows when a slice needs new syntax, failing tests first.
 
 ### Slice 0: collect and the front door
-- [ ] **Parser catch-up with the grammar (O111 to O142).** The core of `testMol/sol` parses; its only parse fault left is the missing `}` at
-  the end of `test_parser.sol` (a sample bug, see "Design questions"), and the rest of its output is resolve (`std.env`, imports of items that
-  did not parse before). `tally` and `gol` still fail (`cargo run -- sol|tally|gol`). Done: `type .. limit`, view types and `&` declarations,
-  enum payloads (with `#[from]` on an item), `?T` / `dyn` / `impl` / path types, `::impl` and `impl(A, B) {}`, variant and struct patterns,
-  `is [not]`, variant chains, `.Variant(..)`, `name:` arguments, array and `<T>` casts, tuple `(a, b)` and named tuple `(id: 1)` literals,
-  `Fn{..}` closures, `[for ..]` generators, `new` as an ordinary name. Also done for `tally` (`cargo run -- tally`: 0 faults): `mut` and attributes on parameters, `[..]T` slices, generics and supertraits on `trait`,
-  slice patterns, and the proposal syntax of GRAMMAR 10 to 12, parse only (nothing checks it): `requires` / `requires.debug` / `ensures`,
-  `invariant` / `invariant.test`, `law`, `holds`, `implies`, the overflow operators `+% +| +? /? %?` and their assignments. Binary precedence was
-  renumbered by one to fit `implies` between `||` and ranges. `gol`: its 3 `.sol` files (`src/fast/`) now parse (a `?` that ends a line is the try operator, `Iterator<Item = T>` bindings); `gol` parses and resolves with 0 faults (`cargo run -- gol`): its `.gol` files are read (`shared struct`, `weak`, `Fn{weak w => ..}`, `sol { }`, `async`, `.await`, `task`/`spawn` blocks, `Fn(A) R` types, `This(a:, ..)`), and `std.env`, `std.fs`, `std.io`, `std.time`, `std.http`, `std.json` are stubs in `crates/compiler/standard`. Left: the `gol` forms (`sol { }`, `f"..."` strings, `&expr.method()[..]`), `move Fn{..}` and `async Fn{..}`. The old struct literal `Data{..}` and `union` still exist in the parser and AST: remove them once
-  nothing uses them.
+- [ ] Remove the old struct literal `Data{..}` (`ExpressionKind::Struct`) and `union` (`StatementKind::Union`) from the parser and AST. The frozen compiler fixture `crates/compiler/src/tests/fixtures/simple` and some parser tests still use them, so remove them together with a fixture decision.
 - [ ] The embedded prelude loader (virtual paths `<prelude>/io.sol`); in progress in the implementation session (`standard.rs`)
 - [ ] `Target { pointer_width, endianness }`
 
