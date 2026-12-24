@@ -123,16 +123,16 @@ fn locals_blocks_and_an_overflow_check() {
 
     assert_eq!(
         text,
-        "'add: {
+        "add() {
     _0 int
     _1 int                                  // a
     _2 int                                  // b
     _3 bool
-    bb0: {
+    'bb0: {
         _3 = overflows(_1 + _2)
         assert(!_3, Overflow) -> bb1
     }
-    bb1: {
+    'bb1: {
         _0 = _1 + _2
         return
     }
@@ -255,10 +255,10 @@ fn every_value_and_terminator() {
 
     assert_eq!(
         text,
-        "'add: {
+        "add() {
     _0 none
     mut _1 int
-    bb0: {
+    'bb0: {
         _1 = 1int
         _1 = -_1
         _1 = overflows(-_1)
@@ -267,22 +267,22 @@ fn every_value_and_terminator() {
         (*_1).x = _1
         goto bb1
     }
-    bb1: {
+    'bb1: {
         switch _1 { 1int => bb2, _ => bb3 }
     }
-    bb2: {
+    'bb2: {
         _1 = add(_1, 1int) -> bb3, unwind bb4
     }
-    bb3: {
+    'bb3: {
         _1 = add()
     }
-    bb4: {
+    'bb4: {
         drop(_1) -> bb5
     }
-    bb5: {
+    'bb5: {
         resume
     }
-    bb6: {
+    'bb6: {
         unreachable
     }
 }

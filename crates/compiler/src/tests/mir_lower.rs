@@ -29,16 +29,16 @@ fn assert_mir(source: &str, expected: &str) {
 fn an_addition_is_checked_for_overflow() {
     assert_mir(
         r#"add(a int, b int) int => a + b"#,
-        r#"'add: {
+        r#"add() {
     _0 int
     _1 int                                  // a
     _2 int                                  // b
     _3 bool
-    bb0: {
+    'bb0: {
         _3 = overflows(_1 + _2)
         assert(!_3, Overflow) -> bb1
     }
-    bb1: {
+    'bb1: {
         _0 = _1 + _2
         return
     }
@@ -54,7 +54,7 @@ fn a_signed_division_is_checked_for_zero_and_overflow() {
     c := a * b
     c / b
 }"#,
-        r#"'f: {
+        r#"f() {
     _0 int
     _1 int                                  // a
     _2 int                                  // b
@@ -62,20 +62,20 @@ fn a_signed_division_is_checked_for_zero_and_overflow() {
     _4 bool
     _5 bool
     _6 bool
-    bb0: {
+    'bb0: {
         _4 = overflows(_1 * _2)
         assert(!_4, Overflow) -> bb1
     }
-    bb1: {
+    'bb1: {
         _3 = _1 * _2
         _5 = _2 == 0int
         assert(!_5, DivideByZero) -> bb2
     }
-    bb2: {
+    'bb2: {
         _6 = overflows(_3 / _2)
         assert(!_6, Overflow) -> bb3
     }
-    bb3: {
+    'bb3: {
         _0 = _3 / _2
         return
     }
@@ -88,16 +88,16 @@ fn a_signed_division_is_checked_for_zero_and_overflow() {
 fn an_unsigned_remainder_is_only_checked_for_zero() {
     assert_mir(
         r#"f(a uint, b uint) uint => a % b"#,
-        r#"'f: {
+        r#"f() {
     _0 uint
     _1 uint                                 // a
     _2 uint                                 // b
     _3 bool
-    bb0: {
+    'bb0: {
         _3 = _2 == 0uint
         assert(!_3, DivideByZero) -> bb1
     }
-    bb1: {
+    'bb1: {
         _0 = _1 % _2
         return
     }
@@ -110,12 +110,12 @@ fn an_unsigned_remainder_is_only_checked_for_zero() {
 fn floats_and_comparisons_have_no_checks() {
     assert_mir(
         r#"f(a f64, b f64) bool => a / b < a"#,
-        r#"'f: {
+        r#"f() {
     _0 bool
     _1 f64                                  // a
     _2 f64                                  // b
     _3 f64
-    bb0: {
+    'bb0: {
         _3 = _1 / _2
         _0 = _3 < _1
         return
@@ -135,7 +135,7 @@ fn negations_and_shifts() {
     e := !true
     c << b
 }"#,
-        r#"'f: {
+        r#"f() {
     _0 int
     _1 int                                  // a
     _2 int                                  // b
@@ -144,18 +144,18 @@ fn negations_and_shifts() {
     _5 int                                  // d
     _6 bool                                 // e
     _7 bool
-    bb0: {
+    'bb0: {
         _4 = overflows(-_1)
         assert(!_4, Overflow) -> bb1
     }
-    bb1: {
+    'bb1: {
         _3 = -_1
         _5 = -5int
         _6 = !true
         _7 = overflows(_3 << _2)
         assert(!_7, ShiftOverflow) -> bb2
     }
-    bb2: {
+    'bb2: {
         _0 = _3 << _2
         return
     }
@@ -173,18 +173,18 @@ fn assignments_write_their_place() {
     x += a
     _ := a
 }"#,
-        r#"'f: {
+        r#"f() {
     _0 none
     _1 int                                  // a
     mut _2 int                              // x
     _3 bool
-    bb0: {
+    'bb0: {
         _2 = _1
         _2 = 2int
         _3 = overflows(_2 + _1)
         assert(!_3, Overflow) -> bb1
     }
-    bb1: {
+    'bb1: {
         _2 = _2 + _1
         _0 = ()
         return
@@ -199,26 +199,26 @@ fn arguments_go_to_their_parameters() {
     assert_mir(
         r#"keep(a int, b int) int => a
 f(x int) int => keep(b: x, a: keep(x, 1))"#,
-        r#"'keep: {
+        r#"keep() {
     _0 int
     _1 int                                  // a
     _2 int                                  // b
-    bb0: {
+    'bb0: {
         _0 = _1
         return
     }
 }
-'f: {
+f() {
     _0 int
     _1 int                                  // x
     _2 int
-    bb0: {
+    'bb0: {
         _2 = keep(_1, 1int) -> bb1
     }
-    bb1: {
+    'bb1: {
         _0 = keep(_2, _1) -> bb2
     }
-    bb2: {
+    'bb2: {
         return
     }
 }
@@ -237,14 +237,14 @@ fn an_operand_is_read_before_what_comes_after_it() {
         x
     }
 }"#,
-        r#"'f: {
+        r#"f() {
     _0 int
     _1 int                                  // a
     mut _2 int                              // x
     _3 int
     _4 int
     _5 bool
-    bb0: {
+    'bb0: {
         _2 = _1
         _3 = _2
         _2 = 2int
@@ -252,7 +252,7 @@ fn an_operand_is_read_before_what_comes_after_it() {
         _5 = overflows(_3 + _4)
         assert(!_5, Overflow) -> bb1
     }
-    bb1: {
+    'bb1: {
         _0 = _3 + _4
         return
     }
@@ -267,9 +267,9 @@ fn a_body_that_cannot_be_lowered_is_left_out() {
         r#"branches(a &str) int => match a { "a" => 1, _ => 2 }
 one() int => 1
 unknown() int => nope()"#,
-        r#"'one: {
+        r#"one() {
     _0 int
-    bb0: {
+    'bb0: {
         _0 = 1int
         return
     }
@@ -282,21 +282,21 @@ unknown() int => nope()"#,
 fn both_branches_of_an_if_write_its_value() {
     assert_mir(
         r#"f(c bool) int => if c { 1 } else { 2 }"#,
-        r#"'f: {
+        r#"f() {
     _0 int
     _1 bool                                 // c
-    bb0: {
+    'bb0: {
         switch _1 { false => bb2, _ => bb1 }
     }
-    bb1: {
+    'bb1: {
         _0 = 1int
         goto bb3
     }
-    bb2: {
+    'bb2: {
         _0 = 2int
         goto bb3
     }
-    bb3: {
+    'bb3: {
         return
     }
 }
@@ -312,19 +312,19 @@ fn an_if_without_else_goes_on_when_false() {
     if c { x = 1 }
     x = 2
 }"#,
-        r#"'f: {
+        r#"f() {
     _0 none
     _1 bool                                 // c
     mut _2 int                              // x
-    bb0: {
+    'bb0: {
         _2 = 0int
         switch _1 { false => bb2, _ => bb1 }
     }
-    bb1: {
+    'bb1: {
         _2 = 1int
         goto bb2
     }
-    bb2: {
+    'bb2: {
         _2 = 2int
         _0 = ()
         return
@@ -343,23 +343,23 @@ fn a_loop_is_left_by_its_break_and_repeated_by_continue() {
         break 3
     }
 }"#,
-        r#"'f: {
+        r#"f() {
     _0 int
     _1 bool                                 // c
-    bb0: {
+    'bb0: {
         goto bb1
     }
-    bb1: {
+    'bb1: {
         switch _1 { false => bb3, _ => bb2 }
     }
-    bb2: {
+    'bb2: {
         goto bb1
     }
-    bb3: {
+    'bb3: {
         _0 = 3int
         goto bb4
     }
-    bb4: {
+    'bb4: {
         return
     }
 }
@@ -375,34 +375,34 @@ fn a_condition_loop_tests_before_each_round() {
     for i < 10 { i += 1 }
     i
 }"#,
-        r#"'f: {
+        r#"f() {
     _0 int
     mut _1 int                              // i
     _2 bool
     _3 bool
-    bb0: {
+    'bb0: {
         _1 = 0int
         goto bb1
     }
-    bb1: {
+    'bb1: {
         _2 = _1 < 10int
         switch _2 { false => bb3, _ => bb2 }
     }
-    bb2: {
+    'bb2: {
         _3 = overflows(_1 + 1int)
         assert(!_3, Overflow) -> bb4
     }
-    bb3: {
+    'bb3: {
         goto bb6
     }
-    bb4: {
+    'bb4: {
         _1 = _1 + 1int
         goto bb5
     }
-    bb5: {
+    'bb5: {
         goto bb1
     }
-    bb6: {
+    'bb6: {
         _0 = _1
         return
     }
@@ -418,17 +418,17 @@ fn a_return_leaves_at_once() {
     if c { return 1 }
     2
 }"#,
-        r#"'f: {
+        r#"f() {
     _0 int
     _1 bool                                 // c
-    bb0: {
+    'bb0: {
         switch _1 { false => bb2, _ => bb1 }
     }
-    bb1: {
+    'bb1: {
         _0 = 1int
         return
     }
-    bb2: {
+    'bb2: {
         _0 = 2int
         return
     }
@@ -443,17 +443,17 @@ fn nothing_follows_an_if_whose_branches_both_leave() {
         r#"f(c bool) int {
     if c { return 1 } else { return 2 }
 }"#,
-        r#"'f: {
+        r#"f() {
     _0 int
     _1 bool                                 // c
-    bb0: {
+    'bb0: {
         switch _1 { false => bb2, _ => bb1 }
     }
-    bb1: {
+    'bb1: {
         _0 = 1int
         return
     }
-    bb2: {
+    'bb2: {
         _0 = 2int
         return
     }
@@ -469,9 +469,9 @@ fn what_comes_after_a_return_is_not_lowered() {
     return 1
     2
 }"#,
-        r#"'f: {
+        r#"f() {
     _0 int
-    bb0: {
+    'bb0: {
         _0 = 1int
         return
     }
@@ -484,22 +484,22 @@ fn what_comes_after_a_return_is_not_lowered() {
 fn and_only_reads_the_right_side_when_the_left_is_true() {
     assert_mir(
         r#"f(a bool, b bool) bool => a && b"#,
-        r#"'f: {
+        r#"f() {
     _0 bool
     _1 bool                                 // a
     _2 bool                                 // b
-    bb0: {
+    'bb0: {
         switch _1 { false => bb2, _ => bb1 }
     }
-    bb1: {
+    'bb1: {
         _0 = _2
         goto bb3
     }
-    bb2: {
+    'bb2: {
         _0 = false
         goto bb3
     }
-    bb3: {
+    'bb3: {
         return
     }
 }
@@ -511,22 +511,22 @@ fn and_only_reads_the_right_side_when_the_left_is_true() {
 fn or_only_reads_the_right_side_when_the_left_is_false() {
     assert_mir(
         r#"f(a bool, b bool) bool => a || b"#,
-        r#"'f: {
+        r#"f() {
     _0 bool
     _1 bool                                 // a
     _2 bool                                 // b
-    bb0: {
+    'bb0: {
         switch _1 { false => bb1, _ => bb2 }
     }
-    bb1: {
+    'bb1: {
         _0 = _2
         goto bb3
     }
-    bb2: {
+    'bb2: {
         _0 = true
         goto bb3
     }
-    bb3: {
+    'bb3: {
         return
     }
 }
@@ -539,26 +539,26 @@ fn a_call_that_never_returns_has_no_block_after_it() {
     assert_mir(
         r#"die() never => die()
 f(c bool) int => if c { die() } else { 1 }"#,
-        r#"'die: {
+        r#"die() {
     _0 never
-    bb0: {
+    'bb0: {
         _0 = die()
     }
 }
-'f: {
+f() {
     _0 int
     _1 bool                                 // c
-    bb0: {
+    'bb0: {
         switch _1 { false => bb2, _ => bb1 }
     }
-    bb1: {
+    'bb1: {
         _0 = die()
     }
-    bb2: {
+    'bb2: {
         _0 = 1int
         goto bb3
     }
-    bb3: {
+    'bb3: {
         return
     }
 }
@@ -570,21 +570,21 @@ f(c bool) int => if c { die() } else { 1 }"#,
 fn a_literal_arm_is_a_switch() {
     assert_mir(
         r#"f(a int) int => match a { 0 => 1, _ => 2 }"#,
-        r#"'f: {
+        r#"f() {
     _0 int
     _1 int                                  // a
-    bb0: {
+    'bb0: {
         switch _1 { 0int => bb1, _ => bb2 }
     }
-    bb1: {
+    'bb1: {
         _0 = 1int
         goto bb3
     }
-    bb2: {
+    'bb2: {
         _0 = 2int
         goto bb3
     }
-    bb3: {
+    'bb3: {
         return
     }
 }
@@ -596,21 +596,21 @@ fn a_literal_arm_is_a_switch() {
 fn literals_joined_by_or_share_one_switch() {
     assert_mir(
         r#"f(a int) int => match a { 1 | 2 => 1, _ => 2 }"#,
-        r#"'f: {
+        r#"f() {
     _0 int
     _1 int                                  // a
-    bb0: {
+    'bb0: {
         switch _1 { 1int => bb1, 2int => bb1, _ => bb2 }
     }
-    bb1: {
+    'bb1: {
         _0 = 1int
         goto bb3
     }
-    bb2: {
+    'bb2: {
         _0 = 2int
         goto bb3
     }
-    bb3: {
+    'bb3: {
         return
     }
 }
@@ -622,27 +622,27 @@ fn literals_joined_by_or_share_one_switch() {
 fn what_no_arm_matches_is_unreachable() {
     assert_mir(
         r#"f(a bool) int => match a { true => 1, false => 2 }"#,
-        r#"'f: {
+        r#"f() {
     _0 int
     _1 bool                                 // a
-    bb0: {
+    'bb0: {
         switch _1 { true => bb1, _ => bb2 }
     }
-    bb1: {
+    'bb1: {
         _0 = 1int
         goto bb3
     }
-    bb2: {
+    'bb2: {
         switch _1 { false => bb4, _ => bb5 }
     }
-    bb3: {
+    'bb3: {
         return
     }
-    bb4: {
+    'bb4: {
         _0 = 2int
         goto bb3
     }
-    bb5: {
+    'bb5: {
         unreachable
     }
 }
@@ -654,41 +654,41 @@ fn what_no_arm_matches_is_unreachable() {
 fn a_range_compares_with_both_ends() {
     assert_mir(
         r#"f(a int) int => match a { 1..=9 => 1, 10..20 => 2, _ => 3 }"#,
-        r#"'f: {
+        r#"f() {
     _0 int
     _1 int                                  // a
     _2 bool
     _3 bool
     _4 bool
     _5 bool
-    bb0: {
+    'bb0: {
         _2 = _1 >= 1int
         switch _2 { false => bb2, _ => bb1 }
     }
-    bb1: {
+    'bb1: {
         _3 = _1 <= 9int
         switch _3 { false => bb2, _ => bb3 }
     }
-    bb2: {
+    'bb2: {
         _4 = _1 >= 10int
         switch _4 { false => bb6, _ => bb5 }
     }
-    bb3: {
+    'bb3: {
         _0 = 1int
         goto bb4
     }
-    bb4: {
+    'bb4: {
         return
     }
-    bb5: {
+    'bb5: {
         _5 = _1 < 20int
         switch _5 { false => bb6, _ => bb7 }
     }
-    bb6: {
+    'bb6: {
         _0 = 3int
         goto bb4
     }
-    bb7: {
+    'bb7: {
         _0 = 2int
         goto bb4
     }
@@ -701,34 +701,34 @@ fn a_range_compares_with_both_ends() {
 fn names_are_bound_before_the_guard_is_tested() {
     assert_mir(
         r#"f(a int) int => match a { n if n > 0 => n, m @ 0 => m, other => other }"#,
-        r#"'f: {
+        r#"f() {
     _0 int
     _1 int                                  // a
     _2 int                                  // n
     _3 bool
     _4 int                                  // m
     _5 int                                  // other
-    bb0: {
+    'bb0: {
         _2 = _1
         _3 = _2 > 0int
         switch _3 { false => bb2, _ => bb1 }
     }
-    bb1: {
+    'bb1: {
         _0 = _2
         goto bb3
     }
-    bb2: {
+    'bb2: {
         switch _1 { 0int => bb4, _ => bb5 }
     }
-    bb3: {
+    'bb3: {
         return
     }
-    bb4: {
+    'bb4: {
         _4 = _1
         _0 = _4
         goto bb3
     }
-    bb5: {
+    'bb5: {
         _5 = _1
         _0 = _5
         goto bb3
@@ -749,23 +749,23 @@ fn a_match_that_is_a_statement_joins_the_arms_that_go_on() {
     }
     x = 2
 }"#,
-        r#"'f: {
+        r#"f() {
     _0 none
     _1 int                                  // a
     mut _2 int                              // x
-    bb0: {
+    'bb0: {
         _2 = 0int
         switch _1 { 1int => bb1, _ => bb2 }
     }
-    bb1: {
+    'bb1: {
         _2 = 1int
         goto bb3
     }
-    bb2: {
+    'bb2: {
         _0 = ()
         return
     }
-    bb3: {
+    'bb3: {
         _2 = 2int
         _0 = ()
         return
@@ -779,23 +779,23 @@ fn a_match_that_is_a_statement_joins_the_arms_that_go_on() {
 fn a_match_through_a_reference_binds_a_reference() {
     assert_mir(
         r#"f(a &int) int => match a { 1 => 2, n => 3 }"#,
-        r#"'f: {
+        r#"f() {
     _0 int
     _1 &int                                 // a
     _2 &int                                 // n
-    bb0: {
+    'bb0: {
         switch *_1 { 1int => bb1, _ => bb2 }
     }
-    bb1: {
+    'bb1: {
         _0 = 2int
         goto bb3
     }
-    bb2: {
+    'bb2: {
         _2 = &*_1
         _0 = 3int
         goto bb3
     }
-    bb3: {
+    'bb3: {
         return
     }
 }
@@ -808,10 +808,10 @@ fn a_struct_literal_takes_its_fields_in_declaration_order() {
     assert_mir(
         r#"struct Point(x int, y int)
 f(a int) Point => Point(y: a, x: 1)"#,
-        r#"'f: {
+        r#"f() {
     _0 Point
     _1 int                                  // a
-    bb0: {
+    'bb0: {
         _0 = Point(1int, _1)
         return
     }
@@ -825,9 +825,9 @@ fn constant_defaults_fill_the_fields_that_are_left_out() {
     assert_mir(
         r#"struct Point(x int = 3, y int = -1, z int)
 f() Point => Point(z: 2, ..)"#,
-        r#"'f: {
+        r#"f() {
     _0 Point
-    bb0: {
+    'bb0: {
         _0 = Point(3int, -1int, 2int)
         return
     }
@@ -841,10 +841,10 @@ fn an_update_copies_the_fields_it_does_not_list() {
     assert_mir(
         r#"struct Point(x int, y int)
 f(p Point) Point => Point(x: 5, ..p)"#,
-        r#"'f: {
+        r#"f() {
     _0 Point
     _1 Point                                // p
-    bb0: {
+    'bb0: {
         _0 = Point(5int, _1.y)
         return
     }
@@ -862,16 +862,16 @@ f(mut p Point) int {
     p.x += 1
     p.x
 }"#,
-        r#"'f: {
+        r#"f() {
     _0 int
     mut _1 Point                            // p
     _2 bool
-    bb0: {
+    'bb0: {
         _1.x = _1.y
         _2 = overflows(_1.x + 1int)
         assert(!_2, Overflow) -> bb1
     }
-    bb1: {
+    'bb1: {
         _1.x = _1.x + 1int
         _0 = _1.x
         return
@@ -886,10 +886,10 @@ fn a_field_is_read_through_a_reference() {
     assert_mir(
         r#"struct Point(x int, y int)
 f(p &Point) int => p.x"#,
-        r#"'f: {
+        r#"f() {
     _0 int
     _1 &Point                               // p
-    bb0: {
+    'bb0: {
         _0 = (*_1).x
         return
     }
@@ -909,43 +909,43 @@ f() int {
     c.bump()
     c.get()
 }"#,
-        r#"'f: {
+        r#"f() {
     _0 int
     mut _1 Counter                          // c
     _2 none
     _3 &mut Counter
     _4 &Counter
-    bb0: {
+    'bb0: {
         _1 = Counter(0int)
         _3 = &mut _1
         _2 = bump(_3, 1int) -> bb1
     }
-    bb1: {
+    'bb1: {
         _4 = &_1
         _0 = get(_4) -> bb2
     }
-    bb2: {
+    'bb2: {
         return
     }
 }
-'get: {
+get() {
     _0 int
     _1 &Counter                             // this
-    bb0: {
+    'bb0: {
         _0 = (*_1).count
         return
     }
 }
-'bump: {
+bump() {
     _0 none
     _1 &mut Counter                         // this
     _2 int                                  // by
     _3 bool
-    bb0: {
+    'bb0: {
         _3 = overflows((*_1).count + _2)
         assert(!_3, Overflow) -> bb1
     }
-    bb1: {
+    'bb1: {
         (*_1).count = (*_1).count + _2
         _0 = ()
         return
@@ -961,31 +961,31 @@ fn a_field_is_read_before_a_method_that_writes_it() {
         r#"struct Counter(count int)
 Counter::take(&mut this) int => this.count
 f(mut c Counter) int => c.count + c.take()"#,
-        r#"'f: {
+        r#"f() {
     _0 int
     mut _1 Counter                          // c
     _2 int
     _3 int
     _4 &mut Counter
     _5 bool
-    bb0: {
+    'bb0: {
         _2 = _1.count
         _4 = &mut _1
         _3 = take(_4) -> bb1
     }
-    bb1: {
+    'bb1: {
         _5 = overflows(_2 + _3)
         assert(!_5, Overflow) -> bb2
     }
-    bb2: {
+    'bb2: {
         _0 = _2 + _3
         return
     }
 }
-'take: {
+take() {
     _0 int
     _1 &mut Counter                         // this
-    bb0: {
+    'bb0: {
         _0 = (*_1).count
         return
     }
@@ -1002,55 +1002,55 @@ two() int => 2
 three() int => 3
 keep(a int = one(), b int = 0, c int = two()) int => b
 f() int => keep(b: three())"#,
-        r#"'one: {
+        r#"one() {
     _0 int
-    bb0: {
+    'bb0: {
         _0 = 1int
         return
     }
 }
-'two: {
+two() {
     _0 int
-    bb0: {
+    'bb0: {
         _0 = 2int
         return
     }
 }
-'three: {
+three() {
     _0 int
-    bb0: {
+    'bb0: {
         _0 = 3int
         return
     }
 }
-'keep: {
+keep() {
     _0 int
     _1 int                                  // a
     _2 int                                  // b
     _3 int                                  // c
-    bb0: {
+    'bb0: {
         _0 = _2
         return
     }
 }
-'f: {
+f() {
     _0 int
     _1 int
     _2 int
     _3 int
-    bb0: {
+    'bb0: {
         _1 = three() -> bb1
     }
-    bb1: {
+    'bb1: {
         _2 = one() -> bb2
     }
-    bb2: {
+    'bb2: {
         _3 = two() -> bb3
     }
-    bb3: {
+    'bb3: {
         _0 = keep(_2, _1, _3) -> bb4
     }
-    bb4: {
+    'bb4: {
         return
     }
 }
@@ -1065,31 +1065,31 @@ fn a_field_default_is_evaluated_after_the_listed_fields() {
 one() int => 1
 two() int => 2
 f() P => P(y: two(), ..)"#,
-        r#"'one: {
+        r#"one() {
     _0 int
-    bb0: {
+    'bb0: {
         _0 = 1int
         return
     }
 }
-'two: {
+two() {
     _0 int
-    bb0: {
+    'bb0: {
         _0 = 2int
         return
     }
 }
-'f: {
+f() {
     _0 P
     _1 int
     _2 int
-    bb0: {
+    'bb0: {
         _1 = two() -> bb1
     }
-    bb1: {
+    'bb1: {
         _2 = one() -> bb2
     }
-    bb2: {
+    'bb2: {
         _0 = P(_2, _1)
         return
     }
@@ -1104,10 +1104,10 @@ fn a_default_that_needs_itself_is_left_out() {
     assert_mir(
         r#"again(a int = again()) int => a
 f() int => again()"#,
-        r#"'again: {
+        r#"again() {
     _0 int
     _1 int                                  // a
-    bb0: {
+    'bb0: {
         _0 = _1
         return
     }
@@ -1125,38 +1125,38 @@ f(mut x int, c bool) {
     x = same(&x)
     x = if c { x } else { 0 }
 }"#,
-        r#"'same: {
+        r#"same() {
     _0 int
     _1 &int                                 // r
-    bb0: {
+    'bb0: {
         _0 = *_1
         return
     }
 }
-'f: {
+f() {
     _0 none
     mut _1 int                              // x
     _2 bool                                 // c
     _3 int
     _4 &int
     _5 int
-    bb0: {
+    'bb0: {
         _4 = &_1
         _3 = same(_4) -> bb1
     }
-    bb1: {
+    'bb1: {
         _1 = _3
         switch _2 { false => bb3, _ => bb2 }
     }
-    bb2: {
+    'bb2: {
         _5 = _1
         goto bb4
     }
-    bb3: {
+    'bb3: {
         _5 = 0int
         goto bb4
     }
-    bb4: {
+    'bb4: {
         _1 = _5
         _0 = ()
         return
@@ -1200,18 +1200,18 @@ fn a_local_and_a_temporary_live_from_where_they_are_needed_to_their_end() {
     let source = "f(n int) int {\n    x := n + 1\n    x\n}";
     assert_eq!(
         printed(source),
-        r#"'f: {
+        r#"f() {
     _0 int
     _1 int                                  // n
     _2 int                                  // x
     _3 bool
-    bb0: {
+    'bb0: {
         StorageLive(_2)
         StorageLive(_3)
         _3 = overflows(_1 + 1int)
         assert(!_3, Overflow) -> bb1
     }
-    bb1: {
+    'bb1: {
         _2 = _1 + 1int
         StorageDead(_3)
         _0 = _2

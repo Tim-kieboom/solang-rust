@@ -141,7 +141,7 @@ fn one_fault_does_not_cause_a_second() {
 
 #[test]
 fn a_constant_without_a_written_type_has_the_type_of_its_value() {
-    assert_bodies("const MAX := 10", &["MAX => 10int"]);
+    assert_bodies("const MAX := 10", &["MAX() 10int"]);
 }
 
 /// GRAMMAR has no fault name for these yet (docs/TODO.md): they must not pass silently.

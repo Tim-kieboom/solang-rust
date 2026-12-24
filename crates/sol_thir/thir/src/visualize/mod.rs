@@ -42,7 +42,7 @@ pub fn bodies_to_code(thir: &Thir, crates: &Crates) -> String {
             continue;
         };
         printer.name(def);
-        printer.write(" => ");
+        printer.write("() ");
         printer.expression(body, value);
         printer.writer.newline();
     }

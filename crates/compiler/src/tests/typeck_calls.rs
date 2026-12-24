@@ -229,7 +229,7 @@ fn a_method_takes_its_receiver_as_it_says() {
 fn a_method_body_reads_and_writes_the_fields_of_this() {
     assert_bodies(
         POINT,
-        &["(*this).x\n", "(*this).x = x", "take => {\n    this\n"],
+        &["(*this).x\n", "(*this).x = x", "take() {\n    this\n"],
     );
 }
 
