@@ -24,7 +24,7 @@ pub use ::resolve::Crates;
 pub use ::resolve::visualize::imports_to_code;
 use ::resolve::{Attached, Resolver};
 use ::typeck::{LanguageItems, Program, TypeFaultTag};
-use ast::{AstContext, Crate, CrateId};
+use ast::{AstContext, Crate, CrateId, Visibility};
 pub use discover::{Mode, SourceFile};
 pub use fault::{CompileFault, DriverFault, DriverFaultKind, DriverFaultTag, PathError};
 pub use file_system::{DiskFileSystem, Entry, EntryKind, FileSystem, MemoryFileSystem};
@@ -32,7 +32,7 @@ pub use interpreter::RunError;
 pub use parse::{ParsedCrate, ParsedFile};
 use resolve::{ResolveFault, ResolveFaultKind};
 use utils::collections::{shared_str::SharedStrFactory, vec_map::VecMap};
-use vocab::CType;
+use vocab::{CType, InternalType};
 pub use vocab::{Endianness, PointerWidth, Target};
 
 pub struct Compiler {
@@ -219,6 +219,9 @@ impl Compiler {
         let hir = self.lower(krate, &parsed, &attached)?;
         let reported = self.faults.len();
         let thir = self.type_check(krate, &hir, &attached);
+        if name != standard::STANDARD_NAME {
+            self.check_main(krate, &thir);
+        }
         let (mir, faults) = builder::lower_crate(&thir);
         // a body with a fault of an earlier stage may stop the builder too: that is no second fault
         if self.faults.len() == before && name != standard::STANDARD_NAME {
@@ -357,6 +360,32 @@ impl Compiler {
         thir
     }
 
+    /// A `main` in the root package is the entry point: `pub`, without parameters and without a result
+    /// (GRAMMAR 5.19). `Res<none, E>` is not typed yet, so a result that typeck could not type passes.
+    fn check_main(&mut self, krate: CrateId, thir: &thir::Thir) {
+        let Some(map) = self.crates.get(krate) else {
+            return;
+        };
+        let Some(main) = map
+            .root_package()
+            .and_then(|root| map.named(root, Namespace::Value, "main").first())
+        else {
+            return;
+        };
+        let Some(definition) = map.definition(*main) else {
+            return;
+        };
+        let kind = if definition.visibility() != Visibility::Pub {
+            DriverFaultKind::MissingMain
+        } else if is_entry_point(thir, *main) {
+            return;
+        } else {
+            DriverFaultKind::BadMainSignature
+        };
+        let fault = DriverFault::new_error(kind, definition.span());
+        self.faults.push(fault.into());
+    }
+
     /// Lays out the types of a crate for the target.
     fn lay_out(&mut self, thir: &thir::Thir, mir: &mir::Mir) -> layout::CrateLayouts {
         let (layouts, faults) = layout::lay_out_crate(thir, mir, &self.crates, self.target);
@@ -399,6 +428,17 @@ impl Compiler {
         let krate = self.ast_context.add_crate(Crate::new);
         self.parse_crate(krate, crate_folder, file_system)
     }
+}
+
+/// Whether `def` is a function that takes nothing and returns nothing.
+fn is_entry_point(thir: &thir::Thir, def: collect::DefId) -> bool {
+    let Some(thir::Item::Function(signature)) = thir.item(def) else {
+        return false;
+    };
+    let nothing = thir::Type::Primitive(InternalType::None);
+    signature.parameters.is_empty()
+        && (signature.return_type == thir::TypeId::ERROR
+            || *thir.types().get(signature.return_type) == nothing)
 }
 
 fn collect_into(

@@ -135,7 +135,7 @@ fn text_is_a_pointer_and_a_length() {
 
 #[test]
 fn a_string_literal_is_laid_out_without_its_type_being_written() {
-    let (compiler, krate) = compiled("main() { _ := \"a\" }");
+    let (compiler, krate) = compiled("pub main() { _ := \"a\" }");
     let thir = compiler
         .crate_data(krate)
         .and_then(|data| data.thir())

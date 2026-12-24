@@ -124,7 +124,7 @@ fn assert_not_yet(source: &str, count: usize) {
 #[test]
 fn a_function_has_the_types_of_its_parameters_and_result() {
     assert_types(
-        "add(a int, mut b i32) int => a\nmain() {}",
+        "add(a int, mut b i32) int => a\npub main() {}",
         "add(a int, mut b i32) int\nmain() none\n",
     );
 }

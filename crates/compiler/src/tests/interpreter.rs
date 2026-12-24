@@ -10,7 +10,7 @@ use thir::Item;
 use typeck::TypeFaultTag;
 
 use super::typeck_items::compiled_for;
-use crate::{CompileFault, Compiler, MemoryFileSystem, Mode, PointerWidth, Target};
+use crate::{CompileFault, Compiler, DriverFaultTag, MemoryFileSystem, Mode, PointerWidth, Target};
 
 const WIDTHS: [PointerWidth; 2] = [PointerWidth::Bits64, PointerWidth::Bits32];
 
@@ -712,4 +712,50 @@ fn a_value_that_never_ends_leaves_the_function_from_an_operator() {
         "f() int {\n    x := 1 + { return 2 }\n    x\n}",
         Value::Int(2),
     );
+}
+
+/// The driver faults of a crate whose `main.sol` is `source`.
+fn main_faults(source: &str) -> Vec<DriverFaultTag> {
+    let (compiler, _) = compiled_with_driver_faults(source);
+    compiler
+        .faults()
+        .iter()
+        .filter_map(|fault| match fault {
+            CompileFault::Driver(fault) => Some(fault.kind.tag()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn compiled_with_driver_faults(source: &str) -> (Compiler, CrateId) {
+    let mut file_system = MemoryFileSystem::new();
+    file_system.file("<crate>/src/main.sol", source);
+    let mut compiler = Compiler::new(Mode::Normal);
+    compiler.load_standard().expect("std");
+    let krate = compiler
+        .compile_crate_with("app", "<crate>", &file_system)
+        .expect("compiles");
+    (compiler, krate)
+}
+
+#[test]
+fn main_takes_nothing_and_returns_nothing() {
+    // GRAMMAR 5.19
+    assert_eq!(main_faults("pub main() {}"), []);
+    for source in [
+        "pub main(code int) {}",
+        "pub main() int => 1",
+        "pub struct Data(v int)\npub main() Data => Data(v: 1)",
+    ] {
+        assert_eq!(
+            main_faults(source),
+            [DriverFaultTag::BadMainSignature],
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn a_main_that_is_not_pub_is_no_main() {
+    assert_eq!(main_faults("main() {}"), [DriverFaultTag::MissingMain]);
 }

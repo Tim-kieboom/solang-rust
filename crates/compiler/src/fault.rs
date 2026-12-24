@@ -41,6 +41,13 @@ define_tagged_enum! {
         #[error("`{}` has `.sol` and `.gol` files: move the sol files into a package of their own", .0.display())]
         MixedPackage(std::path::PathBuf),
 
+        /// The `main` of a binary takes nothing and returns nothing (GRAMMAR 5.19).
+        #[error("`main` takes no parameters and returns nothing")]
+        BadMainSignature,
+
+        #[error("this `main` is not `pub`, so the crate has no entry point")]
+        MissingMain,
+
         /// The compiler's own bookkeeping failed, for example an id that names no crate. Not a fault of the
         /// source text.
         #[error("internal error: {0}")]

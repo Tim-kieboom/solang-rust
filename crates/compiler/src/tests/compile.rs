@@ -13,7 +13,7 @@ fn memory(files: &[(&str, &str)]) -> MemoryFileSystem {
 #[test]
 fn a_compiled_crate_has_its_def_map_its_files_and_what_it_attached() {
     let mut compiler = Compiler::new(Mode::Normal);
-    let file_system = memory(&[("src/main.sol", "main() {}\nhelper() {}")]);
+    let file_system = memory(&[("src/main.sol", "pub main() {}\nhelper() {}")]);
 
     let krate = compiler
         .compile_crate_with("app", "<crate>", &file_system)

@@ -142,7 +142,7 @@ fn imports_of_the_std_stubs_resolve() {
     let mut file_system = MemoryFileSystem::new();
     file_system.file(
         "<crate>/src/main.sol",
-        "import (\n std.env\n std.fs.File\n std.http.{Server, Request, Response}\n std.io.IoError\n std.json\n std.time.SystemTime\n)\nmain() {}",
+        "import (\n std.env\n std.fs.File\n std.http.{Server, Request, Response}\n std.io.IoError\n std.json\n std.time.SystemTime\n)\npub main() {}",
     );
     compiler
         .compile_crate_with("app", "<crate>", &file_system)
