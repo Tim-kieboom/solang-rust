@@ -5,6 +5,7 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 ## Implementation
 
 ### Slice 1: fizzbuzz (started early)
+- 2026-12-24 `6d1ec6b` Layout with a `Target` (`crates/sol_mir/layout`; steps `782fd61`, `00714c9`, `6929bb6`, `36343d9`): size, alignment and field offsets on 64-bit and 32-bit, fields of structs and tuples reordered largest alignment first, `InfiniteSize`, printed to `visualize/layout.solc`. Enums and what else is left stay in TODO
 - 2026-12-24 `7e4a8a3` The HIR printer (`hir::visualize`): the desugared tree with a `// desugared: ..` comment on desugared lines
 - 2026-12-24 `75d2c54` The HIR model (`crates/sol_hir/hir`): resolved paths, types, patterns, expressions, item signatures, body arenas, the per-crate store
 - 2026-12-23 `87194f0` Design question answered (O148): a method on a plain alias is judged and attached as one on the type it names; `distinct` is a local type
