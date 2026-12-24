@@ -7,6 +7,7 @@ mod file_system;
 mod memory;
 mod operators;
 mod parse;
+mod printing;
 mod resolve;
 mod snapshot;
 mod standard;

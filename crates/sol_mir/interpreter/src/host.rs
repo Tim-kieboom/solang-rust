@@ -22,6 +22,8 @@ pub(crate) struct World<'w> {
     pub(crate) bytes: &'w dyn Fn(u64, u64) -> Result<&'w [u8], RunError>,
     /// where the standard output of the program goes
     pub(crate) output: &'w mut dyn Write,
+    /// where its error stream goes
+    pub(crate) errors: &'w mut dyn Write,
 }
 
 type Call = fn(&mut World<'_>, &[Value]) -> Result<Value, RunError>;
@@ -68,21 +70,25 @@ fn absolute(_: &mut World<'_>, arguments: &[Value]) -> Result<Value, RunError> {
     }
 }
 
-/// POSIX `write`, for the standard output only: how many bytes were written, or -1.
+/// POSIX `write`, for the standard output and the error stream only: how many bytes were written, or -1.
 fn write(world: &mut World<'_>, arguments: &[Value]) -> Result<Value, RunError> {
     let [Value::Int(file), Value::Uint(address), Value::Uint(length)] = arguments else {
         return Err(RunError::NotSupported("`write` of this"));
     };
-    if *file != 1 {
-        return Err(RunError::NotSupported(
-            "writing to anything but the standard output",
-        ));
-    }
+    let stream = match *file {
+        1 => &mut world.output,
+        2 => &mut world.errors,
+        _ => {
+            return Err(RunError::NotSupported(
+                "writing to anything but the console",
+            ));
+        }
+    };
     let (Ok(address), Ok(length)) = (u64::try_from(*address), u64::try_from(*length)) else {
         return Err(RunError::NotSupported("a word this wide"));
     };
     let bytes = (world.bytes)(address, length)?;
-    let written = match world.output.write_all(bytes) {
+    let written = match stream.write_all(bytes) {
         Ok(()) => i128::from(length),
         Err(_) => -1,
     };

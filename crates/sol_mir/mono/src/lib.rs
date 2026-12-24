@@ -9,7 +9,7 @@ pub use fault::{MonoFault, MonoFaultKind, MonoFaultTag};
 
 use std::collections::{BTreeMap, HashSet, VecDeque};
 
-use ast::CrateId;
+use ast::{CrateId, Mutable};
 use collect::{DefId, DefKind};
 use faults::Faultable;
 use mir::{Body, FunctionRef, Mir, Rvalue};
@@ -259,11 +259,19 @@ impl<'a> Builder<'a> {
             Some(position) => source.mir.default_value(function.function, position),
             None => source.mir.body(function.function),
         };
-        let Some(mut body) = body.cloned() else {
-            return;
+        let mut body = match body.cloned() {
+            Some(mut body) => {
+                let table = source.mir.types();
+                body.map_types(|r#type| {
+                    self.translate(table, r#type, &function.generics, Some(index))
+                });
+                body
+            }
+            None => match self.through_reference(index, &function) {
+                Some(body) => body,
+                None => return,
+            },
         };
-        let table = source.mir.types();
-        body.map_types(|r#type| self.translate(table, r#type, &function.generics, Some(index)));
         let mut calls = Vec::new();
         let mut virtual_calls = Vec::new();
         body.map_calls(|callee, span| {
@@ -282,6 +290,46 @@ impl<'a> Builder<'a> {
             self.function(callee, Some(index), span);
         }
         self.program.bodies.insert(function, body);
+    }
+
+    /// The body of a method of a trait for a reference, which no impl is written for: it calls the method on what
+    /// the reference refers to. Typeck lets this be only for `Display`, whose methods take `&this`.
+    fn through_reference(&mut self, index: usize, function: &FunctionRef) -> Option<Body> {
+        let (&this, own) = function.generics.split_last()?;
+        let Type::Reference { inner, .. } = *self.program.types.get(this) else {
+            return None;
+        };
+        if function.default.is_some() || !own.is_empty() {
+            return None;
+        }
+        let source = self.source(function.function.krate())?;
+        let Some(Item::Function(signature)) = source.thir.item(function.function) else {
+            return None;
+        };
+        let table = source.thir.types();
+        let span = self.instances[index].span;
+        let parameters: Vec<_> = signature
+            .parameters
+            .iter()
+            .map(|parameter| self.translate(table, parameter.r#type, &[this], Some(index)))
+            .collect();
+        let return_type = self.translate(table, signature.return_type, &[this], Some(index));
+        let receiver = self.program.types.intern(Type::Reference {
+            mutable: Mutable::Immut,
+            inner: this,
+        });
+        let target = FunctionRef {
+            function: function.function,
+            generics: Box::new([inner]),
+            default: None,
+        };
+        Some(Body::forwarding(
+            return_type,
+            receiver,
+            &parameters,
+            target,
+            span,
+        ))
     }
 
     /// Whether `callee` is a method of a trait called on an object of it.

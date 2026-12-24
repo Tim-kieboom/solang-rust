@@ -26,6 +26,7 @@ const STATICS: u64 = 1 << 28;
 pub(crate) struct Machine<'a, 'o> {
     program: Program<'a>,
     output: &'o mut dyn Write,
+    errors: &'o mut dyn Write,
     memory: Vec<u8>,
     /// the bytes of the string literals that were read, which no call takes with it
     statics: Vec<u8>,
@@ -61,10 +62,15 @@ struct Slot {
 }
 
 impl<'a, 'o> Machine<'a, 'o> {
-    pub(crate) fn new(program: Program<'a>, output: &'o mut dyn Write) -> Self {
+    pub(crate) fn new(
+        program: Program<'a>,
+        output: &'o mut dyn Write,
+        errors: &'o mut dyn Write,
+    ) -> Self {
         Self {
             program,
             output,
+            errors,
             memory: Vec::new(),
             statics: Vec::new(),
             literals: HashMap::new(),
@@ -310,6 +316,7 @@ impl<'a, 'o> Machine<'a, 'o> {
         let mut world = host::World {
             bytes: &bytes,
             output: &mut *self.output,
+            errors: &mut *self.errors,
         };
         let value = (function.call)(&mut world, &values)?;
         self.store(resume.destination.address, &encode(value, result))?;

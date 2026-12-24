@@ -120,7 +120,7 @@ where
         self.visible_field(literal.declared, literal.r#struct, index, span);
         let r#type = literal.fields.fields[index].r#type;
         let expected = self.instantiate(r#type, &literal.parameters);
-        self.coerce(variable, expected, span);
+        let value = self.coerce_value(value, variable, expected, span);
         Some(Argument {
             index,
             name: literal.fields.fields[index].name.clone(),

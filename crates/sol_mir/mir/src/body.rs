@@ -382,6 +382,44 @@ impl Body {
         }
     }
 
+    /// The body of a method that only calls `target`: its `this`, a `receiver`, is dereferenced once, and the
+    /// other `parameters` are passed on.
+    pub fn forwarding(
+        return_type: TypeId,
+        receiver: TypeId,
+        parameters: &[TypeId],
+        target: FunctionRef,
+        span: Span,
+    ) -> Self {
+        let mut body = Self::new(return_type, span);
+        let parameter = |r#type| Local {
+            name: None,
+            mutable: Mutable::Immut,
+            r#type,
+            span,
+        };
+        let mut this = Place::local(body.alloc_parameter(parameter(receiver)));
+        this.projections.push(Projection::Dereference);
+        let mut arguments = vec![Operand::Copy(this)];
+        for &r#type in parameters {
+            let local = body.alloc_parameter(parameter(r#type));
+            arguments.push(Operand::Copy(Place::local(local)));
+        }
+
+        let (entry, exit) = (body.alloc_block(), body.alloc_block());
+        let kind = TerminatorKind::Call {
+            function: target,
+            arguments: Arr::from_vec(arguments),
+            destination: Place::local(body.return_local),
+            target: Some(exit),
+            unwind: Unwind::Continue,
+        };
+        body.block_mut(entry).terminator = Some(Terminator { kind, span });
+        let kind = TerminatorKind::Return;
+        body.block_mut(exit).terminator = Some(Terminator { kind, span });
+        body
+    }
+
     pub fn return_local(&self) -> LocalId {
         self.return_local
     }

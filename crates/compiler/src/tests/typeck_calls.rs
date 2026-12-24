@@ -118,7 +118,7 @@ fn a_function_of_std_can_be_called() {
 fn a_generic_function_cannot_be_called_yet() {
     // the fault is at the function; the call of it causes no second one
     assert_faults("id<T>(x T) T => x\nf() { id(1) }", &[NotYetSupported]);
-    assert_faults("f() { print(\"a\") }", &[NotYetSupported]);
+    assert_faults("f() { print(\"a\") }", &[]);
 }
 
 #[test]

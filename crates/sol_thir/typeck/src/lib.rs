@@ -41,6 +41,8 @@ pub struct LanguageItems {
     pub option: Option<DefId>,
     /// `Res`
     pub result: Option<DefId>,
+    /// `Display`, which a reference has when what it refers to does
+    pub display: Option<DefId>,
     /// the types of `std.ffi` whose size depends on the target
     pub c_types: HashMap<DefId, CType>,
 }

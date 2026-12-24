@@ -15,6 +15,9 @@ StringBuilder::impl Sink {
 
 /// What `Display` and `Debug` write into, whatever the sink is.
 pub struct Formatter&(sink &mut dyn Sink)::{
+    /// The formatter that writes into `sink`, for the printing functions of `std`.
+    pub(crate) make(sink &mut dyn Sink) This => This(sink:)
+    
     pub write(&mut this, text &str) Res<none, FmtError> => this.sink.write(text)
 
     /// Writes `text` with the width and alignment of the format spec. For a type with a `fmt` of its own the
@@ -33,3 +36,4 @@ pub trait Display {
     /// Panics when `fmt` fails: a string does not.
     toString(&this) str => todo()
 }
+

@@ -3,6 +3,7 @@
 
 import crate.ffi.{CInt, CSize, CSSize}
 import crate.ptr.Ptr
+import crate.fmt.{Display, FmtError, Sink}
 
 /// POSIX `write`. GRAMMAR 5.21 would have it `unsafe`, for its raw pointer; `unsafe` calls are not typed yet.
 extern "C" (
@@ -16,47 +17,31 @@ pub enum IoError(
 )
 
 /// Writes to standard output. A failed write (a closed pipe) is dropped.
-pub print(value impl Display) => todo()
-
-// until there are traits, `println` takes text only and `printInt` stands in for the `Display` of numbers
+pub print(value impl Display) {
+    emit(Console(file: 1), value, "")
+}
 
 /// `print`, followed by a line break.
-pub println(text &str) {
-    writeOut(text)
-    writeOut("\n")
+pub println(value impl Display) {
+    emit(Console(file: 1), value, "\n")
 }
 
-/// Writes `value` in decimal to standard output.
-pub printInt(value int) {
-    if value < 0 {
-        writeOut("-")
+/// `println` to the error stream.
+pub eprintln(value impl Display) {
+    emit(Console(file: 2), value, "\n")
+}
+
+/// The standard streams, by their number.
+struct Console(file CInt)::{
+    impl Sink write(&mut this, text &str) Res<none, FmtError> {
+        _ := write(this.file, Ptr<u8>.(text), CSize.([..]u8.(text).len()))
+        return .Ok
     }
-    writeDigits(value)
 }
 
-pub eprintln(value impl Display) => todo()
 
-writeOut(text &str) {
-    _ := write(1, Ptr<u8>.(text), CSize.([..]u8.(text).len()))
-}
-
-// the digits of `value` without its sign, which is never made positive as a whole: the smallest `int` cannot be
-writeDigits(value int) {
-    if value <= -10 || value >= 10 {
-        writeDigits(value / 10)
-    }
-    writeOut(digit(value % 10))
-}
-
-digit(last int) &str => match last {
-    -1 | 1 => "1",
-    -2 | 2 => "2",
-    -3 | 3 => "3",
-    -4 | 4 => "4",
-    -5 | 5 => "5",
-    -6 | 6 => "6",
-    -7 | 7 => "7",
-    -8 | 8 => "8",
-    -9 | 9 => "9",
-    _ => "0",
+emit(mut console Console, value impl Display, end &str) {
+    mut into := Formatter.make(&mut console)
+    _ := value.fmt(&mut into)
+    _ := into.write(end)
 }

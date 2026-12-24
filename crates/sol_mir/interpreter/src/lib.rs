@@ -57,7 +57,11 @@ pub enum RunError {
 }
 
 /// Runs the entry of the program, a function that takes no arguments, and gives what it returns. What the
-/// program writes to its standard output goes to `output`.
-pub fn run(program: Program<'_>, output: &mut dyn std::io::Write) -> Result<Value, RunError> {
-    machine::Machine::new(program, output).run()
+/// program writes to its standard output goes to `output`, and to its error stream to `errors`.
+pub fn run(
+    program: Program<'_>,
+    output: &mut dyn std::io::Write,
+    errors: &mut dyn std::io::Write,
+) -> Result<Value, RunError> {
+    machine::Machine::new(program, output, errors).run()
 }

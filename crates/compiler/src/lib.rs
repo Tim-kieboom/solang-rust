@@ -161,12 +161,14 @@ impl Compiler {
         self.data.get(krate)
     }
 
-    /// Runs `main` of `krate`, a crate that compiled without faults, and writes what it prints to `output`.
+    /// Runs `main` of `krate`, a crate that compiled without faults, and writes what it prints to `output`, what it
+    /// writes to the error stream to `errors`.
     /// `None` when its root package has no `main`, or when it was not compiled far enough to run.
     pub fn run_main(
         &self,
         krate: CrateId,
         output: &mut dyn std::io::Write,
+        errors: &mut dyn std::io::Write,
     ) -> Option<Result<(), RunError>> {
         let concrete = self.data.get(krate)?.concrete.as_ref()?;
         let program = interpreter::Program {
@@ -175,7 +177,7 @@ impl Compiler {
             target: self.target,
             step_limit: self.step_limit,
         };
-        Some(interpreter::run(program, output).map(|_| ()))
+        Some(interpreter::run(program, output, errors).map(|_| ()))
     }
 
     /// The `main` of the root package of `krate`.
@@ -391,6 +393,7 @@ impl Compiler {
         };
         let option = named_type("option", "Option");
         let result = named_type("error", "Res");
+        let display = named_type("fmt", "Display");
         let c_types = standard
             .and_then(|standard| {
                 let package = standard.package_by_names(&["ffi"])?;
@@ -420,6 +423,7 @@ impl Compiler {
                 ptr,
                 option,
                 result,
+                display,
                 c_types,
             },
             program,

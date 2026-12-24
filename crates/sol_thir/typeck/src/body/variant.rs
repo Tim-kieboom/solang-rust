@@ -1,7 +1,7 @@
 //! Enum values: making a variant, the pattern of one, `is` and `?`.
 
 use ast::IsKind;
-use thir::{Exit, ExpressionKind, PatternKind, TryExit, TryPayload, Type, TypeId};
+use thir::{Argument, Exit, ExpressionKind, PatternKind, TryExit, TryPayload, Type, TypeId};
 use utils::{collections::array::Arr, span::Span};
 use vocab::Ident;
 
@@ -34,7 +34,7 @@ where
         span: Span,
     ) -> Typed {
         let values = self.values(arguments);
-        let (kind, result) = self.made(named, arguments, &values, span);
+        let (kind, result) = self.made(named, arguments, &values, None, span);
         self.node(kind, span, result)
     }
 
@@ -98,18 +98,19 @@ where
             enumeration,
             name: dot.name.as_str().to_string(),
         };
-        let (kind, result) = self.made(named, dot.arguments, &dot.values, dot.span);
-        self.coerce(result, dot.variable, dot.span);
+        let expected = Some(dot.variable);
+        let (kind, _) = self.made(named, dot.arguments, &dot.values, expected, dot.span);
         self.body.set_expression_kind(dot.node, kind);
         true
     }
 
-    /// The variant `named` made of the typed `values`, and its type.
+    /// The variant `named` made of the typed `values`, and its type, which is `expected` when that is known.
     fn made(
         &mut self,
         named: VariantName,
         arguments: &[hir::Argument],
         values: &[Typed],
+        expected: Option<Variable>,
         span: Span,
     ) -> (ExpressionKind, Variable) {
         let failed = |checker: &mut Self| {
@@ -151,8 +152,14 @@ where
                 has_default: false,
             })
             .collect();
-        let fields = self.match_arguments(&parameters, arguments, values, span);
         let result = self.enum_type(named.enumeration, variables);
+        if let Some(expected) = expected {
+            self.coerce(result, expected, span);
+        }
+        let fields = match self.none_payload(&parameters, arguments, span) {
+            Some(payload) => Arr::from_vec(vec![payload]),
+            None => self.match_arguments(&parameters, arguments, values, span),
+        };
         if !enumeration.generics.is_empty() {
             self.variants.push((result, span));
         }
@@ -162,6 +169,31 @@ where
             fields,
         };
         (kind, result)
+    }
+
+    /// The `()` of a variant whose payload is `none`, which is written without it (GRAMMAR 5.1).
+    fn none_payload(
+        &mut self,
+        parameters: &[Parameter],
+        arguments: &[hir::Argument],
+        span: Span,
+    ) -> Option<Argument> {
+        let [parameter] = parameters else {
+            return None;
+        };
+        let none = self.primitive(vocab::InternalType::None);
+        if !arguments.is_empty()
+            || !is_position(parameter.name.as_str())
+            || self.inference.known_type(parameter.r#type) != Some(none)
+        {
+            return None;
+        }
+        let (value, _) = self.typed(ExpressionKind::Unit, span, none);
+        Some(Argument {
+            index: 0,
+            name: parameter.name.clone(),
+            value,
+        })
     }
 
     /// The type of the enum `def` with `arguments`.

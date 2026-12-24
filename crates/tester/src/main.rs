@@ -90,10 +90,11 @@ fn run(input: &mut Input) -> CompileResult<ExitCode> {
     Ok(run_main(compiler, root))
 }
 
-/// Runs `main`, when there is one, with its output on the standard output.
+/// Runs `main`, when there is one, with its output and error stream on those of the tester.
 fn run_main(compiler: &Compiler, root: ast::CrateId) -> ExitCode {
     let mut output = std::io::stdout().lock();
-    match compiler.run_main(root, &mut output) {
+    let mut errors = std::io::stderr();
+    match compiler.run_main(root, &mut output, &mut errors) {
         Some(Err(error)) => {
             eprintln!("the run of `main` ended early: {error:?}");
             ExitCode::FAILURE

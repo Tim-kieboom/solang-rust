@@ -45,8 +45,7 @@ fizzBuzz(last int) {
         } else if i % 5 == 0 {
             println("Buzz")
         } else {
-            printInt(i)
-            println("")
+            println(i)
         }
         i += 1
     }
@@ -115,10 +114,20 @@ Vector::impl Add {
 
 Vector::impl PartialEq eq(&this, other &Vector) bool => this.x == other.x && this.y == other.y
 
+// a `Display` of your own writes into the formatter it is given
+Vector::impl Display {
+    fmt(&this, f &mut Formatter) Res<none, FmtError> {
+        f.write("(")?
+        this.x.fmt(f)?
+        f.write(", ")?
+        this.y.fmt(f)?
+        f.write(")")
+    }
+}
+
 // a trait object: the method that runs is that of the value behind it
 show(shape &dyn Area) {
-    printInt(shape.doubled())
-    println("")
+    println(shape.doubled())
 }
 
 // an object upcasts to a supertrait of its trait
@@ -133,8 +142,7 @@ pub main() {
     gen1 := gen(1)
     gen2 := gen<u8>(1)
     println("\ngen: ")
-    printInt(gen1 + int.(gen2))
-    
+    println(gen1 + int.(gen2))
 
     mut counter := Counter(..)
     counter.bump()
@@ -151,22 +159,17 @@ pub main() {
     }
 
     println("\nshapes: ")
-    printInt(measure(&Square(side: 3)))
-    println("")
-    printInt(twice(Line(length: 7)))
-    println("")
+    println(measure(&Square(side: 3)))
+    println(twice(Line(length: 7)))
     small := shrunk(&Square(side: 5))
-    printInt(small.doubled())
-    println("")
+    println(small.doubled())
 
     println("enums: ")
     rect := Shape.Rect(width: 4, height: 5)
-    printInt(size(&rect) + size(&.Circle(2)) + size(&.Empty))
-    println("")
+    println(size(&rect) + size(&.Circle(2)) + size(&.Empty))
     if quarter(12) is Some(q) && rect is .Rect(width:, ..) {
-        printInt(q * 10 + width)
+        println(q * 10 + width)
     }
-    println("")
     if quarter(6) is None {
         println("6 has no quarter")
     }
@@ -174,15 +177,18 @@ pub main() {
     println("operators: ")
     mut position := Vector(x: 1, y: 2)
     position += Vector(x: 10, y: 20)
-    printInt(position.x * 100 + position.y)
-    println("")
+    println(position.x * 100 + position.y)
     if position == Vector(x: 11, y: 22) && position != Vector(x: 0, y: 0) {
-        printInt(max(3, 9) * 10 + min(3, 9))
+        println(max(3, 9) * 10 + min(3, 9))
     }
-    println("")
+
+    println("printing: ")
+    print("position ")
+    println(position)
+    println(1 < 2)
+    eprintln("to the error stream")
 
     println("objects: ")
     show(&Line(length: 7))
-    printInt(volumeOf(&Square(side: 3)))
-    println("")
+    println(volumeOf(&Square(side: 3)))
 }

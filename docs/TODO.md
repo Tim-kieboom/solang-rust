@@ -42,7 +42,7 @@ Each slice ends with a running program and tests. The parser grows when a slice 
   - pointers and slices: `Ptr` of anything but `u8`, the pointer methods, `Ptr<u8>.(&[N]u8)`, the base cast of `distinct` types other than `str`, `len()` of arrays that are not slices, `str::len`;
   - `this` in the default value of a method parameter.
 
-  Until traits work (slice 2) printing is temporary (decided with the user): `println(text &str)` and `printInt(value int)`, which ends no line; `println(value impl Display)`, `print` and `eprintln` come back with step 11 of slice 2. `printInt` writes one digit per call of itself with a `match` for the digit, not the `[20]u8` buffer of the pipeline plan, which would need arrays, indexing and integer conversions first.
+  Printing goes through `Display` since step 11 of slice 2. An integer is written one digit per call with a `match` for the digit, not the `[20]u8` buffer of the pipeline plan, which needs arrays and indexing first.
 
 - [ ] **Code review 2, what is left** (`docs/review.md`): Y4 (with step 4 of slice 2 or before); the rest of I6 (`MissingMain` for a `main.sol` without any `main`, `MultipleMain`, `MainInLibrary`, checking a `Res<none, E>` result once it is typed, and the always-`Some` fields of `CrateData`); the findings under "Smaller"; and the tests it lists as missing.
 
@@ -109,6 +109,10 @@ Implicit impls (GRAMMAR 5.14) are slice 4, so a type here writes `impl PartialEq
 - [ ] **11. Printing through `Display`:** `Sink`, `Formatter` (a view struct, typed without borrow checking), `Display` impls for the
   primitives and `&str` in `std`; `println(value impl Display)`, `print` and `eprintln` through a console sink (the host `write` takes
   the error stream too). `printInt` goes. `toString`, `pad` and f-strings stay stubs: they build an owned `str`, which needs a heap.
+  (Built: all of the above, the impls being those of the integers, `bool` and `str`; `&T` is `Display` when `T` is; view structs are
+  typed; a variant with a `none` payload is written `.Ok`; a struct literal's fields take trait objects. Open: `println()` alone (see the
+  design questions), `Display` of `char` and the floats, and a sink of a user's own, which needs a `Formatter` built outside `std.fmt`
+  (the field is private, and another crate's struct literal is not lowered).)
 - [ ] **12. Cleanup:** `Ptr<T>` is the prelude's generic type, not a builtin; `str::len` in sol; methods on primitives.
 
 Not in this slice: `Deref`, `impl Trait` as a return type, implicit impls, `const` impls, `Index`, iterators and `for .. in`, closures.
@@ -214,6 +218,12 @@ Add them here as they come up; each one leaves as an O-decision in GRAMMAR.md (a
 - **Assignment order** (decided with the user): `place = value` and `place op= value` evaluate the value first, then the place, then write once, so `*bump(&mut y) += y` reads `y` before `bump` runs. Built in MIR; GRAMMAR 4.2 and 5.30 should say so.
 - GRAMMAR 5.15 names only `MIN / -1` as a panic. Does `MIN % -1` panic too? The MIR checks it.
 - What does `return` inside a parameter default mean, and may a default read `this` (GRAMMAR 5.38 says "parameters declared before it")? Neither is built.
+- **Printing a reference.** PRELUDE.md 4 has `println` take a `&str` with no `impl` for it, and GRAMMAR's `type_head` cannot write one
+  (`str::impl` only). Built: the compiler gives `&T` the `Display` of `T`, and only that trait. Should it be a rule of the grammar?
+- **`println()` alone** (PRELUDE.md 4) needs a default for a parameter typed `impl Display`: `value impl Display = ""` leaves the type
+  parameter to be decided by the default, which GRAMMAR 5.38 does not say. Not built; `panic.sol` declares `todo` this way.
+- **A user's sink.** `Formatter&(sink &mut dyn Sink)` has a private field and no constructor outside `std`, so how does a user format into a
+  sink of their own?
 - **Formatter and sinks (decided with the user, not yet in GRAMMAR or PRELUDE.md).** One formatting path for strings, files and the console:
   - `pub type FmtError := distinct none` only means "stop"; anyone may construct it. The sink keeps its own real error.
   - `pub trait Sink { write(&mut this, text &str) Res<none, FmtError> }`, `pub struct Formatter&(sink &mut dyn Sink)` (one concrete type), `Display` and `Debug` have `fmt(&this, f &mut Formatter) Res<none, FmtError>`.

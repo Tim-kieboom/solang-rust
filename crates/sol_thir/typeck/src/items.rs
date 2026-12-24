@@ -1,6 +1,6 @@
 //! The type of each item of the crate that is checked.
 
-use ast::{ArrayKind, Constness, Semantics, ThisType, ViewKind};
+use ast::{ArrayKind, Constness, Semantics, ThisType};
 use collect::DefId;
 use faults::Faultable;
 use hir::{FunctionKind, Item, ItemKind};
@@ -397,9 +397,6 @@ where
         }
         if declaration.semantics == Semantics::Shared {
             return self.unsupported("`shared struct`", span);
-        }
-        if declaration.view == ViewKind::View {
-            return self.unsupported("a view struct", span);
         }
         let fields = declaration
             .fields

@@ -54,7 +54,7 @@ fn run_f(compiler: &Compiler, krate: CrateId, target: Target) -> Result<Value, R
         target,
         step_limit: interpreter::STEP_LIMIT,
     };
-    interpreter::run(program, &mut std::io::sink())
+    interpreter::run(program, &mut std::io::sink(), &mut std::io::sink())
 }
 
 #[track_caller]
@@ -573,7 +573,9 @@ fn prints(source: &str, expected: &str) {
             compiler.faults()
         );
         let mut output = Vec::new();
-        let result = compiler.run_main(krate, &mut output).expect("a `main`");
+        let result = compiler
+            .run_main(krate, &mut output, &mut Vec::new())
+            .expect("a `main`");
         assert_eq!(result, Ok(()), "{width:?}\n{source}");
         assert_eq!(
             String::from_utf8_lossy(&output),
@@ -592,19 +594,6 @@ fn println_writes_a_line() {
 }
 
 #[test]
-fn print_int_writes_the_digits_and_no_line_break() {
-    prints(
-        "pub main() {\n    printInt(0)\n    println(\"\")\n    printInt(7)\n    println(\"\")\n    printInt(-1203)\n    println(\"\")\n    printInt(-10)\n}",
-        "0\n7\n-1203\n-10",
-    );
-    // the smallest `int` has no positive of its own
-    prints(
-        "pub main() {\n    printInt(-2147483647 - 1)\n}",
-        "-2147483648",
-    );
-}
-
-#[test]
 fn fizzbuzz() {
     prints(
         "fizzbuzz(last int) {
@@ -617,8 +606,7 @@ fn fizzbuzz() {
         } else if i % 5 == 0 {
             println(\"Buzz\")
         } else {
-            printInt(i)
-            println(\"\")
+            println(i)
         }
         i += 1
     }
@@ -634,11 +622,15 @@ pub main() {
 #[test]
 fn a_crate_without_main_has_nothing_to_run() {
     let (compiler, krate) = compiled_for(Target::default(), &[("<crate>/src/main.sol", "f() {}")]);
-    assert!(compiler.run_main(krate, &mut Vec::new()).is_none());
+    assert!(
+        compiler
+            .run_main(krate, &mut Vec::new(), &mut Vec::new())
+            .is_none()
+    );
 }
 
 #[test]
-fn write_goes_only_to_standard_output() {
+fn write_goes_only_to_the_console() {
     let declaration = "import std.ffi.{Ptr, CInt, CSize, CSSize}\nextern \"C\" ( write(fd CInt, buffer Ptr<u8>, length CSize) CSSize )\n";
     prints(
         &format!("{declaration}pub main() {{ _ := write(1, Ptr<u8>.(\"abc\"), 2) }}"),
@@ -649,9 +641,9 @@ fn write_goes_only_to_standard_output() {
         Value::Int(3),
     );
     assert_run(
-        &format!("{declaration}f() {{ _ := write(2, Ptr<u8>.(\"abc\"), 3) }}"),
+        &format!("{declaration}f() {{ _ := write(3, Ptr<u8>.(\"abc\"), 3) }}"),
         Err(RunError::NotSupported(
-            "writing to anything but the standard output",
+            "writing to anything but the console",
         )),
     );
 }
@@ -663,7 +655,7 @@ fn a_program_that_is_wrong_is_rejected_by_its_fault() {
         let (compiler, _) = compiled_for(Target::default(), &[("<crate>/src/main.sol", source)]);
         compiler.faults().to_vec()
     }
-    let found = faults("pub main() { printInt(missing) }");
+    let found = faults("pub main() { println(missing) }");
     assert!(
         matches!(&found[..], [CompileFault::Lower(fault)]
             if fault.kind().tag() == LowerFaultTag::UnknownName),
@@ -675,7 +667,7 @@ fn a_program_that_is_wrong_is_rejected_by_its_fault() {
             if fault.kind().tag() == TypeFaultTag::MismatchedOperands),
         "{found:?}"
     );
-    let found = faults("pub main() { printInt() }");
+    let found = faults("f(a int) {}\npub main() { f() }");
     assert!(
         matches!(&found[..], [CompileFault::Type(fault)]
             if fault.kind().tag() == TypeFaultTag::MissingArgument),
@@ -786,7 +778,7 @@ fn an_endless_loop_ends_the_run_at_the_step_limit() {
     );
     let compiler = compiler.with_step_limit(1_000);
     assert_eq!(
-        compiler.run_main(krate, &mut Vec::new()),
+        compiler.run_main(krate, &mut Vec::new(), &mut Vec::new()),
         Some(Err(RunError::StepLimit))
     );
 }

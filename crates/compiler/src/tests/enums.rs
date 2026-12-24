@@ -249,3 +249,19 @@ fn a_dot_variant_needs_an_enum_that_is_expected() {
     assert_faults(&shape("g() { s Shape := .Square }"), &["UnknownItem"]);
     assert_faults(&shape("g() { s Shape := .Circle() }"), &["MissingArgument"]);
 }
+
+#[test]
+fn a_variant_with_a_none_payload_is_written_without_it() {
+    // GRAMMAR 5.1
+    returns(
+        "g(ok bool) Res<none, int> => if ok { .Ok } else { .Err(7) }
+f() int => match g(true) {
+    .Ok(_) => 1,
+    .Err(code) => code,
+} * 10 + match g(false) {
+    .Ok(_) => 1,
+    .Err(code) => code,
+}",
+        Value::Int(17),
+    );
+}

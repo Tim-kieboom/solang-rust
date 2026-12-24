@@ -372,6 +372,16 @@ where
         if r#type == TypeId::ERROR {
             return true;
         }
+        // `println` takes a reference as it takes the value (docs/PRELUDE.md 4)
+        if let Type::Reference {
+            mutable: ast::Mutable::Immut,
+            inner,
+        } = *self.thir.types().get(r#type)
+            && Some(r#trait) == self.language.display
+            && self.satisfies(inner, r#trait)
+        {
+            return true;
+        }
         if let Type::Dyn { r#trait: of, .. } = self.thir.types().get(r#type) {
             let of = *of;
             if self.with_supertraits(&[of]).contains(&r#trait) {
