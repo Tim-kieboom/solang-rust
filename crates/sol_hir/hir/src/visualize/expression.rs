@@ -224,9 +224,9 @@ impl Visualizer<'_> {
             }
             ExpressionKind::FromGenerator { r#type, generator } => {
                 self.cast_type(r#type);
-                self.write(".[");
+                // the generator prints its own brackets
+                self.write(".");
                 self.expression(*generator);
-                self.write("]");
             }
             ExpressionKind::Closure(closure) => self.closure(closure),
             ExpressionKind::Generator { source, item } => {

@@ -19,7 +19,7 @@ Each slice ends with a running program and tests. The parser grows when a slice 
 ### Slice 1: fizzbuzz
 - [ ] **Lowering, what is left** (every package item is lowered, see `crates/sol_hir/lowering`): types, traits and impls declared inside a body, and generic nested functions (both report `NotYetLowered`), the legacy `Data{..}` and `union`, a `ShadowedName` for a local that hides a function or constant of the package, parameter types of closures, destructuring package constants, `invariant` and `law` (GRAMMAR 10, proposals: they report `NotYetLowered`).
 - [ ] **`std` stubs, what is left:** the prelude names types, traits and functions only, with placeholder bodies; container and text methods (`Map.insert`, `str.len`, ..) come when typeck needs them. `Dir`, `IoFault` (GRAMMAR 11), `Gen`, `Arbitrary` (GRAMMAR 12) and gol's `Sync<T>` and `Sol` are left out.
-- [ ] Typeck for non-generic code: builtin operators, literal defaults
+- [ ] Typeck for non-generic code: builtin operators, literal defaults; `UntypedGenerator` and `UntypedEmptyArray` (GRAMMAR 5.7, nothing reports them yet)
 - [ ] Lower to MIR, layout
 - [ ] The interpreter with the `write` host function; prelude `println` and `printInt` in sol; builtin `Ptr<u8>`
 - [ ] `extern "C"` blocks in the parser
