@@ -87,14 +87,12 @@ where
         };
         match &item.kind {
             ItemKind::Struct(_) | ItemKind::Enum(_) => self.thir.intern(Type::Named(def)),
-            ItemKind::Alias(alias) => {
-                let distinct = alias.alias == AliasKind::Distinct;
-                match self.alias_target(def, span) {
-                    TypeId::ERROR => TypeId::ERROR,
-                    _ if distinct => self.thir.intern(Type::Named(def)),
-                    target => target,
-                }
+            // nominal: naming it does not ask what it holds, which may be itself; its faults are reported where
+            // it is declared
+            ItemKind::Alias(alias) if alias.alias == AliasKind::Distinct => {
+                self.thir.intern(Type::Named(def))
             }
+            ItemKind::Alias(_) => self.alias_target(def, span),
             ItemKind::Error => TypeId::ERROR,
             ItemKind::Trait(_) => self.unsupported_type("a trait as a type", span),
             ItemKind::Function(_) | ItemKind::Implementation(_) | ItemKind::Global(_) => {
@@ -120,7 +118,7 @@ where
             return TypeId::ERROR;
         };
 
-        // a `distinct` type is nominal, so it may hold itself behind a reference without a cycle here
+        // only a plain alias can be a cycle: see `named` for a `distinct` type
         if alias.alias == AliasKind::Alias {
             self.aliases.insert(def, AliasState::Resolving);
         }

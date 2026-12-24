@@ -236,3 +236,18 @@ fn an_alias_that_names_itself_ends() {
     );
     assert!(text.contains("f(x <error>) none"), "{text}");
 }
+
+#[test]
+fn a_distinct_type_may_name_itself() {
+    // a `distinct` type is nominal, so naming it does not ask what it holds; what that does to its size is
+    // for layout to say
+    for source in [
+        "type List := distinct (&List, u8)\nf(l List) {}",
+        "type Nest := distinct (Nest, u8)",
+        "type List := distinct (&Next, u8)\ntype Next := List",
+        "type Next := List\ntype List := distinct (&Next, u8)",
+    ] {
+        let (_, tags, _) = typed(source);
+        assert!(tags.is_empty(), "{tags:?}\n{source}");
+    }
+}
