@@ -97,12 +97,8 @@ fn a_member_named_like_a_package_is_no_clash() {
     fixture.package("src/net");
     let file = fixture.file("src/main.sol");
     let owner = fixture.define(definition(DefKind::Struct, "Socket", root, file));
-    fixture
-        .builder
-        .define_member(owner, definition(DefKind::Method, "net", root, file));
-    fixture
-        .builder
-        .define_member(owner, definition(DefKind::Field, "net", root, file));
+    fixture.member(owner, definition(DefKind::Method, "net", root, file));
+    fixture.member(owner, definition(DefKind::Field, "net", root, file));
     let (_, faults) = fixture.finish();
 
     assert!(faults.is_empty(), "{faults:?}");

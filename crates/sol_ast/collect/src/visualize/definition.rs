@@ -136,13 +136,13 @@ pub(super) fn is_nested(map: &DefMap, definition: &Definition) -> bool {
 /// The type a member is written for, as the path has it: `Counter` for `app.Counter::reset`, `u8` for a method
 /// that no type claimed. Empty for an impl block outside any type.
 fn receiver(definition: &Definition) -> String {
-    let segments = &definition.path.segments;
+    let segments = &definition.path.segments();
     match segments
         .len()
         .checked_sub(2)
         .and_then(|at| segments.get(at))
     {
-        Some(segment) if segment.kind != SegmentKind::Package => segment.name.to_string(),
+        Some(segment) if segment.kind() != SegmentKind::Package => segment.name().to_string(),
         _ => String::new(),
     }
 }

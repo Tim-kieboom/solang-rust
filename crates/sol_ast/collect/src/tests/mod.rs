@@ -44,7 +44,28 @@ impl Fixture {
     }
 
     pub(crate) fn define(&mut self, new: NewDefinition) -> DefId {
-        self.builder.define(new)
+        self.builder.define(new.into_item().expect("an item kind"))
+    }
+
+    pub(crate) fn member(&mut self, parent: DefId, new: NewDefinition) -> DefId {
+        self.builder
+            .define_member(parent, new.into_member().expect("a member kind"))
+    }
+
+    /// An impl block for a type of `parent`, or free in the package.
+    pub(crate) fn impl_block(
+        &mut self,
+        parent: Option<DefId>,
+        package: PackageIndex,
+        file: FileId,
+    ) -> DefId {
+        let target = crate::ImplTarget {
+            receiver: ast::TypeNode::Custom(SharedStr::new("T")),
+            receiver_text: SharedStr::new("T"),
+            traits: vec![],
+        };
+        let new = definition(DefKind::Impl, "", package, file).with_kind(());
+        self.builder.define_impl(parent, new, target)
     }
 
     pub(crate) fn finish(self) -> (DefMap, Vec<crate::CollectFault>) {

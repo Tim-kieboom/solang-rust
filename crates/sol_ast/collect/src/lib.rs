@@ -20,7 +20,7 @@ pub mod visualize;
 mod walk;
 
 pub use builder::DefMapBuilder;
-pub use definition::{DefId, DefKind, Definition, Namespace, NewDefinition};
+pub use definition::{DefId, DefKind, Definition, ItemKind, MemberKind, Namespace, NewDefinition};
 pub use fault::{ClashingDeclaration, CollectFault, CollectFaultKind, CollectFaultTag};
 pub use map::{
     AliasTarget, DefMap, ImplTarget, ImportRecord, Package, PackageIndex, UnattachedMember, Viewer,

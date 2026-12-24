@@ -14,7 +14,7 @@ mod shadowing;
 mod visualize;
 
 use ast::{AstContext, Crate, CrateId, Visibility};
-use collect::{DefId, DefKind, DefMapBuilder, NewDefinition, PackageIndex, Viewer};
+use collect::{DefId, DefMapBuilder, ItemKind, MemberKind, NewDefinition, PackageIndex, Viewer};
 use utils::span::SourceMap;
 use utils::{
     collections::shared_str::SharedStr,
@@ -69,21 +69,21 @@ impl World {
         let tests = builder.package("tests".as_ref());
 
         let area = builder.define(item(
-            DefKind::Function,
+            ItemKind::Function,
             "area",
             shapes,
             shapes_a,
             Visibility::Pub,
         ));
         let hidden = builder.define(item(
-            DefKind::Function,
+            ItemKind::Function,
             "hidden",
             shapes,
             shapes_a,
             Visibility::Private,
         ));
         let internal = builder.define(item(
-            DefKind::Function,
+            ItemKind::Function,
             "internal",
             shapes,
             shapes_a,
@@ -91,7 +91,7 @@ impl World {
         ));
 
         let shape = builder.define(item(
-            DefKind::Enum,
+            ItemKind::Enum,
             "Shape",
             shapes,
             shapes_a,
@@ -100,7 +100,7 @@ impl World {
         let circle = builder.define_member(
             shape,
             item(
-                DefKind::Variant,
+                MemberKind::Variant,
                 "Circle",
                 shapes,
                 shapes_a,
@@ -110,7 +110,7 @@ impl World {
         builder.define_member(
             shape,
             item(
-                DefKind::Variant,
+                MemberKind::Variant,
                 "Square",
                 shapes,
                 shapes_a,
@@ -120,7 +120,7 @@ impl World {
         let describe = builder.define_member(
             shape,
             item(
-                DefKind::Method,
+                MemberKind::Method,
                 "describe",
                 shapes,
                 shapes_a,
@@ -129,7 +129,7 @@ impl World {
         );
 
         let vec2 = builder.define(item(
-            DefKind::Struct,
+            ItemKind::Struct,
             "Vec2",
             shapes,
             shapes_b,
@@ -137,18 +137,18 @@ impl World {
         ));
         builder.define_member(
             vec2,
-            item(DefKind::Field, "size", shapes, shapes_b, Visibility::Pub),
+            item(MemberKind::Field, "size", shapes, shapes_b, Visibility::Pub),
         );
 
         let point_type = builder.define(item(
-            DefKind::Struct,
+            ItemKind::Struct,
             "Point",
             shapes,
             shapes_b,
             Visibility::Pub,
         ));
         let point_function = builder.define(item(
-            DefKind::Function,
+            ItemKind::Function,
             "Point",
             shapes,
             shapes_b,
@@ -156,7 +156,7 @@ impl World {
         ));
 
         let config = builder.define(item(
-            DefKind::Struct,
+            ItemKind::Struct,
             "Config",
             shapes,
             shapes_b,
@@ -164,18 +164,18 @@ impl World {
         ));
         let config_new = builder.define_member(
             config,
-            item(DefKind::Method, "new", shapes, shapes_b, Visibility::Pub),
+            item(MemberKind::Method, "new", shapes, shapes_b, Visibility::Pub),
         );
 
         let connect = builder.define(item(
-            DefKind::Function,
+            ItemKind::Function,
             "connect",
             net,
             net_file,
             Visibility::Pub,
         ));
         let test_helper = builder.define(item(
-            DefKind::Function,
+            ItemKind::Function,
             "helper",
             tests,
             tests_file,
@@ -189,14 +189,14 @@ impl World {
         builder.package("src".as_ref());
         let prelude = builder.package("src/prelude".as_ref());
         let max = builder.define(item(
-            DefKind::Function,
+            ItemKind::Function,
             "max",
             prelude,
             std_file,
             Visibility::Pub,
         ));
         builder.define(item(
-            DefKind::Function,
+            ItemKind::Function,
             "internal",
             prelude,
             std_file,
@@ -260,13 +260,13 @@ impl World {
     }
 }
 
-fn item(
-    kind: DefKind,
+fn item<K>(
+    kind: K,
     name: &str,
     package: PackageIndex,
     file: FileId,
     visibility: Visibility,
-) -> NewDefinition {
+) -> NewDefinition<K> {
     NewDefinition {
         kind,
         name: SharedStr::new(name),

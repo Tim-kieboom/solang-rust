@@ -30,8 +30,19 @@ impl Display for Namespace {
 /// over the same input.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct DefId {
-    pub krate: CrateId,
-    pub index: u32,
+    pub(crate) krate: CrateId,
+    pub(crate) index: u32,
+}
+
+impl DefId {
+    pub fn krate(&self) -> CrateId {
+        self.krate
+    }
+
+    /// The place of the definition in the order the builder was given them.
+    pub fn index(&self) -> u32 {
+        self.index
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -111,16 +122,131 @@ impl DefKind {
     }
 }
 
-/// What the parser's tree says about a definition, before it has an id.
+/// The kinds of definition that stand in a package, in the type or the value namespace.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ItemKind {
+    Struct,
+    Union,
+    Enum,
+    Trait,
+    TypeAlias,
+    Function,
+    Constant,
+    Global,
+}
+
+impl ItemKind {
+    pub fn namespace(self) -> Namespace {
+        match self {
+            Self::Struct | Self::Union | Self::Enum | Self::Trait | Self::TypeAlias => {
+                Namespace::Type
+            }
+            Self::Function | Self::Constant | Self::Global => Namespace::Value,
+        }
+    }
+}
+
+impl From<ItemKind> for DefKind {
+    fn from(kind: ItemKind) -> Self {
+        match kind {
+            ItemKind::Struct => Self::Struct,
+            ItemKind::Union => Self::Union,
+            ItemKind::Enum => Self::Enum,
+            ItemKind::Trait => Self::Trait,
+            ItemKind::TypeAlias => Self::TypeAlias,
+            ItemKind::Function => Self::Function,
+            ItemKind::Constant => Self::Constant,
+            ItemKind::Global => Self::Global,
+        }
+    }
+}
+
+/// The kinds of definition that belong to another definition and are in no namespace.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum MemberKind {
+    Method,
+    /// `Type::This.(x int)`: a cast of a type (GRAMMAR 2.4).
+    Cast,
+    TraitMethod,
+    AssociatedType,
+    Field,
+    Variant,
+    /// A method of an `impl` block.
+    ImplMethod,
+}
+
+impl From<MemberKind> for DefKind {
+    fn from(kind: MemberKind) -> Self {
+        match kind {
+            MemberKind::Method => Self::Method,
+            MemberKind::Cast => Self::Cast,
+            MemberKind::TraitMethod => Self::TraitMethod,
+            MemberKind::AssociatedType => Self::AssociatedType,
+            MemberKind::Field => Self::Field,
+            MemberKind::Variant => Self::Variant,
+            MemberKind::ImplMethod => Self::ImplMethod,
+        }
+    }
+}
+
+/// What the parser's tree says about a definition, before it has an id. `K` is the kind the builder method wants:
+/// [`ItemKind`], [`MemberKind`], or `()` where the method fixes the kind itself (an alias, an impl block).
 #[derive(Debug, Clone)]
-pub struct NewDefinition {
-    pub kind: DefKind,
+pub struct NewDefinition<K = DefKind> {
+    pub kind: K,
     /// Empty for an impl block.
     pub name: SharedStr,
     pub visibility: Visibility,
     pub package: PackageIndex,
     pub file: FileId,
     pub span: Span,
+}
+
+impl<K> NewDefinition<K> {
+    /// The same definition with another kind.
+    pub fn with_kind<L>(self, kind: L) -> NewDefinition<L> {
+        NewDefinition {
+            kind,
+            name: self.name,
+            visibility: self.visibility,
+            package: self.package,
+            file: self.file,
+            span: self.span,
+        }
+    }
+}
+
+impl NewDefinition<DefKind> {
+    /// As an item, when its kind is one.
+    pub fn into_item(self) -> Option<NewDefinition<ItemKind>> {
+        let kind = match self.kind {
+            DefKind::Struct => ItemKind::Struct,
+            DefKind::Union => ItemKind::Union,
+            DefKind::Enum => ItemKind::Enum,
+            DefKind::Trait => ItemKind::Trait,
+            DefKind::TypeAlias => ItemKind::TypeAlias,
+            DefKind::Function => ItemKind::Function,
+            DefKind::Constant => ItemKind::Constant,
+            DefKind::Global => ItemKind::Global,
+            _ => return None,
+        };
+        Some(self.with_kind(kind))
+    }
+
+    /// As a member, when its kind is one.
+    pub fn into_member(self) -> Option<NewDefinition<MemberKind>> {
+        let kind = match self.kind {
+            DefKind::Method => MemberKind::Method,
+            DefKind::Cast => MemberKind::Cast,
+            DefKind::TraitMethod => MemberKind::TraitMethod,
+            DefKind::AssociatedType => MemberKind::AssociatedType,
+            DefKind::Field => MemberKind::Field,
+            DefKind::Variant => MemberKind::Variant,
+            DefKind::ImplMethod => MemberKind::ImplMethod,
+            _ => return None,
+        };
+        Some(self.with_kind(kind))
+    }
 }
 
 #[derive(Debug, Clone)]

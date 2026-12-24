@@ -97,7 +97,7 @@ impl<'a> Printer<'a> {
 
         for record in &map.imports {
             if record.package == package && record.file == file {
-                write_import(&mut self.writer, &record.import);
+                write_import(&mut self.writer, record.import());
                 self.newline();
             }
         }

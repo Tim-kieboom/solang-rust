@@ -46,6 +46,6 @@ impl Crates {
 
     /// The definition of an id of any crate.
     pub fn definition(&self, id: DefId) -> Option<&Definition> {
-        self.get(id.krate)?.definition(id)
+        self.get(id.krate())?.definition(id)
     }
 }

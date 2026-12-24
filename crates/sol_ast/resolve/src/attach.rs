@@ -117,7 +117,7 @@ impl<'crates> Resolver<'crates> {
             .zip(standard_attached);
 
         for unattached in map.unattached() {
-            let Some(definition) = map.definition(unattached.id) else {
+            let Some(definition) = map.definition(unattached.id()) else {
                 continue;
             };
             match self.attach_one(map, definition, unattached) {
@@ -177,7 +177,7 @@ impl<'crates> Resolver<'crates> {
         owner: &Owner,
     ) -> Vec<&'map Definition> {
         let own = match owner {
-            Owner::Definition(id) if id.krate == standard.krate() => standard.members_of(*id),
+            Owner::Definition(id) if id.krate() == standard.krate() => standard.members_of(*id),
             _ => &[],
         };
         own.iter()
@@ -198,7 +198,7 @@ impl<'crates> Resolver<'crates> {
             owner,
             label,
             own_type,
-        } = self.owner_of(map, definition, &unattached.receiver)?;
+        } = self.owner_of(map, definition, unattached.receiver())?;
 
         let may_extend = own_type
             || &**map.crate_name() == STANDARD_CRATE
@@ -215,7 +215,7 @@ impl<'crates> Resolver<'crates> {
 
         Ok((
             Attachment {
-                member: unattached.id,
+                member: unattached.id(),
                 owner,
             },
             label,
@@ -308,27 +308,27 @@ impl<'crates> Resolver<'crates> {
         if found.kind() == DefKind::TypeAlias
             && let Some(target) = self
                 .crates
-                .get(id.krate)
+                .get(id.krate())
                 .and_then(|map| map.alias_target(id))
-            && !target.distinct
-            && !matches!(target.ty, TypeNode::Array { .. })
+            && !target.is_distinct()
+            && !matches!(target.ty(), TypeNode::Array { .. })
         {
             if depth >= MAX_ALIAS_DEPTH {
                 return Err(unresolved());
             }
-            let map = self.crates.get(id.krate).ok_or_else(unresolved)?;
+            let map = self.crates.get(id.krate()).ok_or_else(unresolved)?;
             let alias_home = Home {
                 map,
                 package: found.package(),
                 file: found.file(),
             };
-            return self.owner_in(member_krate, definition, alias_home, &target.ty, depth + 1);
+            return self.owner_in(member_krate, definition, alias_home, target.ty(), depth + 1);
         }
 
         Ok(Receiver {
             owner: Owner::Definition(id),
             label: found.name().to_string(),
-            own_type: id.krate == member_krate,
+            own_type: id.krate() == member_krate,
         })
     }
 }
@@ -355,13 +355,13 @@ const MAX_ALIAS_DEPTH: usize = 16;
 
 /// The receiver of a member as its path has it: `[]u8` for `app.[]u8::head`.
 fn receiver_text(definition: &Definition) -> Option<String> {
-    let segments = &definition.path().segments;
+    let segments = &definition.path().segments();
     segments
         .len()
         .checked_sub(2)
         .and_then(|at| segments.get(at))
-        .filter(|segment| segment.kind != SegmentKind::Package)
-        .map(|segment| segment.name.to_string())
+        .filter(|segment| segment.kind() != SegmentKind::Package)
+        .map(|segment| segment.name().to_string())
         .filter(|text| !text.is_empty())
 }
 
@@ -379,7 +379,7 @@ fn earlier_member<'map>(
     }
 
     let own: &[DefId] = match owner {
-        Owner::Definition(id) if id.krate == map.krate() => map.members_of(*id),
+        Owner::Definition(id) if id.krate() == map.krate() => map.members_of(*id),
         _ => &[],
     };
     own.iter()

@@ -17,8 +17,8 @@ use utils::{
 use vocab::Ident;
 
 use crate::{
-    CollectFault, DefId, DefKind, DefMap, DefMapBuilder, ImplTarget, Namespace, NewDefinition,
-    PackageIndex,
+    CollectFault, DefId, DefMap, DefMapBuilder, ImplTarget, ItemKind, MemberKind, Namespace,
+    NewDefinition, PackageIndex,
 };
 
 /// A parsed file and the package folder it is in (relative to the crate folder: `src`, `src/net`, `tests`).
@@ -93,9 +93,9 @@ impl Walker<'_> {
                 StatementKind::Function(id) => self.function(*id, at),
                 StatementKind::Declare(declare) => {
                     let kind = if declare.pattern.modifier == TypeModifier::Comptime {
-                        DefKind::Constant
+                        ItemKind::Constant
                     } else {
-                        DefKind::Global
+                        ItemKind::Global
                     };
                     for name in bound_names(&declare.pattern) {
                         self.item(kind, &name, declare.visibility, at.with_span(name.span));
@@ -103,19 +103,25 @@ impl Walker<'_> {
                 }
                 StatementKind::Struct(declaration) => {
                     let parent = self.item(
-                        DefKind::Struct,
+                        ItemKind::Struct,
                         &declaration.name,
                         declaration.visibility,
                         at,
                     );
                     for field in declaration.fields.iter() {
                         let place = at.with_span(field.name.span);
-                        self.member(parent, DefKind::Field, &field.name, field.visibility, place);
+                        self.member(
+                            parent,
+                            MemberKind::Field,
+                            &field.name,
+                            field.visibility,
+                            place,
+                        );
                     }
                 }
                 StatementKind::Union(declaration) => {
                     let parent = self.item(
-                        DefKind::Union,
+                        ItemKind::Union,
                         &declaration.name,
                         declaration.visibility,
                         at,
@@ -123,16 +129,32 @@ impl Walker<'_> {
                     for variant in declaration.variants.iter() {
                         let place = at.with_span(variant.name.span);
                         let visibility = declaration.visibility;
-                        self.member(parent, DefKind::Variant, &variant.name, visibility, place);
+                        self.member(
+                            parent,
+                            MemberKind::Variant,
+                            &variant.name,
+                            visibility,
+                            place,
+                        );
                     }
                 }
                 StatementKind::Enum(declaration) => {
-                    let parent =
-                        self.item(DefKind::Enum, &declaration.name, declaration.visibility, at);
+                    let parent = self.item(
+                        ItemKind::Enum,
+                        &declaration.name,
+                        declaration.visibility,
+                        at,
+                    );
                     for variant in declaration.variants.iter() {
                         let place = at.with_span(variant.name.span);
                         let visibility = declaration.visibility;
-                        self.member(parent, DefKind::Variant, &variant.name, visibility, place);
+                        self.member(
+                            parent,
+                            MemberKind::Variant,
+                            &variant.name,
+                            visibility,
+                            place,
+                        );
                     }
                 }
                 // an impl block hangs on the type it is for, which the first pass has to define first
@@ -141,21 +163,16 @@ impl Walker<'_> {
                     declaration: declaration.clone(),
                 }),
                 StatementKind::TypeAlias(declaration) => {
-                    let id = self.item(
-                        DefKind::TypeAlias,
-                        &declaration.name,
-                        declaration.visibility,
-                        at,
-                    );
-                    self.builder.define_alias_target(
-                        id,
+                    let definition = at.definition((), &declaration.name, declaration.visibility);
+                    self.builder.define_alias(
+                        definition,
                         declaration.ty.clone(),
                         declaration.alias.is_distinct(),
                     );
                 }
                 StatementKind::Trait(declaration) => {
                     let parent = self.item(
-                        DefKind::Trait,
+                        ItemKind::Trait,
                         &declaration.name,
                         declaration.visibility,
                         at,
@@ -164,7 +181,7 @@ impl Walker<'_> {
                         let name = &method.signature.name;
                         let place = at.with_span(name.span);
                         let visibility = declaration.visibility;
-                        self.member(parent, DefKind::TraitMethod, name, visibility, place);
+                        self.member(parent, MemberKind::TraitMethod, name, visibility, place);
                     }
                 }
                 // imports are in `File::imports`; the rest cannot stand in a package
@@ -186,7 +203,7 @@ impl Walker<'_> {
             FunctionKind::Normal => {
                 let place = at.with_span(signature.span);
                 self.item(
-                    DefKind::Function,
+                    ItemKind::Function,
                     &signature.name,
                     signature.visibility,
                     place,
@@ -202,14 +219,14 @@ impl Walker<'_> {
         }
     }
 
-    fn item(&mut self, kind: DefKind, name: &Ident, visibility: Visibility, at: Place) -> DefId {
+    fn item(&mut self, kind: ItemKind, name: &Ident, visibility: Visibility, at: Place) -> DefId {
         self.builder.define(at.definition(kind, name, visibility))
     }
 
     fn member(
         &mut self,
         parent: DefId,
-        kind: DefKind,
+        kind: MemberKind,
         name: &Ident,
         visibility: Visibility,
         at: Place,
@@ -224,8 +241,8 @@ impl Walker<'_> {
         for pending in std::mem::take(&mut self.methods) {
             let signature = &pending.signature;
             let (receiver, kind) = match &signature.kind {
-                FunctionKind::Method { ty, .. } => (ty, DefKind::Method),
-                FunctionKind::Cast { ty } => (ty, DefKind::Cast),
+                FunctionKind::Method { ty, .. } => (ty, MemberKind::Method),
+                FunctionKind::Cast { ty } => (ty, MemberKind::Cast),
                 FunctionKind::Normal => continue,
             };
 
@@ -273,22 +290,19 @@ impl Walker<'_> {
             });
 
             let definition = NewDefinition {
-                kind: DefKind::Impl,
+                kind: (),
                 name: SharedStr::new(""),
                 visibility: Visibility::default(),
                 package: place.package,
                 file: place.file,
                 span: place.span,
             };
-            let id = self.builder.define_impl(owner, definition);
-            self.builder.define_impl_target(
-                id,
-                ImplTarget {
-                    receiver: receiver.clone(),
-                    receiver_text: SharedStr::new(&receiver_text(self.krate, receiver)),
-                    traits: declaration.traits.to_vec(),
-                },
-            );
+            let target = ImplTarget {
+                receiver: receiver.clone(),
+                receiver_text: SharedStr::new(&receiver_text(self.krate, receiver)),
+                traits: declaration.traits.to_vec(),
+            };
+            let id = self.builder.define_impl(owner, definition, target);
 
             for member in declaration.members.iter() {
                 let Ok(statement) = self.krate.statements().get(*member) else {
@@ -303,15 +317,18 @@ impl Walker<'_> {
 
                 let signature = &function.signature;
                 let at = place.with_span(signature.span);
-                let method =
-                    at.definition(DefKind::ImplMethod, &signature.name, signature.visibility);
+                let method = at.definition(
+                    MemberKind::ImplMethod,
+                    &signature.name,
+                    signature.visibility,
+                );
                 self.builder.define_member(id, method);
             }
 
             for associated in declaration.associated_types.iter() {
                 let at = place.with_span(associated.name.span);
                 let definition = at.definition(
-                    DefKind::AssociatedType,
+                    MemberKind::AssociatedType,
                     &associated.name,
                     Visibility::default(),
                 );
@@ -334,7 +351,7 @@ impl Place {
         Self { span, ..self }
     }
 
-    fn definition(self, kind: DefKind, name: &Ident, visibility: Visibility) -> NewDefinition {
+    fn definition<K>(self, kind: K, name: &Ident, visibility: Visibility) -> NewDefinition<K> {
         NewDefinition {
             kind,
             name: name.str.clone(),

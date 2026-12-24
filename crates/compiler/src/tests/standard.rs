@@ -93,7 +93,7 @@ fn a_name_of_the_prelude_is_in_the_scope_of_the_crate_that_is_compiled() {
         panic!("max is not found: {found:?}");
     };
     let standard = compiler.crates().by_name("std").expect("std");
-    assert_eq!(id.krate, standard.krate());
+    assert_eq!(id.krate(), standard.krate());
 }
 
 #[test]
@@ -154,7 +154,7 @@ fn the_comparison_traits_are_in_the_prelude() {
             panic!("{name} is not found: {found:?}");
         };
         let standard = compiler.crates().by_name("std").expect("std");
-        assert_eq!(id.krate, standard.krate());
+        assert_eq!(id.krate(), standard.krate());
     }
 }
 

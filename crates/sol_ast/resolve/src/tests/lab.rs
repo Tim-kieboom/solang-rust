@@ -47,8 +47,8 @@ impl Lab {
         file: FileId,
         visibility: Visibility,
     ) -> DefId {
-        self.builder
-            .define(new_definition(kind, name, package, file, visibility))
+        let new = new_definition(kind, name, package, file, visibility);
+        self.builder.define(new.into_item().expect("an item kind"))
     }
 
     pub(crate) fn member(
@@ -59,10 +59,9 @@ impl Lab {
         package: PackageIndex,
         file: FileId,
     ) -> DefId {
-        self.builder.define_member(
-            parent,
-            new_definition(kind, name, package, file, Visibility::Pub),
-        )
+        let new = new_definition(kind, name, package, file, Visibility::Pub);
+        self.builder
+            .define_member(parent, new.into_member().expect("a member kind"))
     }
 
     /// A method or cast whose receiver is no type of its own package, written as `text`.
@@ -80,7 +79,9 @@ impl Lab {
         self.builder.define_unattached_member(
             SharedStr::new(text),
             receiver,
-            new_definition(kind, name, package, file, visibility),
+            new_definition(kind, name, package, file, visibility)
+                .into_member()
+                .expect("a member kind"),
         )
     }
 
@@ -94,9 +95,9 @@ impl Lab {
         file: FileId,
         visibility: Visibility,
     ) -> DefId {
-        let id = self.define(DefKind::TypeAlias, name, package, file, visibility);
-        self.builder.define_alias_target(id, target, distinct);
-        id
+        let new = new_definition(DefKind::TypeAlias, name, package, file, visibility);
+        self.builder
+            .define_alias(new.with_kind(()), target, distinct)
     }
 
     pub(crate) fn import(&mut self, package: PackageIndex, file: FileId, import: Import) {

@@ -18,12 +18,26 @@ pub enum SegmentKind {
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct DefPathSegment {
-    pub kind: SegmentKind,
+    kind: SegmentKind,
     /// Empty for an impl block.
-    pub name: SharedStr,
+    name: SharedStr,
     /// 0 for the first definition with this path, 1 for the next one, and so on. It keeps two impl blocks of a
     /// type, and two definitions of one name (a fault, but still two definitions), apart.
-    pub disambiguator: u32,
+    disambiguator: u32,
+}
+
+impl DefPathSegment {
+    pub fn kind(&self) -> SegmentKind {
+        self.kind
+    }
+
+    pub fn name(&self) -> &SharedStr {
+        &self.name
+    }
+
+    pub fn disambiguator(&self) -> u32 {
+        self.disambiguator
+    }
 }
 
 /// The name of a definition that does not depend on the order of the files: the crate, the package folders and
@@ -32,11 +46,19 @@ pub struct DefPathSegment {
 /// It is written the way GRAMMAR writes paths: `app.net.Client::connect`, `app.net.Client::{impl#0}`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct DefPath {
-    pub krate: SharedStr,
-    pub segments: Vec<DefPathSegment>,
+    krate: SharedStr,
+    segments: Vec<DefPathSegment>,
 }
 
 impl DefPath {
+    pub fn krate(&self) -> &SharedStr {
+        &self.krate
+    }
+
+    pub fn segments(&self) -> &[DefPathSegment] {
+        &self.segments
+    }
+
     pub fn new(krate: SharedStr) -> Self {
         Self {
             krate,

@@ -55,13 +55,13 @@ fn a_resolution_points_at_its_import_record() {
     let map = crates.get(s.krate).expect("crate");
     let files: Vec<_> = resolutions
         .iter()
-        .map(|resolution| resolution.record.record(map).import.span)
+        .map(|resolution| resolution.record.record(map).import().span)
         .collect();
     assert_eq!(
         files,
         map.imports()
             .iter()
-            .map(|r| r.import.span)
+            .map(|r| r.import().span)
             .collect::<Vec<_>>()
     );
 }

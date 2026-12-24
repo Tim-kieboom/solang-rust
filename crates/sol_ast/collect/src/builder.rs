@@ -10,8 +10,8 @@ use vocab::Ident;
 
 use crate::{
     AliasTarget, ClashingDeclaration, CollectFault, CollectFaultKind, DefId, DefKind, DefMap,
-    DefPath, Definition, ImplTarget, ImportRecord, Namespace, NewDefinition, Package, PackageIndex,
-    SegmentKind, UnattachedMember, Viewer, map::NameKey,
+    DefPath, Definition, ImplTarget, ImportRecord, ItemKind, MemberKind, Namespace, NewDefinition,
+    Package, PackageIndex, SegmentKind, UnattachedMember, Viewer, map::NameKey,
 };
 
 /// Builds a [`DefMap`]. The caller defines in the order the ids should have: files sorted, items in source order.
@@ -20,6 +20,8 @@ pub struct DefMapBuilder {
     map: DefMap,
     /// How many definitions already have each path, to number the next one.
     path_counts: HashMap<DefPath, u32>,
+    /// Faults of the builder's own use, see [`CollectFaultKind::Internal`].
+    faults: Vec<CollectFault>,
 }
 
 impl DefMapBuilder {
@@ -40,6 +42,7 @@ impl DefMapBuilder {
                 impl_targets: HashMap::new(),
             },
             path_counts: HashMap::new(),
+            faults: vec![],
         }
     }
 
@@ -59,13 +62,9 @@ impl DefMapBuilder {
         index
     }
 
-    /// An item of a package. Its kind must have a namespace (see [`DefKind::namespace`]).
-    pub fn define(&mut self, new: NewDefinition) -> DefId {
-        let namespace = new
-            .kind
-            .namespace()
-            .expect("define is for items; a member goes through define_member");
-
+    /// An item of a package.
+    pub fn define(&mut self, new: NewDefinition<ItemKind>) -> DefId {
+        let namespace = new.kind.namespace();
         let path = self.package_path(new.package);
         let segment = match namespace {
             crate::Namespace::Type => SegmentKind::Type,
@@ -87,29 +86,25 @@ impl DefMapBuilder {
     /// A member of `parent`: a field, a variant, a method, a trait method or an associated type. It may be in
     /// another file, or another package, than its parent: a method block can be written next to the code that
     /// needs it (GRAMMAR 2.3).
-    pub fn define_member(&mut self, parent: DefId, new: NewDefinition) -> DefId {
-        assert!(new.kind.is_member(), "{:?} is not a member", new.kind);
-        let path = self
-            .path_of(parent)
-            .child(SegmentKind::Member(new.kind), new.name.clone());
+    ///
+    /// A `parent` that is not a definition of this map is a fault ([`CollectFaultKind::Internal`]), and the member
+    /// is then defined without an owner.
+    pub fn define_member(&mut self, parent: DefId, new: NewDefinition<MemberKind>) -> DefId {
+        let Some(parent_path) = self.path_of(parent) else {
+            return self.orphan_member(parent, new);
+        };
+
+        let path = parent_path.child(SegmentKind::Member(new.kind.into()), new.name.clone());
         let id = self.push(new, Some(parent), path);
         self.map.members.entry(parent).or_default().push(id);
         id
     }
 
-    /// What the `type` declaration `alias` names (see [`AliasTarget`]).
-    pub fn define_alias_target(&mut self, alias: DefId, ty: TypeNode, distinct: bool) {
-        assert_eq!(
-            self.map.definitions[alias.index as usize].kind,
-            DefKind::TypeAlias
-        );
-        self.map.aliases.insert(alias, AliasTarget { ty, distinct });
-    }
-
-    /// What the impl block `id` is for (see [`ImplTarget`]).
-    pub fn define_impl_target(&mut self, id: DefId, target: ImplTarget) {
-        assert_eq!(self.map.definitions[id.index as usize].kind, DefKind::Impl);
-        self.map.impl_targets.insert(id, target);
+    /// A `type` declaration, with what it names (see [`AliasTarget`]). An item of the type namespace.
+    pub fn define_alias(&mut self, new: NewDefinition<()>, ty: TypeNode, distinct: bool) -> DefId {
+        let id = self.define(new.with_kind(ItemKind::TypeAlias));
+        self.map.aliases.insert(id, AliasTarget { ty, distinct });
+        id
     }
 
     /// The items called `name` in `package` that a viewer in `file` can see, in id order: what a method block
@@ -135,28 +130,38 @@ impl DefMapBuilder {
         &mut self,
         receiver_text: SharedStr,
         receiver: TypeNode,
-        new: NewDefinition,
+        new: NewDefinition<MemberKind>,
     ) -> DefId {
-        assert!(new.kind.is_member(), "{:?} is not a member", new.kind);
         let path = self
             .package_path(new.package)
             .child(SegmentKind::Type, receiver_text)
-            .child(SegmentKind::Member(new.kind), new.name.clone());
+            .child(SegmentKind::Member(new.kind.into()), new.name.clone());
         let id = self.push(new, None, path);
         self.map.unattached.push(UnattachedMember { id, receiver });
         id
     }
 
-    /// An impl block. It has no name and is in no namespace; it is listed in [`DefMap::impls`].
-    pub fn define_impl(&mut self, parent: Option<DefId>, new: NewDefinition) -> DefId {
-        assert_eq!(new.kind, DefKind::Impl, "define_impl is for impl blocks");
-        let base = match parent {
-            Some(parent) => self.path_of(parent),
-            None => self.package_path(new.package),
+    /// An impl block, with what it is for (see [`ImplTarget`]). It has no name and is in no namespace; it is listed
+    /// in [`DefMap::impls`]. An unknown `parent` is a fault, as for [`Self::define_member`].
+    pub fn define_impl(
+        &mut self,
+        parent: Option<DefId>,
+        new: NewDefinition<()>,
+        target: ImplTarget,
+    ) -> DefId {
+        let owner = parent.and_then(|parent| self.path_of(parent).map(|path| (parent, path)));
+        if let (Some(parent), None) = (parent, &owner) {
+            self.unknown_parent(parent);
+        }
+
+        let (parent, base) = match owner {
+            Some((parent, path)) => (Some(parent), path),
+            None => (None, self.package_path(new.package)),
         };
         let path = base.child(SegmentKind::Impl, SharedStr::new(""));
-        let id = self.push(new, parent, path);
+        let id = self.push(new.with_kind(DefKind::Impl), parent, path);
         self.map.impls.push(id);
+        self.map.impl_targets.insert(id, target);
         id
     }
 
@@ -178,14 +183,20 @@ impl DefMapBuilder {
     /// be seen from one file. It is reported at the later definition, whether or not anything uses the name.
     pub fn finish(self) -> (DefMap, Vec<CollectFault>) {
         let map = self.map;
-        let mut faults = duplicate_items(&map);
+        let mut faults = self.faults;
+        faults.extend(duplicate_items(&map));
         faults.extend(duplicate_members(&map));
         faults.extend(package_item_clashes(&map));
         sort_by_position(&mut faults);
         (map, faults)
     }
 
-    fn push(&mut self, new: NewDefinition, parent: Option<DefId>, path: DefPath) -> DefId {
+    fn push<K: Into<DefKind>>(
+        &mut self,
+        new: NewDefinition<K>,
+        parent: Option<DefId>,
+        path: DefPath,
+    ) -> DefId {
         let count = self.path_counts.entry(path.clone()).or_insert(0);
         let path = path.with_last_disambiguator(*count);
         *count += 1;
@@ -196,7 +207,7 @@ impl DefMapBuilder {
         };
         self.map.definitions.push(Definition {
             id,
-            kind: new.kind,
+            kind: new.kind.into(),
             name: new.name,
             visibility: new.visibility,
             package: new.package,
@@ -208,8 +219,28 @@ impl DefMapBuilder {
         id
     }
 
-    fn path_of(&self, id: DefId) -> DefPath {
-        self.map.definitions[id.index as usize].path.clone()
+    /// The path of a definition of this map; `None` for an id that is not one.
+    fn path_of(&self, id: DefId) -> Option<DefPath> {
+        if id.krate != self.map.krate {
+            return None;
+        }
+        let definition = self.map.definitions.get(id.index as usize)?;
+        Some(definition.path.clone())
+    }
+
+    fn unknown_parent(&mut self, parent: DefId) {
+        let text = format!("{parent:?} is not a definition of this map");
+        let fault = CollectFault::new_empty_span(CollectFaultKind::Internal(text.into()));
+        self.faults.push(fault);
+    }
+
+    /// A member whose owner is not known: reported, and defined in its package so that it is not lost.
+    fn orphan_member(&mut self, parent: DefId, new: NewDefinition<MemberKind>) -> DefId {
+        self.unknown_parent(parent);
+        let path = self
+            .package_path(new.package)
+            .child(SegmentKind::Member(new.kind.into()), new.name.clone());
+        self.push(new, None, path)
     }
 
     fn package_path(&self, package: PackageIndex) -> DefPath {

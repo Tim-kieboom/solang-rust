@@ -121,8 +121,8 @@ fn boxed(name: &str) -> Box<str> {
 fn viewer_of(record: &ImportRecord, krate: CrateId) -> Viewer {
     Viewer {
         krate,
-        package: record.package,
-        file: record.file,
+        package: record.package(),
+        file: record.file(),
     }
 }
 
@@ -140,7 +140,7 @@ fn reexport_visible(
 /// The `pub import`s of a package: what it offers other packages.
 fn reexports(map: &DefMap, package: PackageIndex) -> impl Iterator<Item = &ImportRecord> {
     map.imports_in(package)
-        .filter(|record| record.import.visibility != Visibility::Private)
+        .filter(|record| record.import().visibility != Visibility::Private)
 }
 
 pub(crate) struct Lookup<'crates> {
@@ -187,11 +187,11 @@ impl<'crates> Lookup<'crates> {
 
         let records = || {
             map.imports_in(from.package)
-                .filter(|record| record.file == from.file)
+                .filter(|record| record.file() == from.file)
         };
 
         for record in records() {
-            for binding in explicit_bindings(&record.import) {
+            for binding in explicit_bindings(record.import()) {
                 if &*binding.bound.str == name
                     && let Some(res) = self.bind(from, record, &binding, slot)?
                 {
@@ -202,7 +202,7 @@ impl<'crates> Lookup<'crates> {
 
         let mut through_globs: Vec<Res> = vec![];
         for record in records() {
-            if !matches!(record.import.target, ImportTarget::Glob) {
+            if !matches!(record.import().target, ImportTarget::Glob) {
                 continue;
             }
             // a glob that names nothing is reported by `check_imports`; it brings in no names, and no fault here
@@ -354,10 +354,11 @@ impl<'crates> Lookup<'crates> {
         }
 
         for record in reexports(map, package) {
-            let visible = reexport_visible(record.import.visibility, map.krate(), package, viewer);
+            let visible =
+                reexport_visible(record.import().visibility, map.krate(), package, viewer);
             let importer = viewer_of(record, map.krate());
 
-            for binding in explicit_bindings(&record.import) {
+            for binding in explicit_bindings(record.import()) {
                 if &*binding.bound.str != name {
                     continue;
                 }
@@ -432,8 +433,9 @@ impl<'crates> Lookup<'crates> {
     ) -> Vec<(&'crates DefMap, PackageIndex, Viewer)> {
         let mut targets = vec![];
         for record in reexports(map, package) {
-            let visible = reexport_visible(record.import.visibility, map.krate(), package, viewer);
-            if !matches!(record.import.target, ImportTarget::Glob) || !visible {
+            let visible =
+                reexport_visible(record.import().visibility, map.krate(), package, viewer);
+            if !matches!(record.import().target, ImportTarget::Glob) || !visible {
                 continue;
             }
             let importer = viewer_of(record, map.krate());
@@ -455,7 +457,7 @@ impl<'crates> Lookup<'crates> {
         slot: Slot,
     ) -> Result<Option<Res>, ResolveFault> {
         let (map, package) = self.walk_packages(from, record, binding.prefix)?;
-        let span = record.import.span;
+        let span = record.import().span;
 
         let look = |lookup: &mut Self, slot: Slot| -> Result<Found, ResolveFault> {
             let Some(package) = package else {
@@ -514,13 +516,13 @@ impl<'crates> Lookup<'crates> {
                 ResolveFaultKind::UnknownCrate {
                     name: "this crate".into(),
                 },
-                record.import.span,
+                record.import().span,
             )
         })?;
 
-        let (map, mut package) = match &record.import.root {
+        let (map, mut package) = match &record.import().root {
             ImportRoot::Crate => (current, current.root_package()),
-            ImportRoot::Local { .. } => (current, Some(record.package)),
+            ImportRoot::Local { .. } => (current, Some(record.package())),
             ImportRoot::External(name) => {
                 let Some(map) = self.crates.by_name(&name.str) else {
                     let kind = ResolveFaultKind::UnknownCrate {
@@ -577,12 +579,12 @@ impl<'crates> Lookup<'crates> {
         from: &Viewer,
         record: &ImportRecord,
     ) -> Result<(&'crates DefMap, PackageIndex), ResolveFault> {
-        let (map, package) = self.walk_packages(from, record, &record.import.segments)?;
+        let (map, package) = self.walk_packages(from, record, &record.import().segments)?;
         let Some(package) = package else {
             let kind = ResolveFaultKind::UnknownPackage {
                 name: boxed(map.crate_name()),
             };
-            return Err(fault(kind, record.import.span));
+            return Err(fault(kind, record.import().span));
         };
         Ok((map, package))
     }
@@ -598,7 +600,7 @@ impl<'crates> Lookup<'crates> {
         for (index, record) in map.imports().iter().enumerate() {
             let from = viewer_of(record, krate);
 
-            let resolved = if matches!(record.import.target, ImportTarget::Glob) {
+            let resolved = if matches!(record.import().target, ImportTarget::Glob) {
                 let package = self.glob_target(&from, record);
                 ResolvedImport::Glob(package.map(|(map, package)| Res::Package {
                     krate: map.krate(),
@@ -606,7 +608,7 @@ impl<'crates> Lookup<'crates> {
                 }))
             } else {
                 let mut bindings = vec![];
-                for binding in explicit_bindings(&record.import) {
+                for binding in explicit_bindings(record.import()) {
                     let slots = Slot::ALL
                         .into_iter()
                         .map(|slot| SlotResolution {

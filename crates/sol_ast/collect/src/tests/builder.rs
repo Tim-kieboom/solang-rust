@@ -129,15 +129,9 @@ fn a_member_knows_its_parent_and_its_path() {
     let file = fixture.file("src/shapes.sol");
 
     let point = fixture.define(definition(DefKind::Struct, "Point", package, file));
-    let x = fixture
-        .builder
-        .define_member(point, definition(DefKind::Field, "x", package, file));
-    let y = fixture
-        .builder
-        .define_member(point, definition(DefKind::Field, "y", package, file));
-    let length = fixture
-        .builder
-        .define_member(point, definition(DefKind::Method, "length", package, file));
+    let x = fixture.member(point, definition(DefKind::Field, "x", package, file));
+    let y = fixture.member(point, definition(DefKind::Field, "y", package, file));
+    let length = fixture.member(point, definition(DefKind::Method, "length", package, file));
     let (map, faults) = fixture.finish();
 
     assert!(faults.is_empty());
@@ -159,7 +153,7 @@ fn a_member_can_be_in_another_file_and_another_package_than_its_parent() {
     let extra = fixture.file("src/net/extra.sol");
 
     let client = fixture.define(definition(DefKind::Struct, "Client", root, types));
-    let method = fixture.builder.define_member(
+    let method = fixture.member(
         client,
         definition(DefKind::Method, "connect", net, extra).visible(Visibility::Pub),
     );
@@ -181,9 +175,7 @@ fn a_member_is_in_no_namespace() {
     let package = fixture.package("src");
     let file = fixture.file("src/shapes.sol");
     let point = fixture.define(definition(DefKind::Struct, "Point", package, file));
-    fixture
-        .builder
-        .define_member(point, definition(DefKind::Field, "x", package, file));
+    fixture.member(point, definition(DefKind::Field, "x", package, file));
     let (map, _) = fixture.finish();
 
     assert!(map.named(package, Namespace::Value, "x").is_empty());
@@ -198,15 +190,9 @@ fn impl_blocks_are_listed_apart_and_numbered_per_parent() {
     let file = fixture.file("src/shapes.sol");
     let point = fixture.define(definition(DefKind::Struct, "Point", package, file));
 
-    let first = fixture
-        .builder
-        .define_impl(Some(point), definition(DefKind::Impl, "", package, file));
-    let second = fixture
-        .builder
-        .define_impl(Some(point), definition(DefKind::Impl, "", package, file));
-    let free = fixture
-        .builder
-        .define_impl(None, definition(DefKind::Impl, "", package, file));
+    let first = fixture.impl_block(Some(point), package, file);
+    let second = fixture.impl_block(Some(point), package, file);
+    let free = fixture.impl_block(None, package, file);
     let (map, _) = fixture.finish();
 
     assert_eq!(map.impls(), [first, second, free]);
@@ -248,24 +234,102 @@ fn the_kinds_know_their_namespace() {
 }
 
 #[test]
-#[should_panic(expected = "define is for items")]
-fn a_member_cannot_be_defined_as_an_item() {
-    let mut fixture = Fixture::new();
-    let package = fixture.package("src");
-    let file = fixture.file("src/main.sol");
-    fixture.define(definition(DefKind::Field, "x", package, file));
+fn the_typed_kinds_agree_with_the_kinds_they_stand_for() {
+    use crate::{ItemKind, MemberKind};
+
+    for kind in [
+        ItemKind::Struct,
+        ItemKind::Union,
+        ItemKind::Enum,
+        ItemKind::Trait,
+        ItemKind::TypeAlias,
+        ItemKind::Function,
+        ItemKind::Constant,
+        ItemKind::Global,
+    ] {
+        let kind_in_map = DefKind::from(kind);
+        assert_eq!(kind_in_map.namespace(), Some(kind.namespace()), "{kind:?}");
+        assert!(kind_in_map.is_item());
+    }
+    for kind in [
+        MemberKind::Method,
+        MemberKind::Cast,
+        MemberKind::TraitMethod,
+        MemberKind::AssociatedType,
+        MemberKind::Field,
+        MemberKind::Variant,
+        MemberKind::ImplMethod,
+    ] {
+        assert!(DefKind::from(kind).is_member(), "{kind:?}");
+    }
 }
 
 #[test]
-#[should_panic(expected = "is not a member")]
-fn an_item_cannot_be_defined_as_a_member() {
+fn a_definition_of_the_wrong_kind_is_not_an_item_or_a_member() {
     let mut fixture = Fixture::new();
     let package = fixture.package("src");
     let file = fixture.file("src/main.sol");
-    let point = fixture.define(definition(DefKind::Struct, "Point", package, file));
-    fixture
-        .builder
-        .define_member(point, definition(DefKind::Function, "f", package, file));
+
+    assert!(
+        definition(DefKind::Field, "x", package, file)
+            .into_item()
+            .is_none()
+    );
+    assert!(
+        definition(DefKind::Function, "f", package, file)
+            .into_member()
+            .is_none()
+    );
+    assert!(
+        definition(DefKind::Impl, "", package, file)
+            .into_item()
+            .is_none()
+    );
+    assert!(
+        definition(DefKind::Impl, "", package, file)
+            .into_member()
+            .is_none()
+    );
+}
+
+#[test]
+fn a_member_of_a_parent_that_is_not_in_the_map_is_a_fault_not_a_panic() {
+    use crate::{CollectFaultTag, DefMapBuilder};
+    use utils::collections::shared_str::SharedStr;
+
+    // an id of another builder: past the end of this one, and of another crate
+    let mut other = Fixture::new();
+    let other_package = other.package("src");
+    let other_file = other.file("src/other.sol");
+    other.define(definition(DefKind::Struct, "A", other_package, other_file));
+    let foreign = other.define(definition(DefKind::Struct, "B", other_package, other_file));
+
+    let mut fixture = Fixture::new();
+    let package = fixture.package("src");
+    let file = fixture.file("src/main.sol");
+    let member = fixture.member(foreign, definition(DefKind::Field, "x", package, file));
+    let (map, faults) = fixture.finish();
+
+    let tags: Vec<_> = faults.iter().map(|fault| fault.kind.tag()).collect();
+    assert_eq!(tags, [CollectFaultTag::Internal]);
+    // not lost: it is defined, without an owner
+    assert_eq!(map.definition(member).expect("defined").parent(), None);
+
+    let mut foreign_crate = DefMapBuilder::new(another_crate(), SharedStr::new("lib"));
+    let lib_package = foreign_crate.package(std::path::Path::new("src"));
+    let lib_item = foreign_crate.define(
+        definition(DefKind::Struct, "C", lib_package, other_file)
+            .into_item()
+            .expect("item"),
+    );
+
+    let mut fixture = Fixture::new();
+    let package = fixture.package("src");
+    let file = fixture.file("src/main.sol");
+    fixture.member(lib_item, definition(DefKind::Field, "x", package, file));
+    let (_, faults) = fixture.finish();
+    let tags: Vec<_> = faults.iter().map(|fault| fault.kind.tag()).collect();
+    assert_eq!(tags, [CollectFaultTag::Internal]);
 }
 
 #[test]

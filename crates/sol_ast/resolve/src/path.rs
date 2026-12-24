@@ -250,7 +250,7 @@ impl<'a> Resolver<'a> {
         let mut used = 0;
 
         while let Some(segment) = rest.get(used) {
-            let Some(map) = self.crates.get(current.krate) else {
+            let Some(map) = self.crates.get(current.krate()) else {
                 break;
             };
             let Some(definition) = map.definition(current) else {

@@ -218,12 +218,8 @@ fn members_with_one_name_are_no_item_duplicate() {
     let package = fixture.package("src");
     let file = fixture.file("src/main.sol");
     let point = fixture.define(definition(DefKind::Struct, "Point", package, file));
-    fixture
-        .builder
-        .define_member(point, definition(DefKind::Field, "x", package, file));
-    fixture
-        .builder
-        .define_member(point, definition(DefKind::Method, "x", package, file));
+    fixture.member(point, definition(DefKind::Field, "x", package, file));
+    fixture.member(point, definition(DefKind::Method, "x", package, file));
     let (_, faults) = fixture.finish();
 
     assert!(faults.is_empty());

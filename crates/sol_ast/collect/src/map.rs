@@ -47,9 +47,23 @@ impl Viewer {
 /// file: an import in one file brings nothing into another.
 #[derive(Debug, Clone)]
 pub struct ImportRecord {
-    pub package: PackageIndex,
-    pub file: FileId,
-    pub import: Import,
+    pub(crate) package: PackageIndex,
+    pub(crate) file: FileId,
+    pub(crate) import: Import,
+}
+
+impl ImportRecord {
+    pub fn package(&self) -> PackageIndex {
+        self.package
+    }
+
+    pub fn file(&self) -> FileId {
+        self.file
+    }
+
+    pub fn import(&self) -> &Import {
+        &self.import
+    }
 }
 
 /// A method or cast whose receiver type is not in its own package, or is no named type at all (`int::{ .. }`).
@@ -57,26 +71,69 @@ pub struct ImportRecord {
 /// the next stage attaches it.
 #[derive(Debug, Clone)]
 pub struct UnattachedMember {
-    pub id: DefId,
-    pub receiver: TypeNode,
+    pub(crate) id: DefId,
+    pub(crate) receiver: TypeNode,
+}
+
+impl UnattachedMember {
+    pub fn id(&self) -> DefId {
+        self.id
+    }
+
+    /// The receiver as written.
+    pub fn receiver(&self) -> &TypeNode {
+        &self.receiver
+    }
 }
 
 /// What a `type` declaration names: a plain alias is the same type as its target, a `distinct` one is a new type
 /// (GRAMMAR 2.10). Collect keeps the target as written; the next stage says what it is.
 #[derive(Debug, Clone)]
 pub struct AliasTarget {
-    pub ty: TypeNode,
-    pub distinct: bool,
+    pub(crate) ty: TypeNode,
+    pub(crate) distinct: bool,
+}
+
+impl AliasTarget {
+    pub fn ty(&self) -> &TypeNode {
+        &self.ty
+    }
+
+    pub fn is_distinct(&self) -> bool {
+        self.distinct
+    }
 }
 
 /// What an `impl` block is for, kept as written: the type it belongs to and the traits it implements. Collect
 /// does not look the types up; the stage that checks traits does.
 #[derive(Debug, Clone)]
 pub struct ImplTarget {
-    pub receiver: TypeNode,
+    pub(crate) receiver: TypeNode,
     /// The receiver as sol writes it, for the printer.
-    pub receiver_text: SharedStr,
-    pub traits: Vec<TypeNode>,
+    pub(crate) receiver_text: SharedStr,
+    pub(crate) traits: Vec<TypeNode>,
+}
+
+impl ImplTarget {
+    pub fn new(receiver: TypeNode, receiver_text: SharedStr, traits: Vec<TypeNode>) -> Self {
+        Self {
+            receiver,
+            receiver_text,
+            traits,
+        }
+    }
+
+    pub fn receiver(&self) -> &TypeNode {
+        &self.receiver
+    }
+
+    pub fn receiver_text(&self) -> &SharedStr {
+        &self.receiver_text
+    }
+
+    pub fn traits(&self) -> &[TypeNode] {
+        &self.traits
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

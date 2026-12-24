@@ -40,6 +40,10 @@ define_tagged_enum! {
             name: Box<str>,
             declared: ClashingDeclaration,
         },
+        /// The builder was asked for something its own bookkeeping cannot have: a parent that is not a definition of
+        /// this map. The walk never does that, so this is a bug in the caller, shown instead of a panic.
+        #[error("internal error in collect: {0}")]
+        Internal(Box<str>),
     }
 }
 
