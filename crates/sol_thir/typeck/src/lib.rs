@@ -9,6 +9,7 @@ mod infer;
 mod items;
 mod members;
 mod shapes;
+mod traits;
 mod types;
 
 use std::collections::{HashMap, HashSet};
@@ -75,7 +76,7 @@ pub fn check_crate<'a>(
         signatures: HashMap::new(),
         structures: HashMap::new(),
         aliases: HashMap::new(),
-        scope: None,
+        scope: Vec::new(),
         faults: Vec::new(),
     };
     for item in checked {
@@ -101,8 +102,8 @@ where
     /// what is built: the typed items and the table their types are in
     thir: Thir,
     aliases: HashMap<DefId, types::AliasState>,
-    /// the item that is typed and the names of its type parameters
-    scope: Option<(DefId, Arr<Ident>)>,
+    /// the type parameters that can be named: those of the item that is typed, and of the impl around it
+    scope: Vec<(DefId, Arr<Ident>)>,
     faults: Vec<TypeFault>,
 }
 
@@ -122,17 +123,20 @@ where
             .filter(|body| !body.has_errors())
     }
 
-    /// Runs `typed` with the type parameters of `def` in scope.
+    /// Runs `typed` with the type parameters of `scope`.
     fn with_parameters<T>(
         &mut self,
-        def: DefId,
-        names: Arr<Ident>,
+        scope: Vec<(DefId, Arr<Ident>)>,
         typed: impl FnOnce(&mut Self) -> T,
     ) -> T {
-        let outer = self.scope.replace((def, names));
+        let outer = std::mem::replace(&mut self.scope, scope);
         let result = typed(self);
         self.scope = outer;
         result
+    }
+
+    fn report(&mut self, kind: TypeFaultKind, span: Span) {
+        self.faults.push(TypeFault::new_error(kind, span));
     }
 
     /// Reports that `what` cannot be typed yet.

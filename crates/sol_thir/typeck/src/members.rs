@@ -6,10 +6,17 @@ use collect::{DefId, DefKind, Definition, Viewer};
 use hir::ItemKind;
 use resolve::Owner;
 use thir::{Type, TypeId};
-use utils::collections::array::Arr;
+use utils::{
+    collections::{array::Arr, shared_str::SharedStrFactory},
+    span::Span,
+};
 use vocab::Ident;
 
-use crate::Checker;
+use crate::{
+    Checker,
+    items::Member,
+    traits::{Container, names_of},
+};
 
 impl<'a, F> Checker<'a, F>
 where
@@ -26,15 +33,48 @@ where
             return None;
         };
         let reported = self.faults.len();
-        let names = names_of(&function.generics);
-        let mut signature =
-            self.with_parameters(def, names, |checker| checker.signature(function, item.span));
+        let scope = self.scope_of(def, &function.generics);
+        let mut signature = self.with_parameters(scope, |checker| {
+            checker.member_signature(def, function, item.span)
+        });
         if def.krate() != self.thir.krate() && self.faults.len() > reported {
             self.faults.truncate(reported);
             signature = None;
         }
         self.signatures.insert(def, signature.clone());
         signature
+    }
+
+    /// The signature of `function`, which may be a method of a trait or of an impl.
+    fn member_signature(
+        &mut self,
+        def: DefId,
+        function: &hir::Function,
+        span: Span,
+    ) -> Option<thir::Signature> {
+        let member = match self.container(def) {
+            None => None,
+            Some(Container::Implementation(_, implementation)) => Some(Member {
+                receiver: self.lower_type(&implementation.receiver, None),
+                before: names_of(&implementation.generics),
+                after: None,
+            }),
+            // `This` is a type parameter of its own, after those the method declares
+            Some(Container::Trait) => {
+                let index = function.generics.parameters.len() as u32;
+                let name = Ident::new(&mut SharedStrFactory::default(), "This", span);
+                let this = Type::Parameter {
+                    index,
+                    name: "This".into(),
+                };
+                Some(Member {
+                    receiver: self.thir.intern(this),
+                    before: Arr::new(),
+                    after: Some(name),
+                })
+            }
+        };
+        self.signature(function, span, member)
     }
 
     /// The fields of a struct, like [`Checker::signature_of`].
@@ -47,10 +87,9 @@ where
             return None;
         };
         let reported = self.faults.len();
-        let names = names_of(&declaration.generics);
-        let mut structure = self.with_parameters(def, names, |checker| {
-            checker.structure(declaration, item.span)
-        });
+        let scope = vec![(def, names_of(&declaration.generics))];
+        let mut structure =
+            self.with_parameters(scope, |checker| checker.structure(declaration, item.span));
         if def.krate() != self.thir.krate() && self.faults.len() > reported {
             self.faults.truncate(reported);
             structure = None;
@@ -156,14 +195,4 @@ fn viewer(definition: &Definition) -> Viewer {
         package: definition.package(),
         file: definition.file(),
     }
-}
-
-fn names_of(generics: &hir::Generics) -> Arr<Ident> {
-    Arr::from_vec(
-        generics
-            .parameters
-            .iter()
-            .map(|parameter| parameter.name.clone())
-            .collect(),
-    )
 }

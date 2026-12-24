@@ -7,6 +7,16 @@ define_tagged_enum! {
     pub enum TypeFaultKind => TypeFaultTag {
         #[error("`{what}` is not supported by the type checker yet")]
         NotYetSupported { what: Box<str> },
+        #[error("the trait requires `{name}`, which this impl does not have")]
+        MissingTraitMethod { name: Box<str> },
+        #[error("another impl of the trait is for this type too")]
+        OverlappingImpl,
+        #[error("more than one trait in scope has a method `{name}` for this type")]
+        AmbiguousMethod { name: Box<str> },
+        #[error("`{name}` is a field of this type already")]
+        FieldMethodClash { name: Box<str> },
+        #[error("neither the trait nor `{receiver}` is of this crate")]
+        OrphanMethod { receiver: Box<str> },
         #[error("the operands have different types")]
         MismatchedOperands,
         #[error("the number does not fit in `{type}`")]

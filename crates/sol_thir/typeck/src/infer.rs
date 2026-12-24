@@ -50,7 +50,7 @@ impl Shape {
     }
 
     /// The type of this shape that holds `parts`, which are as many as [`Shape::of`] gave.
-    fn holding(&self, parts: Vec<TypeId>) -> Type {
+    pub(crate) fn holding(&self, parts: Vec<TypeId>) -> Type {
         let only = || parts.first().copied().unwrap_or(TypeId::ERROR);
         match self {
             Self::Named(def) => Type::Named {

@@ -72,6 +72,9 @@ Implicit impls (GRAMMAR 5.14) are slice 4, so a type here writes `impl PartialEq
   generic function cannot be omitted.)
 - [ ] **5. Traits and impls:** trait items, `::impl`, the compact and stacked forms, default bodies, calls of methods of traits in scope.
   `MissingTraitMethod`, `OverlappingImpl`, `AmbiguousMethod`, `FieldMethodClash`, `OrphanMethod` for impls.
+  (Built. Left open: generic traits, supertraits (step 6) and associated types (step 7) are `NotYetSupported`; a default method cannot call
+  another method on `this` before step 6; `Trait.m(x)` and `Type.Trait.make()` are not typed, so an `AmbiguousMethod` cannot be resolved yet;
+  a trait imported under another name is not seen as in scope; type arguments on a call of a default method are not typed.)
 - [ ] **6. Bounds:** `<T: Trait>`, `where`, supertraits, methods called on a parameter, resolved to an impl at monomorphization. `impl Trait` as a parameter type is an
   unnamed generic parameter with that bound, not `dyn` (GRAMMAR 3).
 - [ ] **7. Associated types:** `type Output`, `This.Output`, `type Output := ..` in an impl, `AssocTypeDefault`.
@@ -129,6 +132,10 @@ Not in this slice: `Deref`, `impl Trait` as a return type, implicit impls, `cons
 - [ ] **std packages beyond the prelude** (docs/PRELUDE.md 8): drafted when a sample needs them.
 
 ## Design questions found while implementing
+
+- GRAMMAR 5.18 names the fault for impls that can overlap `OverlappingImpls`, 5.26 names it `OverlappingImpl`. The compiler uses `OverlappingImpl`.
+- GRAMMAR names no fault for a method in a trait impl that the trait does not have, or one declared unlike the trait's; both are
+  `NotYetSupported` for now.
 
 - GRAMMAR names no fault for a wrong number of type arguments, a type argument that cannot be inferred, or a bound that is not met.
 

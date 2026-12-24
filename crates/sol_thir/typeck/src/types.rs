@@ -113,15 +113,23 @@ where
             (Resolution::Definition(def), _) => self.named(def, path.span),
             (Resolution::ThisType, Some(this)) => this,
             (Resolution::Generic { owner, index }, _) => {
+                // what is declared around the item comes first
+                let before: usize = self
+                    .scope
+                    .iter()
+                    .take_while(|(def, _)| *def != owner)
+                    .map(|(_, names)| names.len())
+                    .sum();
                 let name = self
                     .scope
-                    .as_ref()
-                    .filter(|(def, _)| *def == owner)
+                    .iter()
+                    .find(|(def, _)| *def == owner)
                     .and_then(|(_, names)| names.get(index as usize));
                 let Some(name) = name else {
                     return self.unsupported_type("this type parameter", path.span);
                 };
                 let name = name.as_str().into();
+                let index = index + before as u32;
                 self.thir.intern(Type::Parameter { index, name })
             }
             _ => self.unsupported_type("this type", path.span),

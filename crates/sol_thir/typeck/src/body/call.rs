@@ -116,7 +116,23 @@ where
 
     /// The method `name` of `receiver`, after the fault when there is none to use.
     fn find_method(&mut self, receiver: TypeId, name: &Ident, span: Span) -> Option<DefId> {
-        let Some(found) = self.checker.method(receiver, name.as_str()) else {
+        let found = self.checker.method(receiver, name.as_str());
+        if !matches!(found, Some(Some(_))) {
+            // a method of the type comes before one of a trait (GRAMMAR 5.26)
+            match *self
+                .checker
+                .trait_methods(self.def, receiver, name.as_str())
+            {
+                [] => (),
+                [method] => return Some(method),
+                _ => {
+                    let name = name.as_str().into();
+                    self.fault(TypeFaultKind::AmbiguousMethod { name }, span);
+                    return None;
+                }
+            }
+        }
+        let Some(found) = found else {
             self.unsupported("a method of this type", span);
             return None;
         };

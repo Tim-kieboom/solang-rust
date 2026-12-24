@@ -19,32 +19,23 @@ enum Defaults {
     Fields,
 }
 
+/// What a method of a trait or an impl gets from what it is written in.
+pub(crate) struct Member {
+    pub(crate) receiver: TypeId,
+    /// the type parameters of the impl, which come before those of the method
+    pub(crate) before: Arr<Ident>,
+    /// `This`, of a method of a trait
+    pub(crate) after: Option<Ident>,
+}
+
 impl<'a, F> Checker<'a, F>
 where
     F: Fn(ast::CrateId) -> Option<&'a hir::Hir>,
 {
     /// The type of `item`, or `None` for an item that has none or that cannot be typed.
-    pub(crate) fn item_type(&mut self, item: &Item) -> Option<thir::Item> {
+    pub(crate) fn item_type(&mut self, item: &'a Item) -> Option<thir::Item> {
         match &item.kind {
-            ItemKind::Function(function) => {
-                let signature = self.signature_of(item.def)?;
-                let names = signature.generics.clone();
-                let outer = self.scope.replace((item.def, names));
-                self.function_body(item.def, function.body, &signature);
-                let parameters = function
-                    .parameters
-                    .iter()
-                    .zip(&*signature.parameters)
-                    .map(|(declared, typed)| (declared.default, typed.r#type));
-                self.default_values(
-                    item.def,
-                    signature.receiver,
-                    Defaults::Parameters,
-                    parameters,
-                );
-                self.scope = outer;
-                Some(thir::Item::Function(signature))
-            }
+            ItemKind::Function(function) => self.function_item(item.def, function),
             ItemKind::Struct(declaration) => {
                 let structure = self.structure_of(item.def)?;
                 let fields = declaration
@@ -52,7 +43,8 @@ where
                     .iter()
                     .zip(&*structure.fields)
                     .map(|(declared, typed)| (declared.default, typed.r#type));
-                self.with_parameters(item.def, structure.generics.clone(), |checker| {
+                let scope = vec![(item.def, structure.generics.clone())];
+                self.with_parameters(scope, |checker| {
                     checker.default_values(item.def, None, Defaults::Fields, fields);
                 });
                 Some(thir::Item::Struct(structure))
@@ -66,9 +58,50 @@ where
             }
             ItemKind::Global(global) => Some(thir::Item::Global(self.global(item.def, global))),
             ItemKind::Enum(_) => self.unsupported("`enum`", item.span),
-            ItemKind::Trait(_) => self.unsupported("`trait`", item.span),
-            ItemKind::Implementation(_) => self.unsupported("`impl`", item.span),
+            ItemKind::Trait(declaration) => {
+                self.trait_item(declaration, item.span);
+                None
+            }
+            ItemKind::Implementation(implementation) => {
+                self.implementation_item(item.def, implementation, item.span);
+                None
+            }
             ItemKind::Error => None,
+        }
+    }
+
+    /// A function with its signature, its body and its default values.
+    fn function_item(&mut self, def: DefId, function: &hir::Function) -> Option<thir::Item> {
+        let signature = self.signature_of(def)?;
+        let scope = self.scope_of(def, &function.generics);
+        self.with_parameters(scope, |checker| {
+            checker.function_body(def, function.body, &signature);
+            let parameters = function
+                .parameters
+                .iter()
+                .zip(&*signature.parameters)
+                .map(|(declared, typed)| (declared.default, typed.r#type));
+            checker.default_values(def, signature.receiver, Defaults::Parameters, parameters);
+        });
+        if let Some(receiver) = signature.receiver
+            && signature.this.is_some()
+            && let Some(item) = self.item_of(def)
+        {
+            self.field_method_clash(receiver, signature.name.as_str(), item.span);
+        }
+        Some(thir::Item::Function(signature))
+    }
+
+    /// Types a method of a trait or an impl, which no walk over the items comes to by itself.
+    pub(crate) fn member_item(&mut self, def: DefId) {
+        let Some(item) = self.item_of(def) else {
+            return;
+        };
+        let ItemKind::Function(function) = &item.kind else {
+            return;
+        };
+        if let Some(typed) = self.function_item(def, function) {
+            self.thir.insert(def, typed);
         }
     }
 
@@ -157,6 +190,7 @@ where
         &mut self,
         function: &hir::Function,
         span: Span,
+        member: Option<Member>,
     ) -> Option<thir::Signature> {
         if function.asyncness.is_async() {
             return self.unsupported("`async`", span);
@@ -170,14 +204,32 @@ where
 
         let generics = self.type_parameters(&function.generics, span)?;
 
-        let (receiver, this) = match &function.kind {
-            FunctionKind::Normal => (None, None),
-            FunctionKind::Method { r#type, this } => {
+        let (receiver, this) = match (&function.kind, &member) {
+            (FunctionKind::Cast { .. }, _) => return self.unsupported("a cast function", span),
+            // what the method is written in says what it is of
+            (FunctionKind::Method { this, .. }, Some(member)) => (
+                Some(member.receiver),
+                self.this_parameter(this.ty, member.receiver),
+            ),
+            (FunctionKind::Normal, Some(member)) => (Some(member.receiver), None),
+            (FunctionKind::Normal, None) => (None, None),
+            (FunctionKind::Method { r#type, this }, None) => {
                 let receiver = self.lower_type(r#type, None);
                 let this = self.this_parameter(this.ty, receiver);
                 (Some(receiver), this)
             }
-            FunctionKind::Cast { .. } => return self.unsupported("a cast function", span),
+        };
+        let generics = match &member {
+            Some(member) => Arr::from_vec(
+                member
+                    .before
+                    .iter()
+                    .chain(&*generics)
+                    .chain(&member.after)
+                    .cloned()
+                    .collect(),
+            ),
+            None => generics,
         };
         let parameters = function
             .parameters
@@ -208,7 +260,11 @@ where
     }
 
     /// The names of the type parameters of an item, when all of them can be typed.
-    fn type_parameters(&mut self, generics: &hir::Generics, span: Span) -> Option<Arr<Ident>> {
+    pub(crate) fn type_parameters(
+        &mut self,
+        generics: &hir::Generics,
+        span: Span,
+    ) -> Option<Arr<Ident>> {
         for parameter in &*generics.parameters {
             if parameter.default.is_some() {
                 return self.unsupported("a default type argument", span);

@@ -65,7 +65,7 @@ fn assert_run(source: &str, expected: Result<Value, RunError>) {
 }
 
 #[track_caller]
-fn returns(source: &str, value: Value) {
+pub(super) fn returns(source: &str, value: Value) {
     assert_run(source, Ok(value));
 }
 
