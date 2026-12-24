@@ -1,12 +1,18 @@
 //! Runs the blocks of one function after the other. The locals of every call live in one memory, a stack, and
-//! the calls are a list of frames, so that deep recursion ends in an error and not in a crash.
+//! the calls are a list of frames, so that deep recursion ends in an error and not in a crash. A value is its
+//! bytes, laid out as the target says; only operators and checks read it as a [`Value`].
 
+use std::collections::HashMap;
+
+use ast::{AliasKind, ArrayKind};
 use collect::DefId;
+use layout::Layout;
 use mir::{
-    BlockId, Body, ConstantKind, LocalId, Operand, Place, Rvalue, SwitchCase, TerminatorKind,
+    BlockId, Body, Constant, ConstantKind, LocalId, Operand, Place, Projection, Rvalue, SwitchCase,
+    TerminatorKind,
 };
-use thir::{Type, TypeId};
-use vocab::{InternalType, Literal, NumberValue};
+use thir::{Item, Type, TypeId};
+use vocab::{InternalType, Literal, NumberValue, PointerWidth, StringKind};
 
 use crate::{Program, RunError, Value, operator};
 
@@ -14,10 +20,16 @@ use crate::{Program, RunError, Value, operator};
 const MAX_DEPTH: usize = 1 << 16;
 /// The bytes the locals of all open calls may take.
 const MAX_MEMORY: u64 = 1 << 26;
+/// Where the bytes of the literals are: above the stack, and within what a word of 32 bits reaches.
+const STATICS: u64 = 1 << 28;
 
 pub(crate) struct Machine<'a> {
     program: Program<'a>,
     memory: Vec<u8>,
+    /// the bytes of the string literals that were read, which no call takes with it
+    statics: Vec<u8>,
+    /// where in `statics` each literal is, so that one read in a loop is stored once
+    literals: HashMap<Box<str>, u64>,
     frames: Vec<Frame<'a>>,
 }
 
@@ -26,7 +38,7 @@ struct Frame<'a> {
     body: &'a Body,
     block: BlockId,
     /// where each local starts, in the order of the locals
-    locals: Vec<(LocalId, usize)>,
+    locals: Vec<(LocalId, u64)>,
     /// how far the memory was filled before this call
     mark: usize,
     /// what the caller does with the result; `None` for the function that is run
@@ -43,9 +55,8 @@ struct Resume {
 /// A value in memory.
 #[derive(Clone, Copy)]
 struct Slot {
-    address: usize,
-    /// of a fixed width: `int` and `uint` are the types of the target
-    kind: InternalType,
+    address: u64,
+    r#type: TypeId,
 }
 
 impl<'a> Machine<'a> {
@@ -53,6 +64,8 @@ impl<'a> Machine<'a> {
         Self {
             program,
             memory: Vec::new(),
+            statics: Vec::new(),
+            literals: HashMap::new(),
             frames: Vec::new(),
         }
     }
@@ -71,9 +84,10 @@ impl<'a> Machine<'a> {
         let frame = self.frame()?;
         let block = frame.body.block(frame.block);
         for statement in &block.statements {
-            let value = self.rvalue(&statement.value)?;
             let slot = self.slot(&statement.place)?;
-            self.write(slot, value);
+            // all of the value is computed before any of it is written: it may read what it writes
+            let bytes = self.rvalue(&statement.value, slot.r#type)?;
+            self.store(slot.address, &bytes)?;
         }
         let Some(terminator) = &block.terminator else {
             return Err(RunError::NotSupported("a block without an end"));
@@ -114,7 +128,7 @@ impl<'a> Machine<'a> {
                 target,
                 ..
             } => {
-                if self.operand(condition)? != Value::Bool(*expected) {
+                if self.value(condition)? != Value::Bool(*expected) {
                     // nothing is dropped yet, so there is nothing to unwind
                     return Err(RunError::Panic(*kind));
                 }
@@ -148,7 +162,7 @@ impl<'a> Machine<'a> {
     fn enter(
         &mut self,
         function: DefId,
-        arguments: &[Value],
+        arguments: &[Vec<u8>],
         resume: Option<Resume>,
     ) -> Result<(), RunError> {
         if self.frames.len() >= MAX_DEPTH {
@@ -181,7 +195,7 @@ impl<'a> Machine<'a> {
                 .ok_or(RunError::StackOverflow)?;
             // both are at most `MAX_MEMORY`
             self.memory.resize(end as usize, 0);
-            locals.push((id, address as usize));
+            locals.push((id, address));
         }
         self.frames.push(Frame {
             body,
@@ -191,9 +205,9 @@ impl<'a> Machine<'a> {
             resume,
         });
 
-        for (parameter, value) in body.parameters().iter().zip(arguments) {
+        for (parameter, argument) in body.parameters().iter().zip(arguments) {
             let slot = self.slot(&Place::local(*parameter))?;
-            self.write(slot, *value);
+            self.store(slot.address, argument)?;
         }
         Ok(())
     }
@@ -201,31 +215,63 @@ impl<'a> Machine<'a> {
     /// Ends the innermost call and hands its result to the caller.
     fn leave(&mut self) -> Result<Option<Value>, RunError> {
         let body = self.frame()?.body;
-        let result = self.slot(&Place::local(body.return_local()))?;
-        let result = self.read(result)?;
+        let slot = self.slot(&Place::local(body.return_local()))?;
+        let result = self.load(slot)?;
         let Some(frame) = self.frames.pop() else {
-            return Ok(Some(result));
+            return Err(RunError::NotSupported("returning without a call"));
+        };
+        let Some(resume) = frame.resume else {
+            return self.result(slot.r#type, &result).map(Some);
         };
         self.memory.truncate(frame.mark);
 
-        let Some(resume) = frame.resume else {
-            return Ok(Some(result));
-        };
         let Some(target) = resume.target else {
             return Err(RunError::NotSupported(
                 "a return from a call that never returns",
             ));
         };
-        self.write(resume.destination, result);
+        self.store(resume.destination.address, &result)?;
         self.jump(target)?;
         Ok(None)
     }
 
+    /// What the function that is run returns, as the caller of the interpreter sees it.
+    fn result(&self, r#type: TypeId, bytes: &[u8]) -> Result<Value, RunError> {
+        if !self.is_text(r#type) {
+            return decode(self.kind(r#type)?, little_endian(bytes));
+        }
+        let (address, length) = bytes.split_at(bytes.len() / 2);
+        let text = self.bytes(word(address)?, word(length)?)?;
+        std::str::from_utf8(text)
+            .map(|text| Value::Str(text.into()))
+            .map_err(|_| RunError::NotSupported("a text that is not UTF-8"))
+    }
+
+    /// Whether `r#type` is `&str`: a reference to a `distinct []u8`.
+    fn is_text(&self, r#type: TypeId) -> bool {
+        let types = self.program.mir.types();
+        let Type::Reference { inner, .. } = types.get(r#type) else {
+            return false;
+        };
+        let Type::Named(def) = types.get(*inner) else {
+            return false;
+        };
+        let Some(Item::Alias(alias)) = self.program.items.shape(*def) else {
+            return false;
+        };
+        let Type::Array {
+            kind: ArrayKind::NoLen,
+            element,
+        } = types.get(alias.r#type)
+        else {
+            return false;
+        };
+        alias.alias == AliasKind::Distinct
+            && matches!(types.get(*element), Type::Primitive(InternalType::U8))
+    }
+
     /// Where `place` of the innermost call is.
     fn slot(&self, place: &Place) -> Result<Slot, RunError> {
-        if !place.projections.is_empty() {
-            return Err(RunError::NotSupported("a part of a value"));
-        }
         let frame = self.frame()?;
         let address = frame
             .locals
@@ -233,8 +279,65 @@ impl<'a> Machine<'a> {
             .find(|(id, _)| *id == place.local)
             .map(|(_, address)| *address)
             .ok_or(RunError::NotSupported("a local that is not there"))?;
-        let kind = self.kind(frame.body.local(place.local).r#type)?;
-        Ok(Slot { address, kind })
+        let mut slot = Slot {
+            address,
+            r#type: frame.body.local(place.local).r#type,
+        };
+        for projection in &place.projections {
+            slot = match projection {
+                Projection::Field { index, .. } => self.field(slot, *index)?,
+                Projection::Dereference => self.dereference(slot)?,
+            };
+        }
+        Ok(slot)
+    }
+
+    /// The field of the struct in `slot`.
+    fn field(&self, slot: Slot, index: usize) -> Result<Slot, RunError> {
+        let Type::Named(def) = self.program.mir.types().get(slot.r#type) else {
+            return Err(RunError::NotSupported("a field of this value"));
+        };
+        let Some(Item::Struct(structure)) = self.program.items.shape(*def) else {
+            return Err(RunError::NotSupported("a field of this value"));
+        };
+        let field = structure.fields.get(index);
+        let offset = self.layout(slot.r#type)?.offsets.get(index);
+        let (Some(field), Some(offset)) = (field, offset) else {
+            return Err(RunError::NotSupported("a field that is not there"));
+        };
+        Ok(Slot {
+            address: slot.address + offset,
+            r#type: field.r#type,
+        })
+    }
+
+    /// What the pointer in `slot` points at.
+    fn dereference(&self, slot: Slot) -> Result<Slot, RunError> {
+        let r#type = match self.program.mir.types().get(slot.r#type) {
+            Type::Reference { inner, .. } | Type::Pointer(inner) => *inner,
+            _ => return Err(RunError::NotSupported("dereferencing this value")),
+        };
+        // a wider pointer has a length too, which is not read yet
+        if self.layout(slot.r#type)?.size != self.word() {
+            return Err(RunError::NotSupported("dereferencing a slice"));
+        }
+        let address = word(&self.load(slot)?)?;
+        Ok(Slot { address, r#type })
+    }
+
+    fn layout(&self, r#type: TypeId) -> Result<&'a Layout, RunError> {
+        self.program
+            .layouts
+            .of(r#type)
+            .ok_or(RunError::NotSupported("a type without a layout"))
+    }
+
+    /// The bytes of a pointer.
+    fn word(&self) -> u64 {
+        match self.program.target.pointer_width {
+            PointerWidth::Bits32 => 4,
+            PointerWidth::Bits64 => 8,
+        }
     }
 
     /// The type of a value without parts.
@@ -245,55 +348,103 @@ impl<'a> Machine<'a> {
         }
     }
 
-    fn read(&self, slot: Slot) -> Result<Value, RunError> {
-        let size = width(slot.kind) / 8;
-        let mut bytes = [0; 16];
-        bytes[..size].copy_from_slice(&self.memory[slot.address..slot.address + size]);
-        decode(slot.kind, u128::from_le_bytes(bytes))
-    }
-
-    /// Writes as many bytes of `value` as the slot has: a wider number is cut off.
-    fn write(&mut self, slot: Slot, value: Value) {
-        let size = width(slot.kind) / 8;
-        let bits = match value {
-            Value::None => 0,
-            Value::Bool(value) => u128::from(value),
-            Value::Char(value) => u128::from(u32::from(value)),
-            Value::Int(value) => value as u128,
-            Value::Uint(value) => value,
-            Value::Float(value) if slot.kind == InternalType::F32 => {
-                u128::from((value as f32).to_bits())
-            }
-            Value::Float(value) => u128::from(value.to_bits()),
+    /// The `length` bytes at `address`.
+    fn bytes(&self, address: u64, length: u64) -> Result<&[u8], RunError> {
+        let (memory, start) = match address.checked_sub(STATICS) {
+            Some(start) => (&self.statics, start),
+            None => (&self.memory, address),
         };
-        self.memory[slot.address..slot.address + size].copy_from_slice(&bits.to_le_bytes()[..size]);
+        let range = usize::try_from(start)
+            .ok()
+            .zip(usize::try_from(length).ok())
+            .and_then(|(start, length)| Some(start..start.checked_add(length)?));
+        // nothing checks borrows yet, so a reference can outlive what it points at
+        range
+            .and_then(|range| memory.get(range))
+            .ok_or(RunError::NotSupported("a reference to memory that is gone"))
     }
 
-    fn operand(&self, operand: &Operand) -> Result<Value, RunError> {
+    /// The bytes of the value in `slot`.
+    fn load(&self, slot: Slot) -> Result<Vec<u8>, RunError> {
+        let size = self.layout(slot.r#type)?.size;
+        self.bytes(slot.address, size).map(<[u8]>::to_vec)
+    }
+
+    /// Writes into the stack: nothing may change a literal.
+    fn store(&mut self, address: u64, bytes: &[u8]) -> Result<(), RunError> {
+        usize::try_from(address)
+            .ok()
+            .and_then(|start| self.memory.get_mut(start..start.checked_add(bytes.len())?))
+            .ok_or(RunError::NotSupported("a reference to memory that is gone"))?
+            .copy_from_slice(bytes);
+        Ok(())
+    }
+
+    /// The bytes of an operand.
+    fn operand(&mut self, operand: &Operand) -> Result<Vec<u8>, RunError> {
         match operand {
-            Operand::Copy(place) => self.read(self.slot(place)?),
-            Operand::Constant(constant) => match &constant.kind {
-                ConstantKind::Unit => Ok(Value::None),
-                ConstantKind::Literal(literal) => {
-                    literal_value(literal, self.kind(constant.r#type)?)
-                }
-            },
+            Operand::Copy(place) => self.load(self.slot(place)?),
+            Operand::Constant(constant) => self.constant(constant),
         }
+    }
+
+    fn constant(&mut self, constant: &Constant) -> Result<Vec<u8>, RunError> {
+        match &constant.kind {
+            ConstantKind::Unit => Ok(Vec::new()),
+            ConstantKind::Literal(Literal::String(literal))
+                if literal.kind == StringKind::Plain && self.is_text(constant.r#type) =>
+            {
+                let text: &str = &literal.str;
+                let address = self.literal_address(text)?;
+                let size = self.word();
+                let mut bytes = encode_word(address, size);
+                bytes.extend(encode_word(text.len() as u64, size));
+                Ok(bytes)
+            }
+            ConstantKind::Literal(literal) => {
+                let kind = self.kind(constant.r#type)?;
+                Ok(encode(literal_value(literal, kind)?, kind))
+            }
+        }
+    }
+
+    /// Where the bytes of a string literal are, storing them the first time.
+    fn literal_address(&mut self, text: &str) -> Result<u64, RunError> {
+        if let Some(address) = self.literals.get(text) {
+            return Ok(*address);
+        }
+        if (self.statics.len() + text.len()) as u64 > MAX_MEMORY {
+            return Err(RunError::NotSupported("this much text"));
+        }
+        let address = STATICS + self.statics.len() as u64;
+        self.statics.extend_from_slice(text.as_bytes());
+        self.literals.insert(text.into(), address);
+        Ok(address)
+    }
+
+    /// An operand without parts, as operators and checks see it.
+    fn value(&mut self, operand: &Operand) -> Result<Value, RunError> {
+        let kind = self.operand_kind(operand)?;
+        let bytes = self.operand(operand)?;
+        decode(kind, little_endian(&bytes))
     }
 
     /// The type an operand is read as.
     fn operand_kind(&self, operand: &Operand) -> Result<InternalType, RunError> {
         match operand {
-            Operand::Copy(place) => Ok(self.slot(place)?.kind),
+            Operand::Copy(place) => self.kind(self.slot(place)?.r#type),
             Operand::Constant(constant) => self.kind(constant.r#type),
         }
     }
 
-    fn rvalue(&self, value: &Rvalue) -> Result<Value, RunError> {
-        match value {
-            Rvalue::Use(operand) => self.operand(operand),
+    /// The bytes of `value`, which is of the type `r#type`.
+    fn rvalue(&mut self, value: &Rvalue, r#type: TypeId) -> Result<Vec<u8>, RunError> {
+        let value = match value {
+            Rvalue::Use(operand) => return self.operand(operand),
+            Rvalue::Reference { place, .. } => return self.reference(place, r#type),
+            Rvalue::Aggregate { fields, .. } => return self.aggregate(fields, r#type),
             Rvalue::Unary { operator, operand } => {
-                operator::unary(*operator, self.operand(operand)?)
+                operator::unary(*operator, self.value(operand)?)?
             }
             Rvalue::Binary {
                 operator,
@@ -301,38 +452,58 @@ impl<'a> Machine<'a> {
                 right,
             } => operator::binary(
                 *operator,
-                self.operand(left)?,
-                self.operand(right)?,
+                self.value(left)?,
+                self.value(right)?,
                 self.operand_kind(left)?,
-            ),
+            )?,
             Rvalue::Overflows {
                 operator,
                 left,
                 right,
-            } => operator::overflows(
+            } => Value::Bool(operator::overflows(
                 *operator,
-                self.operand(left)?,
-                self.operand(right)?,
+                self.value(left)?,
+                self.value(right)?,
                 self.operand_kind(left)?,
-            )
-            .map(Value::Bool),
-            Rvalue::NegationOverflows(operand) => Ok(Value::Bool(operator::negation_overflows(
-                self.operand(operand)?,
+            )?),
+            Rvalue::NegationOverflows(operand) => Value::Bool(operator::negation_overflows(
+                self.value(operand)?,
                 self.operand_kind(operand)?,
-            ))),
-            Rvalue::Reference { .. } => Err(RunError::NotSupported("a reference")),
-            Rvalue::Aggregate { .. } => Err(RunError::NotSupported("a struct")),
+            )),
+        };
+        Ok(encode(value, self.kind(r#type)?))
+    }
+
+    /// The address of `place`, as a value of the reference type `r#type`.
+    fn reference(&self, place: &Place, r#type: TypeId) -> Result<Vec<u8>, RunError> {
+        let size = self.word();
+        if self.layout(r#type)?.size != size {
+            return Err(RunError::NotSupported("a reference to a slice"));
         }
+        Ok(encode_word(self.slot(place)?.address, size))
+    }
+
+    /// A struct of the type `r#type`, each field at its offset.
+    fn aggregate(&mut self, fields: &[Operand], r#type: TypeId) -> Result<Vec<u8>, RunError> {
+        let layout = self.layout(r#type)?;
+        // at most the size of the local it goes to, which the stack has room for
+        let mut bytes = vec![0; layout.size as usize];
+        for (field, offset) in fields.iter().zip(&layout.offsets) {
+            let value = self.operand(field)?;
+            let start = *offset as usize;
+            bytes[start..start + value.len()].copy_from_slice(&value);
+        }
+        Ok(bytes)
     }
 
     /// The block of the case that `value` is.
     fn switch(
-        &self,
+        &mut self,
         value: &Operand,
         r#type: TypeId,
         cases: &[SwitchCase],
     ) -> Result<Option<BlockId>, RunError> {
-        let value = self.operand(value)?;
+        let value = self.value(value)?;
         let kind = self.kind(r#type)?;
         for case in cases {
             if literal_value(&case.value, kind)? == value {
@@ -341,6 +512,38 @@ impl<'a> Machine<'a> {
         }
         Ok(None)
     }
+}
+
+/// The number the bytes are, lowest first.
+fn little_endian(bytes: &[u8]) -> u128 {
+    bytes
+        .iter()
+        .rev()
+        .fold(0, |number, byte| (number << 8) | u128::from(*byte))
+}
+
+/// A pointer or a length.
+fn word(bytes: &[u8]) -> Result<u64, RunError> {
+    u64::try_from(little_endian(bytes)).map_err(|_| RunError::NotSupported("a word this wide"))
+}
+
+fn encode_word(value: u64, size: u64) -> Vec<u8> {
+    value.to_le_bytes()[..size as usize].to_vec()
+}
+
+/// The bytes of `value` as a `kind`: a wider number is cut off.
+fn encode(value: Value, kind: InternalType) -> Vec<u8> {
+    let bits = match value {
+        // a text is made by `constant`, and no operator gives one
+        Value::None | Value::Str(_) => 0,
+        Value::Bool(value) => u128::from(value),
+        Value::Char(value) => u128::from(u32::from(value)),
+        Value::Int(value) => value as u128,
+        Value::Uint(value) => value,
+        Value::Float(value) if kind == InternalType::F32 => u128::from((value as f32).to_bits()),
+        Value::Float(value) => u128::from(value.to_bits()),
+    };
+    bits.to_le_bytes()[..width(kind) / 8].to_vec()
 }
 
 /// The bits a value of a fixed width type has.

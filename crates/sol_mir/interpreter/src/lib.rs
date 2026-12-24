@@ -7,18 +7,21 @@ mod operator;
 use collect::DefId;
 use layout::CrateLayouts;
 use mir::{AssertKind, Mir};
+use thir::Thir;
 use vocab::Target;
 
 /// What is run.
 #[derive(Debug, Clone, Copy)]
 pub struct Program<'a> {
     pub mir: &'a Mir,
+    /// what the named types hold
+    pub items: &'a Thir,
     pub layouts: &'a CrateLayouts,
     pub target: Target,
 }
 
-/// A value without parts.
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// A value without parts, or a text: what a run can return.
+#[derive(Debug, Clone, PartialEq)]
 pub enum Value {
     None,
     Bool(bool),
@@ -26,6 +29,8 @@ pub enum Value {
     Int(i128),
     Uint(u128),
     Float(f64),
+    /// what a `&str` shows
+    Str(Box<str>),
 }
 
 /// Why a run ended early.

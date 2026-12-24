@@ -29,6 +29,7 @@ fn run_for(pointer_width: PointerWidth, source: &str) -> Result<Value, RunError>
         .expect("a function `f`");
     let program = Program {
         mir: data.mir().expect("lowered"),
+        items: data.thir().expect("typed"),
         layouts: data.layouts().expect("laid out"),
         target,
     };
@@ -200,4 +201,132 @@ fn a_negative_exponent_is_not_run() {
         ),
         Err(RunError::NotSupported(_))
     ));
+}
+
+fn text(value: &str) -> Value {
+    Value::Str(value.into())
+}
+
+#[test]
+fn a_struct_holds_each_field_at_its_offset() {
+    // the fields are reordered by alignment, so their offsets are not those of the order written
+    let source = "struct Mixed(a u8, b int, c bool, d u16)\nf() int {\n    m := Mixed(a: 1u8, b: 20, c: true, d: 300u16)\n    if m.c && m.a == 1u8 && m.d == 300u16 { m.b } else { 0 }\n}";
+    returns(source, Value::Int(20));
+    returns(
+        "struct Inner(x u8, y i64)\nstruct Outer(a bool, inner Inner, z u8)\nf() i64 {\n    o := Outer(a: true, inner: Inner(x: 2u8, y: 40i64), z: 3u8)\n    if o.z == 3u8 && o.inner.x == 2u8 { o.inner.y } else { 0i64 }\n}",
+        Value::Int(40),
+    );
+}
+
+#[test]
+fn a_struct_is_copied_with_all_its_fields() {
+    returns(
+        "struct Point(x int, y int)\nf() int {\n    a := Point(x: 1, y: 2)\n    mut b := a\n    b.x = 10\n    a.x * 100 + b.x * 10 + b.y\n}",
+        Value::Int(202),
+    );
+    returns(
+        "struct Point(x int, y int)\nchange(mut p Point) int {\n    p.x += 5\n    p.x\n}\nf() int {\n    p := Point(x: 1, y: 2)\n    q := change(p)\n    p.x * 10 + q\n}",
+        Value::Int(16),
+    );
+}
+
+#[test]
+fn a_struct_literal_reads_every_field_before_it_writes() {
+    returns(
+        "struct Point(x int, y int)\nf() int {\n    mut p := Point(x: 1, y: 2)\n    p = Point(x: p.y, y: p.x)\n    p.x * 10 + p.y\n}",
+        Value::Int(21),
+    );
+}
+
+#[test]
+fn a_struct_takes_defaults_and_an_update() {
+    returns(
+        "struct Point(x int = 3, y int = 4, z int)\nf() int {\n    a := Point(z: 5, ..)\n    b := Point(y: 7, ..a)\n    b.x * 100 + b.y * 10 + b.z\n}",
+        Value::Int(375),
+    );
+}
+
+#[test]
+fn a_struct_is_returned_by_a_function() {
+    returns(
+        "struct Point(x int, y int)\nmake(a int) Point => Point(x: a, y: a + 1)\nf() int {\n    p := make(4)\n    p.x * 10 + p.y\n}",
+        Value::Int(45),
+    );
+}
+
+#[test]
+fn a_reference_reads_and_writes_what_it_points_at() {
+    returns(
+        "f() int {\n    mut a := 1\n    r := &mut a\n    *r = 5\n    a + *r\n}",
+        Value::Int(10),
+    );
+    returns(
+        "add(to &mut int, n int) { *to += n }\nf() int {\n    mut a := 1\n    add(&mut a, 2)\n    add(&mut a, 3)\n    a\n}",
+        Value::Int(6),
+    );
+    returns(
+        "f() int {\n    a := 7\n    r := &a\n    rr := &r\n    *(*rr)\n}",
+        Value::Int(7),
+    );
+}
+
+#[test]
+fn a_field_is_read_and_written_through_a_reference() {
+    returns(
+        "struct Point(x int, y u8)\nmove(p &mut Point) { p.x += 2 }\nf() int {\n    mut p := Point(x: 1, y: 9u8)\n    move(&mut p)\n    r := &p\n    r.x\n}",
+        Value::Int(3),
+    );
+    returns(
+        "struct Holder(value &mut int)\nf() int {\n    mut a := 1\n    h := Holder(value: &mut a)\n    *h.value = 8\n    a\n}",
+        Value::Int(8),
+    );
+}
+
+#[test]
+fn a_method_takes_its_receiver_by_value_or_reference() {
+    returns(
+        "struct Counter(count int)\nCounter::get(&this) int => this.count\nCounter::bump(&mut this, by int = 1) { this.count += by }\nCounter::taken(this) int => this.count\nf() int {\n    mut c := Counter(count: 0)\n    c.bump()\n    c.bump(by: 10)\n    c.get() * 100 + c.taken()\n}",
+        Value::Int(1111),
+    );
+}
+
+#[test]
+fn a_string_literal_is_a_pointer_to_its_bytes_and_a_length() {
+    returns("f() &str => \"héllo\"", text("héllo"));
+    returns("f() &str => \"\"", text(""));
+    returns(
+        "pick(first bool, a &str, b &str) &str => if first { a } else { b }\nf() &str => pick(false, \"one\", \"two\")",
+        text("two"),
+    );
+    returns(
+        "struct Named(id u8, name &str)\nf() &str {\n    n := Named(id: 1u8, name: \"sol\")\n    r := &n\n    r.name\n}",
+        text("sol"),
+    );
+    returns(
+        "f() &str {\n    mut s := \"a\"\n    mut i := 0\n    for i < 3 {\n        s = \"again\"\n        i += 1\n    }\n    s\n}",
+        text("again"),
+    );
+}
+
+#[test]
+fn a_whole_struct_is_not_a_result() {
+    assert!(matches!(
+        run_for(
+            PointerWidth::Bits64,
+            "struct Point(x int)\nf() Point => Point(x: 1)"
+        ),
+        Err(RunError::NotSupported(_))
+    ));
+}
+
+#[test]
+fn an_operator_reads_through_a_reference() {
+    returns(
+        "add(a &u8, b &u8) u8 => a + b\nf() u8 {\n    x := 3u8\n    add(&x, &x)\n}",
+        Value::Uint(6),
+    );
+    panics(
+        "next(a &u8) u8 => a + 1\nf() u8 {\n    x := 255u8\n    next(&x)\n}",
+        Overflow,
+    );
 }

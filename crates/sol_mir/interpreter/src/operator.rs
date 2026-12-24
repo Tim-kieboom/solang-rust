@@ -28,7 +28,7 @@ pub(crate) fn binary(
 ) -> Result<Value, RunError> {
     use BinaryOperatorKind as Operator;
 
-    let ordering = || left_to_right(left, right);
+    let ordering = || left_to_right(&left, &right);
     Ok(match operator {
         Operator::Eq => Value::Bool(ordering() == Some(Ordering::Equal)),
         Operator::NotEq => Value::Bool(ordering() != Some(Ordering::Equal)),
@@ -75,15 +75,15 @@ pub(crate) fn negation_overflows(value: Value, kind: InternalType) -> bool {
     value == Value::Int(smallest(kind))
 }
 
-fn left_to_right(left: Value, right: Value) -> Option<Ordering> {
+fn left_to_right(left: &Value, right: &Value) -> Option<Ordering> {
     match (left, right) {
         (Value::None, Value::None) => Some(Ordering::Equal),
-        (Value::Bool(left), Value::Bool(right)) => Some(left.cmp(&right)),
-        (Value::Char(left), Value::Char(right)) => Some(left.cmp(&right)),
-        (Value::Int(left), Value::Int(right)) => Some(left.cmp(&right)),
-        (Value::Uint(left), Value::Uint(right)) => Some(left.cmp(&right)),
+        (Value::Bool(left), Value::Bool(right)) => Some(left.cmp(right)),
+        (Value::Char(left), Value::Char(right)) => Some(left.cmp(right)),
+        (Value::Int(left), Value::Int(right)) => Some(left.cmp(right)),
+        (Value::Uint(left), Value::Uint(right)) => Some(left.cmp(right)),
         // `NaN` is unordered
-        (Value::Float(left), Value::Float(right)) => left.partial_cmp(&right),
+        (Value::Float(left), Value::Float(right)) => left.partial_cmp(right),
         _ => None,
     }
 }
