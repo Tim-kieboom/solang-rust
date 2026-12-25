@@ -256,6 +256,15 @@ seatOf(number int) int {
     number
 }
 
+// the guard only looks at `lamp`: it is moved into the arm once the guard holds
+guarded(number int) {
+    match Some(Lamp(number: number)) {
+        .Some(lamp) if lamp.number > 10 => println("big"),
+        .Some(lamp) => println("small"),
+        None => println("none"),
+    }
+}
+
 unwinding() {
     outer := Lamp(number: 9)
     println(seatOf(3))
@@ -367,6 +376,9 @@ pub main() {
     hall()
     println("\nviews: ")
     views()
+    println("guards: ")
+    guarded(11)
+    guarded(1)
     println("unwinding: ")
     unwinding()
 }

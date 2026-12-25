@@ -72,11 +72,26 @@ DynArray<T>::{
 
     /// The elements go in index order (GRAMMAR 5.16), then the memory they were in.
     impl Drop drop(&mut this) {
-        mut index := 0uint
-        for index < this.length {
+        mut rest := Remaining(data: this.data, next: 0uint, length: this.length)
+        rest.dropElements()
+    }
+}
+
+/// What a dropped array still holds. It is a value of its own so that it is dropped when the `drop` of an
+/// element panics, which drops the elements after that one and frees the memory.
+struct Remaining<T>(data PtrMut<T>, next uint, length uint)
+
+Remaining<T>::{
+    dropElements(&mut this) {
+        for this.next < this.length {
+            index := this.next
+            this.next += 1
             drop(unsafe { this.data.add(index).read() })
-            index += 1
         }
+    }
+
+    impl Drop drop(&mut this) {
+        this.dropElements()
         unsafe { free(this.data.cast<u8>()) }
     }
 }

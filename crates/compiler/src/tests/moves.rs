@@ -141,6 +141,17 @@ fn nothing_is_moved_out_of_what_is_borrowed() {
 }
 
 #[test]
+fn a_guard_sees_the_bindings_by_reference() {
+    // GRAMMAR 5.6: "The guard sees the arm's bindings by reference and cannot move them"
+    clean(
+        "look(held &Held) bool => held.value > 0\nf() {\n    match Some(make()) {\n        .Some(held) if look(&held) => take(held),\n        .Some(other) => take(other),\n        None => {}\n    }\n}",
+    );
+    moved_out_of_borrow(
+        "keep(held Held) bool => true\nf() {\n    match Some(make()) {\n        .Some(held) if keep(held) => {}\n        _ => {}\n    }\n}",
+    );
+}
+
+#[test]
 fn a_moved_value_is_still_there_to_run() {
     prints(
         "struct Held(value int)\ntake(held Held) int => held.value\npub main() {\n    mut all := [dyn]Held.()\n    all.push(Held(value: 4))\n    all.push(Held(value: 5))\n    mut sum := 0\n    for all.isNotEmpty() {\n        if all.pop() is Some(held) {\n            sum += take(held)\n        }\n    }\n    println(sum)\n}",

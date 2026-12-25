@@ -153,8 +153,8 @@ One commit per step. Steps 1 to 5 and 8 have their fault names in GRAMMAR; 6 and
   by the interpreter; `DropAutoCopy`, `ExplicitDrop`, `MoveOutOfDrop`.
   (Built: the builder drops at every scope exit and before an assignment, `borrowck::elaborate_drops` takes out or flags the drops of
   what was moved, and mono writes a function `Drop<T>` for each type that has something to drop, so the interpreter only runs calls.
-  Open: `onExit` waits for closures; a panic runs no drops until step 8; a `match` with a guard that may write cannot be lowered when
-  its value needs dropping; the elements of an array are not dropped until step 4.)
+  A guard sees the names that move through a `&`, and they are moved once it holds. Open: `onExit` waits for closures; a `match`
+  with a guard that may write is not lowered when its value needs dropping and can be written (a `mut` local, behind `&mut`).)
 - [ ] **4. Free the arrays:** `[dyn]T` drops its elements and frees its buffer, in sol; the interpreter reports what is still allocated at
   the end of a run. The test of a copied array changes from `UseAfterFree` to `UseAfterMove`.
   (Built: `impl Drop` on `DynArray` in `std.collections`; a finished run gives its `Leftover`, which the printing tests require to be
@@ -171,9 +171,8 @@ One commit per step. Steps 1 to 5 and 8 have their fault names in GRAMMAR; 6 and
 - [ ] **8. Unwinding:** a panic runs the drops on its way out (GRAMMAR 5.30).
   (Built: every call, check and drop has an unwind path in the MIR, which borrowck elaborates like any other drop; `panic`, `todo`,
   `unreachable` and an index past the end are panics now; a `main` that panics ends the tester with 101; a panic in a `drop` while
-  unwinding is `PanicInPanic`. Open: the location of a panic; `catch`, `setHook` and `PanicInfo`; `panic = "abort"`; when the drop
-  of one field or element panics, those after it are leaked; `assert` and its relatives are still `todo()`, so they panic whatever
-  they are given.)
+  unwinding is `PanicInPanic`. Open: the location of a panic; `catch`, `setHook` and `PanicInfo`; `panic = "abort"`;
+  `assert` and its relatives are still `todo()`, so they panic whatever they are given.)
 
 ### Slice 4: compile time
 - [ ] `const if/for/match`, `X.type`, `#[implicit]` in the parser

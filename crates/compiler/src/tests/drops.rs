@@ -293,3 +293,19 @@ fn what_is_forgotten_stays_allocated() {
         left_over("pub main() {\n    mut xs := [dyn]int.()\n    xs.push(1)\n    forget(xs)\n}");
     assert_eq!((left.allocations, left.bytes), (1, 32));
 }
+
+#[test]
+fn a_guard_that_does_not_hold_leaves_an_owned_value_for_the_next_arm() {
+    drops(
+        "f(n int) {\n    match Some(make(n)) {\n        .Some(held) if held.id > 1 => println(7),\n        .Some(other) => println(8),\n        _ => println(9),\n    }\n}\npub main() {\n    f(1)\n    f(2)\n}",
+        &[8, 1, 7, 2],
+    );
+}
+
+#[test]
+fn a_guard_that_writes_something_else_may_guard_an_owned_value() {
+    drops(
+        "check(n &mut int) bool { *n += 1\n true }\nf() {\n    mut count := 0\n    a := Some(make(1))\n    match a {\n        .Some(held) if check(&mut count) => println(held.id + 6),\n        _ => println(9),\n    }\n    println(count)\n}\npub main() {\n    f()\n}",
+        &[7, 1, 1],
+    );
+}

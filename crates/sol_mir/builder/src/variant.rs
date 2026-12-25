@@ -7,6 +7,7 @@ use utils::{collections::array::Arr, span::Span};
 use vocab::{Ident, InternalType, Literal};
 
 use crate::body::{Builder, Lowered, Stop};
+use crate::pattern::Binding;
 
 impl Builder<'_> {
     /// The fields are evaluated in the order they are written, and stored in that of the declaration.
@@ -43,7 +44,7 @@ impl Builder<'_> {
         let tested = self.tested(value, &[])?;
         let mut fail = None;
         self.test(pattern, &tested, &mut fail)?;
-        self.bind(pattern, &tested)?;
+        self.bind(pattern, &tested, Binding::All)?;
         let bool = self.mir.intern(Type::Primitive(InternalType::Bool));
         let answer = |holds: bool| {
             Rvalue::Use(Operand::Constant(Constant {

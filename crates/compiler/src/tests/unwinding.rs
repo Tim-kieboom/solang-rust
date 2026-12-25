@@ -145,3 +145,30 @@ fn a_panic_in_a_drop_while_unwinding_ends_the_run() {
         "first\n",
     );
 }
+
+/// `Fuse` says when it is dropped, and the one numbered 2 then panics.
+const FUSE: &str = "struct Fuse(id int)\nFuse::impl Drop drop(&mut this) {\n    println(this.id)\n    if this.id == 2 {\n        _ := boom(255u8)\n    }\n}\n";
+
+#[test]
+fn the_fields_after_one_whose_drop_panics_are_dropped() {
+    unwinds(
+        &format!(
+            "{FUSE}struct Three(first Fuse, second Fuse, third Fuse)\npub main() {{\n    a := make(9)\n    three := Three(first: Fuse(id: 1), second: Fuse(id: 2), third: Fuse(id: 3))\n}}"
+        ),
+        OVERFLOW,
+        &[1, 2, 3, 9],
+        "",
+    );
+}
+
+#[test]
+fn the_elements_after_one_whose_drop_panics_are_dropped() {
+    unwinds(
+        &format!(
+            "{FUSE}pub main() {{\n    a := make(9)\n    mut all := [dyn]Fuse.()\n    all.push(Fuse(id: 1))\n    all.push(Fuse(id: 2))\n    all.push(Fuse(id: 3))\n}}"
+        ),
+        OVERFLOW,
+        &[1, 2, 3, 9],
+        "",
+    );
+}

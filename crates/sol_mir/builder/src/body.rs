@@ -67,6 +67,7 @@ pub(crate) fn lower(
         source,
         body,
         locals,
+        views: HashMap::new(),
         this,
         defaults: Vec::new(),
         block: entry,
@@ -116,6 +117,8 @@ pub(crate) struct Builder<'a> {
     pub(crate) source: &'a thir::Body,
     pub(crate) body: mir::Body,
     locals: HashMap<LocalId, mir::LocalId>,
+    /// what the names of an arm are while its guard runs: the parts of the matched value themselves
+    pub(crate) views: HashMap<LocalId, Place>,
     /// the parameter that `this` is, in a method
     pub(crate) this: Option<mir::LocalId>,
     /// the defaults that are being written out, by their function or struct and position
@@ -838,6 +841,9 @@ impl<'a> Builder<'a> {
     }
 
     pub(crate) fn local_place(&self, local: LocalId) -> Lowered<Place> {
+        if let Some(view) = self.views.get(&local) {
+            return Ok(view.clone());
+        }
         let declared = self.locals.get(&local).ok_or(Stop::Unsupported)?;
         Ok(Place::local(*declared))
     }

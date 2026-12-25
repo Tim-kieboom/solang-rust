@@ -247,14 +247,15 @@ impl Builder<'_> {
         let name = Ident::new(&mut SharedStrFactory::default(), "part", at.span);
         match self.parts_of(at.index, r#type) {
             Parts::Struct(fields) => {
-                for (index, field) in fields.into_iter().enumerate() {
+                let fields = fields.into_iter().enumerate().map(|(index, field)| {
                     let place = projected(Projection::Field {
                         index,
                         name: name.clone(),
                         owner: Owner::Plain,
                     });
-                    self.drop_value(at, place, field, &inside(Step::Field(index)));
-                }
+                    (place, field, inside(Step::Field(index)))
+                });
+                self.drop_in_order(at, fields.collect());
             }
             Parts::Enum(variants) => {
                 let u32 = self.primitive(InternalType::U32);
@@ -273,15 +274,16 @@ impl Builder<'_> {
                     let case = Literal::Uint(variant as u128);
                     at.switch(Operand::Copy(tag.clone()), u32, case, taken, next);
                     at.block = taken;
-                    for (index, field) in fields.into_iter().enumerate() {
+                    let fields = fields.into_iter().enumerate().map(|(index, field)| {
                         let place = projected(Projection::Variant {
                             variant,
                             name: name.clone(),
                             index,
                             owner: Owner::Plain,
                         });
-                        self.drop_value(at, place, field, &inside(Step::Variant(variant, index)));
-                    }
+                        (place, field, inside(Step::Variant(variant, index)))
+                    });
+                    self.drop_in_order(at, fields.collect());
                     at.terminate(TerminatorKind::Goto(done));
                     at.block = next;
                 }
@@ -308,6 +310,35 @@ impl Builder<'_> {
             }
             Parts::None => {}
         }
+    }
+
+    /// Drops the parts one after the other. When one of them panics, those after it are still dropped.
+    fn drop_in_order(&mut self, at: &mut Cursor, mut parts: Vec<(Place, TypeId, Vec<MovedPart>)>) {
+        parts.retain(|part| self.needs_drop(at.index, part.1, &mut HashSet::new()));
+        let (outer, start) = (at.unwind, at.block);
+        // where a panic goes from each part, built from the last one: the chains share their ends
+        let mut after = vec![outer; parts.len()];
+        let mut next = outer;
+        for position in (1..parts.len()).rev() {
+            let block = at.body.alloc_block();
+            at.block = block;
+            // a panic while unwinding ends the run
+            at.unwind = Unwind::Continue;
+            let (place, r#type, moved) = parts[position].clone();
+            self.drop_value(at, place, r#type, &moved);
+            at.terminate(match next {
+                Unwind::Cleanup(next) => TerminatorKind::Goto(next),
+                Unwind::Continue => TerminatorKind::Resume,
+            });
+            next = Unwind::Cleanup(block);
+            after[position - 1] = next;
+        }
+        at.block = start;
+        for ((place, r#type, moved), unwind) in parts.into_iter().zip(after) {
+            at.unwind = unwind;
+            self.drop_value(at, place, r#type, &moved);
+        }
+        at.unwind = outer;
     }
 
     fn glue_of(&self, r#type: TypeId) -> Option<FunctionRef> {

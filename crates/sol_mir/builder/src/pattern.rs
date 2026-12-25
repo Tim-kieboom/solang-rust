@@ -1,13 +1,24 @@
 //! `match`, and the tests `is` and `?` make: the arms are tried in order, each one testing its pattern, binding its names and then
 //! testing its guard. A value that no arm takes is unreachable: typeck checked that there is none.
 
-use ast::{BinaryOperatorKind, RangeKind};
+use ast::{BinaryOperatorKind, Mutable, RangeKind};
 use mir::{BlockId, Operand, Owner, Place, Projection, Rvalue, SwitchCase, TerminatorKind};
-use thir::{Arm, ExpressionId, PatternId, PatternKind, Type, TypeId};
+use thir::{Arm, ExpressionId, ExpressionKind, PatternId, PatternKind, Type, TypeId};
 use utils::{collections::array::Arr, span::Span};
 use vocab::{Ident, InternalType, Literal};
 
 use crate::body::{Builder, Lowered, Stop};
+
+/// Which names of a pattern to declare.
+#[derive(Clone, Copy)]
+pub(crate) enum Binding {
+    /// each of them, where there is no guard
+    All,
+    /// before a guard: those that would move are only looked at
+    Guard,
+    /// once the guard holds: those that move
+    Moved,
+}
 
 /// The value the patterns of a `match` test, behind the references it is matched through.
 pub(crate) struct Tested {
@@ -69,10 +80,11 @@ impl Builder<'_> {
     pub(crate) fn tested(&mut self, scrutinee: ExpressionId, arms: &[Arm]) -> Lowered<Tested> {
         let expression = self.checked(scrutinee)?;
         let (mut r#type, span) = (expression.r#type, expression.span);
-        let guard_writes = arms
-            .iter()
-            .filter_map(|arm| arm.guard)
-            .any(|guard| self.may_write(guard));
+        let guard_writes = self.may_be_written(scrutinee)
+            && arms
+                .iter()
+                .filter_map(|arm| arm.guard)
+                .any(|guard| self.may_write(guard));
         // the copy that a guard needs would drop what the place drops too
         if guard_writes && self.source.is_dropped(r#type) {
             return Err(Stop::Unsupported);
@@ -95,6 +107,23 @@ impl Builder<'_> {
             r#type = inner;
         }
         Ok(Tested { place })
+    }
+
+    /// Whether something that runs while the value of `id` is matched could write it: a local that is not
+    /// `mut` and the result of a call cannot be.
+    fn may_be_written(&self, id: ExpressionId) -> bool {
+        let expression = self.source.expression(id);
+        match &expression.kind {
+            ExpressionKind::Local(local) => {
+                self.source.local(*local).mutable.is_mut()
+                    || matches!(
+                        self.thir.types().get(expression.r#type),
+                        Type::Reference { mutable, .. } if mutable.is_mut()
+                    )
+            }
+            ExpressionKind::Call { .. } => false,
+            _ => true,
+        }
     }
 
     /// Goes on when the pattern takes the value, and to `fail` when not.
@@ -293,20 +322,25 @@ impl Builder<'_> {
         destination: Option<Place>,
         fail: &mut Option<BlockId>,
     ) -> Lowered<()> {
-        self.bind(arm.pattern, tested)?;
         if let Some(guard) = arm.guard {
+            // nothing is moved for a guard that may not hold
+            self.bind(arm.pattern, tested, Binding::Guard)?;
             let span = self.checked(guard)?.span;
             let condition = self.operand(guard)?;
             let body = self.body.alloc_block();
             let otherwise = *fail.get_or_insert_with(|| self.body.alloc_block());
             self.branch_on(condition, body, otherwise, span);
             self.block = body;
+            self.views.clear();
+            self.bind(arm.pattern, tested, Binding::Moved)?;
+        } else {
+            self.bind(arm.pattern, tested, Binding::All)?;
         }
         self.lower(destination, arm.body)
     }
 
     /// Declares and fills the names of `id`. A name of a reference type borrows the value.
-    pub(crate) fn bind(&mut self, id: PatternId, tested: &Tested) -> Lowered<()> {
+    pub(crate) fn bind(&mut self, id: PatternId, tested: &Tested, which: Binding) -> Lowered<()> {
         let source = self.source;
         let pattern = source.pattern(id);
         if let PatternKind::Variant {
@@ -317,14 +351,13 @@ impl Builder<'_> {
         {
             for (index, field) in fields.iter() {
                 let owner = self.owner(pattern.r#type);
-                self.bind(*field, &tested.field(*variant, name, *index, owner))?;
+                self.bind(*field, &tested.field(*variant, name, *index, owner), which)?;
             }
             return Ok(());
         }
         let PatternKind::Binding { local, sub } = &pattern.kind else {
             return Ok(());
         };
-        let declared = self.declare(*local)?;
         let r#type = source.local(*local).r#type;
         let value = match self.thir.types().get(r#type) {
             Type::Reference { mutable, .. } if r#type != pattern.r#type => Rvalue::Reference {
@@ -333,10 +366,35 @@ impl Builder<'_> {
             },
             _ => Rvalue::Use(self.read(tested.place.clone(), r#type)),
         };
-        self.assign(Place::local(declared), value, pattern.span);
+        let moves = matches!(value, Rvalue::Use(Operand::Move(_)));
+        match which {
+            Binding::Guard if moves => self.view(*local, pattern.r#type, tested, pattern.span),
+            Binding::Moved if !moves => (),
+            _ => {
+                let declared = self.declare(*local)?;
+                self.assign(Place::local(declared), value, pattern.span);
+            }
+        }
         match sub {
-            Some(sub) => self.bind(*sub, tested),
+            Some(sub) => self.bind(*sub, tested, which),
             None => Ok(()),
         }
+    }
+
+    /// Makes `local` the matched part itself, seen through a `&`, so that nothing can be moved out of it.
+    fn view(&mut self, local: thir::LocalId, r#type: TypeId, tested: &Tested, span: Span) {
+        let reference = self.mir.intern(Type::Reference {
+            mutable: Mutable::Immut,
+            inner: r#type,
+        });
+        let borrowed = Place::local(self.temporary(reference, span));
+        let value = Rvalue::Reference {
+            mutable: Mutable::Immut,
+            place: tested.place.clone(),
+        };
+        self.assign(borrowed.clone(), value, span);
+        let mut view = borrowed;
+        view.projections.push(Projection::Dereference);
+        self.views.insert(local, view);
     }
 }
