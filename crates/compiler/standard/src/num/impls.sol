@@ -94,7 +94,6 @@ u8::{
     pub min(this, other u8) u8 => if other < this { other } else { this }
     pub max(this, other u8) u8 => if other > this { other } else { this }
 
-    // `int` has none: its values depend on the target, and a constant is only a literal so far
     impl MaxValue {
         const MAX u8 => !0
     }
