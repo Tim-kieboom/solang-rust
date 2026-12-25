@@ -215,6 +215,7 @@ fn the_while_and_foreach_heads_and_the_match_subject_get_parentheses() {
         label: None,
         kind: crate::ForKind::While(condition),
         body,
+        limit: None,
     }));
     let looped = b.expr_stmt(looped, false);
 
@@ -233,6 +234,7 @@ fn the_while_and_foreach_heads_and_the_match_subject_get_parentheses() {
             collection,
         },
         body,
+        limit: None,
     }));
     let each = b.expr_stmt(each, false);
 

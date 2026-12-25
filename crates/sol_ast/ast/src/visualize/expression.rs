@@ -454,7 +454,16 @@ impl Visualize<Visualizer<'_>> for crate::For {
             }
         }
 
+        if let Some(limit) = &self.limit {
+            v.write("limit ");
+            v.head(limit.rounds);
+            v.write(" ");
+        }
         v.body(self.body);
+        if let Some(limit) = &self.limit {
+            v.write(" else ");
+            v.body(limit.otherwise);
+        }
     }
 }
 

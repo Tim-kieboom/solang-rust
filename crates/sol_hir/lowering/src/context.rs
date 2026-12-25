@@ -50,6 +50,10 @@ impl<'a> Context<'a> {
         self.faults.push(LowerFault::new_error(kind, span));
     }
 
+    pub(crate) fn warning(&mut self, kind: LowerFaultKind, span: Span) {
+        self.faults.push(LowerFault::new_warning(kind, span));
+    }
+
     /// A fault that a second look at the same name must not repeat.
     pub(crate) fn fault_once(&mut self, kind: LowerFaultKind, span: Span) {
         let repeated = self

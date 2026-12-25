@@ -18,6 +18,13 @@ pub struct Expression {
     pub origin: Origin,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Otherwise {
+    /// `it`, for a loop over items
+    pub binding: Option<LocalId>,
+    pub body: ExpressionId,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum ExpressionKind {
     /// `()`
@@ -78,7 +85,11 @@ pub enum ExpressionKind {
     Loop {
         label: Option<LabelId>,
         body: ExpressionId,
+        /// what a limited loop does when it wanted more rounds: it is outside the loop
+        otherwise: Option<Otherwise>,
     },
+    /// leaves the loop it is directly in for its `otherwise`, with what `it` is there
+    Overrun(Option<ExpressionId>),
     Match {
         scrutinee: ExpressionId,
         arms: Arr<Arm>,

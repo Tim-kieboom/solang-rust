@@ -16,6 +16,8 @@ pub(crate) struct BodyState {
     scopes: Vec<Scope>,
     pub(crate) captures: Vec<CaptureEntry>,
     pub(crate) targets: Vec<Target>,
+    /// inside the `else` of a limited loop: how many `targets` are outside it
+    pub(crate) limit_else: Option<usize>,
     /// the parameters of a closure that are patterns: each is a hidden parameter, taken apart at the top of the body
     pub(crate) destructures: Vec<(hir::PatternId, LocalId)>,
 }
@@ -50,6 +52,8 @@ pub(crate) struct Target {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TargetKind {
     Loop,
+    /// a loop with a head, which gives no value
+    HeadedLoop,
     Block,
 }
 
@@ -60,6 +64,7 @@ impl BodyState {
             scopes: vec![Scope::default()],
             captures: Vec::new(),
             targets: Vec::new(),
+            limit_else: None,
             destructures: Vec::new(),
         }
     }

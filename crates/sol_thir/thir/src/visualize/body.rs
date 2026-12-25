@@ -174,13 +174,25 @@ impl Printer<'_> {
                     self.expression(body, *otherwise);
                 }
             }
-            ExpressionKind::Loop { id, body: inner } => {
+            ExpressionKind::Loop {
+                id,
+                body: inner,
+                otherwise,
+            } => {
                 if body.r#loop(*id).label.is_some() {
                     self.label(body, *id);
                     self.write(": ");
                 }
                 self.write("for ");
                 self.expression(body, *inner);
+                if let Some(otherwise) = otherwise {
+                    self.write(" else ");
+                    self.expression(body, *otherwise);
+                }
+            }
+            ExpressionKind::Overrun { target } => {
+                self.write("overrun");
+                self.jump_target(body, *target);
             }
             ExpressionKind::Break { target, value } => {
                 self.write("break");

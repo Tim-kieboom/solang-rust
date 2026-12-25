@@ -187,6 +187,11 @@ questions).
   unwinding is `PanicInPanic`. Open: the location of a panic; `catch`, `setHook` and `PanicInfo`; `panic = "abort"`;
   `assert` and its relatives are still `todo()`, so they panic whatever they are given.)
 
+### Limited loops: what is left of O153
+
+`for <head> limit N { } else { }` is built for `for cond` and `for { }` (TODO-DONE.md). Left: a loop over items is not typed yet, so
+neither is `it` in its `else`; `ZeroLimit` is seen for a `0` that is written there, not for a `const` that is zero (slice 4).
+
 ### Slice 4: compile time
 - [ ] `const if/for/match`, `X.type`, `#[implicit]` in the parser
 - [ ] Const evaluation on the interpreter with fuel; reflection data; implicit traits; template checking

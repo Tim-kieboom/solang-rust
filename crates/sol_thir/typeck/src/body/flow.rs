@@ -85,6 +85,7 @@ where
         &mut self,
         label: Option<hir::LabelId>,
         body: hir::ExpressionId,
+        otherwise: Option<hir::Otherwise>,
         span: Span,
     ) -> Typed {
         let name = label.map(|label| self.source.label(label).name.clone());
@@ -97,12 +98,44 @@ where
         // a value the body ends in is dropped
         let (body, _) = self.expression(body);
         let result = self.loops.pop().and_then(|scope| scope.result);
+        // typed outside the loop, so a `break` in it is one of the loop around
+        let (otherwise, result) = match otherwise {
+            Some(otherwise) => {
+                let (otherwise, variable) = self.expression(otherwise.body);
+                let value_span = self.body.expression(otherwise).span;
+                let result = match result {
+                    Some(result) => self.join(result, variable, value_span),
+                    None => variable,
+                };
+                (Some(otherwise), Some(result))
+            }
+            None => (None, result),
+        };
         // without a `break` the loop never ends
         let result = match result {
             Some(result) => result,
             None => self.known_primitive(InternalType::Never),
         };
-        self.node(ExpressionKind::Loop { id, body }, span, result)
+        let kind = ExpressionKind::Loop {
+            id,
+            body,
+            otherwise,
+        };
+        self.node(kind, span, result)
+    }
+
+    /// The jump of a limited loop to what it does when it wanted more rounds.
+    pub(super) fn overrun(&mut self, value: Option<hir::ExpressionId>, span: Span) -> Typed {
+        // what `it` is, which only a loop over items has
+        if let Some(value) = value {
+            self.expression(value);
+        }
+        let Some(target) = self.target(None) else {
+            return self.not_yet("a limit outside a loop", span);
+        };
+        let target = self.loops[target].id;
+        let never = self.never();
+        self.typed(ExpressionKind::Overrun { target }, span, never)
     }
 
     /// Where a `break` or `continue` goes, by its position in the loops around it.

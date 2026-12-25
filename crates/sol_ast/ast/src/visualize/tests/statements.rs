@@ -179,6 +179,7 @@ fn a_labeled_loop_prints_its_label_in_front() {
         label,
         kind: crate::ForKind::Loop,
         body,
+        limit: None,
     }));
     let stmt = b.expr_stmt(node, false);
 

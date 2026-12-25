@@ -124,7 +124,11 @@ fn a_desugared_loop_says_which_sugar_made_it() {
     let unit = sketch.builder.expression(ExpressionKind::Unit, span());
     let body = sketch.builder.expression(block(vec![], None), span());
     let looped = sketch.builder.desugared(
-        ExpressionKind::Loop { label: None, body },
+        ExpressionKind::Loop {
+            label: None,
+            body,
+            otherwise: None,
+        },
         span(),
         Origin::desugar(DesugarKind::ForLoop, span()),
     );

@@ -24,6 +24,12 @@ define_tagged_enum! {
         #[error("`{0}` is no ABI an `extern` block can have: only `\"C\"` is")]
         UnknownAbi(Box<str>),
 
+        #[error("a loop with `limit` needs an `else` that says what happens when it wanted more rounds")]
+        LimitWithoutElse,
+
+        #[error("`else` of a loop needs a `limit`: it is not the `for .. else` of Python")]
+        ElseWithoutLimit,
+
         #[error("a function in an `extern` block has no body")]
         BodyInExternBlock,
 

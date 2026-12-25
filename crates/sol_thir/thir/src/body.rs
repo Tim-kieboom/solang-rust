@@ -215,6 +215,12 @@ pub enum ExpressionKind {
     Loop {
         id: LoopId,
         body: ExpressionId,
+        /// what runs when a limited loop wanted more rounds, outside the loop
+        otherwise: Option<ExpressionId>,
+    },
+    /// leaves the loop for its `otherwise`
+    Overrun {
+        target: LoopId,
     },
     Break {
         target: LoopId,

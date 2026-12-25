@@ -84,7 +84,7 @@ fn run(input: &mut Input) -> CompileResult<ExitCode> {
         compiler.faults().len()
     );
 
-    if !compiler.faults().is_empty() {
+    if compiler.error_count() > 0 {
         return Ok(ExitCode::SUCCESS);
     }
     Ok(run_main(compiler, root))
@@ -138,5 +138,5 @@ impl Input {
 }
 
 fn any_fault(input: &Input) -> bool {
-    !input.compiler.faults().is_empty()
+    input.compiler.error_count() > 0
 }

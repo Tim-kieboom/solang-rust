@@ -288,6 +288,26 @@ outliving() {
     println(*result)
 }
 
+// the body runs at most as often as `limit` says, and `else` when the loop wanted more
+limited() {
+    mut i := 0
+    for i < 10 limit 3 {
+        i += 1
+    } else {
+        println("gave up")
+    }
+    println(i)
+    found := for limit 10 {
+        i += 1
+        if i == 5 {
+            break i
+        }
+    } else {
+        0
+    }
+    println(found)
+}
+
 unwinding() {
     outer := Lamp(number: 9)
     println(seatOf(3))
@@ -406,6 +426,8 @@ pub main() {
     borrows()
     println("outliving: ")
     outliving()
+    println("limits: ")
+    limited()
     println("unwinding: ")
     unwinding()
 }

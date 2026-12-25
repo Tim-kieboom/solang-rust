@@ -207,6 +207,14 @@ pub struct For {
     pub label: Option<Lifetime>,
     pub kind: ForKind,
     pub body: BodyId,
+    pub limit: Option<Limit>,
+}
+
+/// `limit rounds .. else { otherwise }`
+#[derive(Debug, Clone, PartialEq)]
+pub struct Limit {
+    pub rounds: ExpressionId,
+    pub otherwise: BodyId,
 }
 
 #[derive(Debug, Clone, PartialEq)]

@@ -504,7 +504,12 @@ where
                 then,
                 otherwise,
             } => self.r#if(*condition, *then, *otherwise, span),
-            Source::Loop { label, body } => self.r#loop(*label, *body, span),
+            Source::Loop {
+                label,
+                body,
+                otherwise,
+            } => self.r#loop(*label, *body, *otherwise, span),
+            Source::Overrun(value) => self.overrun(*value, span),
             Source::Match { scrutinee, arms } => self.r#match(*scrutinee, arms, span),
             Source::Break { label, value } => self.r#break(*label, *value, span),
             Source::Continue { label } => self.r#continue(*label, span),

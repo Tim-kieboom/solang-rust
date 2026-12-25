@@ -15,7 +15,7 @@ mod standard;
 #[cfg(test)]
 mod tests;
 
-use faults::Faultable;
+use faults::{FaultMode, Faultable};
 use std::path::Path;
 
 use ::collect::{DefMap, Namespace, SourceUnit, collect_crate};
@@ -66,7 +66,7 @@ pub struct CrateData {
     thir: Option<thir::Thir>,
     mir: Option<mir::Mir>,
     layouts: Option<layout::CrateLayouts>,
-    /// what `main` reaches, of a crate that compiled without faults
+    /// what `main` reaches, of a crate that compiled without errors
     concrete: Option<Concrete>,
 }
 
@@ -132,6 +132,14 @@ impl Compiler {
         &self.faults
     }
 
+    /// The faults that are errors: a warning stops nothing.
+    pub fn error_count(&self) -> usize {
+        self.faults
+            .iter()
+            .filter(|fault| fault.mode() == FaultMode::Error)
+            .count()
+    }
+
     /// The context the files are parsed into: it knows the files and their faults.
     pub fn ast_context(&self) -> &AstContext {
         &self.ast_context
@@ -161,7 +169,7 @@ impl Compiler {
         self.data.get(krate)
     }
 
-    /// Runs `main` of `krate`, a crate that compiled without faults, and writes what it prints to `output`, what it
+    /// Runs `main` of `krate`, a crate that compiled without errors, and writes what it prints to `output`, what it
     /// writes to the error stream to `errors`.
     /// `None` when its root package has no `main`, or when it was not compiled far enough to run.
     pub fn run_main(
@@ -271,25 +279,25 @@ impl Compiler {
             )));
         }
 
-        let before = self.faults.len();
+        let before = self.error_count();
         let krate = self.ast_context.add_crate(Crate::new);
         let parsed = self.parse_crate(krate, crate_folder, file_system);
         let def_map = self.collect(&parsed, name)?;
         let attached = self.check_crate(def_map)?;
         let hir = self.lower(krate, &parsed, &attached)?;
-        let reported = self.faults.len();
+        let reported = self.error_count();
         let thir = self.type_check(krate, &hir, &attached);
         if name != standard::STANDARD_NAME {
             self.check_main(krate, &thir);
         }
         let (mut mir, faults) = builder::lower_crate(&thir);
         // a body with a fault of an earlier stage may stop the builder too: that is no second fault
-        if self.faults.len() == before && name != standard::STANDARD_NAME {
+        if self.error_count() == before && name != standard::STANDARD_NAME {
             self.faults
                 .extend(faults.into_iter().map(CompileFault::from));
         }
         // as with the builder, a body that has a fault already gets no second one; those of `std` always show
-        let checked = self.faults.len() == before || name == standard::STANDARD_NAME;
+        let checked = self.error_count() == before || name == standard::STANDARD_NAME;
         if checked {
             let moves = borrowck::check_crate(&mir);
             self.faults
@@ -297,7 +305,7 @@ impl Compiler {
         }
         borrowck::elaborate_drops(&mut mir);
         // a value that was used after it was moved is no second fault
-        let moved = self.faults.len() != before && name != standard::STANDARD_NAME;
+        let moved = self.error_count() != before && name != standard::STANDARD_NAME;
         if checked && !moved {
             // the signatures of this crate, then of those that were compiled before it
             let signature_of = |def| {
@@ -329,8 +337,8 @@ impl Compiler {
                 concrete: None,
             },
         );
-        // only a program without faults is run, and only that one has to be concrete
-        if self.faults.len() == before && name != standard::STANDARD_NAME {
+        // only a program without errors is run, and only that one has to be concrete
+        if self.error_count() == before && name != standard::STANDARD_NAME {
             let concrete = self.monomorphize(krate);
             if let Some(data) = self.data.get_mut(krate) {
                 data.concrete = concrete;

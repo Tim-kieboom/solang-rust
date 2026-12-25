@@ -579,10 +579,15 @@ impl<'a> Builder<'a> {
                 then,
                 otherwise,
             } => self.r#if(Some(place), *condition, *then, *otherwise, span)?,
-            ExpressionKind::Loop { id, body } => self.r#loop(Some(place), *id, *body, span)?,
+            ExpressionKind::Loop {
+                id,
+                body,
+                otherwise,
+            } => self.r#loop(Some(place), *id, *body, *otherwise, span)?,
             ExpressionKind::Return(_)
             | ExpressionKind::Break { .. }
-            | ExpressionKind::Continue { .. } => return Err(self.jump(id)),
+            | ExpressionKind::Continue { .. }
+            | ExpressionKind::Overrun { .. } => return Err(self.jump(id)),
             // what typeck does not type yet
             _ => return Err(Stop::Unsupported),
         }
@@ -610,7 +615,8 @@ impl<'a> Builder<'a> {
             }
             ExpressionKind::Return(_)
             | ExpressionKind::Break { .. }
-            | ExpressionKind::Continue { .. } => return Err(self.jump(id)),
+            | ExpressionKind::Continue { .. }
+            | ExpressionKind::Overrun { .. } => return Err(self.jump(id)),
             _ => {
                 if let Some(constant) = self.negated_literal(id) {
                     return Ok(Operand::Constant(constant));
@@ -820,10 +826,15 @@ impl<'a> Builder<'a> {
                 then,
                 otherwise,
             } => self.r#if(None, *condition, *then, *otherwise, span)?,
-            ExpressionKind::Loop { id, body } => self.r#loop(None, *id, *body, span)?,
+            ExpressionKind::Loop {
+                id,
+                body,
+                otherwise,
+            } => self.r#loop(None, *id, *body, *otherwise, span)?,
             ExpressionKind::Return(_)
             | ExpressionKind::Break { .. }
-            | ExpressionKind::Continue { .. } => return Err(self.jump(id)),
+            | ExpressionKind::Continue { .. }
+            | ExpressionKind::Overrun { .. } => return Err(self.jump(id)),
             ExpressionKind::Match { scrutinee, arms } => {
                 self.r#match(None, *scrutinee, arms, span)?
             }

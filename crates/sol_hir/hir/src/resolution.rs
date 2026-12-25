@@ -136,6 +136,8 @@ pub enum DesugarKind {
     ForLoop,
     /// `for cond { .. }`
     WhileLoop,
+    /// `for .. limit n { } else { }`
+    LimitedLoop,
     /// `value?`
     Try,
     /// `x.copy`
@@ -156,6 +158,7 @@ impl DesugarKind {
         match self {
             Self::ForLoop => "for loop",
             Self::WhileLoop => "while loop",
+            Self::LimitedLoop => "limited loop",
             Self::Try => "`?`",
             Self::Copy => "`.copy`",
             Self::Generator => "generator",

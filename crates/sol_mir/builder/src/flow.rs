@@ -15,6 +15,8 @@ pub(crate) struct LoopTarget {
     header: BlockId,
     /// the block after the loop, once a `break` leads there
     exit: Option<BlockId>,
+    /// where the `otherwise` of a limited loop starts, once something goes there
+    overrun: Option<BlockId>,
     /// where the value of a `break` goes; `None` when the value of the loop is not used
     destination: Option<Place>,
     /// the scopes around the loop: those after them end when it is left or goes round
@@ -95,6 +97,7 @@ impl Builder<'_> {
         destination: Option<Place>,
         id: LoopId,
         body: ExpressionId,
+        otherwise: Option<ExpressionId>,
         span: Span,
     ) -> Lowered<()> {
         let header = self.body.alloc_block();
@@ -104,7 +107,8 @@ impl Builder<'_> {
             id,
             header,
             exit: None,
-            destination,
+            overrun: None,
+            destination: destination.clone(),
             depth: self.scopes.len(),
         });
         let result = self.effect(body);
@@ -114,10 +118,23 @@ impl Builder<'_> {
             Err(Stop::Diverged) => {}
             Err(stop) => return Err(stop),
         }
-        self.go_on_in(target.exit)
+        let mut exit = target.exit;
+        if let (Some(otherwise), Some(overrun)) = (otherwise, target.overrun) {
+            self.block = overrun;
+            // as after the loop, what it gives goes where the loop's value does
+            match self.lower(destination, otherwise) {
+                Ok(()) => {
+                    let after = *exit.get_or_insert_with(|| self.body.alloc_block());
+                    self.terminate(TerminatorKind::Goto(after), span);
+                }
+                Err(Stop::Diverged) => {}
+                Err(stop) => return Err(stop),
+            }
+        }
+        self.go_on_in(exit)
     }
 
-    /// Lowers a `return`, `break` or `continue`. None of them gives a value, so this is why lowering stops.
+    /// Lowers a `return`, `break`, `continue` or overrun. None of them gives a value, so this is why lowering stops.
     pub(crate) fn jump(&mut self, id: ExpressionId) -> Stop {
         match self.leave(id) {
             Ok(()) => Stop::Diverged,
@@ -153,6 +170,19 @@ impl Builder<'_> {
                 let depth = self.loop_target(target)?.depth;
                 self.leave_scopes(depth, span);
                 self.terminate(TerminatorKind::Goto(exit), span);
+            }
+            ExpressionKind::Overrun { target } => {
+                let overrun = match self.loop_target(target)?.overrun {
+                    Some(overrun) => overrun,
+                    None => {
+                        let overrun = self.body.alloc_block();
+                        self.loop_target(target)?.overrun = Some(overrun);
+                        overrun
+                    }
+                };
+                let depth = self.loop_target(target)?.depth;
+                self.leave_scopes(depth, span);
+                self.terminate(TerminatorKind::Goto(overrun), span);
             }
             ExpressionKind::Continue { target } => {
                 let target = self.loop_target(target)?;

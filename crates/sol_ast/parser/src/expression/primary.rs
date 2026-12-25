@@ -2,7 +2,7 @@
 
 use ast::{
     Asyncness, Capture, DeclarePattern, ExpressionId, ExpressionKind, FieldValue, For, ForKind,
-    GenericTypeKind, If, IfBranch, Lifetime, RestMarker, SpawnKind, StructLiteral, TaskKind,
+    GenericTypeKind, If, IfBranch, Lifetime, Limit, RestMarker, SpawnKind, StructLiteral, TaskKind,
     TypeNode, TypeNodeKind, VariablePattern,
 };
 use tokenizer::token::{
@@ -743,18 +743,37 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
             ForKind::While(self.with_struct_literals(StructLiterals::Forbidden, expression)?)
         };
 
-        if self.cursor.at(&TokenKind::Keyword(Keyword::Limit)) {
-            // a fault, but the rest of the loop still parses
-            let _ = fault_here(&mut self.cursor, FaultKind::Unsupported("`limit`".into()));
-            self.cursor.bump();
-            self.with_struct_literals(StructLiterals::Forbidden, expression)?;
-        }
+        let rounds = if self.cursor.eat(&TokenKind::Keyword(Keyword::Limit)) {
+            Some(self.with_struct_literals(StructLiterals::Forbidden, expression)?)
+        } else {
+            None
+        };
 
         let body = block(self)?;
+        let has_else = self.cursor.at(&TokenKind::Keyword(Keyword::Else));
+        // either fault leaves the rest of the loop as it is written
+        match (rounds, has_else) {
+            (Some(_), false) => {
+                let _ = fault_here(&mut self.cursor, FaultKind::LimitWithoutElse);
+            }
+            (None, true) => {
+                let _ = fault_here(&mut self.cursor, FaultKind::ElseWithoutLimit);
+            }
+            _ => (),
+        }
+        let otherwise = if self.cursor.eat(&TokenKind::Keyword(Keyword::Else)) {
+            Some(block(self)?)
+        } else {
+            None
+        };
+        let limit = rounds
+            .zip(otherwise)
+            .map(|(rounds, otherwise)| Limit { rounds, otherwise });
         Ok(For {
             label: None,
             kind,
             body,
+            limit,
         })
     }
 

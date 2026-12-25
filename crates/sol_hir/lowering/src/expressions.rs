@@ -4,7 +4,7 @@ use hir::{
     Origin, Path, Resolution,
 };
 use utils::{collections::array::Arr, span::Span};
-use vocab::Ident;
+use vocab::{Ident, InternalType, Literal, NumberValue};
 
 use crate::{
     LowerFaultKind,
@@ -100,6 +100,9 @@ impl Lowerer<'_, '_> {
             Syntax::For(node) => self.lower_for(node, span),
             Syntax::Match(node) => self.lower_match(node, span),
             Syntax::Break { label, value } => {
+                if value.is_some() && self.leaves_headed_loop(label.as_ref()) {
+                    self.cx.fault(LowerFaultKind::BreakValueWithHead, span);
+                }
                 let target = self.break_target(label.as_ref(), span, true);
                 let value = value.map(|value| self.expression(value));
                 self.emit(
@@ -111,6 +114,9 @@ impl Lowerer<'_, '_> {
                 )
             }
             Syntax::Continue { label } => {
+                if self.continues_past_limit(label.as_ref()) {
+                    self.cx.warning(LowerFaultKind::ContinueInLimitElse, span);
+                }
                 let target = self.break_target(label.as_ref(), span, false);
                 self.emit(
                     ExpressionKind::Continue {
@@ -554,14 +560,14 @@ impl Lowerer<'_, '_> {
                 .rev()
                 .find(|target| {
                     target.name.as_deref() == Some(label.name.as_str())
-                        && (may_leave_block || target.kind == TargetKind::Loop)
+                        && (may_leave_block || target.kind != TargetKind::Block)
                 })
                 .map(|target| target.label),
             None => state
                 .targets
                 .iter()
                 .rev()
-                .find(|target| target.kind == TargetKind::Loop)
+                .find(|target| target.kind != TargetKind::Block)
                 .map(|_| None),
         };
         if found.is_none() {
@@ -574,6 +580,37 @@ impl Lowerer<'_, '_> {
             self.cx.fault(kind, span);
         }
         found
+    }
+
+    /// Whether a `continue` is in the `else` of a limited loop and goes to a loop around it.
+    fn continues_past_limit(&mut self, label: Option<&ast::Lifetime>) -> bool {
+        let state = self.top();
+        let Some(outside) = state.limit_else else {
+            return false;
+        };
+        let target = match label {
+            Some(label) => state
+                .targets
+                .iter()
+                .rposition(|target| target.name.as_deref() == Some(label.name.as_str())),
+            None => state
+                .targets
+                .iter()
+                .rposition(|target| target.kind != TargetKind::Block),
+        };
+        target.is_some_and(|target| target < outside)
+    }
+
+    /// Whether a `break` with this label, or none, leaves a loop that has a head.
+    fn leaves_headed_loop(&mut self, label: Option<&ast::Lifetime>) -> bool {
+        let mut targets = self.top().targets.iter().rev();
+        let target = match label {
+            Some(label) => {
+                targets.find(|target| target.name.as_deref() == Some(label.name.as_str()))
+            }
+            None => targets.find(|target| target.kind != TargetKind::Block),
+        };
+        target.is_some_and(|target| target.kind == TargetKind::HeadedLoop)
     }
 
     fn variant_block(
@@ -635,6 +672,32 @@ impl Lowerer<'_, '_> {
             span,
             sugar,
         )
+    }
+
+    fn number(&mut self, value: i64, span: Span, sugar: DesugarKind) -> ExpressionId {
+        self.emit_desugared(ExpressionKind::Literal(Literal::Int(value)), span, sugar)
+    }
+
+    /// Whether `id` is written as `0`: a `const` that is zero is not seen.
+    fn is_literal_zero(&self, id: ast::ExpressionId) -> bool {
+        self.cx.krate.expressions().get(id).is_ok_and(|node| {
+            matches!(
+                &node.kind,
+                Syntax::Literal(Literal::Int(0) | Literal::Uint(0))
+            ) || matches!(
+                &node.kind,
+                Syntax::Literal(Literal::Suffixed(number))
+                    if matches!(number.value, NumberValue::Int(0) | NumberValue::Uint(0))
+            )
+        })
+    }
+
+    fn span_of_ast(&self, id: ast::ExpressionId, or: Span) -> Span {
+        self.cx
+            .krate
+            .expressions()
+            .get(id)
+            .map_or(or, |node| node.span)
     }
 
     pub(crate) fn read_local(
@@ -846,42 +909,219 @@ impl Lowerer<'_, '_> {
             .label
             .as_ref()
             .map(|label| self.top().builder.label(label.name.clone()));
+        let limit = node
+            .limit
+            .as_ref()
+            .map(|limit| self.rounds_left(limit, span));
         self.top().targets.push(Target {
             name: node
                 .label
                 .as_ref()
                 .map(|label| label.name.as_str().to_owned()),
             label,
-            kind: TargetKind::Loop,
+            kind: match node.kind {
+                ForKind::Loop => TargetKind::Loop,
+                _ => TargetKind::HeadedLoop,
+            },
         });
-        let lowered = match &node.kind {
+        let left = limit.as_ref().map(|(left, _)| *left);
+        let (looped, binding) = match &node.kind {
             ForKind::Loop => {
-                let body = self.body_block(node.body);
-                self.emit(ExpressionKind::Loop { label, body }, span)
+                let body = self.limited(left, node.body, span);
+                (body, None)
             }
-            ForKind::While(condition) => self.lower_while(*condition, node.body, label, span),
+            ForKind::While(condition) => {
+                (self.lower_while(*condition, left, node.body, span), None)
+            }
             ForKind::Foreach {
                 index,
                 element,
                 collection,
-            } => self.lower_foreach(index.as_ref(), element, *collection, node.body, label, span),
+            } => {
+                let (looped, iterator) =
+                    self.lower_foreach(index.as_ref(), element, *collection, left, node.body, span);
+                (looped, Some(iterator))
+            }
         };
         self.top().targets.pop();
-        lowered
+
+        // outside the loop, so a `break` in it is one of the loop around
+        let otherwise = node
+            .limit
+            .as_ref()
+            .map(|limit| self.otherwise(limit, binding.is_some(), span));
+        let body = looped;
+        let looped = ExpressionKind::Loop {
+            label,
+            body,
+            otherwise,
+        };
+        let looped = match node.kind {
+            ForKind::Loop => self.emit(looped, span),
+            ForKind::While(_) => self.emit_desugared(looped, span, DesugarKind::WhileLoop),
+            ForKind::Foreach { .. } => self.emit_desugared(looped, span, DesugarKind::ForLoop),
+        };
+
+        let mut statements = Vec::new();
+        statements.extend(binding);
+        let sugar = match &node.kind {
+            ForKind::Foreach { .. } => DesugarKind::ForLoop,
+            _ => DesugarKind::LimitedLoop,
+        };
+        statements.extend(limit.map(|(_, declared)| declared));
+        if statements.is_empty() {
+            return looped;
+        }
+        self.emit_desugared(
+            ExpressionKind::Block(hir::Block {
+                label: None,
+                statements: Arr::from_vec(statements),
+                tail: Some(looped),
+            }),
+            span,
+            sugar,
+        )
     }
 
-    /// `for cond { body }`: `for { if cond { body } else { break } }`
+    /// `mut rounds uint := n`, the rounds a limited loop has left.
+    fn rounds_left(&mut self, limit: &ast::Limit, span: Span) -> (hir::LocalId, hir::Statement) {
+        let rounds = self.expression(limit.rounds);
+        if self.is_literal_zero(limit.rounds) {
+            let span = self.span_of_ast(limit.rounds, span);
+            self.cx.warning(LowerFaultKind::ZeroLimit, span);
+        }
+        let left = self.declare_hidden("rounds", span);
+        let pattern = self.top().builder.pattern(
+            hir::PatternKind::Binding {
+                local: left,
+                mutable: ast::Mutable::Mut,
+                sub: None,
+            },
+            span,
+        );
+        let uint = hir::Type {
+            kind: hir::TypeKind::Path(Path::new(Resolution::Primitive(InternalType::Uint), span)),
+            span,
+        };
+        let declared = hir::Statement::new(
+            hir::StatementKind::Let {
+                pattern,
+                r#type: Some(uint),
+                initializer: rounds,
+            },
+            span,
+        );
+        (left, declared)
+    }
+
+    /// The `else` of a limited loop, with `it` for a loop over items.
+    fn otherwise(&mut self, limit: &ast::Limit, items: bool, span: Span) -> hir::Otherwise {
+        let targets = self.top().targets.len();
+        let around = self.top().limit_else.replace(targets);
+        let (binding, body) = if items {
+            let (binding, body) = self.variant_block(None, limit.otherwise, span);
+            (Some(binding), body)
+        } else {
+            (
+                None,
+                self.scoped(|lowerer| lowerer.body_block(limit.otherwise)),
+            )
+        };
+        self.top().limit_else = around;
+        hir::Otherwise { binding, body }
+    }
+
+    /// The body of a round: `if rounds == 0 { overrun }`, then one round less, then what is written. Without
+    /// a limit it is what is written.
+    fn limited(
+        &mut self,
+        left: Option<hir::LocalId>,
+        body: ast::BodyId,
+        span: Span,
+    ) -> ExpressionId {
+        let Some(left) = left else {
+            return self.body_block(body);
+        };
+        self.counted(left, None, span, |lowerer| lowerer.body_block(body))
+    }
+
+    /// `{ if left == 0 { overrun item }; left = left - 1; round }`
+    fn counted(
+        &mut self,
+        left: hir::LocalId,
+        item: Option<hir::LocalId>,
+        span: Span,
+        round: impl FnOnce(&mut Self) -> ExpressionId,
+    ) -> ExpressionId {
+        let sugar = DesugarKind::LimitedLoop;
+        let read = self.read_local(left, span, sugar);
+        let zero = self.number(0, span, sugar);
+        let spent = self.emit_desugared(
+            ExpressionKind::Binary {
+                operator: ast::BinaryOperatorKind::Eq,
+                left: read,
+                right: zero,
+            },
+            span,
+            sugar,
+        );
+        let item = item.map(|item| self.read_local(item, span, sugar));
+        let overrun = self.emit_desugared(ExpressionKind::Overrun(item), span, sugar);
+        let check = self.emit_desugared(
+            ExpressionKind::If {
+                condition: spent,
+                then: overrun,
+                otherwise: None,
+            },
+            span,
+            sugar,
+        );
+        let place = self.read_local(left, span, sugar);
+        let read = self.read_local(left, span, sugar);
+        let one = self.number(1, span, sugar);
+        let less = self.emit_desugared(
+            ExpressionKind::Binary {
+                operator: ast::BinaryOperatorKind::Sub,
+                left: read,
+                right: one,
+            },
+            span,
+            sugar,
+        );
+        let count = self.emit_desugared(
+            ExpressionKind::Assign {
+                left: place,
+                right: less,
+            },
+            span,
+            sugar,
+        );
+        let round = round(self);
+        let statements = [check, count]
+            .map(|value| hir::Statement::new(hir::StatementKind::Expression(value), span));
+        self.emit_desugared(
+            ExpressionKind::Block(hir::Block {
+                label: None,
+                statements: Arr::from_array(statements),
+                tail: Some(round),
+            }),
+            span,
+            sugar,
+        )
+    }
+
+    /// The body of `for cond { body }`: `{ if cond { body } else { break } }`
     fn lower_while(
         &mut self,
         condition: ast::ExpressionId,
+        left: Option<hir::LocalId>,
         body: ast::BodyId,
-        label: Option<hir::LabelId>,
         span: Span,
     ) -> ExpressionId {
         let sugar = DesugarKind::WhileLoop;
         let (condition, then) = self.scoped(|lowerer| {
             let condition = lowerer.expression(condition);
-            let then = lowerer.body_block(body);
+            let then = lowerer.limited(left, body, span);
             (condition, then)
         });
         let leave = self.emit_desugared(
@@ -901,7 +1141,7 @@ impl Lowerer<'_, '_> {
             span,
             sugar,
         );
-        let inner = self.emit_desugared(
+        self.emit_desugared(
             ExpressionKind::Block(hir::Block {
                 label: None,
                 statements: Arr::new(),
@@ -909,8 +1149,7 @@ impl Lowerer<'_, '_> {
             }),
             span,
             sugar,
-        );
-        self.emit_desugared(ExpressionKind::Loop { label, body: inner }, span, sugar)
+        )
     }
 
     /// `for el in xs { body }`:
@@ -920,10 +1159,10 @@ impl Lowerer<'_, '_> {
         index: Option<&ast::DeclarePattern>,
         element: &ast::DeclarePattern,
         collection: ast::ExpressionId,
+        left: Option<hir::LocalId>,
         body: ast::BodyId,
-        label: Option<hir::LabelId>,
         span: Span,
-    ) -> ExpressionId {
+    ) -> (ExpressionId, hir::Statement) {
         let sugar = DesugarKind::ForLoop;
 
         let collection = self.expression(collection);
@@ -972,6 +1211,8 @@ impl Lowerer<'_, '_> {
             self.call_language_item(LanguageItem::IteratorNext, vec![borrowed], span, sugar);
 
         let some_arm = self.scoped(|lowerer| {
+            // a limited loop takes the item first: one that gets no round is `it` of the `else`
+            let item = left.map(|_| lowerer.declare_hidden("item", span));
             let element = match index {
                 Some(index) => {
                     let index = lowerer.declare_pattern(index, span);
@@ -984,8 +1225,39 @@ impl Lowerer<'_, '_> {
                 }
                 None => lowerer.declare_pattern(element, span),
             };
+            let (element, body) = match (left, item) {
+                (Some(left), Some(item)) => {
+                    let taken = lowerer.top().builder.pattern(
+                        hir::PatternKind::Binding {
+                            local: item,
+                            mutable: ast::Mutable::Immut,
+                            sub: None,
+                        },
+                        span,
+                    );
+                    let round = lowerer.counted(left, Some(item), span, |lowerer| {
+                        let read = lowerer.read_local(item, span, sugar);
+                        let written = lowerer.body_block(body);
+                        let arm = hir::Arm {
+                            pattern: element,
+                            guard: None,
+                            body: written,
+                            span,
+                        };
+                        lowerer.emit_desugared(
+                            ExpressionKind::Match {
+                                scrutinee: read,
+                                arms: Arr::from_array([arm]),
+                            },
+                            span,
+                            sugar,
+                        )
+                    });
+                    (taken, round)
+                }
+                _ => (element, lowerer.body_block(body)),
+            };
             let pattern = lowerer.variant_pattern(LanguageItem::OptionSome, Some(element), span);
-            let body = lowerer.body_block(body);
             hir::Arm {
                 pattern,
                 guard: None,
@@ -1027,15 +1299,6 @@ impl Lowerer<'_, '_> {
             span,
             sugar,
         );
-        let looped = self.emit_desugared(ExpressionKind::Loop { label, body: inner }, span, sugar);
-        self.emit_desugared(
-            ExpressionKind::Block(hir::Block {
-                label: None,
-                statements: Arr::from_array([let_iterator]),
-                tail: Some(looped),
-            }),
-            span,
-            sugar,
-        )
+        (inner, let_iterator)
     }
 }

@@ -17,6 +17,12 @@ define_tagged_enum! {
         LocalFromOuterFunction { name: Box<str> },
         #[error("`break` and `continue` need a loop around them")]
         BreakOutsideLoop,
+        #[error("only `for {{ }}`, without a head, gives a value: this `break` cannot have one")]
+        BreakValueWithHead,
+        #[error("the body of a loop with `limit 0` never runs")]
+        ZeroLimit,
+        #[error("this continues the loop around the limited one, not the limited one")]
+        ContinueInLimitElse,
         #[error("there is no loop or block labelled `'{name}` here")]
         UnknownLabel { name: Box<str> },
         #[error("`{what}` is not lowered to HIR yet")]

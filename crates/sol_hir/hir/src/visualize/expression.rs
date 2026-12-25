@@ -87,10 +87,25 @@ impl Visualizer<'_> {
                 then,
                 otherwise,
             } => self.if_expression(*condition, *then, *otherwise),
-            ExpressionKind::Loop { label, body } => {
+            ExpressionKind::Loop {
+                label,
+                body,
+                otherwise,
+            } => {
                 self.label_prefix(*label);
                 self.write("for ");
                 self.braced(*body);
+                if let Some(otherwise) = otherwise {
+                    self.write(" else ");
+                    self.braced(otherwise.body);
+                }
+            }
+            ExpressionKind::Overrun(value) => {
+                self.write("overrun");
+                if let Some(value) = value {
+                    self.write(" ");
+                    self.expression(*value);
+                }
             }
             ExpressionKind::Match { scrutinee, arms } => {
                 self.write("match ");

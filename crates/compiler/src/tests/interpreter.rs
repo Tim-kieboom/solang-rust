@@ -20,7 +20,13 @@ pub(super) fn run_for(pointer_width: PointerWidth, source: &str) -> Result<Value
         ..Target::default()
     };
     let (compiler, krate) = compiled_for(target, &[("<crate>/src/main.sol", source)]);
-    assert!(compiler.faults().is_empty(), "{source}");
+    // a warning is no reason not to run
+    let errors = compiler
+        .faults()
+        .iter()
+        .filter(|fault| fault.mode() == faults::FaultMode::Error)
+        .count();
+    assert_eq!(errors, 0, "{source}");
     run_f(&compiler, krate, target)
 }
 

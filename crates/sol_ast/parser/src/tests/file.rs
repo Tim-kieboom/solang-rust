@@ -191,16 +191,26 @@ fn a_while_condition_is_not_mistaken_for_a_foreach() {
 }
 
 #[test]
-fn limit_is_a_fault_but_the_loop_still_parses() {
+fn a_limited_loop_has_an_else() {
     // the block is the head here, not an endless loop
-    let parsed = parse("f() { for { x } limit 100 { }\n y := 1 }");
-    assert_eq!(
-        parsed.faults,
-        [FaultTag::Unsupported],
-        "{:?}",
-        parsed.faults
+    let code = ok("f() { for { x } limit 100 { } else { a := 1 } }");
+    assert!(
+        code.contains("limit 100") && code.contains("else"),
+        "{code}"
     );
-    assert!(parsed.faults[0] == FaultTag::Unsupported);
+    let code = ok("f() { port := for limit 10 { break 1 } else { 8080 } }");
+    assert!(code.contains("for limit 10"), "{code}");
+    ok("f() { for x in xs limit n + 1 { } else { } }");
+    ok("f() { for running limit 3 { } else { } }");
+}
+
+#[test]
+fn a_limit_needs_an_else_and_an_else_needs_a_limit() {
+    let parsed = parse("f() { for x in xs limit 100 { }\n y := 1 }");
+    assert_eq!(parsed.faults, [FaultTag::LimitWithoutElse]);
+    assert!(parsed.code.contains("y := 1"));
+    let parsed = parse("f() { for x in xs { } else { }\n y := 1 }");
+    assert_eq!(parsed.faults, [FaultTag::ElseWithoutLimit]);
     assert!(parsed.code.contains("y := 1"));
 }
 
