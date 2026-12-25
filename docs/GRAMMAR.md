@@ -1227,13 +1227,29 @@ err  if true a := 1               // missing block
 ### 5.5 for [core]
 
 ```
-for         = [ LIFETIME ':' ] 'for' [ for_head ] [ 'limit' expr ] block       // `'outer: for ..`, label rules in 5.17
+for         = [ LIFETIME ':' ] 'for' [ for_head ] ( 'limit' expr block 'else' block | block )   // `'outer: for ..`, label rules in 5.17
 for_head    = expr                                    // while
             | pattern 'in' expr                       // foreach
             | pattern ',' pattern 'in' expr           // foreach with index
 ```
 
-`limit` is syntax now and semantics later (loop returns Err when it runs over).
+A `for` with no head is the endless loop (Rust's `loop`); with an expression it runs while the expression is true; with `in` it runs over an iterator.
+
+**Limited loops.** `for <head> limit N { body } else { overrun }` runs the body at most `N` times; the `else` block says what happens when the loop wanted more.
+- **`else` is required.** A `limit` without `else` is `LimitWithoutElse`, so every limited loop states its overrun. An `else` without `limit` is `ElseWithoutLimit`:
+  sol has no Python `for .. else` (which means "no `break`"), and the fault says so.
+- **`N`** is any expression of type `uint`, evaluated **once**, before the first round; changing what it was computed from inside the body does not move the limit.
+  A round counts when it starts, so `continue` counts. A constant `limit 0` is the warning `ZeroLimit` (the body can never run).
+- **Look-ahead.** After `N` rounds the loop checks its head once more: `for cond` evaluates `cond`, `for x in it` calls `it.next()`, the headless loop always has
+  another round. Only if there would be one does `else` run; a loop that needs exactly `N` rounds ends normally and never reaches `else`.
+  With `limit 0` the check happens before the first round, so `else` runs exactly when the loop has anything to do.
+- **`it` in `else`.** For `for x in it` (and `for i, x in it`) the item that the look-ahead fetched, the one that got no round, is bound as `it` in the `else` block, as in a
+  variant block (5.8); it is dropped at the end of the block like any local. `for cond` and the headless loop bind nothing.
+- **`else` is outside the loop.** `break` and `continue` in it act on the enclosing loop (`BreakOutsideLoop` when there is none). `continue` there is the warning
+  `ContinueInLimitElse`, because it reads as if it continued the limited loop.
+- **Values.** Only the headless loop gives a value: `break value` leaves it with that value, and with a limit the `else` block gives a value of the same type
+  (`never` fits anywhere). A headless loop without a value-`break` has the type `never` (or that of its `else`). A loop with a head can end normally, which gives no
+  value, so it is a statement and `break value` in it is `BreakValueWithHead`.
 
 ```
 ok   for { a := 1 }
@@ -1242,7 +1258,15 @@ ok   for el in array { a := el }
 ok   for i, el in array { index := i }
 ok   for mut el in array { el += 1 }
 ok   for _ in array { n += 1 }
-ok   for { x } limit 100 { }      // limit is after the head: `for <head> limit n { }`
+ok   for { x } limit 100 { } else { panic("x stayed true") }      // limit is after the head; `{ x }` here is the condition
+ok   for line in lines() limit 10_000 { handle(line) } else { return Err(.TooLong(next: it)) }   // `it`: the line that got no round
+ok   for queue.isNotEmpty() limit 1_000 { step(&mut queue) } else { log("gave up") }
+ok   port := for limit 10 { p := randomPort(); if p.isFree() { break p } } else { 8080 }        // a value from the headless loop
+ok   for x in xs limit 0 { } else { return Err(.NotEmpty) }        // `else` runs if `xs` has anything (and `ZeroLimit` warns)
+ok   for row in rows { for cell in row limit 64 { use(cell) } else { continue } }   // `continue` acts on `for row` (warning `ContinueInLimitElse`)
+err  for x in xs limit 100 { }                // LimitWithoutElse
+err  for x in xs { } else { }                 // ElseWithoutLimit: not Python's for-else; use `limit N`
+err  found := for x in xs limit 9 { if x > 0 { break x } } else { 0 }   // BreakValueWithHead: only the headless loop gives a value
 err  for el in { }                // missing iterable
 ```
 
@@ -2833,10 +2857,11 @@ Early questions (all decided):
 - **O150** *C variadics (5.21):* an `extern "C"` function may end in `..` (C's `...`), only last and after a named parameter (`MisplacedVariadic`), only in a block: sol imports variadics and never defines them; the declaration must be `unsafe` (`SafeVariadic`); extra arguments are plain positional arguments with a known type (`UntypedVariadic`) that is already C-promoted (`NotVariadicType`, suggested widening). Rejected: a named `args varargs` parameter with a `varargs.[..]` call, because variadic arguments are not an array (each is passed by its own type) and a literal list cannot mix types.
 - **O151** *C string literals (5.24):* `c"text"` (and `cr"..."`) is a `CStr` over `'static` data with a NUL added; a NUL inside is `NulInCString`; it shares storage with the `"text"` literal, whose `len()` does not count the NUL placed after it.
 - **O152** *Anchored pointer references (3.1, 5.31):* no lifetime appears only in a result, `unsafe` functions included (no unbounded lifetimes). A reference from a `Ptr` / `PtrMut` takes its lifetime from an anchor argument: `asRefIn(anchor)`, `sliceIn(len, anchor)`, `asMutIn(&mut anchor)`, `sliceMutIn(len, &mut anchor)`; memory that lives forever is `asStatic()` / `sliceStatic(len)` by name. Replaces `asRef()` / `asMut()`. Rejected: Rust's unbounded lifetime chosen by the caller, which lets a reference outlive its owner without a fault.
+- **O153** *Limited loops (5.5):* `for <head> limit N { } else { }`; `else` is required (`LimitWithoutElse`) and needs a `limit` (`ElseWithoutLimit`, not Python's for-else); `N` is a `uint` evaluated once, rounds count when they start (`continue` included), `limit 0` is allowed (warning `ZeroLimit` when constant); after `N` rounds the loop looks ahead once and runs `else` only if another round would start, binding the fetched item as `it` for `for x in it`; `break`/`continue` in `else` act on the enclosing loop (warning `ContinueInLimitElse`); only the headless loop gives a value (`break value`, the `else` block), a `break value` in a loop with a head is `BreakValueWithHead`. Rejected: a limit that panics or stops silently, and `else` running after exactly `N` rounds.
 
 **Open, to discuss later:**
 
-Decided: O1 to O152. The sample crate `testMol` (a calculator: lexer, Pratt parser, evaluator; never compiled) exercises the core; what it raised is decided in O137 to O139.
+Decided: O1 to O153. The sample crate `testMol` (a calculator: lexer, Pratt parser, evaluator; never compiled) exercises the core; what it raised is decided in O137 to O139.
 
 - Contracts, laws and property tests (C1 to C16) are a proposal in section 10, not yet decided.
 - Capabilities (K1 to K10: capability values, `holds` on types, grants for the five escape hatches, a sandboxed `build.sol`) are a proposal in section 11, not yet decided.
@@ -3296,7 +3321,7 @@ pub trait Finite: Iterator {}          // prelude; a marker: this iterator ends
 - Adaptors pass it on: `map`, `filter`, `enumerate`, `skip`, `rev`, `peekable` keep it; `chain`, `zip` (either side) and `flatMap` keep it when their inputs are; **`take(n)` makes any iterator finite**.
   `repeat`, `successors`, `fromFn`, `cycle` and unbounded ranges (`0..`) are not.
 - A user's iterator implements `Finite` as a promise. It is a safe trait: a false promise only makes a loop run longer, never undefined behaviour.
-- Under `noUnboundedLoop`, `for x in it` needs `it: Finite` or a `limit` (`for line in lines() limit 10_000 { }`; past the limit the loop ends with the `limit` semantics of 5.5).
+- Under `noUnboundedLoop`, `for x in it` needs `it: Finite` or a `limit` (`for line in lines() limit 10_000 { .. } else { .. }`; past the limit the loop runs its `else`, 5.5).
 
 ### 12.6 `#[recursionLimit(n)]`
 
