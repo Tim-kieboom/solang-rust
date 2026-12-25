@@ -138,7 +138,7 @@ The five steps are built (TODO-DONE.md), and since slice 3 step 4 an array is fr
 
 ### Slice 3: ownership
 
-One commit per step. Steps 1 to 5 and 8 have their fault names in GRAMMAR; 6 and 7 wait for the names (see the design questions).
+One commit per step. Steps 1 to 5 and 8 have their fault names in GRAMMAR; 7 waits for the names (see the design questions); those of 6 were given.
 
 - [ ] **1. `AutoCopy`:** which types are copied. Nothing changes behaviour yet.
   (Built: typeck knows it for the primitives, `&T`, the C types, and tuples, `?T` and `Res` of such parts; `std` says it for `Ptr<T>` and
@@ -148,7 +148,7 @@ One commit per step. Steps 1 to 5 and 8 have their fault names in GRAMMAR; 6 and
 - [ ] **2. Moves:** a MIR operand is a copy or a move; a new stage checks the generic MIR for `UseAfterMove` (also after a move on one
   branch or in a loop, and of one field) and `MoveOutOfBorrow` (`xs[i]`, `*r`, a field behind `&`). `std` and the samples stay clean.
   (Built: `crates/sol_mir/borrowck`, over `Operand::Move`; typeck records in each THIR body which of its types are moved. A read through
-  a pointer is a bit copy. Open: a `&mut` is lent again each time it is read, until step 6. A generic type cannot give a `T` by value from `&this`, as a head takes no bounds yet (step 1).)
+  a pointer is a bit copy. Open: a generic type cannot give a `T` by value from `&this`, as a head takes no bounds yet (step 1).)
 - [ ] **3. `Drop`:** the trait, `drop` and `forget`, drops in the order of GRAMMAR 5.16 with flags for a value moved on one branch, run
   by the interpreter; `DropAutoCopy`, `ExplicitDrop`, `MoveOutOfDrop`.
   (Built: the builder drops at every scope exit and before an assignment, `borrowck::elaborate_drops` takes out or flags the drops of
@@ -166,6 +166,11 @@ One commit per step. Steps 1 to 5 and 8 have their fault names in GRAMMAR; 6 and
   Open: bounds of `dyn`, `impl` and `Fn(..)` are not looked into; view aliases and trait lifetimes in a bound are
   `NotYetSupported`.)
 - [ ] **6. Borrow conflicts:** `&mut` beside any other use, and a change or move of what is borrowed, a borrow ending at its last use.
+  (Built: `borrowck::check_borrows` on the MIR with its drops elaborated; `BorrowConflict` and `MoveWhileBorrowed`; two-phase
+  borrows for the `&mut this` of a method; copying a `&mut` lends it. Through a call, a result whose declared type holds a
+  reference borrows what the arguments do, only `this` of a `&this` method. Open: lifetimes written in a signature are not read,
+  so such a result borrows from more than it has to, until step 7; dropping a value that holds references counts as a use, also a
+  `[dyn]&T`, which Rust would let pass; loops over items are not typed yet, so borrows in them are not tried.)
 - [ ] **7. Lifetimes checked:** a reference does not outlive what it refers to, through calls by their signatures, view types (O133, O138,
   O140) and `T: 'a`.
 - [ ] **8. Unwinding:** a panic runs the drops on its way out (GRAMMAR 5.30).
@@ -211,10 +216,11 @@ One commit per step. Steps 1 to 5 and 8 have their fault names in GRAMMAR; 6 and
 - GRAMMAR 5.16 says `a = b` drops the old value of `a`. Through a `PtrMut<T>` the memory may hold nothing yet, as in `push`, so the
   compiler drops nothing there (writing through a `&mut` does drop). Is that the rule? Should `ptr.write` and `*ptr = value` differ?
 
-- Slice 3 needs fault names GRAMMAR does not have: (a) two uses of a place that may not overlap (`&mut` beside `&`, two `&mut`);
-  (b) a write to or a move of a place while it is borrowed; (c) a reference that outlives what it refers to, a returned reference to a local
-  included; (d) a `where 'b: 'a` or `T: 'a` that does not hold. `UseAfterMove` is named only in passing (5.25). Are the rules otherwise
-  Rust's (a borrow ends at its last use, two-phase borrows)?
+- Borrow conflicts (decided by the language's author while implementing, to be written into GRAMMAR): the rules are Rust's (a borrow
+  ends at its last use, two-phase borrows); `BorrowConflict` is a use that is at odds with a live borrow, and a write to what is
+  borrowed; `MoveWhileBorrowed` is a move of it. `UseAfterMove` is named only in passing (5.25).
+- Step 7 needs fault names GRAMMAR does not have: a reference that outlives what it refers to (a returned reference to a local, a
+  local that ends while a reference to it is still used), and a `where 'b: 'a` or `T: 'a` that does not hold.
 - GRAMMAR does not say which types are `AutoCopy` without saying so. The compiler takes Rust's answer: the primitives, `&T`, the C types,
   and tuples, `?T` and `Res` of `AutoCopy` parts (`Ptr<T>` by 5.31). Arrays `[N]T` are not typed yet. No fault name either for
   `impl AutoCopy` on a type with a part that is not one; it is `NotYetSupported`.

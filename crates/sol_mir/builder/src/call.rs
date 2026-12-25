@@ -163,6 +163,19 @@ impl Builder<'_> {
         values.extend(arguments.iter().map(|argument| argument.value));
         let mut operands = self.operands(&values)?.into_iter();
         let receiver: Option<Operand> = receiver.and_then(|_| operands.next());
+        let takes_mutably = signature.this.as_ref().is_some_and(|this| {
+            matches!(
+                self.thir.types().get(this.r#type),
+                Type::Reference { mutable, .. } if mutable.is_mut()
+            )
+        });
+        if let Some(Operand::Copy(place) | Operand::Move(place)) = &receiver
+            && takes_mutably
+            && place.projections.is_empty()
+            && self.body.local(place.local).name.is_none()
+        {
+            self.body.mark_two_phase(place.local);
+        }
 
         let mut given: Vec<Option<Operand>> = vec![None; signature.parameters.len()];
         for (argument, operand) in arguments.iter().zip(operands) {

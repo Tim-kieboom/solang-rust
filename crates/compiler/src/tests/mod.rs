@@ -1,5 +1,6 @@
 mod associated;
 mod auto_copy;
+mod borrows;
 mod bounds;
 mod compile;
 mod constants;

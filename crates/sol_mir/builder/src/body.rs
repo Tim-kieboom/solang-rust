@@ -662,7 +662,13 @@ impl<'a> Builder<'a> {
                 | ExpressionKind::Field { .. }
                 | ExpressionKind::Dereference(_)
         );
-        if !reads_place || !later.iter().any(|id| self.may_write(*id)) {
+        // what is behind a reference is read now, so that the reference is not in use while what comes
+        // after reads what it borrows
+        let behind = matches!(&operand, Operand::Copy(place) if place.projections.iter().any(|it| matches!(it, mir::Projection::Dereference)))
+            && later
+                .iter()
+                .any(|id| !matches!(self.source.expression(*id).kind, ExpressionKind::Literal(_)));
+        if !reads_place || !(behind || later.iter().any(|id| self.may_write(*id))) {
             return Ok(operand);
         }
         let temporary = Place::local(self.temporary(source.r#type, source.span));

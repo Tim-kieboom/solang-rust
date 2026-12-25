@@ -371,9 +371,20 @@ pub struct Body {
     blocks: IdArena<BlockId, BasicBlock>,
     return_local: LocalId,
     parameters: Vec<LocalId>,
+    /// the temporaries that hold the `&mut this` of a method while its arguments are evaluated
+    two_phase: Vec<LocalId>,
 }
 
 impl Body {
+    /// A method's `&mut this` is a `&` until the call: GRAMMAR's two-phase borrow.
+    pub fn mark_two_phase(&mut self, local: LocalId) {
+        self.two_phase.push(local);
+    }
+
+    pub fn is_two_phase(&self, local: LocalId) -> bool {
+        self.two_phase.contains(&local)
+    }
+
     /// Replaces every type that the body names, those of the calls too.
     pub fn map_types(&mut self, mut map: impl FnMut(TypeId) -> TypeId) {
         let locals: Vec<_> = self.locals.iter().map(|(id, _)| id).collect();
@@ -433,6 +444,7 @@ impl Body {
             blocks: IdArena::new(),
             return_local,
             parameters: Vec::new(),
+            two_phase: Vec::new(),
         }
     }
 

@@ -265,6 +265,16 @@ guarded(number int) {
     }
 }
 
+// a borrow ends at its last use, and `push` takes `numbers` only after `len` has read it
+borrows() {
+    mut numbers := [dyn]uint.()
+    numbers.push(numbers.len())
+    first := &numbers[0]
+    println(*first)
+    numbers.push(numbers.len())
+    println(numbers[1])
+}
+
 unwinding() {
     outer := Lamp(number: 9)
     println(seatOf(3))
@@ -379,6 +389,8 @@ pub main() {
     println("guards: ")
     guarded(11)
     guarded(1)
+    println("borrows: ")
+    borrows()
     println("unwinding: ")
     unwinding()
 }

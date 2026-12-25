@@ -286,7 +286,7 @@ fn a_struct_is_returned_by_a_function() {
 #[test]
 fn a_reference_reads_and_writes_what_it_points_at() {
     returns(
-        "f() int {\n    mut a := 1\n    r := &mut a\n    *r = 5\n    a + *r\n}",
+        "f() int {\n    mut a := 1\n    r := &mut a\n    *r = 5\n    *r + a\n}",
         Value::Int(10),
     );
     returns(

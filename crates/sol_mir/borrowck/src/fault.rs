@@ -13,6 +13,10 @@ define_tagged_enum! {
         MoveOutOfDrop,
         #[error("what is behind a reference cannot be moved out of it")]
         MoveOutOfBorrow,
+        #[error("this is at odds with a borrow that is still in use: a `&mut` is alone, and what is borrowed is not changed")]
+        BorrowConflict,
+        #[error("this is moved while it is borrowed")]
+        MoveWhileBorrowed,
     }
 }
 

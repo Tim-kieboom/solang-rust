@@ -6,6 +6,7 @@ license.workspace = true
 authors.workspace = true
 
 [dependencies]
+collect = { path = "../../sol_ast/collect" }
 utils = { path = "../../sol_common/utils" }
 mir = { path = "../mir" }
 ast = { path = "../../sol_ast/ast" }
