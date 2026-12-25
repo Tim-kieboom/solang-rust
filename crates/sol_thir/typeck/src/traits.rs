@@ -372,6 +372,9 @@ where
         if r#type == TypeId::ERROR {
             return true;
         }
+        if Some(r#trait) == self.language.auto_copy && self.copies_by_itself(r#type) {
+            return true;
+        }
         // `println` takes a reference as it takes the value (docs/PRELUDE.md 4)
         if let Type::Reference {
             mutable: ast::Mutable::Immut,
@@ -578,6 +581,9 @@ where
                     .definition(method)
                     .and_then(|it| self.member_named(&implementation.members, it.name()));
                 methods.extend(written.map(|written| (method, written)));
+            }
+            if Some(r#trait) == self.language.auto_copy {
+                self.parts_copy(implementation, receiver, span);
             }
             self.orphan(r#trait, receiver, span);
             self.overlap(def, r#trait, receiver, span);
@@ -800,7 +806,7 @@ where
     }
 
     /// `r#type` with `arguments` in the place of its type parameters.
-    fn substitute(&mut self, r#type: TypeId, arguments: &[TypeId]) -> TypeId {
+    pub(crate) fn substitute(&mut self, r#type: TypeId, arguments: &[TypeId]) -> TypeId {
         let types = self.thir.types();
         if let Type::Parameter { index, .. } = types.get(r#type) {
             return arguments

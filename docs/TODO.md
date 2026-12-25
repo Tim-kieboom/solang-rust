@@ -138,9 +138,26 @@ at freed memory when the other one grows; the interpreter reports that as a use 
 - Array literals (`[dyn]int.[1, 2]`), which GRAMMAR 2.4 builds through iterators, and `*T` with `new`.
 
 ### Slice 3: ownership
-- [ ] Moves, borrows and lifetimes on generic MIR: view types (O133, O138, O140), elision rule 4 (O135), reborrow coercion (O139)
-- [ ] Drop elaboration, unwinding, `Drop`
-- [ ] Tests: mostly rejected programs
+
+One commit per step. Steps 1 to 5 and 8 have their fault names in GRAMMAR; 6 and 7 wait for the names (see the design questions).
+
+- [ ] **1. `AutoCopy`:** which types are copied. Nothing changes behaviour yet.
+  (Built: typeck knows it for the primitives, `&T`, the C types, and tuples, `?T` and `Res` of such parts; `std` says it for `Ptr<T>` and
+  `PtrMut<T>`; a struct, enum or `distinct` type says `impl AutoCopy`, and each of its parts has to be one. Open: an impl for some type
+  arguments only (`Pair<T: AutoCopy>::{ impl AutoCopy {} }`, GRAMMAR 2.3), which needs bounds on the parameters of a head in the parser,
+  and typeck to hold an impl to its bounds; so a generic type of the program is one only if `T` does not matter.)
+- [ ] **2. Moves:** a MIR operand is a copy or a move; a new stage checks the generic MIR for `UseAfterMove` (also after a move on one
+  branch or in a loop, and of one field) and `MoveOutOfBorrow` (`xs[i]`, `*r`, a field behind `&`). `std` and the samples stay clean.
+- [ ] **3. `Drop`:** the trait, `drop` and `forget`, drops in the order of GRAMMAR 5.16 with flags for a value moved on one branch, run
+  by the interpreter; `DropAutoCopy`, `ExplicitDrop`, `MoveOutOfDrop`.
+- [ ] **4. Free the arrays:** `[dyn]T` drops its elements and frees its buffer, in sol; the interpreter reports what is still allocated at
+  the end of a run. The test of a copied array changes from `UseAfterFree` to `UseAfterMove`.
+- [ ] **5. Lifetime syntax in typeck:** `MissingLifetime`, `UndeclaredLifetime`, `SingleUseLifetime`, `UnusedLifetime`, `LifetimeCount`,
+  `MissingViewMarker`, `NotAView`, `ViewMarkerOnName`, `MutBorrowsView`, and the elision rules of GRAMMAR 3.1 on the signatures.
+- [ ] **6. Borrow conflicts:** `&mut` beside any other use, and a change or move of what is borrowed, a borrow ending at its last use.
+- [ ] **7. Lifetimes checked:** a reference does not outlive what it refers to, through calls by their signatures, view types (O133, O138,
+  O140) and `T: 'a`.
+- [ ] **8. Unwinding:** a panic runs the drops on its way out (GRAMMAR 5.30).
 
 ### Slice 4: compile time
 - [ ] `const if/for/match`, `X.type`, `#[implicit]` in the parser
@@ -176,6 +193,13 @@ at freed memory when the other one grows; the interpreter reports that as a use 
 
 ## Design questions found while implementing
 
+- Slice 3 needs fault names GRAMMAR does not have: (a) two uses of a place that may not overlap (`&mut` beside `&`, two `&mut`);
+  (b) a write to or a move of a place while it is borrowed; (c) a reference that outlives what it refers to, a returned reference to a local
+  included; (d) a `where 'b: 'a` or `T: 'a` that does not hold. `UseAfterMove` is named only in passing (5.25). Are the rules otherwise
+  Rust's (a borrow ends at its last use, two-phase borrows)?
+- GRAMMAR does not say which types are `AutoCopy` without saying so. The compiler takes Rust's answer: the primitives, `&T`, the C types,
+  and tuples, `?T` and `Res` of `AutoCopy` parts (`Ptr<T>` by 5.31). Arrays `[N]T` are not typed yet. No fault name either for
+  `impl AutoCopy` on a type with a part that is not one; it is `NotYetSupported`.
 - GRAMMAR 4 gives an associated type in a trait an optional default (`[ ':=' type ]`), 5.18 and O59 say it may not have one
   (`AssocTypeDefault`). The compiler parses it and reports `AssocTypeDefault`.
 - GRAMMAR names no fault for an impl without an associated type of its trait, or with one the trait does not have; both are

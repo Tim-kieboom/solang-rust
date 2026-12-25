@@ -418,6 +418,7 @@ impl Compiler {
         let option = named_type("option", "Option");
         let result = named_type("error", "Res");
         let display = named_type("fmt", "Display");
+        let auto_copy = named_type("marker", "AutoCopy");
         let c_types = standard
             .and_then(|standard| {
                 let package = standard.package_by_names(&["ffi"])?;
@@ -451,6 +452,7 @@ impl Compiler {
                 empty_dyn_array,
                 option,
                 result,
+                auto_copy,
                 display,
                 c_types,
             },

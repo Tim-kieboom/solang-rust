@@ -2,6 +2,7 @@
 //! it gives every item its type and checks literals, locals and
 //! operators in function bodies and constants. What it cannot type is a `NotYetSupported` fault.
 
+mod auto_copy;
 mod body;
 mod checks;
 mod enums;
@@ -48,6 +49,8 @@ pub struct LanguageItems {
     pub option: Option<DefId>,
     /// `Res`
     pub result: Option<DefId>,
+    /// `AutoCopy`: what has it is copied where the rest is moved
+    pub auto_copy: Option<DefId>,
     /// `Display`, which a reference has when what it refers to does
     pub display: Option<DefId>,
     /// the types of `std.ffi` whose size depends on the target

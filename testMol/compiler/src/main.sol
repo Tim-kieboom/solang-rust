@@ -194,6 +194,11 @@ squares(count int) [dyn]int {
     all
 }
 
+// `AutoCopy` types are copied where the others will be moved; a struct says so itself
+struct Size(width int, height int)::{ impl AutoCopy {} }
+
+copyOf<T: AutoCopy>(value T) T => value
+
 pub main() {
     fizzBuzz(15)
     
@@ -280,4 +285,10 @@ pub main() {
     all[1] += 100
     println(all[0])
     println(all[1])
+
+    println("auto copy: ")
+    size := Size(width: 3, height: 4)
+    twin := copyOf(size)
+    println(size.width * twin.height)
+    println(copyOf(7))
 }

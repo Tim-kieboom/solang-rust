@@ -6,6 +6,8 @@ pub type Ptr<T> := distinct uint
 pub type PtrMut<T> := distinct uint
 
 Ptr<T>::{
+    impl AutoCopy {}
+
     /// The address of what `value` refers to.
     pub from(value &T) Ptr<T> => todo()
 
@@ -23,6 +25,8 @@ Ptr<T>::{
 }
 
 PtrMut<T>::{
+    impl AutoCopy {}
+
     /// The address of what `value` refers to.
     pub from(value &mut T) PtrMut<T> => todo()
 
