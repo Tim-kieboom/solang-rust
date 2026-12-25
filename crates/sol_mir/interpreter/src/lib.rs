@@ -38,6 +38,22 @@ pub enum Value {
     Str(Box<str>),
 }
 
+/// A run that came to its end.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Finished {
+    /// what the entry returned
+    pub value: Value,
+    pub leftover: Leftover,
+}
+
+/// The heap memory that is still allocated when a run ends: what was leaked, by `forget` or by `malloc` without
+/// `free`. A run that ends early says nothing of it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Leftover {
+    pub allocations: usize,
+    pub bytes: u64,
+}
+
 /// Why a run ended early.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RunError {
@@ -65,12 +81,12 @@ pub enum RunError {
     NotSupported(&'static str),
 }
 
-/// Runs the entry of the program, a function that takes no arguments, and gives what it returns. What the
-/// program writes to its standard output goes to `output`, and to its error stream to `errors`.
+/// Runs the entry of the program, a function that takes no arguments, and gives what it returns and what it
+/// leaves allocated. What the program writes to its standard output goes to `output`, and to its error stream to `errors`.
 pub fn run(
     program: Program<'_>,
     output: &mut dyn std::io::Write,
     errors: &mut dyn std::io::Write,
-) -> Result<Value, RunError> {
+) -> Result<Finished, RunError> {
     machine::Machine::new(program, output, errors).run()
 }

@@ -5,7 +5,10 @@ use borrowck::MoveFaultTag;
 use faults::Faultable;
 use typeck::TypeFaultTag;
 
-use super::{printing::prints, typeck_items::compiled};
+use super::{
+    printing::{left_over, prints},
+    typeck_items::compiled,
+};
 use crate::CompileFault;
 
 /// `Noisy` says when it is dropped.
@@ -249,4 +252,44 @@ fn a_guard_that_does_not_hold_leaves_the_value_for_the_next_arm() {
         "f(n int) {\n    a := Some(make(n))\n    match &a {\n        .Some(held) if held.id > 1 => println(7),\n        _ => println(8),\n    }\n}\npub main() {\n    f(1)\n    f(2)\n}",
         &[8, 1, 7, 2],
     );
+}
+
+#[test]
+fn an_array_drops_its_elements_in_index_order() {
+    drops(
+        "pub main() {\n    mut xs := [dyn]Noisy.()\n    xs.push(make(1))\n    xs.push(make(2))\n    println(0)\n}",
+        &[0, 1, 2],
+    );
+    drops(
+        "take_all(xs [dyn]Noisy) {}\npub main() {\n    mut xs := [dyn]Noisy.()\n    xs.push(make(1))\n    take_all(xs)\n    println(0)\n}",
+        &[1, 0],
+    );
+}
+
+#[test]
+fn what_is_popped_or_replaced_is_dropped_once() {
+    drops(
+        "pub main() {\n    mut xs := [dyn]Noisy.()\n    xs.push(make(1))\n    xs.push(make(2))\n    if xs.pop() is Some(held) {\n        println(0)\n    }\n    println(5)\n}",
+        &[0, 2, 5, 1],
+    );
+    drops(
+        "pub main() {\n    mut xs := [dyn]Noisy.()\n    xs.push(make(1))\n    xs[0] = make(2)\n    println(0)\n}",
+        &[1, 0, 2],
+    );
+}
+
+#[test]
+fn an_array_frees_its_memory() {
+    // `prints` also checks that a run leaves nothing allocated
+    prints(
+        "struct Bag(items [dyn]int)\nfill() [dyn]int {\n    mut xs := [dyn]int.()\n    mut i := 0\n    for i < 20 {\n        xs.push(i)\n        i += 1\n    }\n    xs\n}\nearly(stop bool) {\n    xs := fill()\n    if stop {\n        return\n    }\n    println(xs.len())\n}\npub main() {\n    mut rows := [dyn][dyn]int.()\n    rows.push(fill())\n    rows.push(fill())\n    bag := Bag(items: fill())\n    mut xs := fill()\n    xs = fill()\n    early(true)\n    early(false)\n    fill()\n    println([dyn]int.().len())\n}",
+        "20\n0\n",
+    );
+}
+
+#[test]
+fn what_is_forgotten_stays_allocated() {
+    let left =
+        left_over("pub main() {\n    mut xs := [dyn]int.()\n    xs.push(1)\n    forget(xs)\n}");
+    assert_eq!((left.allocations, left.bytes), (1, 32));
 }

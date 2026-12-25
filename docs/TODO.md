@@ -124,8 +124,7 @@ Not in this slice: `Deref`, `impl Trait` as a return type, implicit impls, `cons
 
 ### Heap arrays: what is left of `[dyn]T`
 
-The five steps are built (TODO-DONE.md). Until slice 3 nothing is dropped, so no buffer is freed, and a copy of an array is left pointing
-at freed memory when the other one grows; the interpreter reports that as a use after free.
+The five steps are built (TODO-DONE.md), and since slice 3 step 4 an array is freed.
 
 - `Index` and `IndexMut` (GRAMMAR 5.15), so that other types than `[dyn]T` are indexed; needs traits with type arguments in typeck.
   `a.get(i)`; ranges (`a[1..3]`).
@@ -134,7 +133,7 @@ at freed memory when the other one grows; the interpreter reports that as a use 
 - `unsafe trait` and `unsafe impl`, `unsafe` casts, and the `&mut` base cast of a `distinct` type that needs `unsafe`.
 - Pointers: `add` panics on overflow instead of wrapping; `alignOf`, `isNull`, `null`, `addr`, `offset` and the rest of GRAMMAR 5.31; the
   casts between a pointer and `uint` are typed in `std` only.
-- `free` and `realloc` over `PtrMut<CVoid>` as GRAMMAR 5.21 writes them, which needs `CVoid`; leaks are not reported.
+- `free` and `realloc` over `PtrMut<CVoid>` as GRAMMAR 5.21 writes them, which needs `CVoid`.
 - Array literals (`[dyn]int.[1, 2]`), which GRAMMAR 2.4 builds through iterators, and `*T` with `new`.
 
 ### Slice 3: ownership
@@ -158,6 +157,8 @@ One commit per step. Steps 1 to 5 and 8 have their fault names in GRAMMAR; 6 and
   its value needs dropping; the elements of an array are not dropped until step 4.)
 - [ ] **4. Free the arrays:** `[dyn]T` drops its elements and frees its buffer, in sol; the interpreter reports what is still allocated at
   the end of a run. The test of a copied array changes from `UseAfterFree` to `UseAfterMove`.
+  (Built: `impl Drop` on `DynArray` in `std.collections`; a finished run gives its `Leftover`, which the printing tests require to be
+  empty and the tester prints. The test of a copied array changed with step 2.)
 - [ ] **5. Lifetime syntax in typeck:** `MissingLifetime`, `UndeclaredLifetime`, `SingleUseLifetime`, `UnusedLifetime`, `LifetimeCount`,
   `MissingViewMarker`, `NotAView`, `ViewMarkerOnName`, `MutBorrowsView`, and the elision rules of GRAMMAR 3.1 on the signatures.
 - [ ] **6. Borrow conflicts:** `&mut` beside any other use, and a change or move of what is borrowed, a borrow ending at its last use.

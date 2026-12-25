@@ -224,6 +224,14 @@ light() {
     println("end of the scope")
 }
 
+// an array drops what it holds, in index order, and then frees its memory
+hall() {
+    mut lamps := [dyn]Lamp.()
+    lamps.push(Lamp(number: 6))
+    lamps.push(Lamp(number: 7))
+    println("end of the hall")
+}
+
 pub main() {
     fizzBuzz(15)
     
@@ -325,4 +333,7 @@ pub main() {
 
     println("drop: ")
     light()
+
+    println("array drop: ")
+    hall()
 }

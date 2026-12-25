@@ -62,6 +62,7 @@ fn run_f(compiler: &Compiler, krate: CrateId, target: Target) -> Result<Value, R
         step_limit: interpreter::STEP_LIMIT,
     };
     interpreter::run(program, &mut std::io::sink(), &mut std::io::sink())
+        .map(|finished| finished.value)
 }
 
 #[track_caller]
@@ -583,7 +584,7 @@ fn prints(source: &str, expected: &str) {
         let result = compiler
             .run_main(krate, &mut output, &mut Vec::new())
             .expect("a `main`");
-        assert_eq!(result, Ok(()), "{width:?}\n{source}");
+        assert_eq!(result, Ok(Default::default()), "{width:?}\n{source}");
         assert_eq!(
             String::from_utf8_lossy(&output),
             expected,

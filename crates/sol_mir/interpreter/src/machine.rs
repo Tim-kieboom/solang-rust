@@ -15,7 +15,7 @@ use thir::{Shape, Shapes, Type, TypeId};
 use vocab::{InternalType, Literal, NumberValue, PointerWidth, StringKind};
 
 use crate::{
-    Program, RunError, Value,
+    Finished, Program, RunError, Value,
     heap::{HEAP, Heap},
     host, operator,
 };
@@ -86,12 +86,15 @@ impl<'a, 'o> Machine<'a, 'o> {
         }
     }
 
-    pub(crate) fn run(mut self) -> Result<Value, RunError> {
+    pub(crate) fn run(mut self) -> Result<Finished, RunError> {
         self.check_foreign()?;
         self.enter(self.program.program.entry(), &[], None)?;
         for _ in 0..self.program.step_limit {
             if let Some(result) = self.step()? {
-                return Ok(result);
+                return Ok(Finished {
+                    value: result,
+                    leftover: self.heap.leftover(),
+                });
             }
         }
         Err(RunError::StepLimit)

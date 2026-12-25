@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::RunError;
+use crate::{Leftover, RunError};
 
 /// Where the heap is: above the literals, and within what a word of 32 bits reaches.
 pub(crate) const HEAP: u64 = 1 << 29;
@@ -77,6 +77,18 @@ impl Heap {
             allocation.state = State::Freed;
         }
         Ok(())
+    }
+
+    /// What was allocated and not freed.
+    pub(crate) fn leftover(&self) -> Leftover {
+        let alive = self
+            .allocations
+            .values()
+            .filter(|allocation| allocation.state == State::Alive);
+        alive.fold(Leftover::default(), |left, allocation| Leftover {
+            allocations: left.allocations + 1,
+            bytes: left.bytes + allocation.length,
+        })
     }
 
     /// The length of the live allocation that starts at `address`.

@@ -28,7 +28,7 @@ use ast::{AstContext, Crate, CrateId, Visibility};
 pub use discover::{Mode, SourceFile};
 pub use fault::{CompileFault, DriverFault, DriverFaultKind, DriverFaultTag, PathError};
 pub use file_system::{DiskFileSystem, Entry, EntryKind, FileSystem, MemoryFileSystem};
-pub use interpreter::RunError;
+pub use interpreter::{Leftover, RunError};
 pub use parse::{ParsedCrate, ParsedFile};
 use resolve::{ResolveFault, ResolveFaultKind};
 use utils::collections::{shared_str::SharedStrFactory, vec_map::VecMap};
@@ -169,7 +169,7 @@ impl Compiler {
         krate: CrateId,
         output: &mut dyn std::io::Write,
         errors: &mut dyn std::io::Write,
-    ) -> Option<Result<(), RunError>> {
+    ) -> Option<Result<Leftover, RunError>> {
         let concrete = self.data.get(krate)?.concrete.as_ref()?;
         let program = interpreter::Program {
             program: &concrete.program,
@@ -177,7 +177,7 @@ impl Compiler {
             target: self.target,
             step_limit: self.step_limit,
         };
-        Some(interpreter::run(program, output, errors).map(|_| ()))
+        Some(interpreter::run(program, output, errors).map(|finished| finished.leftover))
     }
 
     /// The `main` of the root package of `krate`.

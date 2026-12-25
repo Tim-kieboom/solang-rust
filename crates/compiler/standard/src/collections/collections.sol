@@ -1,7 +1,7 @@
 // std.collections (docs/PRELUDE.md 8): containers. A stub: only `Map` so far.
 
 import crate.ffi.CSize
-import crate.mem.{realloc, abort}
+import crate.mem.{realloc, free, abort, drop}
 import crate.ptr.PtrMut
 import crate.iter.Len
 import crate.io.eprintln
@@ -9,8 +9,7 @@ import crate.io.eprintln
 /// Hash map; iteration order is unspecified. A stub: its methods come with typeck.
 pub struct Map<K, V>(entries [dyn](K, V))
 
-/// `[dyn]T` (GRAMMAR 3.3): the compiler names this struct where the array is written. Nothing drops it yet, so
-/// its memory is not freed (slice 3).
+/// `[dyn]T` (GRAMMAR 3.3): the compiler names this struct where the array is written.
 pub struct DynArray<T>(data PtrMut<T>, capacity uint, length uint)
 
 /// `[dyn]T.()`.
@@ -69,5 +68,15 @@ DynArray<T>::{
 
     impl Len {
         len(&this) uint => this.length
+    }
+
+    /// The elements go in index order (GRAMMAR 5.16), then the memory they were in.
+    impl Drop drop(&mut this) {
+        mut index := 0uint
+        for index < this.length {
+            drop(unsafe { this.data.add(index).read() })
+            index += 1
+        }
+        unsafe { free(this.data.cast<u8>()) }
     }
 }

@@ -2,6 +2,7 @@
 //! that has a `Display` impl to the console.
 
 use faults::Faultable;
+use interpreter::Leftover;
 
 use crate::{CompileFault, Compiler, MemoryFileSystem, Mode};
 
@@ -29,11 +30,27 @@ fn streams(source: &str) -> (String, String) {
     let result = compiler
         .run_main(krate, &mut output, &mut errors)
         .expect("a `main`");
-    assert_eq!(result, Ok(()), "{source}");
+    assert_eq!(result, Ok(Leftover::default()), "{source}");
     (
         String::from_utf8_lossy(&output).into_owned(),
         String::from_utf8_lossy(&errors).into_owned(),
     )
+}
+
+/// What a run of `main` leaves allocated.
+#[track_caller]
+pub(super) fn left_over(source: &str) -> Leftover {
+    let (compiler, krate) = compiled(source);
+    assert!(
+        compiler.faults().is_empty(),
+        "{:?}\n{source}",
+        compiler.faults()
+    );
+    let (mut output, mut errors) = (Vec::new(), Vec::new());
+    compiler
+        .run_main(krate, &mut output, &mut errors)
+        .expect("a `main`")
+        .expect("a run that ends")
 }
 
 #[track_caller]

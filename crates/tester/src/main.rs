@@ -99,7 +99,16 @@ fn run_main(compiler: &Compiler, root: ast::CrateId) -> ExitCode {
             eprintln!("the run of `main` ended early: {error:?}");
             ExitCode::FAILURE
         }
-        Some(Ok(())) | None => ExitCode::SUCCESS,
+        Some(Ok(leftover)) => {
+            if leftover.allocations > 0 {
+                eprintln!(
+                    "still allocated at the end of the run: {} bytes in {} allocations",
+                    leftover.bytes, leftover.allocations
+                );
+            }
+            ExitCode::SUCCESS
+        }
+        None => ExitCode::SUCCESS,
     }
 }
 
