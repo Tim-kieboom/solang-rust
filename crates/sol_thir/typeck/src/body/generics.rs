@@ -47,7 +47,7 @@ where
             return;
         }
         for (written, variable) in written.iter().zip(variables) {
-            let argument = self.checker.lower_type(written, self.receiver);
+            let argument = self.written_type(written);
             let argument = self.inference.known(argument);
             self.coerce(argument, *variable, span);
         }

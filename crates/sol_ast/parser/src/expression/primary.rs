@@ -158,6 +158,16 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
             return self.cast_of(ty, start);
         }
 
+        // `Token&.make()`: said, and read as if the `&` were not there
+        if self.at_marked_name(&name) {
+            let span = self.cursor.span();
+            let _ = self
+                .cursor
+                .faults_mut()
+                .error(FaultKind::ViewMarkerOnName, span);
+            self.cursor.bump_symbol(Symbol::And);
+        }
+
         self.name_or_call(name, start)
     }
 
@@ -277,6 +287,24 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
                 cursor.nth(2).kind,
                 TokenKind::Symbol(Symbol::RoundOpen | Symbol::SquareOpen)
             )
+            && cursor.touches_nth(1, 2)
+    }
+
+    /// After the name of a type: `&.method`, all touching, a view's name with its `&`. A variant starts with
+    /// a capital and a method does not, so `flags&.Read` is still the operator.
+    fn at_marked_name(&mut self, name: &Ident) -> bool {
+        let cursor = &mut self.cursor;
+        if !name.as_str().starts_with(|it: char| it.is_uppercase())
+            || !cursor.at_symbol(Symbol::And)
+            || !cursor.touches_prev()
+        {
+            return false;
+        }
+
+        cursor.nth(1).kind == TokenKind::Symbol(Symbol::Dot)
+            && cursor.touches_nth(0, 1)
+            && matches!(&cursor.nth(2).kind, TokenKind::Ident(method)
+                if method.as_str().starts_with(|it: char| it.is_lowercase()))
             && cursor.touches_nth(1, 2)
     }
 

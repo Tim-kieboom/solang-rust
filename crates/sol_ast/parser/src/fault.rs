@@ -139,6 +139,9 @@ define_tagged_enum! {
         #[error("the lifetime `'{0}` is declared twice")]
         DuplicateLifetime(Box<str>),
 
+        #[error("a name has no `&`: only a type that is written has it")]
+        ViewMarkerOnName,
+
         #[error("`'static` needs no declaration and cannot be declared")]
         StaticLifetimeDeclared,
 

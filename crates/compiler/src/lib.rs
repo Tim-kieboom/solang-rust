@@ -442,6 +442,7 @@ impl Compiler {
         let option = named_type("option", "Option");
         let result = named_type("error", "Res");
         let display = named_type("fmt", "Display");
+        let formatter = named_type("fmt", "Formatter");
         let auto_copy = named_type("marker", "AutoCopy");
         let drop = named_type("ops", "Drop");
         let c_types = standard
@@ -481,6 +482,7 @@ impl Compiler {
                 drop,
                 forget,
                 display,
+                formatter,
                 c_types,
             },
             program,

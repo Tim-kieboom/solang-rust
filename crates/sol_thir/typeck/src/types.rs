@@ -21,7 +21,16 @@ where
     /// The type `written` stands for. `this` is what `This` means here.
     pub(crate) fn lower_type(&mut self, written: &hir::Type, this: Option<TypeId>) -> TypeId {
         let lowered = match &written.kind {
-            TypeKind::Path(path) => return self.path_type(path, this),
+            TypeKind::Path(path) => {
+                // GRAMMAR writes `&mut Formatter`, see the design questions in TODO.md
+                if self.lifetimes_of_path(path).is_some()
+                    && !matches!(path.resolution, Resolution::Definition(def)
+                        if Some(def) == self.language.formatter)
+                {
+                    self.report(TypeFaultKind::MissingViewMarker, written.span);
+                }
+                return self.path_type(path, this);
+            }
             TypeKind::Ref { mutable, inner, .. } => Type::Reference {
                 mutable: *mutable,
                 inner: match &inner.kind {
@@ -85,7 +94,11 @@ where
                 let inner = self.lower_type(inner, this);
                 return self.optional(inner, written.span);
             }
-            TypeKind::View { .. } => return self.unsupported_type("a view type", written.span),
+            // no lifetime reaches the THIR: what is written is checked here and by `lifetimes`
+            TypeKind::View { inner, lifetimes } => {
+                self.view_marker(inner, lifetimes.len(), this, written.span);
+                return self.lower_head(inner, this);
+            }
             // unsized, so only the pointee of a reference
             TypeKind::Dyn(_) => {
                 self.report(TypeFaultKind::UnsizedValue, written.span);
@@ -97,6 +110,43 @@ where
             TypeKind::Error => Type::Error,
         };
         self.thir.intern(lowered)
+    }
+
+    /// The type of a name, as after `::` in a method block: there a view has no `&`, or one with the
+    /// lifetimes the block names.
+    pub(crate) fn lower_head(&mut self, written: &hir::Type, this: Option<TypeId>) -> TypeId {
+        match &written.kind {
+            TypeKind::Path(path) => self.path_type(path, this),
+            TypeKind::View { inner, .. } => self.lower_head(inner, this),
+            _ => self.lower_type(written, this),
+        }
+    }
+
+    /// Reports the `&` of a type that is no view, or that names the wrong number of lifetimes.
+    fn view_marker(&mut self, inner: &hir::Type, named: usize, this: Option<TypeId>, span: Span) {
+        let TypeKind::Path(path) = &inner.kind else {
+            self.report(TypeFaultKind::NotAView, span);
+            return;
+        };
+        let lifetimes = match (path.resolution, this) {
+            (Resolution::Error, _) => return,
+            (Resolution::ThisType, Some(this)) => match self.thir.types().get(this) {
+                Type::Named { def, .. } => self.view_lifetimes(*def),
+                _ => None,
+            },
+            _ => self.lifetimes_of_path(path),
+        };
+        match lifetimes {
+            None => self.report(TypeFaultKind::NotAView, span),
+            Some(expected) if named != 0 && named != expected => {
+                let kind = TypeFaultKind::LifetimeCount {
+                    expected,
+                    found: named,
+                };
+                self.report(kind, span);
+            }
+            Some(_) => (),
+        }
     }
 
     fn path_type(&mut self, path: &Path, this: Option<TypeId>) -> TypeId {

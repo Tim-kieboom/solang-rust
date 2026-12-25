@@ -55,7 +55,7 @@ where
         let member = match self.container(def) {
             None => None,
             Some(Container::Implementation(_, implementation)) => Some(Member {
-                receiver: self.lower_type(&implementation.receiver, None),
+                receiver: self.lower_head(&implementation.receiver, None),
                 before: names_of(&implementation.generics),
                 before_bounds: self.parameter_bounds(&implementation.generics),
                 after: None,

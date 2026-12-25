@@ -107,3 +107,22 @@ fn a_lifetime_needs_something_to_name() {
     assert_fault("f<'a>(a &'a) {}", FaultTag::ExpectedType);
     assert_fault("f<'a>(a ['a]u8) {}", FaultTag::ExpectedArrayLength);
 }
+
+#[test]
+fn a_where_clause_says_which_lifetime_outlives_which() {
+    assert_eq!(
+        function("pick(a &'a int, b &'b int) &'a int where 'b: 'a => b"),
+        "pick<'b: 'a>(a &'a int, b &'b int) &'a int {\n    b\n}"
+    );
+}
+
+#[test]
+fn a_name_used_as_a_namespace_has_no_marker() {
+    assert_fault(
+        "f(src &str) { words := Words&.make(src) }",
+        FaultTag::ViewMarkerOnName,
+    );
+    // a cast target is a type, and a spaced `&` is the operator
+    ok("f(x Token) { y := Token&.(x) }");
+    ok("f(flags Mode) { both := flags & .Read }");
+}

@@ -54,9 +54,6 @@ where
         if declaration.semantics == ast::Semantics::Shared {
             return self.unsupported("`shared enum`", span);
         }
-        if declaration.view == ast::ViewKind::View {
-            return self.unsupported("a view enum", span);
-        }
         if declaration.representation.is_some()
             || declaration
                 .variants

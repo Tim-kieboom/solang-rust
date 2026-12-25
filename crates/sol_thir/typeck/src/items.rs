@@ -142,6 +142,7 @@ where
             receiver: signature.receiver,
             this: signature.this.clone(),
             parameters,
+            lifetimes: self.body_lifetimes(def),
             expected: Some(signature.return_type),
             safety: signature.safety,
         };
@@ -179,6 +180,7 @@ where
                 def,
                 receiver,
                 this: None,
+                lifetimes: self.body_lifetimes(def),
                 // a default of a parameter sees those before it; a field has none
                 parameters: match of {
                     Defaults::Parameters => values[..position]
@@ -201,7 +203,10 @@ where
             .r#type
             .as_ref()
             .filter(|written| written.kind != hir::TypeKind::Infer)
-            .map(|written| self.lower_type(written, None));
+            .map(|written| {
+                self.undeclared_in_body(written, &[]);
+                self.lower_type(written, None)
+            });
         let Some(source) = self.body_of(global.value) else {
             return written.unwrap_or(TypeId::ERROR);
         };
@@ -210,6 +215,7 @@ where
             receiver: None,
             this: None,
             parameters: Vec::new(),
+            lifetimes: Vec::new(),
             expected: written,
             safety: Safety::Safe,
         };
@@ -248,7 +254,7 @@ where
             }
             (FunctionKind::Normal | FunctionKind::Constant, None) => (None, None),
             (FunctionKind::Method { r#type, this }, None) => {
-                let receiver = self.lower_type(r#type, None);
+                let receiver = self.lower_head(r#type, None);
                 let this = self.this_parameter(this.ty, receiver);
                 (Some(receiver), this)
             }

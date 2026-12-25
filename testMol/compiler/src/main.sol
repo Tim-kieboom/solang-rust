@@ -232,6 +232,21 @@ hall() {
     println("end of the hall")
 }
 
+// a view holds references: it says so once with `&`, and is written with it wherever it is a type
+struct Words&(text &str)::{
+    all(&this) &'This str => this.text
+}
+
+// lifetimes are left out where elision decides, and named where the result borrows from one input only
+wordsOf(text &str) Words& => Words(text:)
+firstOf(a &'a str, b &str) &'a str => a
+
+views() {
+    words := wordsOf("sol compiler")
+    println(words.all())
+    println(firstOf("left", "right"))
+}
+
 pub main() {
     fizzBuzz(15)
     
@@ -336,4 +351,6 @@ pub main() {
 
     println("array drop: ")
     hall()
+    println("\nviews: ")
+    views()
 }

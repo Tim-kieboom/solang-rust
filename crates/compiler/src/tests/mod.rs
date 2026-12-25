@@ -25,6 +25,7 @@ mod temporary;
 pub(crate) use temporary::TemporaryCrate;
 mod interpreter;
 mod layout;
+mod lifetimes;
 mod lower;
 mod lower_items;
 mod lower_nested;

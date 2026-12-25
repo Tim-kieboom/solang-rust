@@ -119,7 +119,7 @@ fn a_reference_to_a_struct_or_another_distinct_type_is_a_word() {
 
 #[test]
 fn a_struct_may_hold_itself_behind_a_reference_or_in_a_slice() {
-    let source = "struct A(next &A, all [dyn]A, some []A)\nf(a A) {}";
+    let source = "struct A&(next &A&, all [dyn]A&, some []A&)\nf(a A&) {}";
     for (width, word) in WIDTHS {
         assert_sizes(width, source, &[(6 * word, word)]);
     }
@@ -249,7 +249,7 @@ fn the_compiler_reports_a_type_of_infinite_size_once_for_each_cycle() {
             vec![InfiniteSize, InfiniteSize],
         ),
         ("type A := distinct (A, u8)", vec![InfiniteSize]),
-        ("struct A(next &A)", vec![]),
+        ("struct A&(next &A&)", vec![]),
     ] {
         for (width, _) in WIDTHS {
             assert_eq!(faults(width, source), expected, "{width:?}\n{source}");

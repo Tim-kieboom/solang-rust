@@ -124,7 +124,7 @@ where
         let reported = self.faults.len();
         let scope = vec![(def, names_of(&implementation.generics))];
         let receiver = self.with_parameters(scope, |checker| {
-            checker.lower_type(&implementation.receiver, None)
+            checker.lower_head(&implementation.receiver, None)
         });
         self.faults.truncate(reported);
         receiver
@@ -548,7 +548,7 @@ where
         let receiver = self.with_parameters(scope, |checker| {
             checker
                 .type_parameters(&implementation.generics, span)
-                .map(|_| checker.lower_type(&implementation.receiver, None))
+                .map(|_| checker.lower_head(&implementation.receiver, None))
         });
         let Some(receiver) = receiver.filter(|receiver| *receiver != TypeId::ERROR) else {
             return;

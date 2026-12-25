@@ -22,7 +22,7 @@ where
         value: hir::ExpressionId,
         span: Span,
     ) -> Typed {
-        let target = self.checker.lower_type(written, self.receiver);
+        let target = self.written_type(written);
         if let Some(result) = self.text_cast_result(target) {
             return self.text_cast(value, result, span);
         }
@@ -48,7 +48,7 @@ where
 
     /// `T.()`, which only `[dyn]T` has so far.
     pub(super) fn default_value(&mut self, written: &hir::Type, span: Span) -> Typed {
-        let target = self.checker.lower_type(written, self.receiver);
+        let target = self.written_type(written);
         let element = match self.checker.thir.types().get(target) {
             Type::Named { def, arguments } if Some(*def) == self.checker.language.dyn_array => {
                 arguments.first().copied()

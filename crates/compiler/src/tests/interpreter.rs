@@ -306,7 +306,7 @@ fn a_field_is_read_and_written_through_a_reference() {
         Value::Int(3),
     );
     returns(
-        "struct Holder(value &mut int)\nf() int {\n    mut a := 1\n    h := Holder(value: &mut a)\n    *h.value = 8\n    a\n}",
+        "struct Holder&(value &mut int)\nf() int {\n    mut a := 1\n    h := Holder(value: &mut a)\n    *h.value = 8\n    a\n}",
         Value::Int(8),
     );
 }
@@ -321,18 +321,18 @@ fn a_method_takes_its_receiver_by_value_or_reference() {
 
 #[test]
 fn a_string_literal_is_a_pointer_to_its_bytes_and_a_length() {
-    returns("f() &str => \"héllo\"", text("héllo"));
-    returns("f() &str => \"\"", text(""));
+    returns("f() &'static str => \"héllo\"", text("héllo"));
+    returns("f() &'static str => \"\"", text(""));
     returns(
-        "pick(first bool, a &str, b &str) &str => if first { a } else { b }\nf() &str => pick(false, \"one\", \"two\")",
+        "pick(first bool, a &str, b &str) &str => if first { a } else { b }\nf() &'static str => pick(false, \"one\", \"two\")",
         text("two"),
     );
     returns(
-        "struct Named(id u8, name &str)\nf() &str {\n    n := Named(id: 1u8, name: \"sol\")\n    r := &n\n    r.name\n}",
+        "struct Named&(id u8, name &str)\nf() &'static str {\n    n := Named(id: 1u8, name: \"sol\")\n    r := &n\n    r.name\n}",
         text("sol"),
     );
     returns(
-        "f() &str {\n    mut s := \"a\"\n    mut i := 0\n    for i < 3 {\n        s = \"again\"\n        i += 1\n    }\n    s\n}",
+        "f() &'static str {\n    mut s := \"a\"\n    mut i := 0\n    for i < 3 {\n        s = \"again\"\n        i += 1\n    }\n    s\n}",
         text("again"),
     );
 }

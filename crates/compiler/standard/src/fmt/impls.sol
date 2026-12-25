@@ -78,7 +78,7 @@ writeUnsigned(f &mut Formatter, value u128) Res<none, FmtError> {
     f.write(unsignedDigit(value % 10))
 }
 
-signedDigit(last i128) &str => match last {
+signedDigit(last i128) &'static str => match last {
     -1 | 1 => "1",
     -2 | 2 => "2",
     -3 | 3 => "3",
@@ -91,7 +91,7 @@ signedDigit(last i128) &str => match last {
     _ => "0",
 }
 
-unsignedDigit(last u128) &str => match last {
+unsignedDigit(last u128) &'static str => match last {
     1 => "1",
     2 => "2",
     3 => "3",

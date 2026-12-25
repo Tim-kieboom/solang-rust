@@ -3,8 +3,9 @@
 use crate::support::recover_statement;
 use ast::{
     Asyncness, BodyId, Contract, ContractKind, Function, FunctionKind, Generic, GenericType,
-    InnerFunctionSignature, Lifetime, Mutable, Parameter, ParameterThis, Safety, Spanned,
-    StatementId, StatementKind, ThisType, TypeModifier, TypeNode, TypeNodeKind, Visibility,
+    InnerFunctionSignature, Lifetime, LifetimeParameter, Mutable, Parameter, ParameterThis, Safety,
+    Spanned, StatementId, StatementKind, ThisType, TypeModifier, TypeNode, TypeNodeKind,
+    Visibility,
 };
 use tokenizer::token::{
     Ident, TokenKind, internal_type::InternalType, keyword::Keyword, symbol::Symbol,
@@ -154,10 +155,11 @@ pub(crate) fn signature_rest<'source, 'sinks, P: StatementHost<'source, 'sinks>>
     };
 
     let mut this_bounds = Vec::new();
+    let mut lifetimes = Vec::new();
     if parser.cursor().at(&TokenKind::Keyword(Keyword::Where)) {
         // only a method has a `This` to bound
         let this = receiver.is_some().then_some(&mut this_bounds);
-        where_clause(parser, &mut generics, this)?;
+        lifetimes = where_clause(parser, &mut generics, this)?;
     }
 
     let contracts = contracts(parser)?;
@@ -169,7 +171,7 @@ pub(crate) fn signature_rest<'source, 'sinks, P: StatementHost<'source, 'sinks>>
     Ok(InnerFunctionSignature {
         span: start,
         attributes: Arr::new(),
-        lifetimes: Arr::new(),
+        lifetimes: Arr::from_vec(lifetimes),
         name,
         kind,
         modifier,
@@ -340,15 +342,32 @@ pub(crate) fn generics_definition<'source, 'sinks, P: StatementHost<'source, 'si
     Ok(generics)
 }
 
-/// `where T: A + B, U: C` at the current `where`. The bounds are added to the generic of that name, those of
-/// `This` to `this`, which is there in a method.
+/// `where T: A + B, 'b: 'a` at the current `where`. The bounds are added to the generic of that name, those of
+/// `This` to `this`, which is there in a method; what lifetimes outlive is returned.
 pub(crate) fn where_clause<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     parser: &mut P,
     generics: &mut [Generic],
     mut this: Option<&mut Vec<TypeNode>>,
-) -> AbortResult<()> {
+) -> AbortResult<Vec<LifetimeParameter>> {
     parser.cursor().bump_keyword(Keyword::Where);
+    let mut outlives = Vec::new();
     loop {
+        if let Some(lifetime) = try_lifetime(parser.cursor()) {
+            expect_symbol(parser.cursor(), Symbol::Colon)?;
+            let (types, lifetimes) = bounds(parser)?;
+            if !types.is_empty() {
+                return Err(fault_here(parser.cursor(), FaultKind::ExpectedLifetime));
+            }
+            outlives.push(LifetimeParameter {
+                lifetime,
+                outlives: Arr::from_vec(lifetimes),
+            });
+            if !next_where_bound(parser) {
+                return Ok(outlives);
+            }
+            continue;
+        }
+
         let name_span = parser.cursor().span();
         let name = expect_ident(parser.cursor())?;
         expect_symbol(parser.cursor(), Symbol::Colon)?;
@@ -386,16 +405,19 @@ pub(crate) fn where_clause<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
             }
         }
 
-        let cursor = parser.cursor();
-        if !cursor.eat_symbol(Symbol::Comma) {
-            return Ok(());
-        }
-
-        // a trailing comma in front of the body
-        if cursor.at_symbol(Symbol::CurlyOpen) || cursor.at_symbol(Symbol::Arrow) {
-            return Ok(());
+        if !next_where_bound(parser) {
+            return Ok(outlives);
         }
     }
+}
+
+/// Eats the comma after a bound of a `where`; `false` when the clause ends there.
+fn next_where_bound<'source, 'sinks, P: StatementHost<'source, 'sinks>>(parser: &mut P) -> bool {
+    let cursor = parser.cursor();
+    // a trailing comma may stand in front of the body
+    cursor.eat_symbol(Symbol::Comma)
+        && !cursor.at_symbol(Symbol::CurlyOpen)
+        && !cursor.at_symbol(Symbol::Arrow)
 }
 
 /// `this`, `mut this`, `&this` or `&mut this`; consumes them and returns the flags, or `None` (nothing consumed).

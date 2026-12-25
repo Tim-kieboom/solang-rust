@@ -213,7 +213,7 @@ fn only_a_reference_is_dereferenced() {
 fn a_field_of_a_struct_that_is_not_typed_is_not_unknown() {
     // the struct with a bound, and the field of it
     assert_faults(
-        "trait Marker {}\nstruct View<T: Marker>(x &int)::{\n    read(&this) { y := this.x }\n}",
+        "trait Marker {}\nstruct View<T: Marker>&(x &int)::{\n    read(&this) { y := this.x }\n}",
         &[TypeFaultTag::NotYetSupported; 2],
     );
 }

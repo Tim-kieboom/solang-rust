@@ -83,6 +83,7 @@ fn single<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     };
     declaration.traits = Arr::from_vec(vec![ty(parser)?]);
     if parser.cursor().at(&TokenKind::Keyword(Keyword::Where)) {
+        // what lifetimes outlive is for the borrow checker, which does not read it of an impl yet
         where_clause(parser, &mut generics, None)?;
     }
 

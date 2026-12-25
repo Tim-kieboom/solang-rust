@@ -10,6 +10,7 @@ mod enums;
 mod fault;
 mod infer;
 mod items;
+mod lifetimes;
 mod members;
 mod objects;
 mod operators;
@@ -58,6 +59,8 @@ pub struct LanguageItems {
     pub forget: Option<DefId>,
     /// `Display`, which a reference has when what it refers to does
     pub display: Option<DefId>,
+    /// `Formatter`, which may be written without its `&` until the grammar says how it is written
+    pub formatter: Option<DefId>,
     /// the types of `std.ffi` whose size depends on the target
     pub c_types: HashMap<DefId, CType>,
 }
@@ -115,6 +118,7 @@ pub fn check_crate<'a>(
             checker.thir.insert(item.def, typed);
         }
     }
+    checker.lifetime_syntax(hir);
     checker.operator_bindings();
     checker.record_foreign_shapes();
     (checker.thir, checker.faults)

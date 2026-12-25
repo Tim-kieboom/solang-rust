@@ -30,7 +30,7 @@ use crate::{
 };
 
 /// What a body is checked against.
-pub(crate) struct Context {
+pub(crate) struct Context<'h> {
     /// [`Safety::Unsafe`] in the body of an `unsafe` function, which may call others without a block
     pub(crate) safety: Safety,
     /// the item the body belongs to, which decides what it may see
@@ -38,6 +38,8 @@ pub(crate) struct Context {
     /// what `This` means
     pub(crate) receiver: Option<TypeId>,
     pub(crate) this: Option<thir::This>,
+    /// the lifetimes that the signature and the head around it name
+    pub(crate) lifetimes: Vec<&'h str>,
     /// the types of the parameters, in order
     pub(crate) parameters: Vec<TypeId>,
     /// the type the value of the body must have, and every `return`; `None` for a constant without a
@@ -69,6 +71,8 @@ where
     this: Option<thir::This>,
     /// what a `return` gives, in a function
     returns: Option<TypeId>,
+    /// the lifetimes a type written in the body can name
+    lifetimes: Vec<&'a str>,
     /// [`Safety::Unsafe`] where an `unsafe` function may be called
     safety: Safety,
     locals: HashMap<hir::LocalId, (thir::LocalId, Variable)>,
@@ -101,7 +105,7 @@ where
     pub(crate) fn check_body(
         &mut self,
         source: &'a hir::Body,
-        context: Context,
+        context: Context<'a>,
     ) -> (thir::Body, TypeId) {
         let inference = Inference::new(self.language.c_types.keys().copied());
         let mut checker = BodyChecker {
@@ -113,6 +117,7 @@ where
             receiver: context.receiver,
             this: context.this,
             returns: context.expected,
+            lifetimes: context.lifetimes,
             safety: context.safety,
             locals: HashMap::new(),
             expression_types: Vec::new(),
@@ -151,6 +156,12 @@ impl<'a, F> BodyChecker<'_, 'a, F>
 where
     F: Fn(ast::CrateId) -> Option<&'a hir::Hir>,
 {
+    /// The type written in the body, which introduces no lifetime.
+    fn written_type(&mut self, written: &hir::Type) -> TypeId {
+        self.checker.undeclared_in_body(written, &self.lifetimes);
+        self.checker.lower_type(written, self.receiver)
+    }
+
     /// Records which of the types of the body are moved, and what dropping them takes. A `&mut` is lent again
     /// each time it is read, until borrows are checked, so no reference is one of them.
     fn note_moved(&mut self) {
@@ -838,8 +849,7 @@ where
         if let Some(written) = written
             && written.kind != hir::TypeKind::Infer
         {
-            let receiver = self.receiver;
-            let declared = self.checker.lower_type(written, receiver);
+            let declared = self.written_type(written);
             let declared = self.inference.known(declared);
             let span = self.body.expression(initializer).span;
             initializer = self.coerce_value(initializer, variable, declared, span);

@@ -161,6 +161,10 @@ One commit per step. Steps 1 to 5 and 8 have their fault names in GRAMMAR; 6 and
   empty and the tester prints. The test of a copied array changed with step 2.)
 - [ ] **5. Lifetime syntax in typeck:** `MissingLifetime`, `UndeclaredLifetime`, `SingleUseLifetime`, `UnusedLifetime`, `LifetimeCount`,
   `MissingViewMarker`, `NotAView`, `ViewMarkerOnName`, `MutBorrowsView`, and the elision rules of GRAMMAR 3.1 on the signatures.
+  (Built: typeck checks the types as written, so no lifetime reaches the THIR yet; view enums type; `where 'b: 'a` parses. Elision is
+  only checked for a result with nothing to borrow from: which input a result borrows from is recorded with step 7, which reads it.
+  Open: `LifetimeInGenerics`, the parser still takes `<'a>`; bounds of `dyn`, `impl` and `Fn(..)` are not looked into; view aliases
+  and trait lifetimes in a bound are `NotYetSupported`.)
 - [ ] **6. Borrow conflicts:** `&mut` beside any other use, and a change or move of what is borrowed, a borrow ending at its last use.
 - [ ] **7. Lifetimes checked:** a reference does not outlive what it refers to, through calls by their signatures, view types (O133, O138,
   O140) and `T: 'a`.
@@ -217,6 +221,15 @@ One commit per step. Steps 1 to 5 and 8 have their fault names in GRAMMAR; 6 and
 
 - GRAMMAR names no fault for a type that does not implement a bound of the type parameter it takes the place of, or a supertrait that an
   impl's type does not implement; both are `NotYetSupported` for now.
+
+- GRAMMAR 5.18 and PRELUDE write `fmt(&this, f &mut Formatter)`, but `Formatter` holds a `&mut dyn Sink`, so by 3.1 it is a view and is
+  written `Formatter&`. Until decided, `Formatter` may be written without its `&`.
+- GRAMMAR 5.31 writes `p.asRef() &T` and `p.asMut() &mut T`, which by 3.1 are `MissingLifetime` (nothing to borrow from). Until decided,
+  an `unsafe` method of `Ptr` and `PtrMut` may give a reference without one.
+- Does a type alias of a reference need the `&` (`type Text& := &str`)? 3.1 says an alias declares lifetimes, but only structs and enums
+  are said to be views. Until decided an alias may leave a lifetime out.
+- 3.1 says what `MutBorrowsView` is for a view with one lifetime. Is `&'a mut Pair&['a, 'b]` in a type with several a fault too? It is
+  accepted.
 
 - GRAMMAR 5.18 does not say whether a method that names `This` beyond its receiver (`eq(&this, other &This)`, `self(&this) &This`) is in a
   trait object. Calling one through `dyn` is `NotYetSupported`. No fault name either for a type without the impl that is made an object, or

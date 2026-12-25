@@ -87,6 +87,24 @@ define_tagged_enum! {
         NonExhaustiveMatch,
         #[error("a binding through a reference cannot be `mut`")]
         MutBindingInRefMode,
+        #[error("a lifetime is left out that nothing decides")]
+        MissingLifetime,
+        #[error("the lifetime `'{name}` is not declared here")]
+        UndeclaredLifetime { name: Box<str> },
+        #[error("`'{name}` is used once: write the reference without it")]
+        SingleUseLifetime { name: Box<str> },
+        #[error("the lifetime `'{name}` is declared and not used")]
+        UnusedLifetime { name: Box<str> },
+        #[error("this type has {expected} lifetimes, not {found}")]
+        LifetimeCount { expected: usize, found: usize },
+        #[error("a view type is written with its `&`")]
+        MissingViewMarker,
+        #[error("this is no view type, so it has no `&`")]
+        NotAView,
+        #[error("a name has no `&`")]
+        ViewMarkerOnName,
+        #[error("a `&mut` cannot hold the view's own lifetime again")]
+        MutBorrowsView,
     }
 }
 
