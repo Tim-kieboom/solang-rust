@@ -122,36 +122,20 @@ Implicit impls (GRAMMAR 5.14) are slice 4, so a type here writes `impl PartialEq
 
 Not in this slice: `Deref`, `impl Trait` as a return type, implicit impls, `const` impls, `Index`, iterators and `for .. in`, closures.
 
-### Heap arrays: `[dyn]T` (before slice 3)
+### Heap arrays: what is left of `[dyn]T`
 
-Decided in the pipeline plan ("Heap arrays"). Until slice 3 nothing is dropped, so no buffer is freed, and a copy of an array is left
-pointing at freed memory when the other one grows; the interpreter reports that as a use after free. One commit per step:
+The five steps are built (TODO-DONE.md). Until slice 3 nothing is dropped, so no buffer is freed, and a copy of an array is left pointing
+at freed memory when the other one grows; the interpreter reports that as a use after free.
 
-1. `unsafe { .. }` blocks in the parser and the HIR, and calls of `unsafe` functions (GRAMMAR 5.12, 5.21).
-   (Built: blocks, `unsafe` functions and methods, `unsafe` foreign functions; an impl's method is as `unsafe` as its trait says. Open:
-   `unsafe trait` and `unsafe impl`, `unsafe` casts, and the `&mut` base cast of a `distinct` type that needs `unsafe`.)
-2. `PtrMut<T>` in `std.ptr`; `sizeOf<T>()`, `read` and `write` builtin; `add` and `cast` in sol. (`add` is wrapping in GRAMMAR 5.31,
-   and sol has no wrapping arithmetic yet.)
-   (Built: also `Ptr.from` and `PtrMut.from`, builtin as the other pointer casts are, without which nothing could be written yet.
-   Open: `add` panics on overflow instead of wrapping; `alignOf`, `isNull`, `null`, `addr`, `offset`, `asRef`, `asMut` and the rest of
-   GRAMMAR 5.31; a `PtrMut` in the signature of a foreign function has no test until step 3; the casts between a pointer and `uint` are
-   typed in `std` only.)
-3. `malloc`, `realloc` and `free` in `std`, and a heap in the interpreter that knows which allocations are alive.
-   (Built: `unsafe` declarations in `std.mem`, over `PtrMut<u8>`; the interpreter reports `UseAfterFree`, `OutOfBounds`, the null
-   pointer too, and `BadFree`. Freed memory is never given out again and `realloc` always moves, so a run has 64 MiB for all its
-   allocations, after which `malloc` gives the null pointer. Open: `free` and `realloc` over `PtrMut<CVoid>` as GRAMMAR 5.21 writes
-   them, which needs `CVoid`; leaks are not reported.)
-4. `[dyn]T` as the struct of `std`: `[dyn]T.()`, `len`, `push`, `pop`.
-   (Built: typeck reads `[dyn]T` as `std.collections.DynArray<T>`, which the printers write `[dyn]T`; `len`, `isEmpty`, `push` and `pop`
-   are sol; growing doubles the memory and calls `abort` when there is none. Open: array literals, `tryPush` and `reserve`, method
-   blocks on an array type (`[dyn]Fault::impl ..`), the slice of an array (`&xs` as `[&]T`), and an OOM test, which would take 64 MiB
-   of pushes.)
-5. Indexing (`xs[i]`).
-   (Built for `[dyn]T` only: two private sol methods of the array, over `asRef` and `asMut` of a pointer; past the end it calls
-   `abort`. Open: the `Index` and `IndexMut` traits of GRAMMAR 5.15, so that other types are indexed, which need traits with type
-   arguments in typeck; `a.get(i)`; ranges (`a[1..3]`).)
-
-Not here: array literals (`[dyn]int.[1, 2]`), which GRAMMAR 2.4 builds through iterators, and `*T` with `new`.
+- `Index` and `IndexMut` (GRAMMAR 5.15), so that other types than `[dyn]T` are indexed; needs traits with type arguments in typeck.
+  `a.get(i)`; ranges (`a[1..3]`).
+- `tryPush` and `reserve`, method blocks on an array type (`[dyn]Fault::impl ..`), the slice of an array (`&xs` as `[&]T`), and an OOM
+  test, which would take 64 MiB of pushes.
+- `unsafe trait` and `unsafe impl`, `unsafe` casts, and the `&mut` base cast of a `distinct` type that needs `unsafe`.
+- Pointers: `add` panics on overflow instead of wrapping; `alignOf`, `isNull`, `null`, `addr`, `offset` and the rest of GRAMMAR 5.31; the
+  casts between a pointer and `uint` are typed in `std` only.
+- `free` and `realloc` over `PtrMut<CVoid>` as GRAMMAR 5.21 writes them, which needs `CVoid`; leaks are not reported.
+- Array literals (`[dyn]int.[1, 2]`), which GRAMMAR 2.4 builds through iterators, and `*T` with `new`.
 
 ### Slice 3: ownership
 - [ ] Moves, borrows and lifetimes on generic MIR: view types (O133, O138, O140), elision rule 4 (O135), reborrow coercion (O139)

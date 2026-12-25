@@ -4,6 +4,9 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### Heap arrays
+- 2026-12-25 `91433c0` `[dyn]T`: `unsafe` blocks and functions, `PtrMut<T>` and `sizeOf<T>()`, `malloc`, `realloc` and `free` with a heap in the interpreter, `[dyn]T` as `std.collections.DynArray<T>` with `push` and `pop` in sol, and `a[i]` on it. What is left stays in TODO
+
 ### Slice 1: fizzbuzz (started early)
 - 2026-12-24 `62783ed` A default value can use the parameters before it (GRAMMAR 5.38): lowering, typeck and the MIR builder
 - 2026-12-24 `c6f610e` The interpreter (`crates/sol_mir/interpreter`; steps `91b4434`, `cae6441`, `33376aa`, `b53a600` with the casts of `b991e9b`, `c24a941`): numbers, structs, references and text in byte-addressed memory, calls into `std`, `extern "C"` blocks and host functions, the C types of `std.ffi`, `println` and `printInt`, and the tester runs `main`, so fizzbuzz runs. What is left stays in TODO
