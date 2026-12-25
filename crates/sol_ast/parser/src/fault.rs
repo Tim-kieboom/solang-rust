@@ -157,8 +157,10 @@ define_tagged_enum! {
         #[error("expected a lifetime such as `'a`")]
         ExpectedLifetime,
 
-        #[error("lifetime parameters go before type parameters")]
-        LifetimeAfterTypeParameter,
+        #[error(
+            "lifetimes are not written in `<..>`: a type names them after `&` (`Pair&['a, 'b]`), a function declares none"
+        )]
+        LifetimeInGenerics,
 
         #[error("a label goes before a `for` loop or a block")]
         LabelInInvalidContext,

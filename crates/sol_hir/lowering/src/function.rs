@@ -1,6 +1,6 @@
 //! One function: its signature, its parameters and its body.
 
-use ast::{FunctionKind, Generic, GenericTypeKind, InnerFunctionSignature, TypeNode, TypeNodeKind};
+use ast::{FunctionKind, GenericTypeKind, InnerFunctionSignature, TypeNode, TypeNodeKind};
 use collect::{DefId, Viewer};
 use hir::{
     Body, BodyBuilder, BodyId, BodyKind, ExpressionId, GenericParameter, Generics, Item, ItemKind,
@@ -188,16 +188,10 @@ impl<'c, 'a> Lowerer<'c, 'a> {
         &mut self,
         head: Vec<ast::GenericType>,
         lifetimes: &Arr<ast::LifetimeParameter>,
-        declared: &[Generic],
+        declared: &[ast::GenericType],
     ) -> Generics {
         let from_head = head.len();
-        let all: Vec<ast::GenericType> = head
-            .into_iter()
-            .chain(declared.iter().filter_map(|generic| match generic {
-                Generic::Type(parameter) => Some(parameter.clone()),
-                Generic::Lifetime(_) => None,
-            }))
-            .collect();
+        let all: Vec<ast::GenericType> = head.into_iter().chain(declared.iter().cloned()).collect();
 
         for (index, parameter) in all.iter().enumerate() {
             self.generics.push(ScopedGeneric {

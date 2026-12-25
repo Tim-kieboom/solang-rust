@@ -2,7 +2,7 @@
 
 use crate::support::recover_statement;
 use ast::{
-    Asyncness, BodyId, Contract, ContractKind, Function, FunctionKind, Generic, GenericType,
+    Asyncness, BodyId, Contract, ContractKind, Function, FunctionKind, GenericType,
     InnerFunctionSignature, Lifetime, LifetimeParameter, Mutable, Parameter, ParameterThis, Safety,
     Spanned, StatementId, StatementKind, ThisType, TypeModifier, TypeNode, TypeNodeKind,
     Visibility,
@@ -280,36 +280,23 @@ pub(crate) fn function_safety(cursor: &mut FaultCursor) -> Safety {
 /// `<T, U: Display + Clone>`, or nothing when there is no `<`.
 pub(crate) fn generics_definition<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     parser: &mut P,
-) -> AbortResult<Vec<Generic>> {
+) -> AbortResult<Vec<GenericType>> {
     if !parser.cursor().at_symbol(Symbol::Lesser) {
         return Ok(vec![]);
     }
 
     let opening = parser.cursor().span();
-    let mut has_type = false;
     let generics = list(parser, Symbol::Lesser, Symbol::Greater, |parser| {
-        if let Some(label) = try_lifetime(parser.cursor()) {
-            if has_type {
-                return Err(fault_at(
-                    parser.cursor(),
-                    FaultKind::LifetimeAfterTypeParameter,
-                    label.name.span,
-                ));
-            }
-
-            if label.is_static() {
-                return Err(fault_at(
-                    parser.cursor(),
-                    FaultKind::StaticLifetimeDeclared,
-                    label.name.span,
-                ));
-            }
-
-            return Ok(Generic::Lifetime(label));
+        if let Some(lifetime) = try_lifetime(parser.cursor()) {
+            let span = lifetime.name.span;
+            return Err(fault_at(
+                parser.cursor(),
+                FaultKind::LifetimeInGenerics,
+                span,
+            ));
         }
 
         let name = expect_ident(parser.cursor())?;
-        has_type = true;
         let (bounds, lifetime_bounds) = if parser.cursor().eat_symbol(Symbol::Colon) {
             bounds(parser)?
         } else {
@@ -322,12 +309,12 @@ pub(crate) fn generics_definition<'source, 'sinks, P: StatementHost<'source, 'si
             None
         };
 
-        Ok(Generic::Type(GenericType {
+        Ok(GenericType {
             name,
             bounds: Arr::from(bounds),
             lifetime_bounds: Arr::from(lifetime_bounds),
             default,
-        }))
+        })
     })?;
 
     if generics.is_empty() {
@@ -346,7 +333,7 @@ pub(crate) fn generics_definition<'source, 'sinks, P: StatementHost<'source, 'si
 /// `This` to `this`, which is there in a method; what lifetimes outlive is returned.
 pub(crate) fn where_clause<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     parser: &mut P,
-    generics: &mut [Generic],
+    generics: &mut [GenericType],
     mut this: Option<&mut Vec<TypeNode>>,
 ) -> AbortResult<Vec<LifetimeParameter>> {
     parser.cursor().bump_keyword(Keyword::Where);
@@ -380,11 +367,7 @@ pub(crate) fn where_clause<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
             _ => {
                 let Some(generic) = generics
                     .iter_mut()
-                    .flat_map(|generic| match generic {
-                        Generic::Type(ty) if ty.name.as_str() == name.as_str() => Some(ty),
-                        _ => None,
-                    })
-                    .next()
+                    .find(|generic| generic.name.as_str() == name.as_str())
                 else {
                     let kind = FaultKind::UnknownGenericParameter(name.as_str().into());
                     return Err(fault_at(parser.cursor(), kind, name_span));

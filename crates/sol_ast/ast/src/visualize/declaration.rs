@@ -1,7 +1,7 @@
 use crate::{
-    Constness, EnumDeclaration, FunctionKind, Generic, ImplDeclaration, Invariant, InvariantKind,
-    Lifetime, LifetimeParameter, StructDeclaration, TraitDeclaration, TypeAliasDeclaration,
-    TypeNode, UnionDeclaration, VariantKind, ViewKind, Visibility,
+    Constness, EnumDeclaration, FunctionKind, GenericType, ImplDeclaration, Invariant,
+    InvariantKind, Lifetime, LifetimeParameter, StructDeclaration, TraitDeclaration,
+    TypeAliasDeclaration, TypeNode, UnionDeclaration, VariantKind, ViewKind, Visibility,
     visualize::{Visualize, Visualizer, Writer},
 };
 
@@ -32,40 +32,30 @@ pub(super) fn view_marker(v: &mut Visualizer<'_>, view: ViewKind, lifetimes: &[L
             v.write(", ");
         }
 
-        parameter.lifetime.visualize(v);
-        for (position, outlived) in parameter.outlives.iter().enumerate() {
-            v.write(if position == 0 { ": " } else { " + " });
-            outlived.visualize(v);
-        }
+        parameter.visualize(v);
     }
     v.write("]");
 }
 
-/// `<'a, 'b: 'a, T: A + 'a>`: lifetimes first, nothing when both lists are empty.
-pub(super) fn generics(
-    v: &mut Visualizer<'_>,
-    lifetimes: &[LifetimeParameter],
-    generics: &[Generic],
-) {
-    if lifetimes.is_empty() && generics.is_empty() {
-        return;
-    }
-
-    v.write("<");
-    for (index, parameter) in lifetimes.iter().enumerate() {
-        if index != 0 {
-            v.write(", ");
-        }
-
-        parameter.lifetime.visualize(v);
-        for (position, outlived) in parameter.outlives.iter().enumerate() {
+impl Visualize<Visualizer<'_>> for LifetimeParameter {
+    fn visualize(&self, v: &mut Visualizer<'_>) {
+        self.lifetime.visualize(v);
+        for (position, outlived) in self.outlives.iter().enumerate() {
             v.write(if position == 0 { ": " } else { " + " });
             outlived.visualize(v);
         }
     }
+}
 
+/// `<T: A + 'a, U>`, nothing when there are none.
+pub(super) fn generics(v: &mut Visualizer<'_>, generics: &[GenericType]) {
+    if generics.is_empty() {
+        return;
+    }
+
+    v.write("<");
     for (index, generic) in generics.iter().enumerate() {
-        if index != 0 || !lifetimes.is_empty() {
+        if index != 0 {
             v.write(", ");
         }
 
@@ -101,7 +91,7 @@ impl Visualize<Visualizer<'_>> for StructDeclaration {
         }
         v.write("struct ");
         v.write(self.name.as_str());
-        generics(v, &[], &self.generics);
+        generics(v, &self.generics);
         view_marker(v, self.view, &self.lifetimes);
         v.write("(");
         v.indented(|v| {
@@ -211,7 +201,7 @@ impl Visualize<Visualizer<'_>> for EnumDeclaration {
         }
         v.write("enum ");
         v.write(self.name.as_str());
-        generics(v, &[], &self.generics);
+        generics(v, &self.generics);
         view_marker(v, self.view, &self.lifetimes);
         // `enum Color as u8 (` but `enum Mode(`, like `struct Name(`
         if let Some(representation) = &self.representation {
@@ -273,7 +263,7 @@ impl Visualize<Visualizer<'_>> for TraitDeclaration {
         visibility(v, self.visibility);
         v.write("trait ");
         v.write(self.name.as_str());
-        generics(v, &[], &self.generics);
+        generics(v, &self.generics);
         for (index, supertrait) in self.supertraits.iter().enumerate() {
             v.write(if index == 0 { ": " } else { " + " });
             v.ty(supertrait);
@@ -347,7 +337,7 @@ impl Visualize<Visualizer<'_>> for TypeAliasDeclaration {
         visibility(v, self.visibility);
         v.write("type ");
         v.write(self.name.as_str());
-        generics(v, &[], &self.generics);
+        generics(v, &self.generics);
         view_marker(v, self.view, &self.lifetimes);
         v.write(" := ");
         if self.alias.is_distinct() {
@@ -367,7 +357,7 @@ impl Visualize<Visualizer<'_>> for ImplDeclaration {
         v.attributes(&self.attributes);
         v.ty(&self.receiver);
         v.write("::impl");
-        generics(v, &[], &self.generics);
+        generics(v, &self.generics);
         if self.constness == Constness::Const {
             v.write(" const");
         }

@@ -405,17 +405,17 @@ const NAMES [_]&str := ["a", "b"]
 const COMPUTED uint := (2 * 3) + 1
 // file src/simple/lifetimes.sol
 #![doc(" Lifetimes (GRAMMAR 3.1): declarations, bounds, uses, `'static` and `'_`.")]
-Entry<'a, T>::orInsert(this, default T) &'a mut T {
+Entry<T>&'a::orInsert(this, default T) &'a mut T {
     todo()
 }
-Entry<'a, T>::peek(&'a this) &'a T {
+Entry<T>&'a::peek(&'a this) &'a T {
     todo()
 }
-Entry<'a, T>::shared<'b>(&'b mut this) &'b T {
+Entry<T>&'a::shared(&'b mut this) &'b T {
     todo()
 }
 useLifetimes() none {
-    z Entry<'_, int> := entry()
+    z Entry<int>&'_ := entry()
     letter := 'a'
 }
 // file src/simple/literals.sol

@@ -43,17 +43,12 @@ pub(crate) fn struct_declaration<'source, 'sinks, P: StatementHost<'source, 'sin
     let fields = list(parser, Symbol::RoundOpen, Symbol::RoundClose, struct_field)?;
     let tail = declaration_tail(parser)?;
 
-    let mut receiver_arguments = Vec::new();
-    for generic in &generics {
-        let kind = match generic {
-            ast::Generic::Lifetime(lifetime) => GenericTypeKind::Lifetime(lifetime.clone()),
-            ast::Generic::Type(GenericType { name, .. }) => {
-                GenericTypeKind::Type(TypeNodeKind::Custom(name.str.clone()).at(name.span))
-            }
-        };
-
-        receiver_arguments.push(kind);
-    }
+    let receiver_arguments: Vec<_> = generics
+        .iter()
+        .map(|GenericType { name, .. }| {
+            GenericTypeKind::Type(TypeNodeKind::Custom(name.str.clone()).at(name.span))
+        })
+        .collect();
 
     let receiver = if generics.is_empty() {
         TypeNodeKind::Custom(name.str.clone())

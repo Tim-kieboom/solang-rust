@@ -1,4 +1,7 @@
-use ast::{AliasKind, Constness, ParameterThis, Safety, Semantics, ThisType, ViewKind, Visibility};
+use ast::{
+    AliasKind, Constness, LifetimeParameter, ParameterThis, Safety, Semantics, ThisType, ViewKind,
+    Visibility,
+};
 use collect::DefId;
 
 use crate::{
@@ -98,6 +101,16 @@ impl Visualizer<'_> {
             self.write(if index == 0 { " where This: " } else { " + " });
             self.ty(bound);
         }
+        let mut separator = match function.this_bounds.is_empty() {
+            true => " where ",
+            false => ", ",
+        };
+        let outliving = function.generics.lifetimes.iter();
+        for parameter in outliving.filter(|parameter| !parameter.outlives.is_empty()) {
+            self.write(separator);
+            self.lifetime_parameter(parameter);
+            separator = ", ";
+        }
         for contract in function.contracts.iter() {
             self.newline();
             self.write(match contract.kind {
@@ -154,26 +167,15 @@ impl Visualizer<'_> {
         true
     }
 
-    /// `<'a, T: A + B>`, nothing when there are none. The first `skip` parameters are written elsewhere (in
-    /// the type head).
+    /// `<T: A + B>`, nothing when there are none. The first `skip` parameters are written elsewhere (in
+    /// the type head), and lifetimes are never written here.
     fn generics(&mut self, generics: &Generics, skip: usize) {
         let parameters = generics.parameters.iter().skip(skip);
-        if generics.lifetimes.is_empty() && parameters.len() == 0 {
+        if parameters.len() == 0 {
             return;
         }
         self.write("<");
         let mut first = true;
-        for parameter in generics.lifetimes.iter() {
-            if !first {
-                self.write(", ");
-            }
-            first = false;
-            self.lifetime(&parameter.lifetime);
-            for (index, outlived) in parameter.outlives.iter().enumerate() {
-                self.write(if index == 0 { ": " } else { " + " });
-                self.lifetime(outlived);
-            }
-        }
         for parameter in parameters {
             if !first {
                 self.write(", ");
@@ -193,8 +195,9 @@ impl Visualizer<'_> {
     }
 
     fn structure(&mut self, name: &str, declaration: &Struct) {
-        self.type_head("struct", declaration.semantics, name, declaration.view);
+        self.type_head("struct", declaration.semantics, name);
         self.generics(&declaration.generics, 0);
+        self.view_marker(declaration.view, &declaration.generics.lifetimes);
         self.write("(");
         for (index, field) in declaration.fields.iter().enumerate() {
             if index != 0 {
@@ -221,8 +224,9 @@ impl Visualizer<'_> {
     }
 
     fn enumeration(&mut self, name: &str, declaration: &Enum) {
-        self.type_head("enum", declaration.semantics, name, declaration.view);
+        self.type_head("enum", declaration.semantics, name);
         self.generics(&declaration.generics, 0);
+        self.view_marker(declaration.view, &declaration.generics.lifetimes);
         if let Some(representation) = &declaration.representation {
             self.write(" as ");
             self.ty(representation);
@@ -306,9 +310,7 @@ impl Visualizer<'_> {
         self.write("type ");
         self.write(name);
         self.generics(&alias.generics, 0);
-        if alias.view == ViewKind::View {
-            self.write("&");
-        }
+        self.view_marker(alias.view, &alias.generics.lifetimes);
         self.write(" := ");
         if alias.alias == AliasKind::Distinct {
             self.write("distinct ");
@@ -393,15 +395,39 @@ impl Visualizer<'_> {
         self.inline_body(global.value);
     }
 
-    fn type_head(&mut self, keyword: &str, semantics: Semantics, name: &str, view: ViewKind) {
+    fn type_head(&mut self, keyword: &str, semantics: Semantics, name: &str) {
         if semantics == Semantics::Shared {
             self.write("shared ");
         }
         self.write(keyword);
         self.write(" ");
         self.write(name);
-        if view == ViewKind::View {
-            self.write("&");
+    }
+
+    /// `&` or `&['a, 'b: 'a]` of a view type, after its generics.
+    fn view_marker(&mut self, view: ViewKind, lifetimes: &[LifetimeParameter]) {
+        if view != ViewKind::View {
+            return;
+        }
+        self.write("&");
+        if lifetimes.is_empty() {
+            return;
+        }
+        self.write("[");
+        for (index, parameter) in lifetimes.iter().enumerate() {
+            if index != 0 {
+                self.write(", ");
+            }
+            self.lifetime_parameter(parameter);
+        }
+        self.write("]");
+    }
+
+    fn lifetime_parameter(&mut self, parameter: &LifetimeParameter) {
+        self.lifetime(&parameter.lifetime);
+        for (index, outlived) in parameter.outlives.iter().enumerate() {
+            self.write(if index == 0 { ": " } else { " + " });
+            self.lifetime(outlived);
         }
     }
 }

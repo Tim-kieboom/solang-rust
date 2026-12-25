@@ -13,6 +13,18 @@ fn assert_printout(source: &str, expected: &str) {
 }
 
 #[test]
+fn lifetimes_print_after_the_name_and_in_a_where_clause() {
+    assert_printout(
+        "struct Pair<T>&['a, 'b: 'a](a &'a T, b &'b T)",
+        "struct Pair<T>&['a, 'b: 'a](a &'a T, b &'b T)\n",
+    );
+    assert_printout(
+        "pick(a &'a int, b &'b int) &'a int where 'b: 'a => b",
+        "pick(a &'a int, b &'b int) &'a int where 'b: 'a => {\n    b\n}\n",
+    );
+}
+
+#[test]
 fn a_for_loop_takes_items_from_an_iterator_until_none() {
     assert_printout(
         "f(xs [dyn]int) {\n    for x in xs { x }\n}",

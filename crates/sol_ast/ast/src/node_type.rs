@@ -23,7 +23,6 @@ pub enum TypeNodeKind {
     Internal(InternalType),
     /// A named type with arguments: `List<int>`, `Map<str, List<int>>`.
     ///
-    /// Lifetime arguments come first: `Entry<'a, int>`.
     Generic {
         name: SharedStr,
         args: Arr<GenericTypeKind>,
@@ -80,7 +79,6 @@ impl TypeNodeKind {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GenericTypeKind {
     Type(TypeNode),
-    Lifetime(Lifetime),
     /// `Item = T`: binds an associated type of the trait, as in `Iterator<Item = &'a str>`
     Binding {
         name: Ident,

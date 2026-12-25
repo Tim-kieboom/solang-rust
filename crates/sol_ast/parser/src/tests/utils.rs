@@ -2,7 +2,7 @@
 
 use ast::{
     ArrayKind, Body, BodyId, DeclareKind, DeclarePattern, Expression, ExpressionId, ExpressionKind,
-    Function, FunctionId, FunctionKind, Generic, GenericType, Spanned, Statement, StatementId,
+    Function, FunctionId, FunctionKind, GenericType, Spanned, Statement, StatementId,
     StatementKind, ThisType, TypeModifier, TypeNode, TypeNodeKind, VariablePattern, VariantKind,
     Visibility,
 };
@@ -105,17 +105,12 @@ impl<'source, 'sinks> Host<'source, 'sinks> {
                 let generics: Vec<_> = node
                     .generics
                     .iter()
-                    .map(|generic| match generic {
-                        Generic::Type(GenericType { name, bounds, .. }) => {
-                            let bounds: Vec<_> = bounds.iter().map(show_type).collect();
-                            if bounds.is_empty() {
-                                name.as_str().to_string()
-                            } else {
-                                format!("{}:{}", name.as_str(), bounds.join("+"))
-                            }
-                        }
-                        Generic::Lifetime(lifetime) => {
-                            format!("'{}", lifetime.name.as_str())
+                    .map(|GenericType { name, bounds, .. }| {
+                        let bounds: Vec<_> = bounds.iter().map(show_type).collect();
+                        if bounds.is_empty() {
+                            name.as_str().to_string()
+                        } else {
+                            format!("{}:{}", name.as_str(), bounds.join("+"))
                         }
                     })
                     .collect();
@@ -294,17 +289,12 @@ impl<'source, 'sinks> Host<'source, 'sinks> {
             let generics: Vec<_> = signature
                 .generics
                 .iter()
-                .map(|generic| match generic {
-                    Generic::Type(GenericType { name, bounds, .. }) => {
-                        let bounds: Vec<_> = bounds.iter().map(show_type).collect();
-                        if bounds.is_empty() {
-                            name.as_str().to_string()
-                        } else {
-                            format!("{}:{}", name.as_str(), bounds.join("+"))
-                        }
-                    }
-                    Generic::Lifetime(lifetime) => {
-                        format!("'{}", lifetime.name.as_str())
+                .map(|GenericType { name, bounds, .. }| {
+                    let bounds: Vec<_> = bounds.iter().map(show_type).collect();
+                    if bounds.is_empty() {
+                        name.as_str().to_string()
+                    } else {
+                        format!("{}:{}", name.as_str(), bounds.join("+"))
                     }
                 })
                 .collect();
@@ -412,7 +402,6 @@ pub fn show_type(ty: &TypeNode) -> String {
                 .iter()
                 .map(|generic| match generic {
                     ast::GenericTypeKind::Type(type_node) => show_type(type_node),
-                    ast::GenericTypeKind::Lifetime(lifetime) => format!("'{}", lifetime.name),
                     ast::GenericTypeKind::Binding { name, ty } => {
                         format!("{}={}", &*name.str, show_type(ty))
                     }

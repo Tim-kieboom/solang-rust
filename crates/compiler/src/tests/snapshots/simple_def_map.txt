@@ -146,9 +146,9 @@ const COMPUTED                              // #91 testMol.simple.COMPUTED :10
 
 // file src/simple/lifetimes.sol
 useLifetimes()                              // #92 testMol.simple.useLifetimes :11
-Entry<'a, T>::orInsert()                    // #176 testMol.simple.Entry<'a, T>::orInsert :5
-Entry<'a, T>::peek()                        // #177 testMol.simple.Entry<'a, T>::peek :6
-Entry<'a, T>::shared()                      // #178 testMol.simple.Entry<'a, T>::shared :7
+Entry<T>&'a::orInsert()                     // #176 testMol.simple.Entry<T>&'a::orInsert :5
+Entry<T>&'a::peek()                         // #177 testMol.simple.Entry<T>&'a::peek :6
+Entry<T>&'a::shared()                       // #178 testMol.simple.Entry<T>&'a::shared :7
 
 // file src/simple/literals.sol
 numbers()                                   // #93 testMol.simple.numbers :3

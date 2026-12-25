@@ -1,8 +1,6 @@
 //! Types (GRAMMAR section 3). One production per rule, all recursive entry points go through `nested`.
 
-use ast::{
-    ArrayKind, Asyncness, GenericTypeKind, Lifetime, Mutable, TupleField, TypeNode, TypeNodeKind,
-};
+use ast::{ArrayKind, Asyncness, GenericTypeKind, Mutable, TupleField, TypeNode, TypeNodeKind};
 use tokenizer::token::{Ident, Literal, TokenKind, keyword::Keyword, symbol::Symbol};
 use utils::{collections::array::Arr, span::Span};
 
@@ -362,10 +360,13 @@ pub(crate) fn generic_arguments<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
 ) -> AbortResult<Arr<GenericTypeKind>> {
     let args_span = parser.cursor().span();
     let args = list(parser, Symbol::Lesser, Symbol::Greater, |parser| {
-        if let TokenKind::Lifetime(lifetime) = parser.cursor().kind() {
-            let lifetime = lifetime.clone();
-            parser.cursor().bump();
-            return Ok(GenericTypeKind::Lifetime(Lifetime::new(lifetime)));
+        if let Some(lifetime) = try_lifetime(parser.cursor()) {
+            let span = lifetime.name.span;
+            return Err(fault_at(
+                parser.cursor(),
+                FaultKind::LifetimeInGenerics,
+                span,
+            ));
         }
 
         if let Some(binding) = type_binding(parser) {

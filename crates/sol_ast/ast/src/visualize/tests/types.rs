@@ -51,31 +51,19 @@ fn slices_print_their_lifetime() {
 }
 
 #[test]
-fn generic_type_prints_lifetime_arguments_first() {
-    let mut b = Builder::new();
-    let (a, anonymous) = (b.lifetime("a"), b.lifetime("_"));
-    let generic = |lifetimes: Vec<Lifetime>, args: Vec<TypeNode>| {
-        TypeNodeKind::Generic {
-            name: SharedStr::new("Entry"),
-            args: lifetimes
-                .into_iter()
-                .map(GenericTypeKind::Lifetime)
-                .chain(args.into_iter().map(GenericTypeKind::Type))
-                .collect(),
-        }
-        .at(Span::new_error())
-    };
+fn generic_type_prints_its_arguments() {
+    let b = Builder::new();
     let int = TypeNodeKind::Internal(InternalType::Int).at(Span::new_error());
+    let generic = TypeNodeKind::Generic {
+        name: SharedStr::new("Entry"),
+        args: [int.clone(), int]
+            .into_iter()
+            .map(GenericTypeKind::Type)
+            .collect(),
+    }
+    .at(Span::new_error());
 
-    assert_eq!(
-        b.type_text(&generic(vec![], vec![int.clone()])),
-        "Entry<int>"
-    );
-    assert_eq!(b.type_text(&generic(vec![a.clone()], vec![])), "Entry<'a>");
-    assert_eq!(
-        b.type_text(&generic(vec![a, anonymous], vec![int])),
-        "Entry<'a, '_, int>"
-    );
+    assert_eq!(b.type_text(&generic), "Entry<int, int>");
 }
 
 #[test]
@@ -83,12 +71,12 @@ fn a_type_parameter_with_only_a_lifetime_bound_prints_it() {
     let mut b = Builder::new();
     let stmt = function(&mut b, FunctionKind::Normal, vec![], None, vec![]);
     b.edit_signature(stmt, |b, signature| {
-        signature.generics = Arr::from_vec(vec![Generic::Type(GenericType {
+        signature.generics = Arr::from_vec(vec![GenericType {
             name: b.ident("T"),
             bounds: Arr::new(),
             lifetime_bounds: Arr::from_vec(vec![b.lifetime("static")]),
             default: None,
-        })]);
+        }]);
     });
 
     assert_eq!(b.print(vec![stmt]), "add<T: 'static>() none {}");

@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use ast::{AssignOperator, FunctionKind, Generic, StatementKind as Syntax};
+use ast::{AssignOperator, FunctionKind, StatementKind as Syntax};
 use hir::{Block, BodyId, ExpressionId, ExpressionKind, Statement, StatementKind};
 use utils::{collections::array::Arr, span::Span};
 
@@ -74,12 +74,7 @@ impl Lowerer<'_, '_> {
             };
 
             let signature = &function.signature;
-            let generic = signature
-                .generics
-                .iter()
-                .any(|generic| matches!(generic, Generic::Type(_)));
-
-            if !matches!(signature.kind, FunctionKind::Normal) || generic {
+            if !matches!(signature.kind, FunctionKind::Normal) || !signature.generics.is_empty() {
                 continue;
             }
 

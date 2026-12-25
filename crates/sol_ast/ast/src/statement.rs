@@ -101,7 +101,7 @@ pub struct InnerFunctionSignature {
     pub asyncness: crate::Asyncness,
     /// `<'a, 'b: 'a, T>`: the lifetimes come first
     pub lifetimes: Arr<LifetimeParameter>,
-    pub generics: Arr<Generic>,
+    pub generics: Arr<GenericType>,
     pub parameters: Arr<Parameter>,
     pub return_type: TypeNode,
     /// `where This: Sized`: the bounds a method puts on the type it is of
@@ -126,14 +126,7 @@ pub enum ContractKind {
     Ensures,
 }
 
-#[derive(Debug, Clone)]
-pub enum Generic {
-    /// `<T>` or `<T: Trait + 'a>`.
-    Type(GenericType),
-    /// `<'a>`.
-    Lifetime(Lifetime),
-}
-
+/// `<T>` or `<T: Trait + 'a>`.
 #[derive(Debug, Clone)]
 pub struct GenericType {
     pub name: Ident,

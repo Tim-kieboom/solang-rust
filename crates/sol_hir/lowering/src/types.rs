@@ -88,8 +88,6 @@ impl Lowerer<'_, '_> {
         for arg in args {
             match arg {
                 GenericTypeKind::Type(node) => generics.push(self.lower_type(node)),
-                // lifetimes are not arguments of a type in the HIR: a view type names them
-                GenericTypeKind::Lifetime(_) => (),
                 GenericTypeKind::Binding { name, ty } => bindings.push(AssociatedTypeBinding {
                     name: name.clone(),
                     r#type: self.lower_type(ty),

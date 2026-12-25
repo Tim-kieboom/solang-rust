@@ -70,7 +70,7 @@ fn method_prints_receiver_type_and_this_flags() {
 }
 
 #[test]
-fn function_generics_print_lifetimes_before_type_parameters() {
+fn what_a_lifetime_outlives_prints_in_a_where_clause() {
     let mut b = Builder::new();
     let stmt = function(&mut b, FunctionKind::Normal, vec![], None, vec![]);
     b.edit_signature(stmt, |b, signature| {
@@ -83,19 +83,19 @@ fn function_generics_print_lifetimes_before_type_parameters() {
                 outlives: Arr::from_vec(vec![outlived]),
             },
         ]);
-        signature.generics = Arr::from_vec(vec![Generic::Type(GenericType {
+        signature.generics = Arr::from_vec(vec![GenericType {
             name: b.ident("T"),
             bounds: Arr::from_vec(vec![
                 TypeNodeKind::Custom(SharedStr::new("Display")).at(Span::new_error()),
             ]),
             lifetime_bounds: Arr::from_vec(vec![b.lifetime("a")]),
             default: None,
-        })]);
+        }]);
     });
 
     assert_eq!(
         b.print(vec![stmt]),
-        "add<'a, 'b: 'a, T: Display + 'a>() none {}"
+        "add<T: Display + 'a>() none where 'b: 'a {}"
     );
 }
 

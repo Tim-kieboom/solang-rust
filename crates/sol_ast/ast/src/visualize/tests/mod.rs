@@ -10,10 +10,10 @@ use vocab::{DocKind, Ident, InternalType, Literal, LiteralString};
 use crate::{
     Argument, AssignOperator, Asyncness, Attribute, AttributeToken, AttributeTokenKind, Body,
     BodyId, Crate, Declare, DeclareKind, Expression, ExpressionId, ExpressionKind, File, Function,
-    FunctionKind, Generic, GenericType, GenericTypeKind, If, IfBranch, Import, ImportItem,
-    ImportRoot, ImportTarget, InnerFunctionSignature, Lifetime, LifetimeParameter, Mutable,
-    Parameter, RestMarker, Spanned, Statement, StatementId, StatementKind, StructDeclaration,
-    StructField, ThisType, TypeModifier, TypeNode, TypeNodeKind, ViewKind, Visibility,
+    FunctionKind, GenericType, GenericTypeKind, If, IfBranch, Import, ImportItem, ImportRoot,
+    ImportTarget, InnerFunctionSignature, Lifetime, LifetimeParameter, Mutable, Parameter,
+    RestMarker, Spanned, Statement, StatementId, StatementKind, StructDeclaration, StructField,
+    ThisType, TypeModifier, TypeNode, TypeNodeKind, ViewKind, Visibility,
     visualize::{Visualize, Visualizer, file_to_code},
 };
 

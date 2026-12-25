@@ -5,7 +5,7 @@ use utils::collections::array::Arr;
 use vocab::Ident;
 
 use crate::{
-    AliasKind, Attribute, BodyId, Constness, ExpressionId, FunctionSignature, Generic,
+    AliasKind, Attribute, BodyId, Constness, ExpressionId, FunctionSignature, GenericType,
     InvariantKind, LifetimeParameter, TupleField, TypeNode, ViewKind, Visibility,
 };
 
@@ -29,7 +29,7 @@ pub struct StructDeclaration {
     pub name: Ident,
     /// `struct Pair&['a, 'b](..)`: the named lifetimes of a view type.
     pub lifetimes: Arr<LifetimeParameter>,
-    pub generics: Arr<Generic>,
+    pub generics: Arr<GenericType>,
     /// `struct Lexer&(..)`: a view type, with one hidden lifetime unless `lifetimes` names them.
     pub view: ViewKind,
     pub fields: Arr<StructField>,
@@ -108,7 +108,7 @@ pub struct EnumDeclaration {
     pub semantics: Semantics,
     pub name: Ident,
     pub lifetimes: Arr<LifetimeParameter>,
-    pub generics: Arr<Generic>,
+    pub generics: Arr<GenericType>,
     /// `enum Token&(..)`: a view type.
     pub view: ViewKind,
     /// The type of the values (`as u8`).
@@ -134,7 +134,7 @@ pub struct TraitDeclaration {
     pub attributes: Arr<Attribute>,
     pub visibility: Visibility,
     pub name: Ident,
-    pub generics: Arr<Generic>,
+    pub generics: Arr<GenericType>,
     /// `trait Combine: Clone + Eq`
     pub supertraits: Arr<TypeNode>,
     pub associated_types: Arr<TraitAssociatedType>,
@@ -166,7 +166,7 @@ pub struct TypeAliasDeclaration {
     pub visibility: Visibility,
     pub name: Ident,
     pub lifetimes: Arr<LifetimeParameter>,
-    pub generics: Arr<Generic>,
+    pub generics: Arr<GenericType>,
     pub view: ViewKind,
     /// `distinct`: its own type, not an alias.
     pub alias: AliasKind,
@@ -183,7 +183,7 @@ pub struct ImplDeclaration {
     /// The type the block belongs to.
     pub receiver: TypeNode,
     /// `impl<E> From<E>{..}`: generics of this one impl
-    pub generics: Arr<Generic>,
+    pub generics: Arr<GenericType>,
     /// `impl const Len ..`: the `const` applies to the whole impl
     pub constness: Constness,
     /// The trait with its arguments; several for the stacked `impl(A, B) {}`.

@@ -1,6 +1,6 @@
 use crate::{
-    BodyId, Function, FunctionKind, Generic, GenericType, InnerFunctionSignature, Parameter,
-    ParameterThis, StatementKind, ThisType,
+    BodyId, Function, FunctionKind, GenericType, InnerFunctionSignature, LifetimeParameter,
+    Parameter, ParameterThis, StatementKind, ThisType,
     visualize::{
         Visualize, Visualizer,
         declaration::{generics, visibility},
@@ -64,6 +64,23 @@ impl<'a> Visualizer<'a> {
         });
     }
 
+    /// `where This: A + B, 'b: 'a`, nothing when there is neither.
+    fn where_clause(&mut self, this_bounds: &[crate::TypeNode], lifetimes: &[LifetimeParameter]) {
+        let mut separator = " where ";
+        if !this_bounds.is_empty() {
+            self.write(separator);
+            self.write("This");
+            self.bounds(this_bounds, &[]);
+            separator = ", ";
+        }
+
+        for parameter in lifetimes.iter().filter(|it| !it.outlives.is_empty()) {
+            self.write(separator);
+            parameter.visualize(self);
+            separator = ", ";
+        }
+    }
+
     /// `name(a int) ret`, with `Type.` in front for a method when `with_receiver`.
     pub(super) fn signature(&mut self, signature: &InnerFunctionSignature, with_receiver: bool) {
         self.attributes(&signature.attributes);
@@ -114,7 +131,7 @@ impl<'a> Visualizer<'a> {
         }
 
         self.write(signature.name.as_str());
-        generics(self, &signature.lifetimes, &signature.generics);
+        generics(self, &signature.generics);
         self.write("(");
 
         let mut first = true;
@@ -142,33 +159,17 @@ impl<'a> Visualizer<'a> {
         }
         self.write(") ");
         self.ty(&signature.return_type);
-        if !signature.this_bounds.is_empty() {
-            self.write(" where This");
-            self.bounds(&signature.this_bounds, &[]);
-        }
+        self.where_clause(&signature.this_bounds, &signature.lifetimes);
     }
 }
 
-impl Visualize<Visualizer<'_>> for Generic {
+impl Visualize<Visualizer<'_>> for GenericType {
     fn visualize(&self, v: &mut Visualizer<'_>) {
-        match self {
-            Generic::Type(GenericType {
-                name,
-                bounds,
-                lifetime_bounds,
-                default,
-            }) => {
-                v.write(name.as_str());
-                v.bounds(bounds, lifetime_bounds);
-                if let Some(default) = default {
-                    v.write(" = ");
-                    v.ty(default);
-                }
-            }
-            Generic::Lifetime(lifetime) => {
-                v.write("'");
-                v.write(lifetime.name.as_str())
-            }
+        v.write(self.name.as_str());
+        v.bounds(&self.bounds, &self.lifetime_bounds);
+        if let Some(default) = &self.default {
+            v.write(" = ");
+            v.ty(default);
         }
     }
 }
