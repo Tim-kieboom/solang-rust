@@ -3,9 +3,9 @@
 //! body: which locals are used later, what each local borrows, and whether an access is at odds with a
 //! borrow that is live where it is made.
 //!
-//! A borrow is followed inside one body. Through a call, the result borrows what the arguments do when the
-//! declared result type holds a reference, only `this` of a method that takes it by reference. That a
-//! reference does not outlive what it refers to is not checked here.
+//! A borrow is followed inside one body. Through a call, the signature says what the result, and what is
+//! behind a `&mut`, can borrow from each argument. So a reference does not outlive what it refers to: not a
+//! local that ends, and what a parameter borrows goes only where the signature lets it.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
@@ -16,7 +16,7 @@ use mir::{
     BlockId, Body, LocalId, Operand, Place, Projection, Rvalue, Statement, StatementKind,
     TerminatorKind, Unwind,
 };
-use thir::{Item, Thir, Type, TypeId, TypeTable};
+use thir::{Borrowing, Item, Signature, Sink, Thir, Type, TypeId, TypeTable};
 use utils::{collections::vec_map::VecMapIndex, span::Span};
 
 use crate::{MoveFault, MoveFaultKind};
@@ -68,6 +68,15 @@ struct Loan {
     /// the temporary that holds the `&mut` of a method's `this` until the call: a two-phase borrow, which
     /// is like a `&` while nothing else holds it
     reserved_by: Option<usize>,
+    /// set for what a parameter borrows of the caller's when the body starts
+    origin: Option<(usize, Level)>,
+}
+
+/// Whether a parameter's borrow is that of the reference it is, or of what is inside.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Level {
+    Reference,
+    Inner,
 }
 
 /// How a place is used.
@@ -86,7 +95,13 @@ type Holds = BTreeMap<usize, BTreeSet<usize>>;
 
 type Live = BTreeSet<usize>;
 
-pub(crate) fn check(body: &Body, thir: &Thir, types: &TypeTable) -> Vec<MoveFault> {
+pub(crate) fn check<'a>(
+    body: &'a Body,
+    thir: &'a Thir,
+    types: &'a TypeTable,
+    signature_of: &'a dyn Fn(DefId) -> Option<&'a Signature>,
+    own: Option<DefId>,
+) -> Vec<MoveFault> {
     let Some((entry, _)) = body.blocks().next() else {
         return Vec::new();
     };
@@ -94,6 +109,11 @@ pub(crate) fn check(body: &Body, thir: &Thir, types: &TypeTable) -> Vec<MoveFaul
         body,
         thir,
         types,
+        signature_of,
+        borrowing: own
+            .and_then(signature_of)
+            .and_then(|signature| signature.borrowing.as_ref()),
+        referents: BTreeMap::new(),
         locals: body
             .locals()
             .map(|(id, local)| (id.index(), (id, local.r#type)))
@@ -108,7 +128,8 @@ pub(crate) fn check(body: &Body, thir: &Thir, types: &TypeTable) -> Vec<MoveFaul
     let blocks: Vec<BlockId> = body.blocks().map(|(id, _)| id).collect();
     let live_in = walk.liveness(&blocks);
 
-    let mut starts = BTreeMap::from([(entry.index(), (entry, Holds::new()))]);
+    let parameters = walk.parameters();
+    let mut starts = BTreeMap::from([(entry.index(), (entry, parameters))]);
     let mut waiting = vec![entry];
     while let Some(block) = waiting.pop() {
         walk.holds = starts[&block.index()].1.clone();
@@ -142,6 +163,11 @@ struct Walk<'a> {
     body: &'a Body,
     thir: &'a Thir,
     types: &'a TypeTable,
+    signature_of: &'a dyn Fn(DefId) -> Option<&'a Signature>,
+    /// what the signature of this body says; `None` for a body without one that can be read
+    borrowing: Option<&'a Borrowing>,
+    /// what stands for the caller's value behind each reference parameter, and the position of the parameter
+    referents: BTreeMap<usize, usize>,
     locals: BTreeMap<usize, (LocalId, TypeId)>,
     loans: Vec<Loan>,
     /// the loan of each place in the code that makes one, so that walking it again makes the same
@@ -155,7 +181,7 @@ struct Walk<'a> {
 }
 
 /// Whether a value of this type can hold a reference. A type parameter can, where `parameters` says so.
-/// `inside` are the structs and enums that are being looked into: one of them again adds nothing.
+/// `inside` are the structs and enums that have been looked into: one of them again adds nothing.
 fn holds_reference(
     thir: &Thir,
     types: &TypeTable,
@@ -184,7 +210,8 @@ fn holds_reference(
             // the fields are types of the table of the THIR, and a parameter is one of the arguments
             let mut field =
                 |r#type: TypeId| holds_reference(thir, thir.types(), r#type, false, inside);
-            let held = match thir.shape(*def) {
+            // one that was looked into and held none is not looked into again: one that holds one ends the walk
+            match thir.shape(*def) {
                 Some(Item::Struct(structure)) => structure.fields.iter().any(|it| field(it.r#type)),
                 Some(Item::Enum(enumeration)) => enumeration
                     .variants
@@ -192,9 +219,7 @@ fn holds_reference(
                     .flat_map(|variant| variant.fields.iter())
                     .any(|it| field(it.r#type)),
                 _ => false,
-            };
-            inside.remove(def);
-            held
+            }
         }
         Type::Primitive(_) | Type::Dyn { .. } | Type::Error => false,
     }
@@ -229,6 +254,74 @@ impl Walk<'_> {
             lent.projections.push(Projection::Dereference);
             lent
         })
+    }
+
+    /// What the parameters borrow when the body starts. A reference parameter borrows the caller's value,
+    /// which holds what the caller lent it.
+    fn parameters(&mut self) -> Holds {
+        let mut holds = Holds::new();
+        let after_locals = self.locals.keys().next_back().map_or(0, |last| last + 1);
+        for (position, parameter) in self.body.parameters().iter().enumerate() {
+            let local = parameter.index();
+            if !self.can_borrow(local) {
+                continue;
+            }
+            let referent = after_locals + position;
+            let reference = self.type_of(local).map(|r#type| self.types.get(r#type));
+            let mutable = match reference {
+                Some(&Type::Reference { mutable, .. }) => Some(mutable),
+                _ => None,
+            };
+            // what a reference refers to brings borrows only if it can hold any
+            let holds_inside = match reference {
+                Some(&Type::Reference { inner, .. }) => {
+                    holds_reference(self.thir, self.types, inner, true, &mut HashSet::new())
+                }
+                _ => true,
+            };
+            let mut origin = |level: Level, mutable: Mutable| {
+                self.loans.push(Loan {
+                    path: Path {
+                        local: referent,
+                        parts: Vec::new(),
+                    },
+                    mutable,
+                    reserved_by: None,
+                    origin: Some((position, level)),
+                });
+                self.loans.len() - 1
+            };
+            if let Some(mutable) = mutable {
+                let outer = origin(Level::Reference, mutable);
+                let inner = holds_inside.then(|| origin(Level::Inner, Mutable::Immut));
+                self.referents.insert(referent, position);
+                holds.insert(referent, inner.into_iter().collect());
+                holds.insert(local, BTreeSet::from([outer]));
+            } else {
+                let inner = origin(Level::Inner, Mutable::Immut);
+                holds.insert(referent, BTreeSet::from([inner]));
+                holds.insert(local, BTreeSet::from([inner]));
+            }
+        }
+        holds
+    }
+
+    /// What the values that `local` borrows borrow themselves.
+    fn borrowed_inside(&self, local: usize) -> BTreeSet<usize> {
+        let mut inside = BTreeSet::new();
+        let mut seen = BTreeSet::new();
+        let mut waiting = vec![local];
+        while let Some(local) = waiting.pop() {
+            for loan in self.held(local) {
+                let path = &self.loans[loan].path;
+                match path.through_reference() {
+                    true if seen.insert(path.local) => waiting.push(path.local),
+                    true => (),
+                    false => inside.extend(self.held(path.local)),
+                }
+            }
+        }
+        inside
     }
 
     /// The locals that are used from the start of each block on.
@@ -381,9 +474,10 @@ impl Walk<'_> {
                 self.arguments(arguments, after, span);
                 next.extend(unwound(*unwind, &self.holds));
                 let given = self.given_back(function.function, arguments);
+                self.required_static(function.function, arguments, span);
                 self.live = after.clone();
                 self.written(destination, given, span);
-                self.stored(arguments);
+                self.stored(function.function, arguments);
                 next.extend(target.map(|target| (target, self.holds.clone())));
             }
             TerminatorKind::Assert {
@@ -401,7 +495,12 @@ impl Walk<'_> {
                 next.push((*target, self.holds.clone()));
                 next.extend(unwound(*unwind, &self.holds));
             }
-            TerminatorKind::Return | TerminatorKind::Resume | TerminatorKind::Unreachable => (),
+            TerminatorKind::Return => {
+                if self.report {
+                    self.returns(span);
+                }
+            }
+            TerminatorKind::Resume | TerminatorKind::Unreachable => (),
         }
         next
     }
@@ -421,12 +520,75 @@ impl Walk<'_> {
                 self.live = after.clone();
                 self.written(place, loans, span);
             }
-            StatementKind::StorageLive(local) | StatementKind::StorageDead(local) => {
+            StatementKind::StorageLive(local) => {
                 self.holds.remove(&local.index());
+                self.forget(local.index(), false);
+            }
+            StatementKind::StorageDead(local) => {
+                self.holds.remove(&local.index());
+                self.ends(local.index(), after, span);
                 self.forget(local.index(), false);
             }
             StatementKind::Forget(operand) => self.operand(operand, span),
         }
+    }
+
+    /// Faults when `local` ends while what borrows it is still used.
+    fn ends(&mut self, local: usize, after: &Live, span: Span) {
+        let borrowed = self.holds.iter().any(|(holder, loans)| {
+            (after.contains(holder) || self.referents.contains_key(holder))
+                && loans.iter().any(|&loan| {
+                    let path = &self.loans[loan].path;
+                    path.local == local && !path.through_reference()
+                })
+        });
+        if borrowed {
+            self.fault(MoveFaultKind::BorrowOutlivesValue, span);
+        }
+    }
+
+    /// Checks what leaves the body: the result, and what was put behind a `&mut` parameter.
+    fn returns(&mut self, span: Span) {
+        let result = self.held(self.body.return_local().index());
+        self.leaves(&result, Sink::Result, span);
+        let referents: Vec<_> = self.referents.clone().into_iter().collect();
+        for (referent, position) in referents {
+            let held = self.held(referent);
+            self.leaves(&held, Sink::Argument(position), span);
+        }
+    }
+
+    fn leaves(&mut self, loans: &BTreeSet<usize>, sink: Sink, span: Span) {
+        for &loan in loans {
+            let Loan { path, origin, .. } = &self.loans[loan];
+            match *origin {
+                Some((position, _)) if sink == Sink::Argument(position) => (),
+                Some(origin) if !self.may_reach(origin, sink) => {
+                    self.fault(MoveFaultKind::LifetimeMismatch, span);
+                }
+                Some(_) => (),
+                None if !path.through_reference() => {
+                    self.fault(MoveFaultKind::BorrowOutlivesValue, span);
+                }
+                None => (),
+            }
+        }
+    }
+
+    /// Whether the signature lets what a parameter borrows go to `sink`.
+    fn may_reach(&self, (position, level): (usize, Level), sink: Sink) -> bool {
+        let Some(argument) = self
+            .borrowing
+            .and_then(|borrowing| borrowing.arguments.get(position))
+        else {
+            return true;
+        };
+        let sinks = match level {
+            Level::Reference => argument.reference.as_ref().unwrap_or(&argument.inner),
+            Level::Inner => &argument.inner,
+        };
+        // what lives for the whole program may go anywhere
+        sinks.contains(&sink) || sinks.contains(&Sink::Static)
     }
 
     /// Drops the loans of what `local` holds, or of what it refers to only.
@@ -461,18 +623,66 @@ impl Walk<'_> {
             true => Access::Borrow,
             false => Access::Read,
         };
-        let mut loans = self.held(path.local);
+        let mut loans = self.reborrowed(mutable, place);
         self.access(&path, access, &loans, span);
         let loan = *self.made_at.entry(at).or_insert_with(|| {
             self.loans.push(Loan {
                 path,
                 mutable,
                 reserved_by: two_phase.then(|| destination.local.index()),
+                origin: None,
             });
             self.loans.len() - 1
         });
         loans.insert(loan);
         loans
+    }
+
+    /// What a new reference to `place` borrows besides the place itself. Through a `&` that is itself read
+    /// from behind a reference, it is what that `&` borrows: the way to it does not have to last.
+    fn reborrowed(&self, mutable: Mutable, place: &Place) -> BTreeSet<usize> {
+        let local = place.local.index();
+        let last = place
+            .projections
+            .iter()
+            .rposition(|projection| matches!(projection, Projection::Dereference));
+        let Some(reference) = last.map(|last| &place.projections[..last]) else {
+            return self.held(local);
+        };
+        let behind = reference
+            .iter()
+            .any(|projection| matches!(projection, Projection::Dereference));
+        match behind && !mutable.is_mut() && !self.is_mutable_reference(local, reference) {
+            true => self.borrowed_inside(local),
+            false => self.held(local),
+        }
+    }
+
+    /// Whether the field that `projections` of `local` ends in is a `&mut`.
+    fn is_mutable_reference(&self, local: usize, projections: &[Projection]) -> bool {
+        let Some(mut r#type) = self.type_of(local) else {
+            return false;
+        };
+        let mut types = self.types;
+        for projection in projections {
+            let found = match (types.get(r#type), projection) {
+                (Type::Reference { inner, .. }, Projection::Dereference) => Some(*inner),
+                (Type::Named { def, .. }, Projection::Field { index, .. }) => {
+                    let Some(Item::Struct(structure)) = self.thir.shape(*def) else {
+                        return false;
+                    };
+                    // the fields are types of the table of the THIR
+                    types = self.thir.types();
+                    structure.fields.get(*index).map(|field| field.r#type)
+                }
+                _ => None,
+            };
+            match found {
+                Some(found) => r#type = found,
+                None => return false,
+            }
+        }
+        matches!(types.get(r#type), Type::Reference { mutable, .. } if mutable.is_mut())
     }
 
     fn value(
@@ -487,6 +697,12 @@ impl Walk<'_> {
             None => {
                 self.operand(operand, span);
                 match operand {
+                    // what is copied out of a reference borrows what the value behind it does
+                    Operand::Copy(place) | Operand::Move(place)
+                        if Path::of(place).through_reference() =>
+                    {
+                        self.borrowed_inside(place.local.index())
+                    }
                     Operand::Copy(place) | Operand::Move(place) => self.held(place.local.index()),
                     Operand::Constant(_) => BTreeSet::new(),
                 }
@@ -508,6 +724,10 @@ impl Walk<'_> {
             Rvalue::Use(operand)
             | Rvalue::Cast { operand, .. }
             | Rvalue::Unsize { operand, .. } => self.value(at, destination, operand, span),
+            Rvalue::Anchored { value, anchor } => {
+                self.operand(value, span);
+                self.value(at, destination, anchor, span)
+            }
             Rvalue::Aggregate { fields, .. } | Rvalue::Variant { fields, .. } => {
                 let mut loans = BTreeSet::new();
                 for field in fields.iter() {
@@ -566,53 +786,80 @@ impl Walk<'_> {
         }
     }
 
-    /// What the result of a call of `function` borrows.
-    fn given_back(&self, function: DefId, arguments: &[Operand]) -> BTreeSet<usize> {
-        let signature = match self.thir.shape(function) {
-            Some(Item::Function(signature)) => Some(signature),
-            _ => None,
-        };
-        let types = self.thir.types();
-        let declared = signature.is_none_or(|signature| {
-            holds_reference(
-                self.thir,
-                types,
-                signature.return_type,
-                false,
-                &mut HashSet::new(),
-            )
-        });
-        let this_by_reference = signature
-            .and_then(|signature| signature.this.as_ref())
-            .is_some_and(|this| matches!(types.get(this.r#type), Type::Reference { .. }));
+    fn borrowing_of(&self, function: DefId) -> Option<&Borrowing> {
+        (self.signature_of)(function)?.borrowing.as_ref()
+    }
 
+    /// What `argument` borrows.
+    fn borrowed_by(&self, argument: &Operand) -> BTreeSet<usize> {
+        let (Operand::Copy(place) | Operand::Move(place)) = argument else {
+            return BTreeSet::new();
+        };
+        self.held(place.local.index())
+    }
+
+    /// What of the arguments of a call of `function` can end up in `sink`.
+    fn flowing(&self, borrowing: &Borrowing, arguments: &[Operand], sink: Sink) -> BTreeSet<usize> {
         let mut loans = BTreeSet::new();
-        for (position, argument) in arguments.iter().enumerate() {
+        for (argument, borrows) in arguments.iter().zip(&borrowing.arguments) {
             let (Operand::Copy(place) | Operand::Move(place)) = argument else {
                 continue;
             };
-            let held = self.held(place.local.index());
-            let by_reference = self
-                .type_of(place.local.index())
-                .is_some_and(|r#type| matches!(self.types.get(r#type), Type::Reference { .. }));
-            if declared {
-                if position == 0 || !this_by_reference {
-                    loans.extend(held);
+            match &borrows.reference {
+                Some(reference) if reference.contains(&sink) => {
+                    loans.extend(self.borrowed_by(argument));
                 }
-            } else if by_reference {
-                // only what the borrowed value itself borrows can come out of it
-                for loan in held {
-                    loans.extend(self.held(self.loans[loan].path.local));
+                // only what the value behind the reference borrows can get there
+                Some(_) if borrows.inner.contains(&sink) => {
+                    loans.extend(self.borrowed_inside(place.local.index()));
                 }
-            } else {
-                loans.extend(held);
+                None if borrows.inner.contains(&sink) => {
+                    loans.extend(self.borrowed_by(argument));
+                }
+                _ => (),
             }
         }
         loans
     }
 
+    /// What the result of a call of `function` borrows.
+    fn given_back(&self, function: DefId, arguments: &[Operand]) -> BTreeSet<usize> {
+        match self.borrowing_of(function) {
+            Some(borrowing) => self.flowing(borrowing, arguments, Sink::Result),
+            // without a signature to read, anything can come out of anything
+            None => arguments
+                .iter()
+                .flat_map(|argument| self.borrowed_by(argument))
+                .collect(),
+        }
+    }
+
+    /// Faults when an argument that has to live for the whole program borrows what does not.
+    fn required_static(&mut self, function: DefId, arguments: &[Operand], span: Span) {
+        if !self.report {
+            return;
+        }
+        let Some(borrowing) = self.borrowing_of(function) else {
+            return;
+        };
+        let loans = self.flowing(borrowing, arguments, Sink::Static);
+        for loan in loans {
+            let Loan { path, origin, .. } = &self.loans[loan];
+            match *origin {
+                Some(origin) if !self.may_reach(origin, Sink::Static) => {
+                    self.fault(MoveFaultKind::LifetimeMismatch, span);
+                }
+                Some(_) => (),
+                None if !path.through_reference() => {
+                    self.fault(MoveFaultKind::BorrowOutlivesValue, span);
+                }
+                None => (),
+            }
+        }
+    }
+
     /// A call may put what one argument borrows where a `&mut` argument points.
-    fn stored(&mut self, arguments: &[Operand]) {
+    fn stored(&mut self, function: DefId, arguments: &[Operand]) {
         for (position, argument) in arguments.iter().enumerate() {
             let (Operand::Copy(place) | Operand::Move(place)) = argument else {
                 continue;
@@ -628,16 +875,15 @@ impl Walk<'_> {
             if !takes {
                 continue;
             }
-            let others: BTreeSet<usize> = arguments
-                .iter()
-                .enumerate()
-                .filter(|(other, _)| *other != position)
-                .filter_map(|(_, argument)| match argument {
-                    Operand::Copy(place) | Operand::Move(place) => Some(place.local.index()),
-                    Operand::Constant(_) => None,
-                })
-                .flat_map(|local| self.held(local))
-                .collect();
+            let others = match self.borrowing_of(function) {
+                Some(borrowing) => self.flowing(borrowing, arguments, Sink::Argument(position)),
+                None => arguments
+                    .iter()
+                    .enumerate()
+                    .filter(|(other, _)| *other != position)
+                    .flat_map(|(_, argument)| self.borrowed_by(argument))
+                    .collect(),
+            };
             for loan in self.held(place.local.index()) {
                 let target = self.loans[loan].path.local;
                 self.holds.entry(target).or_default().extend(&others);
@@ -707,6 +953,13 @@ impl Walk<'_> {
             Access::Move => MoveFaultKind::MoveWhileBorrowed,
             _ => MoveFaultKind::BorrowConflict,
         };
+        self.fault(kind, span);
+    }
+
+    fn fault(&mut self, kind: MoveFaultKind, span: Span) {
+        if !self.report {
+            return;
+        }
         // one mistake can be read in steps
         if !self
             .faults
@@ -733,7 +986,12 @@ fn for_each_operand(value: &Rvalue, mut each: impl FnMut(&Operand)) {
         | Rvalue::Length(operand)
         | Rvalue::Cast { operand, .. }
         | Rvalue::Unsize { operand, .. } => each(operand),
-        Rvalue::Binary { left, right, .. } | Rvalue::Overflows { left, right, .. } => {
+        Rvalue::Anchored {
+            value: left,
+            anchor: right,
+        }
+        | Rvalue::Binary { left, right, .. }
+        | Rvalue::Overflows { left, right, .. } => {
             each(left);
             each(right);
         }

@@ -230,6 +230,7 @@ fn value_moves(value: &Rvalue) -> Vec<Path> {
         | Rvalue::Length(operand)
         | Rvalue::Cast { operand, .. }
         | Rvalue::Unsize { operand, .. } => operand_moves([operand]),
+        Rvalue::Anchored { value, anchor } => operand_moves([value, anchor]),
         Rvalue::Binary { left, right, .. } | Rvalue::Overflows { left, right, .. } => {
             operand_moves([left, right])
         }

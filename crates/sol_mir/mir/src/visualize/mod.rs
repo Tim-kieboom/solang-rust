@@ -172,6 +172,13 @@ impl Printer<'_> {
                 self.operand(operand);
                 self.write(")");
             }
+            Rvalue::Anchored { value, anchor } => {
+                self.write("anchored(");
+                self.operand(value);
+                self.write(", ");
+                self.operand(anchor);
+                self.write(")");
+            }
             Rvalue::Cast { operand, r#type } => {
                 self.ty(*r#type);
                 self.write(".(");

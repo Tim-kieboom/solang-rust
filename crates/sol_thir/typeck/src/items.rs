@@ -318,6 +318,7 @@ where
                 .as_ref()
                 .map_or(function.safety, |foreign| foreign.safety),
             foreign: function.foreign.clone(),
+            borrowing: None,
         })
     }
 

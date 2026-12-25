@@ -166,6 +166,11 @@ pub enum Rvalue {
         /// the methods the object has
         methods: Arr<DefId>,
     },
+    /// the reference `value`, which borrows what `anchor` does rather than what it was made from
+    Anchored {
+        value: Operand,
+        anchor: Operand,
+    },
     /// a struct value, with its fields in declaration order
     /// which variant the value of an enum is, as a `u32`: its position in the declaration
     Tag(Place),
@@ -218,6 +223,10 @@ impl Rvalue {
                 operand.map_types(map);
                 *from = map(*from);
                 *r#type = map(*r#type);
+            }
+            Self::Anchored { value, anchor } => {
+                value.map_types(map);
+                anchor.map_types(map);
             }
             Self::Reference { .. } => (),
         }

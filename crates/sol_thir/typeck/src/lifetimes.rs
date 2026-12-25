@@ -1,7 +1,7 @@
 //! Lifetime names and elision (GRAMMAR 3.1), checked on the types as they are written: no lifetime reaches
 //! the THIR.
 
-use ast::{ArrayKind, Lifetime, Mutable, Safety, ThisType, ViewKind};
+use ast::{ArrayKind, Lifetime, Mutable, ThisType, ViewKind};
 use collect::DefId;
 use hir::{
     Function, FunctionKind, Hir, Item, ItemKind, Path, Resolution, Type, TypeKind, VariantShape,
@@ -375,7 +375,7 @@ where
         }
     }
 
-    fn is_view_head(&self, receiver: &Type) -> bool {
+    pub(crate) fn is_view_head(&self, receiver: &Type) -> bool {
         match &receiver.kind {
             TypeKind::View { inner, .. } => self.is_view_head(inner),
             TypeKind::Path(path) => self.lifetimes_of_path(path).is_some(),
@@ -465,7 +465,7 @@ where
             }
         }
 
-        if self.input_lifetimes(function, &head) > 0 || self.is_pointer_read(function) {
+        if self.input_lifetimes(function, &head) > 0 {
             return;
         }
         let mut elided = None;
@@ -477,22 +477,6 @@ where
         if let Some(span) = elided {
             self.report(TypeFaultKind::MissingLifetime, span);
         }
-    }
-
-    /// `Ptr.asRef(this) &T` of `std`: what a raw pointer refers to lives as long as the caller says (GRAMMAR
-    /// 5.31), which elision cannot write.
-    fn is_pointer_read(&self, function: &'a Function) -> bool {
-        let FunctionKind::Method { r#type, .. } = &function.kind else {
-            return false;
-        };
-        let TypeKind::Path(path) = &r#type.kind else {
-            return false;
-        };
-        let Resolution::Definition(def) = path.resolution else {
-            return false;
-        };
-        function.safety == Safety::Unsafe
-            && (Some(def) == self.language.ptr || Some(def) == self.language.ptr_mut)
     }
 
     /// How many lifetimes the parameters of `function` bring, `this` among them: a result can borrow only

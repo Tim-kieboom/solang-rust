@@ -38,13 +38,13 @@ DynArray<T>::{
     /// `a[i]` where the element is read.
     index(&this, index uint) &T {
         this.check(index)
-        unsafe { this.data.add(index).asRef() }
+        unsafe { this.data.add(index).asRefIn(this) }
     }
 
     /// `a[i]` where the element is changed.
     indexMut(&mut this, index uint) &mut T {
         this.check(index)
-        unsafe { this.data.add(index).asMut() }
+        unsafe { this.data.add(index).asMutIn(this) }
     }
 
     check(&this, index uint) {

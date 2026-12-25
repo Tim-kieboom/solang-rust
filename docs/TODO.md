@@ -133,15 +133,15 @@ The five steps are built (TODO-DONE.md), and since slice 3 step 4 an array is fr
 - `unsafe trait` and `unsafe impl`, `unsafe` casts, and the `&mut` base cast of a `distinct` type that needs `unsafe`.
 - Pointers: `add` panics on overflow instead of wrapping; `alignOf`, `isNull`, `null`, `addr`, `offset` and the rest of GRAMMAR 5.31; the
   casts between a pointer and `uint` are typed in `std` only.
-- Anchored references (O152, GRAMMAR 5.31): `asRef()` and `asMut()` become `asRefIn(anchor)`, `asMutIn(&mut anchor)`, plus `sliceIn`,
-  `sliceMutIn`, `asStatic` and `sliceStatic`; the builtins in typeck (`call.rs`) take the reference's lifetime from the anchor, `[dyn]T`'s
-  indexing in `collections.sol` anchors to `this`, and the `pointers.rs` tests move to the new names.
+- Anchored slices (O152, GRAMMAR 5.31): `sliceIn`, `sliceMutIn` and `sliceStatic`, which need a slice made of a pointer and a length
+  in the MIR. `asRefIn`, `asMutIn` and `asStatic` are built (slice 3 step 7).
 - `free` and `realloc` over `PtrMut<CVoid>` as GRAMMAR 5.21 writes them, which needs `CVoid`.
 - Array literals (`[dyn]int.[1, 2]`), which GRAMMAR 2.4 builds through iterators, and `*T` with `new`.
 
 ### Slice 3: ownership
 
-One commit per step. Steps 1 to 5 and 8 have their fault names in GRAMMAR; 7 waits for the names (see the design questions); those of 6 were given.
+One commit per step. Steps 1 to 5 and 8 have their fault names in GRAMMAR; those of 6 and 7 were given while implementing (see the design
+questions).
 
 - [ ] **1. `AutoCopy`:** which types are copied. Nothing changes behaviour yet.
   (Built: typeck knows it for the primitives, `&T`, the C types, and tuples, `?T` and `Res` of such parts; `std` says it for `Ptr<T>` and
@@ -170,12 +170,17 @@ One commit per step. Steps 1 to 5 and 8 have their fault names in GRAMMAR; 7 wai
   `NotYetSupported`.)
 - [ ] **6. Borrow conflicts:** `&mut` beside any other use, and a change or move of what is borrowed, a borrow ending at its last use.
   (Built: `borrowck::check_borrows` on the MIR with its drops elaborated; `BorrowConflict` and `MoveWhileBorrowed`; two-phase
-  borrows for the `&mut this` of a method; copying a `&mut` lends it. Through a call, a result whose declared type holds a
-  reference borrows what the arguments do, only `this` of a `&this` method. Open: lifetimes written in a signature are not read,
-  so such a result borrows from more than it has to, until step 7; dropping a value that holds references counts as a use, also a
+  borrows for the `&mut this` of a method; copying a `&mut` lends it. Through a call, the signature says what a result borrows
+  (step 7). Open: dropping a value that holds references counts as a use, also a
   `[dyn]&T`, which Rust would let pass; loops over items are not typed yet, so borrows in them are not tried.)
 - [ ] **7. Lifetimes checked:** a reference does not outlive what it refers to, through calls by their signatures, view types (O133, O138,
   O140) and `T: 'a`.
+  (Built: typeck reads from each signature, written lifetimes and elision, what of every argument can reach the result, a `&mut`
+  argument, or has to be `'static` (`thir::Borrowing`); `check_borrows` uses it at calls and holds each body to its own;
+  `BorrowOutlivesValue` and `LifetimeMismatch`; `asRefIn` and `asMutIn` borrow their anchor (O152). Open: a signature with `dyn`,
+  `impl`, `Fn(..)` or a type alias is not read, so anything comes out of anything and only locals are checked; lifetimes written on a
+  local in a body are not checked; bounds in a block's head are not read; an impl's signature is not held to its trait's; a generic
+  call of a trait method borrows nothing of `this` for an associated type that an impl gives as `&T` (design question).)
 - [ ] **8. Unwinding:** a panic runs the drops on its way out (GRAMMAR 5.30).
   (Built: every call, check and drop has an unwind path in the MIR, which borrowck elaborates like any other drop; `panic`, `todo`,
   `unreachable` and an index past the end are panics now; a `main` that panics ends the tester with 101; a panic in a `drop` while
@@ -222,8 +227,12 @@ One commit per step. Steps 1 to 5 and 8 have their fault names in GRAMMAR; 7 wai
 - Borrow conflicts (decided by the language's author while implementing, to be written into GRAMMAR): the rules are Rust's (a borrow
   ends at its last use, two-phase borrows); `BorrowConflict` is a use that is at odds with a live borrow, and a write to what is
   borrowed; `MoveWhileBorrowed` is a move of it. `UseAfterMove` is named only in passing (5.25).
-- Step 7 needs fault names GRAMMAR does not have: a reference that outlives what it refers to (a returned reference to a local, a
-  local that ends while a reference to it is still used), and a `where 'b: 'a` or `T: 'a` that does not hold.
+- Lifetime faults (decided by the language's author while implementing, to be written into GRAMMAR; 5.31 only says "a borrow error"):
+  `BorrowOutlivesValue` is a reference that is kept longer than what it refers to (a returned reference to a local, a local that ends
+  while it is referred to, a local where `'static` is asked); `LifetimeMismatch` is a relation between lifetimes that does not hold
+  (returning, or putting behind a `&mut`, what the signature does not say lives long enough; `T: 'a`).
+- May an associated type leave a lifetime out, as in `type Item := &T` for `get(&this) This.Item => &this.value`? Rust says no. The
+  compiler reads it as if the method wrote `&T`, so it borrows from `this`.
 - GRAMMAR does not say which types are `AutoCopy` without saying so. The compiler takes Rust's answer: the primitives, `&T`, the C types,
   and tuples, `?T` and `Res` of `AutoCopy` parts (`Ptr<T>` by 5.31). Arrays `[N]T` are not typed yet. No fault name either for
   `impl AutoCopy` on a type with a part that is not one; it is `NotYetSupported`.

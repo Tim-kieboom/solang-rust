@@ -49,7 +49,7 @@ where
     fn member_signature(
         &mut self,
         def: DefId,
-        function: &hir::Function,
+        function: &'a hir::Function,
         span: Span,
     ) -> Option<thir::Signature> {
         let member = match self.container(def) {
@@ -81,7 +81,9 @@ where
                 })
             }
         };
-        self.signature(function, span, member)
+        let mut signature = self.signature(function, span, member)?;
+        signature.borrowing = self.borrowing_of(def, function);
+        Some(signature)
     }
 
     /// The fields of a struct, like [`Checker::signature_of`].

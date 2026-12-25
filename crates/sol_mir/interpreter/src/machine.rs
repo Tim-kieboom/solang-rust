@@ -623,7 +623,9 @@ impl<'a, 'o> Machine<'a, 'o> {
     /// The bytes of `value`, which is of the type `r#type`.
     fn rvalue(&mut self, value: &Rvalue, r#type: TypeId) -> Result<Vec<u8>, RunError> {
         let value = match value {
-            Rvalue::Use(operand) => return self.operand(operand),
+            Rvalue::Use(operand) | Rvalue::Anchored { value: operand, .. } => {
+                return self.operand(operand);
+            }
             Rvalue::Reference { place, .. } => return self.reference(place, r#type),
             Rvalue::Unsize {
                 operand,

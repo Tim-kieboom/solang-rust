@@ -7,6 +7,8 @@ mod drops;
 mod fault;
 mod moves;
 
+use collect::DefId;
+
 pub use fault::{MoveFault, MoveFaultKind, MoveFaultTag};
 
 /// The faults of every body of `mir`.
@@ -18,13 +20,17 @@ pub fn check_crate(mir: &mir::Mir) -> Vec<MoveFault> {
         .collect()
 }
 
-/// The borrow conflicts of every body of `mir`, whose drops are elaborated: one that no longer runs uses
-/// nothing. `thir` is that of the same crate.
-pub fn check_borrows(mir: &mir::Mir, thir: &thir::Thir) -> Vec<MoveFault> {
+/// The borrow faults of every body of `mir`, whose drops are elaborated: one that no longer runs uses
+/// nothing. `thir` is that of the same crate, and `signature_of` gives that of a function of any crate.
+pub fn check_borrows<'a>(
+    mir: &'a mir::Mir,
+    thir: &'a thir::Thir,
+    signature_of: &'a dyn Fn(DefId) -> Option<&'a thir::Signature>,
+) -> Vec<MoveFault> {
     mir.bodies()
-        .map(|(_, body)| body)
-        .chain(mir.default_values())
-        .flat_map(|body| borrows::check(body, thir, mir.types()))
+        .map(|(def, body)| (Some(def), body))
+        .chain(mir.default_values().map(|body| (None, body)))
+        .flat_map(|(def, body)| borrows::check(body, thir, mir.types(), signature_of, def))
         .collect()
 }
 

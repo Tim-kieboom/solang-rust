@@ -200,6 +200,11 @@ pub enum ExpressionKind {
     SizeOf(TypeId),
     /// `forget(value)`: the value is taken and never dropped
     Forget(ExpressionId),
+    /// the reference `value`, made from a pointer, which borrows what `anchor` does (GRAMMAR 5.31)
+    Anchored {
+        value: ExpressionId,
+        anchor: ExpressionId,
+    },
     Return(Option<ExpressionId>),
     If {
         condition: ExpressionId,

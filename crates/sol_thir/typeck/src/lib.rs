@@ -4,6 +4,7 @@
 
 mod auto_copy;
 mod body;
+mod borrowing;
 mod checks;
 mod drops;
 mod enums;

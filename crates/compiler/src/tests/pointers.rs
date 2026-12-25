@@ -73,11 +73,11 @@ fn a_pointer_is_read_and_written_in_unsafe_only() {
 #[test]
 fn a_pointer_gives_a_reference_to_what_it_points_at() {
     prints(
-        "import std.ptr.{Ptr, PtrMut}\nstruct Point(x int, y int)\npub main() {\n    mut point := Point(x: 1, y: 2)\n    pointer := PtrMut.from(&mut point)\n    unsafe {\n        pointer.asMut().x = 5\n        println(pointer.asRef().x + pointer.asRef().y)\n    }\n    println(point.x)\n    n := 9\n    println(unsafe { *Ptr.from(&n).asRef() })\n}",
+        "import std.ptr.{Ptr, PtrMut}\nstruct Point(x int, y int)\npub main() {\n    mut point := Point(x: 1, y: 2)\n    pointer := PtrMut.from(&mut point)\n    unsafe {\n        pointer.asMutIn(&mut point).x = 5\n        println(pointer.asRefIn(&point).x + pointer.asRefIn(&point).y)\n    }\n    println(point.x)\n    n := 9\n    println(unsafe { *Ptr.from(&n).asRefIn(&n) })\n}",
         "7\n5\n9\n",
     );
     assert_type_fault(
-        "import std.ptr.Ptr\nf(p Ptr<u8>) u8 => *p.asRef()",
+        "import std.ptr.Ptr\nf(p Ptr<u8>) u8 => *p.asStatic()",
         TypeFaultTag::NotYetSupported,
     );
 }

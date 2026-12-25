@@ -17,6 +17,10 @@ define_tagged_enum! {
         BorrowConflict,
         #[error("this is moved while it is borrowed")]
         MoveWhileBorrowed,
+        #[error("this is referred to for longer than it lives")]
+        BorrowOutlivesValue,
+        #[error("the lifetimes do not fit: this is not said to live as long as is needed")]
+        LifetimeMismatch,
     }
 }
 

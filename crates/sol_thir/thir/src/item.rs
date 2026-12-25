@@ -37,6 +37,32 @@ pub struct Signature {
     pub safety: Safety,
     /// set for a function that is not written in sol
     pub foreign: Option<ast::Foreign>,
+    /// what a call borrows; `None` when the signature cannot say
+    pub borrowing: Option<Borrowing>,
+}
+
+/// What can borrow from each argument of a call, `this` first.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Borrowing {
+    pub arguments: Arr<ArgumentBorrows>,
+}
+
+/// Where what an argument borrows can end up.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ArgumentBorrows {
+    /// of the reference that the argument is; `None` for a parameter that is not written as one
+    pub reference: Option<Arr<Sink>>,
+    /// of what the argument holds, or what it refers to holds
+    pub inner: Arr<Sink>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sink {
+    Result,
+    /// behind the `&mut` that this argument is
+    Argument(usize),
+    /// it has to live for the whole program
+    Static,
 }
 
 /// What a type parameter asks of its type argument.

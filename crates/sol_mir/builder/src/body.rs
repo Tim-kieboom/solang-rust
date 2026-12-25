@@ -516,6 +516,13 @@ impl<'a> Builder<'a> {
                 self.assign(place, value, span);
             }
             ExpressionKind::SizeOf(of) => self.assign(place, Rvalue::SizeOf(*of), span),
+            ExpressionKind::Anchored { value, anchor } => {
+                let value = Rvalue::Anchored {
+                    value: self.operand(*value)?,
+                    anchor: self.operand(*anchor)?,
+                };
+                self.assign(place, value, span);
+            }
             ExpressionKind::Cast(operand) => {
                 let value = Rvalue::Cast {
                     operand: self.operand(*operand)?,

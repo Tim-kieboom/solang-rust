@@ -25,8 +25,9 @@ enum Builtin {
     Read,
     Write,
     From,
-    AsRef,
-    AsMut,
+    AsRefIn,
+    AsMutIn,
+    AsStatic,
 }
 
 /// The function that is called and what stands for its type parameters.
@@ -555,7 +556,8 @@ where
     }
 
     /// Which of the functions that are built into the compiler `function` is: `sizeOf`, and `read`, `write`,
-    /// `from`, `asRef` and `asMut` of the pointers of `std` (GRAMMAR 5.31). Their bodies in `std` are placeholders.
+    /// `from`, `asRefIn`, `asMutIn` and
+    /// `asStatic` of the pointers of `std` (GRAMMAR 5.31). Their bodies in `std` are placeholders.
     fn builtin(&self, function: DefId, signature: &thir::Signature) -> Option<Builtin> {
         let language = &self.checker.language;
         if Some(function) == language.size_of {
@@ -575,8 +577,9 @@ where
             "read" => Some(Builtin::Read),
             "write" => Some(Builtin::Write),
             "from" => Some(Builtin::From),
-            "asRef" => Some(Builtin::AsRef),
-            "asMut" => Some(Builtin::AsMut),
+            "asRefIn" => Some(Builtin::AsRefIn),
+            "asMutIn" => Some(Builtin::AsMutIn),
+            "asStatic" => Some(Builtin::AsStatic),
             _ => None,
         }
     }
@@ -611,17 +614,25 @@ where
                 ExpressionKind::Assign { left, right: value }
             }
             (Builtin::From, None, Some(reference)) => ExpressionKind::Cast(reference),
-            (Builtin::AsRef | Builtin::AsMut, Some(pointer), _) => {
+            (Builtin::AsRefIn | Builtin::AsMutIn | Builtin::AsStatic, Some(pointer), anchor) => {
                 // the reference is to the `T` of the pointer
                 let Some(&pointee) = types.first() else {
                     return self.error_node(span);
                 };
                 let (operand, _) = self.node(ExpressionKind::Dereference(pointer), span, pointee);
                 let mutable = match builtin {
-                    Builtin::AsMut => Mutable::Mut,
+                    Builtin::AsMutIn => Mutable::Mut,
                     _ => Mutable::Immut,
                 };
-                ExpressionKind::Reference { mutable, operand }
+                let reference = ExpressionKind::Reference { mutable, operand };
+                match anchor {
+                    Some(anchor) => {
+                        let (value, _) = self.node(reference, span, result);
+                        ExpressionKind::Anchored { value, anchor }
+                    }
+                    // without the anchor that it asks for, a fault has been reported
+                    None => reference,
+                }
             }
             // a fault has been reported for what is missing
             _ => return self.error_node(span),

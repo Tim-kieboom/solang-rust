@@ -113,6 +113,13 @@ impl Printer<'_> {
                 self.expression(body, *value);
                 self.write(")");
             }
+            ExpressionKind::Anchored { value, anchor } => {
+                self.write("anchored(");
+                self.expression(body, *value);
+                self.write(", ");
+                self.expression(body, *anchor);
+                self.write(")");
+            }
             ExpressionKind::Length(slice) => {
                 self.target(body, *slice);
                 self.write(".len()");

@@ -275,6 +275,19 @@ borrows() {
     println(numbers[1])
 }
 
+// the signature says the result borrows `kept` only, so `passing` may end while it is still used
+keptOf(kept &'a int, passing &int) &'a int => kept
+
+outliving() {
+    kept := 1
+    mut result := &kept
+    if true {
+        passing := 2
+        result = keptOf(&kept, &passing)
+    }
+    println(*result)
+}
+
 unwinding() {
     outer := Lamp(number: 9)
     println(seatOf(3))
@@ -391,6 +404,8 @@ pub main() {
     guarded(1)
     println("borrows: ")
     borrows()
+    println("outliving: ")
+    outliving()
     println("unwinding: ")
     unwinding()
 }

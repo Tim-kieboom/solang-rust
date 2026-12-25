@@ -321,7 +321,12 @@ impl Walk<'_> {
             | Rvalue::Length(operand)
             | Rvalue::Cast { operand, .. }
             | Rvalue::Unsize { operand, .. } => self.operand(operand, span),
-            Rvalue::Binary { left, right, .. } | Rvalue::Overflows { left, right, .. } => {
+            Rvalue::Anchored {
+                value: left,
+                anchor: right,
+            }
+            | Rvalue::Binary { left, right, .. }
+            | Rvalue::Overflows { left, right, .. } => {
                 self.operand(left, span);
                 self.operand(right, span);
             }

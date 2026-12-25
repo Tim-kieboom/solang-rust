@@ -299,7 +299,17 @@ impl Compiler {
         // a value that was used after it was moved is no second fault
         let moved = self.faults.len() != before && name != standard::STANDARD_NAME;
         if checked && !moved {
-            let borrows = borrowck::check_borrows(&mir, &thir);
+            // the signatures of this crate, then of those that were compiled before it
+            let signature_of = |def| {
+                let others = self.data.values().filter_map(|data| data.thir());
+                std::iter::once(&thir)
+                    .chain(others)
+                    .find_map(|thir| match thir.item(def) {
+                        Some(thir::Item::Function(signature)) => Some(signature),
+                        _ => None,
+                    })
+            };
+            let borrows = borrowck::check_borrows(&mir, &thir, &signature_of);
             self.faults
                 .extend(borrows.into_iter().map(CompileFault::from));
         }
