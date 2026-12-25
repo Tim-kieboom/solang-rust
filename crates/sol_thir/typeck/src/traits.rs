@@ -787,7 +787,11 @@ where
             .chain(written.parameters.iter().map(|parameter| parameter.r#type))
             .chain([written.return_type])
             .collect();
-        if declared.this.is_some() != written.this.is_some() || expected != found {
+        // an `unsafe` method called through a safe one would need no block
+        if declared.safety != written.safety
+            || declared.this.is_some() != written.this.is_some()
+            || expected != found
+        {
             let what = format!(
                 "a method declared unlike in its trait (GRAMMAR has no fault name for it): `{name}`"
             );

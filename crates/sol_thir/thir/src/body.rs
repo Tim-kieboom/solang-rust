@@ -194,6 +194,8 @@ pub enum ExpressionKind {
     },
     /// `slice.len()`, the builtin length of a slice
     Length(ExpressionId),
+    /// `sizeOf<T>()`: the bytes a value of this type takes, known once `T` is one type
+    SizeOf(TypeId),
     Return(Option<ExpressionId>),
     If {
         condition: ExpressionId,
@@ -333,6 +335,13 @@ impl Body {
         if let ExpressionKind::Call { generics, .. } = &mut self.expressions.force_get_mut(id).kind
         {
             *generics = arguments;
+        }
+    }
+
+    /// Changes what the dereference at `id` reads through.
+    pub fn set_dereferenced(&mut self, id: ExpressionId, operand: ExpressionId) {
+        if let ExpressionKind::Dereference(it) = &mut self.expressions.force_get_mut(id).kind {
+            *it = operand;
         }
     }
 

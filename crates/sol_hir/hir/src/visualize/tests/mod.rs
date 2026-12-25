@@ -338,6 +338,7 @@ fn the_crate_printout_lists_items_in_definition_order() {
                 name: ident(name),
                 kind: crate::FunctionKind::Normal,
                 asyncness: ast::Asyncness::Sync,
+                safety: ast::Safety::Safe,
                 constness: ast::Constness::Runtime,
                 generics: crate::Generics::none(),
                 parameters: Arr::from_array([crate::Parameter {

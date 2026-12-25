@@ -59,7 +59,7 @@ where
         (node, variable)
     }
 
-    fn values(&mut self, arguments: &[hir::Argument]) -> Vec<Typed> {
+    pub(super) fn values(&mut self, arguments: &[hir::Argument]) -> Vec<Typed> {
         arguments
             .iter()
             .map(|argument| self.expression(argument.value))

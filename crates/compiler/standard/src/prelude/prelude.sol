@@ -2,7 +2,7 @@
 // list of what is re-exported (docs/PRELUDE.md).
 
 pub import (
-    crate.mem.new
+    crate.mem.{new, sizeOf}
     crate.option.Option
     crate.collections.Map
     crate.error.{Res, Error}

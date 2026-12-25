@@ -1,5 +1,19 @@
 // std.mem (docs/PRELUDE.md 8): memory.
 // The bodies are placeholders: the compiler or the runtime provides these functions.
 
+import crate.ffi.CSize
+import crate.ptr.PtrMut
+
+/// The heap of C. `free` and `realloc` take `void *` in C, which `std.ffi` has no `CVoid` for yet.
+extern "C" (
+    pub unsafe malloc(size CSize) PtrMut<u8>
+    pub unsafe realloc(memory PtrMut<u8>, size CSize) PtrMut<u8>
+    pub unsafe free(memory PtrMut<u8>)
+    pub abort() never
+)
+
+/// The bytes a value of `T` takes (GRAMMAR 5.31). Built into the compiler.
+pub sizeOf<T>() uint => todo()
+
 /// Puts a value on the heap (GRAMMAR 5.32).
 pub new<T>(value T) *T => todo()

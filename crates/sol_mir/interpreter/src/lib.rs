@@ -1,6 +1,7 @@
 //! The interpreter: runs MIR on byte-addressed memory with the layouts of the target (pipeline plan, "The first
 //! executor is a MIR interpreter").
 
+mod heap;
 mod host;
 mod machine;
 mod operator;
@@ -52,6 +53,14 @@ pub enum RunError {
     UnknownSymbol(Box<str>),
     /// a foreign function declared with another signature than the host's
     ForeignSignature(Box<str>),
+    /// memory of the heap is used after `free` or `realloc` gave it back
+    UseAfterFree,
+    /// an access outside every allocation, the null pointer too
+    OutOfBounds,
+    /// `free` or `realloc` of what is not the start of a live allocation
+    BadFree,
+    /// the program called C's `abort`
+    Aborted,
     /// something the interpreter cannot run yet
     NotSupported(&'static str),
 }

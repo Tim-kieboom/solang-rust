@@ -1,6 +1,5 @@
 // std.ffi (GRAMMAR 5.21): the C types whose size or sign depends on the target. The compiler gives each its size
-// from the target, so the type written here is only its usual one. `PtrMut`, `CStr` and `CString` are still to
-// come.
+// from the target, so the type written here is only its usual one. `CStr` and `CString` are still to come.
 
 pub type CChar := distinct i8
 pub type CSChar := distinct i8
@@ -17,4 +16,4 @@ pub type CSize := distinct uint
 pub type CSSize := distinct int
 pub type CWChar := distinct i32
 
-pub import crate.ptr.Ptr
+pub import crate.ptr.{Ptr, PtrMut}

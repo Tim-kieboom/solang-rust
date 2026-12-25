@@ -3,8 +3,8 @@
 use crate::support::recover_statement;
 use ast::{
     Asyncness, BodyId, Contract, ContractKind, Function, FunctionKind, Generic, GenericType,
-    InnerFunctionSignature, Lifetime, Mutable, Parameter, ParameterThis, Spanned, StatementId,
-    StatementKind, ThisType, TypeModifier, TypeNode, TypeNodeKind, Visibility,
+    InnerFunctionSignature, Lifetime, Mutable, Parameter, ParameterThis, Safety, Spanned,
+    StatementId, StatementKind, ThisType, TypeModifier, TypeNode, TypeNodeKind, Visibility,
 };
 use tokenizer::token::{
     Ident, TokenKind, internal_type::InternalType, keyword::Keyword, symbol::Symbol,
@@ -42,10 +42,11 @@ pub(crate) fn function<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     }
 
     let modifier = function_modifier(parser.cursor());
+    let safety = function_safety(parser.cursor());
     let asyncness =
         Asyncness::from_keyword(parser.cursor().eat(&TokenKind::Keyword(Keyword::Async)));
     let name = expect_ident(parser.cursor())?;
-    let head = Head::new(start, visibility, modifier, asyncness);
+    let head = Head::new(start, visibility, modifier, safety, asyncness);
     function_rest(parser, head, name, None)
 }
 
@@ -56,12 +57,13 @@ pub(crate) fn method<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     let start = parser.cursor().span();
     let visibility = visibility(parser.cursor())?;
     let modifier = function_modifier(parser.cursor());
+    let safety = function_safety(parser.cursor());
     let asyncness =
         Asyncness::from_keyword(parser.cursor().eat(&TokenKind::Keyword(Keyword::Async)));
     let receiver = ty(parser)?;
     expect_symbol(parser.cursor(), Symbol::ColonColon)?;
     let name = expect_ident(parser.cursor())?;
-    let head = Head::new(start, visibility, modifier, asyncness);
+    let head = Head::new(start, visibility, modifier, safety, asyncness);
     function_rest(parser, head, name, Some(receiver))
 }
 
@@ -172,6 +174,7 @@ pub(crate) fn signature_rest<'source, 'sinks, P: StatementHost<'source, 'sinks>>
         kind,
         modifier,
         asyncness: Asyncness::Sync,
+        safety: Safety::Safe,
         generics: Arr::from_vec(generics),
         parameters: Arr::from_vec(parameters),
         return_type,
@@ -260,6 +263,15 @@ pub(crate) fn function_modifier(cursor: &mut FaultCursor) -> TypeModifier {
         }
         TypeModifier::Comptime => TypeModifier::Comptime,
         TypeModifier::Immut => TypeModifier::Mut,
+    }
+}
+
+/// `unsafe` in front of a function (GRAMMAR 2.2).
+pub(crate) fn function_safety(cursor: &mut FaultCursor) -> Safety {
+    if cursor.eat(&TokenKind::Keyword(Keyword::Unsafe)) {
+        Safety::Unsafe
+    } else {
+        Safety::Safe
     }
 }
 
@@ -567,6 +579,7 @@ fn method_block_item<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     let start = parser.cursor().span();
     let visibility = visibility(parser.cursor())?;
     let modifier = function_modifier(parser.cursor());
+    let safety = function_safety(parser.cursor());
     let asyncness =
         Asyncness::from_keyword(parser.cursor().eat(&TokenKind::Keyword(Keyword::Async)));
 
@@ -575,7 +588,7 @@ fn method_block_item<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     }
 
     let name = expect_ident(parser.cursor())?;
-    let head = Head::new(start, visibility, modifier, asyncness);
+    let head = Head::new(start, visibility, modifier, safety, asyncness);
     function_rest(parser, head, name, Some(receiver.clone()))
 }
 
@@ -584,6 +597,7 @@ struct Head {
     start: Span,
     visibility: Visibility,
     modifier: TypeModifier,
+    safety: Safety,
     asyncness: Asyncness,
 }
 
@@ -592,12 +606,14 @@ impl Head {
         start: Span,
         visibility: Visibility,
         modifier: TypeModifier,
+        safety: Safety,
         asyncness: Asyncness,
     ) -> Self {
         Self {
             start,
             visibility,
             modifier,
+            safety,
             asyncness,
         }
     }
@@ -638,6 +654,7 @@ pub(crate) fn associated_constant<'source, 'sinks, P: StatementHost<'source, 'si
         // what a function without a modifier has
         modifier: TypeModifier::Mut,
         asyncness: Asyncness::Sync,
+        safety: Safety::Safe,
         generics: Arr::new(),
         parameters: Arr::new(),
         return_type,
@@ -675,10 +692,12 @@ fn function_rest<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
         start,
         visibility,
         modifier,
+        safety,
         asyncness,
     } = head;
     let mut signature = signature_rest(parser, visibility, modifier, name, receiver)?;
     signature.asyncness = asyncness;
+    signature.safety = safety;
     let body = function_body(parser)?;
     finish_statement(parser.cursor())?;
 
@@ -739,6 +758,7 @@ fn cast_rest<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
         },
         modifier,
         asyncness: Asyncness::Sync,
+        safety: Safety::Safe,
         generics: Arr::from_vec(vec![]),
         parameters: Arr::from_vec(parameters),
         return_type: receiver,

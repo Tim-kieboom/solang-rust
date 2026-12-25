@@ -14,7 +14,7 @@ use crate::{CompileFault, Compiler, DriverFaultTag, MemoryFileSystem, Mode, Poin
 
 const WIDTHS: [PointerWidth; 2] = [PointerWidth::Bits64, PointerWidth::Bits32];
 
-fn run_for(pointer_width: PointerWidth, source: &str) -> Result<Value, RunError> {
+pub(super) fn run_for(pointer_width: PointerWidth, source: &str) -> Result<Value, RunError> {
     let target = Target {
         pointer_width,
         ..Target::default()
@@ -48,7 +48,7 @@ fn run_f(compiler: &Compiler, krate: CrateId, target: Target) -> Result<Value, R
         &sources,
         compiler.crates(),
         function,
-        compiler.pointer_type(),
+        compiler.pointer_types(),
     )
     .expect("monomorphized");
     let (layouts, faults) =
@@ -64,7 +64,7 @@ fn run_f(compiler: &Compiler, krate: CrateId, target: Target) -> Result<Value, R
 }
 
 #[track_caller]
-fn assert_run(source: &str, expected: Result<Value, RunError>) {
+pub(super) fn assert_run(source: &str, expected: Result<Value, RunError>) {
     for width in WIDTHS {
         assert_eq!(run_for(width, source), expected, "{width:?}\n{source}");
     }

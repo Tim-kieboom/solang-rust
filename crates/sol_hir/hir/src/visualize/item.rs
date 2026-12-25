@@ -52,6 +52,9 @@ impl Visualizer<'_> {
                 self.write("unsafe ");
             }
         }
+        if function.safety == Safety::Unsafe {
+            self.write("unsafe ");
+        }
         if function.asyncness.is_async() {
             self.write("async ");
         }

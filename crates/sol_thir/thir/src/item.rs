@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use ast::{AliasKind, CrateId, Mutable};
+use ast::{AliasKind, CrateId, Mutable, Safety};
 use collect::DefId;
 use utils::collections::array::Arr;
 use vocab::Ident;
@@ -33,6 +33,8 @@ pub struct Signature {
     pub this: Option<This>,
     pub parameters: Arr<Parameter>,
     pub return_type: TypeId,
+    /// whether a call needs `unsafe`, as `unsafe` on a function or on a foreign declaration says
+    pub safety: Safety,
     /// set for a function that is not written in sol
     pub foreign: Option<ast::Foreign>,
 }

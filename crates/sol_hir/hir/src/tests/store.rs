@@ -43,6 +43,7 @@ fn the_store_finds_items_and_bodies_by_their_ids() {
             name: super::ident("first"),
             kind: FunctionKind::Normal,
             asyncness: ast::Asyncness::Sync,
+            safety: ast::Safety::Safe,
             constness: ast::Constness::Runtime,
             generics: Generics::none(),
             parameters: Arr::new(),

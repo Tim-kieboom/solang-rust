@@ -256,6 +256,14 @@ fn skip_prefix(cursor: &mut FaultCursor) -> Option<usize> {
                 }
             }
             TokenKind::Keyword(Keyword::Mut | Keyword::Const) => i += 1,
+            // `unsafe name(..)`; `unsafe {` is an expression (GRAMMAR 5.12)
+            TokenKind::Keyword(Keyword::Unsafe) => {
+                if is_symbol(cursor, i + 1, Symbol::CurlyOpen) {
+                    return Some(i);
+                }
+
+                i += 1;
+            }
             // `async name(..)`; `async Fn{..}` is classified as an expression after the prefix
             TokenKind::Keyword(Keyword::Async) => i += 1,
             _ => return Some(i),

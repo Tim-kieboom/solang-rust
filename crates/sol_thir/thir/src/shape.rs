@@ -3,7 +3,7 @@
 use ast::AliasKind;
 use collect::DefId;
 
-use crate::{Item, Thir, TypeId};
+use crate::{Item, Thir, Type, TypeId};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Shape {
@@ -27,8 +27,25 @@ impl Shapes for Thir {
     fn shape_of(&self, def: DefId, arguments: &[TypeId]) -> Option<Shape> {
         if !arguments.is_empty() {
             // only a program that is monomorphized knows what an instance holds, unless that is the same in
-            // every instance, as for `Ptr<T>`
+            // every instance, as for `Ptr<T>`, and `[dyn]T`, which holds its `T` through a pointer
             return match self.shape(def)? {
+                Item::Struct(structure)
+                    if structure.fields.iter().all(|field| {
+                        !self.types().has_parameter(field.r#type)
+                            || matches!(
+                                self.types().get(field.r#type),
+                                Type::Named { def, arguments }
+                                    if matches!(
+                                        self.shape_of(*def, &arguments.iter().copied().collect::<Vec<_>>()),
+                                        Some(Shape::Distinct(_))
+                                    )
+                            )
+                    }) =>
+                {
+                    Some(Shape::Struct(
+                        structure.fields.iter().map(|field| field.r#type).collect(),
+                    ))
+                }
                 Item::Alias(alias)
                     if alias.alias == AliasKind::Distinct
                         && !self.types().has_parameter(alias.r#type) =>

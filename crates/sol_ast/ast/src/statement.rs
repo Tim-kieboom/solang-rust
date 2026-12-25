@@ -95,6 +95,8 @@ pub struct InnerFunctionSignature {
     pub name: Ident,
     pub kind: FunctionKind,
     pub modifier: TypeModifier,
+    /// `unsafe name(..)` (GRAMMAR 2.2)
+    pub safety: Safety,
     /// `async name(..)` (GRAMMAR 5.22)
     pub asyncness: crate::Asyncness,
     /// `<'a, 'b: 'a, T>`: the lifetimes come first

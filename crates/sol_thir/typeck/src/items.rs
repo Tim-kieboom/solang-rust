@@ -1,6 +1,6 @@
 //! The type of each item of the crate that is checked.
 
-use ast::{ArrayKind, Constness, Semantics, ThisType};
+use ast::{ArrayKind, Constness, Safety, Semantics, ThisType};
 use collect::DefId;
 use faults::Faultable;
 use hir::{FunctionKind, Item, ItemKind};
@@ -143,6 +143,7 @@ where
             this: signature.this.clone(),
             parameters,
             expected: Some(signature.return_type),
+            safety: signature.safety,
         };
         let (body, _) = self.check_body(source, context);
         self.thir.insert_body(def, body);
@@ -187,6 +188,7 @@ where
                     Defaults::Fields => Vec::new(),
                 },
                 expected: Some(expected),
+                safety: Safety::Safe,
             };
             let (body, _) = self.check_body(source, context);
             self.thir.insert_default(def, position, body);
@@ -209,6 +211,7 @@ where
             this: None,
             parameters: Vec::new(),
             expected: written,
+            safety: Safety::Safe,
         };
         let (body, value) = self.check_body(source, context);
         self.thir.insert_body(def, body);
@@ -304,6 +307,10 @@ where
             this,
             parameters: Arr::from_vec(parameters),
             return_type,
+            safety: function
+                .foreign
+                .as_ref()
+                .map_or(function.safety, |foreign| foreign.safety),
             foreign: function.foreign.clone(),
         })
     }
@@ -439,8 +446,12 @@ where
             Type::Primitive(InternalType::Uint) => Some(("uint", "CUInt")),
             Type::Primitive(InternalType::Char) => Some(("char", "CChar")),
             Type::Primitive(_) | Type::Error => return,
-            // `Ptr<T>` is a C pointer whatever it points at
-            Type::Named { def, .. } if Some(*def) == self.language.ptr => return,
+            // `Ptr<T>` and `PtrMut<T>` are C pointers whatever they point at
+            Type::Named { def, .. }
+                if Some(*def) == self.language.ptr || Some(*def) == self.language.ptr_mut =>
+            {
+                return;
+            }
             Type::Named { def, .. } if self.language.c_types.contains_key(def) => return,
             _ => None,
         };
@@ -463,7 +474,11 @@ where
         match *self.thir.types().get(r#type) {
             Type::Reference { inner, .. } => self.owns_memory(inner),
             Type::Array { kind, .. } => !matches!(kind, ArrayKind::Fixed(_)),
-            Type::Named { def, .. } if Some(def) == self.language.str => true,
+            Type::Named { def, .. }
+                if Some(def) == self.language.str || Some(def) == self.language.dyn_array =>
+            {
+                true
+            }
             Type::Named { def, .. } => {
                 match self.item_of(def).map(|item| (&item.kind, item.span)) {
                     Some((ItemKind::Alias(_), span)) => {

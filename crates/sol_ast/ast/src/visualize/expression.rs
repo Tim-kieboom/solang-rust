@@ -105,6 +105,10 @@ impl Visualize<Visualizer<'_>> for Expression {
                 v.write("sol ");
                 v.body(*body);
             }
+            ExpressionKind::Unsafe(body) => {
+                v.write("unsafe ");
+                v.body(*body);
+            }
             ExpressionKind::Await(value) => {
                 v.operand(*value);
                 v.write(".await");

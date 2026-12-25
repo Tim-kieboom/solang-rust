@@ -17,6 +17,17 @@ pub(super) struct Parameter {
     pub(super) has_default: bool,
 }
 
+/// A function the compiler does the work of.
+#[derive(Debug, Clone, Copy)]
+enum Builtin {
+    SizeOf,
+    Read,
+    Write,
+    From,
+    AsRef,
+    AsMut,
+}
+
 /// The function that is called and what stands for its type parameters.
 struct Instance<'s> {
     function: DefId,
@@ -281,15 +292,6 @@ where
         let Some(signature) = self.signature(function, span) else {
             return self.unchecked_call(arguments, span);
         };
-        if signature
-            .foreign
-            .as_ref()
-            .is_some_and(|foreign| foreign.safety == Safety::Unsafe)
-        {
-            // `unsafe` blocks are not typed, so no call is known to be allowed
-            self.unsupported("calling an `unsafe` function", span);
-            return self.unchecked_call(arguments, span);
-        }
         if signature.this.is_some() {
             self.unsupported("calling a method on its type", span);
             return self.unchecked_call(arguments, span);
@@ -308,7 +310,27 @@ where
             signature: &signature,
             parameters,
         };
-        self.finish_call(call, None, arguments, span)
+        let values = self.values(arguments);
+        self.finish_call(call, None, (arguments, &values), span)
+    }
+
+    /// `[dyn]T.()` as the call of `function` of `std` that gives it, for the `element` type `T`.
+    pub(super) fn empty_dyn_array(
+        &mut self,
+        function: DefId,
+        element: TypeId,
+        span: Span,
+    ) -> Typed {
+        let Some(signature) = self.signature(function, span) else {
+            return self.error_node(span);
+        };
+        let element = self.inference.known(element);
+        let call = Instance {
+            function,
+            signature: &signature,
+            parameters: vec![element],
+        };
+        self.finish_call(call, None, (&[], &[]), span)
     }
 
     /// Unifies the type a function is written on with the one it is called on.
@@ -381,6 +403,25 @@ where
         let Some(method) = self.find_method(base, name, span) else {
             return self.unchecked_call(arguments, span);
         };
+        let values = self.values(arguments);
+        self.call_method(
+            method,
+            (receiver, base),
+            written,
+            (arguments, &values),
+            span,
+        )
+    }
+
+    /// A call of `method` on `receiver`, which is no reference and of the type `base`.
+    pub(super) fn call_method(
+        &mut self,
+        method: DefId,
+        (receiver, base): (thir::ExpressionId, TypeId),
+        written: &[hir::Type],
+        (arguments, values): (&[hir::Argument], &[Typed]),
+        span: Span,
+    ) -> Typed {
         let Some(signature) = self.signature(method, span) else {
             return self.unchecked_call(arguments, span);
         };
@@ -408,7 +449,7 @@ where
             signature: &signature,
             parameters,
         };
-        self.finish_call(call, Some(receiver), arguments, span)
+        self.finish_call(call, Some(receiver), (arguments, values), span)
     }
 
     /// Whether the type is `&[..]T`, also written `[&]T` and `[&mut]T`: every array type has a builtin `len()`
@@ -439,6 +480,9 @@ where
         let Some(mutable) = by_reference else {
             return receiver;
         };
+        if mutable.is_mut() {
+            self.make_mutable(receiver);
+        }
         if mutable.is_mut() && !self.is_mutable_place(receiver) {
             self.unsupported("a `&mut this` method on a value that is not `mut`", span);
         }
@@ -458,7 +502,7 @@ where
         &mut self,
         call: Instance,
         receiver: Option<thir::ExpressionId>,
-        arguments: &[hir::Argument],
+        (arguments, values): (&[hir::Argument], &[Typed]),
         span: Span,
     ) -> Typed {
         let Instance {
@@ -466,6 +510,12 @@ where
             signature,
             parameters: types,
         } = call;
+        if signature.safety == Safety::Unsafe && self.safety == Safety::Safe {
+            self.unsupported(
+                "calling an `unsafe` function outside `unsafe` (GRAMMAR has no fault name for it)",
+                span,
+            );
+        }
         let declared = match self.checker.item_of(function).map(|item| &item.kind) {
             Some(ItemKind::Function(declared)) => Some(declared),
             _ => None,
@@ -482,9 +532,12 @@ where
                     .is_some_and(|parameter| parameter.default.is_some()),
             })
             .collect();
-        let arguments = self.arguments(&parameters, arguments, span);
+        let arguments = self.match_arguments(&parameters, arguments, values, span);
         // after the arguments, which decide what an associated type of the result is one of
         let result = self.instantiate(signature.return_type, &types);
+        if let Some(builtin) = self.builtin(function, signature) {
+            return self.builtin_call(builtin, receiver, &arguments, &types, result, span);
+        }
         let kind = ExpressionKind::Call {
             function,
             generics: Default::default(),
@@ -496,21 +549,79 @@ where
         typed
     }
 
-    /// Each argument with the parameter it goes to: by position, then by name (GRAMMAR 5.2, 5.38).
-    pub(super) fn arguments(
-        &mut self,
-        parameters: &[Parameter],
-        arguments: &[hir::Argument],
-        span: Span,
-    ) -> Arr<Argument> {
-        let values: Vec<_> = arguments
-            .iter()
-            .map(|argument| self.expression(argument.value))
-            .collect();
-        self.match_arguments(parameters, arguments, &values, span)
+    /// Which of the functions that are built into the compiler `function` is: `sizeOf`, and `read`, `write`,
+    /// `from`, `asRef` and `asMut` of the pointers of `std` (GRAMMAR 5.31). Their bodies in `std` are placeholders.
+    fn builtin(&self, function: DefId, signature: &thir::Signature) -> Option<Builtin> {
+        let language = &self.checker.language;
+        if Some(function) == language.size_of {
+            return Some(Builtin::SizeOf);
+        }
+        let Type::Named { def, .. } = self.checker.thir.types().get(signature.receiver?) else {
+            return None;
+        };
+        let pointer = Some(*def);
+        if pointer != language.ptr && pointer != language.ptr_mut {
+            return None;
+        }
+        match signature.name.as_str() {
+            "read" => Some(Builtin::Read),
+            "write" => Some(Builtin::Write),
+            "from" => Some(Builtin::From),
+            "asRef" => Some(Builtin::AsRef),
+            "asMut" => Some(Builtin::AsMut),
+            _ => None,
+        }
     }
 
-    /// Gives each of the typed `values` of `arguments` to its parameter.
+    /// A call of a built in function, as the node that does its work.
+    fn builtin_call(
+        &mut self,
+        builtin: Builtin,
+        receiver: Option<thir::ExpressionId>,
+        arguments: &[Argument],
+        types: &[Variable],
+        result: Variable,
+        span: Span,
+    ) -> Typed {
+        let argument = arguments.first().map(|argument| argument.value);
+        let kind = match (builtin, receiver, argument) {
+            (Builtin::SizeOf, ..) => {
+                let Some(&of) = types.first() else {
+                    return self.error_node(span);
+                };
+                let of = self.inference.decide(of, &mut self.checker.thir);
+                ExpressionKind::SizeOf(of)
+            }
+            (Builtin::Read, Some(pointer), _) => ExpressionKind::Dereference(pointer),
+            (Builtin::Write, Some(pointer), Some(value)) => {
+                // the pointee is the `T` of the `PtrMut<T>`
+                let Some(&pointee) = types.first() else {
+                    return self.error_node(span);
+                };
+                let (left, _) = self.node(ExpressionKind::Dereference(pointer), span, pointee);
+                ExpressionKind::Assign { left, right: value }
+            }
+            (Builtin::From, None, Some(reference)) => ExpressionKind::Cast(reference),
+            (Builtin::AsRef | Builtin::AsMut, Some(pointer), _) => {
+                // the reference is to the `T` of the pointer
+                let Some(&pointee) = types.first() else {
+                    return self.error_node(span);
+                };
+                let (operand, _) = self.node(ExpressionKind::Dereference(pointer), span, pointee);
+                let mutable = match builtin {
+                    Builtin::AsMut => Mutable::Mut,
+                    _ => Mutable::Immut,
+                };
+                ExpressionKind::Reference { mutable, operand }
+            }
+            // a fault has been reported for what is missing
+            _ => return self.error_node(span),
+        };
+        self.node(kind, span, result)
+    }
+
+    /// Gives each of the typed `values` of `arguments` to its parameter: by position, then by name
+    /// (GRAMMAR 5.2, 5.38).
     pub(super) fn match_arguments(
         &mut self,
         parameters: &[Parameter],

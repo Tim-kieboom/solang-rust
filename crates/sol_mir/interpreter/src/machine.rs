@@ -14,7 +14,11 @@ use mono::Foreign;
 use thir::{Shape, Shapes, Type, TypeId};
 use vocab::{InternalType, Literal, NumberValue, PointerWidth, StringKind};
 
-use crate::{Program, RunError, Value, host, operator};
+use crate::{
+    Program, RunError, Value,
+    heap::{HEAP, Heap},
+    host, operator,
+};
 
 /// The calls that may be open at once.
 const MAX_DEPTH: usize = 1 << 16;
@@ -22,6 +26,8 @@ const MAX_DEPTH: usize = 1 << 16;
 const MAX_MEMORY: u64 = 1 << 26;
 /// Where the bytes of the literals are: above the stack, and within what a word of 32 bits reaches.
 const STATICS: u64 = 1 << 28;
+/// The first bytes of the stack are no one's: an access there is through the null pointer.
+const NULL_BYTES: u64 = 16;
 
 pub(crate) struct Machine<'a, 'o> {
     program: Program<'a>,
@@ -30,6 +36,7 @@ pub(crate) struct Machine<'a, 'o> {
     memory: Vec<u8>,
     /// the bytes of the string literals that were read, which no call takes with it
     statics: Vec<u8>,
+    heap: Heap,
     /// where in `statics` each literal is, so that one read in a loop is stored once
     literals: HashMap<Box<str>, u64>,
     frames: Vec<Frame<'a>>,
@@ -71,7 +78,8 @@ impl<'a, 'o> Machine<'a, 'o> {
             program,
             output,
             errors,
-            memory: Vec::new(),
+            memory: vec![0; NULL_BYTES as usize],
+            heap: Heap::default(),
             statics: Vec::new(),
             literals: HashMap::new(),
             frames: Vec::new(),
@@ -324,10 +332,10 @@ impl<'a, 'o> Machine<'a, 'o> {
         }
         let result = self.kind(resume.destination.r#type)?;
 
-        let (memory, statics) = (&self.memory, &self.statics);
-        let bytes = |address, length| bytes_at(memory, statics, address, length);
         let mut world = host::World {
-            bytes: &bytes,
+            stack: &self.memory,
+            statics: &self.statics,
+            heap: &mut self.heap,
             output: &mut *self.output,
             errors: &mut *self.errors,
         };
@@ -439,9 +447,13 @@ impl<'a, 'o> Machine<'a, 'o> {
 
     /// What the pointer in `slot` points at.
     fn dereference(&self, slot: Slot) -> Result<Slot, RunError> {
-        let r#type = match self.program.program.types().get(slot.r#type) {
+        let program = self.program.program;
+        let r#type = match program.types().get(slot.r#type) {
             Type::Reference { inner, .. } | Type::Pointer(inner) => *inner,
-            _ => return Err(RunError::NotSupported("dereferencing this value")),
+            // `read` and `write` of a `Ptr<T>` or `PtrMut<T>`
+            _ => program
+                .pointee(slot.r#type)
+                .ok_or(RunError::NotSupported("dereferencing this value"))?,
         };
         // a wider pointer has a length too, which is not read yet
         if self.layout(slot.r#type)?.size != self.word() {
@@ -481,7 +493,7 @@ impl<'a, 'o> Machine<'a, 'o> {
 
     /// The `length` bytes at `address`.
     fn bytes(&self, address: u64, length: u64) -> Result<&[u8], RunError> {
-        bytes_at(&self.memory, &self.statics, address, length)
+        bytes_at(&self.memory, &self.statics, &self.heap, address, length)
     }
 
     /// The bytes of the value in `slot`.
@@ -490,8 +502,14 @@ impl<'a, 'o> Machine<'a, 'o> {
         self.bytes(slot.address, size).map(<[u8]>::to_vec)
     }
 
-    /// Writes into the stack: nothing may change a literal.
+    /// Writes into the stack or the heap: nothing may change a literal.
     fn store(&mut self, address: u64, bytes: &[u8]) -> Result<(), RunError> {
+        if address >= HEAP {
+            return self.heap.store(address, bytes);
+        }
+        if address < NULL_BYTES && !bytes.is_empty() {
+            return Err(RunError::OutOfBounds);
+        }
         usize::try_from(address)
             .ok()
             .and_then(|start| self.memory.get_mut(start..start.checked_add(bytes.len())?))
@@ -578,6 +596,9 @@ impl<'a, 'o> Machine<'a, 'o> {
                 variant, fields, ..
             } => return self.variant(*variant, fields, r#type),
             Rvalue::Tag(place) => return self.tag(place),
+            Rvalue::SizeOf(of) => {
+                return Ok(encode_word(self.layout(*of)?.size, self.word()));
+            }
             // the length is the second word, after the address
             Rvalue::Length(slice) => {
                 let bytes = self.operand(slice)?;
@@ -750,13 +771,20 @@ impl<'a, 'o> Machine<'a, 'o> {
     }
 }
 
-/// The `length` bytes at `address`, which is in the stack or among the literals.
-fn bytes_at<'m>(
+/// The `length` bytes at `address`, which is in the stack, among the literals or on the heap.
+pub(crate) fn bytes_at<'m>(
     stack: &'m [u8],
     statics: &'m [u8],
+    heap: &'m Heap,
     address: u64,
     length: u64,
 ) -> Result<&'m [u8], RunError> {
+    if address >= HEAP {
+        return heap.bytes(address, length);
+    }
+    if address < NULL_BYTES && length > 0 {
+        return Err(RunError::OutOfBounds);
+    }
     let (memory, start) = match address.checked_sub(STATICS) {
         Some(start) => (statics, start),
         None => (stack, address),

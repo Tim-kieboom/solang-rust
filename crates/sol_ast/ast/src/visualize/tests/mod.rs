@@ -176,6 +176,7 @@ fn function_with_visibility(
             generics: Arr::new(),
             modifier: TypeModifier::Mut,
             asyncness: Asyncness::Sync,
+            safety: crate::Safety::Safe,
             parameters: Arr::from_vec(parameter),
             visibility,
         }

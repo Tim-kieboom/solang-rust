@@ -103,6 +103,11 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
                 let looping = parser.for_expression()?;
                 Ok(parser.alloc_kind(ExpressionKind::For(looping), parser.span_from(span)))
             }),
+            Keyword::Unsafe => self.nested(|parser| {
+                parser.cursor().bump();
+                let body = block(parser)?;
+                Ok(parser.alloc_kind(ExpressionKind::Unsafe(body), parser.span_from(span)))
+            }),
             Keyword::Match => self.nested(|parser| {
                 let node = match_expression(parser)?;
                 Ok(parser.alloc_kind(ExpressionKind::Match(node), parser.span_from(span)))

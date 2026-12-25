@@ -45,6 +45,9 @@ where
         if self.inference.is_error(variable) {
             return self.error_node(span);
         }
+        if mutable.is_mut() {
+            self.make_mutable(operand);
+        }
         if mutable.is_mut() && !self.is_mutable_place(operand) {
             self.unsupported("`&mut` of a place that is not `mut`", span);
         }
@@ -75,6 +78,7 @@ where
 
     /// The left of an assignment. GRAMMAR has no fault name for a place that is not `mut` (docs/TODO.md).
     pub(super) fn assignable(&mut self, place: thir::ExpressionId, span: Span) {
+        self.make_mutable(place);
         if !self.is_mutable_place(place) {
             self.unsupported("assigning to a place that is not `mut`", span);
         }

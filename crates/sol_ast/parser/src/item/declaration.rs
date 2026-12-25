@@ -20,7 +20,8 @@ use crate::{
     expect_symbol, expression, fault_at, fault_here, finish_statement, function_modifier,
     generics_definition,
     item::function::{
-        associated_constant, at_associated_constant, parameter, signature_rest, span_since,
+        associated_constant, at_associated_constant, function_safety, parameter, signature_rest,
+        span_since,
     },
     leading_attributes, list, method_block_body, starts_type,
     statement::{arrow_body, block},
@@ -624,8 +625,10 @@ fn trait_method<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     let start = parser.cursor().span();
     let visibility = visibility(parser.cursor())?;
     let modifier = function_modifier(parser.cursor());
+    let safety = function_safety(parser.cursor());
     let name = expect_ident(parser.cursor())?;
     let mut signature = signature_rest(parser, visibility, modifier, name, Some(receiver.clone()))?;
+    signature.safety = safety;
     signature.attributes = attributes;
 
     let cursor = parser.cursor();

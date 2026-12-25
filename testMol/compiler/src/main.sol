@@ -1,16 +1,19 @@
 // scratch program: everything here types and lowers to MIR (see output/visualize/mir.solc)
 
-struct Counter(count int = 0, step int = startStep())
+import std.ptr.PtrMut
+import std.mem.{malloc, realloc, free}
+import std.ffi.CSize
 
 startStep() int => 1
-
-Counter::get(&this) int => this.count
-
-Counter::bump(&mut this, times int = startStep()) {
-    mut i := 0
-    for i < times {
-        this.count += this.step
-        i += 1
+struct Counter(count int = 0, step int = startStep())::{
+    
+    get(&this) int => this.count
+    bump(&mut this, times int = startStep()) {
+        mut i := 0
+        for i < times {
+            this.count += this.step
+            i += 1
+        }
     }
 }
 
@@ -160,6 +163,37 @@ limits() {
     println(u128.MAX)
 }
 
+// only an `unsafe` block or function may call this
+unsafe successor(value int) int => value + 1
+
+// writes through a pointer: making one is safe, using it is not
+overwrite(value &mut int) {
+    pointer := PtrMut.from(value)
+    unsafe { pointer.write(pointer.read() * 2) }
+}
+
+// memory of the heap: it is freed by hand until the language drops it
+heapSum() u32 => unsafe {
+    first := malloc(CSize.(sizeOf<u32>())).cast<u32>()
+    first.write(40)
+    both := realloc(first.cast<u8>(), CSize.(2 * sizeOf<u32>())).cast<u32>()
+    both.add(1).write(2)
+    sum := both.read() + both.add(1).read()
+    free(both.cast<u8>())
+    sum
+}
+
+// the growable array: `push` and `pop` are sol, in `std.collections`
+squares(count int) [dyn]int {
+    mut all := [dyn]int.()
+    mut i := 0
+    for i < count {
+        all.push(i * i)
+        i += 1
+    }
+    all
+}
+
 pub main() {
     fizzBuzz(15)
     
@@ -221,4 +255,29 @@ pub main() {
 
     println("limits: ")
     limits()
+
+    println("unsafe: ")
+    println(unsafe { successor(41) })
+
+    println("pointers: ")
+    mut number := 21
+    overwrite(&mut number)
+    println(number)
+    println(sizeOf<Vector>())
+
+    println("heap: ")
+    println(heapSum())
+
+    println("arrays: ")
+    mut all := squares(10)
+    println(all.len())
+    if all.pop() is Some(last) {
+        println(last)
+    }
+    println(all.len())
+    // `a[i]` reads, writes and lends an element
+    all[0] = all[2] + all[3]
+    all[1] += 100
+    println(all[0])
+    println(all[1])
 }

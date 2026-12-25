@@ -171,6 +171,7 @@ impl<'c, 'a> Lowerer<'c, 'a> {
             name: signature.name.clone(),
             kind,
             asyncness: signature.asyncness,
+            safety: signature.safety,
             constness: ast::Constness::Runtime,
             generics,
             parameters,

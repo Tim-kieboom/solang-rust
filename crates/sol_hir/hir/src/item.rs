@@ -4,7 +4,7 @@
 
 use ast::{
     AliasKind, Asyncness, Attribute, Constness, ContractKind, InvariantKind, Lifetime,
-    LifetimeParameter, Mutable, ParameterThis, Semantics, ViewKind, Visibility,
+    LifetimeParameter, Mutable, ParameterThis, Safety, Semantics, ViewKind, Visibility,
 };
 use collect::DefId;
 use utils::{collections::array::Arr, span::Span};
@@ -70,6 +70,7 @@ pub struct Function {
     pub name: Ident,
     pub kind: FunctionKind,
     pub asyncness: Asyncness,
+    pub safety: Safety,
     /// `mut` as a modifier of the whole function was removed (O118); this is the `const`-ness of a `const`
     /// function (slice 4)
     pub constness: Constness,

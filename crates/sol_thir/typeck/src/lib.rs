@@ -37,6 +37,13 @@ pub struct LanguageItems {
     pub str: Option<DefId>,
     /// `Ptr<T>`, which C takes as a pointer and of which `Ptr<u8>` is made from a text
     pub ptr: Option<DefId>,
+    /// `PtrMut<T>`, which can also be written through
+    pub ptr_mut: Option<DefId>,
+    /// `sizeOf<T>()`
+    pub size_of: Option<DefId>,
+    /// the struct that `[dyn]T` names, and the function that makes an empty one, `[dyn]T.()`
+    pub dyn_array: Option<DefId>,
+    pub empty_dyn_array: Option<DefId>,
     /// `Option`, which `?T` is
     pub option: Option<DefId>,
     /// `Res`

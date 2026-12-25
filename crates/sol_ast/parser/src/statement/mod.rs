@@ -31,7 +31,9 @@ pub(crate) fn statement<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
         match statement_start(parser.cursor()) {
             StatementStart::Keyword(Keyword::Return) => return_statement(parser),
             StatementStart::Keyword(Keyword::Break | Keyword::Continue) => jump_statement(parser),
-            StatementStart::Keyword(Keyword::If | Keyword::For | Keyword::Match)
+            StatementStart::Keyword(
+                Keyword::If | Keyword::For | Keyword::Match | Keyword::Unsafe,
+            )
             | StatementStart::Expression => expression_statement(parser),
             StatementStart::Keyword(_) => Err(fault_here(
                 parser.cursor(),

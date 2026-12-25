@@ -167,6 +167,8 @@ pub enum ExpressionKind {
     },
     /// `sol { .. }` inside a gol function (gol only)
     SolBlock(ExpressionId),
+    /// `unsafe { .. }`: the calls in its block may be of `unsafe` functions
+    Unsafe(ExpressionId),
     /// a `const if`, `const for` or `const match` region, or a `const` block: evaluated at compile time
     /// (GRAMMAR 5.13). Typeck expands it into THIR.
     Const(ExpressionId),

@@ -280,6 +280,10 @@ impl Visualizer<'_> {
                 self.write("sol ");
                 self.braced(*body);
             }
+            ExpressionKind::Unsafe(body) => {
+                self.write("unsafe ");
+                self.braced(*body);
+            }
             ExpressionKind::Const(body) => {
                 self.write("const ");
                 self.braced(*body);

@@ -58,8 +58,8 @@ pub struct Program {
     vtables: Vec<VTable>,
     /// the calls that go through the table of the object they are made on
     virtual_calls: HashSet<FunctionRef>,
-    /// `Ptr` of `std`, which the program's host takes as an address
-    pointer: Option<DefId>,
+    /// `Ptr` and `PtrMut` of `std`: addresses
+    pointers: Vec<DefId>,
 }
 
 impl Program {
@@ -81,10 +81,10 @@ impl Program {
         self.bodies.iter()
     }
 
-    /// What `r#type` points at, when it is a `Ptr<T>`.
+    /// What `r#type` points at, when it is a `Ptr<T>` or a `PtrMut<T>`.
     pub fn pointee(&self, r#type: TypeId) -> Option<TypeId> {
         match self.types.get(r#type) {
-            Type::Named { def, arguments } if Some(*def) == self.pointer => {
+            Type::Named { def, arguments } if self.pointers.contains(def) => {
                 arguments.first().copied()
             }
             _ => None,
@@ -125,12 +125,12 @@ impl Shapes for Program {
 }
 
 /// The program that runs `entry`, a function without parameters of types. `crates` says where the definitions
-/// are, `pointer` is `Ptr` of `std`.
+/// are, `pointers` are `Ptr` and `PtrMut` of `std`.
 pub fn monomorphize(
     sources: &[Source<'_>],
     crates: &Crates,
     entry: DefId,
-    pointer: Option<DefId>,
+    pointers: Vec<DefId>,
 ) -> Result<Program, MonoFault> {
     let entry = FunctionRef::plain(entry);
     let mut builder = Builder {
@@ -144,7 +144,7 @@ pub fn monomorphize(
             foreign: BTreeMap::new(),
             vtables: Vec::new(),
             virtual_calls: HashSet::new(),
-            pointer,
+            pointers,
         },
         instances: Vec::new(),
         functions: HashSet::new(),

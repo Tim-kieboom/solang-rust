@@ -5,7 +5,7 @@ use std::io::Write;
 
 use vocab::InternalType;
 
-use crate::{RunError, Value};
+use crate::{RunError, Value, heap::Heap, machine::bytes_at};
 
 /// What a parameter of a host function holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -18,8 +18,9 @@ pub(crate) enum Kind {
 
 /// What a host function reaches outside its arguments.
 pub(crate) struct World<'w> {
-    /// the `length` bytes at an address of the program
-    pub(crate) bytes: &'w dyn Fn(u64, u64) -> Result<&'w [u8], RunError>,
+    pub(crate) stack: &'w [u8],
+    pub(crate) statics: &'w [u8],
+    pub(crate) heap: &'w mut Heap,
     /// where the standard output of the program goes
     pub(crate) output: &'w mut dyn Write,
     /// where its error stream goes
@@ -36,7 +37,31 @@ pub(crate) struct HostFunction {
     pub(crate) call: Call,
 }
 
-const FUNCTIONS: [HostFunction; 2] = [
+const FUNCTIONS: [HostFunction; 6] = [
+    HostFunction {
+        symbol: "abort",
+        parameters: &[],
+        result: InternalType::Never,
+        call: abort,
+    },
+    HostFunction {
+        symbol: "malloc",
+        parameters: &[Kind::Number(InternalType::Uint)],
+        result: InternalType::Uint,
+        call: allocate,
+    },
+    HostFunction {
+        symbol: "realloc",
+        parameters: &[Kind::BytePointer, Kind::Number(InternalType::Uint)],
+        result: InternalType::Uint,
+        call: reallocate,
+    },
+    HostFunction {
+        symbol: "free",
+        parameters: &[Kind::BytePointer],
+        result: InternalType::None,
+        call: free,
+    },
     HostFunction {
         symbol: "abs",
         parameters: &[Kind::Number(InternalType::I32)],
@@ -87,10 +112,48 @@ fn write(world: &mut World<'_>, arguments: &[Value]) -> Result<Value, RunError> 
     let (Ok(address), Ok(length)) = (u64::try_from(*address), u64::try_from(*length)) else {
         return Err(RunError::NotSupported("a word this wide"));
     };
-    let bytes = (world.bytes)(address, length)?;
+    let bytes = bytes_at(world.stack, world.statics, world.heap, address, length)?;
     let written = match stream.write_all(bytes) {
         Ok(()) => i128::from(length),
         Err(_) => -1,
     };
     Ok(Value::Int(written))
+}
+
+/// A number of the program as an address or a length.
+fn address(number: u128) -> Result<u64, RunError> {
+    u64::try_from(number).map_err(|_| RunError::NotSupported("a word this wide"))
+}
+
+/// C's `malloc`.
+fn allocate(world: &mut World<'_>, arguments: &[Value]) -> Result<Value, RunError> {
+    let [Value::Uint(length)] = arguments else {
+        return Err(RunError::NotSupported("`malloc` of this"));
+    };
+    Ok(Value::Uint(world.heap.allocate(address(*length)?).into()))
+}
+
+/// C's `realloc`.
+fn reallocate(world: &mut World<'_>, arguments: &[Value]) -> Result<Value, RunError> {
+    let [Value::Uint(memory), Value::Uint(length)] = arguments else {
+        return Err(RunError::NotSupported("`realloc` of this"));
+    };
+    let moved = world
+        .heap
+        .reallocate(address(*memory)?, address(*length)?)?;
+    Ok(Value::Uint(moved.into()))
+}
+
+/// C's `free`.
+fn free(world: &mut World<'_>, arguments: &[Value]) -> Result<Value, RunError> {
+    let [Value::Uint(memory)] = arguments else {
+        return Err(RunError::NotSupported("`free` of this"));
+    };
+    world.heap.free(address(*memory)?)?;
+    Ok(Value::None)
+}
+
+/// C's `abort`.
+fn abort(_: &mut World<'_>, _: &[Value]) -> Result<Value, RunError> {
+    Err(RunError::Aborted)
 }

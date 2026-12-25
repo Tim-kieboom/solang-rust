@@ -139,6 +139,8 @@ pub enum ExpressionKind {
     },
     /// `sol { .. }`: sol code inside a gol function (GOL.md 6), gol only
     SolBlock(BodyId),
+    /// `unsafe { .. }` (GRAMMAR 5.12)
+    Unsafe(BodyId),
     /// `value.await` (GRAMMAR 5.22)
     Await(ExpressionId),
     /// `task { .. }` and `task.blocking { .. }`: a structured scope (GRAMMAR 5.22)

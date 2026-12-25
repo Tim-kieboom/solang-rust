@@ -31,16 +31,34 @@ where
         if target == TypeId::ERROR {
             return self.error_node(span);
         }
-        let Some(numeric) = self.numeric(target) else {
-            return self.not_yet("this cast", span);
-        };
-        if self.takes_type_of(value, numeric) {
-            let expected = self.inference.known(target);
-            self.coerce(variable, expected, span);
+        match self.numeric(target) {
+            Some(numeric) if self.takes_type_of(value, numeric) => {
+                let expected = self.inference.known(target);
+                self.coerce(variable, expected, span);
+            }
+            Some(_) => {}
+            // `std` makes its pointers out of an address
+            None if self.is_pointer(target) && self.in_standard() => {}
+            None => return self.not_yet("this cast", span),
         }
         self.casts.push((variable, target, span));
         let result = self.inference.known(target);
         self.node(ExpressionKind::Cast(operand), span, result)
+    }
+
+    /// `T.()`, which only `[dyn]T` has so far.
+    pub(super) fn default_value(&mut self, written: &hir::Type, span: Span) -> Typed {
+        let target = self.checker.lower_type(written, self.receiver);
+        let element = match self.checker.thir.types().get(target) {
+            Type::Named { def, arguments } if Some(*def) == self.checker.language.dyn_array => {
+                arguments.first().copied()
+            }
+            _ => None,
+        };
+        match (element, self.checker.language.empty_dyn_array) {
+            (Some(element), Some(empty)) => self.empty_dyn_array(empty, element, span),
+            _ => self.not_yet("a default value", span),
+        }
     }
 
     /// What a cast to `target` gives when it is one of a `&str`: `Ptr<u8>.(text)` a pointer, and `[..]u8.(text)`,
@@ -122,6 +140,31 @@ where
         }
     }
 
+    /// Whether the body that is checked is one of `std`.
+    fn in_standard(&self) -> bool {
+        let standard = self.checker.program.crates.by_name(crate::STANDARD_CRATE);
+        standard.is_some_and(|standard| standard.krate() == self.def.krate())
+    }
+
+    fn is_pointer(&self, r#type: TypeId) -> bool {
+        let language = &self.checker.language;
+        matches!(
+            self.checker.thir.types().get(r#type),
+            Type::Named { def, .. } if Some(*def) == language.ptr || Some(*def) == language.ptr_mut
+        )
+    }
+
+    /// Whether the cast is between a pointer and the `uint` it is a `distinct` one of.
+    fn is_address_cast(&self, from: TypeId, to: TypeId) -> bool {
+        let address = |r#type: TypeId| {
+            matches!(
+                self.checker.thir.types().get(r#type),
+                Type::Primitive(InternalType::Uint)
+            )
+        };
+        self.is_pointer(from) && address(to) || address(from) && self.is_pointer(to)
+    }
+
     fn numeric(&self, r#type: TypeId) -> Option<Numeric> {
         match self.checker.thir.types().get(r#type) {
             Type::Primitive(primitive) if is_integer(*primitive) || is_float(*primitive) => {
@@ -141,6 +184,10 @@ where
     pub(super) fn check_cast(&mut self, from: Variable, to: TypeId, span: Span) {
         let from = self.inference.finish(from, &mut self.checker.thir);
         if from == TypeId::ERROR || from == to {
+            return;
+        }
+        // and the address back out of one
+        if self.in_standard() && self.is_address_cast(from, to) {
             return;
         }
         let (Some(source), Some(target)) = (self.numeric(from), self.numeric(to)) else {

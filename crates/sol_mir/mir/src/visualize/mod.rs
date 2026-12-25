@@ -148,6 +148,11 @@ impl Printer<'_> {
     fn rvalue(&mut self, value: &Rvalue) {
         match value {
             Rvalue::Use(operand) => self.operand(operand),
+            Rvalue::SizeOf(r#type) => {
+                self.write("sizeOf<");
+                self.ty(*r#type);
+                self.write(">()");
+            }
             Rvalue::Length(slice) => {
                 self.operand(slice);
                 self.write(".len()");

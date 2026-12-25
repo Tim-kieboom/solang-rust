@@ -276,6 +276,10 @@ impl Lowerer<'_, '_> {
                 let body = self.body_block(*body);
                 self.emit(ExpressionKind::SolBlock(body), span)
             }
+            Syntax::Unsafe(body) => {
+                let body = self.body_block(*body);
+                self.emit(ExpressionKind::Unsafe(body), span)
+            }
             Syntax::Await(value) => {
                 let value = self.expression(*value);
                 self.emit(ExpressionKind::Await(value), span)

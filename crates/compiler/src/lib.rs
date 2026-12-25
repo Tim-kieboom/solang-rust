@@ -200,7 +200,7 @@ impl Compiler {
                 })
             })
             .collect::<Option<Vec<_>>>()?;
-        let program = match mono::monomorphize(&sources, &self.crates, main, self.pointer_type()) {
+        let program = match mono::monomorphize(&sources, &self.crates, main, self.pointer_types()) {
             Ok(program) => program,
             Err(fault) => {
                 self.faults.push(fault.into());
@@ -366,17 +366,25 @@ impl Compiler {
         Ok(hir)
     }
 
-    /// Types a lowered crate. `std` and the crate itself are all it can see so far.
-    /// `Ptr` of `std`.
-    pub(crate) fn pointer_type(&self) -> Option<collect::DefId> {
+    /// `Ptr` or `PtrMut` of `std`, by its `name`.
+    pub(crate) fn pointer_type(&self, name: &str) -> Option<collect::DefId> {
         let standard = self.crates.by_name(standard::STANDARD_NAME)?;
         let package = standard.package_by_names(&["ptr"])?;
         standard
-            .named(package, Namespace::Type, "Ptr")
+            .named(package, Namespace::Type, name)
             .first()
             .copied()
     }
 
+    /// `Ptr` and `PtrMut` of `std`: the types that are addresses.
+    pub(crate) fn pointer_types(&self) -> Vec<collect::DefId> {
+        ["Ptr", "PtrMut"]
+            .into_iter()
+            .filter_map(|name| self.pointer_type(name))
+            .collect()
+    }
+
+    /// Types a lowered crate. `std` and the crate itself are all it can see so far.
     fn type_check(&mut self, krate: CrateId, hir: &hir::Hir, attached: &Attached) -> thir::Thir {
         let standard = self.crates.by_name(standard::STANDARD_NAME);
         let str = standard.and_then(|standard| {
@@ -386,7 +394,18 @@ impl Compiler {
                 .first()
                 .copied()
         });
-        let ptr = self.pointer_type();
+        let ptr = self.pointer_type("Ptr");
+        let ptr_mut = self.pointer_type("PtrMut");
+        let function = |folder: &str, name: &str| {
+            let standard = standard?;
+            let package = standard.package_by_names(&[folder])?;
+            standard
+                .named(package, Namespace::Value, name)
+                .first()
+                .copied()
+        };
+        let size_of = function("mem", "sizeOf");
+        let empty_dyn_array = function("collections", "emptyDynArray");
         let named_type = |folder: &str, name: &str| {
             let standard = standard?;
             let package = standard.package_by_names(&[folder])?;
@@ -395,6 +414,7 @@ impl Compiler {
                 .first()
                 .copied()
         };
+        let dyn_array = named_type("collections", "DynArray");
         let option = named_type("option", "Option");
         let result = named_type("error", "Res");
         let display = named_type("fmt", "Display");
@@ -425,6 +445,10 @@ impl Compiler {
             LanguageItems {
                 str,
                 ptr,
+                ptr_mut,
+                size_of,
+                dyn_array,
+                empty_dyn_array,
                 option,
                 result,
                 display,

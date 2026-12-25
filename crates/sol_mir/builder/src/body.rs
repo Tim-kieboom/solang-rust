@@ -361,6 +361,7 @@ impl<'a> Builder<'a> {
                 };
                 self.assign(place, value, span);
             }
+            ExpressionKind::SizeOf(of) => self.assign(place, Rvalue::SizeOf(*of), span),
             ExpressionKind::Cast(operand) => {
                 let value = Rvalue::Cast {
                     operand: self.operand(*operand)?,

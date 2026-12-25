@@ -138,3 +138,21 @@ fn an_associated_constant_is_read_in_a_trait_and_an_impl() {
         assert!(code.contains(wanted), "{source}: printed {code:?}");
     }
 }
+
+#[test]
+fn an_unsafe_block_and_an_unsafe_function_keep_their_word() {
+    // GRAMMAR 2.2 and 5.12
+    for (source, wanted) in [
+        ("f() => unsafe { g() }", "unsafe {"),
+        ("f() {\n    unsafe { g() }\n}", "unsafe {"),
+        ("f() {\n    x := 1 + unsafe { g() }\n}", "1 + unsafe {"),
+        ("unsafe f() => 1", "unsafe f()"),
+        ("pub unsafe f() => 1", "pub unsafe f()"),
+        ("unsafe u8::f(this) => 1", "unsafe "),
+        ("u8::{\n    pub unsafe f(this) => 1\n}", "unsafe "),
+        ("trait A { unsafe f(&this) }", "unsafe f("),
+    ] {
+        let code = round_trip(source);
+        assert!(code.contains(wanted), "{source}: printed {code:?}");
+    }
+}

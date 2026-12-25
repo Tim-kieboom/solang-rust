@@ -103,6 +103,11 @@ impl Printer<'_> {
                 self.write(".");
                 self.write(name.as_str());
             }
+            ExpressionKind::SizeOf(of) => {
+                self.write("sizeOf<");
+                self.ty(*of);
+                self.write(">()");
+            }
             ExpressionKind::Length(slice) => {
                 self.target(body, *slice);
                 self.write(".len()");

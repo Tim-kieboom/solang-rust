@@ -171,6 +171,12 @@ HIR is only read up to typeck; lowering reads THIR alone.
     the casts `Ptr<u8>.(&str)` and `Ptr<u8>.(&[N]u8)` (spelled as casts, 2.4), and the inherent `len()` of every array type
     (`[N]T`, `[..]T`, `[&]T`, `[dyn]T`, `[]T`), lowered to a MIR length read. `str` writes its own `len` in sol:
     `str::{ len(&this) uint => [..]u8.(this).len() }`.
+  - **Heap arrays: DECIDED.** `[dyn]T` is a struct of `std` (a pointer, a capacity and a length) that typeck names as it names
+    `Ptr<T>`; `push`, `pop` and growth are sol code. The memory comes from libc's `malloc`, `realloc` and `free`, declared in an
+    `extern "C"` block of `std` and served by the host table. A few more things are builtin in typeck, each named in GRAMMAR
+    (5.31): `sizeOf<T>()`, a constant once `T` is known after monomorphization; `read` and `write` of a pointer, which are a
+    dereference in the MIR; `Ptr.from` and `PtrMut.from`, a cast of the reference; and `asRef` and `asMut`, a reference to the dereference, which
+    `a[i]` on an array is written with. Their bodies in `std` are placeholders.
   - **`distinct` base cast.** A `distinct` type gets the cast to its base type by default (`[]u8.(str)`), switched off by
     `#[noBaseCast]` (GRAMMAR 2.10, O107). On references it is shared-only and zero-cost (`&str` to `&[..]u8`); `&mut distinct` to
     `&mut base` needs `unsafe`, so safe code cannot write invalid UTF-8 into a `str`.

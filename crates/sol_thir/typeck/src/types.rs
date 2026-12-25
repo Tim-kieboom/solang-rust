@@ -60,10 +60,20 @@ where
                 };
                 Type::Reference { mutable, inner }
             }
-            TypeKind::Array { kind, element, .. } => Type::Array {
-                kind: *kind,
-                element: self.lower_type(element, this),
-            },
+            TypeKind::Array { kind, element, .. } => {
+                let element = self.lower_type(element, this);
+                match (kind, self.language.dyn_array) {
+                    // the growable array is a struct of `std`
+                    (ArrayKind::Dynamic, Some(def)) => Type::Named {
+                        def,
+                        arguments: Arr::from_vec(vec![element]),
+                    },
+                    _ => Type::Array {
+                        kind: *kind,
+                        element,
+                    },
+                }
+            }
             TypeKind::Bound { .. } => {
                 return self.unsupported_type("an associated type", written.span);
             }

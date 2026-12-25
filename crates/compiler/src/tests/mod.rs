@@ -3,11 +3,15 @@ mod bounds;
 mod compile;
 mod constants;
 mod discover;
+mod dynamic_arrays;
 mod enums;
 mod file_system;
+mod heap;
+mod indexing;
 mod memory;
 mod operators;
 mod parse;
+mod pointers;
 mod primitives;
 mod printing;
 mod resolve;
@@ -35,6 +39,7 @@ mod typeck_flow;
 mod typeck_generics;
 mod typeck_items;
 mod typeck_target;
+mod unsafe_blocks;
 
 /// Whether `fault` only says that typeck cannot type something yet. The tests of the earlier stages use what it
 /// does not do yet; any other fault of its still fails them.

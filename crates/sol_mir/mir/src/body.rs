@@ -85,6 +85,8 @@ impl Operand {
 #[derive(Debug, Clone)]
 pub enum Rvalue {
     Use(Operand),
+    /// the bytes a value of this type takes
+    SizeOf(TypeId),
     Unary {
         operator: UnaryOperatorKind,
         operand: Operand,
@@ -159,6 +161,7 @@ impl Rvalue {
                 operand.map_types(map);
                 *r#type = map(*r#type);
             }
+            Self::SizeOf(of) => *of = map(*of),
             Self::Tag(_) => {}
             Self::Aggregate { fields, .. } | Self::Variant { fields, .. } => {
                 map_operands(fields, map);

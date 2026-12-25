@@ -7,12 +7,14 @@ mod coerce;
 mod exhaustive;
 mod flow;
 mod generics;
+mod index;
 mod operator;
 mod pattern;
 mod place;
 mod structure;
 mod variant;
 
+use ast::Safety;
 use std::collections::HashMap;
 
 use collect::DefId;
@@ -29,6 +31,8 @@ use crate::{
 
 /// What a body is checked against.
 pub(crate) struct Context {
+    /// [`Safety::Unsafe`] in the body of an `unsafe` function, which may call others without a block
+    pub(crate) safety: Safety,
     /// the item the body belongs to, which decides what it may see
     pub(crate) def: DefId,
     /// what `This` means
@@ -65,6 +69,8 @@ where
     this: Option<thir::This>,
     /// what a `return` gives, in a function
     returns: Option<TypeId>,
+    /// [`Safety::Unsafe`] where an `unsafe` function may be called
+    safety: Safety,
     locals: HashMap<hir::LocalId, (thir::LocalId, Variable)>,
     /// the variable of every node, to write its type once the body is checked
     expression_types: Vec<(thir::ExpressionId, Variable)>,
@@ -83,6 +89,8 @@ where
     casts: Vec<(Variable, thir::TypeId, Span)>,
     /// the calls of generic functions, whose type arguments are known at the end
     calls: Vec<generics::GenericCall>,
+    /// the `a[i]`s that read so far, by the node of the element
+    indexed: HashMap<thir::ExpressionId, index::Indexed>,
 }
 
 impl<'a, F> Checker<'a, F>
@@ -105,6 +113,7 @@ where
             receiver: context.receiver,
             this: context.this,
             returns: context.expected,
+            safety: context.safety,
             locals: HashMap::new(),
             expression_types: Vec::new(),
             pattern_types: Vec::new(),
@@ -116,6 +125,7 @@ where
             requirements: Vec::new(),
             casts: Vec::new(),
             calls: Vec::new(),
+            indexed: HashMap::new(),
         };
         for (local, r#type) in source.parameters().iter().zip(context.parameters) {
             let variable = checker.inference.known(r#type);
@@ -398,7 +408,7 @@ where
                 arguments,
             } => self.method_call(*receiver, name, generics, arguments, span),
             Source::Field { target, name } => self.field(*target, name, span),
-            Source::Index { .. } => self.not_yet("indexing", span),
+            Source::Index { target, index } => self.index(*target, *index, span),
             Source::If {
                 condition,
                 then,
@@ -427,7 +437,10 @@ where
                 r#type,
                 value: Some(value),
             } => self.cast(r#type, *value, span),
-            Source::Cast { value: None, .. } => self.not_yet("a default value", span),
+            Source::Cast {
+                r#type,
+                value: None,
+            } => self.default_value(r#type, span),
             Source::Array(_) | Source::ArrayCast { .. } => self.not_yet("an array", span),
             Source::FromGenerator { .. } | Source::Generator { .. } => {
                 self.not_yet("a generator", span)
@@ -436,6 +449,13 @@ where
             Source::Tuple(_) | Source::NamedTuple(_) => self.not_yet("a tuple", span),
             Source::Await(_) | Source::Task { .. } | Source::Spawn { .. } => {
                 self.not_yet("`async`", span)
+            }
+            // the block is all there is to it: what follows only asks what may be called
+            Source::Unsafe(block) => {
+                let outside = std::mem::replace(&mut self.safety, Safety::Unsafe);
+                let typed = self.expression(*block);
+                self.safety = outside;
+                typed
             }
             Source::SolBlock(_) => self.not_yet("a `sol` block", span),
             Source::Const(_) => self.not_yet("`const` code", span),
