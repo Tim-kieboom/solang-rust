@@ -37,7 +37,13 @@ pub(crate) struct HostFunction {
     pub(crate) call: Call,
 }
 
-const FUNCTIONS: [HostFunction; 6] = [
+const FUNCTIONS: [HostFunction; 7] = [
+    HostFunction {
+        symbol: "solPanic",
+        parameters: &[],
+        result: InternalType::Never,
+        call: panic,
+    },
     HostFunction {
         symbol: "abort",
         parameters: &[],
@@ -151,6 +157,11 @@ fn free(world: &mut World<'_>, arguments: &[Value]) -> Result<Value, RunError> {
     };
     world.heap.free(address(*memory)?)?;
     Ok(Value::None)
+}
+
+/// What `panic` of `std` ends in: the machine unwinds from it.
+fn panic(_: &mut World<'_>, _: &[Value]) -> Result<Value, RunError> {
+    Err(RunError::Panicked)
 }
 
 /// C's `abort`.

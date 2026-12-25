@@ -4,7 +4,7 @@ mod error;
 mod visualize;
 
 use crate::error::CompileResult;
-use compiler::Compiler;
+use compiler::{Compiler, RunError};
 use faults::DisplayErrorMode;
 use std::process::ExitCode;
 use std::{path::PathBuf, sync::LazyLock};
@@ -97,7 +97,11 @@ fn run_main(compiler: &Compiler, root: ast::CrateId) -> ExitCode {
     match compiler.run_main(root, &mut output, &mut errors) {
         Some(Err(error)) => {
             eprintln!("the run of `main` ended early: {error:?}");
-            ExitCode::FAILURE
+            match error {
+                // GRAMMAR 5.30: a `main` that panics
+                RunError::Panic(_) | RunError::Panicked => ExitCode::from(101),
+                _ => ExitCode::FAILURE,
+            }
         }
         Some(Ok(leftover)) => {
             if leftover.allocations > 0 {

@@ -71,14 +71,14 @@ fn an_array_behind_a_reference_is_indexed() {
 }
 
 #[test]
-fn an_index_past_the_end_aborts() {
+fn an_index_past_the_end_panics() {
     assert_run(
         &format!("f() int {{\n    {THREE}\n    xs[3]\n}}"),
-        Err(RunError::Aborted),
+        Err(RunError::Panicked),
     );
     assert_run(
         &format!("f() int {{\n    {THREE}\n    xs[3] = 1\n    0\n}}"),
-        Err(RunError::Aborted),
+        Err(RunError::Panicked),
     );
 }
 

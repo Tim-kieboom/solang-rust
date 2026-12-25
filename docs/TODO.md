@@ -169,6 +169,11 @@ One commit per step. Steps 1 to 5 and 8 have their fault names in GRAMMAR; 6 and
 - [ ] **7. Lifetimes checked:** a reference does not outlive what it refers to, through calls by their signatures, view types (O133, O138,
   O140) and `T: 'a`.
 - [ ] **8. Unwinding:** a panic runs the drops on its way out (GRAMMAR 5.30).
+  (Built: every call, check and drop has an unwind path in the MIR, which borrowck elaborates like any other drop; `panic`, `todo`,
+  `unreachable` and an index past the end are panics now; a `main` that panics ends the tester with 101; a panic in a `drop` while
+  unwinding is `PanicInPanic`. Open: the location of a panic; `catch`, `setHook` and `PanicInfo`; `panic = "abort"`; when the drop
+  of one field or element panics, those after it are leaked; `assert` and its relatives are still `todo()`, so they panic whatever
+  they are given.)
 
 ### Slice 4: compile time
 - [ ] `const if/for/match`, `X.type`, `#[implicit]` in the parser

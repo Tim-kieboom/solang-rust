@@ -5,6 +5,7 @@ import crate.mem.{realloc, free, abort, drop}
 import crate.ptr.PtrMut
 import crate.iter.Len
 import crate.io.eprintln
+import crate.panic.panic
 
 /// Hash map; iteration order is unspecified. A stub: its methods come with typeck.
 pub struct Map<K, V>(entries [dyn](K, V))
@@ -48,8 +49,7 @@ DynArray<T>::{
 
     check(&this, index uint) {
         if index >= this.length {
-            eprintln("index out of range")
-            abort()
+            panic("index out of range")
         }
     }
 

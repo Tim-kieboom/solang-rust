@@ -44,6 +44,7 @@ mod typeck_generics;
 mod typeck_items;
 mod typeck_target;
 mod unsafe_blocks;
+mod unwinding;
 
 /// Whether `fault` only says that typeck cannot type something yet. The tests of the earlier stages use what it
 /// does not do yet; any other fault of its still fails them.

@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, btree_map::Entry};
 use faults::{FaultMode, Faultable};
 use mir::{
     BlockId, Body, LocalId, Operand, Owner, Place, Projection, Rvalue, StatementKind, Step,
-    TerminatorKind,
+    TerminatorKind, Unwind,
 };
 use utils::{
     collections::vec_map::VecMapIndex,
@@ -142,6 +142,21 @@ struct Walk<'a> {
     faults: Option<Vec<MoveFault>>,
 }
 
+/// Where a block goes on. A panic goes on with what was moved before the call wrote its result.
+struct Successors {
+    targets: Vec<BlockId>,
+    unwind: Option<(BlockId, State)>,
+}
+
+impl Successors {
+    fn to(targets: Vec<BlockId>) -> Self {
+        Self {
+            targets,
+            unwind: None,
+        }
+    }
+}
+
 /// What holds no value where each block that is reached starts.
 pub(crate) fn starts(body: &Body) -> BTreeMap<usize, (BlockId, State)> {
     let Some((entry, _)) = body.blocks().next() else {
@@ -156,7 +171,14 @@ pub(crate) fn starts(body: &Body) -> BTreeMap<usize, (BlockId, State)> {
     };
     while let Some(block) = waiting.pop() {
         walk.state = starts[&block.index()].1.clone();
-        for next in walk.block(block) {
+        let Successors { targets, unwind } = walk.block(block);
+        let after = walk.state.clone();
+        for (next, state) in targets
+            .into_iter()
+            .map(|next| (next, after.clone()))
+            .chain(unwind)
+        {
+            walk.state = state;
             match starts.entry(next.index()) {
                 Entry::Vacant(free) => {
                     free.insert((next, walk.state.clone()));
@@ -216,15 +238,15 @@ impl Walk<'_> {
     }
 
     /// Runs the block on what is moved, and gives where it goes on.
-    fn block(&mut self, id: BlockId) -> Vec<BlockId> {
+    fn block(&mut self, id: BlockId) -> Successors {
         self.statements(id);
         let block = self.body.block(id);
         let Some(terminator) = &block.terminator else {
-            return Vec::new();
+            return Successors::to(Vec::new());
         };
         let span = terminator.span;
         match &terminator.kind {
-            TerminatorKind::Goto(target) => vec![*target],
+            TerminatorKind::Goto(target) => Successors::to(vec![*target]),
             TerminatorKind::Switch {
                 value,
                 cases,
@@ -233,35 +255,61 @@ impl Walk<'_> {
             } => {
                 self.operand(value, span);
                 let targets = cases.iter().map(|case| case.target);
-                targets.chain([*otherwise]).collect()
+                Successors::to(targets.chain([*otherwise]).collect())
             }
             TerminatorKind::Call {
                 arguments,
                 destination,
                 target,
+                unwind,
                 ..
             } => {
                 for argument in arguments.iter() {
                     self.operand(argument, span);
                 }
+                let unwind = self.unwound(*unwind);
                 self.write(destination, span);
-                target.iter().copied().collect()
+                Successors {
+                    targets: target.iter().copied().collect(),
+                    unwind,
+                }
             }
             TerminatorKind::Assert {
-                condition, target, ..
+                condition,
+                target,
+                unwind,
+                ..
             } => {
                 self.operand(condition, span);
-                vec![*target]
+                Successors {
+                    targets: vec![*target],
+                    unwind: self.unwound(*unwind),
+                }
             }
-            TerminatorKind::Drop { place, target, .. } => {
+            TerminatorKind::Drop {
+                place,
+                target,
+                unwind,
+                ..
+            } => {
                 if let (path, false) = Path::of(place) {
                     self.state.clear(path);
                 }
-                vec![*target]
+                Successors {
+                    targets: vec![*target],
+                    unwind: self.unwound(*unwind),
+                }
             }
             TerminatorKind::Return | TerminatorKind::Resume | TerminatorKind::Unreachable => {
-                Vec::new()
+                Successors::to(Vec::new())
             }
+        }
+    }
+
+    fn unwound(&self, unwind: Unwind) -> Option<(BlockId, State)> {
+        match unwind {
+            Unwind::Continue => None,
+            Unwind::Cleanup(block) => Some((block, self.state.clone())),
         }
     }
 

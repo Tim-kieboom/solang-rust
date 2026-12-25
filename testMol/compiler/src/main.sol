@@ -195,7 +195,7 @@ squares(count int) [dyn]int {
 }
 
 // `AutoCopy` types are copied where the others will be moved; a struct says so itself
-struct Size(width int, height int)::{ impl AutoCopy {} }
+struct Size(width int, height int)::impl AutoCopy {}
 
 copyOf<T: AutoCopy>(value T) T => value
 
@@ -245,6 +245,20 @@ views() {
     words := wordsOf("sol compiler")
     println(words.all())
     println(firstOf("left", "right"))
+}
+
+// a panic drops what is alive on its way out, here `held` and then `outer`
+seatOf(number int) int {
+    held := Lamp(number: 8)
+    if number < 0 {
+        panic("no such seat")
+    }
+    number
+}
+
+unwinding() {
+    outer := Lamp(number: 9)
+    println(seatOf(3))
 }
 
 pub main() {
@@ -353,4 +367,6 @@ pub main() {
     hall()
     println("\nviews: ")
     views()
+    println("unwinding: ")
+    unwinding()
 }

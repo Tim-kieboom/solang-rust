@@ -74,6 +74,8 @@ pub(crate) fn lower(
         failed_at: None,
         scopes: Vec::new(),
         droppable: HashSet::new(),
+        cleanups: HashMap::new(),
+        resume: None,
     };
     let result = Place::local(builder.body.return_local());
     let span = source.expression(value).span;
@@ -129,6 +131,10 @@ pub(crate) struct Builder<'a> {
     pub(crate) scopes: Vec<Vec<mir::LocalId>>,
     /// those of them that are dropped where their scope ends
     droppable: HashSet<mir::LocalId>,
+    /// where a panic goes that has these locals to drop, the last one first
+    cleanups: HashMap<Vec<mir::LocalId>, BlockId>,
+    /// the end of every cleanup
+    resume: Option<BlockId>,
 }
 
 impl<'a> Builder<'a> {
@@ -199,7 +205,14 @@ impl<'a> Builder<'a> {
         self.body.block_mut(self.block).statements.push(statement);
     }
 
-    pub(crate) fn terminate(&mut self, kind: TerminatorKind, span: Span) {
+    /// Ends the block. A call or a check that panics drops what is alive here.
+    pub(crate) fn terminate(&mut self, mut kind: TerminatorKind, span: Span) {
+        if let TerminatorKind::Call { unwind, .. } | TerminatorKind::Assert { unwind, .. } =
+            &mut kind
+        {
+            let alive = self.alive(self.scopes.len());
+            *unwind = self.cleanup(&alive, span);
+        }
         self.body.block_mut(self.block).terminator = Some(Terminator { kind, span });
     }
 
@@ -221,10 +234,19 @@ impl<'a> Builder<'a> {
 
     /// Ends `locals`, the last one first: what they still hold is dropped.
     pub(crate) fn end_storage(&mut self, locals: &[mir::LocalId], span: Span) {
-        for &local in locals.iter().rev() {
+        self.end_storage_above(self.scopes.len(), locals, span);
+    }
+
+    /// [`Builder::end_storage`] of `locals`, which are above the first `depth` scopes.
+    fn end_storage_above(&mut self, depth: usize, locals: &[mir::LocalId], span: Span) {
+        for (position, &local) in locals.iter().enumerate().rev() {
             if self.droppable.contains(&local) {
                 let r#type = self.body.local(local).r#type;
-                self.drop_value(Place::local(local), r#type, span);
+                // a panic in this drop leaves those that are still to come
+                let mut alive = self.alive(depth);
+                alive.extend(self.of_droppable(&locals[..position]));
+                let unwind = self.cleanup(&alive, span);
+                self.drop_value(Place::local(local), r#type, unwind, span);
             }
             if !self.body.parameters().contains(&local) {
                 self.push(StatementKind::StorageDead(local), span);
@@ -232,14 +254,80 @@ impl<'a> Builder<'a> {
         }
     }
 
-    pub(crate) fn drop_value(&mut self, place: Place, r#type: TypeId, span: Span) {
+    /// The locals of the first `depth` scopes that are dropped, the first declared first.
+    fn alive(&self, depth: usize) -> Vec<mir::LocalId> {
+        self.scopes
+            .iter()
+            .take(depth)
+            .flat_map(|locals| self.of_droppable(locals))
+            .collect()
+    }
+
+    fn of_droppable<'b>(
+        &'b self,
+        locals: &'b [mir::LocalId],
+    ) -> impl Iterator<Item = mir::LocalId> + 'b {
+        locals
+            .iter()
+            .copied()
+            .filter(|local| self.droppable.contains(local))
+    }
+
+    /// Where a panic goes while `alive` hold values. Which of them do at run time is for borrowck to say,
+    /// as for every drop.
+    fn cleanup(&mut self, alive: &[mir::LocalId], span: Span) -> mir::Unwind {
+        if alive.is_empty() {
+            return mir::Unwind::Continue;
+        }
+        if let Some(&block) = self.cleanups.get(alive) {
+            return mir::Unwind::Cleanup(block);
+        }
+        let mut next = *self.resume.get_or_insert_with(|| {
+            let block = self.body.alloc_block();
+            self.body.block_mut(block).terminator = Some(Terminator {
+                kind: TerminatorKind::Resume,
+                span,
+            });
+            block
+        });
+        // the chains share their ends
+        for length in 1..=alive.len() {
+            let prefix = &alive[..length];
+            if let Some(&block) = self.cleanups.get(prefix) {
+                next = block;
+                continue;
+            }
+            let block = self.body.alloc_block();
+            let local = prefix[length - 1];
+            let drop = TerminatorKind::Drop {
+                place: Place::local(local),
+                r#type: self.body.local(local).r#type,
+                moved: Box::default(),
+                target: next,
+                // a panic in here is one during a panic, which ends the run
+                unwind: mir::Unwind::Continue,
+            };
+            self.body.block_mut(block).terminator = Some(Terminator { kind: drop, span });
+            self.cleanups.insert(prefix.to_vec(), block);
+            next = block;
+        }
+        mir::Unwind::Cleanup(next)
+    }
+
+    pub(crate) fn drop_value(
+        &mut self,
+        place: Place,
+        r#type: TypeId,
+        unwind: mir::Unwind,
+        span: Span,
+    ) {
         let next = self.body.alloc_block();
         let drop = TerminatorKind::Drop {
             place,
             r#type,
             moved: Box::default(),
             target: next,
-            unwind: mir::Unwind::Continue,
+            unwind,
         };
         self.terminate(drop, span);
         self.block = next;
@@ -259,7 +347,7 @@ impl<'a> Builder<'a> {
     /// Ends the locals of the scopes from `depth` on, for a jump out of them.
     pub(crate) fn leave_scopes(&mut self, depth: usize, span: Span) {
         let locals: Vec<_> = self.scopes.iter().skip(depth).flatten().copied().collect();
-        self.end_storage(&locals, span);
+        self.end_storage_above(depth, &locals, span);
     }
 
     /// A new local, which lives to the end of the innermost scope.
@@ -588,7 +676,9 @@ impl<'a> Builder<'a> {
             let value = Place::local(self.temporary(r#type, self.source.expression(right).span));
             self.write_into(value.clone(), right)?;
             let place = self.place_of(left)?;
-            self.drop_value(place.clone(), r#type, span);
+            let alive = self.alive(self.scopes.len());
+            let unwind = self.cleanup(&alive, span);
+            self.drop_value(place.clone(), r#type, unwind, span);
             let value = self.read(value, r#type);
             self.assign(place, Rvalue::Use(value), span);
             return Ok(());

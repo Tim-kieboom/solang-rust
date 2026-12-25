@@ -31,6 +31,8 @@ struct Cursor<'b> {
     span: Span,
     /// the instance the body is of
     index: usize,
+    /// where a panic of a `drop` goes
+    unwind: Unwind,
 }
 
 impl Cursor<'_> {
@@ -97,7 +99,7 @@ impl Builder<'_> {
                     r#type,
                     moved,
                     target,
-                    ..
+                    unwind,
                 } = &terminator.kind
                 else {
                     return None;
@@ -108,16 +110,18 @@ impl Builder<'_> {
                     *r#type,
                     moved.clone(),
                     *target,
+                    *unwind,
                     terminator.span,
                 ))
             })
             .collect();
-        for (block, place, r#type, moved, target, span) in drops {
+        for (block, place, r#type, moved, target, unwind, span) in drops {
             let mut at = Cursor {
                 body: &mut *body,
                 block,
                 span,
                 index,
+                unwind,
             };
             self.drop_value(&mut at, place, r#type, &moved);
             at.terminate(TerminatorKind::Goto(target));
@@ -146,13 +150,22 @@ impl Builder<'_> {
             block: entry,
             span,
             index,
+            unwind: Unwind::Continue,
         };
-        if let Some(drop) = self.drop_method(r#type) {
-            let this = Operand::Copy(Place::local(this));
-            self.call(&mut at, drop, this);
-        }
         let mut value = Place::local(this);
         value.projections.push(Projection::Dereference);
+        if let Some(drop) = self.drop_method(r#type) {
+            // the parts are dropped also when `drop` panics
+            let cleanup = at.body.alloc_block();
+            at.block = cleanup;
+            self.drop_parts(&mut at, value.clone(), r#type, &[]);
+            at.terminate(TerminatorKind::Resume);
+            at.block = entry;
+            at.unwind = Unwind::Cleanup(cleanup);
+            let this = Operand::Copy(Place::local(this));
+            self.call(&mut at, drop, this);
+            at.unwind = Unwind::Continue;
+        }
         self.drop_parts(&mut at, value, r#type, &[]);
         let result = Place::local(at.body.return_local());
         at.assign(
@@ -317,7 +330,7 @@ impl Builder<'_> {
             arguments: Arr::from_vec(vec![argument]),
             destination,
             target: Some(next),
-            unwind: Unwind::Continue,
+            unwind: at.unwind,
         });
         at.block = next;
     }

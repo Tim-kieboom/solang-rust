@@ -59,6 +59,10 @@ pub struct Leftover {
 pub enum RunError {
     /// a failed check (GRAMMAR 5.15)
     Panic(AssertKind),
+    /// `panic` was called (GRAMMAR 5.30)
+    Panicked,
+    /// a panic in a `drop` that ran because of a panic
+    PanicInPanic,
     /// more blocks run than [`Program::step_limit`]
     StepLimit,
     /// calls nested deeper than the machine allows

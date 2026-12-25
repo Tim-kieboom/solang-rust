@@ -8,7 +8,7 @@ use ast::ArrayKind;
 use layout::Layout;
 use mir::{
     BlockId, Body, Constant, ConstantKind, FunctionRef, LocalId, Operand, Place, Projection,
-    Rvalue, StatementKind, SwitchCase, TerminatorKind,
+    Rvalue, StatementKind, SwitchCase, TerminatorKind, Unwind,
 };
 use mono::Foreign;
 use thir::{Shape, Shapes, Type, TypeId};
@@ -40,6 +40,8 @@ pub(crate) struct Machine<'a, 'o> {
     /// where in `statics` each literal is, so that one read in a loop is stored once
     literals: HashMap<Box<str>, u64>,
     frames: Vec<Frame<'a>>,
+    /// the panic that the calls are being left for
+    panicking: Option<RunError>,
 }
 
 /// One call that is running.
@@ -59,6 +61,8 @@ struct Resume {
     destination: Slot,
     /// `None` after a call that never returns
     target: Option<BlockId>,
+    /// where the caller goes on when the call panics
+    unwind: Unwind,
 }
 
 /// A value in memory.
@@ -83,6 +87,7 @@ impl<'a, 'o> Machine<'a, 'o> {
             statics: Vec::new(),
             literals: HashMap::new(),
             frames: Vec::new(),
+            panicking: None,
         }
     }
 
@@ -176,14 +181,18 @@ impl<'a, 'o> Machine<'a, 'o> {
                 arguments,
                 destination,
                 target,
-                ..
+                unwind,
             } => {
                 let resume = Resume {
                     destination: self.slot(destination)?,
                     target: *target,
+                    unwind: *unwind,
                 };
                 match self.program.program.foreign(function.function) {
-                    Some(foreign) => self.host_call(foreign, arguments, resume)?,
+                    Some(foreign) => match self.host_call(foreign, arguments, resume) {
+                        Err(RunError::Panicked) => self.panic(RunError::Panicked, *unwind)?,
+                        other => other?,
+                    },
                     None if self.program.program.is_virtual(function) => {
                         self.virtual_call(function, arguments, resume)?;
                     }
@@ -201,17 +210,16 @@ impl<'a, 'o> Machine<'a, 'o> {
                 expected,
                 kind,
                 target,
-                ..
-            } => {
-                if self.value(condition)? != Value::Bool(*expected) {
-                    // nothing is dropped yet, so there is nothing to unwind
-                    return Err(RunError::Panic(*kind));
-                }
-                self.jump(*target)?;
-            }
+                unwind,
+            } => match self.value(condition)? == Value::Bool(*expected) {
+                true => self.jump(*target)?,
+                false => self.panic(RunError::Panic(*kind), *unwind)?,
+            },
             TerminatorKind::Return => return self.leave(),
-            TerminatorKind::Drop { .. } | TerminatorKind::Resume => {
-                return Err(RunError::NotSupported("dropping and unwinding"));
+            TerminatorKind::Resume => self.unwind(Unwind::Continue)?,
+            // monomorphization made each of them a call
+            TerminatorKind::Drop { .. } => {
+                return Err(RunError::NotSupported("a drop that is not a call"));
             }
             TerminatorKind::Unreachable => {
                 return Err(RunError::NotSupported("reaching unreachable code"));
@@ -231,6 +239,35 @@ impl<'a, 'o> Machine<'a, 'o> {
             frame.block = target;
         }
         Ok(())
+    }
+
+    /// Starts to leave the calls for `error`.
+    fn panic(&mut self, error: RunError, unwind: Unwind) -> Result<(), RunError> {
+        if self.panicking.replace(error).is_some() {
+            return Err(RunError::PanicInPanic);
+        }
+        self.unwind(unwind)
+    }
+
+    /// Goes to the next cleanup: that of the innermost call at `unwind`, or of a caller. The run ends with
+    /// the panic when there is none.
+    fn unwind(&mut self, mut unwind: Unwind) -> Result<(), RunError> {
+        loop {
+            if let Unwind::Cleanup(block) = unwind {
+                return self.jump(block);
+            }
+            let frame = self.frames.pop();
+            let Some(resume) = frame.as_ref().and_then(|frame| frame.resume) else {
+                return Err(self
+                    .panicking
+                    .take()
+                    .unwrap_or(RunError::NotSupported("unwinding without a panic")));
+            };
+            if let Some(frame) = frame {
+                self.memory.truncate(frame.mark);
+            }
+            unwind = resume.unwind;
+        }
     }
 
     /// Starts a call: makes room for the locals and writes the arguments into the parameters.

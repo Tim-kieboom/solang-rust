@@ -1,7 +1,18 @@
 // std.panic (docs/PRELUDE.md 8): panics and asserts.
 // The bodies are placeholders: the compiler or the runtime provides these functions.
 
-pub panic(message impl Display) never => for {}
+import crate.io.eprintln
+
+/// Starts unwinding: the runtime provides it.
+extern "C" (
+    solPanic() never
+)
+
+/// Writes `message` to the error stream and unwinds, dropping what is owned (GRAMMAR 5.30).
+pub panic(message impl Display) never {
+    eprintln(message)
+    solPanic()
+}
 
 pub unreachable() never => panic("unreachable")
 
