@@ -762,6 +762,9 @@ Named lifetimes are for the rest: results that borrow from only some inputs, and
 - **Unused parameters.** An unused lifetime in a type's `&[..]` is `UnusedLifetime`; an unused **type** parameter is allowed (`struct StructVisitor<T>(name &'static str)` only names `T` in an impl's associated type), so no `PhantomData` is needed.
 - **Uniqueness.** A type's `&[..]` names each lifetime once, and every named lifetime must be declared or introduced (`UndeclaredLifetime`),
   except `'static` and `'_`, which are never declared.
+- **No unbounded lifetimes.** A lifetime that appears only in the return type (Rust's `fn f<'a>() -> &'a T`) never exists: by the next rule it is `SingleUseLifetime`, and the elided form is
+  `MissingLifetime`. This holds for `unsafe` functions too; safe code writes `&'static T`, which shortens to any `'a` at the use, and unsafe code that makes a reference from
+  a pointer names what it borrows from (an anchor, 5.31).
 - **Single use.** A lifetime that a signature introduces and uses only once means the same as an elided one, and is usually a typo (`&'b` for `&'a`):
   `SingleUseLifetime`, write the reference without it. A head's lifetimes and `'This` are exempt.
 - The parser only checks syntax and declaration; the borrow checker (later) owns the semantics.
@@ -2232,7 +2235,38 @@ Users never see `Pin`. The compiler turns an `async` body into a state machine t
 ### 5.31 raw pointers, layout and transmute [later]
 
 `*T` is the owned heap pointer (O54). Unowned, unchecked pointers are the library types `Ptr<T>` (read) and `PtrMut<T>` (write) of `std.ptr` (re-exported by `std.ffi`); they are `AutoCopy`, have no destructor and carry no lifetime.
-- **Making** one is safe: the builtin casts `Ptr<u8>.(&str)` and `Ptr<u8>.(&[N]u8)` (address of the first byte; the length is `.len()`), `Ptr.from(&x)`, `PtrMut.from(&mut x)`, `p.cast<U>()`, `p.isNull()`, `Ptr.null()`, `p.addr() uint`, `p.add(n)` and `p.offset(n int)` (wrapping, no access). **Using** one is `unsafe`: `p.read()`, `p.write(v)`, `p.asRef() &T`, `p.asMut() &mut T`, `p.readVolatile()`, `p.writeVolatile(v)`, `p.copyTo(dst, n)`, `p.swap(q)`. `unsafe` is also required for `zeroed<T>()` (5.12), calling an `unsafe` function, and implementing an `unsafe trait`.
+- **Making** one is safe: the builtin casts `Ptr<u8>.(&str)` and `Ptr<u8>.(&[N]u8)` (address of the first byte; the length is `.len()`), `Ptr.from(&x)`, `PtrMut.from(&mut x)`, `p.cast<U>()`, `p.isNull()`, `Ptr.null()`, `p.addr() uint`, `p.add(n)` and `p.offset(n int)` (wrapping, no access). **Using** one is `unsafe`: `p.read()`, `p.write(v)`, the references below, `p.readVolatile()`, `p.writeVolatile(v)`, `p.copyTo(dst, n)`, `p.swap(q)`. `unsafe` is also required for `zeroed<T>()` (5.12), calling an `unsafe` function, and implementing an `unsafe trait`.
+- **References from a pointer are anchored.** A pointer carries no lifetime, so a reference made from one takes its lifetime from an **anchor**: a reference to whatever keeps the memory alive (the owner, a handle, the buffer C writes into), passed as an argument. sol has no unbounded lifetimes (3.1), so there is no `asRef()` whose lifetime the caller picks.
+
+  ```
+  Ptr<T>::{
+      unsafe asRefIn(this, anchor &'a O) &'a T                  // `O` is any type, also unsized (`str..`, `[..]u8`)
+      unsafe sliceIn(this, len uint, anchor &'a O) [&'a]T
+      unsafe asStatic(this) &'static T                          // memory that is never freed: static data, `getenv`
+      unsafe sliceStatic(this, len uint) [&'static]T
+  }
+  PtrMut<T>::{
+      unsafe asMutIn(this, anchor &'a mut O) &'a mut T          // the anchor is borrowed mutably for `'a`: no second `&mut` from it
+      unsafe sliceMutIn(this, len uint, anchor &'a mut O) [&'a mut]T
+  }
+  ```
+
+  - **What the borrow checker sees.** After the call the reference is an ordinary borrow of the anchor: using it after the anchor is moved or dropped, or returning it
+    past the anchor's scope, is a borrow error like any other. The anchor is never read; it only lends its lifetime.
+  - **What `unsafe` promises.** The memory is valid, aligned and initialized for `'a` (for the `Mut` forms, also not reached through anything else for `'a`). The anchor is
+    the author's statement of *why* it lives that long, which the reader can check; picking the wrong anchor is the unsafe mistake, not one the compiler can find.
+  - **`'static` by name.** `asStatic` and `sliceStatic` are the only way to a reference with no anchor, so a search for them finds every claim that memory lives forever.
+    There is no `&'static mut` form.
+  - `PtrMut<T>` also has the `Ptr<T>` forms (a shared reference from a writable pointer).
+
+```
+ok   Stmt::{ columnBytes(&this, col CInt) [&]u8 => unsafe { textOf(this.raw, col).sliceIn(lenOf(this.raw, col), this) } }   // `textOf`, `lenOf`: C calls; the result borrows `this`
+ok   envValue(p Ptr<CChar>) &'static CChar => unsafe { p.asStatic() }                        // `p` from `getenv`: never freed
+ok   x := unsafe { PtrMut.from(&mut buf).asMutIn(&mut buf) }    // `buf` stays mutably borrowed while `x` lives
+err  leak(s Stmt) [&]u8 => unsafe { textOf(s.raw, 0).sliceIn(5, &s) }                      // borrow error: `s` is dropped at the end of `leak`
+err  name() &CChar => unsafe { getenv(c"USER").asRefIn() }                                   // missing argument: the anchor
+err  first(p Ptr<int>) &'a int => unsafe { p.asRef() }      // SingleUseLifetime (3.1); there is no `asRef`, write `asRefIn(anchor)` or `asStatic()`
+```
 - **`std.mem.transmute<A, B>(a A) B`** reinterprets the bits; it is `unsafe`, and `A` and `B` must have the same size (`SizeMismatch`, checked at compile time for concrete types). `sizeOf<T>()`, `alignOf<T>()` and `offsetOf<T>(field)` are `const` functions.
 - **Layout** is unspecified for a type unless marked: `#[repr("C")]` (declaration order, C padding), `#[repr(align(n))]`, `#[repr(packed)]` (no padding; taking `&` of a packed field is `UnalignedReference`), `#[repr("u8")]` and so on on an enum without an integer `as` type (the size of the compiler-chosen tag; with `as T` the tag is the value, 2.7). Enums are always tagged: there is no untagged union in the language, use `transmute` or `Ptr.cast` and `unsafe`.
 - No inline assembly in the first edition. Atomics and fences are `std.sync.{Atomic, fence}` (5.20).
@@ -2798,10 +2832,11 @@ Early questions (all decided):
 - **O149** *C types (5.21):* the target-dependent C types (`CChar`, `CInt`, `CLong`, `CSize`, `CWChar`, `CVoid`, ..) are `distinct` types of `std.ffi`, sized by the `Target`; casts are lossless only when they are lossless on every target, otherwise `tryFrom` / `lossy`; no arithmetic; `int`, `uint` and `char` in a C signature are `NotCType` with a suggested fix. Fixed widths stay C's `intN_t`. Rejected: plain aliases (Rust's `c_long`), which compile on Linux and break on Windows.
 - **O150** *C variadics (5.21):* an `extern "C"` function may end in `..` (C's `...`), only last and after a named parameter (`MisplacedVariadic`), only in a block: sol imports variadics and never defines them; the declaration must be `unsafe` (`SafeVariadic`); extra arguments are plain positional arguments with a known type (`UntypedVariadic`) that is already C-promoted (`NotVariadicType`, suggested widening). Rejected: a named `args varargs` parameter with a `varargs.[..]` call, because variadic arguments are not an array (each is passed by its own type) and a literal list cannot mix types.
 - **O151** *C string literals (5.24):* `c"text"` (and `cr"..."`) is a `CStr` over `'static` data with a NUL added; a NUL inside is `NulInCString`; it shares storage with the `"text"` literal, whose `len()` does not count the NUL placed after it.
+- **O152** *Anchored pointer references (3.1, 5.31):* no lifetime appears only in a result, `unsafe` functions included (no unbounded lifetimes). A reference from a `Ptr` / `PtrMut` takes its lifetime from an anchor argument: `asRefIn(anchor)`, `sliceIn(len, anchor)`, `asMutIn(&mut anchor)`, `sliceMutIn(len, &mut anchor)`; memory that lives forever is `asStatic()` / `sliceStatic(len)` by name. Replaces `asRef()` / `asMut()`. Rejected: Rust's unbounded lifetime chosen by the caller, which lets a reference outlive its owner without a fault.
 
 **Open, to discuss later:**
 
-Decided: O1 to O151. The sample crate `testMol` (a calculator: lexer, Pratt parser, evaluator; never compiled) exercises the core; what it raised is decided in O137 to O139.
+Decided: O1 to O152. The sample crate `testMol` (a calculator: lexer, Pratt parser, evaluator; never compiled) exercises the core; what it raised is decided in O137 to O139.
 
 - Contracts, laws and property tests (C1 to C16) are a proposal in section 10, not yet decided.
 - Capabilities (K1 to K10: capability values, `holds` on types, grants for the five escape hatches, a sandboxed `build.sol`) are a proposal in section 11, not yet decided.

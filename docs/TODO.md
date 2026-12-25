@@ -133,6 +133,9 @@ The five steps are built (TODO-DONE.md), and since slice 3 step 4 an array is fr
 - `unsafe trait` and `unsafe impl`, `unsafe` casts, and the `&mut` base cast of a `distinct` type that needs `unsafe`.
 - Pointers: `add` panics on overflow instead of wrapping; `alignOf`, `isNull`, `null`, `addr`, `offset` and the rest of GRAMMAR 5.31; the
   casts between a pointer and `uint` are typed in `std` only.
+- Anchored references (O152, GRAMMAR 5.31): `asRef()` and `asMut()` become `asRefIn(anchor)`, `asMutIn(&mut anchor)`, plus `sliceIn`,
+  `sliceMutIn`, `asStatic` and `sliceStatic`; the builtins in typeck (`call.rs`) take the reference's lifetime from the anchor, `[dyn]T`'s
+  indexing in `collections.sol` anchors to `this`, and the `pointers.rs` tests move to the new names.
 - `free` and `realloc` over `PtrMut<CVoid>` as GRAMMAR 5.21 writes them, which needs `CVoid`.
 - Array literals (`[dyn]int.[1, 2]`), which GRAMMAR 2.4 builds through iterators, and `*T` with `new`.
 
@@ -234,8 +237,6 @@ One commit per step. Steps 1 to 5 and 8 have their fault names in GRAMMAR; 7 wai
 
 - GRAMMAR 5.18 and PRELUDE write `fmt(&this, f &mut Formatter)`, but `Formatter` holds a `&mut dyn Sink`, so by 3.1 it is a view and is
   written `Formatter&`. Until decided, `Formatter` may be written without its `&`.
-- GRAMMAR 5.31 writes `p.asRef() &T` and `p.asMut() &mut T`, which by 3.1 are `MissingLifetime` (nothing to borrow from). Until decided,
-  an `unsafe` method of `Ptr` and `PtrMut` may give a reference without one.
 - Does a type alias of a reference need the `&` (`type Text& := &str`)? 3.1 says an alias declares lifetimes, but only structs and enums
   are said to be views. Until decided an alias may leave a lifetime out.
 - 3.1 says what `MutBorrowsView` is for a view with one lifetime. Is `&'a mut Pair&['a, 'b]` in a type with several a fault too? It is
