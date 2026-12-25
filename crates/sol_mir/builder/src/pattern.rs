@@ -2,7 +2,7 @@
 //! testing its guard. A value that no arm takes is unreachable: typeck checked that there is none.
 
 use ast::{BinaryOperatorKind, RangeKind};
-use mir::{BlockId, Operand, Place, Projection, Rvalue, SwitchCase, TerminatorKind};
+use mir::{BlockId, Operand, Owner, Place, Projection, Rvalue, SwitchCase, TerminatorKind};
 use thir::{Arm, ExpressionId, PatternId, PatternKind, Type, TypeId};
 use utils::{collections::array::Arr, span::Span};
 use vocab::{Ident, InternalType, Literal};
@@ -16,12 +16,13 @@ pub(crate) struct Tested {
 
 impl Tested {
     /// The field at `index` of the value, once it is known to be the variant `variant`.
-    fn field(&self, variant: usize, name: &Ident, index: usize) -> Self {
+    fn field(&self, variant: usize, name: &Ident, index: usize, owner: Owner) -> Self {
         let mut place = self.place.clone();
         place.projections.push(Projection::Variant {
             variant,
             name: name.clone(),
             index,
+            owner,
         });
         Self { place }
     }
@@ -72,6 +73,10 @@ impl Builder<'_> {
             .iter()
             .filter_map(|arm| arm.guard)
             .any(|guard| self.may_write(guard));
+        // the copy that a guard needs would drop what the place drops too
+        if guard_writes && self.source.is_dropped(r#type) {
+            return Err(Stop::Unsupported);
+        }
         // matching a place moves nothing: the names that are bound do
         let mut place = match self.operand(scrutinee)? {
             Operand::Copy(place) | Operand::Move(place) if !guard_writes => place,
@@ -134,7 +139,7 @@ impl Builder<'_> {
             } => {
                 self.test_variant(*variant, tested, fail, span);
                 for (index, field) in fields.iter() {
-                    let inside = tested.field(*variant, name, *index);
+                    let inside = tested.field(*variant, name, *index, self.owner(r#type));
                     self.test(*field, &inside, fail)?;
                 }
                 Ok(())
@@ -311,7 +316,8 @@ impl Builder<'_> {
         } = &pattern.kind
         {
             for (index, field) in fields.iter() {
-                self.bind(*field, &tested.field(*variant, name, *index))?;
+                let owner = self.owner(pattern.r#type);
+                self.bind(*field, &tested.field(*variant, name, *index, owner))?;
             }
             return Ok(());
         }

@@ -170,6 +170,7 @@ fn every_value_and_terminator() {
                 Projection::Field {
                     index: 0,
                     name: fields[0].clone(),
+                    owner: mir::Owner::Plain,
                 },
             ],
         };
@@ -243,6 +244,8 @@ fn every_value_and_terminator() {
             blocks[4],
             TerminatorKind::Drop {
                 place: Place::local(value),
+                r#type: int,
+                moved: Box::default(),
                 target: blocks[5],
                 unwind: Unwind::Continue,
             },

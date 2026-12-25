@@ -4,6 +4,7 @@ mod bounds;
 mod compile;
 mod constants;
 mod discover;
+mod drops;
 mod dynamic_arrays;
 mod enums;
 mod file_system;

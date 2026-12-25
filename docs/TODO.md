@@ -149,11 +149,13 @@ One commit per step. Steps 1 to 5 and 8 have their fault names in GRAMMAR; 6 and
 - [ ] **2. Moves:** a MIR operand is a copy or a move; a new stage checks the generic MIR for `UseAfterMove` (also after a move on one
   branch or in a loop, and of one field) and `MoveOutOfBorrow` (`xs[i]`, `*r`, a field behind `&`). `std` and the samples stay clean.
   (Built: `crates/sol_mir/borrowck`, over `Operand::Move`; typeck records in each THIR body which of its types are moved. A read through
-  a pointer is a bit copy. Open: a `&mut` is lent again each time it is read, until step 6; `?` copies the payload it returns early with,
-  and a struct update copies a field whose type names a parameter of the struct, both of which step 3 has to move before it drops
-  anything. A generic type cannot give a `T` by value from `&this`, as a head takes no bounds yet (step 1).)
+  a pointer is a bit copy. Open: a `&mut` is lent again each time it is read, until step 6. A generic type cannot give a `T` by value from `&this`, as a head takes no bounds yet (step 1).)
 - [ ] **3. `Drop`:** the trait, `drop` and `forget`, drops in the order of GRAMMAR 5.16 with flags for a value moved on one branch, run
   by the interpreter; `DropAutoCopy`, `ExplicitDrop`, `MoveOutOfDrop`.
+  (Built: the builder drops at every scope exit and before an assignment, `borrowck::elaborate_drops` takes out or flags the drops of
+  what was moved, and mono writes a function `Drop<T>` for each type that has something to drop, so the interpreter only runs calls.
+  Open: `onExit` waits for closures; a panic runs no drops until step 8; a `match` with a guard that may write cannot be lowered when
+  its value needs dropping; the elements of an array are not dropped until step 4.)
 - [ ] **4. Free the arrays:** `[dyn]T` drops its elements and frees its buffer, in sol; the interpreter reports what is still allocated at
   the end of a run. The test of a copied array changes from `UseAfterFree` to `UseAfterMove`.
 - [ ] **5. Lifetime syntax in typeck:** `MissingLifetime`, `UndeclaredLifetime`, `SingleUseLifetime`, `UnusedLifetime`, `LifetimeCount`,
@@ -196,6 +198,9 @@ One commit per step. Steps 1 to 5 and 8 have their fault names in GRAMMAR; 6 and
 - [ ] **std packages beyond the prelude** (docs/PRELUDE.md 8): drafted when a sample needs them.
 
 ## Design questions found while implementing
+
+- GRAMMAR 5.16 says `a = b` drops the old value of `a`. Through a `PtrMut<T>` the memory may hold nothing yet, as in `push`, so the
+  compiler drops nothing there (writing through a `&mut` does drop). Is that the rule? Should `ptr.write` and `*ptr = value` differ?
 
 - Slice 3 needs fault names GRAMMAR does not have: (a) two uses of a place that may not overlap (`&mut` beside `&`, two `&mut`);
   (b) a write to or a move of a place while it is borrowed; (c) a reference that outlives what it refers to, a returned reference to a local

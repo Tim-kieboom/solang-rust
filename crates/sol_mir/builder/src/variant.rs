@@ -79,6 +79,17 @@ impl Builder<'_> {
             return Err(Stop::Unsupported);
         }
         let tested = self.tested(value, &[])?;
+        let mut of = self.checked(value)?.r#type;
+        while let Type::Reference { inner, .. } = *self.thir.types().get(of) {
+            of = inner;
+        }
+        let owner = self.owner(of);
+        // what is returned early leaves the value for good; behind a reference it can only be read
+        let behind = tested
+            .place
+            .projections
+            .iter()
+            .any(|projection| matches!(projection, Projection::Dereference));
         for exit in exits {
             let mut next = None;
             self.test_variant(exit.from, &tested, &mut next, span);
@@ -89,8 +100,12 @@ impl Builder<'_> {
                         variant: exit.from,
                         name: exit.name.clone(),
                         index,
+                        owner,
                     });
-                    Operand::Copy(field)
+                    match behind {
+                        true => Operand::Copy(field),
+                        false => Operand::Move(field),
+                    }
                 })
                 .collect();
             let returned = Rvalue::Variant {
@@ -114,6 +129,7 @@ impl Builder<'_> {
             variant: success.variant,
             name: success.name.clone(),
             index: 0,
+            owner,
         });
         let value = self.read(payload, r#type);
         self.assign(place, Rvalue::Use(value), span);

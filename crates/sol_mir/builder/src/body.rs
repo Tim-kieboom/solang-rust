@@ -1,11 +1,11 @@
 //! One body. Lowering stops early in two cases, both carried by [`Stop`].
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use ast::BinaryOperatorKind;
 use collect::DefId;
 use mir::{
-    BlockId, Constant, ConstantKind, FunctionRef, Mir, Operand, Place, Rvalue, Statement,
+    BlockId, Constant, ConstantKind, FunctionRef, Mir, Operand, Owner, Place, Rvalue, Statement,
     StatementKind, Terminator, TerminatorKind,
 };
 use thir::{
@@ -73,10 +73,17 @@ pub(crate) fn lower(
         loops: Vec::new(),
         failed_at: None,
         scopes: Vec::new(),
+        droppable: HashSet::new(),
     };
     let result = Place::local(builder.body.return_local());
     let span = source.expression(value).span;
-    match builder.scoped(span, |builder| builder.write_into(result, value)) {
+    let parameters = builder.own_parameters(signature);
+    builder.scopes.push(parameters);
+    let lowered = builder.scoped(span, |builder| builder.write_into(result, value));
+    if lowered.is_ok() {
+        builder.leave_scopes(0, span);
+    }
+    match lowered {
         Ok(()) => builder.terminate(TerminatorKind::Return, source.expression(value).span),
         Err(Stop::Diverged) => {}
         Err(Stop::Failed) => return Ok(None),
@@ -117,11 +124,27 @@ pub(crate) struct Builder<'a> {
     pub(crate) loops: Vec<LoopTarget>,
     /// the innermost expression that could not be lowered
     failed_at: Option<Span>,
-    /// the locals that live until the end of each scope around the expression, the innermost last
+    /// the locals that live until the end of each scope around the expression, the innermost last; the
+    /// parameters are in the outermost one
     pub(crate) scopes: Vec<Vec<mir::LocalId>>,
+    /// those of them that are dropped where their scope ends
+    droppable: HashSet<mir::LocalId>,
 }
 
 impl<'a> Builder<'a> {
+    /// The parameters, `this` first, noting which of them the body drops.
+    fn own_parameters(&mut self, signature: &Signature) -> Vec<mir::LocalId> {
+        let parameters = self.body.parameters().to_vec();
+        for &parameter in &parameters {
+            let r#type = self.body.local(parameter).r#type;
+            if self.source.is_dropped(r#type) {
+                self.droppable.insert(parameter);
+            }
+        }
+        debug_assert!(signature.this.is_none() || self.this == parameters.first().copied());
+        parameters
+    }
+
     /// Writes the value of another body, a default, to `destination`. It has its own locals, and sees
     /// none of the loops or names around it.
     pub(crate) fn inline(
@@ -196,10 +219,41 @@ impl<'a> Builder<'a> {
         result
     }
 
+    /// Ends `locals`, the last one first: what they still hold is dropped.
     pub(crate) fn end_storage(&mut self, locals: &[mir::LocalId], span: Span) {
-        for local in locals.iter().rev() {
-            self.push(StatementKind::StorageDead(*local), span);
+        for &local in locals.iter().rev() {
+            if self.droppable.contains(&local) {
+                let r#type = self.body.local(local).r#type;
+                self.drop_value(Place::local(local), r#type, span);
+            }
+            if !self.body.parameters().contains(&local) {
+                self.push(StatementKind::StorageDead(local), span);
+            }
         }
+    }
+
+    pub(crate) fn drop_value(&mut self, place: Place, r#type: TypeId, span: Span) {
+        let next = self.body.alloc_block();
+        let drop = TerminatorKind::Drop {
+            place,
+            r#type,
+            moved: Box::default(),
+            target: next,
+            unwind: mir::Unwind::Continue,
+        };
+        self.terminate(drop, span);
+        self.block = next;
+    }
+
+    pub(crate) fn owner(&self, r#type: TypeId) -> Owner {
+        match self.source.is_owning(r#type) {
+            true => Owner::Drop,
+            false => Owner::Plain,
+        }
+    }
+
+    pub(crate) fn forget(&mut self, operand: Operand, span: Span) {
+        self.push(StatementKind::Forget(operand), span);
     }
 
     /// Ends the locals of the scopes from `depth` on, for a jump out of them.
@@ -211,7 +265,11 @@ impl<'a> Builder<'a> {
     /// A new local, which lives to the end of the innermost scope.
     fn alloc_local(&mut self, local: mir::Local) -> mir::LocalId {
         let span = local.span;
+        let dropped = self.source.is_dropped(local.r#type);
         let id = self.body.alloc_local(local);
+        if dropped {
+            self.droppable.insert(id);
+        }
         if let Some(scope) = self.scopes.last_mut() {
             scope.push(id);
             self.push(StatementKind::StorageLive(id), span);
@@ -343,6 +401,11 @@ impl<'a> Builder<'a> {
                     place: self.place_of(*operand)?,
                 };
                 self.assign(place, value, span);
+            }
+            ExpressionKind::Forget(value) => {
+                let value = self.operand(*value)?;
+                self.forget(value, span);
+                self.assign_unit(place, span);
             }
             ExpressionKind::Length(slice) => {
                 let value = Rvalue::Length(self.operand(*slice)?);
@@ -518,6 +581,18 @@ impl<'a> Builder<'a> {
 
     /// `left = right`: the value first, then the place, then one write.
     fn assignment(&mut self, left: ExpressionId, right: ExpressionId, span: Span) -> Lowered<()> {
+        let r#type = self.checked(left)?.r#type;
+        // what a pointer points at may hold nothing yet, so writing there drops nothing
+        if self.source.is_dropped(r#type) && !self.through_pointer(left) {
+            // the value is found before the old one goes, which it may be made from
+            let value = Place::local(self.temporary(r#type, self.source.expression(right).span));
+            self.write_into(value.clone(), right)?;
+            let place = self.place_of(left)?;
+            self.drop_value(place.clone(), r#type, span);
+            let value = self.read(value, r#type);
+            self.assign(place, Rvalue::Use(value), span);
+            return Ok(());
+        }
         // a value that one statement writes, into a place that takes none to find, needs no temporary
         if !self.may_write(left) && !self.writes_in_steps(right) {
             let place = self.place_of(left)?;
@@ -648,7 +723,17 @@ impl<'a> Builder<'a> {
             }
             // evaluated for its checks and calls
             _ => {
-                self.operand(id)?;
+                let value = self.operand(id)?;
+                let r#type = source.expression(id).r#type;
+                let named = matches!(
+                    source.expression(id).kind,
+                    ExpressionKind::Local(_) | ExpressionKind::This | ExpressionKind::Field { .. }
+                );
+                // what is moved away from its place and kept nowhere is dropped at the end of the statement
+                if named && matches!(value, Operand::Move(_)) && source.is_dropped(r#type) {
+                    let temporary = Place::local(self.temporary(r#type, span));
+                    self.assign(temporary, Rvalue::Use(value), span);
+                }
             }
         }
         Ok(())

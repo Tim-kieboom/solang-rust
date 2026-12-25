@@ -108,6 +108,11 @@ impl Printer<'_> {
                 self.ty(*of);
                 self.write(">()");
             }
+            ExpressionKind::Forget(value) => {
+                self.write("forget(");
+                self.expression(body, *value);
+                self.write(")");
+            }
             ExpressionKind::Length(slice) => {
                 self.target(body, *slice);
                 self.write(".len()");

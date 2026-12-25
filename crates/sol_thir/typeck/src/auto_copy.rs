@@ -61,7 +61,7 @@ where
 
     /// The types of what a value of `r#type` holds: the fields of a struct, those of every variant of an
     /// enum, and what a `distinct` type is made of.
-    fn parts(&mut self, r#type: TypeId) -> Vec<TypeId> {
+    pub(crate) fn parts(&mut self, r#type: TypeId) -> Vec<TypeId> {
         let Type::Named { def, arguments } = self.thir.types().get(r#type) else {
             return Vec::new();
         };

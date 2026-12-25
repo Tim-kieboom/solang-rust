@@ -19,7 +19,7 @@ use std::collections::{HashMap, HashSet};
 
 use collect::DefId;
 use faults::Faultable;
-use thir::{ExpressionKind, Local, OperatorResolution, Statement, Type, TypeId};
+use thir::{ExpressionKind, Local, OperatorResolution, Statement, StructBase, Type, TypeId};
 use utils::{collections::array::Arr, span::Span};
 use vocab::{InternalType, Literal, NumberValue, StringKind};
 
@@ -151,8 +151,8 @@ impl<'a, F> BodyChecker<'_, 'a, F>
 where
     F: Fn(ast::CrateId) -> Option<&'a hir::Hir>,
 {
-    /// Records which of the types of the body are moved. A `&mut` is lent again each time it is read, until
-    /// borrows are checked, so no reference is one of them.
+    /// Records which of the types of the body are moved, and what dropping them takes. A `&mut` is lent again
+    /// each time it is read, until borrows are checked, so no reference is one of them.
     fn note_moved(&mut self) {
         let Some(auto_copy) = self.checker.language.auto_copy else {
             return;
@@ -165,18 +165,68 @@ where
             .locals
             .values()
             .map(|(id, _)| self.body.local(*id).r#type);
-        let types: HashSet<TypeId> = expressions.chain(locals).collect();
-        let moved = types
-            .into_iter()
-            .filter(|&r#type| {
-                let reference = matches!(
-                    self.checker.thir.types().get(r#type),
-                    Type::Reference { .. } | Type::Error
-                );
-                !reference && !self.checker.satisfies(r#type, auto_copy)
+        let patterns = self
+            .pattern_types
+            .iter()
+            .map(|(id, _)| self.body.pattern(*id).r#type);
+        let types: HashSet<TypeId> = expressions.chain(locals).chain(patterns).collect();
+        let (mut moved, mut dropped, mut owning) = (HashSet::new(), HashSet::new(), HashSet::new());
+        for r#type in types {
+            let reference = matches!(
+                self.checker.thir.types().get(r#type),
+                Type::Reference { .. } | Type::Error
+            );
+            if reference || self.checker.satisfies(r#type, auto_copy) {
+                continue;
+            }
+            moved.insert(r#type);
+            if self.checker.needs_drop(r#type) {
+                dropped.insert(r#type);
+            }
+            if self.checker.has_drop(r#type) {
+                owning.insert(r#type);
+            }
+        }
+        self.body.set_moved(moved);
+        self.body.set_drops(dropped, owning);
+        self.note_moved_fields(auto_copy);
+    }
+
+    /// The fields a struct update takes from its value may be of types that nothing in the body has.
+    fn note_moved_fields(&mut self, auto_copy: DefId) {
+        let updates: Vec<_> = self
+            .expression_types
+            .iter()
+            .filter_map(|(id, _)| {
+                let expression = self.body.expression(*id);
+                match expression.kind {
+                    ExpressionKind::Struct {
+                        r#struct,
+                        base: Some(StructBase::Value(base)),
+                        ..
+                    } => Some((r#struct, expression.r#type, base)),
+                    _ => None,
+                }
             })
             .collect();
-        self.body.set_moved(moved);
+        for (r#struct, r#type, base) in updates {
+            let arguments: Vec<_> = match self.checker.thir.types().get(r#type) {
+                Type::Named { arguments, .. } => arguments.iter().copied().collect(),
+                _ => continue,
+            };
+            let Some(declared) = self.checker.structure_of(r#struct) else {
+                continue;
+            };
+            let declared: Vec<_> = declared.fields.iter().map(|field| field.r#type).collect();
+            let mut moved = HashSet::new();
+            for (index, field) in declared.into_iter().enumerate() {
+                let field = self.checker.substitute(field, &arguments);
+                if !self.checker.satisfies(field, auto_copy) {
+                    moved.insert(index);
+                }
+            }
+            self.body.set_moved_fields(base, moved);
+        }
     }
 
     fn finish(mut self, value: Variable) -> (thir::Body, TypeId) {

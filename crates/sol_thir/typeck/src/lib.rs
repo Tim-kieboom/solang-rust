@@ -5,6 +5,7 @@
 mod auto_copy;
 mod body;
 mod checks;
+mod drops;
 mod enums;
 mod fault;
 mod infer;
@@ -51,6 +52,10 @@ pub struct LanguageItems {
     pub result: Option<DefId>,
     /// `AutoCopy`: what has it is copied where the rest is moved
     pub auto_copy: Option<DefId>,
+    /// `Drop`: what has it runs code when it goes away
+    pub drop: Option<DefId>,
+    /// `forget(value)`, which takes a value without dropping it
+    pub forget: Option<DefId>,
     /// `Display`, which a reference has when what it refers to does
     pub display: Option<DefId>,
     /// the types of `std.ffi` whose size depends on the target

@@ -200,7 +200,13 @@ impl Compiler {
                 })
             })
             .collect::<Option<Vec<_>>>()?;
-        let program = match mono::monomorphize(&sources, &self.crates, main, self.pointer_types()) {
+        let program = match mono::monomorphize(
+            &sources,
+            &self.crates,
+            main,
+            self.pointer_types(),
+            self.drop_trait(),
+        ) {
             Ok(program) => program,
             Err(fault) => {
                 self.faults.push(fault.into());
@@ -276,7 +282,7 @@ impl Compiler {
         if name != standard::STANDARD_NAME {
             self.check_main(krate, &thir);
         }
-        let (mir, faults) = builder::lower_crate(&thir);
+        let (mut mir, faults) = builder::lower_crate(&thir);
         // a body with a fault of an earlier stage may stop the builder too: that is no second fault
         if self.faults.len() == before && name != standard::STANDARD_NAME {
             self.faults
@@ -288,6 +294,7 @@ impl Compiler {
             self.faults
                 .extend(moves.into_iter().map(CompileFault::from));
         }
+        borrowck::elaborate_drops(&mut mir);
         let layouts = self.lay_out(&thir, &mir);
         if name == standard::STANDARD_NAME {
             self.hide_what_is_not_built(reported);
@@ -382,6 +389,16 @@ impl Compiler {
             .copied()
     }
 
+    /// `Drop` of `std`.
+    pub(crate) fn drop_trait(&self) -> Option<collect::DefId> {
+        let standard = self.crates.by_name(standard::STANDARD_NAME)?;
+        let package = standard.package_by_names(&["ops"])?;
+        standard
+            .named(package, Namespace::Type, "Drop")
+            .first()
+            .copied()
+    }
+
     /// `Ptr` and `PtrMut` of `std`: the types that are addresses.
     pub(crate) fn pointer_types(&self) -> Vec<collect::DefId> {
         ["Ptr", "PtrMut"]
@@ -411,6 +428,7 @@ impl Compiler {
                 .copied()
         };
         let size_of = function("mem", "sizeOf");
+        let forget = function("mem", "forget");
         let empty_dyn_array = function("collections", "emptyDynArray");
         let named_type = |folder: &str, name: &str| {
             let standard = standard?;
@@ -425,6 +443,7 @@ impl Compiler {
         let result = named_type("error", "Res");
         let display = named_type("fmt", "Display");
         let auto_copy = named_type("marker", "AutoCopy");
+        let drop = named_type("ops", "Drop");
         let c_types = standard
             .and_then(|standard| {
                 let package = standard.package_by_names(&["ffi"])?;
@@ -459,6 +478,8 @@ impl Compiler {
                 option,
                 result,
                 auto_copy,
+                drop,
+                forget,
                 display,
                 c_types,
             },

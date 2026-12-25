@@ -1,7 +1,7 @@
 //! Places, struct literals and the default values that fill what a literal or a call leaves out.
 
 use collect::DefId;
-use mir::{Operand, Place, Projection, Rvalue};
+use mir::{Operand, Owner, Place, Projection, Rvalue};
 use thir::{Argument, ExpressionId, ExpressionKind, Item, StructBase, TypeId};
 use utils::collections::array::Arr;
 
@@ -23,10 +23,12 @@ impl Builder<'_> {
                 index,
                 name,
             } => {
+                let owner = self.owner(source.expression(*target).r#type);
                 let mut place = self.place_of(*target)?;
                 place.projections.push(Projection::Field {
                     index: *index,
                     name: name.clone(),
+                    owner,
                 });
                 Ok(place)
             }
@@ -60,6 +62,14 @@ impl Builder<'_> {
             values.push(base);
         }
         let mut operands = self.operands(&values)?.into_iter();
+        let update = match base {
+            Some(StructBase::Value(base)) => Some(base),
+            _ => None,
+        };
+        let owner = match update {
+            Some(base) => self.owner(self.checked(base)?.r#type),
+            None => Owner::Plain,
+        };
 
         let mut given: Vec<Option<Operand>> = vec![None; declaration.fields.len()];
         for (field, operand) in fields.iter().zip(operands.by_ref()) {
@@ -80,8 +90,12 @@ impl Builder<'_> {
                     place.projections.push(Projection::Field {
                         index,
                         name: field.name.clone(),
+                        owner,
                     });
-                    self.read(place, field.r#type)
+                    match update.is_some_and(|base| self.source.is_moved_field(base, index)) {
+                        true => Operand::Move(place),
+                        false => Operand::Copy(place),
+                    }
                 }
                 (None, None) => self.default_value(r#struct, index, &[])?,
             });

@@ -45,10 +45,13 @@ dependencies = [
 name = "borrowck"
 version = "0.0.1"
 dependencies = [
+ "ast",
  "faults",
  "mir",
+ "thir",
  "thiserror",
  "utils",
+ "vocab",
 ]
 
 [[package]]
@@ -219,6 +222,7 @@ dependencies = [
  "thir",
  "thiserror",
  "utils",
+ "vocab",
 ]
 
 [[package]]

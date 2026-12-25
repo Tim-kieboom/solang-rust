@@ -39,6 +39,10 @@ define_tagged_enum! {
         DuplicateOperator,
         #[error("the function does not return an enum with the exits of this `?`")]
         QuestionMismatch,
+        #[error("a type is `Drop` or `AutoCopy`, not both")]
+        DropAutoCopy,
+        #[error("`drop` runs on its own when the value goes away: `drop(value)` ends it early")]
+        ExplicitDrop,
         #[error("a type used with `?` has one variant without `#[pass]`")]
         NoValueVariant,
         #[error("a type used with `?` has one variant without `#[pass]`, not more")]

@@ -1,0 +1,419 @@
+//! What a drop runs, now that every type is one type (GRAMMAR 5.16): the `drop` of the type when it has one,
+//! and then the same for each of its parts, in declaration order. Each type that needs any of this gets a
+//! function that does it, named by `Drop` and the type; a drop of a type that needs none goes straight on.
+
+use std::collections::HashSet;
+
+use ast::Mutable;
+use mir::{
+    BlockId, Body, Constant, ConstantKind, FunctionRef, Local, MovedPart, MovedWhen, Operand,
+    Owner, Place, Projection, Rvalue, Statement, StatementKind, Step, SwitchCase, Terminator,
+    TerminatorKind, Unwind,
+};
+use thir::{Item, Type, TypeId};
+use utils::{collections::array::Arr, collections::shared_str::SharedStrFactory, span::Span};
+use vocab::{Ident, InternalType, Literal};
+
+use crate::Builder;
+
+/// What a value is made of.
+enum Parts {
+    Struct(Vec<TypeId>),
+    Enum(Vec<Vec<TypeId>>),
+    Distinct(TypeId),
+    None,
+}
+
+/// Where the code that drops is being written.
+struct Cursor<'b> {
+    body: &'b mut Body,
+    block: BlockId,
+    span: Span,
+    /// the instance the body is of
+    index: usize,
+}
+
+impl Cursor<'_> {
+    fn local(&mut self, r#type: TypeId) -> Place {
+        Place::local(self.body.alloc_local(Local {
+            name: None,
+            mutable: Mutable::Immut,
+            r#type,
+            span: self.span,
+        }))
+    }
+
+    fn assign(&mut self, place: Place, value: Rvalue) {
+        let statement = Statement {
+            kind: StatementKind::Assign { place, value },
+            span: self.span,
+        };
+        self.body.block_mut(self.block).statements.push(statement);
+    }
+
+    fn terminate(&mut self, kind: TerminatorKind) {
+        let terminator = Terminator {
+            kind,
+            span: self.span,
+        };
+        self.body.block_mut(self.block).terminator = Some(terminator);
+    }
+
+    /// `switch value { case => its block, _ => otherwise }`
+    fn switch(
+        &mut self,
+        value: Operand,
+        r#type: TypeId,
+        case: Literal,
+        target: BlockId,
+        otherwise: BlockId,
+    ) {
+        let cases = Arr::from_vec(vec![SwitchCase {
+            value: case,
+            target,
+        }]);
+        self.terminate(TerminatorKind::Switch {
+            value,
+            r#type,
+            cases,
+            otherwise,
+        });
+    }
+}
+
+impl Builder<'_> {
+    pub(crate) fn is_glue(&self, function: &FunctionRef) -> bool {
+        function.default.is_none() && Some(function.function) == self.drop_trait
+    }
+
+    /// Replaces each drop of `body`, whose types are those of the program already.
+    pub(crate) fn drops(&mut self, body: &mut Body, index: usize) {
+        let drops: Vec<_> = body
+            .blocks()
+            .filter_map(|(id, block)| {
+                let terminator = block.terminator.as_ref()?;
+                let TerminatorKind::Drop {
+                    place,
+                    r#type,
+                    moved,
+                    target,
+                    ..
+                } = &terminator.kind
+                else {
+                    return None;
+                };
+                Some((
+                    id,
+                    place.clone(),
+                    *r#type,
+                    moved.clone(),
+                    *target,
+                    terminator.span,
+                ))
+            })
+            .collect();
+        for (block, place, r#type, moved, target, span) in drops {
+            let mut at = Cursor {
+                body: &mut *body,
+                block,
+                span,
+                index,
+            };
+            self.drop_value(&mut at, place, r#type, &moved);
+            at.terminate(TerminatorKind::Goto(target));
+        }
+    }
+
+    /// The body of the function that drops a value of the type that `function` names, through a `&mut`.
+    pub(crate) fn glue(&mut self, index: usize, function: &FunctionRef) -> Body {
+        let r#type = function.generics.first().copied().unwrap_or(TypeId::ERROR);
+        let span = self.instances[index].span;
+        let none = self.primitive(InternalType::None);
+        let reference = self.program.types.intern(Type::Reference {
+            mutable: Mutable::Mut,
+            inner: r#type,
+        });
+        let mut body = Body::new(none, span);
+        let this = body.alloc_parameter(Local {
+            name: Some(Ident::new(&mut SharedStrFactory::default(), "this", span)),
+            mutable: Mutable::Immut,
+            r#type: reference,
+            span,
+        });
+        let entry = body.alloc_block();
+        let mut at = Cursor {
+            body: &mut body,
+            block: entry,
+            span,
+            index,
+        };
+        if let Some(drop) = self.drop_method(r#type) {
+            let this = Operand::Copy(Place::local(this));
+            self.call(&mut at, drop, this);
+        }
+        let mut value = Place::local(this);
+        value.projections.push(Projection::Dereference);
+        self.drop_parts(&mut at, value, r#type, &[]);
+        let result = Place::local(at.body.return_local());
+        at.assign(
+            result,
+            Rvalue::Use(Operand::Constant(Constant {
+                kind: ConstantKind::Unit,
+                r#type: none,
+            })),
+        );
+        at.terminate(TerminatorKind::Return);
+        body
+    }
+
+    /// Drops what `place` holds, but for the parts in `moved`.
+    fn drop_value(&mut self, at: &mut Cursor, place: Place, r#type: TypeId, moved: &[MovedPart]) {
+        if !self.needs_drop(at.index, r#type, &mut HashSet::new()) {
+            return;
+        }
+        let (whole, parts): (Vec<_>, Vec<_>) =
+            moved.iter().cloned().partition(|part| part.path.is_empty());
+        if whole.iter().any(|part| part.when == MovedWhen::Always) {
+            return;
+        }
+        // where to go on when a flag says that nothing is there
+        let mut skip = None;
+        for part in whole {
+            let MovedWhen::Unless(flag) = part.when else {
+                continue;
+            };
+            let gone = *skip.get_or_insert_with(|| at.body.alloc_block());
+            let there = at.body.alloc_block();
+            let bool = self.primitive(InternalType::Bool);
+            let flag = Operand::Copy(Place::local(flag));
+            at.switch(flag, bool, Literal::Bool(false), gone, there);
+            at.block = there;
+        }
+        if parts.is_empty() {
+            let reference = self.program.types.intern(Type::Reference {
+                mutable: Mutable::Mut,
+                inner: r#type,
+            });
+            let borrowed = at.local(reference);
+            at.assign(
+                borrowed.clone(),
+                Rvalue::Reference {
+                    mutable: Mutable::Mut,
+                    place,
+                },
+            );
+            if let Some(glue) = self.glue_of(r#type) {
+                self.call(at, glue, Operand::Copy(borrowed));
+            }
+        } else {
+            // only a type without a `Drop` of its own is taken apart
+            self.drop_parts(at, place, r#type, &parts);
+        }
+        if let Some(skip) = skip {
+            at.terminate(TerminatorKind::Goto(skip));
+            at.block = skip;
+        }
+    }
+
+    fn drop_parts(&mut self, at: &mut Cursor, place: Place, r#type: TypeId, moved: &[MovedPart]) {
+        let inside = |step: Step| -> Vec<MovedPart> {
+            moved
+                .iter()
+                .filter(|part| part.path.first() == Some(&step))
+                .map(|part| MovedPart {
+                    path: part.path.iter().skip(1).copied().collect(),
+                    when: part.when,
+                })
+                .collect()
+        };
+        let projected = |projection: Projection| {
+            let mut place = place.clone();
+            place.projections.push(projection);
+            place
+        };
+        let name = Ident::new(&mut SharedStrFactory::default(), "part", at.span);
+        match self.parts_of(at.index, r#type) {
+            Parts::Struct(fields) => {
+                for (index, field) in fields.into_iter().enumerate() {
+                    let place = projected(Projection::Field {
+                        index,
+                        name: name.clone(),
+                        owner: Owner::Plain,
+                    });
+                    self.drop_value(at, place, field, &inside(Step::Field(index)));
+                }
+            }
+            Parts::Enum(variants) => {
+                let u32 = self.primitive(InternalType::U32);
+                let done = at.body.alloc_block();
+                let tag = at.local(u32);
+                at.assign(tag.clone(), Rvalue::Tag(place.clone()));
+                for (variant, fields) in variants.into_iter().enumerate() {
+                    if !fields
+                        .iter()
+                        .any(|&field| self.needs_drop(at.index, field, &mut HashSet::new()))
+                    {
+                        continue;
+                    }
+                    let taken = at.body.alloc_block();
+                    let next = at.body.alloc_block();
+                    let case = Literal::Uint(variant as u128);
+                    at.switch(Operand::Copy(tag.clone()), u32, case, taken, next);
+                    at.block = taken;
+                    for (index, field) in fields.into_iter().enumerate() {
+                        let place = projected(Projection::Variant {
+                            variant,
+                            name: name.clone(),
+                            index,
+                            owner: Owner::Plain,
+                        });
+                        self.drop_value(at, place, field, &inside(Step::Variant(variant, index)));
+                    }
+                    at.terminate(TerminatorKind::Goto(done));
+                    at.block = next;
+                }
+                at.terminate(TerminatorKind::Goto(done));
+                at.block = done;
+            }
+            // it is at the address of what it is made of
+            Parts::Distinct(inner) => {
+                if self.needs_drop(at.index, inner, &mut HashSet::new()) {
+                    let reference = self.program.types.intern(Type::Reference {
+                        mutable: Mutable::Mut,
+                        inner,
+                    });
+                    let borrowed = at.local(reference);
+                    let value = Rvalue::Reference {
+                        mutable: Mutable::Mut,
+                        place,
+                    };
+                    at.assign(borrowed.clone(), value);
+                    if let Some(glue) = self.glue_of(inner) {
+                        self.call(at, glue, Operand::Copy(borrowed));
+                    }
+                }
+            }
+            Parts::None => {}
+        }
+    }
+
+    fn glue_of(&self, r#type: TypeId) -> Option<FunctionRef> {
+        // without `Drop` in `std` nothing needs dropping, so none is asked for
+        self.drop_trait.map(|drop_trait| FunctionRef {
+            function: drop_trait,
+            generics: Box::new([r#type]),
+            default: None,
+        })
+    }
+
+    /// Calls `function` with `argument`, and goes on after it.
+    fn call(&mut self, at: &mut Cursor, function: FunctionRef, argument: Operand) {
+        self.function(function.clone(), Some(at.index), at.span);
+        let none = self.primitive(InternalType::None);
+        let destination = at.local(none);
+        let next = at.body.alloc_block();
+        at.terminate(TerminatorKind::Call {
+            function,
+            arguments: Arr::from_vec(vec![argument]),
+            destination,
+            target: Some(next),
+            unwind: Unwind::Continue,
+        });
+        at.block = next;
+    }
+
+    fn primitive(&mut self, primitive: InternalType) -> TypeId {
+        self.program.types.intern(Type::Primitive(primitive))
+    }
+
+    /// The `drop` that an impl writes for `r#type`.
+    fn drop_method(&self, r#type: TypeId) -> Option<FunctionRef> {
+        let drop_trait = self.drop_trait?;
+        for source in self.sources {
+            for implementation in source.thir.implementations() {
+                let written = implementation.methods.iter().find(|(method, _)| {
+                    let parent = self
+                        .crates
+                        .definition(*method)
+                        .and_then(|method| method.parent());
+                    parent == Some(drop_trait)
+                });
+                let Some(&(_, written)) = written else {
+                    continue;
+                };
+                let mut found = vec![None; implementation.parameters];
+                let table = source.thir.types();
+                if self.matches(table, implementation.receiver, r#type, &mut found) {
+                    let generics = found
+                        .into_iter()
+                        .map(|argument| argument.unwrap_or(TypeId::ERROR))
+                        .collect();
+                    return Some(FunctionRef {
+                        function: written,
+                        generics,
+                        default: None,
+                    });
+                }
+            }
+        }
+        None
+    }
+
+    fn needs_drop(&mut self, index: usize, r#type: TypeId, seen: &mut HashSet<TypeId>) -> bool {
+        if !seen.insert(r#type) {
+            return false;
+        }
+        if self.drop_method(r#type).is_some() {
+            return true;
+        }
+        let parts: Vec<_> = match self.parts_of(index, r#type) {
+            Parts::Struct(fields) => fields,
+            Parts::Enum(variants) => variants.into_iter().flatten().collect(),
+            Parts::Distinct(inner) => vec![inner],
+            Parts::None => Vec::new(),
+        };
+        parts
+            .into_iter()
+            .any(|part| self.needs_drop(index, part, seen))
+    }
+
+    fn parts_of(&mut self, index: usize, r#type: TypeId) -> Parts {
+        let Type::Named { def, arguments } = self.program.types.get(r#type) else {
+            return Parts::None;
+        };
+        let (def, arguments) = (*def, arguments.iter().copied().collect::<Vec<_>>());
+        // a pointer holds an address, whatever it points at
+        if self.program.pointers.contains(&def) {
+            return Parts::None;
+        }
+        let Some(source) = self.source(def.krate()) else {
+            return Parts::None;
+        };
+        let table = source.thir.types();
+        let mut translate = |part: TypeId| self.translate(table, part, &arguments, Some(index));
+        match source.thir.shape(def) {
+            Some(Item::Struct(structure)) => Parts::Struct(
+                structure
+                    .fields
+                    .iter()
+                    .map(|field| translate(field.r#type))
+                    .collect(),
+            ),
+            Some(Item::Enum(enumeration)) => Parts::Enum(
+                enumeration
+                    .variants
+                    .iter()
+                    .map(|variant| {
+                        variant
+                            .fields
+                            .iter()
+                            .map(|field| translate(field.r#type))
+                            .collect()
+                    })
+                    .collect(),
+            ),
+            Some(Item::Alias(alias)) => Parts::Distinct(translate(alias.r#type)),
+            _ => Parts::None,
+        }
+    }
+}

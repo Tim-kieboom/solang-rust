@@ -49,6 +49,7 @@ fn run_f(compiler: &Compiler, krate: CrateId, target: Target) -> Result<Value, R
         compiler.crates(),
         function,
         compiler.pointer_types(),
+        compiler.drop_trait(),
     )
     .expect("monomorphized");
     let (layouts, faults) =

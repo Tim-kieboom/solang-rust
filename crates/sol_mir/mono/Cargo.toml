@@ -9,6 +9,7 @@ authors.workspace = true
 faults = { path = "../../sol_common/faults" }
 thiserror = { workspace = true }
 mir = { path = "../mir" }
+vocab = { path = "../../sol_common/vocab" }
 resolve = { path = "../../sol_ast/resolve" }
 utils = { path = "../../sol_common/utils" }
 thir = { path = "../../sol_thir/thir" }

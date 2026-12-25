@@ -1,0 +1,52 @@
+//! Which types run something when a value of them goes away (GRAMMAR 5.16).
+
+use std::collections::HashSet;
+
+use ast::ArrayKind;
+use thir::{Type, TypeId};
+
+use crate::Checker;
+
+impl<'a, F> Checker<'a, F>
+where
+    F: Fn(ast::CrateId) -> Option<&'a hir::Hir>,
+{
+    /// Whether `r#type` has an impl of `Drop`.
+    pub(crate) fn has_drop(&mut self, r#type: TypeId) -> bool {
+        // a language item that is missing is reported where `std` is read
+        self.language
+            .drop
+            .is_some_and(|drop| r#type != TypeId::ERROR && self.satisfies(r#type, drop))
+    }
+
+    /// Whether dropping a value of `r#type` may run something: it has `Drop`, holds what does, or is a type
+    /// parameter that may stand for one.
+    pub(crate) fn needs_drop(&mut self, r#type: TypeId) -> bool {
+        self.needs_drop_in(r#type, &mut HashSet::new())
+    }
+
+    fn needs_drop_in(&mut self, r#type: TypeId, seen: &mut HashSet<TypeId>) -> bool {
+        let Some(auto_copy) = self.language.auto_copy else {
+            return false;
+        };
+        // a type that is met again holds nothing that was not looked at already
+        if !seen.insert(r#type) || self.satisfies(r#type, auto_copy) {
+            return false;
+        }
+        if matches!(self.thir.types().get(r#type), Type::Named { .. }) && self.has_drop(r#type) {
+            return true;
+        }
+        let parts = match self.thir.types().get(r#type) {
+            Type::Parameter { .. } | Type::Associated { .. } => return true,
+            Type::Tuple(parts) => parts.iter().copied().collect(),
+            Type::Array {
+                kind: ArrayKind::Unsized,
+                ..
+            } => Vec::new(),
+            Type::Array { element, .. } => vec![*element],
+            Type::Named { .. } => self.parts(r#type),
+            _ => Vec::new(),
+        };
+        parts.into_iter().any(|part| self.needs_drop_in(part, seen))
+    }
+}

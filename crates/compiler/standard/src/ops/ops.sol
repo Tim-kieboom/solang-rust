@@ -168,3 +168,9 @@ pub trait Not {
     #[operator("!")]
     not(this) This.Output where This: Sized
 }
+
+/// Runs when a value that is still owned goes out of scope (GRAMMAR 5.16). It is not called as a method, and a
+/// type that has it is not `AutoCopy`.
+pub trait Drop {
+    drop(&mut this)
+}

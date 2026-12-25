@@ -584,6 +584,9 @@ where
             }
             if Some(r#trait) == self.language.auto_copy {
                 self.parts_copy(implementation, receiver, span);
+                if self.has_drop(receiver) {
+                    self.report(TypeFaultKind::DropAutoCopy, span);
+                }
             }
             self.orphan(r#trait, receiver, span);
             self.overlap(def, r#trait, receiver, span);

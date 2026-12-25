@@ -67,6 +67,11 @@ impl Mir {
         self.bodies.iter().map(|(def, body)| (*def, body))
     }
 
+    /// Every body, those of the default values too.
+    pub fn all_bodies_mut(&mut self) -> impl Iterator<Item = &mut Body> {
+        self.bodies.values_mut().chain(self.defaults.values_mut())
+    }
+
     /// The default values that have bodies of their own.
     pub fn default_values(&self) -> impl Iterator<Item = &Body> {
         self.defaults.values()

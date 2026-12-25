@@ -21,6 +21,7 @@ pub(super) struct Parameter {
 #[derive(Debug, Clone, Copy)]
 enum Builtin {
     SizeOf,
+    Forget,
     Read,
     Write,
     From,
@@ -403,6 +404,10 @@ where
         let Some(method) = self.find_method(base, name, span) else {
             return self.unchecked_call(arguments, span);
         };
+        if name.as_str() == "drop" && self.checker.has_drop(base) {
+            self.fault(TypeFaultKind::ExplicitDrop, span);
+            return self.unchecked_call(arguments, span);
+        }
         let values = self.values(arguments);
         self.call_method(
             method,
@@ -556,6 +561,9 @@ where
         if Some(function) == language.size_of {
             return Some(Builtin::SizeOf);
         }
+        if Some(function) == language.forget {
+            return Some(Builtin::Forget);
+        }
         let Type::Named { def, .. } = self.checker.thir.types().get(signature.receiver?) else {
             return None;
         };
@@ -592,6 +600,7 @@ where
                 let of = self.inference.decide(of, &mut self.checker.thir);
                 ExpressionKind::SizeOf(of)
             }
+            (Builtin::Forget, None, Some(value)) => ExpressionKind::Forget(value),
             (Builtin::Read, Some(pointer), _) => ExpressionKind::Dereference(pointer),
             (Builtin::Write, Some(pointer), Some(value)) => {
                 // the pointee is the `T` of the `PtrMut<T>`

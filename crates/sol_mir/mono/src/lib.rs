@@ -3,6 +3,7 @@
 //! table, since an instance of a generic of `std` may name a type of the user (pipeline plan, "Monomorphization
 //! before the interpreter").
 
+mod drops;
 mod fault;
 
 pub use fault::{MonoFault, MonoFaultKind, MonoFaultTag};
@@ -125,17 +126,19 @@ impl Shapes for Program {
 }
 
 /// The program that runs `entry`, a function without parameters of types. `crates` says where the definitions
-/// are, `pointers` are `Ptr` and `PtrMut` of `std`.
+/// are, `pointers` are `Ptr` and `PtrMut` of `std`, and `drop_trait` is its `Drop`.
 pub fn monomorphize(
     sources: &[Source<'_>],
     crates: &Crates,
     entry: DefId,
     pointers: Vec<DefId>,
+    drop_trait: Option<DefId>,
 ) -> Result<Program, MonoFault> {
     let entry = FunctionRef::plain(entry);
     let mut builder = Builder {
         sources,
         crates,
+        drop_trait,
         program: Program {
             entry: entry.clone(),
             types: TypeTable::new(),
@@ -180,6 +183,7 @@ struct Instance {
 struct Builder<'a> {
     sources: &'a [Source<'a>],
     crates: &'a Crates,
+    drop_trait: Option<DefId>,
     program: Program,
     instances: Vec<Instance>,
     functions: HashSet<FunctionRef>,
@@ -266,6 +270,11 @@ impl<'a> Builder<'a> {
     /// Copies the body of `function`. One that is not there stays away: a foreign function has none, and the
     /// run says so of any other.
     fn body(&mut self, index: usize, function: FunctionRef) {
+        if self.is_glue(&function) {
+            let body = self.glue(index, &function);
+            self.program.bodies.insert(function, body);
+            return;
+        }
         let Some(source) = self.source(function.function.krate()) else {
             return;
         };
@@ -303,6 +312,7 @@ impl<'a> Builder<'a> {
         for (callee, span) in calls {
             self.function(callee, Some(index), span);
         }
+        self.drops(&mut body, index);
         self.program.bodies.insert(function, body);
     }
 

@@ -43,6 +43,7 @@ pub enum Projection {
     Field {
         index: usize,
         name: Ident,
+        owner: Owner,
     },
     Dereference,
     /// the field at `index` of a value that is the variant `name`
@@ -50,7 +51,38 @@ pub enum Projection {
         variant: usize,
         name: Ident,
         index: usize,
+        owner: Owner,
     },
+}
+
+/// Whether the value that a field is taken from has an impl of `Drop`: nothing is moved out of one that has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Owner {
+    Plain,
+    Drop,
+}
+
+/// A step into a value, to a part that can be moved on its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Step {
+    Field(usize),
+    /// the variant, and the field of it
+    Variant(usize, usize),
+}
+
+/// A part of a value that a drop leaves alone, having been moved away.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MovedPart {
+    /// from the place that is dropped to the part; empty for all of it
+    pub path: Box<[Step]>,
+    pub when: MovedWhen,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MovedWhen {
+    Always,
+    /// only when this `bool`, which says that the part is there, is false
+    Unless(LocalId),
 }
 
 #[derive(Debug, Clone)]
@@ -200,6 +232,8 @@ pub enum StatementKind {
     StorageLive(LocalId),
     /// the local is gone, at the end of its scope or of the statement that needed it
     StorageDead(LocalId),
+    /// the value is taken and never dropped
+    Forget(Operand),
 }
 
 #[derive(Debug, Clone)]
@@ -278,8 +312,12 @@ pub enum TerminatorKind {
         target: BlockId,
         unwind: Unwind,
     },
+    /// drops what `place`, of the type `type`, holds: each value in it that has `Drop` or holds one
     Drop {
         place: Place,
+        r#type: TypeId,
+        /// filled in once it is known what is moved (borrowck)
+        moved: Box<[MovedPart]>,
         target: BlockId,
         unwind: Unwind,
     },
@@ -307,8 +345,8 @@ impl TerminatorKind {
                 map_operands(arguments, map);
             }
             Self::Assert { condition, .. } => condition.map_types(map),
-            Self::Goto(_) | Self::Drop { .. } | Self::Return | Self::Resume | Self::Unreachable => {
-            }
+            Self::Drop { r#type, .. } => *r#type = map(*r#type),
+            Self::Goto(_) | Self::Return | Self::Resume | Self::Unreachable => {}
         }
     }
 }
@@ -347,8 +385,10 @@ impl Body {
         for id in blocks {
             let block = self.blocks.force_get_mut(id);
             for statement in &mut block.statements {
-                if let StatementKind::Assign { value, .. } = &mut statement.kind {
-                    value.map_types(&mut map);
+                match &mut statement.kind {
+                    StatementKind::Assign { value, .. } => value.map_types(&mut map),
+                    StatementKind::Forget(operand) => operand.map_types(&mut map),
+                    StatementKind::StorageLive(_) | StatementKind::StorageDead(_) => {}
                 }
             }
             if let Some(terminator) = &mut block.terminator {

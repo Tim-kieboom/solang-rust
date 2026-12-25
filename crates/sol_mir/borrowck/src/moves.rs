@@ -1,11 +1,14 @@
 //! Which places hold no value at each point of a body: a forward walk over its blocks, to a fixed point. A
-//! place is moved where it is moved on any way there.
+//! place is moved where it is moved on any way there, empty where it holds nothing on some way, and gone where
+//! it holds nothing on every way. A local that was not written yet is empty and gone, but not moved: a name
+//! that `is` binds is read only where it was written, which the walk does not follow.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, btree_map::Entry};
 
 use faults::{FaultMode, Faultable};
 use mir::{
-    BlockId, Body, LocalId, Operand, Place, Projection, Rvalue, StatementKind, TerminatorKind,
+    BlockId, Body, LocalId, Operand, Owner, Place, Projection, Rvalue, StatementKind, Step,
+    TerminatorKind,
 };
 use utils::{
     collections::vec_map::VecMapIndex,
@@ -14,23 +17,16 @@ use utils::{
 
 use crate::{MoveFault, MoveFaultKind};
 
-/// A step into a value that can be moved on its own.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum Step {
-    Field(usize),
-    Variant(usize, usize),
-}
-
 /// A part of a local: all of it when there are no steps.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-struct Path {
-    local: usize,
-    steps: Vec<Step>,
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Path {
+    pub(crate) local: LocalId,
+    pub(crate) steps: Vec<Step>,
 }
 
 impl Path {
     /// The part of the local that `place` is in, and whether it goes on from there through a reference.
-    fn of(place: &Place) -> (Self, bool) {
+    pub(crate) fn of(place: &Place) -> (Self, bool) {
         let mut steps = Vec::new();
         for projection in &place.projections {
             steps.push(match projection {
@@ -42,69 +38,168 @@ impl Path {
         (Self::new(place.local, steps), false)
     }
 
-    fn new(local: LocalId, steps: Vec<Step>) -> Self {
-        Self {
-            local: local.index(),
-            steps,
-        }
+    pub(crate) fn new(local: LocalId, steps: Vec<Step>) -> Self {
+        Self { local, steps }
     }
 
     /// Whether `other` is this part or inside it.
-    fn holds(&self, other: &Self) -> bool {
+    pub(crate) fn holds(&self, other: &Self) -> bool {
         self.local == other.local && other.steps.starts_with(&self.steps)
     }
 }
 
-type Moved = BTreeSet<Path>;
+/// What holds no value somewhere in a body.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct State {
+    /// moved on some way here
+    pub(crate) moved: Vec<Path>,
+    /// holding nothing on some way here: moved, or not written yet
+    pub(crate) empty: Vec<Path>,
+    /// holding nothing on every way here
+    pub(crate) gone: Vec<Path>,
+}
+
+impl State {
+    /// Before anything has run, only the parameters hold a value.
+    fn at_entry(body: &Body) -> Self {
+        let unwritten: Vec<_> = body
+            .locals()
+            .map(|(id, _)| id)
+            .filter(|id| !body.parameters().contains(id))
+            .map(|id| Path::new(id, Vec::new()))
+            .collect();
+        Self {
+            moved: Vec::new(),
+            empty: unwritten.clone(),
+            gone: unwritten,
+        }
+    }
+
+    /// Whether every way here leaves all of `path` empty.
+    pub(crate) fn is_gone(&self, path: &Path) -> bool {
+        covers(&self.gone, path)
+    }
+
+    fn take(&mut self, path: Path) {
+        insert(&mut self.moved, path.clone());
+        self.clear(path);
+    }
+
+    /// Leaves `path` with nothing in it, without its having been moved.
+    fn clear(&mut self, path: Path) {
+        insert(&mut self.empty, path.clone());
+        insert(&mut self.gone, path);
+    }
+
+    fn fill(&mut self, path: &Path) {
+        self.moved.retain(|it| !path.holds(it));
+        self.empty.retain(|it| !path.holds(it));
+        self.gone.retain(|it| !path.holds(it));
+    }
+
+    /// Adds what another way here leaves, and says whether that changed anything.
+    fn join(&mut self, other: &Self) -> bool {
+        let mut changed = false;
+        for path in &other.moved {
+            changed |= insert(&mut self.moved, path.clone());
+        }
+        for path in &other.empty {
+            changed |= insert(&mut self.empty, path.clone());
+        }
+        let both: Vec<_> = self
+            .gone
+            .iter()
+            .filter(|path| covers(&other.gone, path))
+            .chain(other.gone.iter().filter(|path| covers(&self.gone, path)))
+            .cloned()
+            .collect();
+        let mut gone = Vec::new();
+        for path in both {
+            insert(&mut gone, path);
+        }
+        changed |= gone.len() != self.gone.len() || !gone.iter().all(|it| self.gone.contains(it));
+        self.gone = gone;
+        changed
+    }
+}
+
+fn covers(paths: &[Path], path: &Path) -> bool {
+    paths.iter().any(|it| it.holds(path))
+}
+
+fn insert(paths: &mut Vec<Path>, path: Path) -> bool {
+    let new = !paths.contains(&path);
+    if new {
+        paths.push(path);
+    }
+    new
+}
 
 struct Walk<'a> {
     body: &'a Body,
-    moved: Moved,
+    state: State,
     /// empty while the fixed point is looked for
     faults: Option<Vec<MoveFault>>,
 }
 
-pub(crate) fn check(body: &Body) -> Vec<MoveFault> {
+/// What holds no value where each block that is reached starts.
+pub(crate) fn starts(body: &Body) -> BTreeMap<usize, (BlockId, State)> {
     let Some((entry, _)) = body.blocks().next() else {
-        return Vec::new();
+        return BTreeMap::new();
     };
-    // what is moved where each block that is reached starts
-    let mut starts: BTreeMap<usize, (BlockId, Moved)> =
-        BTreeMap::from([(entry.index(), (entry, Moved::new()))]);
+    let mut starts = BTreeMap::from([(entry.index(), (entry, State::at_entry(body)))]);
     let mut waiting = vec![entry];
     let mut walk = Walk {
         body,
-        moved: Moved::new(),
+        state: State::default(),
         faults: None,
     };
     while let Some(block) = waiting.pop() {
-        walk.moved = starts[&block.index()].1.clone();
+        walk.state = starts[&block.index()].1.clone();
         for next in walk.block(block) {
-            let (_, start) = starts.entry(next.index()).or_insert_with(|| {
-                waiting.push(next);
-                (next, Moved::new())
-            });
-            let before = start.len();
-            start.extend(walk.moved.iter().cloned());
-            if start.len() != before {
-                waiting.push(next);
+            match starts.entry(next.index()) {
+                Entry::Vacant(free) => {
+                    free.insert((next, walk.state.clone()));
+                    waiting.push(next);
+                }
+                Entry::Occupied(mut taken) => {
+                    if taken.get_mut().1.join(&walk.state) {
+                        waiting.push(next);
+                    }
+                }
             }
         }
     }
+    starts
+}
 
-    walk.faults = Some(Vec::new());
-    for (block, start) in starts.into_values() {
-        walk.moved = start;
+/// What holds no value where the block `block`, which starts in `state`, ends.
+pub(crate) fn at_end(body: &Body, block: BlockId, state: State) -> State {
+    let mut walk = Walk {
+        body,
+        state,
+        faults: None,
+    };
+    walk.statements(block);
+    walk.state
+}
+
+pub(crate) fn check(body: &Body) -> Vec<MoveFault> {
+    let mut walk = Walk {
+        body,
+        state: State::default(),
+        faults: Some(Vec::new()),
+    };
+    for (block, start) in starts(body).into_values() {
+        walk.state = start;
         walk.block(block);
     }
     walk.faults.unwrap_or_default()
 }
 
 impl Walk<'_> {
-    /// Runs the block on what is moved, and gives where it goes on.
-    fn block(&mut self, id: BlockId) -> Vec<BlockId> {
-        let block = self.body.block(id);
-        for statement in &block.statements {
+    fn statements(&mut self, id: BlockId) {
+        for statement in &self.body.block(id).statements {
             match &statement.kind {
                 StatementKind::Assign { place, value } => {
                     self.rvalue(value, statement.span);
@@ -112,10 +207,18 @@ impl Walk<'_> {
                 }
                 StatementKind::StorageLive(local) | StatementKind::StorageDead(local) => {
                     let all = Path::new(*local, Vec::new());
-                    self.moved.retain(|path| !all.holds(path));
+                    self.state.fill(&all);
+                    self.state.clear(all);
                 }
+                StatementKind::Forget(operand) => self.operand(operand, statement.span),
             }
         }
+    }
+
+    /// Runs the block on what is moved, and gives where it goes on.
+    fn block(&mut self, id: BlockId) -> Vec<BlockId> {
+        self.statements(id);
+        let block = self.body.block(id);
         let Some(terminator) = &block.terminator else {
             return Vec::new();
         };
@@ -150,7 +253,12 @@ impl Walk<'_> {
                 self.operand(condition, span);
                 vec![*target]
             }
-            TerminatorKind::Drop { target, .. } => vec![*target],
+            TerminatorKind::Drop { place, target, .. } => {
+                if let (path, false) = Path::of(place) {
+                    self.state.clear(path);
+                }
+                vec![*target]
+            }
             TerminatorKind::Return | TerminatorKind::Resume | TerminatorKind::Unreachable => {
                 Vec::new()
             }
@@ -185,9 +293,8 @@ impl Walk<'_> {
             Operand::Move(place) => {
                 self.read(place, span);
                 match Path::of(place) {
-                    (path, false) => {
-                        self.moved.insert(path);
-                    }
+                    (_, false) if owned(place) => self.fault(MoveFaultKind::MoveOutOfDrop, span),
+                    (path, false) => self.state.take(path),
                     (_, true) => self.fault(MoveFaultKind::MoveOutOfBorrow, span),
                 }
             }
@@ -199,6 +306,7 @@ impl Walk<'_> {
     fn read(&mut self, place: &Place, span: Span) {
         let (read, through) = Path::of(place);
         let gone = self
+            .state
             .moved
             .iter()
             // of what is behind a reference, only the reference itself is read here
@@ -216,13 +324,14 @@ impl Walk<'_> {
             return;
         }
         if self
+            .state
             .moved
             .iter()
             .any(|path| *path != written && path.holds(&written))
         {
             self.used_after_move(place.local, span);
         }
-        self.moved.retain(|path| !written.holds(path));
+        self.state.fill(&written);
     }
 
     fn used_after_move(&mut self, local: LocalId, span: Span) {
@@ -243,6 +352,26 @@ impl Walk<'_> {
             faults.push(MoveFault::new_fault(kind, span, FaultMode::Error));
         }
     }
+}
+
+/// Whether `place` goes into a value that has `Drop`, before any reference.
+fn owned(place: &Place) -> bool {
+    place
+        .projections
+        .iter()
+        .take_while(|projection| !matches!(projection, Projection::Dereference))
+        .any(|projection| {
+            matches!(
+                projection,
+                Projection::Field {
+                    owner: Owner::Drop,
+                    ..
+                } | Projection::Variant {
+                    owner: Owner::Drop,
+                    ..
+                }
+            )
+        })
 }
 
 fn overlap(left: Span, right: Span) -> bool {

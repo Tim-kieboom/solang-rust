@@ -204,6 +204,26 @@ struct Ticket(seat int)
 
 take(ticket Ticket) int => ticket.seat
 
+// `Drop` runs when a value that is still owned goes away, the last declared first
+struct Lamp(number int)::{
+    
+    impl Drop drop(&mut this) {
+        print("off ")
+        println(this.number)
+    }
+}
+
+light() {
+    first := Lamp(number: 1)
+    second := Lamp(number: 2)
+    mut third := Lamp(number: 3)
+    third = Lamp(number: 4)
+    drop(first)
+    leaked := Lamp(number: 5)
+    forget(leaked)
+    println("end of the scope")
+}
+
 pub main() {
     fizzBuzz(15)
     
@@ -302,4 +322,7 @@ pub main() {
     println(take(ticket))
     ticket = Ticket(seat: 9)
     println(take(ticket))
+
+    println("drop: ")
+    light()
 }

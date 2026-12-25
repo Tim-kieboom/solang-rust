@@ -1,6 +1,6 @@
 //! Typed bodies: every expression and local has its type.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use ast::{BinaryOperatorKind, Mutable, RangeKind, UnaryOperatorKind};
 use collect::DefId;
@@ -198,6 +198,8 @@ pub enum ExpressionKind {
     Length(ExpressionId),
     /// `sizeOf<T>()`: the bytes a value of this type takes, known once `T` is one type
     SizeOf(TypeId),
+    /// `forget(value)`: the value is taken and never dropped
+    Forget(ExpressionId),
     Return(Option<ExpressionId>),
     If {
         condition: ExpressionId,
@@ -265,6 +267,12 @@ pub struct Body {
     value: Option<ExpressionId>,
     /// the types of the body whose values are moved, not being `AutoCopy` where the body is
     moved: HashSet<TypeId>,
+    /// those of the moved ones that may run something when they are dropped
+    dropped: HashSet<TypeId>,
+    /// those with an impl of `Drop`, which nothing is moved out of
+    owning: HashSet<TypeId>,
+    /// by the value a struct update takes its other fields from: the fields that are moved out of it
+    moved_fields: HashMap<ExpressionId, HashSet<usize>>,
 }
 
 impl Body {
@@ -275,6 +283,30 @@ impl Body {
     pub fn set_moved(&mut self, moved: HashSet<TypeId>) {
         self.moved = moved;
     }
+
+    pub fn is_dropped(&self, r#type: TypeId) -> bool {
+        self.dropped.contains(&r#type)
+    }
+
+    pub fn is_owning(&self, r#type: TypeId) -> bool {
+        self.owning.contains(&r#type)
+    }
+
+    pub fn set_drops(&mut self, dropped: HashSet<TypeId>, owning: HashSet<TypeId>) {
+        self.dropped = dropped;
+        self.owning = owning;
+    }
+
+    pub fn is_moved_field(&self, base: ExpressionId, field: usize) -> bool {
+        self.moved_fields
+            .get(&base)
+            .is_some_and(|fields| fields.contains(&field))
+    }
+
+    pub fn set_moved_fields(&mut self, base: ExpressionId, fields: HashSet<usize>) {
+        self.moved_fields.insert(base, fields);
+    }
+
     pub fn new() -> Self {
         Self::default()
     }

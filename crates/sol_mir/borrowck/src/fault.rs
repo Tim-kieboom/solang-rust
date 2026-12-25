@@ -9,6 +9,8 @@ define_tagged_enum! {
     pub enum MoveFaultKind => MoveFaultTag {
         #[error("{name} was moved and is used again")]
         UseAfterMove { name: Box<str> },
+        #[error("a value of a `Drop` type is not taken apart: borrow the part, or `.copy` it")]
+        MoveOutOfDrop,
         #[error("what is behind a reference cannot be moved out of it")]
         MoveOutOfBorrow,
     }

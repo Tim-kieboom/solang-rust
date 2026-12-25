@@ -11,8 +11,9 @@ use utils::{collections::vec_map::VecMapIndex, visualize::Writer};
 use vocab::Literal;
 
 use crate::{
-    BasicBlock, BlockId, Body, Constant, ConstantKind, FunctionRef, LocalId, Mir, Operand, Place,
-    Projection, Rvalue, StatementKind, Terminator, TerminatorKind, Unwind,
+    BasicBlock, BlockId, Body, Constant, ConstantKind, FunctionRef, LocalId, Mir, MovedPart,
+    MovedWhen, Operand, Place, Projection, Rvalue, StatementKind, Step, Terminator, TerminatorKind,
+    Unwind,
 };
 
 /// Prints every body of the crate in definition order. `crates` names the definitions.
@@ -126,6 +127,11 @@ impl Printer<'_> {
                 }
                 StatementKind::StorageLive(local) => self.storage("StorageLive", *local),
                 StatementKind::StorageDead(local) => self.storage("StorageDead", *local),
+                StatementKind::Forget(operand) => {
+                    self.write("forget(");
+                    self.operand(operand);
+                    self.write(")");
+                }
             }
         }
         self.writer.newline();
@@ -292,17 +298,42 @@ impl Printer<'_> {
             }
             TerminatorKind::Drop {
                 place,
+                moved,
                 target,
                 unwind,
+                ..
             } => {
                 self.write("drop(");
                 self.place(place);
+                for (index, part) in moved.iter().enumerate() {
+                    self.write(if index == 0 { " without " } else { ", " });
+                    self.moved_part(part);
+                }
                 self.write(")");
                 self.edges(*target, *unwind);
             }
             TerminatorKind::Return => self.write("return"),
             TerminatorKind::Resume => self.write("resume"),
             TerminatorKind::Unreachable => self.write("unreachable"),
+        }
+    }
+
+    /// `.0 unless _3`; `all` for the whole of what is dropped.
+    fn moved_part(&mut self, part: &MovedPart) {
+        if part.path.is_empty() {
+            self.write("all");
+        }
+        for step in &part.path {
+            match step {
+                Step::Field(index) => self.writer.write_fmt(format_args!(".{index}")),
+                Step::Variant(variant, index) => {
+                    self.writer.write_fmt(format_args!(".{variant}:{index}"))
+                }
+            }
+        }
+        if let MovedWhen::Unless(flag) = part.when {
+            self.write(" unless ");
+            self.local(flag);
         }
     }
 

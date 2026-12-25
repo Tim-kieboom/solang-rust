@@ -17,3 +17,9 @@ pub sizeOf<T>() uint => todo()
 
 /// Puts a value on the heap (GRAMMAR 5.32).
 pub new<T>(value T) *T => todo()
+
+/// Takes `value` and ends its life early: it is dropped here.
+pub drop<T>(value T) {}
+
+/// Takes `value` and leaks it: its `Drop` never runs. Built into the compiler.
+pub forget<T>(value T) {}
