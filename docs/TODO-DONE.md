@@ -5,7 +5,7 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 ## Implementation
 
 ### Loops
-- 2026-12-25 Limited loops (O153, GRAMMAR 5.5): `for <head> limit N { } else { }` for `for cond` and `for { }`, `LimitWithoutElse`, `ElseWithoutLimit`, `BreakValueWithHead`, and the first warnings, `ZeroLimit` and `ContinueInLimitElse`, which stop nothing
+- 2026-12-25 `6a1ef90` Limited loops (O153, GRAMMAR 5.5): `for <head> limit N { } else { }` for `for cond` and `for { }`, `LimitWithoutElse`, `ElseWithoutLimit`, `BreakValueWithHead`, and the first warnings, `ZeroLimit` and `ContinueInLimitElse`, which stop nothing
 
 ### Heap arrays
 - 2026-12-25 `91433c0` `[dyn]T`: `unsafe` blocks and functions, `PtrMut<T>` and `sizeOf<T>()`, `malloc`, `realloc` and `free` with a heap in the interpreter, `[dyn]T` as `std.collections.DynArray<T>` with `push` and `pop` in sol, and `a[i]` on it. What is left stays in TODO
