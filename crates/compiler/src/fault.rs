@@ -104,6 +104,7 @@ pub enum CompileFault {
     Type(typeck::TypeFault),
     Layout(layout::LayoutFault),
     Build(builder::BuildFault),
+    Move(borrowck::MoveFault),
     Mono(mono::MonoFault),
 }
 
@@ -119,6 +120,7 @@ impl CompileFault {
             Self::Layout(fault) => fault.mode,
             Self::Mono(fault) => fault.mode,
             Self::Build(fault) => fault.mode,
+            Self::Move(fault) => fault.mode,
         }
     }
 
@@ -133,6 +135,7 @@ impl CompileFault {
             Self::Layout(fault) => &fault.span,
             Self::Mono(fault) => &fault.span,
             Self::Build(fault) => &fault.span,
+            Self::Move(fault) => &fault.span,
         }
     }
 
@@ -148,6 +151,7 @@ impl CompileFault {
             Self::Layout(fault) => fault.kind.to_string(),
             Self::Mono(fault) => fault.kind.to_string(),
             Self::Build(fault) => fault.kind.to_string(),
+            Self::Move(fault) => fault.kind.to_string(),
         }
     }
 
@@ -163,6 +167,7 @@ impl CompileFault {
             Self::Layout(fault) => fault.to_display(files, mode).to_string(),
             Self::Mono(fault) => fault.to_display(files, mode).to_string(),
             Self::Build(fault) => fault.to_display(files, mode).to_string(),
+            Self::Move(fault) => fault.to_display(files, mode).to_string(),
         }
     }
 }
@@ -212,6 +217,12 @@ impl From<layout::LayoutFault> for CompileFault {
 impl From<builder::BuildFault> for CompileFault {
     fn from(fault: builder::BuildFault) -> Self {
         Self::Build(fault)
+    }
+}
+
+impl From<borrowck::MoveFault> for CompileFault {
+    fn from(fault: borrowck::MoveFault) -> Self {
+        Self::Move(fault)
     }
 }
 

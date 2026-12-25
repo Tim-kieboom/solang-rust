@@ -1,5 +1,7 @@
 //! Typed bodies: every expression and local has its type.
 
+use std::collections::HashSet;
+
 use ast::{BinaryOperatorKind, Mutable, RangeKind, UnaryOperatorKind};
 use collect::DefId;
 use utils::{
@@ -261,9 +263,18 @@ pub struct Body {
     parameters: Vec<LocalId>,
     /// the value of the body; `None` until it is finished
     value: Option<ExpressionId>,
+    /// the types of the body whose values are moved, not being `AutoCopy` where the body is
+    moved: HashSet<TypeId>,
 }
 
 impl Body {
+    pub fn is_moved(&self, r#type: TypeId) -> bool {
+        self.moved.contains(&r#type)
+    }
+
+    pub fn set_moved(&mut self, moved: HashSet<TypeId>) {
+        self.moved = moved;
+    }
     pub fn new() -> Self {
         Self::default()
     }

@@ -44,7 +44,8 @@ fn an_ordering_is_written_once() {
 fn arithmetic_is_the_method_of_its_trait() {
     returns(
         &point(
-            "Point::impl Add {\n    type Output := Point\n    add(this, right Point) This.Output => Point(x: this.x + right.x, y: this.y + right.y)\n}\n\
+            "Point::impl AutoCopy {}\n\
+             Point::impl Add {\n    type Output := Point\n    add(this, right Point) This.Output => Point(x: this.x + right.x, y: this.y + right.y)\n}\n\
              Point::impl Sub {\n    type Output := Point\n    sub(this, right Point) This.Output => Point(x: this.x - right.x, y: this.y - right.y)\n}\n\
              f() int {\n    mut a := Point(x: 1, y: 2) + Point(x: 10, y: 20)\n    b := a - Point(x: 0, y: 0) - a - a\n    a += Point(x: 100, y: 0)\n    a.x * 1000 + a.y + b.x\n}",
         ),
@@ -143,7 +144,7 @@ fn a_binding_is_one_operator_on_one_trait_method() {
 #[test]
 fn a_bounded_sum_runs_the_impl_of_a_primitive() {
     returns(
-        "twice<T: Add>(value T) T.Output => value + value\n\
+        "twice<T: Add + AutoCopy>(value T) T.Output => value + value\n\
          total<T: AddAssign>(mut value T, step T) T {\n    value += step\n    value\n}\n\
          struct Flag(on bool)\nFlag::impl Not {\n    type Output := Flag\n    not(this) This.Output => Flag(on: !this.on)\n}\n\
          Flag::impl AddAssign addAssign(&mut this, other Flag) { this.on = this.on || other.on }\n\

@@ -199,6 +199,11 @@ struct Size(width int, height int)::{ impl AutoCopy {} }
 
 copyOf<T: AutoCopy>(value T) T => value
 
+// what is not `AutoCopy` is moved: `take` ends the ticket it is given
+struct Ticket(seat int)
+
+take(ticket Ticket) int => ticket.seat
+
 pub main() {
     fizzBuzz(15)
     
@@ -291,4 +296,10 @@ pub main() {
     twin := copyOf(size)
     println(size.width * twin.height)
     println(copyOf(7))
+
+    println("moves: ")
+    mut ticket := Ticket(seat: 8)
+    println(take(ticket))
+    ticket = Ticket(seat: 9)
+    println(take(ticket))
 }

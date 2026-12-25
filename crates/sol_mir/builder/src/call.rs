@@ -41,13 +41,17 @@ impl Builder<'_> {
             return Err(Stop::Unsupported);
         };
         let this = self.checked(*first)?.r#type;
-        let mut values = self.operands(operands)?;
-        if passed == Passed::ByReference {
-            values = values
-                .into_iter()
-                .map(|value| self.reference_of(value, this, Mutable::Immut, span))
-                .collect();
-        }
+        let values = match passed {
+            Passed::ByValue => self.operands(operands)?,
+            // each is borrowed as soon as it is found: saving its value for later would move it
+            Passed::ByReference => operands
+                .iter()
+                .map(|&operand| {
+                    let value = self.operand(operand)?;
+                    Ok(self.reference_of(value, this, Mutable::Immut, span))
+                })
+                .collect::<Lowered<_>>()?,
+        };
         self.method_call(destination, method, this, values, span);
         Ok(())
     }
@@ -73,9 +77,10 @@ impl Builder<'_> {
             }
             OperatorResolution::AssignThrough(method) => {
                 let result = Place::local(self.temporary(this, span));
-                let operands = vec![Operand::Copy(place.clone()), value];
+                let operands = vec![self.read(place.clone(), this), value];
                 self.method_call(result.clone(), method, this, operands, span);
-                self.assign(place, Rvalue::Use(Operand::Copy(result)), span);
+                let result = self.read(result, this);
+                self.assign(place, Rvalue::Use(result), span);
             }
             OperatorResolution::Builtin => {
                 let current = Operand::Copy(place.clone());
@@ -95,7 +100,7 @@ impl Builder<'_> {
         span: Span,
     ) -> Operand {
         let place = match value {
-            Operand::Copy(place) => place,
+            Operand::Copy(place) | Operand::Move(place) => place,
             value @ Operand::Constant(_) => {
                 let place = Place::local(self.temporary(r#type, span));
                 self.assign(place.clone(), Rvalue::Use(value), span);
@@ -226,6 +231,6 @@ impl Builder<'_> {
         };
         self.terminate(call, span);
         self.block = next;
-        Ok(Operand::Copy(value))
+        Ok(self.read(value, r#type))
     }
 }

@@ -10,6 +10,7 @@ mod file_system;
 mod heap;
 mod indexing;
 mod memory;
+mod moves;
 mod operators;
 mod parse;
 mod pointers;

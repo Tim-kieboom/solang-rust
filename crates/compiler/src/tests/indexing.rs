@@ -116,7 +116,7 @@ fn the_methods_of_indexing_are_not_called_by_name() {
 fn an_array_of_a_type_parameter_is_indexed() {
     prints(
         &format!(
-            "first<T>(xs &[dyn]T) T => xs[0]\nreplace<T>(xs &mut [dyn]T, value T) {{\n    xs[0] = value\n}}\npub main() {{\n    {THREE}\n    replace(&mut xs, 3)\n    println(first(&xs))\n}}"
+            "first<T: AutoCopy>(xs &[dyn]T) T => xs[0]\nreplace<T>(xs &mut [dyn]T, value T) {{\n    xs[0] = value\n}}\npub main() {{\n    {THREE}\n    replace(&mut xs, 3)\n    println(first(&xs))\n}}"
         ),
         "3\n",
     );

@@ -15,7 +15,7 @@ mod structure;
 mod variant;
 
 use ast::Safety;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use collect::DefId;
 use faults::Faultable;
@@ -151,6 +151,34 @@ impl<'a, F> BodyChecker<'_, 'a, F>
 where
     F: Fn(ast::CrateId) -> Option<&'a hir::Hir>,
 {
+    /// Records which of the types of the body are moved. A `&mut` is lent again each time it is read, until
+    /// borrows are checked, so no reference is one of them.
+    fn note_moved(&mut self) {
+        let Some(auto_copy) = self.checker.language.auto_copy else {
+            return;
+        };
+        let expressions = self
+            .expression_types
+            .iter()
+            .map(|(id, _)| self.body.expression(*id).r#type);
+        let locals = self
+            .locals
+            .values()
+            .map(|(id, _)| self.body.local(*id).r#type);
+        let types: HashSet<TypeId> = expressions.chain(locals).collect();
+        let moved = types
+            .into_iter()
+            .filter(|&r#type| {
+                let reference = matches!(
+                    self.checker.thir.types().get(r#type),
+                    Type::Reference { .. } | Type::Error
+                );
+                !reference && !self.checker.satisfies(r#type, auto_copy)
+            })
+            .collect();
+        self.body.set_moved(moved);
+    }
+
     fn finish(mut self, value: Variable) -> (thir::Body, TypeId) {
         // first: it writes nodes and decides types that the rest reads
         self.finish_dot_variants();
@@ -167,6 +195,7 @@ where
             let r#type = self.inference.finish(*variable, &mut self.checker.thir);
             self.body.set_pattern_type(*pattern, r#type);
         }
+        self.note_moved();
         for call in std::mem::take(&mut self.calls) {
             self.finish_generics(call);
         }

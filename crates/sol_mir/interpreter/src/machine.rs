@@ -521,7 +521,7 @@ impl<'a, 'o> Machine<'a, 'o> {
     /// The bytes of an operand.
     fn operand(&mut self, operand: &Operand) -> Result<Vec<u8>, RunError> {
         match operand {
-            Operand::Copy(place) => self.load(self.slot(place)?),
+            Operand::Copy(place) | Operand::Move(place) => self.load(self.slot(place)?),
             Operand::Constant(constant) => self.constant(constant),
         }
     }
@@ -575,7 +575,7 @@ impl<'a, 'o> Machine<'a, 'o> {
 
     fn operand_type(&self, operand: &Operand) -> Result<TypeId, RunError> {
         match operand {
-            Operand::Copy(place) => Ok(self.slot(place)?.r#type),
+            Operand::Copy(place) | Operand::Move(place) => Ok(self.slot(place)?.r#type),
             Operand::Constant(constant) => Ok(constant.r#type),
         }
     }

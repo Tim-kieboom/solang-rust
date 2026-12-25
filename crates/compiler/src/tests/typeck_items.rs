@@ -31,7 +31,7 @@ pub(super) fn compiled_for(target: Target, files: &[(&str, &str)]) -> (Compiler,
     let krate = compiler
         .compile_crate_with("app", "<crate>", &file_system)
         .expect("compiles");
-    // only lowering, typeck and layout may have faults: a source that does not parse would test nothing
+    // only lowering, typeck, ownership and layout may have faults: a source that does not parse would test nothing
     assert!(
         compiler.faults().iter().all(|fault| matches!(
             fault,
@@ -39,6 +39,7 @@ pub(super) fn compiled_for(target: Target, files: &[(&str, &str)]) -> (Compiler,
                 | CompileFault::Type(_)
                 | CompileFault::Layout(_)
                 | CompileFault::Build(_)
+                | CompileFault::Move(_)
         )),
         "{files:?}\n{:?}",
         compiler

@@ -1,0 +1,12 @@
+[package]
+name = "borrowck"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+utils = { path = "../../sol_common/utils" }
+mir = { path = "../mir" }
+faults = { path = "../../sol_common/faults" }
+thiserror = { workspace = true }

@@ -72,9 +72,14 @@ impl Builder<'_> {
             .iter()
             .filter_map(|arm| arm.guard)
             .any(|guard| self.may_write(guard));
+        // matching a place moves nothing: the names that are bound do
         let mut place = match self.operand(scrutinee)? {
-            Operand::Copy(place) if !guard_writes => place,
+            Operand::Copy(place) | Operand::Move(place) if !guard_writes => place,
             value => {
+                let value = match value {
+                    Operand::Move(place) => Operand::Copy(place),
+                    value => value,
+                };
                 let temporary = Place::local(self.temporary(r#type, span));
                 self.assign(temporary.clone(), Rvalue::Use(value), span);
                 temporary
@@ -320,7 +325,7 @@ impl Builder<'_> {
                 mutable: *mutable,
                 place: tested.place.clone(),
             },
-            _ => Rvalue::Use(Operand::Copy(tested.place.clone())),
+            _ => Rvalue::Use(self.read(tested.place.clone(), r#type)),
         };
         self.assign(Place::local(declared), value, pattern.span);
         match sub {

@@ -19,6 +19,7 @@ lowering = { path = "../sol_hir/lowering" }
 thir = { path = "../sol_thir/thir" }
 typeck = { path = "../sol_thir/typeck" }
 mir = { path = "../sol_mir/mir" }
+borrowck = { path = "../sol_mir/borrowck" }
 builder = { path = "../sol_mir/builder" }
 vocab = { path = "../sol_common/vocab" }
 layout = { path = "../sol_mir/layout" }

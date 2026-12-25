@@ -372,6 +372,10 @@ impl Printer<'_> {
     fn operand(&mut self, operand: &Operand) {
         match operand {
             Operand::Copy(place) => self.place(place),
+            Operand::Move(place) => {
+                self.write("move ");
+                self.place(place);
+            }
             Operand::Constant(constant) => self.constant(constant),
         }
     }

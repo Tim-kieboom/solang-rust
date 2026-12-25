@@ -152,7 +152,7 @@ impl<'a> Builder<'a> {
         for (local, value) in source.parameters().iter().zip(values) {
             let parameter = source.local(*local);
             match value {
-                Operand::Copy(place)
+                Operand::Copy(place) | Operand::Move(place)
                     if place.projections.is_empty() && !parameter.mutable.is_mut() =>
                 {
                     self.locals.insert(*local, place.local);
@@ -440,7 +440,12 @@ impl<'a> Builder<'a> {
             | ExpressionKind::This
             | ExpressionKind::Field { .. }
             | ExpressionKind::Dereference(_) => {
-                return Ok(Operand::Copy(self.place_of(id)?));
+                let place = self.place_of(id)?;
+                // what is read through a pointer is a bit copy (GRAMMAR 5.31)
+                return Ok(match self.through_pointer(id) {
+                    true => Operand::Copy(place),
+                    false => self.read(place, r#type),
+                });
             }
             ExpressionKind::Return(_)
             | ExpressionKind::Break { .. }
@@ -452,10 +457,30 @@ impl<'a> Builder<'a> {
                 let temporary =
                     Place::local(self.temporary(r#type, self.source.expression(id).span));
                 self.write_into(temporary.clone(), id)?;
-                return Ok(Operand::Copy(temporary));
+                return Ok(self.read(temporary, r#type));
             }
         };
         Ok(Operand::Constant(Constant { kind, r#type }))
+    }
+
+    /// Reading `place`, which holds a `r#type`: a move, unless the type is copied.
+    pub(crate) fn read(&self, place: Place, r#type: TypeId) -> Operand {
+        match self.source.is_moved(r#type) {
+            true => Operand::Move(place),
+            false => Operand::Copy(place),
+        }
+    }
+
+    /// Whether the place of `id` is behind a `Ptr` or `PtrMut`.
+    fn through_pointer(&self, id: ExpressionId) -> bool {
+        match &self.source.expression(id).kind {
+            ExpressionKind::Field { target, .. } => self.through_pointer(*target),
+            ExpressionKind::Dereference(operand) => {
+                let r#type = self.source.expression(*operand).r#type;
+                !matches!(self.thir.types().get(r#type), Type::Reference { .. })
+            }
+            _ => false,
+        }
     }
 
     /// The values of `ids`, evaluated left to right. One that is read from a place is copied first when
@@ -488,7 +513,7 @@ impl<'a> Builder<'a> {
         }
         let temporary = Place::local(self.temporary(source.r#type, source.span));
         self.assign(temporary.clone(), Rvalue::Use(operand), source.span);
-        Ok(Operand::Copy(temporary))
+        Ok(self.read(temporary, source.r#type))
     }
 
     /// `left = right`: the value first, then the place, then one write.

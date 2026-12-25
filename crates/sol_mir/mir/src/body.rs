@@ -66,14 +66,25 @@ pub enum ConstantKind {
     Literal(Literal),
 }
 
-/// A value that is read. Every value of slice 1 is copied; moves come with ownership (slice 3).
+/// A value that is read.
 #[derive(Debug, Clone)]
 pub enum Operand {
+    /// of an `AutoCopy` type, or a bit copy read through a pointer
     Copy(Place),
+    /// the place holds no value afterwards
+    Move(Place),
     Constant(Constant),
 }
 
 impl Operand {
+    /// The place that is read, for what is not a constant.
+    pub fn place(&self) -> Option<&Place> {
+        match self {
+            Self::Copy(place) | Self::Move(place) => Some(place),
+            Self::Constant(_) => None,
+        }
+    }
+
     fn map_types(&mut self, map: &mut impl FnMut(TypeId) -> TypeId) {
         if let Self::Constant(constant) = self {
             constant.r#type = map(constant.r#type);

@@ -42,6 +42,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "borrowck"
+version = "0.0.1"
+dependencies = [
+ "faults",
+ "mir",
+ "thiserror",
+ "utils",
+]
+
+[[package]]
 name = "builder"
 version = "0.0.1"
 dependencies = [
@@ -78,6 +88,7 @@ name = "compiler"
 version = "0.0.1"
 dependencies = [
  "ast",
+ "borrowck",
  "builder",
  "collect",
  "faults",

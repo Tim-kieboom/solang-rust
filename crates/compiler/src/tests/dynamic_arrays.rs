@@ -1,10 +1,10 @@
 //! `[dyn]T` (GRAMMAR 2.4 and 3.3): the growable array, a struct of `std` whose `push` and `pop` are sol.
 
+use borrowck::MoveFaultTag;
 use faults::Faultable;
-use interpreter::RunError;
 use typeck::TypeFaultTag;
 
-use super::{interpreter::assert_run, printing::prints, typeck_items::compiled};
+use super::{printing::prints, typeck_items::compiled};
 use crate::CompileFault;
 
 #[test]
@@ -60,19 +60,16 @@ fn an_array_is_changed_only_when_it_is_mutable() {
 }
 
 #[test]
-fn a_copy_that_is_left_behind_points_at_freed_memory() {
-    // until slice 3 moves the array instead of copying it
-    assert_run(
-        "f() int {\n    mut a := [dyn]int.()\n    a.push(1)\n    mut b := a\n    mut i := 0\n    for i < 10 {\n        a.push(i)\n        i += 1\n    }\n    if b.pop() is Some(value) { value } else { 0 }\n}",
-        Err(RunError::UseAfterFree),
-    );
-}
-
-#[test]
-fn abort_ends_the_run() {
-    // what growing does when there is no more memory
-    assert_run(
-        "extern \"C\" ( abort() never )\nf() int {\n    abort()\n}",
-        Err(RunError::Aborted),
-    );
+fn an_array_that_was_moved_is_not_used_again() {
+    let source = "f() {\n    mut a := [dyn]int.()\n    mut b := a\n    a.push(1)\n}";
+    let (compiler, _) = compiled(source);
+    let found: Vec<_> = compiler
+        .faults()
+        .iter()
+        .map(|fault| match fault {
+            CompileFault::Move(fault) => fault.kind().tag(),
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(found, [MoveFaultTag::UseAfterMove], "{source}");
 }

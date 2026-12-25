@@ -115,7 +115,8 @@ impl Builder<'_> {
             name: success.name.clone(),
             index: 0,
         });
-        self.assign(place, Rvalue::Use(Operand::Copy(payload)), span);
+        let value = self.read(payload, r#type);
+        self.assign(place, Rvalue::Use(value), span);
         Ok(())
     }
 }

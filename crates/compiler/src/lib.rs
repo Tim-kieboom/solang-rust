@@ -282,6 +282,12 @@ impl Compiler {
             self.faults
                 .extend(faults.into_iter().map(CompileFault::from));
         }
+        // as with the builder, a body that has a fault already gets no second one; those of `std` always show
+        if self.faults.len() == before || name == standard::STANDARD_NAME {
+            let moves = borrowck::check_crate(&mir);
+            self.faults
+                .extend(moves.into_iter().map(CompileFault::from));
+        }
         let layouts = self.lay_out(&thir, &mir);
         if name == standard::STANDARD_NAME {
             self.hide_what_is_not_built(reported);

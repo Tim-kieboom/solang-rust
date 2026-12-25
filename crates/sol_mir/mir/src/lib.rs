@@ -66,4 +66,9 @@ impl Mir {
     pub fn bodies(&self) -> impl Iterator<Item = (DefId, &Body)> {
         self.bodies.iter().map(|(def, body)| (*def, body))
     }
+
+    /// The default values that have bodies of their own.
+    pub fn default_values(&self) -> impl Iterator<Item = &Body> {
+        self.defaults.values()
+    }
 }

@@ -77,7 +77,7 @@ fn an_associated_type_of_a_generic_impl_can_name_its_parameters() {
     returns(
         &getters(
             "struct Wrap<T>(value T)\n\
-             Wrap<T>::impl Get {\n    type Item := T\n    get(&this) This.Item => this.value\n}\n\
+             Wrap<T>::impl Get {\n    type Item := &T\n    get(&this) This.Item => &this.value\n}\n\
              f() int => Wrap(value: 3).get() + Wrap(value: Number(value: 0)).get().get()",
         ),
         Value::Int(3),

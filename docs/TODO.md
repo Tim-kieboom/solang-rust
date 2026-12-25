@@ -148,6 +148,10 @@ One commit per step. Steps 1 to 5 and 8 have their fault names in GRAMMAR; 6 and
   and typeck to hold an impl to its bounds; so a generic type of the program is one only if `T` does not matter.)
 - [ ] **2. Moves:** a MIR operand is a copy or a move; a new stage checks the generic MIR for `UseAfterMove` (also after a move on one
   branch or in a loop, and of one field) and `MoveOutOfBorrow` (`xs[i]`, `*r`, a field behind `&`). `std` and the samples stay clean.
+  (Built: `crates/sol_mir/borrowck`, over `Operand::Move`; typeck records in each THIR body which of its types are moved. A read through
+  a pointer is a bit copy. Open: a `&mut` is lent again each time it is read, until step 6; `?` copies the payload it returns early with,
+  and a struct update copies a field whose type names a parameter of the struct, both of which step 3 has to move before it drops
+  anything. A generic type cannot give a `T` by value from `&this`, as a head takes no bounds yet (step 1).)
 - [ ] **3. `Drop`:** the trait, `drop` and `forget`, drops in the order of GRAMMAR 5.16 with flags for a value moved on one branch, run
   by the interpreter; `DropAutoCopy`, `ExplicitDrop`, `MoveOutOfDrop`.
 - [ ] **4. Free the arrays:** `[dyn]T` drops its elements and frees its buffer, in sol; the interpreter reports what is still allocated at

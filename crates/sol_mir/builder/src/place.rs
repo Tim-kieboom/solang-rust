@@ -66,7 +66,7 @@ impl Builder<'_> {
             *given.get_mut(field.index).ok_or(Stop::Unsupported)? = Some(operand);
         }
         let base = match operands.next() {
-            Some(Operand::Copy(place)) => Some(place),
+            Some(Operand::Copy(place) | Operand::Move(place)) => Some(place),
             Some(Operand::Constant(_)) => return Err(Stop::Unsupported),
             None => None,
         };
@@ -81,7 +81,7 @@ impl Builder<'_> {
                         index,
                         name: field.name.clone(),
                     });
-                    Operand::Copy(place)
+                    self.read(place, field.r#type)
                 }
                 (None, None) => self.default_value(r#struct, index, &[])?,
             });
@@ -120,7 +120,7 @@ impl Builder<'_> {
         let result = self.inline(default, earlier, temporary.clone(), value);
         self.defaults.pop();
         result?;
-        Ok(Operand::Copy(temporary))
+        Ok(self.read(temporary, expression.r#type))
     }
 
     /// The value of `expression` of `source`, when it needs no code.
