@@ -7,7 +7,7 @@
 !/docs/TODO.md
 !/docs/TODO-DONE.md
 /testSolang/*/output
-/testSolang/test_syntax
+/testSolang/.test.sol
 .trcode
 .vscode
 /.direnv
