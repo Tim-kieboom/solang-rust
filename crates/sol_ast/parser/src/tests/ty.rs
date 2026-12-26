@@ -273,3 +273,10 @@ fn a_long_list_of_type_arguments_is_still_a_generic_call() {
 
     assert!(code.contains(&format!("g<{arguments}>(1)")), "{code}");
 }
+
+#[test]
+fn types_named_from_a_root() {
+    for source in ["crate.a.Point", "crate.this.Point", "extern.serde.Map<int>"] {
+        assert_eq!(parse(source), source);
+    }
+}

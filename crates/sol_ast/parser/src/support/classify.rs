@@ -285,6 +285,15 @@ pub(crate) fn skip_type(cursor: &mut FaultCursor, mut i: usize) -> Option<usize>
     loop {
         match &cursor.nth(i).kind {
             TokenKind::InternalType(_) => return Some(i + 1),
+            // `crate.a.T`, `crate.this.T`, `extern.name.T`
+            TokenKind::Keyword(Keyword::Crate | Keyword::Extern) => {
+                if !is_symbol(cursor, i + 1, Symbol::Dot) {
+                    return None;
+                }
+                let this = matches!(cursor.nth(i + 2).kind, TokenKind::Keyword(Keyword::This));
+                let name = if this { i + 4 } else { i + 2 };
+                return skip_named_type(cursor, name);
+            }
             TokenKind::Ident(_) => {
                 // `weak T` (gol): the word, then a type on the same line
                 if is_weak_prefix(cursor, i) {

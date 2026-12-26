@@ -414,6 +414,9 @@ fn starts_type_agrees_with_skip_type() {
         "impl A",
         "Fn(int) int",
         "weak Node",
+        "crate.a.Point",
+        "crate.this.Point",
+        "extern.serde.Serialize",
     ] {
         let starts = with(ty, |c| crate::starts_type(c.kind()));
         assert!(starts, "starts_type must accept `{ty}`");

@@ -25,7 +25,9 @@ pub(crate) fn starts_type(kind: &TokenKind) -> bool {
                     | Symbol::SquareOpen
                     | Symbol::Question
             )
-            | TokenKind::Keyword(Keyword::Dyn | Keyword::Impl | Keyword::Async)
+            | TokenKind::Keyword(
+                Keyword::Dyn | Keyword::Impl | Keyword::Async | Keyword::Crate | Keyword::Extern
+            )
     )
 }
 
@@ -60,6 +62,7 @@ fn parse_type<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
         TokenKind::Ident(_) if at_weak_type(parser) => weak_type(parser),
         TokenKind::Ident(_) if at_function_type(parser) => function_type(parser, Asyncness::Sync),
         TokenKind::Keyword(Keyword::Async) => async_function_type(parser),
+        TokenKind::Keyword(Keyword::Crate | Keyword::Extern) => rooted_type(parser),
         TokenKind::Ident(ident) => {
             parser.cursor().bump();
             named_type(parser, ident)
@@ -120,6 +123,29 @@ fn named_type<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
     let named = named(parser, name)?;
     let named = named.at(span_from(parser, start));
     view_use(parser, named)
+}
+
+/// `crate.a.T`, `crate.this.T` or `extern.name.T` (GRAMMAR 5.43), at the root. The root stays part of the name:
+/// it is a keyword, so no package or type can be mistaken for it.
+#[inline(never)]
+fn rooted_type<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
+    parser: &mut P,
+) -> AbortResult<TypeNodeKind> {
+    let root = parser.cursor().bump();
+    let mut name = String::from(match root.kind {
+        TokenKind::Keyword(Keyword::Crate) => "crate",
+        _ => "extern",
+    });
+    expect_symbol(parser.cursor(), Symbol::Dot)?;
+    if name == "crate" && parser.cursor().eat(&TokenKind::Keyword(Keyword::This)) {
+        name.push_str(".this");
+        expect_symbol(parser.cursor(), Symbol::Dot)?;
+    }
+    let first = expect_ident(parser.cursor())?;
+    let joined = format!("{name}.{}", first.as_str());
+    let span = root.span.combine(first.span);
+    let name = Ident::new(parser.cursor().factory_mut(), &joined, span);
+    named_type(parser, name)
 }
 
 /// `Fn(`, `FnMut(` or `FnOnce(` with the `(` touching the name: a function type (GRAMMAR 3.2).
