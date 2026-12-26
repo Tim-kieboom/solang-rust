@@ -194,7 +194,7 @@ neither is `it` in its `else`; `ZeroLimit` is seen for a `0` that is written the
 ### Clearer faults (before slice 4)
 
 The goal: a fault says as much as Rust's. Steps 1 to 3 come before slice 4, so that its many new faults are written in the new form once;
-step 4 follows straight after, 5 to 7 can go alongside other work. One commit per step. Step 1, the fault model, is built (TODO-DONE.md).
+step 4 follows straight after, 5 to 7 can go alongside other work. One commit per step. Steps 1 and 2, the fault model and the facts in the messages, are built (TODO-DONE.md).
 
 What a fault should look like (the layout is an example, the content is what counts):
 
@@ -216,9 +216,6 @@ Error[BorrowConflict]: `xs` is changed while it is borrowed
     │              ----- the borrow is used later here
 ```
 
-- [ ] **2. The facts in the messages:** `MismatchedTypes` with the expected and the found type in sol syntax, and what asked for it (the
-  parameter, the declared type, the result); `BoundNotMet` with the type and where the bound is written; `UnknownItem` with the type that was
-  searched; `AssignToImmutable` with the name and its declaration. Then the other kinds that carry nothing, stage by stage.
 - [ ] **3. The smallest span:** `p.sclae()` marks `sclae`, `take(name)` marks `name`, a bound that is not met marks the name of the function.
 - [ ] **4. The story of a borrow:** `UseAfterMove` shows where the value moved and that its type is not `AutoCopy`; `BorrowConflict` and
   `MoveWhileBorrowed` show where the borrow starts and where it is used later; `BorrowOutlivesValue` and `LifetimeMismatch` show the borrow,

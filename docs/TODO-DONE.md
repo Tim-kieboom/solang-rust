@@ -5,6 +5,9 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 ## Implementation
 
 ### Clearer faults
+- 2026-12-26 `011caac` `786c68e` 2. The facts in the messages: typeck and borrowck faults say the types and names they are about, and label the
+  parameter, field, return type, declaration, bound or other impl. Not covered: a mismatch from a cast, a pattern, a written type argument or
+  an operator says no asker; `CannotInfer`, `FloatToInt`, the lifetime and view faults and those of lowering are as before.
 - 2026-12-26 `ac90d4a` `664784c` 1. The fault model: labelled places (also in another file), notes and fixes marked safe or suggested;
   the name in the header; tests of the whole text of a fault. `DuplicateItem` is the first to label a second place.
 
