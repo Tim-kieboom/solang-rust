@@ -145,6 +145,8 @@ fn reexports(map: &DefMap, package: PackageIndex) -> impl Iterator<Item = &Impor
 
 pub(crate) struct Lookup<'crates> {
     crates: &'crates Crates,
+    /// the imports of the bodies around the code that looks, which count before those of its file
+    block_imports: Vec<&'crates ImportRecord>,
     /// The (package, slot, name) lookups in progress, to notice one that comes back to itself.
     stack: Vec<Key>,
     visits: usize,
@@ -154,9 +156,31 @@ impl<'crates> Lookup<'crates> {
     pub(crate) fn new(crates: &'crates Crates) -> Self {
         Self {
             crates,
+            block_imports: vec![],
             stack: vec![],
             visits: 0,
         }
+    }
+
+    pub(crate) fn with_block_imports(self, block_imports: Vec<&'crates ImportRecord>) -> Self {
+        Self {
+            block_imports,
+            ..self
+        }
+    }
+
+    /// The imports that bind names for `from`: those of the bodies it is in, then those of its file.
+    fn imports_for(&self, from: &Viewer) -> Vec<&'crates ImportRecord> {
+        let Some(map) = self.crates.get(from.krate) else {
+            return vec![];
+        };
+        let in_file =
+            |record: &&ImportRecord| record.file() == from.file && record.package() == from.package;
+        // the innermost block was entered last, and wins
+        let around = self.block_imports.iter().rev().copied().filter(in_file);
+        around
+            .chain(map.imports_in(from.package).filter(in_file))
+            .collect()
     }
 
     /// How many packages a glob search looked into so far, for the tests.
@@ -185,12 +209,9 @@ impl<'crates> Lookup<'crates> {
             return Ok(Some(Res::Definition(*id)));
         }
 
-        let records = || {
-            map.imports_in(from.package)
-                .filter(|record| record.file() == from.file)
-        };
+        let records = self.imports_for(from);
 
-        for record in records() {
+        for record in &records {
             for binding in explicit_bindings(record.import()) {
                 if &*binding.bound.str == name
                     && let Some(res) = self.bind(from, record, &binding, slot)?
@@ -201,7 +222,7 @@ impl<'crates> Lookup<'crates> {
         }
 
         let mut through_globs: Vec<Res> = vec![];
-        for record in records() {
+        for record in &records {
             if !matches!(record.import().target, ImportTarget::Glob) {
                 continue;
             }
@@ -240,18 +261,11 @@ impl<'crates> Lookup<'crates> {
     /// a type of the prelude (GRAMMAR 4.1). Prelude functions may be hidden. An import that is broken is
     /// reported where imports are checked.
     pub(crate) fn hides_item(&mut self, from: &Viewer, name: &str, span: Span) -> bool {
-        let Some(map) = self.crates.get(from.krate) else {
-            return false;
-        };
-
-        let imported = map
-            .imports_in(from.package)
-            .filter(|record| record.file() == from.file)
-            .any(|record| {
-                explicit_bindings(record.import())
-                    .iter()
-                    .any(|binding| &*binding.bound.str == name)
-            });
+        let imported = self.imports_for(from).iter().any(|record| {
+            explicit_bindings(record.import())
+                .iter()
+                .any(|binding| &*binding.bound.str == name)
+        });
         if imported {
             return true;
         }
@@ -640,6 +654,30 @@ impl<'crates> Lookup<'crates> {
             return Err(fault(kind, record.import().span));
         };
         Ok((map, package))
+    }
+
+    /// Every fault of `records`, the imports of a body, and the names they bind that the package already has.
+    pub(crate) fn check_block_imports(
+        &mut self,
+        from: &Viewer,
+        records: &[&'crates ImportRecord],
+    ) -> (Vec<ResolveFault>, Vec<Ident>) {
+        let mut faults = Vec::new();
+        let mut bound = Vec::new();
+        for record in records {
+            if matches!(record.import().target, ImportTarget::Glob) {
+                faults.extend(self.glob_target(from, record).err());
+                continue;
+            }
+            for binding in explicit_bindings(record.import()) {
+                let failed = Slot::ALL
+                    .into_iter()
+                    .find_map(|slot| self.bind(from, record, &binding, slot).err());
+                faults.extend(failed);
+                bound.push(binding.bound.clone());
+            }
+        }
+        (faults, bound)
     }
 
     /// Resolves every explicit binding (in each slot) and glob of the imports of `krate` once.

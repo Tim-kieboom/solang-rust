@@ -145,7 +145,7 @@ where
     }
 
     /// Whether the name of the trait means the trait where `from` is written.
-    fn in_scope(&self, from: DefId, r#trait: DefId) -> bool {
+    fn in_scope(&self, from: DefId, at: Span, r#trait: DefId) -> bool {
         let (Some(from), Some(found)) = (self.definition(from), self.definition(r#trait)) else {
             return false;
         };
@@ -154,12 +154,14 @@ where
             package: from.package(),
             file: from.file(),
         };
-        let looked_up = Resolver::new(self.program.crates).lookup_name(
-            &viewer,
-            Slot::Type,
-            found.name(),
-            from.span(),
-        );
+        let mut resolver = Resolver::new(self.program.crates);
+        // a trait that a body imports is in scope there
+        if let Some(map) = self.program.crates.get(viewer.krate) {
+            for record in map.imports_around(at) {
+                resolver.enter_block(std::slice::from_ref(record));
+            }
+        }
+        let looked_up = resolver.lookup_name(&viewer, Slot::Type, found.name(), from.span());
         matches!(looked_up, Ok(Some(Res::Definition(def))) if def == r#trait)
     }
 
@@ -448,6 +450,7 @@ where
     pub(crate) fn trait_methods(
         &mut self,
         from: DefId,
+        at: Span,
         receiver: TypeId,
         name: &str,
     ) -> Vec<DefId> {
@@ -460,7 +463,7 @@ where
                 let Some((r#trait, declaration)) = self.trait_of(written) else {
                     continue;
                 };
-                if found.iter().any(|(it, _)| *it == r#trait) || !self.in_scope(from, r#trait) {
+                if found.iter().any(|(it, _)| *it == r#trait) || !self.in_scope(from, at, r#trait) {
                     continue;
                 }
                 let method = self

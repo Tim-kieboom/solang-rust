@@ -188,7 +188,7 @@ where
             // a method of the type comes before one of a trait (GRAMMAR 5.26)
             match *self
                 .checker
-                .trait_methods(self.def, receiver, name.as_str())
+                .trait_methods(self.def, span, receiver, name.as_str())
             {
                 [] => (),
                 [method] => return Some(method),

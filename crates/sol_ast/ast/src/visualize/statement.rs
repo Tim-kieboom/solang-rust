@@ -12,6 +12,14 @@ impl Visualize<Visualizer<'_>> for Statement {
         match &self.kind {
             // imports are printed from `File::imports`
             StatementKind::Import => (),
+            StatementKind::BodyImport(imports) => {
+                for (index, import) in imports.iter().enumerate() {
+                    if index != 0 {
+                        v.newline();
+                    }
+                    import.visualize(v);
+                }
+            }
             StatementKind::Expression {
                 value,
                 ends_semicolon,

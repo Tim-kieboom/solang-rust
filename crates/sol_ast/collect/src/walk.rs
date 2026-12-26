@@ -152,6 +152,7 @@ impl Walker<'_> {
             }
             // imports are in `File::imports`; the rest cannot stand in a package
             StatementKind::Import
+            | StatementKind::BodyImport(_)
             | StatementKind::Expression { .. }
             | StatementKind::Assign { .. }
             | StatementKind::Return { .. } => {}
@@ -259,6 +260,13 @@ impl Walker<'_> {
                 match &statement.kind {
                     // a nested function is an item of the body around it, which lowering knows
                     StatementKind::Function(id) => self.function(*id, at, Some(block)),
+                    StatementKind::BodyImport(imports) => {
+                        for import in imports.iter() {
+                            let import = import.clone();
+                            self.builder
+                                .add_block_import(block, body.span, package, file, import);
+                        }
+                    }
                     kind => self.type_statement(kind, at, Some(block)),
                 }
             }

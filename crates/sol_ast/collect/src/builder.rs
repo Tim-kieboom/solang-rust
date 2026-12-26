@@ -7,7 +7,7 @@ use std::{
 use ast::{BodyId, CrateId, Import, ImportRoot, ImportTarget, TypeNode};
 use utils::{
     collections::{shared_str::SharedStr, vec_map::VecMap},
-    span::FileId,
+    span::{FileId, Span},
 };
 use vocab::Ident;
 
@@ -44,6 +44,7 @@ impl DefMapBuilder {
                 aliases: HashMap::new(),
                 impl_targets: HashMap::new(),
                 locals: HashMap::new(),
+                block_imports: HashMap::new(),
                 nested: HashMap::new(),
             },
             path_counts: HashMap::new(),
@@ -189,6 +190,27 @@ impl DefMapBuilder {
         self.map.impls.push(id);
         self.map.impl_targets.insert(id, target);
         id
+    }
+
+    /// An import written in the body `block`, which spans `span`.
+    pub fn add_block_import(
+        &mut self,
+        block: BodyId,
+        span: Span,
+        package: PackageIndex,
+        file: FileId,
+        import: Import,
+    ) {
+        let (_, imports) = self
+            .map
+            .block_imports
+            .entry(block)
+            .or_insert_with(|| (span, Vec::new()));
+        imports.push(ImportRecord {
+            package,
+            file,
+            import,
+        });
     }
 
     pub fn add_import(&mut self, package: PackageIndex, file: FileId, import: Import) {

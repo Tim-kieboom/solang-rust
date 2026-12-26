@@ -1,7 +1,8 @@
 use ast::CrateId;
-use collect::{DefId, DefKind, DefMap, Namespace, PackageIndex, Viewer};
+use collect::{DefId, DefKind, DefMap, ImportRecord, Namespace, PackageIndex, Viewer};
 use faults::Faultable;
 use utils::{collections::shared_str::SharedStr, span::Span};
+use vocab::Ident;
 
 use crate::scope::{Ask, Edge, Found, Lookup};
 use crate::{Attached, Crates, ImportResolution, Owner, Res, ResolveFault, ResolveFaultKind, Slot};
@@ -44,11 +45,13 @@ pub struct ResolvedPath {
 }
 
 /// Looks names up in the [`DefMap`]s of the crates.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct Resolver<'a> {
     pub(crate) crates: &'a Crates,
     /// The members the current crate attached to types of other packages, see [`Resolver::attach_members`].
     attached: Option<&'a Attached>,
+    /// see [`Resolver::enter_block`]
+    block_imports: Vec<&'a ImportRecord>,
 }
 
 impl<'a> Resolver<'a> {
@@ -56,6 +59,7 @@ impl<'a> Resolver<'a> {
         Self {
             crates,
             attached: None,
+            block_imports: Vec::new(),
         }
     }
 
@@ -68,6 +72,32 @@ impl<'a> Resolver<'a> {
         }
     }
 
+    /// Looks up with the imports of a body as well (GRAMMAR 4.5), until [`Resolver::leave_block`] is told how
+    /// many this added.
+    pub fn enter_block(&mut self, imports: &'a [ImportRecord]) -> usize {
+        self.block_imports.extend(imports);
+        imports.len()
+    }
+
+    pub fn leave_block(&mut self, added: usize) {
+        let kept = self.block_imports.len().saturating_sub(added);
+        self.block_imports.truncate(kept);
+    }
+
+    /// The faults of the imports of a body, and the names they bind.
+    pub fn check_block_imports(
+        &self,
+        from: &Viewer,
+        imports: &'a [ImportRecord],
+    ) -> (Vec<ResolveFault>, Vec<Ident>) {
+        let records: Vec<_> = imports.iter().collect();
+        self.lookup().check_block_imports(from, &records)
+    }
+
+    fn lookup(&self) -> Lookup<'a> {
+        Lookup::new(self.crates).with_block_imports(self.block_imports.clone())
+    }
+
     /// What `name` means in the file of `from`: an item of its package, an import, then the prelude. `None` when
     /// nothing binds it. `span` is where the name is used. Imports are resolved on the way, so a broken import
     /// that binds this name is a fault.
@@ -78,16 +108,17 @@ impl<'a> Resolver<'a> {
         name: &str,
         span: Span,
     ) -> Result<Option<Res>, ResolveFault> {
-        Lookup::new(self.crates).scope(from, slot, name, span)
+        self.lookup().scope(from, slot, name, span)
     }
 
     /// Whether a local called `name` in the file of `from` would hide an item (GRAMMAR 4.1).
     pub fn hides_item(&self, from: &Viewer, name: &str, span: Span) -> bool {
-        Lookup::new(self.crates).hides_item(from, name, span)
+        self.lookup().hides_item(from, name, span)
     }
 
     /// Whether an item declared inside a body may not be called `name`, which would hide an item (GRAMMAR 4.5).
     pub fn hides_any_item(&self, from: &Viewer, name: &str, span: Span) -> bool {
+        // what a block around imports may be hidden by an item
         Lookup::new(self.crates).hides_any_item(from, name, span)
     }
 
@@ -127,7 +158,7 @@ impl<'a> Resolver<'a> {
         path: &RawPath,
         last: Namespace,
     ) -> Result<ResolvedPath, ResolveFault> {
-        let mut lookup = Lookup::new(self.crates);
+        let mut lookup = self.lookup();
         let current = self.crates.get(from.krate).ok_or_else(|| {
             fault(
                 ResolveFaultKind::UnknownCrate {

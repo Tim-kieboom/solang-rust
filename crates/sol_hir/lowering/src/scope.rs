@@ -1,6 +1,6 @@
 //! The locals, captures and jump targets of the bodies being lowered.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use ast::Mutable;
 use collect::DefId;
@@ -33,6 +33,8 @@ struct Scope {
     functions: HashMap<SharedStr, BodyId>,
     /// the types declared in the block, likewise
     types: HashMap<SharedStr, DefId>,
+    /// the names the imports of the block bind; the resolver knows what they mean
+    imports: HashSet<SharedStr>,
 }
 
 /// What an item in a body sees of the blocks around it (GRAMMAR 4.5), by name.
@@ -137,6 +139,7 @@ impl Lowerer<'_, '_> {
     pub(crate) fn bind(&mut self, name: &SharedStr, local: LocalId, span: Span) {
         let scope = self.top().scopes.last_mut().expect("a scope");
         let repeated = scope.locals.insert(name.clone(), local).is_some()
+            || scope.imports.contains(name)
             || scope.functions.contains_key(name)
             || scope.types.contains_key(name);
         self.check_shadowing(repeated, name, span);
@@ -152,21 +155,28 @@ impl Lowerer<'_, '_> {
     pub(crate) fn bind_function(&mut self, name: &SharedStr, id: BodyId, span: Span) {
         let scope = self.top().scopes.last_mut().expect("a scope");
         let repeated = scope.functions.insert(name.clone(), id).is_some()
+            || scope.imports.contains(name)
             || scope.locals.contains_key(name)
             || scope.types.contains_key(name);
         // an item in a body hides more than a local does (GRAMMAR 4.5)
-        let taken = repeated || self.cx.resolver.hides_any_item(&self.viewer, name, span);
-        self.check_shadowing(taken, name, span);
+        self.check_item_shadowing(repeated, name, span);
     }
 
     /// Makes `name` mean the type `def` of the current block.
     pub(crate) fn bind_type(&mut self, name: &SharedStr, def: DefId, span: Span) {
         let scope = self.top().scopes.last_mut().expect("a scope");
         let repeated = scope.types.insert(name.clone(), def).is_some()
+            || scope.imports.contains(name)
             || scope.locals.contains_key(name)
             || scope.functions.contains_key(name);
-        let taken = repeated || self.cx.resolver.hides_any_item(&self.viewer, name, span);
-        self.check_shadowing(taken, name, span);
+        self.check_item_shadowing(repeated, name, span);
+    }
+
+    /// Takes `name`, which an import of the current block binds.
+    pub(crate) fn bind_import(&mut self, name: &SharedStr, span: Span) {
+        let scope = self.top().scopes.last_mut().expect("a scope");
+        let repeated = !scope.imports.insert(name.clone());
+        self.check_item_shadowing(repeated, name, span);
     }
 
     /// The type declared in a body that `name` means here.
@@ -176,14 +186,20 @@ impl Lowerer<'_, '_> {
             .iter()
             .rev()
             .flat_map(|state| state.scopes.iter().rev());
-        let found = scopes.find_map(|scope| scope.types.get(name)).copied();
-        found.or_else(|| self.ambient.get(name)?.r#type)
+        // an import of a block hides what the blocks around it declare
+        match scopes.find(|scope| scope.types.contains_key(name) || scope.imports.contains(name)) {
+            Some(scope) => scope.types.get(name).copied(),
+            None => self.ambient.get(name)?.r#type,
+        }
     }
 
     /// What an item written here sees.
     pub(crate) fn visible(&self) -> Ambient {
         let mut visible = self.ambient.clone();
         for scope in self.stack.iter().flat_map(|state| state.scopes.iter()) {
+            for name in &scope.imports {
+                visible.remove(name);
+            }
             for name in scope.locals.keys() {
                 visible.entry(name.clone()).or_default().local = true;
             }
@@ -212,6 +228,15 @@ impl Lowerer<'_, '_> {
     }
 
     /// A new name may not be that of its own scope (`repeated`) or hide an item (GRAMMAR 4.1).
+    /// An item or import of a body hides more than a local does, but what an enclosing block declares or
+    /// imports it may hide (GRAMMAR 4.5).
+    fn check_item_shadowing(&mut self, repeated: bool, name: &str, span: Span) {
+        if repeated || self.cx.resolver.hides_any_item(&self.viewer, name, span) {
+            self.cx
+                .fault_once(LowerFaultKind::ShadowedName { name: name.into() }, span);
+        }
+    }
+
     fn check_shadowing(&mut self, repeated: bool, name: &str, span: Span) {
         if name == "_" {
             return;

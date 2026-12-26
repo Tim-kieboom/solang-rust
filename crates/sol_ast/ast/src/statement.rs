@@ -20,6 +20,8 @@ pub type Statement = Spanned<StatementKind>;
 pub enum StatementKind {
     //import data is in File
     Import,
+    /// an `import` in a body, which holds its own data
+    BodyImport(Arr<crate::Import>),
     Expression {
         value: ExpressionId,
         ends_semicolon: bool,
@@ -352,7 +354,7 @@ define_str_enum! {
 impl StatementKind {
     pub fn to_tag(&self) -> StatementTag {
         match self {
-            StatementKind::Import => StatementTag::Import,
+            StatementKind::Import | StatementKind::BodyImport(_) => StatementTag::Import,
             StatementKind::Declare(_) => StatementTag::Declare,
             StatementKind::Function(_) => StatementTag::Function,
             StatementKind::Assign { .. } => StatementTag::Assign,

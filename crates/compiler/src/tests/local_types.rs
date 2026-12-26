@@ -1,13 +1,13 @@
 //! Types, methods and impls declared inside a body (GRAMMAR 4.5), lowered, typed and run.
 
 use faults::Faultable;
-use interpreter::Value;
+use interpreter::{RunError, Value};
 use lowering::LowerFaultTag;
 
-use super::interpreter::returns;
+use super::interpreter::{returns, run_f};
 use super::lower::lowered;
-use super::typeck_items::{compiled, typed_bodies};
-use crate::CompileFault;
+use super::typeck_items::{compiled, compiled_for, typed_bodies};
+use crate::{CompileFault, Target};
 
 fn lower_faults(source: &str) -> Vec<LowerFaultTag> {
     let (compiler, _) = compiled(source);
@@ -180,4 +180,136 @@ fn a_type_of_a_body_is_printed_in_it() {
     let declared = text.find("struct S(x int)").expect("the struct");
     let used = text.find("s := ").expect("the use");
     assert!(body < declared && declared < used, "{text}");
+}
+
+#[test]
+fn an_alias_of_a_body_names_a_type_of_the_body() {
+    returns(
+        "f() int {\n    struct S(x int)\n    type Many := S\n    get(m &Many) int => m.x\n    get(&S(x: 3))\n}",
+        Value::Int(3),
+    );
+}
+
+const UTIL: (&str, &str) = (
+    "<crate>/src/util/util.sol",
+    "pub double(x int) int => x * 2\npub same(x int) int => x\npub struct Pair(pub a int, pub b int)\npub trait Twice { twice(&this) int }\nint::impl Twice { twice(&this) int => *this * 2 }\n",
+);
+
+/// What `f` of `main`, beside the package `util`, returns.
+fn run_with_util(main: &str) -> Result<Value, RunError> {
+    let files = [("<crate>/src/lib.sol", main), UTIL];
+    let (compiler, krate) = compiled_for(Target::default(), &files);
+    let messages: Vec<_> = compiler.faults().iter().map(|it| it.message()).collect();
+    assert!(messages.is_empty(), "{messages:?}\n{main}");
+    run_f(&compiler, krate, Target::default())
+}
+
+#[track_caller]
+fn faults_with_util(main: &str) -> Vec<LowerFaultTag> {
+    let files = [("<crate>/src/lib.sol", main), UTIL];
+    let (compiler, _) = compiled_for(Target::default(), &files);
+    compiler
+        .faults()
+        .iter()
+        .filter_map(|fault| match fault {
+            CompileFault::Lower(fault) => Some(fault.kind().tag()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn an_import_of_a_body_binds_its_names_in_the_block() {
+    for main in [
+        "f() int {\n    import crate.util.{double}\n    double(21)\n}",
+        "f() int {\n    a := double(21)\n    import crate.util.{double}\n    a\n}",
+        "f() int {\n    import crate.util\n    util.double(21)\n}",
+        "f() int {\n    import crate.util.*\n    p := Pair(a: 40, b: 2)\n    p.a + p.b\n}",
+        "f() int {\n    import crate.util.{double as two}\n    g() int => two(21)\n    g()\n}",
+        "f() int {\n    import crate.util.{Pair}\n    struct S(p Pair)::{ sum(&this) int => this.p.a + this.p.b }\n    S(p: Pair(a: 40, b: 2)).sum()\n}",
+        "f() int {\n    import crate.util.{Twice}\n    n := 21\n    n.twice()\n}",
+    ] {
+        assert_eq!(run_with_util(main), Ok(Value::Int(42)), "{main}");
+    }
+}
+
+#[test]
+fn an_import_of_a_body_binds_nothing_outside_it() {
+    assert_eq!(
+        faults_with_util(
+            "f() {\n    {\n        import crate.util.{double}\n    }\n    double(1)\n}"
+        ),
+        [LowerFaultTag::UnknownName]
+    );
+    assert_eq!(
+        faults_with_util("f() {\n    import crate.util.{double}\n}\ng() { double(1) }"),
+        [LowerFaultTag::UnknownName]
+    );
+}
+
+#[test]
+fn an_import_of_a_body_that_names_nothing_is_a_fault() {
+    assert_eq!(
+        faults_with_util("f() {\n    import crate.util.{missing}\n}"),
+        [LowerFaultTag::Resolve]
+    );
+}
+
+#[test]
+fn an_import_of_a_body_shares_no_name_with_the_package_or_its_scope() {
+    for main in [
+        "g() {}\nf() {\n    import crate.util.{double as g}\n}",
+        "f() {\n    import crate.util.{double}\n    double := 1\n}",
+    ] {
+        assert_eq!(
+            faults_with_util(main),
+            [LowerFaultTag::ShadowedName],
+            "{main}"
+        );
+    }
+}
+
+#[test]
+fn a_trait_of_a_body_import_is_in_scope_only_there() {
+    let files = [
+        (
+            "<crate>/src/lib.sol",
+            "f() {\n    {\n        import crate.util.{Twice}\n    }\n    n := 1\n    n.twice()\n}",
+        ),
+        UTIL,
+    ];
+    let (compiler, _) = compiled_for(Target::default(), &files);
+
+    assert!(
+        compiler
+            .faults()
+            .iter()
+            .any(|fault| matches!(fault, CompileFault::Type(_))),
+    );
+}
+
+#[test]
+fn what_an_inner_block_imports_or_declares_hides_the_outer_one() {
+    for main in [
+        "f() int {\n    import crate.util.{double as g}\n    {\n        import crate.util.{same as g}\n        g(42)\n    }\n}",
+        "f() int {\n    import crate.util.{Pair}\n    {\n        struct Pair(x int)\n        Pair(x: 42).x\n    }\n}",
+        "f() int {\n    struct Pair(x int)\n    {\n        import crate.util.{Pair}\n        p := Pair(a: 40, b: 2)\n        p.a + p.b\n    }\n}",
+    ] {
+        assert_eq!(run_with_util(main), Ok(Value::Int(42)), "{main}");
+    }
+}
+
+#[test]
+fn a_name_imported_in_a_body_is_taken_in_its_scope() {
+    for main in [
+        "f() {\n    import crate.util.{double as g}\n    import crate.util.{same as g}\n}",
+        "f() {\n    import crate.util.{Pair}\n    struct Pair(x int)\n}",
+        "import crate.util.{double}\nf() {\n    import crate.util.{same as double}\n}",
+    ] {
+        assert_eq!(
+            faults_with_util(main),
+            [LowerFaultTag::ShadowedName],
+            "{main}"
+        );
+    }
 }

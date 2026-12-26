@@ -31,7 +31,11 @@ pub(super) fn run_for(pointer_width: PointerWidth, source: &str) -> Result<Value
 }
 
 /// Runs the function `f` of `krate`, which may call into every other crate.
-fn run_f(compiler: &Compiler, krate: CrateId, target: Target) -> Result<Value, RunError> {
+pub(super) fn run_f(
+    compiler: &Compiler,
+    krate: CrateId,
+    target: Target,
+) -> Result<Value, RunError> {
     let data = compiler.crate_data(krate).expect("compiled");
     let function = data
         .thir()

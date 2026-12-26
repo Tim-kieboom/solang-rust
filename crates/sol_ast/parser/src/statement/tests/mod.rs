@@ -360,7 +360,6 @@ fn items_that_belong_at_the_top_level_are_faults_in_a_body() {
     for (source, tag) in [
         ("{ trait T {} }", FaultTag::TopLevelKeywordInBody),
         ("{ extern \"C\" { f() } }", FaultTag::TopLevelKeywordInBody),
-        ("{ import crate.a }", FaultTag::TopLevelKeywordInBody),
     ] {
         let outcome = parse_block(source);
         assert_eq!(outcome.faults, [tag], "{source}");
@@ -379,6 +378,8 @@ fn types_and_blocks_stand_in_a_body() {
         "{ struct S(a int)::{ get(&this) int => 1 } }",
         "{ S::{ get(&this) int => 1 }\n struct S(a int) }",
         "{ struct S(a int)\n S::impl AutoCopy {}\n x := 1 }",
+        "{ import crate.a }",
+        "{ import (\n crate.a\n crate.b.*\n )\n x := 1 }",
     ] {
         ok_block(source);
     }
@@ -391,6 +392,7 @@ fn an_item_in_a_body_and_its_members_have_no_visibility() {
         "{ pub struct S(a int) }",
         "{ pub(crate) enum E (A) }",
         "{ pub type Id := int }",
+        "{ pub import crate.a }",
         "{ struct S(pub a int) }",
         "{ struct S(a int)::{ pub get(&this) int => 1 } }",
     ] {

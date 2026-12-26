@@ -17,7 +17,7 @@ use tokenizer::token::{Ident, TokenKind, keyword::Keyword, symbol::Symbol};
 use utils::{collections::array::Arr, span::Span};
 
 use crate::item::{
-    FunctionScope, enum_declaration, function, leading_attributes, method_block,
+    FunctionScope, enum_declaration, function, import, leading_attributes, method_block,
     struct_declaration, type_declaration, visibility,
 };
 use crate::{
@@ -88,6 +88,9 @@ fn statements_of_one<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
             parser.nested(|parser| type_declaration(parser, statements))
         }
         StatementStart::MethodBlock => parser.nested(|parser| method_block(parser, statements)),
+        StatementStart::Keyword(Keyword::Import) => {
+            return body_import(parser, statements, written);
+        }
         _ => {
             let id = statement(parser)?;
             statements.push(id);
@@ -106,6 +109,34 @@ fn statements_of_one<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
             Ok(())
         }
     }
+}
+
+/// `import` in a body: one statement, whose names are bound in the block (GRAMMAR 4.5).
+fn body_import<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
+    parser: &mut P,
+    statements: &mut Vec<StatementId>,
+    written: Vec<ast::Attribute>,
+) -> AbortResult {
+    let start = parser.cursor().span();
+    let mut imports = Vec::new();
+    let result = import(parser, &mut imports);
+    let span = match parser.cursor().prev_span() {
+        Some(end) => start.combine(end),
+        None => start,
+    };
+
+    for import in &mut imports {
+        if import.visibility != Visibility::default() {
+            let what = "an import in a body";
+            let kind = FaultKind::VisibilityNotAllowed(what.into());
+            let _ = fault_at(parser.cursor(), kind, import.span);
+        }
+        // an `import` is not one node: each import it makes carries the attributes
+        import.attributes = Arr::from_vec(written.clone());
+    }
+    let kind = StatementKind::BodyImport(Arr::from_vec(imports));
+    statements.push(parser.alloc_statement(Spanned::new(kind, span)));
+    result
 }
 
 fn attach<'source, 'sinks, P: StatementHost<'source, 'sinks>>(

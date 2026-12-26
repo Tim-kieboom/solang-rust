@@ -107,7 +107,7 @@ impl<'source, 'sinks> Host<'source, 'sinks> {
                 )
             }
             StatementKind::Function(id) => self.show_function(*id),
-            StatementKind::Import => "(import)".to_string(),
+            StatementKind::Import | StatementKind::BodyImport(_) => "(import)".to_string(),
             StatementKind::Struct(node) => {
                 let generics: Vec<_> = node
                     .generics

@@ -41,6 +41,7 @@ impl Lowerer<'_, '_> {
             ids = rest;
         }
 
+        let imports = self.enter_imports(id);
         self.hoist_types(id, &body.statements);
         let hoisted = self.hoist(&body.statements);
         let statements: Vec<_> = ids
@@ -48,6 +49,8 @@ impl Lowerer<'_, '_> {
             .filter_map(|statement| self.statement(*statement, id, &hoisted))
             .collect();
         let tail = tail.map(|value| self.expression(value));
+
+        self.cx.resolver.leave_block(imports);
 
         self.emit(
             ExpressionKind::Block(Block {
@@ -57,6 +60,26 @@ impl Lowerer<'_, '_> {
             }),
             body.span,
         )
+    }
+
+    /// Brings the imports of a block into its lookups, and reports what is wrong with them (GRAMMAR 4.5).
+    fn enter_imports(&mut self, block: ast::BodyId) -> usize {
+        let map = self.cx.map;
+        let imports = map.block_imports(block);
+        if imports.is_empty() {
+            return 0;
+        }
+
+        let (faults, bound) = self.cx.resolver.check_block_imports(&self.viewer, imports);
+        for fault in faults {
+            self.cx
+                .fault(LowerFaultKind::Resolve(fault.kind), fault.span);
+        }
+        // before the block is entered, so that only what may not be hidden is in the way
+        for name in bound {
+            self.bind_import(&name.str, name.span);
+        }
+        self.cx.resolver.enter_block(imports)
     }
 
     /// Declares the types of a block before anything of it is lowered (GRAMMAR 4.5).
@@ -150,7 +173,7 @@ impl Lowerer<'_, '_> {
         let span = statement.span;
 
         let kind = match &statement.kind {
-            Syntax::Import => return None,
+            Syntax::Import | Syntax::BodyImport(_) => return None,
             Syntax::Expression { value, .. } => StatementKind::Expression(self.expression(*value)),
             Syntax::Declare(declare) => {
                 // the value is read before the names it declares exist: `x := x + 1` reads the old `x`

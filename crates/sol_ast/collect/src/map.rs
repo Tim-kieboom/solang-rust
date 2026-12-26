@@ -9,7 +9,7 @@ use utils::{
         shared_str::SharedStr,
         vec_map::{VecMap, VecMapIndex},
     },
-    span::FileId,
+    span::{FileId, Span},
 };
 
 use crate::{DefId, DefKind, DefPath, Definition, Namespace};
@@ -193,6 +193,8 @@ pub struct DefMap {
     pub(crate) impl_targets: HashMap<DefId, ImplTarget>,
     /// the types declared inside each body, by name: they are in no package (GRAMMAR 4.5)
     pub(crate) locals: HashMap<BodyId, HashMap<SharedStr, Vec<DefId>>>,
+    /// the imports written in each body, with the span of the body
+    pub(crate) block_imports: HashMap<BodyId, (Span, Vec<ImportRecord>)>,
     /// the functions declared inside bodies, added once the bodies are read
     pub(crate) nested: HashMap<DefId, Definition>,
 }
@@ -289,6 +291,34 @@ impl DefMap {
     /// The type that the body `block` itself declares under `name`; of two, which is a fault, the first.
     pub fn local(&self, block: BodyId, name: &str) -> Option<DefId> {
         self.locals.get(&block)?.get(name)?.first().copied()
+    }
+
+    /// The imports the body `block` itself writes.
+    pub fn block_imports(&self, block: BodyId) -> &[ImportRecord] {
+        match self.block_imports.get(&block) {
+            Some((_, imports)) => imports,
+            None => &[],
+        }
+    }
+
+    /// The imports of every body that `at` is in, the outermost body first.
+    pub fn imports_around(&self, at: Span) -> Vec<&ImportRecord> {
+        let start = (at.start.line, at.start.offset);
+        let end = (at.end.line, at.end.offset);
+        let mut around: Vec<_> = self
+            .block_imports
+            .values()
+            .filter(|(body, _)| {
+                body.path == at.path
+                    && (body.start.line, body.start.offset) <= start
+                    && end <= (body.end.line, body.end.offset)
+            })
+            .collect();
+        around.sort_by_key(|(body, _)| (body.start.line, body.start.offset));
+        around
+            .into_iter()
+            .flat_map(|(_, imports)| imports)
+            .collect()
     }
 
     /// Says that `id`, a [`DefId::nested`], is a function called `name`. It sees what the definition around it
