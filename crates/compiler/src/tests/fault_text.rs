@@ -125,13 +125,13 @@ fn an_item_defined_twice_shows_both_places() {
     let shown = shown(&[("<crate>/src/lib.sol", "f() {}\ng() {}\nf() {}\n")]);
 
     let expected = "\
-Error[DuplicateItem] at <crate>/src/lib.sol:3:1 - 7:
+Error[DuplicateItem] at <crate>/src/lib.sol:3:1 - 4:
 the value `f` is defined twice in this package; both can be seen from one file
   1.│ f() {}
-    │ ------ first defined here
+    │ --- first defined here
   2.│ g() {}
   3.│ f() {}
-    │ ^^^^^^
+    │ ^^^
     └────────
 ";
     assert_eq!(shown, [expected]);
@@ -151,15 +151,15 @@ fn a_member_defined_twice_across_packages_shows_the_other_file() {
     ]);
 
     let expected = "\
-Error[DuplicateItem] at <crate>/src/lib.sol:2:1 - 21:
+Error[DuplicateItem] at <crate>/src/lib.sol:2:1 - 18:
 `get` is already a member of this type
   1.│ import crate.util.{Point}
   2.│ Point::get(&this) {}
-    │ ^^^^^^^^^^^^^^^^^^^^
-    ├─ at <crate>/src/util/util.sol:2:1 - 21
+    │ ^^^^^^^^^^^^^^^^^
+    ├─ at <crate>/src/util/util.sol:2:1 - 18
   1.│ pub struct Point()
   2.│ Point::get(&this) {}
-    │ -------------------- first defined here
+    │ ----------------- first defined here
     └───────────────────────────
 ";
     assert_eq!(shown, [expected]);
@@ -540,4 +540,49 @@ Error[BorrowOutlivesValue] at <crate>/src/lib.sol:3:12 - 14:
     └────────────────────
 ";
     assert_eq!(shown, [expected]);
+}
+
+#[test]
+fn a_fault_about_a_function_marks_its_signature_and_not_its_block() {
+    let cases: &[(&str, &[&str])] = &[
+        (
+            "f() int {\n    1\n}\nf() int {\n    2\n}\n",
+            &["DuplicateItem 4:1 f() int"],
+        ),
+        ("f() {}\nf() => print(1)\n", &["DuplicateItem 2:1 f()"]),
+        (
+            "struct P(x int)\nP::x(&this) int {\n    1\n}\n",
+            &["FieldMethodClash 2:1 P::x(&this) int"],
+        ),
+        (
+            "struct P(x int)\ntrait T { g(&this) }\nP::impl T {\n    g(&this, a int) {\n    }\n}\n",
+            &["TraitItemMismatch 4:5 g"],
+        ),
+        (
+            "pub str::shout(&this) int {\n    1\n}\n",
+            &["OrphanMethod 1:1 pub str::shout(&this) int"],
+        ),
+    ];
+    for (source, expected) in cases {
+        assert_eq!(marks(source), *expected, "{source}");
+    }
+}
+
+#[test]
+fn a_method_block_of_an_unknown_type_is_one_fault_at_its_name() {
+    let cases: &[(&str, &[&str])] = &[
+        ("Nope::get() {\n}\n", &["UnresolvedType 1:1 Nope"]),
+        (
+            "Nope::{\n    get(&this) {\n    }\n    set(&mut this) {\n    }\n}\n",
+            &["UnresolvedType 1:1 Nope"],
+        ),
+        // two blocks are two places to fix
+        (
+            "Nope::a() {}\nNope::b() {}\n",
+            &["UnresolvedType 1:1 Nope", "UnresolvedType 2:1 Nope"],
+        ),
+    ];
+    for (source, expected) in cases {
+        assert_eq!(marks(source), *expected, "{source}");
+    }
 }

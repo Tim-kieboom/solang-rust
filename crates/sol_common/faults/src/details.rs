@@ -84,6 +84,12 @@ impl Details {
         self.0.as_ref().map_or(&[], |extra| &extra.labels)
     }
 
+    /// The places the labels mark, to change how much of the source they cover.
+    pub fn label_spans_mut(&mut self) -> impl Iterator<Item = &mut Span> {
+        let labels = self.0.iter_mut().flat_map(|extra| &mut extra.labels);
+        labels.map(|label| &mut label.span)
+    }
+
     pub fn notes(&self) -> &[Box<str>] {
         self.0.as_ref().map_or(&[], |extra| &extra.notes)
     }

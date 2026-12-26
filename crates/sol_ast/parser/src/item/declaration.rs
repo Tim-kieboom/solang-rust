@@ -720,6 +720,7 @@ fn trait_method<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     signature.safety = safety;
     signature.attributes = attributes;
 
+    signature.head = span_since(parser, start);
     let cursor = parser.cursor();
     let body = if cursor.at_symbol(Symbol::CurlyOpen) {
         Some(block(parser)?)

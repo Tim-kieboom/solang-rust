@@ -351,6 +351,13 @@ impl Compiler {
         if name == standard::STANDARD_NAME {
             self.hide_what_is_not_built(reported);
         }
+        let heads = self
+            .ast_context
+            .get_crate(krate)
+            .map(per_body::function_heads);
+        let found = self.faults.split_off(first);
+        self.faults
+            .extend(per_body::shown(found, &heads.unwrap_or_default()));
         self.data.insert(
             krate,
             CrateData {

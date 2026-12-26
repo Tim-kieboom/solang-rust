@@ -157,6 +157,24 @@ impl CompileFault {
         }
     }
 
+    /// Changes what the fault and its labels mark.
+    pub(crate) fn for_each_span(&mut self, mut change: impl FnMut(&mut Span)) {
+        let (span, details) = match self {
+            Self::Driver(fault) => (&mut fault.span, &mut fault.details),
+            Self::Parse(fault) => (&mut fault.span, &mut fault.details),
+            Self::Collect(fault) => (&mut fault.span, &mut fault.details),
+            Self::Resolve(fault) => (&mut fault.span, &mut fault.details),
+            Self::Lower(fault) => (&mut fault.span, &mut fault.details),
+            Self::Type(fault) => (&mut fault.span, &mut fault.details),
+            Self::Layout(fault) => (&mut fault.span, &mut fault.details),
+            Self::Mono(fault) => (&mut fault.span, &mut fault.details),
+            Self::Build(fault) => (&mut fault.span, &mut fault.details),
+            Self::Move(fault) => (&mut fault.span, &mut fault.details),
+        };
+        change(span);
+        details.label_spans_mut().for_each(change);
+    }
+
     /// The message of the fault without its position.
     /// What the fault says besides its message: labels, notes and fixes.
     pub fn details(&self) -> &Details {

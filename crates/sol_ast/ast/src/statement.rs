@@ -99,6 +99,8 @@ pub enum Safety {
 #[derive(Debug, Clone)]
 pub struct InnerFunctionSignature {
     pub span: Span,
+    /// `span` without the body: what a fault about the whole function is shown at.
+    pub head: Span,
     pub attributes: Arr<Attribute>,
     pub name: Ident,
     pub kind: FunctionKind,

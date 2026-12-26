@@ -171,6 +171,7 @@ pub(crate) fn signature_rest<'source, 'sinks, P: StatementHost<'source, 'sinks>>
 
     Ok(InnerFunctionSignature {
         span: start,
+        head: start,
         attributes: Arr::new(),
         lifetimes: Arr::from_vec(lifetimes),
         name,
@@ -678,6 +679,7 @@ pub(crate) fn associated_constant<'source, 'sinks, P: StatementHost<'source, 'si
 
     let signature = InnerFunctionSignature {
         span: span_since(parser, start),
+        head: span_since(parser, start),
         attributes: Arr::new(),
         lifetimes: Arr::new(),
         name,
@@ -729,6 +731,7 @@ fn function_rest<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     let mut signature = signature_rest(parser, visibility, modifier, name, receiver)?;
     signature.asyncness = asyncness;
     signature.safety = safety;
+    signature.head = span_since(parser, start);
     let body = function_body(parser)?;
     finish_statement(parser.cursor())?;
 
@@ -775,12 +778,14 @@ fn cast_rest<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
         return Err(fault_at(parser.cursor(), kind, span));
     }
 
+    let head = span_since(parser, start);
     let body = function_body(parser)?;
     finish_statement(parser.cursor())?;
 
     let span = span_since(parser, start);
     let signature = InnerFunctionSignature {
         span,
+        head,
         attributes: Arr::new(),
         lifetimes: Arr::new(),
         name,

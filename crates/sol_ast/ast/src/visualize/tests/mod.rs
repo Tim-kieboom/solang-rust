@@ -168,6 +168,7 @@ fn function_with_visibility(
             this_bounds: Arr::new(),
             contracts: Arr::new(),
             span: Span::new_error(),
+            head: Span::new_error(),
             attributes: Arr::new(),
             lifetimes: Arr::new(),
             name,

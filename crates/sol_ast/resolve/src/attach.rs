@@ -22,7 +22,7 @@ use collect::{
     DefId, DefKind, DefMap, Definition, Namespace, SegmentKind, UnattachedMember, Viewer,
 };
 use faults::Faultable;
-use utils::collections::shared_str::SharedStr;
+use utils::{collections::shared_str::SharedStr, span::Span};
 use vocab::InternalType;
 
 use crate::{RawPath, Res, ResolveFault, ResolveFaultKind, Resolver, Slot};
@@ -254,13 +254,14 @@ impl<'crates> Resolver<'crates> {
                 own_type: false,
             }),
             TypeNodeKind::Custom(name) | TypeNodeKind::Generic { name, .. } => {
-                self.named_owner(member_krate, definition, home, name, depth)
+                self.named_owner(member_krate, definition, home, (name, receiver.span), depth)
             }
             _ => {
                 // a receiver whose text is unknown must not share an owner with another one
                 let text = receiver_text(definition).ok_or_else(|| {
                     let kind = ResolveFaultKind::UnresolvedType {
                         name: "this receiver".into(),
+                        receiver: Box::new(receiver.span),
                     };
                     ResolveFault::new_error(kind, definition.span())
                 })?;
@@ -278,7 +279,7 @@ impl<'crates> Resolver<'crates> {
         member_krate: CrateId,
         definition: &Definition,
         home: Home<'_>,
-        name: &SharedStr,
+        (name, written): (&SharedStr, Span),
         depth: usize,
     ) -> Result<Receiver, ResolveFault> {
         let viewer = Viewer {
@@ -302,6 +303,7 @@ impl<'crates> Resolver<'crates> {
         let unresolved = || {
             let kind = ResolveFaultKind::UnresolvedType {
                 name: (&**name).into(),
+                receiver: Box::new(written),
             };
             ResolveFault::new_error(kind, definition.span())
         };

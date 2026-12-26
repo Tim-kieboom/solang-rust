@@ -54,25 +54,26 @@ pub(crate) fn without_missing_receivers(mut faults: Vec<CompileFault>) -> Vec<Co
     let missing: Vec<_> = faults
         .iter()
         .filter_map(missing_receiver)
-        .map(|(name, method)| (name.to_owned(), method))
+        .map(|(name, method, receiver)| (name.to_owned(), method, receiver))
         .collect();
     faults.retain(|fault| {
         unknown_name(fault).is_none_or(|(name, at)| {
-            !missing
-                .iter()
-                .any(|(missing, method)| missing == name && holds(*method, at))
+            // said of the receiver itself, which stands outside the methods of a block, or inside one
+            !missing.iter().any(|(missing, method, receiver)| {
+                missing == name && (at == *receiver || holds(*method, at))
+            })
         })
     });
     faults
 }
 
-/// The type an `UnresolvedType` names, and the method it was said of.
-fn missing_receiver(fault: &CompileFault) -> Option<(&str, Span)> {
+/// The type an `UnresolvedType` names, the method it was said of and where the type is written.
+fn missing_receiver(fault: &CompileFault) -> Option<(&str, Span, Span)> {
     let CompileFault::Resolve(fault) = fault else {
         return None;
     };
     match &fault.kind {
-        ResolveFaultKind::UnresolvedType { name } => Some((name, fault.span)),
+        ResolveFaultKind::UnresolvedType { name, receiver } => Some((name, fault.span, **receiver)),
         _ => None,
     }
 }
@@ -96,4 +97,54 @@ fn holds(outer: Span, inner: Span) -> bool {
     outer.path == inner.path
         && at(outer.start) <= at(inner.start)
         && at(inner.start) < at(outer.end)
+}
+
+/// Where each function of `krate` is written: all of it, and without its block.
+pub(crate) fn function_heads(krate: &ast::Crate) -> Vec<(Span, Span)> {
+    let functions = krate.functions().iter();
+    let with_body = functions.map(|(_, function)| &function.signature);
+    let statements = krate.statements().iter();
+    let of_traits = statements.flat_map(|(_, statement)| match &statement.kind {
+        ast::StatementKind::Trait(declaration) => &declaration.methods[..],
+        _ => &[],
+    });
+    with_body
+        .chain(of_traits.map(|method| &method.signature))
+        .map(|signature| (signature.span, signature.head))
+        .collect()
+}
+
+/// `faults` as they are shown, once every stage has spoken: what marks a whole function marks its signature
+/// only, and an unknown type that several methods are added to is told once, at its name.
+pub(crate) fn shown(faults: Vec<CompileFault>, heads: &[(Span, Span)]) -> Vec<CompileFault> {
+    let mut receivers = Vec::new();
+    faults
+        .into_iter()
+        .filter_map(|mut fault| {
+            if let Some(receiver) = receiver(&fault) {
+                if receivers.contains(&receiver) {
+                    return None;
+                }
+                receivers.push(receiver);
+                fault.for_each_span(|span| *span = receiver);
+                return Some(fault);
+            }
+            fault.for_each_span(|span| {
+                if let Some((_, head)) = heads.iter().find(|(whole, _)| whole == span) {
+                    *span = *head;
+                }
+            });
+            Some(fault)
+        })
+        .collect()
+}
+
+fn receiver(fault: &CompileFault) -> Option<Span> {
+    match fault {
+        CompileFault::Resolve(fault) => match fault.kind {
+            ResolveFaultKind::UnresolvedType { ref receiver, .. } => Some(**receiver),
+            _ => None,
+        },
+        _ => None,
+    }
 }

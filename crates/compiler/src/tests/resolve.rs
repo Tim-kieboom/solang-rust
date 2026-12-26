@@ -187,7 +187,7 @@ fn a_method_of_a_type_that_is_not_imported_is_an_unresolved_type() {
     assert_eq!(faults.len(), 1, "{faults:?}");
     assert!(matches!(
         &faults[0].kind,
-        ResolveFaultKind::UnresolvedType { name } if &**name == "Point"
+        ResolveFaultKind::UnresolvedType { name, .. } if &**name == "Point"
     ));
 }
 

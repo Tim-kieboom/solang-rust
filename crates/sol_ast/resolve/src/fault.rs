@@ -29,7 +29,11 @@ define_tagged_enum! {
         )]
         OrphanMethod { receiver: Box<str> },
         #[error("there is no type `{name}` here to add this method to: import it")]
-        UnresolvedType { name: Box<str> },
+        UnresolvedType {
+            name: Box<str>,
+            /// where the type is written: the methods of one block share it
+            receiver: Box<Span>,
+        },
         #[error(
             "`{name}` is also a method of `{receiver}` in the standard library: this one is used here, rename it if you did not mean to replace the standard one"
         )]

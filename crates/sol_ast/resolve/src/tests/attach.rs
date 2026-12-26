@@ -264,7 +264,7 @@ fn a_type_that_is_not_imported_is_unresolved() {
     assert!(attached.attachments().is_empty());
     assert!(matches!(
         &faults[0].kind,
-        ResolveFaultKind::UnresolvedType { name } if &**name == "Point"
+        ResolveFaultKind::UnresolvedType { name, .. } if &**name == "Point"
     ));
 }
 
@@ -286,7 +286,7 @@ fn a_type_that_exists_nowhere_is_unresolved() {
 
     assert!(matches!(
         &faults[0].kind,
-        ResolveFaultKind::UnresolvedType { name } if &**name == "Ghost"
+        ResolveFaultKind::UnresolvedType { name, .. } if &**name == "Ghost"
     ));
 }
 
