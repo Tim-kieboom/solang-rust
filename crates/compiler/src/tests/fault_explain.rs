@@ -52,9 +52,6 @@ fn all_names() -> BTreeSet<String> {
         .collect()
 }
 
-/// A mistake that still gives two faults (docs/TODO.md): the name, and the one that comes with it.
-const ALSO: &[(&str, &str)] = &[("UnresolvedType", "UnknownName")];
-
 /// The names of the faults of an example. `// file: name` starts a file of `src`; without one it is `lib.sol`.
 fn names_of(example: &str) -> Vec<String> {
     let mut file_system = MemoryFileSystem::new();
@@ -130,7 +127,6 @@ fn every_example_gives_what_it_says() {
         if let Some(err) = err {
             let mut found = names_of(err);
             found.retain(|it| it == name || !NOT_BUILT.contains(&it.as_str()));
-            found.retain(|it| !ALSO.contains(&(name, it.as_str())));
             if found.is_empty() || found.iter().any(|it| it != name) {
                 wrong.push(format!("{name} err: {found:?}"));
             }

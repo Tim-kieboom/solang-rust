@@ -312,6 +312,9 @@ impl Compiler {
         let later = self.faults.split_off(read);
         let later = items.untouched(later, &self.faults[first..]);
         self.faults.extend(later);
+        let found = self.faults.split_off(first);
+        self.faults
+            .extend(per_body::without_missing_receivers(found));
         if name != standard::STANDARD_NAME {
             self.check_main(krate, &thir, &parsed, readable);
         }

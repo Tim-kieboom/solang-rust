@@ -99,3 +99,23 @@ fn a_bracket_that_is_not_closed_is_one_fault() {
 
     assert_eq!(faults.len(), 1, "{faults:?}");
 }
+
+#[test]
+fn a_method_of_an_unknown_type_is_one_mistake() {
+    gives("Nope::get() {}\n", &["UnresolvedType 1"]);
+    gives("Nope::get(&this) int => 1\n", &["UnresolvedType 1"]);
+    // said again in its own signature, it is still the one missing type
+    gives("Nope::make(a Nope) {}\n", &["UnresolvedType 1"]);
+}
+
+#[test]
+fn another_unknown_name_next_to_a_method_of_an_unknown_type_still_shows() {
+    gives(
+        "Nope::get(a Other) {}\n",
+        &["UnknownName 1", "UnresolvedType 1"],
+    );
+    gives(
+        "Nope::get() {}\nf(a Nope) {}\n",
+        &["UnresolvedType 1", "UnknownName 2"],
+    );
+}
