@@ -41,13 +41,13 @@ fn a_bad_suffix_is_a_fault() {
 
 #[test]
 fn a_negative_unsigned_suffix_is_a_fault() {
-    assert_fault("f() => -1u8", FaultTag::IntegerOutOfRange);
+    assert_fault("f() => -1u8", FaultTag::LiteralOutOfRange);
 }
 
 #[test]
 fn a_literal_too_big_for_its_suffix_is_a_fault() {
-    assert_fault("f() => 256u8", FaultTag::IntegerOutOfRange);
-    assert_fault("f() => 128i8", FaultTag::IntegerOutOfRange);
+    assert_fault("f() => 256u8", FaultTag::LiteralOutOfRange);
+    assert_fault("f() => 128i8", FaultTag::LiteralOutOfRange);
     assert!(faults_of("f() => -128i8").is_empty());
 }
 

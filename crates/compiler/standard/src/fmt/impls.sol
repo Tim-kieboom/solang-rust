@@ -1,77 +1,143 @@
-// the `Display` of the primitives; `&T` is `Display` when `T` is. `char` and the floats come later.
+// the `Display` and `Debug` of the primitives; `&T` is `Display` when `T` is. `char` and the floats come later, and the
+// `Debug` of `str`, which has to escape.
 
 str::impl Display {
-    fmt(&this, f &mut Formatter) Res<none, FmtError> => f.write(this)
+    fmt(&this, f &mut Formatter&) Res<none, FmtError> => f.write(this)
 }
 
-bool::impl Display {
-    fmt(&this, f &mut Formatter) Res<none, FmtError> => f.write(if *this { "true" } else { "false" })
+bool::{
+    impl Display {
+        fmt(&this, f &mut Formatter&) Res<none, FmtError> => f.write(if *this { "true" } else { "false" })
+    }
+    impl Debug {
+        debug(&this, f &mut Formatter&) Res<none, FmtError> => f.write(if *this { "true" } else { "false" })
+    }
 }
 
-int::impl Display {
-    fmt(&this, f &mut Formatter) Res<none, FmtError> => writeSigned(f, i128.(*this))
+int::{
+    impl Display {
+        fmt(&this, f &mut Formatter&) Res<none, FmtError> => writeSigned(f, i128.(*this))
+    }
+    impl Debug {
+        debug(&this, f &mut Formatter&) Res<none, FmtError> => writeSigned(f, i128.(*this))
+    }
 }
 
-i8::impl Display {
-    fmt(&this, f &mut Formatter) Res<none, FmtError> => writeSigned(f, i128.(*this))
+i8::{
+    impl Display {
+        fmt(&this, f &mut Formatter&) Res<none, FmtError> => writeSigned(f, i128.(*this))
+    }
+    impl Debug {
+        debug(&this, f &mut Formatter&) Res<none, FmtError> => writeSigned(f, i128.(*this))
+    }
 }
 
-i16::impl Display {
-    fmt(&this, f &mut Formatter) Res<none, FmtError> => writeSigned(f, i128.(*this))
+i16::{
+    impl Display {
+        fmt(&this, f &mut Formatter&) Res<none, FmtError> => writeSigned(f, i128.(*this))
+    }
+    impl Debug {
+        debug(&this, f &mut Formatter&) Res<none, FmtError> => writeSigned(f, i128.(*this))
+    }
 }
 
-i32::impl Display {
-    fmt(&this, f &mut Formatter) Res<none, FmtError> => writeSigned(f, i128.(*this))
+i32::{
+    impl Display {
+        fmt(&this, f &mut Formatter&) Res<none, FmtError> => writeSigned(f, i128.(*this))
+    }
+    impl Debug {
+        debug(&this, f &mut Formatter&) Res<none, FmtError> => writeSigned(f, i128.(*this))
+    }
 }
 
-i64::impl Display {
-    fmt(&this, f &mut Formatter) Res<none, FmtError> => writeSigned(f, i128.(*this))
+i64::{
+    impl Display {
+        fmt(&this, f &mut Formatter&) Res<none, FmtError> => writeSigned(f, i128.(*this))
+    }
+    impl Debug {
+        debug(&this, f &mut Formatter&) Res<none, FmtError> => writeSigned(f, i128.(*this))
+    }
 }
 
-i128::impl Display {
-    fmt(&this, f &mut Formatter) Res<none, FmtError> => writeSigned(f, *this)
+i128::{
+    impl Display {
+        fmt(&this, f &mut Formatter&) Res<none, FmtError> => writeSigned(f, *this)
+    }
+    impl Debug {
+        debug(&this, f &mut Formatter&) Res<none, FmtError> => writeSigned(f, *this)
+    }
 }
 
-uint::impl Display {
-    fmt(&this, f &mut Formatter) Res<none, FmtError> => writeUnsigned(f, u128.(*this))
+uint::{
+    impl Display {
+        fmt(&this, f &mut Formatter&) Res<none, FmtError> => writeUnsigned(f, u128.(*this))
+    }
+    impl Debug {
+        debug(&this, f &mut Formatter&) Res<none, FmtError> => writeUnsigned(f, u128.(*this))
+    }
 }
 
-u8::impl Display {
-    fmt(&this, f &mut Formatter) Res<none, FmtError> => writeUnsigned(f, u128.(*this))
+u8::{
+    impl Display {
+        fmt(&this, f &mut Formatter&) Res<none, FmtError> => writeUnsigned(f, u128.(*this))
+    }
+    impl Debug {
+        debug(&this, f &mut Formatter&) Res<none, FmtError> => writeUnsigned(f, u128.(*this))
+    }
 }
 
-u16::impl Display {
-    fmt(&this, f &mut Formatter) Res<none, FmtError> => writeUnsigned(f, u128.(*this))
+u16::{
+    impl Display {
+        fmt(&this, f &mut Formatter&) Res<none, FmtError> => writeUnsigned(f, u128.(*this))
+    }
+    impl Debug {
+        debug(&this, f &mut Formatter&) Res<none, FmtError> => writeUnsigned(f, u128.(*this))
+    }
 }
 
-u32::impl Display {
-    fmt(&this, f &mut Formatter) Res<none, FmtError> => writeUnsigned(f, u128.(*this))
+u32::{
+    impl Display {
+        fmt(&this, f &mut Formatter&) Res<none, FmtError> => writeUnsigned(f, u128.(*this))
+    }
+    impl Debug {
+        debug(&this, f &mut Formatter&) Res<none, FmtError> => writeUnsigned(f, u128.(*this))
+    }
 }
 
-u64::impl Display {
-    fmt(&this, f &mut Formatter) Res<none, FmtError> => writeUnsigned(f, u128.(*this))
+u64::{
+    impl Display {
+        fmt(&this, f &mut Formatter&) Res<none, FmtError> => writeUnsigned(f, u128.(*this))
+    }
+    impl Debug {
+        debug(&this, f &mut Formatter&) Res<none, FmtError> => writeUnsigned(f, u128.(*this))
+    }
 }
 
-u128::impl Display {
-    fmt(&this, f &mut Formatter) Res<none, FmtError> => writeUnsigned(f, *this)
+u128::{
+    impl Display {
+        fmt(&this, f &mut Formatter&) Res<none, FmtError> => writeUnsigned(f, *this)
+    }
+    impl Debug {
+        debug(&this, f &mut Formatter&) Res<none, FmtError> => writeUnsigned(f, *this)
+    }
 }
 
 // the digits of `value`, which is never made positive as a whole: the smallest number cannot be
-writeSigned(f &mut Formatter, value i128) Res<none, FmtError> {
+writeSigned(f &mut Formatter&, value i128) Res<none, FmtError> {
     if value < 0 {
         f.write("-")?
     }
     writeSignedDigits(f, value)
 }
 
-writeSignedDigits(f &mut Formatter, value i128) Res<none, FmtError> {
+writeSignedDigits(f &mut Formatter&, value i128) Res<none, FmtError> {
     if value <= -10 || value >= 10 {
         writeSignedDigits(f, value / 10)?
     }
     f.write(signedDigit(value % 10))
 }
 
-writeUnsigned(f &mut Formatter, value u128) Res<none, FmtError> {
+writeUnsigned(f &mut Formatter&, value u128) Res<none, FmtError> {
     if value >= 10 {
         writeUnsigned(f, value / 10)?
     }

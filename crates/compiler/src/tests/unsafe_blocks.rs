@@ -6,9 +6,13 @@ use typeck::TypeFaultTag;
 use super::{printing::prints, typeck_items::compiled};
 use crate::CompileFault;
 
-/// GRAMMAR gives no name to the fault of an `unsafe` call outside `unsafe`, so it is `NotYetSupported`.
 #[track_caller]
 fn assert_refused(source: &str) {
+    assert_type_fault(source, TypeFaultTag::UnsafeCall);
+}
+
+#[track_caller]
+fn assert_type_fault(source: &str, expected: TypeFaultTag) {
     let (compiler, _) = compiled(source);
     let found: Vec<_> = compiler
         .faults()
@@ -18,7 +22,7 @@ fn assert_refused(source: &str) {
             other => panic!("{other:?}\n{source}"),
         })
         .collect();
-    assert_eq!(found, [TypeFaultTag::NotYetSupported], "{source}");
+    assert_eq!(found, [expected], "{source}");
 }
 
 #[test]
@@ -64,7 +68,13 @@ fn an_unsafe_call_outside_unsafe_is_refused() {
     // the block ends where it says
     assert_refused("unsafe f() {}\ng() {\n    unsafe { f() }\n    f()\n}");
     // an impl is no more and no less `unsafe` than its trait says
-    assert_refused("trait T { f(&this) }\nstruct A(x int)\nA::impl T { unsafe f(&this) {} }");
-    assert_refused("trait T { unsafe f(&this) }\nstruct A(x int)\nA::impl T { f(&this) {} }");
+    assert_type_fault(
+        "trait T { f(&this) }\nstruct A(x int)\nA::impl T { unsafe f(&this) {} }",
+        TypeFaultTag::TraitItemMismatch,
+    );
+    assert_type_fault(
+        "trait T { unsafe f(&this) }\nstruct A(x int)\nA::impl T { f(&this) {} }",
+        TypeFaultTag::TraitItemMismatch,
+    );
     assert_refused("trait T { unsafe f(&this) }\ng<A: T>(a A) { a.f() }");
 }

@@ -16,6 +16,8 @@ pub(super) struct GenericCall {
     expression: thir::ExpressionId,
     parameters: Vec<Variable>,
     bounds: Vec<thir::Bounds>,
+    /// the types of the parameters that are left to their defaults
+    omitted: Vec<Variable>,
 }
 
 impl<'a, F> BodyChecker<'_, 'a, F>
@@ -40,10 +42,8 @@ where
             return;
         }
         if written.len() != variables.len() {
-            self.unsupported(
-                "this number of type arguments (GRAMMAR has no fault name for it)",
-                span,
-            );
+            let (expected, found) = (variables.len(), written.len());
+            self.fault(TypeFaultKind::TypeArgumentCount { expected, found }, span);
             return;
         }
         for (written, variable) in written.iter().zip(variables) {
@@ -96,12 +96,14 @@ where
         expression: thir::ExpressionId,
         parameters: Vec<Variable>,
         bounds: Vec<thir::Bounds>,
+        omitted: Vec<Variable>,
     ) {
         if !parameters.is_empty() {
             self.calls.push(GenericCall {
                 expression,
                 parameters,
                 bounds,
+                omitted,
             });
         }
     }
@@ -122,10 +124,15 @@ where
                 *argument == TypeId::ERROR && !self.inference.is_error(*variable)
             });
         if undecided {
-            self.unsupported(
-                "a type argument that nothing decides (GRAMMAR has no fault name for it)",
-                span,
-            );
+            // the default would decide it, once it can (docs/TODO.md)
+            let by_default = call.omitted.iter().any(|variable| {
+                self.inference.finish(*variable, &mut self.checker.thir) == TypeId::ERROR
+            });
+            if by_default {
+                self.unsupported("a type argument that only a default decides", span);
+            } else {
+                self.fault(TypeFaultKind::CannotInfer, span);
+            }
         }
         for (&argument, bounds) in arguments.iter().zip(&call.bounds) {
             let unsized_type = matches!(
@@ -145,9 +152,8 @@ where
             }
             for &r#trait in &*bounds.traits {
                 if !self.checker.satisfies(argument, r#trait) {
-                    let what = "a type that does not implement a bound of the type parameter it takes the \
-                                place of (GRAMMAR has no fault name for it)";
-                    self.fault(TypeFaultKind::NotYetSupported { what: what.into() }, span);
+                    let name = self.checker.name_of(r#trait);
+                    self.fault(TypeFaultKind::BoundNotMet { name }, span);
                 }
             }
         }

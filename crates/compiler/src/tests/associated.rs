@@ -103,17 +103,16 @@ fn an_associated_type_has_no_default() {
     );
 }
 
-// GRAMMAR names no fault for these (docs/TODO.md)
 #[test]
 fn an_impl_gives_each_associated_type_of_its_trait_and_no_other() {
     let head = "trait Get {\n    type Item\n}\nstruct Number(value int)\n";
     assert_faults(
         &format!("{head}Number::impl Get {{}}"),
-        &["NotYetSupported"],
+        &["MissingTraitItem"],
     );
     assert_faults(
         &format!("{head}Number::impl Get {{\n    type Item := int\n    type Other := int\n}}"),
-        &["NotYetSupported"],
+        &["UnknownTraitItem"],
     );
 }
 
@@ -121,11 +120,11 @@ fn an_impl_gives_each_associated_type_of_its_trait_and_no_other() {
 fn an_associated_type_is_the_type_the_impl_gives_and_no_other() {
     assert_faults(
         &getters("f() bool => Number(value: 1).get()"),
-        &["NotYetSupported"],
+        &["MismatchedTypes"],
     );
     assert_faults(
         &getters("g<T: Get>(x &T) int => x.get()"),
-        &["NotYetSupported"],
+        &["MismatchedTypes"],
     );
 }
 

@@ -265,7 +265,7 @@ define_tagged_enum! {
         EmptyIndex,
 
         #[error("integer literal out of range")]
-        IntegerOutOfRange,
+        LiteralOutOfRange,
 
         #[error("a positional argument cannot follow a named argument")]
         PositionalAfterNamed,

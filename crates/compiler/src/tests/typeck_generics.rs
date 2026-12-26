@@ -66,21 +66,36 @@ fn a_generic_body_is_checked_once_against_its_parameters() {
     );
     // nothing says what `T` can do, and two parameters are two types
     assert_not_yet("add<T>(a T, b T) T => a + b");
-    assert_not_yet("wrong<A, B>(a A, b B) A => b");
-    assert_not_yet("one<T>() T => 1");
+    assert_faults(
+        "wrong<A, B>(a A, b B) A => b",
+        &[TypeFaultTag::MismatchedTypes],
+    );
+    assert_faults("one<T>() T => 1", &[TypeFaultTag::MismatchedTypes]);
 }
 
 #[test]
 fn a_type_argument_that_nothing_decides_is_reported() {
-    assert_not_yet("make<T>() {}\nf() {\n    make()\n}");
+    assert_faults(
+        "make<T>() {}\nf() {\n    make()\n}",
+        &[TypeFaultTag::CannotInfer],
+    );
     assert_bodies("make<T>() {}\nf() {\n    make<u8>()\n}", &["make<u8>()"]);
 }
 
 #[test]
 fn the_number_of_type_arguments_is_checked() {
-    assert_not_yet("same<T>(x T) T => x\nf() {\n    x := same<u8, u8>(1)\n}");
-    assert_not_yet("struct Pair<T>(left T)\nf(a Pair) {}");
-    assert_not_yet("struct Point(x int)\nf(a Point<int>) {}");
+    assert_faults(
+        "same<T>(x T) T => x\nf() {\n    x := same<u8, u8>(1)\n}",
+        &[TypeFaultTag::TypeArgumentCount],
+    );
+    assert_faults(
+        "struct Pair<T>(left T)\nf(a Pair) {}",
+        &[TypeFaultTag::TypeArgumentCount],
+    );
+    assert_faults(
+        "struct Point(x int)\nf(a Point<int>) {}",
+        &[TypeFaultTag::TypeArgumentCount],
+    );
 }
 
 #[test]

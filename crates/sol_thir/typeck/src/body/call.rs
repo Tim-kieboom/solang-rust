@@ -234,10 +234,7 @@ where
         }
         let signature = self.signature(method, span)?;
         if self.checker.names_this(&signature) {
-            self.unsupported(
-                "calling through `dyn` a method that names `This` (GRAMMAR does not say what it does)",
-                span,
-            );
+            self.fault(TypeFaultKind::NotCallableOnDyn { name }, span);
             return None;
         }
         Some(method)
@@ -490,7 +487,7 @@ where
             self.make_mutable(receiver);
         }
         if mutable.is_mut() && !self.is_mutable_place(receiver) {
-            self.unsupported("a `&mut this` method on a value that is not `mut`", span);
+            self.fault(TypeFaultKind::AssignToImmutable, span);
         }
         let span = self.body.expression(receiver).span;
         let kind = ExpressionKind::Reference {
@@ -517,10 +514,7 @@ where
             parameters: types,
         } = call;
         if signature.safety == Safety::Unsafe && self.safety == Safety::Safe {
-            self.unsupported(
-                "calling an `unsafe` function outside `unsafe` (GRAMMAR has no fault name for it)",
-                span,
-            );
+            self.fault(TypeFaultKind::UnsafeCall, span);
         }
         let declared = match self.checker.item_of(function).map(|item| &item.kind) {
             Some(ItemKind::Function(declared)) => Some(declared),
@@ -544,6 +538,12 @@ where
         if let Some(builtin) = self.builtin(function, signature) {
             return self.builtin_call(builtin, receiver, &arguments, &types, result, span);
         }
+        let omitted = parameters
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| !arguments.iter().any(|given| given.index == *index))
+            .map(|(_, parameter)| parameter.r#type)
+            .collect();
         let kind = ExpressionKind::Call {
             function,
             generics: Default::default(),
@@ -551,7 +551,7 @@ where
             arguments,
         };
         let typed = self.node(kind, span, result);
-        self.generic_call(typed.0, types, signature.bounds.to_vec());
+        self.generic_call(typed.0, types, signature.bounds.to_vec(), omitted);
         typed
     }
 
@@ -660,17 +660,18 @@ where
                 None => Some(position).filter(|position| *position < parameters.len()),
             };
             let Some(index) = index else {
-                self.unsupported(
-                    "an argument without a parameter (GRAMMAR has no fault name for it)",
-                    value_span,
-                );
+                let kind = match &argument.name {
+                    Some(name) => TypeFaultKind::UnknownArgument {
+                        name: name.as_str().into(),
+                    },
+                    None => TypeFaultKind::UnexpectedArgument,
+                };
+                self.fault(kind, value_span);
                 continue;
             };
             if std::mem::replace(&mut given[index], true) {
-                self.unsupported(
-                    "a parameter given twice (GRAMMAR has no fault name for it)",
-                    value_span,
-                );
+                let name = parameters[index].name.as_str().into();
+                self.fault(TypeFaultKind::DuplicateArgument { name }, value_span);
                 continue;
             }
             let parameter = &parameters[index];

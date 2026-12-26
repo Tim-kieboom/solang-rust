@@ -203,7 +203,7 @@ pub(crate) fn fold_negative_literal(
                 cursor.bump();
                 cursor.bump();
                 let span = minus.span.combine(number.span);
-                let kind = FaultKind::IntegerOutOfRange;
+                let kind = FaultKind::LiteralOutOfRange;
                 return Err(cursor.faults_mut().error(kind, span));
             }
         },
@@ -216,7 +216,7 @@ pub(crate) fn fold_negative_literal(
             cursor.bump();
             let span = minus.span.combine(number.span);
             if !fits_suffix(*value, *suffix, true) {
-                let kind = FaultKind::IntegerOutOfRange;
+                let kind = FaultKind::LiteralOutOfRange;
                 return Err(cursor.faults_mut().error(kind, span));
             }
 

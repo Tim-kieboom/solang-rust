@@ -84,14 +84,13 @@ fn an_index_past_the_end_panics() {
 
 #[test]
 fn an_element_is_changed_only_when_the_array_is_mutable() {
-    // GRAMMAR has no fault name for it
     assert_eq!(
         type_faults("f() {\n    xs := [dyn]int.()\n    xs[0] = 1\n}"),
-        [TypeFaultTag::NotYetSupported]
+        [TypeFaultTag::AssignToImmutable]
     );
     assert_eq!(
         type_faults("f(xs &[dyn]int) {\n    xs[0] += 1\n}"),
-        [TypeFaultTag::NotYetSupported]
+        [TypeFaultTag::AssignToImmutable]
     );
 }
 

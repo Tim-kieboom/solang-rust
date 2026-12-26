@@ -243,9 +243,26 @@ fn a_dot_variant_of_an_optional_type_nests_and_is_behind_a_reference() {
 }
 
 #[test]
+fn a_variant_pattern_names_the_fields_of_the_variant() {
+    let rect = |fields: &str| {
+        shape(&format!(
+            "g(s Shape) int => match s {{ .Rect({fields}) => 1, _ => 0 }}"
+        ))
+    };
+    assert_faults(&rect("w: _, h: _"), &[]);
+    assert_faults(&rect("w: _, .."), &[]);
+    assert_faults(&rect("w: _"), &["MissingPatternField"]);
+    assert_faults(&rect("w: _, h: _, depth: _"), &["UnknownItem"]);
+    assert_faults(
+        &shape("g(s Shape) int => match s { .Circle(_, _) => 1, _ => 0 }"),
+        &["UnexpectedArgument"],
+    );
+}
+
+#[test]
 fn a_dot_variant_needs_an_enum_that_is_expected() {
-    assert_faults("g() { x := .None }", &["NotYetSupported"]);
-    assert_faults("g() { x int := .None }", &["NotYetSupported"]);
+    assert_faults("g() { x := .None }", &["CannotInfer"]);
+    assert_faults("g() { x int := .None }", &["MismatchedTypes"]);
     assert_faults(&shape("g() { s Shape := .Square }"), &["UnknownItem"]);
     assert_faults(&shape("g() { s Shape := .Circle() }"), &["MissingArgument"]);
 }

@@ -113,10 +113,9 @@ fn two_bounds_with_one_method_are_ambiguous() {
     );
 }
 
-// GRAMMAR names no fault for a bound that is not met (docs/TODO.md)
 #[test]
 fn a_type_without_the_trait_cannot_take_the_place_of_a_bounded_parameter() {
-    let bare = |rest: &str| assert_faults(&shapes(rest), &["NotYetSupported"]);
+    let bare = |rest: &str| assert_faults(&shapes(rest), &["BoundNotMet"]);
     bare("g<T: Area>(x T) {}\nf() { g(Bare(v: 1)) }");
     bare("g(x impl Area) {}\nf() { g(1) }");
     bare("g<T: Area>(x T) {}\nh<U>(x U) { g(x) }");

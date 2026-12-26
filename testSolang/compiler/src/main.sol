@@ -119,7 +119,7 @@ Vector::impl PartialEq eq(&this, other &Vector) bool => this.x == other.x && thi
 
 // a `Display` of your own writes into the formatter it is given
 Vector::impl Display {
-    fmt(&this, f &mut Formatter) Res<none, FmtError> {
+    fmt(&this, f &mut Formatter&) Res<none, FmtError> {
         f.write("(")?
         this.x.fmt(f)?
         f.write(", ")?

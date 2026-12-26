@@ -19,7 +19,6 @@ use faults::{FaultMode, Faultable};
 use std::path::Path;
 
 use ::collect::{DefMap, Namespace, SourceUnit, collect_crate};
-use ::layout::LayoutFaultTag;
 pub use ::resolve::Crates;
 pub use ::resolve::visualize::imports_to_code;
 use ::resolve::{Attached, Resolver};
@@ -354,7 +353,6 @@ impl Compiler {
         self.faults
             .extend(new.into_iter().filter(|fault| match fault {
                 CompileFault::Type(fault) => fault.kind.tag() != TypeFaultTag::NotYetSupported,
-                CompileFault::Layout(fault) => fault.kind.tag() != LayoutFaultTag::NotYetSupported,
                 _ => true,
             }));
     }
@@ -468,7 +466,6 @@ impl Compiler {
         let option = named_type("option", "Option");
         let result = named_type("error", "Res");
         let display = named_type("fmt", "Display");
-        let formatter = named_type("fmt", "Formatter");
         let auto_copy = named_type("marker", "AutoCopy");
         let drop = named_type("ops", "Drop");
         let c_types = standard
@@ -508,7 +505,6 @@ impl Compiler {
                 drop,
                 forget,
                 display,
-                formatter,
                 c_types,
             },
             program,

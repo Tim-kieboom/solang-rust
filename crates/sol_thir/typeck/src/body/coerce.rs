@@ -1,6 +1,7 @@
 //! The one conversion that is not written: a reference becomes a reference to a trait object where the
 //! expected type names it (GRAMMAR 5.18).
 
+use crate::TypeFaultKind;
 use thir::{ExpressionKind, Type, TypeId};
 use utils::{collections::array::Arr, span::Span};
 
@@ -58,10 +59,8 @@ where
             return None;
         }
         if !self.checker.unsizes(from, r#trait, &associated) {
-            self.unsupported(
-                "a value without the impl of the trait as its object (GRAMMAR has no fault name for it)",
-                span,
-            );
+            let name = self.checker.name_of(r#trait);
+            self.fault(TypeFaultKind::BoundNotMet { name }, span);
             return Some(value);
         }
         let methods = Arr::from_vec(self.checker.object_methods(r#trait));

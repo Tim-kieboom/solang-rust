@@ -7,6 +7,36 @@ define_tagged_enum! {
     pub enum TypeFaultKind => TypeFaultTag {
         #[error("`{what}` is not supported by the type checker yet")]
         NotYetSupported { what: Box<str> },
+        #[error("a value of the wrong type")]
+        MismatchedTypes,
+        #[error("there is no parameter for this argument")]
+        UnexpectedArgument,
+        #[error("there is no parameter `{name}`")]
+        UnknownArgument { name: Box<str> },
+        #[error("`{name}` is given twice")]
+        DuplicateArgument { name: Box<str> },
+        #[error("this is not `mut`, so it cannot be changed")]
+        AssignToImmutable,
+        #[error("nothing here decides this type: write it")]
+        CannotInfer,
+        #[error("this type takes {expected} type arguments, not {found}")]
+        TypeArgumentCount { expected: usize, found: usize },
+        #[error("the type does not implement `{name}`")]
+        BoundNotMet { name: Box<str> },
+        #[error("the trait requires the type `{name}`, which this impl does not have")]
+        MissingTraitItem { name: Box<str> },
+        #[error("the trait has no `{name}`")]
+        UnknownTraitItem { name: Box<str> },
+        #[error("`{name}` is declared unlike in its trait")]
+        TraitItemMismatch { name: Box<str> },
+        #[error("a part of this type does not implement the trait")]
+        CannotDerive,
+        #[error("the pattern leaves out `{name}`: write it, or end with `..`")]
+        MissingPatternField { name: Box<str> },
+        #[error("an `unsafe` function is called in an `unsafe` block")]
+        UnsafeCall,
+        #[error("the type names itself")]
+        TypeCycle,
         #[error("the trait requires `{name}`, which this impl does not have")]
         MissingTraitMethod { name: Box<str> },
         #[error("a trait with an associated constant has no objects")]

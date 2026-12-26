@@ -154,11 +154,8 @@ impl Program<'_> {
     }
 
     fn too_large(&mut self, def: DefId) {
-        let what = format!(
-            "`{}`: a type larger than the target can address",
-            self.name(def)
-        );
-        self.fault(LayoutFaultKind::NotYetSupported { what: what.into() }, def);
+        let name = self.name(def);
+        self.fault(LayoutFaultKind::TypeTooLarge { name }, def);
     }
 
     fn name(&self, def: DefId) -> Box<str> {

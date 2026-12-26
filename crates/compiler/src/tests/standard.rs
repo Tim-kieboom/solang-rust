@@ -305,7 +305,7 @@ fn assert_compiles_with_std(source: &str) {
 #[test]
 fn the_prelude_has_its_types() {
     assert_compiles_with_std(
-        "struct S&(\n    a str,\n    b &str,\n    c StringBuilder,\n    d Option<int>,\n    e Res<int, str>,\n    f Map<str, int>,\n    g Formatter,\n)",
+        "struct S&(\n    a str,\n    b &str,\n    c StringBuilder,\n    d Option<int>,\n    e Res<int, str>,\n    f Map<str, int>,\n    g Formatter&,\n)",
     );
 }
 
@@ -349,7 +349,8 @@ fn formatting_goes_through_one_formatter_over_a_sink() {
         "type FmtError := distinct none",
         "struct Formatter&(sink &mut dyn Sink)",
         "write(&mut this, text &str) Res<none, FmtError>",
-        "fmt(&this, f &mut Formatter) Res<none, FmtError>",
+        "fmt(&this, f &mut Formatter&) Res<none, FmtError>",
+        "debug(&this, f &mut Formatter&) Res<none, FmtError>",
         "toString(&this) str",
         "StringBuilder::impl Sink",
     ] {

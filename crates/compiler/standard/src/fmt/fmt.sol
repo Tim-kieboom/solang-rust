@@ -27,11 +27,12 @@ pub struct Formatter&(sink &mut dyn Sink)::{
 
 #[implicit]
 pub trait Debug {
-    fmt(&this, f &mut Formatter) Res<none, FmtError>
+    /// Not `fmt`: `x.fmt(f)` is always the one of `Display`.
+    debug(&this, f &mut Formatter&) Res<none, FmtError>
 }
 
 pub trait Display {
-    fmt(&this, f &mut Formatter) Res<none, FmtError>
+    fmt(&this, f &mut Formatter&) Res<none, FmtError>
 
     /// Panics when `fmt` fails: a string does not.
     toString(&this) str => todo()

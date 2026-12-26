@@ -230,14 +230,13 @@ fn a_generic_item_and_its_use_are_printed_with_their_parameters() {
     );
 }
 
-/// GRAMMAR has no fault name for this yet (docs/TODO.md), it must only not hang.
 #[test]
 fn an_alias_that_names_itself_ends() {
     let (text, tags, _) = typed("type A := B\ntype B := A\nf(x A) {}");
 
     assert!(!tags.is_empty(), "{text}");
     assert!(
-        tags.iter().all(|tag| *tag == TypeFaultTag::NotYetSupported),
+        tags.iter().all(|tag| *tag == TypeFaultTag::TypeCycle),
         "{tags:?}"
     );
     assert!(text.contains("f(x <error>) none"), "{text}");

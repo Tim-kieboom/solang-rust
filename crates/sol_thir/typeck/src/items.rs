@@ -176,6 +176,14 @@ where
             let Some(source) = default.and_then(|default| self.body_of(default)) else {
                 continue;
             };
+            // `message impl Display = ""`: only the default could say what the type is
+            let expected = if matches!(self.thir.types().get(expected), Type::Parameter { .. }) {
+                let what = "a default for a parameter whose type is a type parameter";
+                self.unsupported::<()>(what, source.span());
+                None
+            } else {
+                Some(expected)
+            };
             let context = Context {
                 def,
                 receiver,
@@ -189,7 +197,7 @@ where
                         .collect(),
                     Defaults::Fields => Vec::new(),
                 },
-                expected: Some(expected),
+                expected,
                 safety: Safety::Safe,
             };
             let (body, _) = self.check_body(source, context);

@@ -60,8 +60,6 @@ pub struct LanguageItems {
     pub forget: Option<DefId>,
     /// `Display`, which a reference has when what it refers to does
     pub display: Option<DefId>,
-    /// `Formatter`, which may be written without its `&` until the grammar says how it is written
-    pub formatter: Option<DefId>,
     /// the types of `std.ffi` whose size depends on the target
     pub c_types: HashMap<DefId, CType>,
 }
@@ -190,6 +188,12 @@ where
             span,
         ));
         None
+    }
+
+    /// The name of `def`, for a fault.
+    fn name_of(&self, def: DefId) -> Box<str> {
+        self.definition(def)
+            .map_or_else(|| "<missing definition>".into(), |it| (&**it.name()).into())
     }
 
     /// [`Checker::unsupported`] where a type is wanted.

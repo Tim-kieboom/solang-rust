@@ -111,10 +111,8 @@ where
             return None;
         };
         if std::mem::replace(&mut literal.given[index], true) {
-            self.unsupported(
-                "a field given twice (GRAMMAR has no fault name for it)",
-                span,
-            );
+            let name = name.as_str().into();
+            self.fault(TypeFaultKind::DuplicateArgument { name }, span);
             return None;
         }
         self.visible_field(literal.declared, literal.r#struct, index, span);

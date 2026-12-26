@@ -74,7 +74,7 @@ fn what_is_not_built_of_constants_is_not_typed() {
     // nor is a method a constant
     assert_type_fault(
         "trait Named { const ID u8 }\nstruct A(x u8)\nA::impl Named { ID() u8 => 1 }",
-        TypeFaultTag::NotYetSupported,
+        TypeFaultTag::TraitItemMismatch,
     );
     // a constant is not called
     assert_type_fault("f() u8 => u8.MAX()", TypeFaultTag::NotYetSupported);

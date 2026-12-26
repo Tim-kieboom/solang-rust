@@ -452,7 +452,7 @@ fn array<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
         TokenKind::Symbol(Symbol::SquareClose) => ArrayKind::NoLen,
         TokenKind::Literal(Literal::Uint(len)) => {
             let Ok(len) = u64::try_from(len) else {
-                return Err(fault_here(parser.cursor(), FaultKind::IntegerOutOfRange));
+                return Err(fault_here(parser.cursor(), FaultKind::LiteralOutOfRange));
             };
             parser.cursor().bump();
             ArrayKind::Fixed(len)

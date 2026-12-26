@@ -144,15 +144,17 @@ fn a_constant_without_a_written_type_has_the_type_of_its_value() {
     assert_bodies("const MAX := 10", &["MAX() 10int"]);
 }
 
-/// GRAMMAR has no fault name for these yet (docs/TODO.md): they must not pass silently.
 #[test]
 fn a_value_of_the_wrong_type_is_not_accepted() {
-    assert_not_yet("f() { x int := \"a\" }");
-    assert_not_yet("f() u8 => true");
-    assert_not_yet("f() int {}");
-    assert_not_yet("f(a int) { x bool := a }");
-    assert_not_yet("f() {\n    mut x := 1\n    x = true\n}");
-    assert_not_yet("f() { x f64 := 1 }");
+    assert_faults("f() { x int := \"a\" }", &[TypeFaultTag::MismatchedTypes]);
+    assert_faults("f() u8 => true", &[TypeFaultTag::MismatchedTypes]);
+    assert_faults("f() int {}", &[TypeFaultTag::MismatchedTypes]);
+    assert_faults("f(a int) { x bool := a }", &[TypeFaultTag::MismatchedTypes]);
+    assert_faults(
+        "f() {\n    mut x := 1\n    x = true\n}",
+        &[TypeFaultTag::MismatchedTypes],
+    );
+    assert_faults("f() { x f64 := 1 }", &[TypeFaultTag::MismatchedTypes]);
     assert_not_yet("f() { x := true + false }");
     assert_not_yet("f() { x := !1.5 }");
     assert_not_yet("f(a u8) { x := -a }");
@@ -167,11 +169,16 @@ fn what_the_checker_cannot_type_in_a_body_is_reported_once() {
     assert_not_yet("f(a [2]int) { x := a[0] + 1 }");
 }
 
-/// Nor for this: an assignment to a local that is not `mut`.
 #[test]
 fn an_assignment_to_a_local_without_mut_is_not_accepted() {
-    assert_not_yet("f() {\n    x := 1\n    x = 2\n}");
-    assert_not_yet("f(a int) {\n    a += 1\n}");
+    assert_faults(
+        "f() {\n    x := 1\n    x = 2\n}",
+        &[TypeFaultTag::AssignToImmutable],
+    );
+    assert_faults(
+        "f(a int) {\n    a += 1\n}",
+        &[TypeFaultTag::AssignToImmutable],
+    );
 }
 
 #[test]
@@ -198,10 +205,18 @@ fn an_operand_that_is_a_reference_is_read_through() {
 
 #[test]
 fn what_is_not_mutable_is_not_written_through_a_reference() {
-    // GRAMMAR has no fault name for these (docs/TODO.md)
-    assert_not_yet("f() {\n    a := 1\n    r := &mut a\n}");
-    assert_not_yet("f(r &int) {\n    *r = 1\n}");
-    assert_not_yet("f(r &int) {\n    m := &mut *r\n}");
+    assert_faults(
+        "f() {\n    a := 1\n    r := &mut a\n}",
+        &[TypeFaultTag::AssignToImmutable],
+    );
+    assert_faults(
+        "f(r &int) {\n    *r = 1\n}",
+        &[TypeFaultTag::AssignToImmutable],
+    );
+    assert_faults(
+        "f(r &int) {\n    m := &mut *r\n}",
+        &[TypeFaultTag::AssignToImmutable],
+    );
 }
 
 #[test]
@@ -274,6 +289,12 @@ fn what_is_behind_a_reference_is_still_checked() {
         &[LiteralOutOfRange],
     );
     // a shared reference is not written through, whatever it points at turns out to be
-    assert_not_yet("f() {\n    x := 5\n    r := &x\n    *r = 6\n}");
-    assert_not_yet("f() {\n    x := 5\n    r := &x\n    y u8 := x\n    z i32 := *r\n}");
+    assert_faults(
+        "f() {\n    x := 5\n    r := &x\n    *r = 6\n}",
+        &[TypeFaultTag::AssignToImmutable],
+    );
+    assert_faults(
+        "f() {\n    x := 5\n    r := &x\n    y u8 := x\n    z i32 := *r\n}",
+        &[TypeFaultTag::MismatchedTypes],
+    );
 }

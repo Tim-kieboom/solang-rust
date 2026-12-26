@@ -571,9 +571,8 @@ where
         for &(r#trait, declaration) in &traits {
             for supertrait in self.with_supertraits(&[r#trait]).into_iter().skip(1) {
                 if !self.satisfies(receiver, supertrait) {
-                    let what = "an impl of a trait whose supertrait is not implemented (GRAMMAR has no \
-                                fault name for it)";
-                    self.unsupported::<()>(what, span);
+                    let name = self.name_of(supertrait);
+                    self.report(TypeFaultKind::BoundNotMet { name }, span);
                 }
             }
             for &method in &*declaration.methods {
@@ -609,10 +608,8 @@ where
                     .iter()
                     .any(|(_, it)| self.member_named(&it.methods, &name).is_some());
                 if !declared {
-                    let what = format!(
-                        "a method that is not of the trait (GRAMMAR has no fault name for it): `{name}`"
-                    );
-                    self.unsupported::<()>(&what, span);
+                    let name = name.into();
+                    self.report(TypeFaultKind::UnknownTraitItem { name }, span);
                 }
             }
         }
@@ -642,11 +639,8 @@ where
             match declared {
                 Some(declared) => given.push((declared.def, r#type)),
                 None => {
-                    let what = format!(
-                        "an associated type that is not of the trait (GRAMMAR has no fault name for it): `{}`",
-                        written.name.as_str()
-                    );
-                    self.unsupported::<()>(&what, span);
+                    let name = written.name.as_str().into();
+                    self.report(TypeFaultKind::UnknownTraitItem { name }, span);
                 }
             }
         }
@@ -657,11 +651,8 @@ where
                     .iter()
                     .any(|written| written.name.as_str() == declared.name.as_str());
                 if !found {
-                    let what = format!(
-                        "an impl without an associated type of its trait (GRAMMAR has no fault name for it): `{}`",
-                        declared.name.as_str()
-                    );
-                    self.unsupported::<()>(&what, span);
+                    let name = declared.name.as_str().into();
+                    self.report(TypeFaultKind::MissingTraitItem { name }, span);
                 }
             }
         }
@@ -760,10 +751,8 @@ where
             return;
         };
         if self.is_constant(method) != self.is_constant(member) {
-            let what = format!(
-                "a constant for a method, or the other way round (GRAMMAR has no fault name for it): `{name}`"
-            );
-            self.unsupported::<()>(&what, span);
+            let name = name.into();
+            self.report(TypeFaultKind::TraitItemMismatch { name }, span);
             return;
         }
         // the parameters of the method itself, then `This`
@@ -801,10 +790,8 @@ where
             || declared.this.is_some() != written.this.is_some()
             || expected != found
         {
-            let what = format!(
-                "a method declared unlike in its trait (GRAMMAR has no fault name for it): `{name}`"
-            );
-            self.unsupported::<()>(&what, span);
+            let name = name.into();
+            self.report(TypeFaultKind::TraitItemMismatch { name }, span);
         }
     }
 

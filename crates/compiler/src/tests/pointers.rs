@@ -57,11 +57,11 @@ fn a_pointer_is_read_and_written_in_unsafe_only() {
     // GRAMMAR 5.31: making a pointer is safe, using one is not
     assert_type_fault(
         "import std.ptr.Ptr\nf(p Ptr<u8>) u8 => p.read()",
-        TypeFaultTag::NotYetSupported,
+        TypeFaultTag::UnsafeCall,
     );
     assert_type_fault(
         "import std.ptr.PtrMut\nf(p PtrMut<u8>) { p.write(1) }",
-        TypeFaultTag::NotYetSupported,
+        TypeFaultTag::UnsafeCall,
     );
     // and a `Ptr` is only read
     assert_type_fault(
@@ -78,6 +78,6 @@ fn a_pointer_gives_a_reference_to_what_it_points_at() {
     );
     assert_type_fault(
         "import std.ptr.Ptr\nf(p Ptr<u8>) u8 => *p.asStatic()",
-        TypeFaultTag::NotYetSupported,
+        TypeFaultTag::UnsafeCall,
     );
 }

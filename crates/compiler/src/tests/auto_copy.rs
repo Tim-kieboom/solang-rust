@@ -26,12 +26,11 @@ fn copied(source: &str) {
     assert_eq!(type_faults(&format!("{TAKES}{source}")), [], "{source}");
 }
 
-/// GRAMMAR has no fault name for a type that is not of a bound.
 #[track_caller]
 fn moved(source: &str) {
     assert_eq!(
         type_faults(&format!("{TAKES}{source}")),
-        [TypeFaultTag::NotYetSupported],
+        [TypeFaultTag::BoundNotMet],
         "{source}"
     );
 }
@@ -85,7 +84,6 @@ fn a_bounded_type_parameter_is_copied() {
 
 #[test]
 fn a_type_with_a_part_that_is_moved_cannot_be_copied() {
-    // GRAMMAR has no fault name for it
     for source in [
         "struct Bag(items [dyn]int)::{ impl AutoCopy {} }",
         "enum Held(Some([dyn]int), Nothing)::{ impl AutoCopy {} }",
@@ -94,7 +92,7 @@ fn a_type_with_a_part_that_is_moved_cannot_be_copied() {
     ] {
         assert_eq!(
             type_faults(source),
-            [TypeFaultTag::NotYetSupported],
+            [TypeFaultTag::CannotDerive],
             "{source}"
         );
     }

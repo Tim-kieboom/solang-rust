@@ -6,7 +6,7 @@ use hir::ItemKind;
 use thir::{Type, TypeId};
 use utils::span::Span;
 
-use crate::Checker;
+use crate::{Checker, TypeFaultKind};
 
 impl<'a, F> Checker<'a, F>
 where
@@ -44,9 +44,7 @@ where
         let outer = std::mem::replace(&mut self.bounds, bounds);
         let parts = self.parts(receiver);
         if !self.all_copy(&parts) {
-            let what =
-                "`AutoCopy` for a type with a part that is not (GRAMMAR has no fault name for it)";
-            self.unsupported::<()>(what, span);
+            self.report(TypeFaultKind::CannotDerive, span);
         }
         self.bounds = outer;
     }

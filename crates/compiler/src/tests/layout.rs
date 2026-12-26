@@ -4,7 +4,7 @@
 use faults::Faultable;
 use layout::{
     Layout, LayoutError,
-    LayoutFaultTag::{self, InfiniteSize, NotYetSupported},
+    LayoutFaultTag::{self, InfiniteSize, TypeTooLarge},
     layout_of,
     visualize::layout_to_code,
 };
@@ -180,7 +180,7 @@ fn a_distinct_type_of_std_is_laid_out_as_its_base() {
 
 #[test]
 fn a_reference_to_a_struct_of_std_is_a_word_whatever_it_holds() {
-    let source = "import std.fmt.Formatter\nf(a &mut Formatter) {}";
+    let source = "import std.fmt.Formatter\nf(a &mut Formatter&) {}";
     for (width, word) in WIDTHS {
         assert_sizes(width, source, &[(word, word)]);
     }
@@ -259,14 +259,13 @@ fn the_compiler_reports_a_type_of_infinite_size_once_for_each_cycle() {
 
 #[test]
 fn the_compiler_reports_a_type_too_large_for_the_target() {
-    // GRAMMAR has no name for it yet (TODO.md)
     for source in [
         "struct Big(a [1000000000000]u8)",
         "f(a [1000000000000]u8) {}",
     ] {
         assert_eq!(
             faults(PointerWidth::Bits32, source),
-            [NotYetSupported],
+            [TypeTooLarge],
             "{source}"
         );
         assert_eq!(faults(PointerWidth::Bits64, source), [], "{source}");

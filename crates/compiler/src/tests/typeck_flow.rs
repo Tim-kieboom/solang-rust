@@ -1,7 +1,8 @@
 //! Typing of `if`, loops, `break` values, `never` and `match` on literals (GRAMMAR 3, 5.4, 5.5, 5.6, 5.17).
 
 use typeck::TypeFaultTag::{
-    self, FloatToInt, LiteralOutOfRange, MutBindingInRefMode, NonExhaustiveMatch, NotYetSupported,
+    self, FloatToInt, LiteralOutOfRange, MismatchedTypes, MutBindingInRefMode, NonExhaustiveMatch,
+    NotYetSupported,
 };
 
 use super::typeck_items::typed_bodies;
@@ -38,20 +39,19 @@ fn an_if_has_the_type_of_its_branches() {
 
 #[test]
 fn a_condition_is_a_bool() {
-    // no fault name for this yet (docs/TODO.md)
-    assert_faults("f(a int) { if a {} }", &[NotYetSupported]);
-    assert_faults("f(a int) { for a {} }", &[NotYetSupported]);
+    assert_faults("f(a int) { if a {} }", &[MismatchedTypes]);
+    assert_faults("f(a int) { for a {} }", &[MismatchedTypes]);
 }
 
 #[test]
 fn the_branches_of_an_if_have_one_type() {
     assert_faults(
         "f(c bool) { x := if c { 1 } else { true } }",
-        &[NotYetSupported],
+        &[MismatchedTypes],
     );
     assert_faults(
         "f(c bool) { x := if c { 1 } else { 2.0 } }",
-        &[NotYetSupported],
+        &[MismatchedTypes],
     );
     assert_faults(
         "f(c bool, n int) { x := if c { n } else { 2.0 } }",
@@ -62,7 +62,8 @@ fn the_branches_of_an_if_have_one_type() {
 #[test]
 fn an_if_without_else_is_none() {
     assert_bodies("f(c bool) { x none := if c {} }", &["x none := if c {}"]);
-    assert_faults("f(c bool) { if c { 1 } }", &[NotYetSupported]);
+    assert_faults("f(c bool) { if c { 1 } }", &[MismatchedTypes]);
+    assert_faults("f(c bool) { if c { 1; } }", &[]);
 }
 
 #[test]
@@ -77,7 +78,7 @@ fn a_branch_that_never_ends_takes_the_type_of_the_other() {
 #[test]
 fn a_loop_without_a_break_never_ends() {
     assert_bodies("f() int { for {} }\ng() int { for { return 1 } }", &[]);
-    assert_faults("f() int { for { break } }", &[NotYetSupported]);
+    assert_faults("f() int { for { break } }", &[MismatchedTypes]);
 }
 
 #[test]
@@ -88,7 +89,7 @@ fn a_loop_has_the_type_of_its_break_values() {
     );
     assert_faults(
         "f() { x := for {\n        if true { break 1 }\n        break true\n    } }",
-        &[NotYetSupported],
+        &[MismatchedTypes],
     );
 }
 
@@ -98,7 +99,7 @@ fn a_loop_with_a_condition_is_none() {
         "f() {\n    mut i := 0\n    for i < 3 { i += 1 }\n}",
         &["i < 3int", "i += 1int", "break"],
     );
-    assert_faults("f(c bool) { for c { break 1 } }", &[NotYetSupported]);
+    assert_faults("f(c bool) { for c { break 1 } }", &[MismatchedTypes]);
 }
 
 #[test]
@@ -140,7 +141,7 @@ fn an_arm_may_bind_the_value_and_guard_on_it() {
     );
     assert_faults(
         "f(n int) { match n { k if k => {}, _ => {} } }",
-        &[NotYetSupported],
+        &[MismatchedTypes],
     );
 }
 
@@ -148,7 +149,7 @@ fn an_arm_may_bind_the_value_and_guard_on_it() {
 fn a_pattern_has_the_type_of_the_value_it_tests() {
     assert_faults(
         "f(n int) { match n { true => {}, _ => {} } }",
-        &[NotYetSupported],
+        &[MismatchedTypes],
     );
     assert_faults("f(n int) { match n { 1.5 => {}, _ => {} } }", &[FloatToInt]);
     assert_faults(
@@ -157,7 +158,7 @@ fn a_pattern_has_the_type_of_the_value_it_tests() {
     );
     assert_faults(
         "f(n int) { x := match n { 0 => 1, _ => true } }",
-        &[NotYetSupported],
+        &[MismatchedTypes],
     );
 }
 
@@ -199,10 +200,10 @@ fn a_name_bound_through_a_reference_is_a_reference() {
 }
 
 #[test]
-fn a_variant_pattern_is_not_yet_supported() {
+fn a_variant_pattern_needs_a_value_of_the_enum() {
     assert_faults(
         "f(x int) { match x { Some(v) => { _ := v }, _ => {} } }",
-        &[NotYetSupported],
+        &[MismatchedTypes],
     );
 }
 

@@ -197,7 +197,7 @@ fn an_integer_out_of_range_is_a_fault() {
     let outcome = parse("match x { -18446744073709551615 => a, 1 => b }");
     assert_eq!(
         outcome.faults,
-        [FaultTag::IntegerOutOfRange],
+        [FaultTag::LiteralOutOfRange],
         "{:?}",
         outcome.faults
     );

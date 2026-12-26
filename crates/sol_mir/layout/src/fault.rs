@@ -7,8 +7,8 @@ define_tagged_enum! {
     pub enum LayoutFaultKind => LayoutFaultTag {
         #[error("`{name}` holds itself by value, so it has no size")]
         InfiniteSize { name: Box<str> },
-        #[error("{what} is not supported by the compiler yet")]
-        NotYetSupported { what: Box<str> },
+        #[error("`{name}` is larger than the target can address")]
+        TypeTooLarge { name: Box<str> },
     }
 }
 

@@ -36,7 +36,7 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
                 }) = &literal
                     && !fits_suffix(*value, *suffix, false)
                 {
-                    let kind = FaultKind::IntegerOutOfRange;
+                    let kind = FaultKind::LiteralOutOfRange;
                     return Err(self.cursor.faults_mut().error(kind, start));
                 }
 

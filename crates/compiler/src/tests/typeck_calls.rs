@@ -3,8 +3,10 @@
 //! `*`) are written out.
 
 use typeck::TypeFaultTag::{
-    self, AssignToPrivateField, FloatToInt, MissingArgument, NotYetSupported, PrivateFieldUpdate,
-    PrivateItem, StructPositionalArg, UnknownItem, UpdateFromReference, UpdateNotLast,
+    self, AssignToImmutable, AssignToPrivateField, DuplicateArgument, FloatToInt, MismatchedTypes,
+    MissingArgument, NotYetSupported, PrivateFieldUpdate, PrivateItem, StructPositionalArg,
+    UnexpectedArgument, UnknownArgument, UnknownItem, UnsafeCall, UpdateFromReference,
+    UpdateNotLast,
 };
 
 use super::typeck_items::{typed_bodies, typed_crate};
@@ -48,8 +50,7 @@ fn a_return_gives_the_value_of_the_function() {
 #[test]
 fn a_return_has_the_type_of_the_function() {
     assert_faults("f() int { return 1.5 }", &[FloatToInt]);
-    // no fault name for a value of the wrong type (docs/TODO.md)
-    assert_faults("f() int { return true }", &[NotYetSupported]);
+    assert_faults("f() int { return true }", &[MismatchedTypes]);
 }
 
 #[test]
@@ -92,18 +93,25 @@ fn a_parameter_without_a_default_is_a_missing_argument() {
     );
 }
 
-/// GRAMMAR has no fault name for these (docs/TODO.md).
 #[test]
-fn an_argument_that_goes_nowhere_is_not_yet_supported() {
-    assert_faults("f(a int) {}\ng() { f(1, 2) }", &[NotYetSupported]);
-    assert_faults("f(a int) {}\ng() { f(a: 1, b: 2) }", &[NotYetSupported]);
-    assert_faults("f(a int) {}\ng() { f(1, a: 2) }", &[NotYetSupported]);
+fn an_argument_that_goes_nowhere_is_a_fault() {
+    assert_faults("f(a int) {}\ng() { f(1, 2) }", &[UnexpectedArgument]);
+    assert_faults("f(a int) {}\ng() { f(a: 1, b: 2) }", &[UnknownArgument]);
+    assert_faults("f(a int) {}\ng() { f(1, a: 2) }", &[DuplicateArgument]);
+}
+
+#[test]
+fn a_field_is_given_once() {
+    assert_faults(
+        "struct Point(x u8)\nf() { p := Point(x: 1, x: 2) }",
+        &[TypeFaultTag::DuplicateArgument],
+    );
 }
 
 #[test]
 fn an_argument_has_the_type_of_its_parameter() {
     assert_faults("f(a int) {}\ng() { f(1.5) }", &[FloatToInt]);
-    assert_faults("f(a int) {}\ng() { f(true) }", &[NotYetSupported]);
+    assert_faults("f(a int) {}\ng() { f(true) }", &[MismatchedTypes]);
 }
 
 #[test]
@@ -115,9 +123,10 @@ fn a_function_of_std_can_be_called() {
 }
 
 #[test]
-fn a_generic_function_cannot_be_called_yet() {
-    // the fault is at the function; the call of it causes no second one
-    assert_faults("id<T>(x T) T => x\nf() { id(1) }", &[NotYetSupported]);
+fn the_value_of_the_last_call_is_that_of_the_function() {
+    // GRAMMAR 4.3: a `;` drops it
+    assert_faults("id<T>(x T) T => x\nf() { id(1) }", &[MismatchedTypes]);
+    assert_faults("id<T>(x T) T => x\nf() { id(1); }", &[]);
     assert_faults("f() { print(\"a\") }", &[]);
 }
 
@@ -197,14 +206,13 @@ fn a_field_of_a_mutable_place_can_be_assigned() {
         "struct Point(x u8)\nf(mut p Point, r &mut Point) {\n    p.x = 1\n    r.x = 2\n    p.x += 1\n}",
         &["p.x = 1u8", "(*r).x = 2u8", "p.x += 1u8"],
     );
-    // no fault name for this yet (docs/TODO.md)
     assert_faults(
         "struct Point(x u8)\nf(p Point) { p.x = 1 }",
-        &[NotYetSupported],
+        &[AssignToImmutable],
     );
     assert_faults(
         "struct Point(x u8)\nf(mut p &Point) { p.x = 1 }",
-        &[NotYetSupported],
+        &[AssignToImmutable],
     );
 }
 
@@ -247,11 +255,10 @@ fn an_unknown_method_is_unknown() {
     assert_point_faults("f(p Point) { p.nothing() }", &[UnknownItem]);
 }
 
-/// No fault name for a `&mut this` method on a value that is not `mut` (docs/TODO.md).
 #[test]
 fn a_method_that_changes_its_receiver_needs_a_mutable_one() {
-    assert_point_faults("f(p Point) { p.set(1) }", &[NotYetSupported]);
-    assert_point_faults("f(p &Point) { p.set(1) }", &[NotYetSupported]);
+    assert_point_faults("f(p Point) { p.set(1) }", &[AssignToImmutable]);
+    assert_point_faults("f(p &Point) { p.set(1) }", &[AssignToImmutable]);
 }
 
 /// GRAMMAR 5.26: an unsuffixed number counts as defaulted at the call.
@@ -337,11 +344,10 @@ fn a_foreign_signature_holds_what_c_has() {
 }
 
 #[test]
-fn a_call_of_an_unsafe_foreign_function_is_not_typed_yet() {
-    // `unsafe` blocks are not typed, so no call of it may be accepted
+fn a_call_of_an_unsafe_foreign_function_needs_unsafe() {
     assert_faults(
         "extern \"C\" ( unsafe stop() )\nf() { stop() }",
-        &[NotYetSupported],
+        &[UnsafeCall],
     );
 }
 
@@ -369,15 +375,15 @@ fn a_c_type_takes_literals_and_compares() {
 
 #[test]
 fn a_c_type_has_no_arithmetic_and_is_no_primitive() {
-    // GRAMMAR 5.21: `a + b` on two `CInt` is a missing impl, an `i32` is never a `CInt`; neither fault has a
-    // name here yet
+    // GRAMMAR 5.21: `a + b` on two `CInt` is a missing impl, an `i32` is never a `CInt`; the first has no
+    // name yet
     assert_faults(
         "import std.ffi.CInt\nf(a CInt, b CInt) { c := a + b }",
         &[NotYetSupported],
     );
     assert_faults(
         "import std.ffi.CInt\nf(a i32) CInt => a",
-        &[NotYetSupported],
+        &[MismatchedTypes],
     );
 }
 
@@ -490,8 +496,7 @@ fn a_pointer_points_at_any_type() {
     );
     assert_faults(
         "import std.ptr.Ptr\nf(a Ptr<i32>) { b Ptr<u8> := a }",
-        // a value of the wrong type has no fault name yet
-        &[NotYetSupported],
+        &[MismatchedTypes],
     );
 }
 

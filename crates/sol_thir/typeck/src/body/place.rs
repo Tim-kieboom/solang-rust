@@ -49,7 +49,7 @@ where
             self.make_mutable(operand);
         }
         if mutable.is_mut() && !self.is_mutable_place(operand) {
-            self.unsupported("`&mut` of a place that is not `mut`", span);
+            self.fault(TypeFaultKind::AssignToImmutable, span);
         }
         let reference = self
             .inference
@@ -76,11 +76,11 @@ where
         }
     }
 
-    /// The left of an assignment. GRAMMAR has no fault name for a place that is not `mut` (docs/TODO.md).
+    /// The left of an assignment.
     pub(super) fn assignable(&mut self, place: thir::ExpressionId, span: Span) {
         self.make_mutable(place);
         if !self.is_mutable_place(place) {
-            self.unsupported("assigning to a place that is not `mut`", span);
+            self.fault(TypeFaultKind::AssignToImmutable, span);
         }
         self.assignable_field(place, span);
     }

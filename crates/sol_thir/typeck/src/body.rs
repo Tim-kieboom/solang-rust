@@ -263,10 +263,7 @@ where
         for (variable, span) in std::mem::take(&mut self.variants) {
             let r#type = self.inference.finish(variable, &mut self.checker.thir);
             if r#type == TypeId::ERROR && !self.inference.is_error(variable) {
-                self.unsupported(
-                    "a type argument that nothing decides (GRAMMAR has no fault name for it)",
-                    span,
-                );
+                self.fault(TypeFaultKind::CannotInfer, span);
             }
         }
         for expression in std::mem::take(&mut self.matches) {
@@ -416,13 +413,10 @@ where
         {
             Ok(()) => return true,
             Err(Conflict::FloatToInt) => self.fault(TypeFaultKind::FloatToInt, span),
-            Err(Conflict::IntegerAsFloat) => {
-                self.unsupported("an integer literal where a float is wanted", span)
+            // an integer literal is no float: `1.0` is
+            Err(Conflict::IntegerAsFloat | Conflict::Mismatch) => {
+                self.fault(TypeFaultKind::MismatchedTypes, span)
             }
-            Err(Conflict::Mismatch) => self.unsupported(
-                "a value of the wrong type (GRAMMAR has no fault name for it)",
-                span,
-            ),
         }
         false
     }

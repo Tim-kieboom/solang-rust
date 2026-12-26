@@ -164,14 +164,13 @@ fn an_impl_of_a_trait_and_a_type_of_others_is_an_orphan() {
 
 #[test]
 fn a_method_that_is_not_of_the_trait_or_not_as_declared_is_reported() {
-    // GRAMMAR has no fault name for these (docs/TODO.md)
     assert_faults(
         &with_point("Point::impl Sum {\n    sum(&this) int => 1\n    other(&this) int => 2\n}"),
-        &["NotYetSupported"],
+        &["UnknownTraitItem"],
     );
     assert_faults(
         &with_point("Point::impl Sum sum(&this) bool => true"),
-        &["NotYetSupported"],
+        &["TraitItemMismatch"],
     );
     assert_faults("struct A()\ntrait T {}\nA::impl A {}", &["NotYetSupported"]);
 }

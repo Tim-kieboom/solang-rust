@@ -45,7 +45,6 @@ fn an_array_is_lent_to_a_function() {
 
 #[test]
 fn an_array_is_changed_only_when_it_is_mutable() {
-    // GRAMMAR has no fault name for it
     let source = "f() {\n    xs := [dyn]int.()\n    xs.push(1)\n}";
     let (compiler, _) = compiled(source);
     let found: Vec<_> = compiler
@@ -56,7 +55,7 @@ fn an_array_is_changed_only_when_it_is_mutable() {
             other => panic!("{other:?}"),
         })
         .collect();
-    assert_eq!(found, [TypeFaultTag::NotYetSupported], "{source}");
+    assert_eq!(found, [TypeFaultTag::AssignToImmutable], "{source}");
 }
 
 #[test]

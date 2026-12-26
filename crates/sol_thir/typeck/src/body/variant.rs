@@ -78,10 +78,12 @@ where
         }
         for dot in waiting {
             if !self.inference.is_error(dot.variable) {
-                self.unsupported(
-                    "`.Variant` where no enum is expected (GRAMMAR has no fault name for it)",
-                    dot.span,
-                );
+                // a type that is known and no enum, or none
+                let kind = match self.inference.known_type(dot.variable) {
+                    Some(_) => TypeFaultKind::MismatchedTypes,
+                    None => TypeFaultKind::CannotInfer,
+                };
+                self.fault(kind, dot.span);
             }
         }
     }
@@ -271,10 +273,13 @@ where
             };
             let declared = index.and_then(|index| variant.fields.get(index));
             let (Some(index), Some(declared)) = (index, declared) else {
-                self.unsupported(
-                    "a field that the variant does not have (GRAMMAR has no fault name for it)",
-                    pattern_span,
-                );
+                let kind = match &field.name {
+                    Some(name) => TypeFaultKind::UnknownItem {
+                        name: name.as_str().into(),
+                    },
+                    None => TypeFaultKind::UnexpectedArgument,
+                };
+                self.fault(kind, pattern_span);
                 self.skip_pattern(field.pattern);
                 continue;
             };
@@ -299,11 +304,14 @@ where
             };
             patterns.push((index, self.pattern(field.pattern, &inside)));
         }
-        if !fields.rest.is_present() && patterns.len() < variant.fields.len() {
-            self.unsupported(
-                "a variant pattern that leaves fields out without `..` (GRAMMAR has no fault name for it)",
-                span,
-            );
+        let left_out = (0..)
+            .zip(&*variant.fields)
+            .find(|(index, _)| !patterns.iter().any(|(given, _)| given == index));
+        if !fields.rest.is_present()
+            && let Some((_, field)) = left_out
+        {
+            let name = field.name.as_str().into();
+            self.fault(TypeFaultKind::MissingPatternField { name }, span);
         }
         PatternKind::Variant {
             variant: position,

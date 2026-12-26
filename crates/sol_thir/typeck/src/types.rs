@@ -22,11 +22,7 @@ where
     pub(crate) fn lower_type(&mut self, written: &hir::Type, this: Option<TypeId>) -> TypeId {
         let lowered = match &written.kind {
             TypeKind::Path(path) => {
-                // GRAMMAR writes `&mut Formatter`, see the design questions in TODO.md
-                if self.lifetimes_of_path(path).is_some()
-                    && !matches!(path.resolution, Resolution::Definition(def)
-                        if Some(def) == self.language.formatter)
-                {
+                if self.lifetimes_of_path(path).is_some() {
                     self.report(TypeFaultKind::MissingViewMarker, written.span);
                 }
                 return self.path_type(path, this);
@@ -227,10 +223,12 @@ where
         this: Option<TypeId>,
     ) -> TypeId {
         if path.generics.len() != expected {
-            return self.unsupported_type(
-                "this number of type arguments (GRAMMAR has no fault name for it)",
+            let found = path.generics.len();
+            self.report(
+                TypeFaultKind::TypeArgumentCount { expected, found },
                 path.span,
             );
+            return TypeId::ERROR;
         }
         let arguments: Vec<_> = path
             .generics
@@ -293,7 +291,8 @@ where
         match self.aliases.get(&def) {
             Some(AliasState::Done(target)) => return *target,
             Some(AliasState::Resolving) => {
-                return self.unsupported_type("a type that names itself", asked_at);
+                self.report(TypeFaultKind::TypeCycle, asked_at);
+                return TypeId::ERROR;
             }
             None => (),
         }

@@ -118,7 +118,7 @@ fn a_type_prints_through_its_own_display() {
     prints(
         "struct Point(x int, y int)
 Point::impl Display {
-    fmt(&this, f &mut Formatter) Res<none, FmtError> {
+    fmt(&this, f &mut Formatter&) Res<none, FmtError> {
         f.write(\"(\")?
         this.x.fmt(f)?
         f.write(\", \")?

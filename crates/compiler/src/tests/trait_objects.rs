@@ -206,6 +206,19 @@ fn this_by_value_needs_to_be_sized() {
 }
 
 #[test]
+fn a_method_that_names_this_is_not_in_the_object() {
+    let keep = "trait Keep {\n    same(&this, other &This) bool\n    id(&this) int\n}\n";
+    assert_eq!(
+        faults(&format!("{keep}f(a &dyn Keep) bool => a.same(a)")),
+        ["NotCallableOnDyn"]
+    );
+    assert_eq!(
+        faults(&format!("{keep}f(a &dyn Keep) int => a.id()")),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
 fn an_object_lives_behind_a_pointer() {
     assert_eq!(
         faults("trait Shape {}\nf(shape dyn Shape) {}"),
@@ -217,6 +230,6 @@ fn an_object_lives_behind_a_pointer() {
 fn only_a_type_with_the_impl_becomes_an_object() {
     assert_eq!(
         faults("trait Shape {}\nstruct One(n int)\ng(shape &dyn Shape) {}\nf() { g(&One(n: 1)) }"),
-        ["NotYetSupported"]
+        ["BoundNotMet"]
     );
 }

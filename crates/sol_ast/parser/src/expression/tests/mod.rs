@@ -134,8 +134,8 @@ fn negative_literals() {
 #[test]
 fn negative_literal_range() {
     assert_eq!(ok("-9223372036854775808"), "-9223372036854775808");
-    fails("-9223372036854775809", FaultTag::IntegerOutOfRange);
-    fails("-18446744073709551615", FaultTag::IntegerOutOfRange);
+    fails("-9223372036854775809", FaultTag::LiteralOutOfRange);
+    fails("-18446744073709551615", FaultTag::LiteralOutOfRange);
     assert_eq!(ok("9223372036854775809"), "9223372036854775809"); // positive u64 is fine
 }
 
