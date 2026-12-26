@@ -5,6 +5,10 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 ## Implementation
 
 ### Clearer faults
+- 2026-12-26 `01e7441` 5. Fixes: a similar name, `mut`, `&`, `.copy`, an empty impl. Not covered: a similar name for a variant, an
+  associated item, a member of a package or a method of a bound or an object; `.copy` for a field or in the middle of an
+  expression, and for `MoveOutOfBorrow`; the impl for a bound asked of a `dyn` or a supertrait. `.copy` is offered
+  whether or not the type has `Clone`, and typeck does not type it yet.
 - 2026-12-26 `81356a5` 4. The story of a borrow: where a value moved and why it was not copied; where a borrow starts and is used next; the
   end of the value and what the signature asks. The later use is the first one found from the fault on, one path of those
   there are. Not covered: `MoveOutOfBorrow` and `MoveOutOfDrop` say no more than before, and the type of a moved part is
