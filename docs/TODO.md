@@ -307,6 +307,10 @@ cannot be used (`NotYetSupported`), and `[N]T` and `const if` do not parse.
 - GRAMMAR 2.5 gives a package constant a name only (`global`), yet the parser reads `const (a, b) := ..` at package level and lowering
   reports `NotYetLowered`. Which fault should it be?
 
+- GRAMMAR 5.13 says `const` code cannot call a non-`const` function but names no fault for it. Which one?
+- GRAMMAR 5.13 does not say whether a computed type may stand in a signature. The pipeline plan forbids it with a new fault, "e.g.
+  `ComputedTypeInSignature`", which GRAMMAR does not have.
+
 Add them here as they come up; each one leaves as an O-decision in GRAMMAR.md (and moves to TODO-DONE.md).
 
 - `testSolang/sol/src/parser/test_parser.sol` ends inside `lexFaultsPassThrough() { assert(..)`: the closing `}` is missing, so the file is a parse fault. Sample files are not edited here; the owner of `testSolang` fixes it.
