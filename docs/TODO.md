@@ -194,7 +194,7 @@ neither is `it` in its `else`; `ZeroLimit` is seen for a `0` that is written the
 ### Clearer faults (before slice 4)
 
 The goal: a fault says as much as Rust's. Steps 1 to 3 come before slice 4, so that its many new faults are written in the new form once;
-7 can go alongside other work. One commit per step. Steps 1 to 6, the fault model, the facts in the messages, the smallest span, the story of a borrow, the fixes and the number of faults, are built (TODO-DONE.md).
+It can go alongside other work. One commit per step. Steps 1 to 7 are built (TODO-DONE.md).
 
 What a fault should look like (the layout is an example, the content is what counts):
 
@@ -224,7 +224,11 @@ Error[BorrowConflict] at src/main.sol:4:5 - 15:
     └────────────────────
 ```
 
-- [ ] **7. `sol explain <name>`:** what the fault means, with an `ok` and an `err` example out of GRAMMAR.
+- [ ] **Found while writing the explanations** (`crates/compiler/src/explain.md`):
+  - Declared by the parser and reported by nothing: the names in `NOT_RAISED` of `compiler/src/tests/fault_explain.rs`.
+    Raise each where it belongs or remove it. `struct V&['a, 'a]` compiles without `DuplicateLifetime`.
+  - Still two faults for one mistake: `UnresolvedType` comes with `UnknownName`; a closure or a stacked `impl` with a
+    fault inside a body can add `ExpectedItem`.
 
 ### Slice 4: compile time
 - [ ] `const if/for/match`, `X.type`, `#[implicit]` in the parser

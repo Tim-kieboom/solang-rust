@@ -5,6 +5,10 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 ## Implementation
 
 ### Clearer faults
+- 2026-12-26 `c957fe0` 7. `explain <name>`, run as `cargo run -- explain <name>` since there is no `sol` binary yet. A name
+  has a meaning, and a wrong and a right example when some source can show it. The `RustSpelling` tables of GRAMMAR 7.1
+  are not printed: that is the Rust-spelling item (O142).
+- 2026-12-26 `18bb82d` A modifier on a declaration (`mut struct`) is a fault and no longer a panic.
 - 2026-12-26 `fd33606` 6. The right number of faults: the driver decides per item what is told. Still so: a body with any error
   gets no move or borrow checks, and one that does not parse gets no later faults at all, so a second mistake there shows only
   once the first is fixed.
