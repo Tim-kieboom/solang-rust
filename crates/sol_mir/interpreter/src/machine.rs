@@ -802,6 +802,9 @@ impl<'a, 'o> Machine<'a, 'o> {
         r#type: TypeId,
         cases: &[SwitchCase],
     ) -> Result<Option<BlockId>, RunError> {
+        if is_text(self.program.program, r#type) {
+            return self.switch_text(value, cases);
+        }
         let value = self.value(value)?;
         let kind = self.kind(r#type)?;
         for case in cases {
@@ -810,6 +813,21 @@ impl<'a, 'o> Machine<'a, 'o> {
             }
         }
         Ok(None)
+    }
+
+    /// The block of the case with the bytes of the `&str` `value`.
+    fn switch_text(
+        &mut self,
+        value: &Operand,
+        cases: &[SwitchCase],
+    ) -> Result<Option<BlockId>, RunError> {
+        let pointer = self.operand(value)?;
+        let (address, length) = pointer.split_at(self.word() as usize);
+        let text = self.bytes(word(address)?, word(length)?)?;
+        let case = cases
+            .iter()
+            .find(|case| matches!(&case.value, Literal::String(it) if it.str.as_bytes() == text));
+        Ok(case.map(|case| case.target))
     }
 }
 

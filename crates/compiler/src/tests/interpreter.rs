@@ -844,3 +844,31 @@ fn a_default_of_a_generic_function_is_computed_where_it_is_declared() {
         Value::Int(5),
     );
 }
+
+#[test]
+fn text_is_matched_by_its_bytes() {
+    returns(
+        "g(t &str) int => match t {\n    \"a\" => 1,\n    \"ab\" | \"\" => 2,\n    \"é\" => 3,\n    _ => 4,\n}\n\
+         f() int => g(\"a\") * 10000 + g(\"ab\") * 1000 + g(\"\") * 100 + g(\"é\") * 10 + g(\"b\")",
+        Value::Int(12234),
+    );
+}
+
+#[test]
+fn text_is_tested_with_is_and_through_more_references() {
+    returns(
+        "g(t &&str) int => if t is \"yes\" { 1 } else { 0 }\n\
+         f() int => g(&\"yes\") * 10 + g(&\"no\")",
+        Value::Int(10),
+    );
+}
+
+#[test]
+fn a_name_beside_a_text_pattern_is_the_text() {
+    returns(
+        "size(t &str) int => if t is \"abc\" { 3 } else { 0 }\n\
+         g(t &str) int => match t {\n    \"\" => 9,\n    other => size(other),\n}\n\
+         f() int => g(\"abc\") * 10 + g(\"\")",
+        Value::Int(39),
+    );
+}

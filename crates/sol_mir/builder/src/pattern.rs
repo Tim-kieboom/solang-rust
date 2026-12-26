@@ -304,11 +304,11 @@ impl Builder<'_> {
         fail: &mut Option<BlockId>,
         span: Span,
     ) -> Lowered<()> {
-        // comparing text is not built in
-        let text = |literal: &Literal| matches!(literal, Literal::String(_) | Literal::Bytes(_));
-        if literals.iter().any(text) {
-            return Err(Stop::Unsupported);
-        }
+        let (value, r#type) = match literals.first() {
+            Some(Literal::String(_)) => self.text(tested, r#type)?,
+            Some(Literal::Bytes(_)) => return Err(Stop::Unsupported),
+            _ => (tested.place.clone(), r#type),
+        };
         let taken = self.body.alloc_block();
         let otherwise = *fail.get_or_insert_with(|| self.body.alloc_block());
         let cases = literals.iter().map(|literal| SwitchCase {
@@ -316,7 +316,7 @@ impl Builder<'_> {
             target: taken,
         });
         let kind = TerminatorKind::Switch {
-            value: Operand::Copy(tested.place.clone()),
+            value: Operand::Copy(value),
             r#type,
             cases: Arr::from_vec(cases.collect()),
             otherwise,
@@ -324,6 +324,19 @@ impl Builder<'_> {
         self.terminate(kind, span);
         self.block = taken;
         Ok(())
+    }
+
+    /// What a `switch` on text reads: a `str` has no size, so the `&str` that points at it.
+    fn text(&mut self, tested: &Tested, str: TypeId) -> Lowered<(Place, TypeId)> {
+        let mut reference = tested.place.clone();
+        if !matches!(reference.projections.pop(), Some(Projection::Dereference)) {
+            return Err(Stop::Unsupported);
+        }
+        let r#type = self.mir.intern(Type::Reference {
+            mutable: Mutable::Immut,
+            inner: str,
+        });
+        Ok((reference, r#type))
     }
 
     /// Goes on when the value is the variant `variant`, and to `fail` when not.

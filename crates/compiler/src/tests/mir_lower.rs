@@ -264,7 +264,9 @@ fn an_operand_is_read_before_what_comes_after_it() {
 #[test]
 fn a_body_that_cannot_be_lowered_is_left_out() {
     assert_mir(
-        r#"branches(a &str) int => match a { "a" => 1, _ => 2 }
+        r#"struct Held(id int)
+enum Pick (A(Held), B(Held))
+branches(p Pick) int => match p { .A(h) | .B(h) if true => 1, _ => 2 }
 one() int => 1
 unknown() int => nope()"#,
         r#"one() {
@@ -1182,7 +1184,8 @@ fn build_faults(source: &str) -> (Vec<BuildFaultTag>, usize) {
 
 #[test]
 fn a_body_that_cannot_be_lowered_is_a_fault() {
-    let source = "f(t &str) int => match t {\n    \"a\" => 1,\n    _ => 2,\n}";
+    let source = "struct Held(id int)\nenum Pick (A(Held), B(Held))\n\
+                  f(p Pick) int => match p {\n    .A(h) | .B(h) if true => 1,\n    _ => 2,\n}";
     assert_eq!(
         build_faults(source),
         (vec![BuildFaultTag::NotYetSupported], 1)
