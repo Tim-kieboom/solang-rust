@@ -43,10 +43,21 @@ where
         let bounds = self.parameter_bounds(&implementation.generics).into();
         let outer = std::mem::replace(&mut self.bounds, bounds);
         let parts = self.parts(receiver);
-        if !self.all_copy(&parts) {
-            self.report(TypeFaultKind::CannotDerive, span);
+        if let Some(part) = self.not_copy(&parts) {
+            let r#type = self.type_name(receiver).into();
+            let part = self.type_name(part).into();
+            self.report(TypeFaultKind::CannotDerive { r#type, part }, span);
         }
         self.bounds = outer;
+    }
+
+    /// The first of `parts` that is moved.
+    fn not_copy(&mut self, parts: &[TypeId]) -> Option<TypeId> {
+        let auto_copy = self.language.auto_copy?;
+        parts
+            .iter()
+            .copied()
+            .find(|&part| !self.satisfies(part, auto_copy))
     }
 
     fn all_copy(&mut self, parts: &[TypeId]) -> bool {

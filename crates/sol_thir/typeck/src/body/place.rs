@@ -49,7 +49,7 @@ where
             self.make_mutable(operand);
         }
         if mutable.is_mut() && !self.is_mutable_place(operand) {
-            self.fault(TypeFaultKind::AssignToImmutable, span);
+            self.immutable(operand, span);
         }
         let reference = self
             .inference
@@ -80,7 +80,7 @@ where
     pub(super) fn assignable(&mut self, place: thir::ExpressionId, span: Span) {
         self.make_mutable(place);
         if !self.is_mutable_place(place) {
-            self.fault(TypeFaultKind::AssignToImmutable, span);
+            self.immutable(place, span);
         }
         self.assignable_field(place, span);
     }

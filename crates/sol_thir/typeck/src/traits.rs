@@ -3,13 +3,14 @@
 //! over what the impl is.
 
 use collect::{DefId, Viewer};
+use faults::Faultable;
 use hir::{ItemKind, Resolution, TypeKind};
 use resolve::{Res, Resolver, Slot};
 use thir::{Type, TypeId};
 use utils::{collections::array::Arr, span::Span};
 use vocab::{Ident, InternalType};
 
-use crate::{Checker, STANDARD_CRATE, TypeFaultKind, infer::Shape};
+use crate::{Checker, STANDARD_CRATE, TypeFault, TypeFaultKind, infer::Shape};
 
 /// What a method is written in.
 #[derive(Clone, Copy)]
@@ -242,7 +243,8 @@ where
             }
             [] => {
                 let name = name.as_str().into();
-                self.report(TypeFaultKind::UnknownItem { name }, path.span);
+                let on = self.type_name(base).into();
+                self.report(TypeFaultKind::UnknownItem { name, on }, path.span);
                 TypeId::ERROR
             }
             _ => self.unsupported_type("an associated type that two traits declare", path.span),
@@ -600,7 +602,8 @@ where
             for supertrait in self.with_supertraits(&[r#trait]).into_iter().skip(1) {
                 if !self.satisfies(receiver, supertrait) {
                     let name = self.name_of(supertrait);
-                    self.report(TypeFaultKind::BoundNotMet { name }, span);
+                    let r#type = self.type_name(receiver).into();
+                    self.report(TypeFaultKind::BoundNotMet { name, r#type }, span);
                 }
             }
             for &method in &*declaration.methods {
@@ -612,7 +615,8 @@ where
             if Some(r#trait) == self.language.auto_copy {
                 self.parts_copy(implementation, receiver, span);
                 if self.has_drop(receiver) {
-                    self.report(TypeFaultKind::DropAutoCopy, span);
+                    let r#type = self.type_name(receiver).into();
+                    self.report(TypeFaultKind::DropAutoCopy { r#type }, span);
                 }
             }
             self.orphan(r#trait, receiver, span);
@@ -700,14 +704,7 @@ where
             Type::Named { def, .. } if def.krate() == krate
         );
         if !standard && !local_type && r#trait.krate() != krate {
-            let mut writer = utils::visualize::Writer::new();
-            thir::visualize::write_type(
-                &mut writer,
-                self.thir.types(),
-                self.program.crates,
-                receiver,
-            );
-            let receiver = writer.finish().into();
+            let receiver = self.type_name(receiver).into();
             self.report(TypeFaultKind::OrphanMethod { receiver }, span);
         }
     }
@@ -720,14 +717,16 @@ where
             if !earlier {
                 continue;
             }
-            let same_trait = implementation
+            let written = implementation
                 .traits
                 .iter()
-                .any(|written| self.trait_of(written).is_some_and(|(it, _)| it == r#trait));
-            if same_trait {
+                .find(|written| self.trait_of(written).is_some_and(|(it, _)| it == r#trait));
+            if let Some(written) = written {
                 let pattern = self.implemented_type(other, implementation);
                 if self.overlaps(pattern, receiver) {
-                    self.report(TypeFaultKind::OverlappingImpl, span);
+                    let fault = TypeFault::new_error(TypeFaultKind::OverlappingImpl, span)
+                        .with_label(written.span, "the other impl is here");
+                    self.faults.push(fault);
                     return;
                 }
             }

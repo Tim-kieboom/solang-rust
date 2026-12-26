@@ -291,7 +291,8 @@ where
         match self.aliases.get(&def) {
             Some(AliasState::Done(target)) => return *target,
             Some(AliasState::Resolving) => {
-                self.report(TypeFaultKind::TypeCycle, asked_at);
+                let name = self.name_of(def);
+                self.report(TypeFaultKind::TypeCycle { name }, asked_at);
                 return TypeId::ERROR;
             }
             None => (),

@@ -36,7 +36,8 @@ where
         };
 
         if self.has_constant(r#trait) {
-            self.report(TypeFaultKind::NotObjectSafe, bound.span);
+            let name = self.name_of(r#trait);
+            self.report(TypeFaultKind::NotObjectSafe { name }, bound.span);
             return TypeId::ERROR;
         }
 
@@ -60,7 +61,8 @@ where
                 Some((def, _)) => associated.push((*def, r#type)),
                 None => {
                     let name = binding.name.as_str().into();
-                    self.report(TypeFaultKind::UnknownItem { name }, bound.span);
+                    let on = self.name_of(r#trait);
+                    self.report(TypeFaultKind::UnknownItem { name, on }, bound.span);
                     return TypeId::ERROR;
                 }
             }

@@ -5,7 +5,7 @@ use thir::{Argument, Exit, ExpressionKind, PatternKind, TryExit, TryPayload, Typ
 use utils::{collections::array::Arr, span::Span};
 use vocab::Ident;
 
-use super::{BodyChecker, Typed, call::Parameter, pattern::Tested};
+use super::{Asker, BodyChecker, Typed, call::Parameter, pattern::Tested};
 use crate::{
     TypeFaultKind,
     enums::VariantName,
@@ -80,7 +80,10 @@ where
             if !self.inference.is_error(dot.variable) {
                 // a type that is known and no enum, or none
                 let kind = match self.inference.known_type(dot.variable) {
-                    Some(_) => TypeFaultKind::MismatchedTypes,
+                    Some(r#type) => TypeFaultKind::MismatchedTypes {
+                        expected: format!("`{}`", self.type_name(r#type)).into(),
+                        found: format!("a variant `.{}`", &*dot.name.str).into(),
+                    },
                     None => TypeFaultKind::CannotInfer,
                 };
                 self.fault(kind, dot.span);
@@ -130,7 +133,8 @@ where
             .find(|(_, variant)| variant.name.str == named.name)
         else {
             let name = (&*named.name).into();
-            self.fault(TypeFaultKind::UnknownItem { name }, span);
+            let on = self.checker.name_of(named.enumeration);
+            self.fault(TypeFaultKind::UnknownItem { name, on }, span);
             return failed(self);
         };
         let variables = self.type_variables(enumeration.generics.len());
@@ -142,7 +146,8 @@ where
         {
             for argument in arguments.iter().filter(|argument| argument.name.is_none()) {
                 let value = self.source.expression(argument.value).span;
-                self.fault(TypeFaultKind::StructPositionalArg, value);
+                let name = variant.name.as_str().into();
+                self.fault(TypeFaultKind::StructPositionalArg { name }, value);
             }
         }
         let parameters: Vec<_> = variant
@@ -156,11 +161,11 @@ where
             .collect();
         let result = self.enum_type(named.enumeration, variables);
         if let Some(expected) = expected {
-            self.coerce(result, expected, span);
+            self.coerce(result, expected, Asker::Nothing, span);
         }
         let fields = match self.none_payload(&parameters, arguments, span) {
             Some(payload) => Arr::from_vec(vec![payload]),
-            None => self.match_arguments(&parameters, arguments, values, span),
+            None => self.match_arguments(None, &parameters, arguments, values, span),
         };
         if !enumeration.generics.is_empty() {
             self.variants.push((result, span));
@@ -241,7 +246,7 @@ where
 
         let variables = self.type_variables(enumeration.generics.len());
         let expected = self.enum_type(named.enumeration, variables.clone());
-        self.coerce(tested.variable, expected, span);
+        self.coerce(tested.variable, expected, Asker::Nothing, span);
         let Some((position, variant)) = enumeration
             .variants
             .iter()
@@ -249,7 +254,8 @@ where
             .find(|(_, variant)| variant.name.str == named.name)
         else {
             let name = (&*named.name).into();
-            self.fault(TypeFaultKind::UnknownItem { name }, span);
+            let on = self.checker.name_of(named.enumeration);
+            self.fault(TypeFaultKind::UnknownItem { name, on }, span);
             self.skip_fields(fields);
             return PatternKind::Error;
         };
@@ -276,8 +282,11 @@ where
                 let kind = match &field.name {
                     Some(name) => TypeFaultKind::UnknownItem {
                         name: name.as_str().into(),
+                        on: variant.name.as_str().into(),
                     },
-                    None => TypeFaultKind::UnexpectedArgument,
+                    None => TypeFaultKind::UnexpectedArgument {
+                        takes: variant.fields.len(),
+                    },
                 };
                 self.fault(kind, pattern_span);
                 self.skip_pattern(field.pattern);
@@ -406,7 +415,8 @@ where
             .iter()
             .all(|variant| variant.exit == Exit::Stays)
         {
-            self.fault(TypeFaultKind::NotTryType, span);
+            let r#type = self.checker.name_of(def);
+            self.fault(TypeFaultKind::NotTryType { r#type }, span);
             return self.error_node(span);
         }
         let mut staying = enumeration
@@ -454,13 +464,14 @@ where
             });
             let (Some((at, target)), Some((_, returned_arguments))) = (target, returned.as_ref())
             else {
-                self.fault(TypeFaultKind::QuestionMismatch, span);
+                let variant = variant.name.as_str().into();
+                self.fault(TypeFaultKind::QuestionMismatch { variant }, span);
                 break;
             };
             for (field, expected) in variant.fields.iter().zip(&*target.fields) {
                 let found = self.instantiate(field.r#type, &arguments);
                 let expected = self.instantiate(expected.r#type, returned_arguments);
-                self.coerce(found, expected, span);
+                self.coerce(found, expected, Asker::Nothing, span);
             }
             exits.push(TryExit {
                 name: variant.name.clone(),

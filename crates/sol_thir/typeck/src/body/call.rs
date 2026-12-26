@@ -7,7 +7,7 @@ use thir::{Argument, ExpressionKind, Type, TypeId};
 use utils::{collections::array::Arr, span::Span};
 use vocab::{Ident, InternalType};
 
-use super::{BodyChecker, Typed};
+use super::{Asker, BodyChecker, Typed};
 use crate::{TypeFaultKind, infer::Variable, items::opaque, traits::Container};
 
 /// What an argument can go to.
@@ -181,7 +181,7 @@ where
         }
         if let Type::Parameter { index, .. } = self.checker.thir.types().get(receiver) {
             let index = *index;
-            return self.parameter_method(index, name, span);
+            return self.parameter_method(index, receiver, name, span);
         }
         let found = self.checker.method(receiver, name.as_str());
         if !matches!(found, Some(Some(_))) {
@@ -205,7 +205,8 @@ where
         };
         let name = name.as_str().into();
         let Some(method) = found else {
-            self.fault(TypeFaultKind::UnknownItem { name }, span);
+            let on = self.type_name(receiver).into();
+            self.fault(TypeFaultKind::UnknownItem { name, on }, span);
             return None;
         };
         let visibility = self.checker.definition(method).map(|it| it.visibility());
@@ -224,7 +225,8 @@ where
         let method = match *found {
             [method] => method,
             [] => {
-                self.fault(TypeFaultKind::UnknownItem { name }, span);
+                let on = self.checker.name_of(r#trait);
+                self.fault(TypeFaultKind::UnknownItem { name, on }, span);
                 return None;
             }
             _ => {
@@ -245,12 +247,21 @@ where
     }
 
     /// The method `name` of a type parameter, which only its bounds give.
-    fn parameter_method(&mut self, index: u32, name: &Ident, span: Span) -> Option<DefId> {
+    fn parameter_method(
+        &mut self,
+        index: u32,
+        parameter: TypeId,
+        name: &Ident,
+        span: Span,
+    ) -> Option<DefId> {
         let found = self.checker.bound_methods(index, name.as_str());
         let name = name.as_str().into();
         match *found {
             [method] => return Some(method),
-            [] => self.fault(TypeFaultKind::UnknownItem { name }, span),
+            [] => {
+                let on = self.type_name(parameter).into();
+                self.fault(TypeFaultKind::UnknownItem { name, on }, span);
+            }
             _ => self.fault(TypeFaultKind::AmbiguousMethod { name }, span),
         }
         None
@@ -346,7 +357,7 @@ where
         if !only_named {
             let declared = self.instantiate(declared, parameters);
             let on = self.inference.known(receiver);
-            self.coerce(on, declared, span);
+            self.coerce(on, declared, Asker::Nothing, span);
         }
     }
 
@@ -442,7 +453,7 @@ where
         {
             let declared = self.instantiate(declared, &parameters);
             let found = self.inference.known(base);
-            self.coerce(found, declared, span);
+            self.coerce(found, declared, Asker::Nothing, span);
         }
         let own = self.written_parameters(method, &parameters, written.len());
         self.type_arguments(written, own, span);
@@ -491,7 +502,7 @@ where
             self.make_mutable(receiver);
         }
         if mutable.is_mut() && !self.is_mutable_place(receiver) {
-            self.fault(TypeFaultKind::AssignToImmutable, span);
+            self.immutable(receiver, span);
         }
         let span = self.body.expression(receiver).span;
         let kind = ExpressionKind::Reference {
@@ -518,7 +529,8 @@ where
             parameters: types,
         } = call;
         if signature.safety == Safety::Unsafe && self.safety == Safety::Safe {
-            self.fault(TypeFaultKind::UnsafeCall, span);
+            let name = signature.name.as_str().into();
+            self.fault(TypeFaultKind::UnsafeCall { name }, span);
         }
         let declared = match self.checker.item_of(function).map(|item| &item.kind) {
             Some(ItemKind::Function(declared)) => Some(declared),
@@ -536,7 +548,7 @@ where
                     .is_some_and(|parameter| parameter.default.is_some()),
             })
             .collect();
-        let arguments = self.match_arguments(&parameters, arguments, values, span);
+        let arguments = self.match_arguments(Some(function), &parameters, arguments, values, span);
         // after the arguments, which decide what an associated type of the result is one of
         let result = self.instantiate(signature.return_type, &types);
         if let Some(builtin) = self.builtin(function, signature) {
@@ -555,7 +567,7 @@ where
             arguments,
         };
         let typed = self.node(kind, span, result);
-        self.generic_call(typed.0, types, signature.bounds.to_vec(), omitted);
+        self.generic_call(typed.0, function, types, signature.bounds.to_vec(), omitted);
         typed
     }
 
@@ -648,6 +660,7 @@ where
     /// (GRAMMAR 5.2, 5.38).
     pub(super) fn match_arguments(
         &mut self,
+        callee: Option<DefId>,
         parameters: &[Parameter],
         arguments: &[hir::Argument],
         values: &[Typed],
@@ -668,7 +681,9 @@ where
                     Some(name) => TypeFaultKind::UnknownArgument {
                         name: name.as_str().into(),
                     },
-                    None => TypeFaultKind::UnexpectedArgument,
+                    None => TypeFaultKind::UnexpectedArgument {
+                        takes: parameters.len(),
+                    },
                 };
                 self.fault(kind, value_span);
                 continue;
@@ -679,7 +694,11 @@ where
                 continue;
             }
             let parameter = &parameters[index];
-            let value = self.coerce_value(value, variable, parameter.r#type, value_span);
+            let asker = Asker::Parameter {
+                name: parameter.name.as_str(),
+                span: self.parameter_span(callee, index),
+            };
+            let value = self.coerce_value(value, variable, parameter.r#type, asker, value_span);
             matched.push(Argument {
                 index,
                 name: parameter.name.clone(),

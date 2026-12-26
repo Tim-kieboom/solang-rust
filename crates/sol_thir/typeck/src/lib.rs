@@ -199,6 +199,13 @@ where
             .map_or_else(|| "<missing definition>".into(), |it| (&**it.name()).into())
     }
 
+    /// `r#type` in sol syntax, for a message.
+    fn type_name(&self, r#type: TypeId) -> String {
+        let mut writer = utils::visualize::Writer::new();
+        thir::visualize::write_type(&mut writer, self.thir.types(), self.program.crates, r#type);
+        writer.finish()
+    }
+
     /// [`Checker::unsupported`] where a type is wanted.
     fn unsupported_type(&mut self, what: &str, span: Span) -> TypeId {
         self.unsupported::<TypeId>(what, span)

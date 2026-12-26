@@ -5,7 +5,7 @@ use thir::{Argument, ExpressionKind, StructBase, Type, TypeId};
 use utils::{collections::array::Arr, span::Span};
 use vocab::Ident;
 
-use super::{BodyChecker, Typed};
+use super::{Asker, BodyChecker, Typed};
 use crate::{TypeFaultKind, infer::Variable};
 
 /// The fields of a literal as they are matched.
@@ -67,7 +67,8 @@ where
             } = value.kind
             else {
                 self.expression(argument.value);
-                self.fault(TypeFaultKind::StructPositionalArg, value.span);
+                let name = self.checker.name_of(literal.r#struct);
+                self.fault(TypeFaultKind::StructPositionalArg { name }, value.span);
                 positional = true;
                 continue;
             };
@@ -107,7 +108,8 @@ where
             .position(|field| field.name.as_str() == name.as_str());
         let Some(index) = index else {
             let name = name.as_str().into();
-            self.fault(TypeFaultKind::UnknownItem { name }, span);
+            let on = self.checker.name_of(literal.r#struct);
+            self.fault(TypeFaultKind::UnknownItem { name, on }, span);
             return None;
         };
         if std::mem::replace(&mut literal.given[index], true) {
@@ -118,7 +120,11 @@ where
         self.visible_field(literal.declared, literal.r#struct, index, span);
         let r#type = literal.fields.fields[index].r#type;
         let expected = self.instantiate(r#type, &literal.parameters);
-        let value = self.coerce_value(value, variable, expected, span);
+        let asker = Asker::Field {
+            name: name.as_str(),
+            span: self.field_span(literal.r#struct, index),
+        };
+        let value = self.coerce_value(value, variable, expected, asker, span);
         Some(Argument {
             index,
             name: literal.fields.fields[index].name.clone(),
@@ -136,7 +142,7 @@ where
         if reference.is_some() {
             self.fault(TypeFaultKind::UpdateFromReference, span);
         } else {
-            self.coerce(variable, expected, span);
+            self.coerce(variable, expected, Asker::Nothing, span);
         }
         value
     }
@@ -219,7 +225,8 @@ where
                 return self.not_yet("a field of this struct", span);
             }
             let name = name.as_str().into();
-            self.fault(TypeFaultKind::UnknownItem { name }, span);
+            let on = self.type_name(base).into();
+            self.fault(TypeFaultKind::UnknownItem { name, on }, span);
             return self.error_node(span);
         };
         if let Some(declared) = self.checker.declared_struct(def) {

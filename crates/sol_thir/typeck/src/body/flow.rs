@@ -4,7 +4,7 @@ use thir::{Arm, ExpressionKind, Loop, TypeId};
 use utils::{collections::array::Arr, span::Span};
 use vocab::InternalType;
 
-use super::{BodyChecker, LoopScope, Typed, pattern::Tested};
+use super::{Asker, BodyChecker, LoopScope, Typed, pattern::Tested};
 use crate::infer::Variable;
 
 impl<'a, F> BodyChecker<'_, 'a, F>
@@ -25,7 +25,7 @@ where
         if self.is_never(first) {
             return second;
         }
-        if self.is_never(second) || self.coerce(second, first, span) {
+        if self.is_never(second) || self.coerce(second, first, Asker::Branch, span) {
             return first;
         }
         // one fault: what takes the value says nothing about it
@@ -41,7 +41,7 @@ where
         let (condition, variable) = self.expression(condition);
         let bool = self.known_primitive(InternalType::Bool);
         let span = self.body.expression(condition).span;
-        self.coerce(variable, bool, span);
+        self.coerce(variable, bool, Asker::Condition, span);
         condition
     }
 
@@ -49,7 +49,7 @@ where
     fn discarded(&mut self, value: thir::ExpressionId, variable: Variable) {
         let none = self.known_primitive(InternalType::None);
         let span = self.body.expression(value).span;
-        self.coerce(variable, none, span);
+        self.coerce(variable, none, Asker::Discarded, span);
     }
 
     pub(super) fn r#if(

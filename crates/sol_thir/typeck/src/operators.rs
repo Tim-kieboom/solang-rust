@@ -81,12 +81,16 @@ where
             } else {
                 match token_of(item) {
                     Some(token) if TOKENS.contains(&token.as_str()) => {
-                        if seen.insert(token) {
+                        if seen.insert(token.clone()) {
                             continue;
                         }
-                        TypeFaultKind::DuplicateOperator
+                        let token = token.as_str().into();
+                        TypeFaultKind::DuplicateOperator { token }
                     }
-                    _ => TypeFaultKind::UnknownOperator,
+                    token => {
+                        let token = token.map_or_else(Box::default, |token| token.as_str().into());
+                        TypeFaultKind::UnknownOperator { token }
+                    }
                 }
             };
             self.report(kind, item.span);

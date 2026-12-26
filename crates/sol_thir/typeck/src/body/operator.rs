@@ -6,7 +6,7 @@ use thir::{ExpressionId, ExpressionKind, OperatorResolution, Type, TypeId};
 use utils::span::Span;
 use vocab::InternalType;
 
-use super::{BodyChecker, Typed};
+use super::{Asker, BodyChecker, Typed};
 use crate::{TypeFaultKind, infer::Variable};
 
 impl<'a, F> BodyChecker<'_, 'a, F>
@@ -115,7 +115,7 @@ where
                 else {
                     return self.error_node(span);
                 };
-                self.coerce(result, operands, span);
+                self.coerce(result, operands, Asker::Nothing, span);
                 OperatorResolution::AssignThrough(method)
             }
         };

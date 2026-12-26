@@ -5,6 +5,7 @@ mod call;
 mod cast;
 mod coerce;
 mod exhaustive;
+mod facts;
 mod flow;
 mod generics;
 mod index;
@@ -13,6 +14,8 @@ mod pattern;
 mod place;
 mod structure;
 mod variant;
+
+use facts::Asker;
 
 use ast::Safety;
 use std::collections::{HashMap, HashSet};
@@ -143,7 +146,8 @@ where
             Some(expected) => {
                 let expected = checker.inference.known(expected);
                 let span = source.expression(source.value()).span;
-                checker.coerce_value(value, variable, expected, span)
+                let asker = checker.result_asker();
+                checker.coerce_value(value, variable, expected, asker, span)
             }
             None => value,
         };
@@ -346,7 +350,8 @@ where
         };
         if values.cover(scrutinee, arms) == Some(false) {
             let span = expression.span;
-            self.fault(TypeFaultKind::NonExhaustiveMatch, span);
+            let r#type = self.type_name(scrutinee).into();
+            self.fault(TypeFaultKind::NonExhaustiveMatch { r#type }, span);
         }
     }
 
@@ -402,7 +407,7 @@ where
 
     /// A value of type `value` is used where `expected` is wanted.
     /// Gives whether it can be; a fault is reported when not.
-    fn coerce(&mut self, value: Variable, expected: Variable, span: Span) -> bool {
+    fn coerce(&mut self, value: Variable, expected: Variable, asker: Asker, span: Span) -> bool {
         // a value that is never there goes where any type is wanted
         if self.is_never(value) {
             return true;
@@ -415,7 +420,7 @@ where
             Err(Conflict::FloatToInt) => self.fault(TypeFaultKind::FloatToInt, span),
             // an integer literal is no float: `1.0` is
             Err(Conflict::IntegerAsFloat | Conflict::Mismatch) => {
-                self.fault(TypeFaultKind::MismatchedTypes, span)
+                self.mismatched(value, expected, asker, span)
             }
         }
         false
@@ -436,7 +441,9 @@ where
             Ok(()) => (),
             Err(Conflict::FloatToInt) => self.fault(TypeFaultKind::FloatToInt, span),
             Err(Conflict::Mismatch | Conflict::IntegerAsFloat) => {
-                self.fault(TypeFaultKind::MismatchedOperands, span)
+                let left = self.describe(left).into();
+                let right = self.describe(right).into();
+                self.fault(TypeFaultKind::MismatchedOperands { left, right }, span)
             }
         }
         self.inference.known(TypeId::ERROR)
@@ -726,7 +733,8 @@ where
         let (left, place) = self.expression(left);
         let (right, value) = self.expression(right);
         self.assignable(left, span);
-        self.coerce(value, place, self.body.expression(right).span);
+        let asker = Asker::Place(self.local_of(left).map(|(_, declared)| declared));
+        self.coerce(value, place, asker, self.body.expression(right).span);
         let none = self.primitive(InternalType::None);
         self.typed(ExpressionKind::Assign { left, right }, span, none)
     }
@@ -817,9 +825,13 @@ where
         };
         let expected = self.inference.known(returns);
         let value = match value {
-            Some(value) => Some(self.coerce_value(value, variable, expected, value_span)),
+            Some(value) => {
+                let asker = self.result_asker();
+                Some(self.coerce_value(value, variable, expected, asker, value_span))
+            }
             None => {
-                self.coerce(variable, expected, value_span);
+                let asker = self.result_asker();
+                self.coerce(variable, expected, asker, value_span);
                 None
             }
         };
@@ -855,7 +867,8 @@ where
             let declared = self.written_type(written);
             let declared = self.inference.known(declared);
             let span = self.body.expression(initializer).span;
-            initializer = self.coerce_value(initializer, variable, declared, span);
+            let asker = Asker::Declared(written.span);
+            initializer = self.coerce_value(initializer, variable, declared, asker, span);
             variable = declared;
         }
 

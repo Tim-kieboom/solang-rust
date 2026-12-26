@@ -7,40 +7,43 @@ define_tagged_enum! {
     pub enum TypeFaultKind => TypeFaultTag {
         #[error("`{what}` is not supported by the type checker yet")]
         NotYetSupported { what: Box<str> },
-        #[error("a value of the wrong type")]
-        MismatchedTypes,
-        #[error("there is no parameter for this argument")]
-        UnexpectedArgument,
+        /// `expected` and `found` are written as they are read: `` `int` ``, or "an integer".
+        #[error("expected {expected}, found {found}")]
+        MismatchedTypes { expected: Box<str>, found: Box<str> },
+        /// `takes` is how many there are.
+        #[error("there is no parameter for this argument: there are {takes}")]
+        UnexpectedArgument { takes: usize },
         #[error("there is no parameter `{name}`")]
         UnknownArgument { name: Box<str> },
         #[error("`{name}` is given twice")]
         DuplicateArgument { name: Box<str> },
-        #[error("this is not `mut`, so it cannot be changed")]
-        AssignToImmutable,
+        /// `name` is that of the local, when it is one.
+        #[error("{} is not `mut`, so it cannot be changed", named(name.as_deref()))]
+        AssignToImmutable { name: Option<Box<str>> },
         #[error("nothing here decides this type: write it")]
         CannotInfer,
         #[error("this type takes {expected} type arguments, not {found}")]
         TypeArgumentCount { expected: usize, found: usize },
-        #[error("the type does not implement `{name}`")]
-        BoundNotMet { name: Box<str> },
+        #[error("`{type}` does not implement `{name}`")]
+        BoundNotMet { name: Box<str>, r#type: Box<str> },
         #[error("the trait requires the type `{name}`, which this impl does not have")]
         MissingTraitItem { name: Box<str> },
         #[error("the trait has no `{name}`")]
         UnknownTraitItem { name: Box<str> },
         #[error("`{name}` is declared unlike in its trait")]
         TraitItemMismatch { name: Box<str> },
-        #[error("a part of this type does not implement the trait")]
-        CannotDerive,
+        #[error("`{type}` cannot be `AutoCopy`: its part of type `{part}` is not")]
+        CannotDerive { r#type: Box<str>, part: Box<str> },
         #[error("the pattern leaves out `{name}`: write it, or end with `..`")]
         MissingPatternField { name: Box<str> },
-        #[error("an `unsafe` function is called in an `unsafe` block")]
-        UnsafeCall,
-        #[error("the type names itself")]
-        TypeCycle,
+        #[error("`{name}` is `unsafe`: it is called in an `unsafe` block")]
+        UnsafeCall { name: Box<str> },
+        #[error("the type `{name}` names itself")]
+        TypeCycle { name: Box<str> },
         #[error("the trait requires `{name}`, which this impl does not have")]
         MissingTraitMethod { name: Box<str> },
-        #[error("a trait with an associated constant has no objects")]
-        NotObjectSafe,
+        #[error("`{name}` has an associated constant, so it has no objects")]
+        NotObjectSafe { name: Box<str> },
         #[error("another impl of the trait is for this type too")]
         OverlappingImpl,
         #[error("`{name}` cannot be called through a trait object")]
@@ -57,20 +60,20 @@ define_tagged_enum! {
         BindingInNegatedPattern,
         #[error("this variant names its fields")]
         PositionalNamedField,
-        #[error("`?` on a type without a `#[pass]` variant")]
-        NotTryType,
+        #[error("`{type}` has no `#[pass]` variant, so `?` does not work on it")]
+        NotTryType { r#type: Box<str> },
         #[error("only `std` binds an operator")]
         OperatorOutsideStd,
         #[error("an operator is bound to a method of a trait")]
         OperatorNotOnTraitMethod,
-        #[error("this is no operator")]
-        UnknownOperator,
-        #[error("this operator has a method already")]
-        DuplicateOperator,
-        #[error("the function does not return an enum with the exits of this `?`")]
-        QuestionMismatch,
-        #[error("a type is `Drop` or `AutoCopy`, not both")]
-        DropAutoCopy,
+        #[error("`{token}` is no operator")]
+        UnknownOperator { token: Box<str> },
+        #[error("the operator `{token}` has a method already")]
+        DuplicateOperator { token: Box<str> },
+        #[error("the function does not return an enum with the exit `{variant}` of this `?`")]
+        QuestionMismatch { variant: Box<str> },
+        #[error("`{type}` is `Drop`, so it cannot be `AutoCopy` too")]
+        DropAutoCopy { r#type: Box<str> },
         #[error("`drop` runs on its own when the value goes away: `drop(value)` ends it early")]
         ExplicitDrop,
         #[error("a type used with `?` has one variant without `#[pass]`")]
@@ -83,12 +86,12 @@ define_tagged_enum! {
         FieldMethodClash { name: Box<str> },
         #[error("neither the trait nor `{receiver}` is of this crate")]
         OrphanMethod { receiver: Box<str> },
-        #[error("the operands have different types")]
-        MismatchedOperands,
+        #[error("the operands have different types: {left} and {right}")]
+        MismatchedOperands { left: Box<str>, right: Box<str> },
         #[error("the number does not fit in `{type}`")]
         LiteralOutOfRange { r#type: Box<str> },
-        #[error("this type has no C layout, so it cannot be in the signature of a foreign function")]
-        NotFfiSafe,
+        #[error("`{type}` has no C layout, so it cannot be in the signature of a foreign function")]
+        NotFfiSafe { r#type: Box<str> },
         #[error("a `{from}` does not fit a `{to}` on every target: use `tryFrom` or `lossy`")]
         LossyCast { from: Box<str>, to: Box<str> },
         #[error("`{type}` is not a C type: `std.ffi.{suggested}` may be meant")]
@@ -97,14 +100,15 @@ define_tagged_enum! {
         FloatToInt,
         #[error("`std` does not define the language item `{item}`")]
         MissingLangItem { item: &'static str },
-        #[error("there is no `{name}` here")]
-        UnknownItem { name: Box<str> },
+        /// `on` is what was searched.
+        #[error("`{on}` has no `{name}`")]
+        UnknownItem { name: Box<str>, on: Box<str> },
         #[error("`{name}` is private here")]
         PrivateItem { name: Box<str> },
         #[error("no value is given for `{name}`")]
         MissingArgument { name: Box<str> },
-        #[error("a struct takes named arguments only")]
-        StructPositionalArg,
+        #[error("the struct `{name}` takes named arguments only")]
+        StructPositionalArg { name: Box<str> },
         #[error("the field `{name}` cannot be assigned from this package")]
         AssignToPrivateField { name: Box<str> },
         #[error("`..` comes last")]
@@ -113,8 +117,8 @@ define_tagged_enum! {
         UpdateFromReference,
         #[error("the update would set the field `{name}`, which this package cannot assign")]
         PrivateFieldUpdate { name: Box<str> },
-        #[error("the `match` does not cover every value")]
-        NonExhaustiveMatch,
+        #[error("the `match` does not cover every value of `{type}`")]
+        NonExhaustiveMatch { r#type: Box<str> },
         #[error("a binding through a reference cannot be `mut`")]
         MutBindingInRefMode,
         #[error("a lifetime is left out that nothing decides")]
@@ -136,6 +140,10 @@ define_tagged_enum! {
         #[error("a `&mut` cannot hold the view's own lifetime again")]
         MutBorrowsView,
     }
+}
+
+fn named(name: Option<&str>) -> String {
+    name.map_or_else(|| "this".into(), |name| format!("`{name}`"))
 }
 
 #[derive(Debug, Clone)]

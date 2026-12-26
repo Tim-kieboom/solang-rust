@@ -2,18 +2,22 @@
 //! type arguments, the arguments of the call and what is expected of the result decide.
 
 use ast::ArrayKind;
+use collect::DefId;
+use faults::Faultable;
 use thir::{Type, TypeId};
 use utils::{collections::array::Arr, span::Span};
 
-use super::BodyChecker;
+use super::{Asker, BodyChecker};
 use crate::{
-    TypeFaultKind,
+    TypeFault, TypeFaultKind,
     infer::{Class, Shape, Variable},
 };
 
 /// A call whose type arguments are written into its node at the end of the body.
 pub(super) struct GenericCall {
     expression: thir::ExpressionId,
+    /// the function that is called, to say where a bound of it is written
+    function: DefId,
     parameters: Vec<Variable>,
     bounds: Vec<thir::Bounds>,
     /// the types of the parameters that are left to their defaults
@@ -49,7 +53,7 @@ where
         for (written, variable) in written.iter().zip(variables) {
             let argument = self.written_type(written);
             let argument = self.inference.known(argument);
-            self.coerce(argument, *variable, span);
+            self.coerce(argument, *variable, Asker::Nothing, span);
         }
     }
 
@@ -94,6 +98,7 @@ where
     pub(super) fn generic_call(
         &mut self,
         expression: thir::ExpressionId,
+        function: DefId,
         parameters: Vec<Variable>,
         bounds: Vec<thir::Bounds>,
         omitted: Vec<Variable>,
@@ -101,6 +106,7 @@ where
         if !parameters.is_empty() {
             self.calls.push(GenericCall {
                 expression,
+                function,
                 parameters,
                 bounds,
                 omitted,
@@ -134,7 +140,7 @@ where
                 self.fault(TypeFaultKind::CannotInfer, span);
             }
         }
-        for (&argument, bounds) in arguments.iter().zip(&call.bounds) {
+        for (at, (&argument, bounds)) in arguments.iter().zip(&call.bounds).enumerate() {
             let unsized_type = matches!(
                 self.checker.thir.types().get(argument),
                 Type::Array {
@@ -153,7 +159,13 @@ where
             for &r#trait in &*bounds.traits {
                 if !self.checker.satisfies(argument, r#trait) {
                     let name = self.checker.name_of(r#trait);
-                    self.fault(TypeFaultKind::BoundNotMet { name }, span);
+                    let r#type = self.type_name(argument).into();
+                    let kind = TypeFaultKind::BoundNotMet { name, r#type };
+                    let mut fault = TypeFault::new_error(kind, span);
+                    if let Some(written) = self.bound_span(call.function, at, r#trait) {
+                        fault = fault.with_label(written, "required by this bound");
+                    }
+                    self.checker.faults.push(fault);
                 }
             }
         }

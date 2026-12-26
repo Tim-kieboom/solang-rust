@@ -6,7 +6,7 @@ use thir::{ExpressionKind, Type, TypeId};
 use utils::span::Span;
 use vocab::{InternalType, Literal, Numeric};
 
-use super::{BodyChecker, Typed};
+use super::{Asker, BodyChecker, Typed};
 use crate::{
     TypeFaultKind,
     infer::{Variable, is_float, is_integer},
@@ -34,7 +34,7 @@ where
         match self.numeric(target) {
             Some(numeric) if self.takes_type_of(value, numeric) => {
                 let expected = self.inference.known(target);
-                self.coerce(variable, expected, span);
+                self.coerce(variable, expected, Asker::Nothing, span);
             }
             Some(_) => {}
             // `std` makes its pointers out of an address

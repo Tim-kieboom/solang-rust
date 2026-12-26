@@ -476,7 +476,8 @@ where
             return;
         }
         if self.owns_memory(r#type) {
-            let fault = TypeFault::new_error(TypeFaultKind::NotFfiSafe, span);
+            let r#type = self.type_name(r#type).into();
+            let fault = TypeFault::new_error(TypeFaultKind::NotFfiSafe { r#type }, span);
             self.faults.push(fault);
         } else {
             self.unsupported_type("this type in the signature of a foreign function", span);

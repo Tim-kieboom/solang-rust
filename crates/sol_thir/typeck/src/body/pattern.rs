@@ -5,7 +5,7 @@ use thir::{PatternKind, TypeId};
 use utils::{collections::array::Arr, span::Span};
 use vocab::Literal;
 
-use super::BodyChecker;
+use super::{Asker, BodyChecker};
 use crate::{
     TypeFaultKind,
     checks::Requirement,
@@ -41,7 +41,7 @@ where
                 // the alternatives of an or-pattern share a name, and so its type
                 let local = match self.locals.get(local) {
                     Some(&(declared, first)) => {
-                        self.coerce(variable, first, span);
+                        self.coerce(variable, first, Asker::Nothing, span);
                         declared
                     }
                     None => self.declare(*local, variable),
@@ -116,7 +116,7 @@ where
         {
             variable = inner;
         }
-        self.coerce(variable, tested.variable, span);
+        self.coerce(variable, tested.variable, Asker::Nothing, span);
         if let Some(number) = number {
             self.numbers.push((variable, number, span));
         }

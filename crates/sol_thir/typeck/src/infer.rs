@@ -90,6 +90,15 @@ impl Shape {
     }
 }
 
+/// What is known of a variable, for a message.
+pub(crate) enum View<'a> {
+    Known(TypeId),
+    Integer,
+    Float,
+    Unknown,
+    Holds(&'a Shape, &'a [Variable]),
+}
+
 #[derive(Debug, Clone)]
 enum Slot {
     Unknown(Class),
@@ -147,6 +156,16 @@ impl Inference {
     /// The type of `shape` that holds `parts`, some of which may not be decided.
     pub(crate) fn structure(&mut self, shape: Shape, parts: Vec<Variable>) -> Variable {
         self.push(Slot::Holds(shape, parts))
+    }
+
+    pub(crate) fn view(&self, variable: Variable) -> View<'_> {
+        match &self.slots[self.root(variable).0] {
+            Slot::Known(r#type) => View::Known(*r#type),
+            Slot::Unknown(Class::Integer) => View::Integer,
+            Slot::Unknown(Class::Float) => View::Float,
+            Slot::Unknown(Class::Any) | Slot::Same(_) => View::Unknown,
+            Slot::Holds(shape, parts) => View::Holds(shape, parts),
+        }
     }
 
     /// The type of `variable`, when it is known as a whole.

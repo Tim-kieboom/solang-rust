@@ -5,7 +5,7 @@ use crate::TypeFaultKind;
 use thir::{ExpressionKind, Type, TypeId};
 use utils::{collections::array::Arr, span::Span};
 
-use super::BodyChecker;
+use super::{Asker, BodyChecker};
 use crate::infer::Variable;
 
 impl<'a, F> BodyChecker<'_, 'a, F>
@@ -19,12 +19,13 @@ where
         value: thir::ExpressionId,
         variable: Variable,
         expected: Variable,
+        asker: Asker,
         span: Span,
     ) -> thir::ExpressionId {
         if let Some(object) = self.object(value, variable, expected, span) {
             return object;
         }
-        self.coerce(variable, expected, span);
+        self.coerce(variable, expected, asker, span);
         value
     }
 
@@ -60,7 +61,8 @@ where
         }
         if !self.checker.unsizes(from, r#trait, &associated) {
             let name = self.checker.name_of(r#trait);
-            self.fault(TypeFaultKind::BoundNotMet { name }, span);
+            let r#type = self.type_name(from).into();
+            self.fault(TypeFaultKind::BoundNotMet { name, r#type }, span);
             return Some(value);
         }
         let methods = Arr::from_vec(self.checker.object_methods(r#trait));
