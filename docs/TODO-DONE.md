@@ -4,6 +4,9 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### Qualified type names
+- 2026-12-26 `8bbe4f8` `ccf7fb4` A type is named through its package: `util.Point`, `crate.util.Point`, `extern.a.Point`
+
 ### Member types
 - 2026-12-26 `e2873c1` O160: named through their owner, with its type parameters; `DuplicateItem`
 - 2026-12-26 `46ab575` O160: the parser; `MisplacedMemberType`, `GenericMemberType`
