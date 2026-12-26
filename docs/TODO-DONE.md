@@ -5,6 +5,10 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 ## Implementation
 
 ### Clearer faults
+- 2026-12-26 `81356a5` 4. The story of a borrow: where a value moved and why it was not copied; where a borrow starts and is used next; the
+  end of the value and what the signature asks. The later use is the first one found from the fault on, one path of those
+  there are. Not covered: `MoveOutOfBorrow` and `MoveOutOfDrop` say no more than before, and the type of a moved part is
+  not named.
 - 2026-12-26 `fb5b28f` `959499d` `aaf30e2` 3. The smallest span: a fault about a name marks the name, one about a value the value (also the last
   of a block), one of an impl the trait or the member.
 - 2026-12-26 `011caac` `786c68e` 2. The facts in the messages: typeck and borrowck faults say the types and names they are about, and label the
