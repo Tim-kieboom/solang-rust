@@ -39,6 +39,7 @@ mod mir_lower;
 mod mir_print;
 mod mono;
 mod nested;
+mod qualified_types;
 mod trait_objects;
 mod traits;
 mod type_spans;

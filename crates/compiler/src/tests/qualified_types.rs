@@ -1,0 +1,68 @@
+//! Types named through their package (GRAMMAR 3, 5.43).
+
+use faults::Faultable;
+use interpreter::Value;
+use lowering::LowerFaultTag;
+
+use super::interpreter::run_f;
+use super::typeck_items::compiled_for;
+use crate::{CompileFault, Target};
+
+const UTIL: (&str, &str) = (
+    "<crate>/src/util/util.sol",
+    "pub struct Point(pub x int)::{ pub struct Open(pub x int) }
+pub struct Wrap<T>(pub value T)
+pub trait Twice { twice(&this) int }
+struct Hidden(x int)
+",
+);
+
+#[test]
+fn a_type_is_named_through_its_package() {
+    for main in [
+        "import crate.util\nf() int => read(&util.Point(x: 42))\nread(p &util.Point) int => p.x",
+        "f() int => read(&Point(x: 42))\nimport crate.util.{Point}\nread(p &crate.util.Point) int => p.x",
+        "import crate.util\nf() int => read(&util.Point.Open(x: 42))\nread(p &util.Point.Open) int => p.x",
+        "import crate.util\nf() int => read(&util.Wrap(value: 42))\nread(w &util.Wrap<int>) int => w.value",
+        "import crate.util\nf() int {\n    p util.Point := util.Point(x: 42)\n    p.x\n}",
+        "import crate.util\nimport crate.util.{Point, Twice}\nPoint::impl util.Twice { twice(&this) int => this.x * 2 }\nf() int => Point(x: 21).twice()",
+        "struct Own(x int)\nf() int => read(&Own(x: 42))\nread(o &crate.Own) int => o.x",
+        "struct Own(x int)\nf() int => read(&Own(x: 42))\nread(o &crate.this.Own) int => o.x",
+    ] {
+        let (compiler, krate) =
+            compiled_for(Target::default(), &[("<crate>/src/lib.sol", main), UTIL]);
+
+        let messages: Vec<_> = compiler.faults().iter().map(|it| it.message()).collect();
+        assert!(messages.is_empty(), "{messages:?}\n{main}");
+        assert_eq!(
+            run_f(&compiler, krate, Target::default()),
+            Ok(Value::Int(42)),
+            "{main}"
+        );
+    }
+}
+
+#[track_caller]
+fn lower_faults(main: &str) -> Vec<LowerFaultTag> {
+    let (compiler, _) = compiled_for(Target::default(), &[("<crate>/src/lib.sol", main), UTIL]);
+    compiler
+        .faults()
+        .iter()
+        .filter_map(|fault| match fault {
+            CompileFault::Lower(fault) => Some(fault.kind().tag()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_qualified_name_that_is_no_type_is_a_fault() {
+    for main in [
+        "import crate.util\nf(p &util.Missing) {}",
+        "import crate.util\nf(p &util.Hidden) {}",
+        "f(p &crate.util.Missing) {}",
+        "f(p &crate.missing.Point) {}",
+    ] {
+        assert_eq!(lower_faults(main), [LowerFaultTag::Resolve], "{main}");
+    }
+}

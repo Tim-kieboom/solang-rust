@@ -1,10 +1,10 @@
 use ast::{GenericTypeKind, TypeNode, TypeNodeKind};
-use collect::{DefId, DefKind};
+use collect::{DefId, DefKind, Namespace};
 use hir::{
     AssociatedTypeBinding, FunctionTraitKind, NamedTypeField, Path, Resolution, TailSegment, Type,
     TypeKind,
 };
-use resolve::{Res, Slot};
+use resolve::{PathRoot, PathSegment, RawPath, Res, Slot};
 use utils::{
     collections::{array::Arr, shared_str::SharedStr},
     span::Span,
@@ -159,6 +159,10 @@ impl Lowerer<'_, '_> {
             return path;
         }
 
+        if let Some(path) = self.qualified_type(name, &generics, span) {
+            return path;
+        }
+
         let found = self
             .local_type(name)
             .or_else(|| self.body_type(name).map(Resolution::Definition));
@@ -169,6 +173,65 @@ impl Lowerer<'_, '_> {
         let mut path = Path::new(resolution, span);
         path.generics = generics;
         path
+    }
+
+    /// A type named through its package (GRAMMAR 5.43): `util.Point`, `crate.util.Point`, `extern.a.Point`.
+    /// `None` when `name` does not start at a root or at a package that is in scope.
+    fn qualified_type(
+        &mut self,
+        name: &SharedStr,
+        generics: &Arr<Type>,
+        span: Span,
+    ) -> Option<Path> {
+        let (root, rest) = if let Some(rest) = name.strip_prefix("crate.this.") {
+            (PathRoot::ThisPackage, rest)
+        } else if let Some(rest) = name.strip_prefix("crate.") {
+            (PathRoot::Crate, rest)
+        } else if let Some(rest) = name.strip_prefix("extern.") {
+            (PathRoot::Extern, rest)
+        } else {
+            let (head, _) = name.split_once('.')?;
+            let head = SharedStr::new(head);
+            let package = self
+                .cx
+                .resolver
+                .lookup_name(&self.viewer, Slot::Package, &head, span);
+            if !matches!(package, Ok(Some(_))) {
+                return None;
+            }
+            (PathRoot::Name, &**name)
+        };
+
+        let raw = RawPath {
+            root,
+            span,
+            segments: segments(rest, span),
+        };
+        let resolved = self
+            .cx
+            .resolver
+            .resolve_path(&self.viewer, &raw, Namespace::Type);
+        let path = match resolved {
+            // what is left over names nothing: a type has no types in it but its members
+            Ok(resolved) if !resolved.tail.is_empty() => {
+                let kind = LowerFaultKind::UnknownName {
+                    name: (&**name).into(),
+                };
+                self.cx.fault(kind, span);
+                Path::error(span)
+            }
+            Ok(resolved) => {
+                let mut path = self.resolved_path(resolved, span);
+                path.generics = generics.clone();
+                path
+            }
+            Err(fault) => {
+                self.cx
+                    .fault(LowerFaultKind::Resolve(fault.kind), fault.span);
+                Path::error(span)
+            }
+        };
+        Some(path)
     }
 
     /// `This.Entry` or `MyMap.Entry` (GRAMMAR 2.11); `None` when `rest` names no member type of `head`.
@@ -210,13 +273,7 @@ impl Lowerer<'_, '_> {
                 _ => return None,
             },
         };
-        let segments: Vec<_> = rest
-            .split('.')
-            .map(|name| resolve::PathSegment {
-                name: SharedStr::new(name),
-                span,
-            })
-            .collect();
+        let segments = segments(rest, span);
         match self
             .cx
             .resolver
@@ -334,4 +391,15 @@ impl Lowerer<'_, '_> {
             }
         }
     }
+}
+
+/// The segments of the dotted `names`, which the parser keeps as one string.
+fn segments(names: &str, span: Span) -> Vec<PathSegment> {
+    names
+        .split('.')
+        .map(|name| PathSegment {
+            name: SharedStr::new(name),
+            span,
+        })
+        .collect()
 }

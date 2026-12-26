@@ -295,7 +295,14 @@ impl Lowerer<'_, '_> {
         let resolved = self
             .cx
             .resolver
-            .resolve_path(&self.viewer, &raw, collect::Namespace::Value);
+            .resolve_path(&self.viewer, &raw, collect::Namespace::Value)
+            // `util.Point(..)` builds a type, which is in no value namespace
+            .or_else(|fault| {
+                self.cx
+                    .resolver
+                    .resolve_path(&self.viewer, &raw, collect::Namespace::Type)
+                    .map_err(|_| fault)
+            });
         self.checked_path(resolved, span)
     }
 
