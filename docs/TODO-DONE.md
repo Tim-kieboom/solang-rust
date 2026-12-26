@@ -5,6 +5,8 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 ## Implementation
 
 ### Clearer faults
+- 2026-12-26 `fb5b28f` `959499d` `aaf30e2` 3. The smallest span: a fault about a name marks the name, one about a value the value (also the last
+  of a block), one of an impl the trait or the member.
 - 2026-12-26 `011caac` `786c68e` 2. The facts in the messages: typeck and borrowck faults say the types and names they are about, and label the
   parameter, field, return type, declaration, bound or other impl. Not covered: a mismatch from a cast, a pattern, a written type argument or
   an operator says no asker; `CannotInfer`, `FloatToInt`, the lifetime and view faults and those of lowering are as before.
