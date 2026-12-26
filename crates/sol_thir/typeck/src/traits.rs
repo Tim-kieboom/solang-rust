@@ -7,7 +7,7 @@ use hir::{ItemKind, Resolution, TypeKind};
 use resolve::{Res, Resolver, Slot};
 use thir::{Type, TypeId};
 use utils::{collections::array::Arr, span::Span};
-use vocab::Ident;
+use vocab::{Ident, InternalType};
 
 use crate::{Checker, STANDARD_CRATE, TypeFaultKind, infer::Shape};
 
@@ -365,6 +365,31 @@ where
                 _ => None,
             })
             .collect()
+    }
+
+    /// Records the `E` of a `main` that returns `Res<none, E>` with an `E` that shows (GRAMMAR 5.19).
+    pub(crate) fn main_result(&mut self) {
+        let Some(main) = self.language.main else {
+            return;
+        };
+        let Some(thir::Item::Function(signature)) = self.thir.item(main) else {
+            return;
+        };
+        let Type::Named { def, arguments } = self.thir.types().get(signature.return_type) else {
+            return;
+        };
+        let (Some(result), Some(display)) = (self.language.result, self.language.display) else {
+            return;
+        };
+        let (def, ok, error) = (*def, arguments.first(), arguments.get(1));
+        let (Some(&ok), Some(&error)) = (ok, error) else {
+            return;
+        };
+        let nothing = Type::Primitive(InternalType::None);
+        if def == result && *self.thir.types().get(ok) == nothing && self.satisfies(error, display)
+        {
+            self.thir.set_main_error(error);
+        }
     }
 
     /// Whether `r#type` implements `r#trait`: a bound says so, or an impl.

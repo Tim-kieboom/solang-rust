@@ -42,6 +42,8 @@ pub(crate) struct Machine<'a, 'o> {
     frames: Vec<Frame<'a>>,
     /// the panic that the calls are being left for
     panicking: Option<RunError>,
+    /// the entry has returned, and its result is being reported
+    reporting: bool,
 }
 
 /// One call that is running.
@@ -88,6 +90,7 @@ impl<'a, 'o> Machine<'a, 'o> {
             literals: HashMap::new(),
             frames: Vec::new(),
             panicking: None,
+            reporting: false,
         }
     }
 
@@ -398,7 +401,20 @@ impl<'a, 'o> Machine<'a, 'o> {
             return Err(RunError::NotSupported("returning without a call"));
         };
         let Some(resume) = frame.resume else {
-            return self.result(slot.r#type, &result).map(Some);
+            // the run ends with what reports the result of `main`, where there is that
+            if let Some(report) = self.program.program.report()
+                && !std::mem::replace(&mut self.reporting, true)
+            {
+                self.memory.truncate(frame.mark);
+                self.enter(report, &[result], None)?;
+                return Ok(None);
+            }
+            let value = self.result(slot.r#type, &result)?;
+            return match (self.reporting, value) {
+                (true, Value::Bool(true)) => Err(RunError::MainFailed),
+                (true, _) => Ok(Some(Value::None)),
+                (false, value) => Ok(Some(value)),
+            };
         };
         self.memory.truncate(frame.mark);
 

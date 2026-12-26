@@ -95,6 +95,8 @@ fn run_main(compiler: &Compiler, root: ast::CrateId) -> ExitCode {
     let mut output = std::io::stdout().lock();
     let mut errors = std::io::stderr();
     match compiler.run_main(root, &mut output, &mut errors) {
+        // the program said why itself
+        Some(Err(RunError::MainFailed)) => ExitCode::FAILURE,
         Some(Err(error)) => {
             eprintln!("the run of `main` ended early: {error:?}");
             match error {

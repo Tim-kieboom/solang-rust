@@ -60,6 +60,8 @@ pub struct LanguageItems {
     pub forget: Option<DefId>,
     /// `Display`, which a reference has when what it refers to does
     pub display: Option<DefId>,
+    /// the `main` of the root package of the crate that is checked
+    pub main: Option<DefId>,
     /// the types of `std.ffi` whose size depends on the target
     pub c_types: HashMap<DefId, CType>,
 }
@@ -119,6 +121,7 @@ pub fn check_crate<'a>(
     }
     checker.lifetime_syntax(hir);
     checker.operator_bindings();
+    checker.main_result();
     checker.record_foreign_shapes();
     (checker.thir, checker.faults)
 }

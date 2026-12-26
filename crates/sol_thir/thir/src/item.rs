@@ -164,6 +164,7 @@ pub struct Thir {
     /// the typed default values, by the function or struct and the position of the parameter or field
     defaults: BTreeMap<(DefId, usize), Body>,
     implementations: Vec<Implementation>,
+    main_error: Option<TypeId>,
 }
 
 impl Thir {
@@ -176,6 +177,7 @@ impl Thir {
             bodies: BTreeMap::new(),
             defaults: BTreeMap::new(),
             implementations: Vec::new(),
+            main_error: None,
         }
     }
 
@@ -226,6 +228,15 @@ impl Thir {
         self.defaults
             .iter()
             .map(|((def, position), body)| (*def, *position, body))
+    }
+
+    /// Records that the `main` of the crate returns `Res<none, error>`, with an `error` that shows.
+    pub fn set_main_error(&mut self, error: TypeId) {
+        self.main_error = Some(error);
+    }
+
+    pub fn main_error(&self) -> Option<TypeId> {
+        self.main_error
     }
 
     pub fn insert_implementation(&mut self, implementation: Implementation) {

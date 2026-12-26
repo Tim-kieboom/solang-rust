@@ -2,9 +2,9 @@
 //! that has a `Display` impl to the console.
 
 use faults::Faultable;
-use interpreter::Leftover;
+use interpreter::{Leftover, RunError};
 
-use crate::{CompileFault, Compiler, MemoryFileSystem, Mode};
+use crate::{CompileFault, Compiler, DriverFaultTag, MemoryFileSystem, Mode};
 
 fn compiled(source: &str) -> (Compiler, ast::CrateId) {
     let mut file_system = MemoryFileSystem::new();
@@ -185,4 +185,52 @@ fn a_type_without_display_is_not_printed() {
         "{:?}",
         compiler.faults()
     );
+}
+
+/// An error that shows as its code.
+const FAILED: &str = "struct Failed(code int)\n\
+    Failed::impl Display {\n    fmt(&this, f &mut Formatter&) Res<none, FmtError> => f.write(\"failed\")\n}\n";
+
+#[test]
+fn an_err_of_main_is_printed_to_the_error_stream_and_fails_the_run() {
+    // GRAMMAR 5.19
+    let source = "struct Failed()\n\
+         Failed::impl Display {\n    fmt(&this, f &mut Formatter&) Res<none, FmtError> => f.write(\"it failed\")\n}\n\
+         check(n int) Res<none, Failed> => if n > 0 { .Err(Failed()) } else { .Ok }\n\
+         pub main() Res<none, Failed> {\n    println(1)\n    check(0)?\n    println(2)\n    check(1)?\n    println(3)\n    return .Ok\n}";
+    let (compiler, krate) = compiled(source);
+    assert!(compiler.faults().is_empty(), "{:?}", compiler.faults());
+    let (mut output, mut errors) = (Vec::new(), Vec::new());
+    let result = compiler.run_main(krate, &mut output, &mut errors);
+    assert_eq!(result, Some(Err(RunError::MainFailed)));
+    assert_eq!(String::from_utf8_lossy(&output), "1\n2\n");
+    assert_eq!(String::from_utf8_lossy(&errors), "it failed\n");
+}
+
+#[test]
+fn an_ok_of_main_ends_the_run_as_a_return_does() {
+    prints(
+        &format!("{FAILED}pub main() Res<none, Failed> {{\n    println(1)\n    return .Ok\n}}"),
+        "1\n",
+    );
+}
+
+#[test]
+fn a_main_returns_nothing_or_a_result_of_nothing_whose_error_shows() {
+    for source in [
+        &format!("{FAILED}pub main() Res<int, Failed> => .Ok(1)"),
+        "struct Silent()\npub main() Res<none, Silent> => .Ok",
+        &format!("{FAILED}pub main() Failed => Failed(code: 1)"),
+    ] {
+        let (compiler, _) = compiled(source);
+        let tags: Vec<_> = compiler
+            .faults()
+            .iter()
+            .map(|fault| match fault {
+                CompileFault::Driver(fault) => fault.kind.tag(),
+                other => panic!("{other:?}\n{source}"),
+            })
+            .collect();
+        assert_eq!(tags, [DriverFaultTag::BadMainSignature], "{source}");
+    }
 }

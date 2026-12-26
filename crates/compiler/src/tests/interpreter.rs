@@ -54,6 +54,7 @@ fn run_f(compiler: &Compiler, krate: CrateId, target: Target) -> Result<Value, R
         &sources,
         compiler.crates(),
         function,
+        None,
         compiler.pointer_types(),
         compiler.drop_trait(),
     )

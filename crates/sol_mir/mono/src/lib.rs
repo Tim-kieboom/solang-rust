@@ -51,6 +51,8 @@ pub struct VTable {
 #[derive(Debug, Clone)]
 pub struct Program {
     entry: FunctionRef,
+    /// what takes the result of an entry that returns a `Res`
+    report: Option<FunctionRef>,
     types: TypeTable,
     bodies: BTreeMap<FunctionRef, Body>,
     shapes: BTreeMap<(DefId, Box<[TypeId]>), Shape>,
@@ -67,6 +69,10 @@ impl Program {
     /// The function the program was made from.
     pub fn entry(&self) -> &FunctionRef {
         &self.entry
+    }
+
+    pub fn report(&self) -> Option<&FunctionRef> {
+        self.report.as_ref()
     }
 
     pub fn types(&self) -> &TypeTable {
@@ -125,12 +131,22 @@ impl Shapes for Program {
     }
 }
 
+/// What prints the `Err` of a `main`: `function<E>`, where `error` is the `E` that the `main` of `krate`
+/// returns.
+#[derive(Debug, Clone, Copy)]
+pub struct Report {
+    pub function: DefId,
+    pub krate: CrateId,
+    pub error: TypeId,
+}
+
 /// The program that runs `entry`, a function without parameters of types. `crates` says where the definitions
 /// are, `pointers` are `Ptr` and `PtrMut` of `std`, and `drop_trait` is its `Drop`.
 pub fn monomorphize(
     sources: &[Source<'_>],
     crates: &Crates,
     entry: DefId,
+    report: Option<Report>,
     pointers: Vec<DefId>,
     drop_trait: Option<DefId>,
 ) -> Result<Program, MonoFault> {
@@ -141,6 +157,7 @@ pub fn monomorphize(
         drop_trait,
         program: Program {
             entry: entry.clone(),
+            report: None,
             types: TypeTable::new(),
             bodies: BTreeMap::new(),
             shapes: BTreeMap::new(),
@@ -156,6 +173,9 @@ pub fn monomorphize(
     };
     builder.foreign_functions();
     builder.function(entry, None, Span::new_error());
+    if let Some(report) = report {
+        builder.report(report);
+    }
     while let Some(index) = builder.pending.pop_front() {
         builder.instantiate(index)?;
     }
@@ -223,6 +243,20 @@ impl<'a> Builder<'a> {
                 self.program.foreign.insert(def, foreign);
             }
         }
+    }
+
+    fn report(&mut self, report: Report) {
+        let Some(source) = self.source(report.krate) else {
+            return;
+        };
+        let error = self.translate(source.thir.types(), report.error, &[], None);
+        let function = FunctionRef {
+            function: report.function,
+            generics: Box::new([error]),
+            default: None,
+        };
+        self.program.report = Some(function.clone());
+        self.function(function, None, Span::new_error());
     }
 
     fn function(&mut self, function: FunctionRef, parent: Option<usize>, span: Span) {

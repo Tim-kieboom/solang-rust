@@ -31,6 +31,15 @@ pub eprintln(value impl Display) {
     emit(Console(file: 2), value, "\n")
 }
 
+/// The end of a `main` that returns a `Res` (GRAMMAR 5.19): an `Err` is printed, and `true` says so.
+pub reportMain<E: Display>(result Res<none, E>) bool => match result {
+    .Ok(..) => false,
+    .Err(error) => {
+        eprintln(error)
+        true
+    },
+}
+
 /// The standard streams, by their number.
 struct Console(file CInt)::{
     impl Sink write(&mut this, text &str) Res<none, FmtError> {

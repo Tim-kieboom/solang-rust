@@ -83,6 +83,8 @@ pub enum RunError {
     Aborted,
     /// something the interpreter cannot run yet
     NotSupported(&'static str),
+    /// `main` returned an `Err`, which was printed (GRAMMAR 5.19)
+    MainFailed,
 }
 
 /// Runs the entry of the program, a function that takes no arguments, and gives what it returns and what it

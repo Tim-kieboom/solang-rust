@@ -194,6 +194,21 @@ impl Compiler {
         map.named(root, Namespace::Value, "main").first().copied()
     }
 
+    /// What reports the result of the `main` of `krate`, when that returns a `Res`.
+    fn report_of(&self, krate: CrateId) -> Option<mono::Report> {
+        let error = self.data.get(krate)?.thir()?.main_error()?;
+        let standard = self.crates.by_name(standard::STANDARD_NAME)?;
+        let package = standard.package_by_names(&["io"])?;
+        let function = *standard
+            .named(package, Namespace::Value, "reportMain")
+            .first()?;
+        Some(mono::Report {
+            function,
+            krate,
+            error,
+        })
+    }
+
     /// The program that `main` of `krate` reaches, with the layouts of its types. `None` without a `main`.
     fn monomorphize(&mut self, krate: CrateId) -> Option<Concrete> {
         let main = self.main_of(krate)?;
@@ -211,6 +226,7 @@ impl Compiler {
             &sources,
             &self.crates,
             main,
+            self.report_of(krate),
             self.pointer_types(),
             self.drop_trait(),
         ) {
@@ -503,6 +519,7 @@ impl Compiler {
                 empty_dyn_array,
                 option,
                 result,
+                main: self.main_of(krate),
                 auto_copy,
                 drop,
                 forget,
@@ -524,8 +541,8 @@ impl Compiler {
     }
 
     /// The `main` of the root package (GRAMMAR 5.19). A binary, with its `src/main` file, has one that is
-    /// `pub`, without parameters and without a result; a library has no `pub main`. `Res<none, E>` is not
-    /// typed yet, so a result that typeck could not type passes.
+    /// `pub`, without parameters, and returns nothing or `Res<none, E>` with an `E` that shows; a library has no
+    /// `pub main`. A result that typeck could not type passes.
     fn check_main(
         &mut self,
         krate: CrateId,
@@ -605,7 +622,7 @@ impl Compiler {
     }
 }
 
-/// Whether `def` is a function that takes nothing and returns nothing.
+/// Whether `def` is a function that takes nothing and returns nothing, or a `Res` that typeck found fine.
 fn is_entry_point(thir: &thir::Thir, def: collect::DefId) -> bool {
     let Some(thir::Item::Function(signature)) = thir.item(def) else {
         return false;
@@ -613,7 +630,8 @@ fn is_entry_point(thir: &thir::Thir, def: collect::DefId) -> bool {
     let nothing = thir::Type::Primitive(InternalType::None);
     signature.generics.is_empty()
         && signature.parameters.is_empty()
-        && (signature.return_type == thir::TypeId::ERROR
+        && (thir.main_error().is_some()
+            || signature.return_type == thir::TypeId::ERROR
             || *thir.types().get(signature.return_type) == nothing)
 }
 
