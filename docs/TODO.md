@@ -12,7 +12,7 @@ and record the change as the next O-decision (O143 onwards).
 Each slice ends with a running program and tests. The parser grows when a slice needs new syntax, failing tests first.
 
 ### Slice 1: fizzbuzz
-- [ ] **Lowering, what is left** (every package item is lowered, see `crates/sol_hir/lowering`): types, traits and impls declared inside a body, and generic nested functions (both report `NotYetLowered`), parameter types of closures, destructuring package constants, `invariant` and `law` (GRAMMAR 10, proposals: they report `NotYetLowered`).
+- [ ] **Lowering, what is left** (every package item is lowered, see `crates/sol_hir/lowering`): types, traits and impls declared inside a body, and generic nested functions (both report `NotYetLowered`), `invariant` and `law` (GRAMMAR 10, proposals: they report `NotYetLowered`).
 - [ ] **`std` stubs, what is left:** the prelude names types, traits and functions only, with placeholder bodies; container and text methods (`Map.insert`, `str.len`, ..) come when typeck needs them. `Dir`, `IoFault` (GRAMMAR 11), `Gen`, `Arbitrary` (GRAMMAR 12) and gol's `Sync<T>` and `Sol` are left out.
 - [ ] Typeck for non-generic code: builtin operators, literal defaults; `UntypedGenerator` and `UntypedEmptyArray` (GRAMMAR 5.7, nothing reports them yet). Crates `crates/sol_thir/{thir,typeck}`; `std` signatures are read on demand and its bodies are not checked; fizzbuzz uses a condition loop (`for i <= 100`) until traits exist. One commit per step:
   1. the type model, the type of each item, a minimal THIR and its printer (built: `typeck::check_crate`; structs, functions, methods, aliases and constants with a written type, everything else is `NotYetSupported`)
@@ -284,6 +284,9 @@ Error[BorrowConflict]: `xs` is changed while it is borrowed
   counts only for its functions and constants.
 - `testSolang/sol/src/parser/parser.sol:31` has a parameter `tokens` while the file imports the function `crate.lexer.tokens`, a
   `ShadowedName`. Sample files are not edited here; the owner of `testSolang` fixes it.
+
+- GRAMMAR 2.5 gives a package constant a name only (`global`), yet the parser reads `const (a, b) := ..` at package level and lowering
+  reports `NotYetLowered`. Which fault should it be?
 
 Add them here as they come up; each one leaves as an O-decision in GRAMMAR.md (and moves to TODO-DONE.md).
 
