@@ -153,3 +153,13 @@ fn a_bounded_sum_runs_the_impl_of_a_primitive() {
         Value::Int(142),
     );
 }
+
+#[test]
+fn an_operand_is_read_through_one_reference_and_no_more() {
+    // GRAMMAR 5.15 (O47): `&` of the primitive
+    assert_eq!(faults("app", "f(a &int) int => a + 1"), []);
+    assert_eq!(
+        faults("app", "f(a &&int) int => a + 1"),
+        [TypeFaultTag::MismatchedOperands]
+    );
+}

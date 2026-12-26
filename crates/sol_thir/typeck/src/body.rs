@@ -442,9 +442,15 @@ where
         self.inference.known(TypeId::ERROR)
     }
 
-    /// An operand may be a reference to the value the operator works on (O47): it is read through it.
+    /// An operand may be a reference to the value the operator works on (O47): it is read through it. One
+    /// reference, not a reference to a reference.
     fn operand(&mut self, (value, variable): Typed) -> Typed {
-        self.peel(value, variable)
+        let types = self.checker.thir.types();
+        let Some((_, inner)) = self.inference.reference(variable, types) else {
+            return (value, variable);
+        };
+        let span = self.body.expression(value).span;
+        self.node(ExpressionKind::Dereference(value), span, inner)
     }
 
     fn expression(&mut self, id: hir::ExpressionId) -> Typed {
