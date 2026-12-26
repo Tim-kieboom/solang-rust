@@ -4,7 +4,7 @@ use std::{
     path::{Component, Path},
 };
 
-use ast::{CrateId, Import, ImportRoot, ImportTarget, TypeNode};
+use ast::{BodyId, CrateId, Import, ImportRoot, ImportTarget, TypeNode};
 use utils::{
     collections::{shared_str::SharedStr, vec_map::VecMap},
     span::FileId,
@@ -43,6 +43,7 @@ impl DefMapBuilder {
                 members: HashMap::new(),
                 aliases: HashMap::new(),
                 impl_targets: HashMap::new(),
+                locals: HashMap::new(),
                 nested: HashMap::new(),
             },
             path_counts: HashMap::new(),
@@ -87,6 +88,27 @@ impl DefMapBuilder {
         id
     }
 
+    /// A type declared inside the body `block`: it is found by name only there.
+    pub fn define_local(&mut self, block: BodyId, new: NewDefinition<ItemKind>) -> DefId {
+        let path = self.package_path(new.package);
+        let name = new.name.clone();
+        let id = self.push(new, None, path.child(SegmentKind::Type, name.clone()));
+
+        let names = self.map.locals.entry(block).or_default();
+        names.entry(name).or_default().push(id);
+        id
+    }
+
+    /// The type `block` declares under `name`, see [`DefMap::local`].
+    pub fn local(&self, block: BodyId, name: &str) -> Option<DefId> {
+        self.map.local(block, name)
+    }
+
+    /// Says what the `type` declaration `id` names.
+    pub fn set_alias(&mut self, id: DefId, ty: TypeNode, distinct: bool) {
+        self.map.aliases.insert(id, AliasTarget { ty, distinct });
+    }
+
     /// A member of `parent`: a field, a variant, a method, a trait method or an associated type. It may be in
     /// another file, or another package, than its parent: a method block can be written next to the code that
     /// needs it (GRAMMAR 2.3).
@@ -107,7 +129,7 @@ impl DefMapBuilder {
     /// A `type` declaration, with what it names (see [`AliasTarget`]). An item of the type namespace.
     pub fn define_alias(&mut self, new: NewDefinition<()>, ty: TypeNode, distinct: bool) -> DefId {
         let id = self.define(new.with_kind(ItemKind::TypeAlias));
-        self.map.aliases.insert(id, AliasTarget { ty, distinct });
+        self.set_alias(id, ty, distinct);
         id
     }
 

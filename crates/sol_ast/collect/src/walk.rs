@@ -4,11 +4,12 @@
 //! file (with their fields, variants and trait methods) and keeps the imports. The second gives the methods and
 //! casts to the types they are written for.
 
-use std::path::Path;
+use std::{collections::HashMap, path::Path};
 
 use ast::{
-    Crate, DeclareKind, DeclarePattern, File, FunctionKind, FunctionSignature, ImplDeclaration,
-    StatementKind, TypeModifier, TypeNode, TypeNodeKind, Visibility, visualize::Visualizer,
+    BodyId, Crate, DeclareKind, DeclarePattern, File, FunctionKind, FunctionSignature,
+    ImplDeclaration, StatementKind, TypeModifier, TypeNode, TypeNodeKind, Visibility,
+    visualize::Visualizer,
 };
 use utils::{
     collections::shared_str::SharedStr,
@@ -42,9 +43,12 @@ pub fn collect_crate<'a>(
         impls: vec![],
     };
 
+    let mut files = HashMap::new();
     for unit in units {
-        walker.unit(unit);
+        let package = walker.unit(unit);
+        files.insert(unit.file.id, package);
     }
+    walker.blocks(&files);
     walker.attach_methods();
     walker.define_impls();
     walker.builder.finish()
@@ -55,12 +59,15 @@ struct PendingMethod {
     package: PackageIndex,
     file: FileId,
     signature: FunctionSignature,
+    /// the body it is written in; `None` for one at the top level of a file
+    block: Option<BodyId>,
 }
 
 /// An impl block, waiting for the first pass to have defined every type.
 struct PendingImpl {
     place: Place,
     declaration: ImplDeclaration,
+    block: Option<BodyId>,
 }
 
 struct Walker<'a> {
@@ -71,7 +78,7 @@ struct Walker<'a> {
 }
 
 impl Walker<'_> {
-    fn unit(&mut self, unit: SourceUnit<'_>) {
+    fn unit(&mut self, unit: SourceUnit<'_>) -> PackageIndex {
         let package = self.builder.package(unit.package);
         let file = unit.file.id;
 
@@ -89,116 +96,201 @@ impl Walker<'_> {
                 file,
                 span: statement.span,
             };
-            match &statement.kind {
-                StatementKind::Function(id) => self.function(*id, at),
-                StatementKind::ExternBlock(block) => {
-                    for function in block.functions.iter() {
-                        let signature = &function.signature;
-                        let place = at.with_span(signature.span);
-                        self.item(
-                            ItemKind::Function,
-                            &signature.name,
-                            signature.visibility,
-                            place,
-                        );
-                    }
-                }
-                StatementKind::Declare(declare) => {
-                    let kind = if declare.pattern.modifier == TypeModifier::Comptime {
-                        ItemKind::Constant
-                    } else {
-                        ItemKind::Global
-                    };
-                    for name in bound_names(&declare.pattern) {
-                        self.item(kind, &name, declare.visibility, at.with_span(name.span));
-                    }
-                }
-                StatementKind::Struct(declaration) => {
-                    let parent = self.item(
-                        ItemKind::Struct,
-                        &declaration.name,
-                        declaration.visibility,
-                        at,
-                    );
-                    for field in declaration.fields.iter() {
-                        let place = at.with_span(field.name.span);
-                        self.member(
-                            parent,
-                            MemberKind::Field,
-                            &field.name,
-                            field.visibility,
-                            place,
-                        );
-                    }
-                }
-                StatementKind::Enum(declaration) => {
-                    let parent = self.item(
-                        ItemKind::Enum,
-                        &declaration.name,
-                        declaration.visibility,
-                        at,
-                    );
-                    for variant in declaration.variants.iter() {
-                        let place = at.with_span(variant.name.span);
-                        let visibility = declaration.visibility;
-                        self.member(
-                            parent,
-                            MemberKind::Variant,
-                            &variant.name,
-                            visibility,
-                            place,
-                        );
-                    }
-                }
-                // an impl block hangs on the type it is for, which the first pass has to define first
-                StatementKind::Impl(declaration) => self.impls.push(PendingImpl {
-                    place: at,
-                    declaration: declaration.clone(),
-                }),
-                StatementKind::TypeAlias(declaration) => {
-                    let definition = at.definition((), &declaration.name, declaration.visibility);
-                    self.builder.define_alias(
-                        definition,
-                        declaration.ty.clone(),
-                        declaration.alias.is_distinct(),
+            self.item_statement(&statement.kind, at);
+        }
+        package
+    }
+
+    fn item_statement(&mut self, statement: &StatementKind, at: Place) {
+        match statement {
+            StatementKind::Function(id) => self.function(*id, at, None),
+            StatementKind::ExternBlock(block) => {
+                for function in block.functions.iter() {
+                    let signature = &function.signature;
+                    let place = at.with_span(signature.span);
+                    self.item(
+                        ItemKind::Function,
+                        &signature.name,
+                        signature.visibility,
+                        place,
                     );
                 }
-                StatementKind::Trait(declaration) => {
-                    let parent = self.item(
-                        ItemKind::Trait,
-                        &declaration.name,
-                        declaration.visibility,
-                        at,
-                    );
-                    for associated in declaration.associated_types.iter() {
-                        let name = &associated.name;
-                        let place = at.with_span(name.span);
-                        let visibility = declaration.visibility;
-                        self.member(parent, MemberKind::AssociatedType, name, visibility, place);
-                    }
-                    for method in declaration.methods.iter() {
-                        let name = &method.signature.name;
-                        let place = at.with_span(name.span);
-                        let visibility = declaration.visibility;
-                        self.member(parent, MemberKind::TraitMethod, name, visibility, place);
-                    }
+            }
+            StatementKind::Declare(declare) => {
+                let kind = if declare.pattern.modifier == TypeModifier::Comptime {
+                    ItemKind::Constant
+                } else {
+                    ItemKind::Global
+                };
+                for name in bound_names(&declare.pattern) {
+                    self.item(kind, &name, declare.visibility, at.with_span(name.span));
                 }
-                // imports are in `File::imports`; the rest cannot stand in a package
-                StatementKind::Import
-                | StatementKind::Expression { .. }
-                | StatementKind::Assign { .. }
-                | StatementKind::Return { .. } => {}
+            }
+            StatementKind::Struct(_)
+            | StatementKind::Enum(_)
+            | StatementKind::TypeAlias(_)
+            | StatementKind::Impl(_) => self.type_statement(statement, at, None),
+            StatementKind::Trait(declaration) => {
+                let parent = self.item(
+                    ItemKind::Trait,
+                    &declaration.name,
+                    declaration.visibility,
+                    at,
+                );
+                for associated in declaration.associated_types.iter() {
+                    let name = &associated.name;
+                    let place = at.with_span(name.span);
+                    let visibility = declaration.visibility;
+                    self.member(parent, MemberKind::AssociatedType, name, visibility, place);
+                }
+                for method in declaration.methods.iter() {
+                    let name = &method.signature.name;
+                    let place = at.with_span(name.span);
+                    let visibility = declaration.visibility;
+                    self.member(parent, MemberKind::TraitMethod, name, visibility, place);
+                }
+            }
+            // imports are in `File::imports`; the rest cannot stand in a package
+            StatementKind::Import
+            | StatementKind::Expression { .. }
+            | StatementKind::Assign { .. }
+            | StatementKind::Return { .. } => {}
+        }
+    }
+
+    /// A type or an impl, of a package or of the body `block`.
+    fn type_statement(&mut self, statement: &StatementKind, at: Place, block: Option<BodyId>) {
+        match statement {
+            StatementKind::Struct(declaration) => {
+                let parent = self.type_item(
+                    ItemKind::Struct,
+                    &declaration.name,
+                    declaration.visibility,
+                    at,
+                    block,
+                );
+                for field in declaration.fields.iter() {
+                    let place = at.with_span(field.name.span);
+                    self.member(
+                        parent,
+                        MemberKind::Field,
+                        &field.name,
+                        field.visibility,
+                        place,
+                    );
+                }
+            }
+            StatementKind::Enum(declaration) => {
+                let parent = self.type_item(
+                    ItemKind::Enum,
+                    &declaration.name,
+                    declaration.visibility,
+                    at,
+                    block,
+                );
+                for variant in declaration.variants.iter() {
+                    let place = at.with_span(variant.name.span);
+                    let visibility = declaration.visibility;
+                    self.member(
+                        parent,
+                        MemberKind::Variant,
+                        &variant.name,
+                        visibility,
+                        place,
+                    );
+                }
+            }
+            StatementKind::TypeAlias(declaration) => {
+                let id = self.type_item(
+                    ItemKind::TypeAlias,
+                    &declaration.name,
+                    declaration.visibility,
+                    at,
+                    block,
+                );
+                let distinct = declaration.alias.is_distinct();
+                self.builder.set_alias(id, declaration.ty.clone(), distinct);
+            }
+            // an impl block hangs on the type it is for, which the first pass has to define first
+            StatementKind::Impl(declaration) => self.impls.push(PendingImpl {
+                place: at,
+                declaration: declaration.clone(),
+                block,
+            }),
+            _ => {}
+        }
+    }
+
+    fn type_item(
+        &mut self,
+        kind: ItemKind,
+        name: &Ident,
+        visibility: Visibility,
+        at: Place,
+        block: Option<BodyId>,
+    ) -> DefId {
+        match block {
+            Some(block) => {
+                let definition = at.definition(kind, name, visibility);
+                self.builder.define_local(block, definition)
+            }
+            None => self.item(kind, name, visibility, at),
+        }
+    }
+
+    /// The types, methods and impls written inside bodies (GRAMMAR 4.5). Every body of the crate is in one
+    /// arena, so they are found without walking the expressions they are in.
+    fn blocks(&mut self, files: &HashMap<FileId, PackageIndex>) {
+        let krate = self.krate;
+        for (block, body) in krate.bodies().iter() {
+            for id in body.statements.iter() {
+                let Ok(statement) = krate.statements().get(*id) else {
+                    continue;
+                };
+                let file = statement.span.path;
+                let Some(package) = files.get(&file).copied() else {
+                    continue;
+                };
+                let at = Place {
+                    package,
+                    file,
+                    span: statement.span,
+                };
+                match &statement.kind {
+                    // a nested function is an item of the body around it, which lowering knows
+                    StatementKind::Function(id) => self.function(*id, at, Some(block)),
+                    kind => self.type_statement(kind, at, Some(block)),
+                }
             }
         }
     }
 
-    fn function(&mut self, id: ast::FunctionId, at: Place) {
+    /// The type a method or impl written in `block`, or at the top level, is for, when it is declared there.
+    fn receiver_owner(
+        &self,
+        receiver: &TypeNode,
+        at: Place,
+        block: Option<BodyId>,
+    ) -> Option<DefId> {
+        let name = receiver_name(receiver)?;
+        match block {
+            Some(block) => self.builder.local(block, name),
+            None => self
+                .builder
+                .lookup(at.package, Namespace::Type, name, at.file)
+                .first()
+                .copied(),
+        }
+    }
+
+    fn function(&mut self, id: ast::FunctionId, at: Place, block: Option<BodyId>) {
         let Ok(function) = self.krate.functions().get(id) else {
             return;
         };
 
         let signature = &function.signature;
         match signature.kind {
+            FunctionKind::Normal if block.is_some() => (),
             FunctionKind::Normal => {
                 let place = at.with_span(signature.span);
                 self.item(
@@ -215,6 +307,7 @@ impl Walker<'_> {
                     package: at.package,
                     file: at.file,
                     signature: signature.clone(),
+                    block,
                 });
             }
         }
@@ -254,17 +347,14 @@ impl Walker<'_> {
             };
             let definition = at.definition(kind, &signature.name, signature.visibility);
 
-            let owner = receiver_name(receiver).and_then(|name| {
-                self.builder
-                    .lookup(pending.package, Namespace::Type, name, pending.file)
-                    .first()
-                    .copied()
-            });
+            let owner = self.receiver_owner(receiver, at, pending.block);
 
             match owner {
                 Some(parent) => {
                     self.builder.define_member(parent, definition);
                 }
+                // of a type from elsewhere, which lowering reports (`NonLocalImpl`)
+                None if pending.block.is_some() => (),
                 None => {
                     let text = SharedStr::new(&receiver_text(self.krate, receiver));
                     self.builder
@@ -281,14 +371,16 @@ impl Walker<'_> {
     /// gets them.
     fn define_impls(&mut self) {
         for pending in std::mem::take(&mut self.impls) {
-            let PendingImpl { place, declaration } = pending;
+            let PendingImpl {
+                place,
+                declaration,
+                block,
+            } = pending;
             let receiver = &declaration.receiver;
-            let owner = receiver_name(receiver).and_then(|name| {
-                self.builder
-                    .lookup(place.package, Namespace::Type, name, place.file)
-                    .first()
-                    .copied()
-            });
+            let owner = self.receiver_owner(receiver, place, block);
+            if block.is_some() && owner.is_none() {
+                continue;
+            }
 
             let definition = NewDefinition {
                 kind: (),

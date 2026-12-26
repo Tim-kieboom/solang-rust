@@ -3,7 +3,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use ast::{CrateId, Import, TypeNode, Visibility};
+use ast::{BodyId, CrateId, Import, TypeNode, Visibility};
 use utils::{
     collections::{
         shared_str::SharedStr,
@@ -191,6 +191,8 @@ pub struct DefMap {
     pub(crate) members: HashMap<DefId, Vec<DefId>>,
     pub(crate) aliases: HashMap<DefId, AliasTarget>,
     pub(crate) impl_targets: HashMap<DefId, ImplTarget>,
+    /// the types declared inside each body, by name: they are in no package (GRAMMAR 4.5)
+    pub(crate) locals: HashMap<BodyId, HashMap<SharedStr, Vec<DefId>>>,
     /// the functions declared inside bodies, added once the bodies are read
     pub(crate) nested: HashMap<DefId, Definition>,
 }
@@ -282,6 +284,11 @@ impl DefMap {
             return self.nested.get(&id);
         }
         self.definitions.get(id.index as usize)
+    }
+
+    /// The type that the body `block` itself declares under `name`; of two, which is a fault, the first.
+    pub fn local(&self, block: BodyId, name: &str) -> Option<DefId> {
+        self.locals.get(&block)?.get(name)?.first().copied()
     }
 
     /// Says that `id`, a [`DefId::nested`], is a function called `name`. It sees what the definition around it

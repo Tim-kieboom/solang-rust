@@ -526,3 +526,96 @@ fn impl_blocks_are_in_no_namespace() {
     assert_eq!(map.named(root(&map), Namespace::Type, "show").len(), 0);
     assert_eq!(map.named(root(&map), Namespace::Value, "show").len(), 0);
 }
+
+/// The paths of the definitions that are in no package namespace and belong to `owner`.
+fn members(map: &DefMap, owner: DefId) -> Vec<String> {
+    map.members_of(owner)
+        .iter()
+        .filter_map(|member| map.definition(*member))
+        .map(|definition| (*definition.name).to_owned())
+        .collect()
+}
+
+/// The blocks that declare a type, each with the names they declare.
+fn block_types(map: &DefMap) -> Vec<Vec<String>> {
+    let mut blocks: Vec<Vec<String>> = map
+        .locals
+        .values()
+        .map(|names| {
+            let mut names: Vec<_> = names.keys().map(|name| (**name).to_owned()).collect();
+            names.sort();
+            names
+        })
+        .collect();
+    blocks.sort();
+    blocks
+}
+
+fn local(map: &DefMap, name: &str) -> DefId {
+    let found: Vec<_> = map
+        .locals
+        .values()
+        .filter_map(|names| names.get(name))
+        .flatten()
+        .copied()
+        .collect();
+    assert_eq!(found.len(), 1, "{name}: {found:?}");
+    found[0]
+}
+
+#[test]
+fn the_types_of_a_block_are_defined_for_that_block_and_in_no_package() {
+    // GRAMMAR 4.5
+    let map = one("
+        f() {
+            struct Count(words int, chars int)
+            enum State(Open, Shut)
+            {
+                type Ids := [dyn]int
+            }
+        }
+    ");
+
+    assert_eq!(
+        block_types(&map),
+        [
+            vec!["Count".to_string(), "State".to_string()],
+            vec!["Ids".to_string()]
+        ]
+    );
+    assert!(map.named(root(&map), Namespace::Type, "Count").is_empty());
+    assert_eq!(members(&map, local(&map, "Count")), ["words", "chars"]);
+    assert_eq!(members(&map, local(&map, "State")), ["Open", "Shut"]);
+    assert!(map.alias_target(local(&map, "Ids")).is_some());
+}
+
+#[test]
+fn methods_and_impls_of_a_block_belong_to_the_types_of_that_block() {
+    let map = one("
+        struct Outer(x int)
+        f() {
+            Count::{ reset(&mut this) {} }
+            struct Count(n int)::{ get(&this) int => this.n }
+            Count::impl AutoCopy {}
+            Outer::{ other(&this) {} }
+        }
+    ");
+    let count = local(&map, "Count");
+
+    assert_eq!(members(&map, count), ["n", "reset", "get"]);
+    let implementation = map.definition(map.impls()[0]).expect("impl");
+    assert_eq!(implementation.parent, Some(count));
+    // of a type from elsewhere, which is a fault for lowering to report
+    assert_eq!(members(&map, only(&map, Namespace::Type, "Outer")), ["x"]);
+    assert!(map.unattached().is_empty());
+}
+
+#[test]
+fn two_blocks_may_each_declare_a_type_of_one_name() {
+    let map = one("
+        f() { struct P(x int) }
+        g() { struct P(x int) }
+    ");
+
+    assert_eq!(block_types(&map).len(), 2);
+}
