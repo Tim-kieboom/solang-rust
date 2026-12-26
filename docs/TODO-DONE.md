@@ -4,6 +4,10 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### Clearer faults
+- 2026-12-26 `ac90d4a` `664784c` 1. The fault model: labelled places (also in another file), notes and fixes marked safe or suggested;
+  the name in the header; tests of the whole text of a fault. `DuplicateItem` is the first to label a second place.
+
 ### Qualified type names
 - 2026-12-26 `0f101b4` `adadb0f` A method head names its type through a package or a root
 - 2026-12-26 `cae6ebe` `8c32ba4` Expressions start at `crate`, `crate.this` and `extern` too (GRAMMAR 5.43)

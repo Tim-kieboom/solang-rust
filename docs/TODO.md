@@ -194,7 +194,7 @@ neither is `it` in its `else`; `ZeroLimit` is seen for a `0` that is written the
 ### Clearer faults (before slice 4)
 
 The goal: a fault says as much as Rust's. Steps 1 to 3 come before slice 4, so that its many new faults are written in the new form once;
-step 4 follows straight after, 5 to 7 can go alongside other work. One commit per step.
+step 4 follows straight after, 5 to 7 can go alongside other work. One commit per step. Step 1, the fault model, is built (TODO-DONE.md).
 
 What a fault should look like (the layout is an example, the content is what counts):
 
@@ -216,9 +216,6 @@ Error[BorrowConflict]: `xs` is changed while it is borrowed
     │              ----- the borrow is used later here
 ```
 
-- [ ] **1. The fault model** (`crates/sol_common/faults`): next to its span and message a fault holds labelled other places (also in another
-  file), notes, and fixes marked safe or suggested (GRAMMAR 7.1). The renderer shows several places in one snippet, and the fault name in
-  the header. Snapshot tests of the whole text of a fault start here: tests that name the kind (AGENTS.md) stay, but do not see a vague message.
 - [ ] **2. The facts in the messages:** `MismatchedTypes` with the expected and the found type in sol syntax, and what asked for it (the
   parameter, the declared type, the result); `BoundNotMet` with the type and where the bound is written; `UnknownItem` with the type that was
   searched; `AssignToImmutable` with the name and its declaration. Then the other kinds that carry nothing, stage by stage.
