@@ -10,15 +10,20 @@ mod tests;
 pub(crate) use super::statement::helpers::*;
 pub(crate) use pattern::{binding_pattern, declare_pattern, modifier};
 
-use ast::{BodyId, Declare, ExpressionId, Spanned, StatementId, StatementKind, TypeModifier};
+use ast::{
+    BodyId, Declare, ExpressionId, Spanned, StatementId, StatementKind, TypeModifier, Visibility,
+};
 use tokenizer::token::{Ident, TokenKind, keyword::Keyword, symbol::Symbol};
-use utils::collections::array::Arr;
+use utils::{collections::array::Arr, span::Span};
 
-use crate::item::{FunctionScope, function, leading_attributes, visibility};
+use crate::item::{
+    FunctionScope, enum_declaration, function, leading_attributes, method_block,
+    struct_declaration, type_declaration, visibility,
+};
 use crate::{
-    Abort, AbortResult, FaultKind, Place, Progress, Scope, StatementStart, assign_operator,
-    expect_symbol, expression, fault_at, fault_here, jump_expression, recover_statement,
-    starts_expression, statement_start,
+    AbortResult, FaultKind, Place, Progress, Scope, StatementStart, assign_operator, expect_symbol,
+    expression, fault_at, fault_here, jump_expression, recover_statement, starts_expression,
+    statement_start,
 };
 
 /// One statement, decided by [`statement_start`] without backtracking.
@@ -41,8 +46,16 @@ pub(crate) fn statement<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
             )),
             StatementStart::Declare => declare(parser, DeclareScope::Local),
             StatementStart::Function => function(parser, FunctionScope::Nested),
-            StatementStart::Method | StatementStart::MethodBlock | StatementStart::Cast => {
+            StatementStart::MethodBlock => {
                 Err(fault_here(parser.cursor(), FaultKind::MethodNotAtTopLevel))
+            }
+            StatementStart::Method | StatementStart::Cast => {
+                let hint = "`Type::name` in a body is how Rust writes a call: write `Type.name(..)`, \
+                            or `Type::{ name(..) { .. } }` to define a method";
+                Err(fault_here(
+                    parser.cursor(),
+                    FaultKind::RustSpelling(hint.into()),
+                ))
             }
         }
     }
@@ -54,6 +67,95 @@ pub(crate) fn statement<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     }
 
     Ok(id)
+}
+
+/// The statements of what is written next: one, except for a type or a method block in a body, which gives a
+/// statement for itself and for each method and impl of it (GRAMMAR 4.5).
+fn statements_of_one<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
+    parser: &mut P,
+    statements: &mut Vec<StatementId>,
+) -> AbortResult {
+    let written = leading_attributes(parser)?;
+    let before = statements.len();
+    let item = match statement_start(parser.cursor()) {
+        StatementStart::Keyword(Keyword::Struct) => {
+            parser.nested(|parser| struct_declaration(parser, statements))
+        }
+        StatementStart::Keyword(Keyword::Enum) => {
+            parser.nested(|parser| enum_declaration(parser, statements))
+        }
+        StatementStart::Keyword(Keyword::Type) => {
+            parser.nested(|parser| type_declaration(parser, statements))
+        }
+        StatementStart::MethodBlock => parser.nested(|parser| method_block(parser, statements)),
+        _ => {
+            let id = statement(parser)?;
+            statements.push(id);
+            return attach(parser, id, written);
+        }
+    };
+    item?;
+
+    for id in &statements[before..] {
+        refuse_visibility(parser, *id);
+    }
+    match statements.get(before) {
+        Some(first) => attach(parser, *first, written),
+        None => {
+            report_unplaced(parser, &written);
+            Ok(())
+        }
+    }
+}
+
+fn attach<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
+    parser: &mut P,
+    id: StatementId,
+    written: Vec<ast::Attribute>,
+) -> AbortResult {
+    if !written.is_empty() && !parser.add_attributes(id, written.clone()) {
+        report_unplaced(parser, &written);
+    }
+
+    Ok(())
+}
+
+/// An item in a body, its fields and its methods have no visibility (GRAMMAR 4.5).
+fn refuse_visibility<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
+    parser: &mut P,
+    id: StatementId,
+) {
+    let statement = parser.statement_of(id);
+    let refuse = |parser: &mut P, visibility: Visibility, span: Span, what: &str| {
+        if visibility != Visibility::default() {
+            let kind = FaultKind::VisibilityNotAllowed(what.into());
+            let _ = fault_at(parser.cursor(), kind, span);
+        }
+    };
+    let what = "an item in a body";
+    match &statement.kind {
+        StatementKind::Struct(node) => {
+            refuse(parser, node.visibility, node.name.span, what);
+            for field in node.fields.iter() {
+                let what = "a field of a type in a body";
+                refuse(parser, field.visibility, field.name.span, what);
+                refuse(parser, field.write_visibility, field.name.span, what);
+            }
+        }
+        StatementKind::Enum(node) => refuse(parser, node.visibility, node.name.span, what),
+        StatementKind::TypeAlias(node) => refuse(parser, node.visibility, node.name.span, what),
+        StatementKind::Function(function) => {
+            let signature = parser.function_of(*function).signature;
+            let what = "a method in a body";
+            refuse(parser, signature.visibility, signature.name.span, what);
+        }
+        StatementKind::Impl(node) => {
+            for member in node.members.iter() {
+                refuse_visibility(parser, *member);
+            }
+        }
+        _ => (),
+    }
 }
 
 /// Statements up to the `}` of the block ([`Scope::Block`]) or the end of the file ([`Scope::File`]); the
@@ -81,9 +183,8 @@ pub(crate) fn statement_list<'source, 'sinks, P: StatementHost<'source, 'sinks>>
         }
 
         let start = cursor.position();
-        match statement(parser) {
-            Ok(id) => statements.push(id),
-            Err(Abort) => recover_statement(parser.cursor(), scope, start),
+        if statements_of_one(parser, &mut statements).is_err() {
+            recover_statement(parser.cursor(), scope, start);
         }
 
         progress.ensure(parser.cursor());

@@ -1,4 +1,5 @@
 mod pattern;
+use crate::Abort;
 use crate::FaultTag;
 use crate::statement::*;
 
@@ -357,15 +358,54 @@ fn visibility_on_a_nested_function_is_a_fault_but_it_still_parses() {
 #[test]
 fn items_that_belong_at_the_top_level_are_faults_in_a_body() {
     for (source, tag) in [
-        ("{ struct S(a int) }", FaultTag::TopLevelKeywordInBody),
-        ("{ Data::f() {} }", FaultTag::MethodNotAtTopLevel),
-        ("{ Data::{ f() {} } }", FaultTag::MethodNotAtTopLevel),
+        ("{ trait T {} }", FaultTag::TopLevelKeywordInBody),
+        ("{ extern \"C\" { f() } }", FaultTag::TopLevelKeywordInBody),
         ("{ import crate.a }", FaultTag::TopLevelKeywordInBody),
     ] {
         let outcome = parse_block(source);
         assert_eq!(outcome.faults, [tag], "{source}");
         assert_eq!(outcome.shown, "{}", "{source}");
     }
+}
+
+#[test]
+fn types_and_blocks_stand_in_a_body() {
+    // GRAMMAR 4.5
+    for source in [
+        "{ struct S(a int) }",
+        "{ enum E (A, B(int)) }",
+        "{ type Ids := [dyn]int }",
+        "{ type Id := distinct int }",
+        "{ struct S(a int)::{ get(&this) int => 1 } }",
+        "{ S::{ get(&this) int => 1 }\n struct S(a int) }",
+        "{ struct S(a int)\n S::impl AutoCopy {}\n x := 1 }",
+    ] {
+        ok_block(source);
+    }
+}
+
+#[test]
+fn an_item_in_a_body_and_its_members_have_no_visibility() {
+    // GRAMMAR 4.5: a fault, and the rest still parses
+    for source in [
+        "{ pub struct S(a int) }",
+        "{ pub(crate) enum E (A) }",
+        "{ pub type Id := int }",
+        "{ struct S(pub a int) }",
+        "{ struct S(a int)::{ pub get(&this) int => 1 } }",
+    ] {
+        let outcome = parse_block(source);
+        assert_eq!(outcome.faults, [FaultTag::VisibilityNotAllowed], "{source}");
+        assert_ne!(outcome.shown, "{}", "{source}");
+    }
+}
+
+#[test]
+fn the_short_form_of_a_method_in_a_body_is_the_rust_spelling_of_a_call() {
+    // GRAMMAR 4.5 and 7.1
+    let outcome = parse_block("{ Data::f() {} }");
+
+    assert_eq!(outcome.faults, [FaultTag::RustSpelling]);
 }
 
 #[test]

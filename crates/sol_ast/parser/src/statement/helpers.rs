@@ -27,6 +27,11 @@ pub(crate) trait StatementHost<'source, 'sinks>: ExpressionHost<'source, 'sinks>
     /// Puts `attributes` in front of the attributes the node of `id` already has. Returns `false`, and keeps
     /// nothing, for a statement that cannot carry attributes (an expression, an assignment, a `return`).
     fn add_attributes(&mut self, id: StatementId, attributes: Vec<Attribute>) -> bool;
+
+    /// A copy of a statement and of a function, to look at what an item in a body was written with.
+    fn statement_of(&mut self, id: StatementId) -> Statement;
+
+    fn function_of(&mut self, id: FunctionId) -> Function;
 }
 
 /// The shared body of [`StatementHost::add_attributes`], for the hosts that own the two arenas.

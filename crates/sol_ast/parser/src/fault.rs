@@ -177,6 +177,9 @@ define_tagged_enum! {
         #[error("this is only allowed at the top level of a file, or is not supported yet")]
         TopLevelKeywordInBody,
 
+        #[error("{0}")]
+        RustSpelling(Box<str>),
+
         #[error("methods and casts can only be declared at the top level of a file")]
         MethodNotAtTopLevel,
 

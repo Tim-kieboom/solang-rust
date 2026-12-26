@@ -49,6 +49,14 @@ impl<'source, 'sinks> StatementHost<'source, 'sinks> for Host<'source, 'sinks> {
         self.exprs.force_get(id).kind.clone()
     }
 
+    fn statement_of(&mut self, id: StatementId) -> Statement {
+        self.statements.force_get(id).clone()
+    }
+
+    fn function_of(&mut self, id: FunctionId) -> Function {
+        self.functions.force_get(id).clone()
+    }
+
     fn add_attributes(&mut self, id: StatementId, attributes: Vec<ast::Attribute>) -> bool {
         crate::add_attributes_to(&mut self.statements, &mut self.functions, id, attributes)
     }
