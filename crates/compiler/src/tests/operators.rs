@@ -163,3 +163,11 @@ fn an_operand_is_read_through_one_reference_and_no_more() {
         [TypeFaultTag::MismatchedOperands]
     );
 }
+
+#[test]
+fn an_std_without_a_lang_item_says_which_is_missing() {
+    assert_eq!(
+        faults("std", "f() { a := \"x\" }"),
+        [TypeFaultTag::MissingLangItem]
+    );
+}

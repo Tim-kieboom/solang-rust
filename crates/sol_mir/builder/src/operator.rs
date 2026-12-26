@@ -84,9 +84,9 @@ impl Builder<'_> {
                 if numeric != Numeric::Other {
                     self.check_divisor(&right, r#type, span);
                 }
-                // `MIN / -1`
+                // `MIN / -1`, an `Overflow` that a release build keeps (GRAMMAR 5.15)
                 if numeric == Numeric::Signed {
-                    self.check_overflow(operator, &left, &right, AssertKind::DivideOverflow, span);
+                    self.check_overflow(operator, &left, &right, AssertKind::Overflow, span);
                 }
             }
             Operator::ShiftLeft | Operator::ShiftRight => {

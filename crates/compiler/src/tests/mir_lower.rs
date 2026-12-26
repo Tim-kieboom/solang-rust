@@ -70,7 +70,7 @@ fn a_signed_division_is_checked_for_zero_and_overflow() {
     }
     'bb2: {
         _6 = overflows(_3 / _2)
-        assert(!_6, DivideOverflow) -> bb3
+        assert(!_6, Overflow) -> bb3
     }
     'bb3: {
         _0 = _3 / _2
@@ -1270,4 +1270,20 @@ fn generic_code_is_built_once_over_its_parameters() {
     );
     let text = printed("same<T>(x T) T => x\nf() u8 => same(1)");
     assert!(text.contains("same<u8>("), "{text}");
+}
+
+#[test]
+fn each_thing_that_cannot_be_lowered_is_a_fault() {
+    for source in [
+        // a default that needs itself would be written out without end
+        "g(n int = g()) int => n\nf() int => g()",
+        // a `return` in a default would leave the function that omits it
+        "g(n int = { return 1 }) int => n\nf() int => g()",
+    ] {
+        let (tags, faults) = build_faults(source);
+        assert!(
+            !tags.is_empty() && tags.len() == faults,
+            "{tags:?} of {faults}\n{source}"
+        );
+    }
 }

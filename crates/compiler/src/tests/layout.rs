@@ -17,7 +17,11 @@ const WIDTHS: [(PointerWidth, u64); 2] = [(PointerWidth::Bits64, 8), (PointerWid
 
 /// The layout of each parameter of `f` in `source`.
 fn parameters(pointer_width: PointerWidth, source: &str) -> Vec<Result<Layout, LayoutError>> {
-    let (compiler, krate) = compiled(source);
+    let target = Target {
+        pointer_width,
+        ..Target::default()
+    };
+    let (compiler, krate) = compiled_for(target, &[(super::root_file(source), source)]);
     // a type without a layout is a fault of the layout stage, which some sources here are for
     assert!(
         compiler
@@ -27,10 +31,6 @@ fn parameters(pointer_width: PointerWidth, source: &str) -> Vec<Result<Layout, L
         "{source}"
     );
     let thir = compiler.crate_data(krate).expect("compiled").thir();
-    let target = Target {
-        pointer_width,
-        ..Target::default()
-    };
     let signature = thir
         .items()
         .find_map(|(_, item)| match item {
@@ -306,5 +306,25 @@ fn an_enum_has_a_small_tag_whose_padding_the_fields_use() {
         "enum One( // size 4, align 4\nOnly(u32), // 0\n)",
     ] {
         assert!(text.contains(expected), "missing `{expected}` in:\n{text}");
+    }
+}
+
+#[test]
+fn a_field_without_a_size_still_aligns_its_struct() {
+    let source = "struct S(a u8, z [0]u32, b u16, n none)\nf(s S, z [0]u64) {}";
+    for (width, _) in WIDTHS {
+        assert_sizes(width, source, &[(4, 4), (0, 8)]);
+    }
+}
+
+#[test]
+fn the_c_types_are_laid_out_as_the_target_says() {
+    let source = "import std.ffi.{CChar, CInt, CLong}\nstruct P(a CChar, b CLong)\nf(c CChar, i CInt, l CLong, p P) {}";
+    for (width, word) in WIDTHS {
+        assert_sizes(
+            width,
+            source,
+            &[(1, 1), (4, 4), (word, word), (2 * word, word)],
+        );
     }
 }

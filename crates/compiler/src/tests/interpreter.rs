@@ -5,7 +5,7 @@ use ast::CrateId;
 use faults::Faultable;
 use interpreter::{Program, RunError, Value};
 use lowering::LowerFaultTag;
-use mir::AssertKind::{DivideByZero, DivideOverflow, Overflow, ShiftOverflow};
+use mir::AssertKind::{DivideByZero, Overflow, ShiftOverflow};
 use thir::Item;
 use typeck::TypeFaultTag;
 
@@ -119,8 +119,8 @@ fn a_result_outside_the_type_panics() {
     panics("f() i8 => 100i8 * 2i8", Overflow);
     panics("f() i64 => 2i64 ** 63i64", Overflow);
     panics("f() i8 {\n    low := -128i8\n    -low\n}", Overflow);
-    panics("f() i8 => -128i8 / -1i8", DivideOverflow);
-    panics("f() i8 => -128i8 % -1i8", DivideOverflow);
+    panics("f() i8 => -128i8 / -1i8", Overflow);
+    panics("f() i8 => -128i8 % -1i8", Overflow);
     panics(
         "f() i128 {\n    low := -170141183460469231731687303715884105728i128\n    low - 1i128\n}",
         Overflow,
@@ -984,4 +984,40 @@ fn what_cannot_be_typed_of_another_crates_alias_is_a_fault_where_it_is_named() {
             .collect();
         assert_eq!(faults, [(TypeFaultTag::NotYetSupported, 2)], "{app}");
     }
+}
+
+#[test]
+fn a_labelled_loop_is_left_and_gone_on_with_from_inside_another() {
+    returns(
+        "f() int {\n    x := 'outer: for {\n        for { break 'outer 5 }\n    }\n    mut rounds := 0\n    'again: for rounds < 3 {\n        rounds += 1\n        for { continue 'again }\n    }\n    x * 10 + rounds\n}",
+        Value::Int(53),
+    );
+}
+
+#[test]
+fn a_division_and_a_shift_assign() {
+    returns(
+        "f() int {\n    mut x := 40\n    y := 2\n    x /= y\n    x <<= 9\n    x\n}",
+        Value::Int(10240),
+    );
+    panics(
+        "f() u8 {\n    mut x := 1u8\n    x <<= 9u8\n    x\n}",
+        ShiftOverflow,
+    );
+}
+
+#[test]
+fn a_default_reads_the_parameters_before_it() {
+    returns(
+        "add(a int, b int = a * 2, c int = a + b) int => a * 100 + b * 10 + c\nf() int => add(3) * 1000 + add(1, 5)",
+        Value::Int(369_156),
+    );
+}
+
+#[test]
+fn a_guard_that_writes_the_scrutinee_leaves_the_matched_value() {
+    returns(
+        "bump(r &mut int) bool {\n    *r += 10\n    false\n}\nf() int {\n    mut n := 1\n    match n {\n        x if bump(&mut n) => x,\n        x => x * 100 + n,\n    }\n}",
+        Value::Int(111),
+    );
 }
