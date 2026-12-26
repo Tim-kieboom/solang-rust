@@ -34,7 +34,11 @@ Each slice ends with a running program and tests. The parser grows when a slice 
 
   Printing goes through `Display` since step 11 of slice 2. An integer is written one digit per call with a `match` for the digit, not the `[20]u8` buffer of the pipeline plan, which needs arrays and indexing first.
 
-- [ ] **Code review 2, what is left** (`docs/review.md`): Y4 (with step 4 of slice 2 or before); the rest of I6 (`MissingMain` for a `main.sol` without any `main`, `MultipleMain`, `MainInLibrary`, checking a `Res<none, E>` result once it is typed, and the always-`Some` fields of `CrateData`); the findings under "Smaller"; and the tests it lists as missing.
+- [ ] **Code review 2, what is left** (`docs/review.md`): M7, the MIR printer prints a bare name, so two methods called `get` look the
+  same, and prints an aggregate positionally, which is not sol (O117): both need names that the MIR does not carry. A test of two user
+  crates waits for dependencies between them. L1 is not reachable until a `distinct` slice other than `str` can be made. Not done on
+  purpose: stopping a crate after a type fault, which would hide the borrow faults of its other bodies.
+- [ ] **`main`, what is left:** `MultipleMain` (see the design questions). `Res.Ok(none)` is `NotYetSupported`, so a `main` ends with `.Ok`.
 
 ### Slice 2: traits and operators
 One commit per step, each test-first and ending with a program that runs or is rejected by its fault. The finish: a generic `struct` and
@@ -272,6 +276,8 @@ Error[BorrowConflict]: `xs` is changed while it is borrowed
   at the `?`, which is where the use is seen.
 - GRAMMAR 5.6 does not say what `.A(x) | .B` is, where only some alternatives bind `x`, nor whether `mut x | x` may differ. Which fault?
   Typeck accepts both today; the MIR builder leaves a body with the first out, and the first alternative's `mut` counts.
+- GRAMMAR 5.19 names `MultipleMain`, but two `pub main` in one root package are a `DuplicateItem` already. Which one, or both? The
+  compiler reports `DuplicateItem`.
 - The AST printer writes a method of an `impl` block as `P::f(..)` inside the block, which does not parse again (found with
   `unsafe`, not caused by it).
 

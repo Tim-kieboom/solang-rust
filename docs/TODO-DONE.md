@@ -4,6 +4,16 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### Code review 2
+- 2026-12-26 `ddd0ca7` The tests it lists as missing; `MIN / -1` stays `Overflow`, as GRAMMAR names it, so M4 is left to whoever builds a
+  release profile: that check is kept there
+- 2026-12-26 `852ebd7` Y4: what cannot be typed of another crate's alias is a fault where it is named
+- 2026-12-26 `efd6dd8` I6: the THIR, MIR and layouts of a crate are not `Option`s
+- 2026-12-26 `d9539f4` `a9359f2` Y6: an operand is read through one reference; I5: a string literal ends where it ends
+- 2026-12-26 `7eb7b24` I6: a `main` may return `Res<none, E>`, whose `Err` is printed and fails the run (GRAMMAR 5.19)
+- 2026-12-26 `f1a3024` I6: `MissingMain` for a binary without `main`, `MainInLibrary`
+- The rest of the review was fixed earlier; I2 and I3 are covered by borrowck and the reserved low addresses
+
 ### THIR to MIR
 - 2026-12-26 `7caf939` Literals of another crate's structs and their field defaults
 - 2026-12-26 `8d380fe` String patterns: a `switch` on a `&str` compares its bytes
