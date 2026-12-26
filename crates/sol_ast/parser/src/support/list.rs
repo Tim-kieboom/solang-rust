@@ -1,6 +1,6 @@
 //! The delimited-list helper: the comma / closer / newline rules of GRAMMAR 1.2, written once.
 //!
-//! Everything comma-separated (args, params, array/tuple/struct literals, union variants, generics) goes
+//! Everything comma-separated (args, params, array/tuple/struct literals, enum variants, generics) goes
 //! through [`list`]. If this is right, every list in the language is right.
 
 use super::recover::is_close;

@@ -10,7 +10,7 @@ struct Outcome {
     left: String,
 }
 
-/// Parses the declaration the source starts with (`struct`, `union` or `enum`, after optional `pub`).
+/// Parses the declaration the source starts with (`struct` or `enum`, after optional `pub`).
 fn parse(source: &str) -> Outcome {
     let Run {
         result,
@@ -21,7 +21,6 @@ fn parse(source: &str) -> Outcome {
         // each entry point is called at its own keyword, as the real dispatcher does
         match word_after_visibility(source) {
             "struct" => struct_declaration(parser, &mut declare),
-            "union" => union_declaration(parser, &mut declare),
             "type" => type_declaration(parser, &mut declare),
             "trait" => trait_declaration(parser, &mut declare),
             "enum" => enum_declaration(parser, &mut declare),
@@ -173,69 +172,15 @@ fn a_newline_before_the_closer_needs_a_trailing_comma() {
 }
 
 #[test]
-fn unions() {
-    assert_eq!(
-        ok("union Shape(Empty, Circle(int,), Rect{w int, h int,})"),
-        ["(union Shape Empty Circle(int) Rect{w:int,h:int})"]
-    );
-    assert_eq!(
-        ok("union Shape(Empty, Circle(int), Rect{w int, h int})"),
-        ["(union Shape Empty Circle(int) Rect{w:int,h:int})"]
-    );
-    assert_eq!(
-        ok("union Shape(\n Circle(int),\n Rect{\n w int,\n h int,\n },\n)"),
-        ["(union Shape Circle(int) Rect{w:int,h:int})"]
-    );
-    assert_eq!(ok("pub union U(A)"), ["(union pub U A)"]);
-    assert_eq!(ok("union U()"), ["(union U )"]);
-    assert_eq!(
-        ok("union U(A(int, str), B())"),
-        ["(union U A(int,str) B())"]
-    );
-    assert_eq!(
-        ok("union Option(None, Some(List<int>))"),
-        ["(union Option None Some(List<int>))"]
-    );
-}
-
-#[test]
-fn union_methods() {
-    let shown = ok("union Shape(Empty, Circle(int))::{\n area(&this) int => 0\n}");
-    assert_eq!(shown.len(), 2);
-    assert_eq!(shown[1], "(fn mut Shape::area(&this) int {(expr 0)})");
-}
-
-#[test]
-fn union_errors() {
-    // the example of the grammar: newline before `)` without a trailing comma
-    let outcome = parse("union Shape(Circle(int\n))");
-    assert_eq!(outcome.faults, [FaultTag::NewlineBeforeCloser]);
-    fails("union", FaultTag::ExpectedIdent);
-    fails("union U", FaultTag::ExpectedExactToken);
-    fails("union U(A", FaultTag::ExpectedExactToken);
-    fails("union U(A(int)", FaultTag::ExpectedExactToken);
-}
-
-#[test]
 fn a_bad_variant_is_skipped_and_the_rest_kept() {
-    let outcome = parse("union U(A, 1, B(int))");
-    assert_eq!(outcome.shown, ["(union U A B(int))"]);
+    let outcome = parse("enum E(A, 1, B(int))");
+    assert_eq!(outcome.shown, ["(enum E A B)"]);
     assert_eq!(
         outcome.faults,
         [FaultTag::ExpectedIdent],
         "{:?}",
         outcome.faults
     );
-
-    // the broken field is skipped, the variant keeps the rest
-    let outcome = parse("union U(R{a}, C)");
-    assert_eq!(outcome.shown, ["(union U R{} C)"]);
-    assert_eq!(outcome.faults, [FaultTag::ExpectedType]);
-
-    // an unclosed variant ends at the enclosing `)`: the variant is dropped, the union survives
-    let outcome = parse("union U(R{w int)");
-    assert_eq!(outcome.shown, ["(union U )"]);
-    assert_eq!(outcome.faults, [FaultTag::ExpectedExactToken]);
 
     // a broken method is skipped, the struct and the other methods survive
     let outcome = parse("struct S(a int)::{ f( }");
@@ -362,7 +307,7 @@ fn a_bad_trait_method_is_skipped_and_the_rest_kept() {
 fn every_prefix_terminates() {
     let sources = [
         "pub(crate) struct Data<T: A>(\n text str,\n pub mut(crate) value int = 1,\n)::{ value(&this) int => 1 }\n",
-        "pub union Shape(Empty, Circle(int,), Rect{w int, h int,})::{ area(&this) => 1 }\n",
+        "pub enum Shape(Empty, Circle(int,), Rect(w int, h int,))::{ area(&this) => 1 }\n",
         "pub enum Color as u8 (Red = 1, Green)::{ name(&this) => 1 }\n",
         "pub trait Shape {\n area(&this) int => 0\n name<T>(&this, a T) str where T: A\n}\n",
     ];

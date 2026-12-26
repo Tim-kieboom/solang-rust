@@ -3,8 +3,7 @@
 use ast::{
     ArrayKind, Body, BodyId, DeclareKind, DeclarePattern, Expression, ExpressionId, ExpressionKind,
     Function, FunctionId, FunctionKind, GenericType, Spanned, Statement, StatementId,
-    StatementKind, ThisType, TypeModifier, TypeNode, TypeNodeKind, VariablePattern, VariantKind,
-    Visibility,
+    StatementKind, ThisType, TypeModifier, TypeNode, TypeNodeKind, VariablePattern, Visibility,
 };
 use tokenizer::{
     Cursor,
@@ -147,35 +146,6 @@ impl<'source, 'sinks> Host<'source, 'sinks> {
                     show_visibility(node.visibility),
                     node.name.as_str(),
                     fields.join(" ")
-                )
-            }
-            StatementKind::Union(node) => {
-                let variants: Vec<_> = node
-                    .variants
-                    .iter()
-                    .map(|variant| match &variant.kind {
-                        VariantKind::Unit => variant.name.as_str().to_string(),
-                        VariantKind::Tuple(types) => {
-                            let types: Vec<_> =
-                                types.iter().map(|item| show_type(&item.ty)).collect();
-                            format!("{}({})", variant.name.as_str(), types.join(","))
-                        }
-                        VariantKind::Named(fields) => {
-                            let fields: Vec<_> = fields
-                                .iter()
-                                .map(|field| {
-                                    format!("{}:{}", field.name.as_str(), show_type(&field.ty))
-                                })
-                                .collect();
-                            format!("{}{{{}}}", variant.name.as_str(), fields.join(","))
-                        }
-                    })
-                    .collect();
-                format!(
-                    "(union {}{} {})",
-                    show_visibility(node.visibility),
-                    node.name.as_str(),
-                    variants.join(" ")
                 )
             }
             StatementKind::Trait(node) => {

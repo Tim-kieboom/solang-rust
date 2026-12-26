@@ -111,7 +111,7 @@ fn a_leading_brace_is_a_block_not_a_pattern() {
     assert_fault("f() {\n {a, b} := t\n}", FaultTag::ExpectedStatementEnd);
     assert_fault(
         "f() {\n Run{result} := t\n}",
-        FaultTag::DeclareTargetNotPattern,
+        FaultTag::ExpectedStatementEnd,
     );
 }
 

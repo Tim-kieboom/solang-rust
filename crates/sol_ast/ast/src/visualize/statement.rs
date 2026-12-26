@@ -42,7 +42,6 @@ impl Visualize<Visualizer<'_>> for Statement {
                 }
             }
             StatementKind::Struct(node) => node.visualize(v),
-            StatementKind::Union(node) => node.visualize(v),
             StatementKind::Enum(node) => node.visualize(v),
             StatementKind::Trait(node) => node.visualize(v),
             StatementKind::TypeAlias(node) => node.visualize(v),

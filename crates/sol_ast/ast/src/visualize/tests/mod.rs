@@ -11,9 +11,9 @@ use crate::{
     Argument, AssignOperator, Asyncness, Attribute, AttributeToken, AttributeTokenKind, Body,
     BodyId, Crate, Declare, DeclareKind, Expression, ExpressionId, ExpressionKind, File, Function,
     FunctionKind, GenericType, GenericTypeKind, If, IfBranch, Import, ImportItem, ImportRoot,
-    ImportTarget, InnerFunctionSignature, Lifetime, LifetimeParameter, Mutable, Parameter,
-    RestMarker, Spanned, Statement, StatementId, StatementKind, StructDeclaration, StructField,
-    ThisType, TypeModifier, TypeNode, TypeNodeKind, ViewKind, Visibility,
+    ImportTarget, InnerFunctionSignature, Lifetime, LifetimeParameter, Mutable, Parameter, Spanned,
+    Statement, StatementId, StatementKind, StructDeclaration, StructField, ThisType, TypeModifier,
+    TypeNode, TypeNodeKind, ViewKind, Visibility,
     visualize::{Visualize, Visualizer, file_to_code},
 };
 
@@ -235,22 +235,6 @@ fn plain_attribute(b: &mut Builder, name: &str, arguments: Option<Vec<&str>>) ->
 }
 
 impl Builder {
-    /// `Point{x: 1}`
-    fn point(&mut self) -> ExpressionId {
-        let name = self.ident("Point");
-        let field = self.ident("x");
-        let value = self.uint(1);
-        self.expr(ExpressionKind::Struct(crate::StructLiteral {
-            name,
-            generics: Arr::new(),
-            fields: Arr::from_vec(vec![crate::FieldValue {
-                name: field,
-                value: Some(value),
-            }]),
-            rest: RestMarker::Absent,
-        }))
-    }
-
     fn if_with(&mut self, condition: ExpressionId) -> StatementId {
         let then = self.body(vec![]);
         let node = self.expr(ExpressionKind::If(If {

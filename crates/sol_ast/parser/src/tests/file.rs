@@ -284,44 +284,7 @@ fn odd_tuples_are_faults() {
 }
 
 #[test]
-fn struct_literals_print_back() {
-    let code = ok(
-        "f() {\n a := Data{text, value: 2, ..}\n b := Data{}\n c := Data{..}\n d := Data{x: 1}\n e := Data{\n x,\n y: g(1),\n }\n}",
-    );
-    for line in [
-        "a := Data{text, value: 2, ..}",
-        "b := Data{}",
-        "c := Data{..}",
-        "d := Data{x: 1}",
-        "e := Data{x, y: g(1)}",
-    ] {
-        assert!(code.contains(line), "{line}\n{code}");
-    }
-}
-
-#[test]
-fn struct_literals_nest_and_are_operands() {
-    let code = ok(
-        "f() {\n a := Outer{inner: Inner{x: 1}, list: [Item{n}]}\n b := Data{x}.value\n c := Data{x}.get(1)\n}",
-    );
-    assert!(
-        code.contains("Outer{inner: Inner{x: 1}, list: [Item{n}]}"),
-        "{code}"
-    );
-    assert!(code.contains("Data{x}.value"), "{code}");
-    assert!(code.contains("Data{x}.get(1)"), "{code}");
-}
-
-#[test]
-fn rest_must_be_last_and_only_once() {
-    let faults = faults_of("f() { a := Data{.., x} }");
-    assert_eq!(faults, [FaultTag::RestNotLast], "{faults:?}");
-    assert!(faults[0] == FaultTag::RestNotLast, "{faults:?}");
-    assert_fault("f() { a := Data{.., ..} }", FaultTag::RestNotLast);
-}
-
-#[test]
-fn struct_literals_are_not_read_in_the_head_of_if_for_and_match() {
+fn a_brace_after_a_head_opens_its_body() {
     ok("f() { if ready { a := 1 } }");
     ok("f() { if a == b { c := 1 } else if d { e := 1 } }");
     ok("f() { for running { a := 1 } }");
@@ -329,38 +292,20 @@ fn struct_literals_are_not_read_in_the_head_of_if_for_and_match() {
     ok("f() { for i, el in items { a := el } }");
     ok("f() { match value { _ => 1 } }");
     ok("f() { for x in a..b { c := x } }");
-    // wrapped in brackets they are allowed again
-    let code = ok(
-        "f() { if (Data{x}).ok { a := 1 }\n for el in [Data{x}] { a := el }\n match g(Data{x}) { _ => 1 } }",
-    );
-    assert!(code.contains("Data{x}"), "{code}");
-    // and a body that starts after such a head is free again
-    let code = ok("f() { if ready { a := Data{x} } }");
-    assert!(code.contains("a := Data{x}"), "{code}");
-    let code = ok("f() { match v { _ => Data{x} } }");
-    assert!(code.contains("_ => Data{x}"), "{code}");
-}
-
-#[test]
-fn a_struct_literal_must_open_on_the_same_line() {
-    // `Data` is a value and the block is the next statement
-    let code = ok("f() {\n a := Data\n {\n b := 1\n }\n }");
-    assert!(code.contains("a := Data"), "{code}");
-    assert!(!code.contains("Data{"), "{code}");
 }
 
 #[test]
 fn generic_arguments_print_back() {
     let code = ok(
-        "f() {\n a := parse<int>(\"1\")\n b := pair<int, str>(1, \"a\")\n c := Point<int>{x: 1, y: 2}\n d := map<str, List<int>>(x)\n e := obj.convert<u8>(1)\n f := Wrapper<int>{..}\n}",
+        "f() {\n a := parse<int>(\"1\")\n b := pair<int, str>(1, \"a\")\n c := Point<int>(x: 1, y: 2)\n d := map<str, List<int>>(x)\n e := obj.convert<u8>(1)\n f := Wrapper<int>(..)\n}",
     );
     for line in [
         "a := parse<int>(\"1\")",
         "b := pair<int, str>(1, \"a\")",
-        "c := Point<int>{x: 1, y: 2}",
+        "c := Point<int>(x: 1, y: 2)",
         "d := map<str, List<int>>(x)",
         "e := obj.convert<u8>(1)",
-        "f := Wrapper<int>{..}",
+        "f := Wrapper<int>(..)",
     ] {
         assert!(code.contains(line), "{line}\n{code}");
     }
@@ -381,11 +326,6 @@ fn generic_arguments_need_a_call_or_a_literal_after_them() {
     assert_eq!(faults, [FaultTag::Unsupported], "{faults:?}");
     // `<>` is never empty
     assert_fault("f() { a := f<>(1) }", FaultTag::EmptyTypeArguments);
-}
-
-#[test]
-fn a_generic_struct_literal_works_in_a_head_only_in_brackets() {
-    ok("f() { for el in [Wrapper<int>{x}] { a := el } }");
 }
 
 #[test]
@@ -438,28 +378,6 @@ fn the_printer_keeps_loop_modifiers_and_parameter_defaults() {
 }
 
 #[test]
-fn a_struct_literal_in_a_head_asks_for_parentheses_and_keeps_the_statement() {
-    let parsed = parse("f() { if a == Data{y} { b := 1 }\n c := 2 }");
-    assert_eq!(
-        parsed.faults,
-        [FaultTag::StructLiteralInHead],
-        "{:?}",
-        parsed.faults
-    );
-    assert!(
-        parsed.faults[0] == FaultTag::StructLiteralInHead,
-        "{:?}",
-        parsed.faults
-    );
-    assert!(parsed.code.contains("b := 1"), "{}", parsed.code);
-    assert!(parsed.code.contains("c := 2"), "{}", parsed.code);
-    // the ordinary heads are untouched
-    ok("f() { if a == b { c := 1 } else { d := 2 } }");
-    ok("f() { for x in y { c := 1 } }");
-    ok("f() { match x { _ => 1 } }");
-}
-
-#[test]
 fn a_lexer_fault_is_not_reported_a_second_time_by_the_parser() {
     let faults = faults_of("f() { a := 0x\n }");
     assert_eq!(faults, [FaultTag::Token], "{faults:?}");
@@ -493,10 +411,11 @@ fn a_jump_arm_ends_at_the_line_and_cannot_take_a_value() {
 
 #[test]
 fn a_cast_definition_can_build_a_struct() {
-    let code =
-        ok("Data::{\n This.(text str) => This{text, ..}\n This.() => This{text: str.EMPTY, ..}\n}");
-    assert!(code.contains("This{text, ..}"), "{code}");
-    assert!(code.contains("This{text: str.EMPTY, ..}"), "{code}");
+    let code = ok(
+        "Data::{\n This.(text str) => This(text:, ..)\n This.() => This(text: str.EMPTY, ..)\n}",
+    );
+    assert!(code.contains("This(text: text, ..)"), "{code}");
+    assert!(code.contains("This(text: str.EMPTY, ..)"), "{code}");
 }
 
 #[test]
@@ -505,22 +424,22 @@ fn type_declarations_are_items_followed_by_their_methods() {
     let crate_id = context.root();
     let mut factory = SharedStrFactory::new();
     let source =
-        b"struct S(a int)::{ f(&this) => 1 }\nunion U(A, B(int))\nenum E as u8 (X = 1, Y)\ng() {}";
+        b"struct S(a int)::{ f(&this) => 1 }\nenum U(A, B(int))\nenum E as u8 (X = 1, Y)\ng() {}";
     let ParseOutcome { file, faults } =
         parse_file(source, FileId::ERROR, crate_id, &mut context, &mut factory).unwrap();
     assert!(faults.is_empty(), "{faults:?}");
-    // struct, its method, union, enum, g
+    // struct, its method, two enums, g
     assert_eq!(file.items.len(), 5);
 }
 
 #[test]
 fn type_declarations_print_back() {
     let code = ok(
-        "pub struct Data(\n text str,\n mut(crate) value int = 1,\n)\nunion U(\n A,\n B(int),\n C{x int},\n)\nenum E as u8 (\n X = 1,\n Y,\n)",
+        "pub struct Data(\n text str,\n mut(crate) value int = 1,\n)\nenum U(\n A,\n B(int),\n C(x int),\n)\nenum E as u8 (\n X = 1,\n Y,\n)",
     );
     assert_eq!(
         code,
-        "pub struct Data(\n    text str,\n    mut(crate) value int = 1,\n)\nunion U(\n    A,\n    B(int),\n    C{x int},\n)\nenum E as u8 (\n    X = 1,\n    Y,\n)"
+        "pub struct Data(\n    text str,\n    mut(crate) value int = 1,\n)\nenum U(\n    A,\n    B(int),\n    C(x int),\n)\nenum E as u8 (\n    X = 1,\n    Y,\n)"
     );
 }
 
@@ -1135,4 +1054,24 @@ fn mut_on_a_function_is_a_fault_at_every_level() {
     assert_fault("pub mut add() {}", FaultTag::MutOnFunction);
     assert_fault("f() {\n mut g() {}\n}", FaultTag::MutOnFunction);
     assert!(faults_of("const add() => 1").is_empty());
+}
+
+/// GRAMMAR 5.7: a struct is built by a call, `Data(x: 1)`, and a `{` in expression position is a block.
+#[test]
+fn braces_after_a_name_build_nothing() {
+    for source in ["f() { a := Data{x: 1} }", "f() { a := Data{..} }"] {
+        assert_fault(source, FaultTag::ExpectedStatementEnd);
+    }
+    // after type arguments only a call may follow
+    assert_fault(
+        "f() { a := Point<int>{x: 1} }",
+        FaultTag::ExpectedExactToken,
+    );
+}
+
+/// GRAMMAR 2.7 (O111): `union` is not a keyword.
+#[test]
+fn union_is_an_ordinary_name() {
+    ok("f() { union := 1 }");
+    assert_fault("union Shape(Empty)", FaultTag::ExpectedItem);
 }

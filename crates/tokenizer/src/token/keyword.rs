@@ -11,7 +11,6 @@ define_str_enum! {
         Import => "import",         Precedence::new(0),
 
         Struct => "struct",         Precedence::new(0),
-        Union => "union",           Precedence::new(0),
         Enum => "enum",             Precedence::new(0),
         Trait => "trait",           Precedence::new(0),
 

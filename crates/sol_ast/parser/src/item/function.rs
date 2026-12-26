@@ -24,7 +24,7 @@ use crate::{
 
 pub(crate) use super::function_helpers::*;
 use super::implementation::impl_definition;
-use crate::{StructLiterals, leading_attributes, report_unplaced};
+use crate::{Place, leading_attributes, report_unplaced};
 
 /// A function that is not a method: `[vis] [mod] name [generics] (params) [type] [where] body`.
 pub(crate) fn function<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
@@ -199,7 +199,7 @@ fn contracts<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
             parser.cursor().bump(); // `debug`
         }
 
-        let condition = parser.with_struct_literals(StructLiterals::Contract, expression)?;
+        let condition = parser.with_place(Place::Contract, expression)?;
         all.push(Contract { kind, condition });
     }
 

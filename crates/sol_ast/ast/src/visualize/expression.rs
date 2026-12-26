@@ -254,13 +254,6 @@ impl Visualize<Visualizer<'_>> for Expression {
                 }
                 v.write(")");
             }
-            ExpressionKind::Struct(literal) => {
-                v.write(literal.name.as_str());
-                v.type_arguments(&literal.generics);
-                v.write("{");
-                v.field_values(&literal.fields, literal.rest);
-                v.write("}");
-            }
         }
     }
 }
@@ -401,24 +394,6 @@ impl Visualizer<'_> {
             self.expression(*item);
         }
     }
-
-    /// `a, b: 1, ..`
-    fn field_values(&mut self, fields: &[crate::FieldValue], rest: crate::RestMarker) {
-        for (index, field) in fields.iter().enumerate() {
-            if index != 0 {
-                self.write(", ");
-            }
-            self.write(field.name.as_str());
-            if let Some(value) = field.value {
-                self.write(": ");
-                self.expression(value);
-            }
-        }
-
-        if rest.is_present() {
-            self.write(if fields.is_empty() { ".." } else { ", .." });
-        }
-    }
 }
 
 impl Visualize<Visualizer<'_>> for crate::For {
@@ -432,7 +407,7 @@ impl Visualize<Visualizer<'_>> for crate::For {
         match &self.kind {
             ForKind::Loop => (),
             ForKind::While(value) => {
-                v.head(*value);
+                v.expression(*value);
                 v.write(" ");
             }
             ForKind::Foreach {
@@ -449,14 +424,14 @@ impl Visualize<Visualizer<'_>> for crate::For {
                 v.write(modifier_prefix(element.modifier));
                 element.visualize(v);
                 v.write(" in ");
-                v.head(*collection);
+                v.expression(*collection);
                 v.write(" ");
             }
         }
 
         if let Some(limit) = &self.limit {
             v.write("limit ");
-            v.head(limit.rounds);
+            v.expression(limit.rounds);
             v.write(" ");
         }
         v.body(self.body);
@@ -488,7 +463,7 @@ impl Visualize<Visualizer<'_>> for VariablePattern {
 impl Visualize<Visualizer<'_>> for If {
     fn visualize(&self, v: &mut Visualizer<'_>) {
         v.write("if ");
-        v.head(self.condition);
+        v.expression(self.condition);
         v.write(" ");
         v.body(self.then);
 
@@ -509,7 +484,7 @@ impl Visualize<Visualizer<'_>> for If {
 impl Visualize<Visualizer<'_>> for Match {
     fn visualize(&self, v: &mut Visualizer<'_>) {
         v.write("match ");
-        v.head(self.subject);
+        v.expression(self.subject);
         if self.arms.is_empty() {
             v.write(" {}");
             return;
@@ -661,51 +636,6 @@ impl Visualize<Visualizer<'_>> for Body {
 }
 
 impl<'a> Visualizer<'a> {
-    /// The head of `if`, `for` and `match`: a struct literal is not allowed there without
-    /// parentheses (GRAMMAR 5.4), so the whole head gets them when it holds a bare one.
-    pub(super) fn head(&mut self, id: ExpressionId) {
-        if self.has_bare_struct_literal(id) {
-            self.write("(");
-            self.expression(id);
-            self.write(")");
-        } else {
-            self.expression(id);
-        }
-    }
-
-    /// A struct literal that is not enclosed in `()`, `[]` or call arguments of the head.
-    fn has_bare_struct_literal(&self, id: ExpressionId) -> bool {
-        let Ok(node) = self.krate.expressions.get(id) else {
-            return false;
-        };
-
-        match &node.kind {
-            ExpressionKind::Struct(_) => true,
-            ExpressionKind::Unary { left, .. } | ExpressionKind::Ref { left, .. } => {
-                self.has_bare_struct_literal(*left)
-            }
-            ExpressionKind::Binary { left, right, .. } => {
-                self.has_bare_struct_literal(*left) || self.has_bare_struct_literal(*right)
-            }
-            ExpressionKind::Is { value, .. } => self.has_bare_struct_literal(*value),
-            ExpressionKind::Deref(value)
-            | ExpressionKind::Try(value)
-            | ExpressionKind::Await(value)
-            | ExpressionKind::Copy(value) => self.has_bare_struct_literal(*value),
-            ExpressionKind::Field { target, .. } | ExpressionKind::Index { target, .. } => {
-                self.has_bare_struct_literal(*target)
-            }
-            ExpressionKind::Call { callee, .. } => {
-                callee.is_some_and(|callee| self.has_bare_struct_literal(callee))
-            }
-            ExpressionKind::Range { start, end, .. } => {
-                start.is_some_and(|start| self.has_bare_struct_literal(start))
-                    || end.is_some_and(|end| self.has_bare_struct_literal(end))
-            }
-            _ => false,
-        }
-    }
-
     /// The operand of `&` or `*`: a prefix operator on a prefix operator needs no parentheses (`&&b`, `**p`).
     fn prefix_operand(&mut self, id: ExpressionId) {
         let is_prefix = self.krate.expressions.get(id).is_ok_and(|node| {

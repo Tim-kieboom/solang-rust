@@ -12,7 +12,7 @@
 //! - `ty`: types
 //! - `expression`: operators, primary expressions, `match` and its patterns
 //! - `statement`: statements, blocks, and the patterns of declarations
-//! - `item`: what a file holds (imports, functions, methods, struct / union / enum / trait)
+//! - `item`: what a file holds (imports, functions, methods, struct / enum / trait)
 //! - `file`: the concrete parser and the `parse_file` driver
 //!
 //! Only [`parse_file`] and [`FileParser`] are public. The helpers are re-exported flat inside the crate.

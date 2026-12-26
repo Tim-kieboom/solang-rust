@@ -14,7 +14,7 @@ use tokenizer::token::{TokenKind, keyword::Keyword, symbol::Symbol};
 /// the production itself parses them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum StatementStart {
-    /// A statement keyword decides: `if for match return break continue import struct union enum trait`.
+    /// A statement keyword decides: `if for match return break continue import struct enum trait`.
     Keyword(Keyword),
     /// `[mod] pattern [type] ':=' expr`, including `a :=`, `a int :=`, `v (int, int) :=`, `(a, b) :=`.
     /// At file level this is a global (the parser knows the context).
@@ -79,7 +79,6 @@ fn keyword_start(keyword: Keyword) -> StatementStart {
         | Keyword::Continue
         | Keyword::Import
         | Keyword::Struct
-        | Keyword::Union
         | Keyword::Enum
         | Keyword::Trait
         | Keyword::Type => StatementStart::Keyword(keyword),

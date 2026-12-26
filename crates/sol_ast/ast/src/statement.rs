@@ -9,7 +9,7 @@ use vocab::Ident;
 use crate::{
     Attribute, BinaryOperatorKind, BodyId, EnumDeclaration, ExpressionId, ImplDeclaration,
     Lifetime, LifetimeParameter, Mutable, Spanned, StructDeclaration, TraitDeclaration,
-    TypeAliasDeclaration, TypeModifier, TypeNode, UnionDeclaration,
+    TypeAliasDeclaration, TypeModifier, TypeNode,
 };
 
 impl_sol_ids!(StatementId, FunctionId);
@@ -36,7 +36,6 @@ pub enum StatementKind {
         value: Option<ExpressionId>,
     },
     Struct(StructDeclaration),
-    Union(UnionDeclaration),
     Enum(EnumDeclaration),
     Trait(TraitDeclaration),
     TypeAlias(TypeAliasDeclaration),
@@ -342,7 +341,6 @@ define_str_enum! {
         Return => "Return",
         Expression => "Expression",
         Struct => "Struct",
-        Union => "Union",
         Enum => "Enum",
         Trait => "Trait",
         TypeAlias => "Type alias",
@@ -361,7 +359,6 @@ impl StatementKind {
             StatementKind::Return { .. } => StatementTag::Return,
             StatementKind::Expression { .. } => StatementTag::Expression,
             StatementKind::Struct(_) => StatementTag::Struct,
-            StatementKind::Union(_) => StatementTag::Union,
             StatementKind::Enum(_) => StatementTag::Enum,
             StatementKind::Trait(_) => StatementTag::Trait,
             StatementKind::TypeAlias(_) => StatementTag::TypeAlias,

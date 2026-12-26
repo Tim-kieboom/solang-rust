@@ -14,9 +14,9 @@ u8::maximum() u8 => 255
 Counter::{
     peek(&this) uint => this.count
     bump(&mut this, by uint = 1) { this.count += by }
-    pub const zero() Counter => Counter{..}
-    This.(count uint) => This{count, ..}
-    This.() => This{..}
+    pub const zero() Counter => Counter(..)
+    This.(count uint) => This(count:, ..)
+    This.() => This(..)
 }
 
 // several methods on one line

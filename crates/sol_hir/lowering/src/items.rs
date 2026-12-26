@@ -94,7 +94,6 @@ impl Context<'_> {
             StatementKind::Trait(declaration) => self.trait_item(viewer, span, declaration),
             StatementKind::Impl(declaration) => self.implementation(viewer, span, declaration),
             StatementKind::Declare(declare) => self.global(viewer, span, declare),
-            StatementKind::Union(_) => self.not_lowered("union", span),
             // imports are in `File::imports`; the rest cannot stand in a package
             StatementKind::Import
             | StatementKind::Expression { .. }

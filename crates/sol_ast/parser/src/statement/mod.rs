@@ -16,9 +16,9 @@ use utils::collections::array::Arr;
 
 use crate::item::{FunctionScope, function, leading_attributes, visibility};
 use crate::{
-    Abort, AbortResult, FaultKind, Progress, Scope, StatementStart, StructLiterals,
-    assign_operator, expect_symbol, expression, fault_at, fault_here, jump_expression,
-    recover_statement, starts_expression, statement_start,
+    Abort, AbortResult, FaultKind, Place, Progress, Scope, StatementStart, assign_operator,
+    expect_symbol, expression, fault_at, fault_here, jump_expression, recover_statement,
+    starts_expression, statement_start,
 };
 
 /// One statement, decided by [`statement_start`] without backtracking.
@@ -136,9 +136,8 @@ pub(crate) fn block<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
 ) -> AbortResult<BodyId> {
     parser.nested(|parser| {
         let open = expect_symbol(parser.cursor(), Symbol::CurlyOpen)?;
-        let statements = parser.with_struct_literals(StructLiterals::Allowed, |parser| {
-            statement_list(parser, Scope::Block)
-        });
+        let statements =
+            parser.with_place(Place::Body, |parser| statement_list(parser, Scope::Block));
         let close = expect_symbol(parser.cursor(), Symbol::CurlyClose)?;
         Ok(parser.alloc_body(statements, open.span.combine(close.span)))
     })
@@ -161,9 +160,8 @@ pub(crate) fn variant_block<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
             _ => None,
         };
 
-        let statements = parser.with_struct_literals(StructLiterals::Allowed, |parser| {
-            statement_list(parser, Scope::Block)
-        });
+        let statements =
+            parser.with_place(Place::Body, |parser| statement_list(parser, Scope::Block));
         let close = expect_symbol(parser.cursor(), Symbol::CurlyClose)?;
         let body = parser.alloc_body(statements, open.span.combine(close.span));
         Ok((binding, body))
@@ -188,9 +186,8 @@ pub(crate) fn closure_block<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
             return Err(fault_here(parser.cursor(), FaultKind::EmptyClosure));
         }
 
-        let statements = parser.with_struct_literals(StructLiterals::Allowed, |parser| {
-            statement_list(parser, Scope::Block)
-        });
+        let statements =
+            parser.with_place(Place::Body, |parser| statement_list(parser, Scope::Block));
         let close = expect_symbol(parser.cursor(), Symbol::CurlyClose)?;
         let body = parser.alloc_body(statements, open.span.combine(close.span));
         Ok(crate::ClosureParts { weak, params, body })

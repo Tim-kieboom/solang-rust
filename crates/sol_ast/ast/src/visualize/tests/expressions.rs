@@ -159,27 +159,7 @@ fn the_none_expression_prints_as_empty_parentheses() {
 }
 
 #[test]
-fn a_struct_literal_in_an_if_head_gets_parentheses() {
-    let mut b = Builder::new();
-    let left = b.var("a");
-    let right = b.point();
-    let condition = b.binary(left, Add, right);
-    let statement = b.if_with(condition);
-
-    assert_eq!(b.print(vec![statement]), "if (a + Point{x: 1}) {}");
-}
-
-#[test]
-fn a_struct_literal_alone_in_a_head_gets_parentheses() {
-    let mut b = Builder::new();
-    let condition = b.point();
-    let statement = b.if_with(condition);
-
-    assert_eq!(b.print(vec![statement]), "if (Point{x: 1}) {}");
-}
-
-#[test]
-fn a_head_without_a_struct_literal_has_no_parentheses() {
+fn a_head_is_printed_without_parentheses() {
     let mut b = Builder::new();
     let left = b.var("a");
     let right = b.var("b");
@@ -187,66 +167,4 @@ fn a_head_without_a_struct_literal_has_no_parentheses() {
     let statement = b.if_with(condition);
 
     assert_eq!(b.print(vec![statement]), "if a + b {}");
-}
-
-#[test]
-fn a_struct_literal_inside_call_arguments_needs_no_parentheses() {
-    let mut b = Builder::new();
-    let point = b.point();
-    let name = b.ident("make");
-    let call = b.expr(ExpressionKind::Call {
-        name,
-        args: Arr::from_vec(vec![Argument::new(point)]),
-        generics: Arr::new(),
-        callee: None,
-    });
-    let statement = b.if_with(call);
-
-    assert_eq!(b.print(vec![statement]), "if make(Point{x: 1}) {}");
-}
-
-#[test]
-fn the_while_and_foreach_heads_and_the_match_subject_get_parentheses() {
-    let mut b = Builder::new();
-
-    let condition = b.point();
-    let body = b.body(vec![]);
-    let looped = b.expr(ExpressionKind::For(crate::For {
-        label: None,
-        kind: crate::ForKind::While(condition),
-        body,
-        limit: None,
-    }));
-    let looped = b.expr_stmt(looped, false);
-
-    let collection = b.point();
-    let element = crate::DeclarePattern {
-        kind: DeclareKind::Variable(b.ident("item")),
-        ty: None,
-        modifier: TypeModifier::Immut,
-    };
-    let body = b.body(vec![]);
-    let each = b.expr(ExpressionKind::For(crate::For {
-        label: None,
-        kind: crate::ForKind::Foreach {
-            index: None,
-            element,
-            collection,
-        },
-        body,
-        limit: None,
-    }));
-    let each = b.expr_stmt(each, false);
-
-    let subject = b.point();
-    let matched = b.expr(ExpressionKind::Match(crate::Match {
-        subject,
-        arms: Arr::new(),
-    }));
-    let matched = b.expr_stmt(matched, false);
-
-    assert_eq!(
-        b.print(vec![looped, each, matched]),
-        "for (Point{x: 1}) {}\nfor item in (Point{x: 1}) {}\nmatch (Point{x: 1}) {}"
-    );
 }

@@ -11,7 +11,7 @@ mod import;
 mod tests;
 
 pub(crate) use declaration::{
-    enum_declaration, struct_declaration, trait_declaration, type_declaration, union_declaration,
+    enum_declaration, struct_declaration, trait_declaration, type_declaration,
 };
 pub(crate) use function::{
     FunctionScope, cast_definition, function, function_modifier, generics_definition, method,
@@ -217,10 +217,6 @@ fn item_without_docs<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
         }
         StatementStart::Keyword(Keyword::Enum) => {
             enum_declaration(parser, &mut items.statements)?;
-            return Ok(());
-        }
-        StatementStart::Keyword(Keyword::Union) => {
-            union_declaration(parser, &mut items.statements)?;
             return Ok(());
         }
         StatementStart::Keyword(Keyword::Trait) => {

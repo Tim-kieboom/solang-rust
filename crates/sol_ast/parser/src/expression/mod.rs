@@ -355,7 +355,7 @@ pub(crate) fn call_args<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
     parser: &mut P,
 ) -> AbortResult<Arr<Argument>> {
     let mut order = ArgumentOrder::Positional;
-    let args = parser.with_struct_literals(StructLiterals::Allowed, |parser| {
+    let args = parser.with_place(Place::Body, |parser| {
         list_ending(
             parser,
             Symbol::RoundOpen,
@@ -676,7 +676,7 @@ fn index<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
         return Err(fault_here(parser.cursor(), FaultKind::EmptyIndex));
     }
 
-    let index = parser.with_struct_literals(StructLiterals::Allowed, expression)?;
+    let index = parser.with_place(Place::Body, expression)?;
     let close = expect_symbol(parser.cursor(), Symbol::SquareClose)?;
     let span = parser.span_of(base).combine(close.span);
     Ok(parser.alloc_expression(Spanned::new(

@@ -217,7 +217,7 @@ fn impl_blocks_are_listed_apart_and_numbered_per_parent() {
 #[test]
 fn the_kinds_know_their_namespace() {
     use DefKind::*;
-    for kind in [Struct, Union, Enum, Trait, TypeAlias] {
+    for kind in [Struct, Enum, Trait, TypeAlias] {
         assert_eq!(kind.namespace(), Some(Namespace::Type), "{kind:?}");
         assert!(kind.is_item() && !kind.is_member());
     }
@@ -239,7 +239,6 @@ fn the_typed_kinds_agree_with_the_kinds_they_stand_for() {
 
     for kind in [
         ItemKind::Struct,
-        ItemKind::Union,
         ItemKind::Enum,
         ItemKind::Trait,
         ItemKind::TypeAlias,

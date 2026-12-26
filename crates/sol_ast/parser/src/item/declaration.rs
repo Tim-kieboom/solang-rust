@@ -1,4 +1,4 @@
-//! `struct`, `union` and `enum` (GRAMMAR 2.6 - 2.8), with their optional method block (`)::{ ... }`).
+//! `struct` and `enum` (GRAMMAR 2.6 - 2.8), with their optional method block (`)::{ ... }`).
 //!
 //! Each parser returns the declaration statement followed by the methods of its block.
 
@@ -7,8 +7,7 @@ use ast::{
     AliasKind, EnumDeclaration, EnumVariant, GenericType, GenericTypeKind, Invariant,
     InvariantKind, Law, LifetimeParameter, PayloadItem, Spanned, StatementId, StatementKind,
     StructDeclaration, StructField, TraitAssociatedType, TraitDeclaration, TraitMethod, TupleField,
-    TypeAliasDeclaration, TypeNode, TypeNodeKind, UnionDeclaration, UnionVariant, VariantKind,
-    ViewKind, Visibility,
+    TypeAliasDeclaration, TypeNode, TypeNodeKind, VariantKind, ViewKind, Visibility,
 };
 use std::sync::Arc;
 
@@ -16,7 +15,7 @@ use tokenizer::token::{Ident, TokenKind, keyword::Keyword, symbol::Symbol};
 use utils::{collections::array::Arr, span::Span};
 
 use crate::{
-    Abort, AbortResult, FaultKind, Progress, Scope, StatementHost, StructLiterals, expect_ident,
+    Abort, AbortResult, FaultKind, Place, Progress, Scope, StatementHost, expect_ident,
     expect_symbol, expression, fault_at, fault_here, finish_statement, function_modifier,
     generics_definition,
     item::function::{
@@ -101,27 +100,6 @@ fn semantics_word<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     }
 
     ast::Semantics::Shared
-}
-
-/// `[vis] union Name ( variants ) [:: { methods }]`, at `pub` or `union`.
-pub(crate) fn union_declaration<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
-    parser: &mut P,
-    statements: &mut Vec<StatementId>,
-) -> AbortResult {
-    let start = parser.cursor().span();
-    let visibility = visibility(parser.cursor())?;
-    parser.cursor().bump_keyword(Keyword::Union);
-    let name = expect_ident(parser.cursor())?;
-    let variants = list(parser, Symbol::RoundOpen, Symbol::RoundClose, union_variant)?;
-
-    let receiver = TypeNodeKind::Custom(name.str.clone()).at(name.span);
-    let kind = StatementKind::Union(UnionDeclaration {
-        attributes: Arr::new(),
-        visibility,
-        name,
-        variants: Arr::from_vec(variants),
-    });
-    finish_declaration(parser, start, kind, &receiver, statements, Invariants::None)
 }
 
 /// `[vis] enum Name [as type] ( Variant [= value], ... ) [:: { methods }]`, at `pub` or `enum`.
@@ -286,7 +264,7 @@ fn declaration_tail<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
         }
 
         // no block follows an invariant, so a variant block (`.Some{..}`) belongs to it
-        let condition = parser.with_struct_literals(StructLiterals::Allowed, expression)?;
+        let condition = parser.with_place(Place::Body, expression)?;
         tail.invariants.push(Invariant {
             kind: if test_only {
                 InvariantKind::TestOnly
@@ -536,41 +514,6 @@ fn struct_field<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
         name,
         ty,
         default,
-    })
-}
-
-/// `Name`, `Name(types)` or `Name{field type, ...}`
-fn union_variant<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
-    parser: &mut P,
-) -> AbortResult<UnionVariant> {
-    let attributes = Arr::from_vec(leading_attributes(parser)?);
-    let name = expect_ident(parser.cursor())?;
-    let cursor = parser.cursor();
-    let kind = if cursor.endline_before() {
-        VariantKind::Unit
-    } else if cursor.at_symbol(Symbol::RoundOpen) {
-        let types = list(parser, Symbol::RoundOpen, Symbol::RoundClose, |parser| {
-            Ok(PayloadItem {
-                attributes: Arr::new(),
-                ty: ty(parser)?,
-            })
-        })?;
-        VariantKind::Tuple(Arr::from_vec(types))
-    } else if cursor.at_symbol(Symbol::CurlyOpen) {
-        let fields = list(parser, Symbol::CurlyOpen, Symbol::CurlyClose, |parser| {
-            let name: Ident = expect_ident(parser.cursor())?;
-            let ty = ty(parser)?;
-            Ok(TupleField { name, ty })
-        })?;
-        VariantKind::Named(Arr::from_vec(fields))
-    } else {
-        VariantKind::Unit
-    };
-
-    Ok(UnionVariant {
-        attributes,
-        name,
-        kind,
     })
 }
 

@@ -91,9 +91,9 @@ calls() none {
 generics() none {
     parsed := parse<int>("1")
     paired := pair<int, str>(1, "a")
-    boxed := Wrapper<int>{value: 1}
+    boxed := Wrapper<int>(value: 1)
     mapped := object.map<str>(helper)
-    point := Point<int>{x: 1, y: 2}
+    point := Point<int>(x: 1, y: 2)
     path := Std.Fs.read<str>(name)
 }
 functionsAsValues() none {
@@ -112,18 +112,18 @@ struct Wrapper<T>(
 struct Bag<T>(
     items [dyn]T,
 )
-union Parsed(
+enum Parsed(
     Number(int),
     Text(str),
 )
 pub Meters.(value f64) {
-    This{value}
+    This(value: value)
 }
 Meters.() {
-    This{value: 0.0}
+    This(value: 0.0)
 }
 pub Meters.(text str) {
-    This{value: parseFloat(text)}
+    This(value: parseFloat(text))
 }
 Meters::value(&this) f64 {
     this.value
@@ -160,12 +160,12 @@ namedTuples() none {
     empty := {}
 }
 structLiterals() none {
-    point := Point{x: 1, y: 2}
-    shorthand := Data{text, value: 2, ..}
-    defaults := Data{..}
-    generic := Wrapper<int>{value: 1}
-    got := Data{text}.value()
-    nested := Line{from: Point{x: 1, y: 2}, to: Point{x: 3, y: 4}}
+    point := Point(x: 1, y: 2)
+    shorthand := Data(text: text, value: 2, ..)
+    defaults := Data(..)
+    generic := Wrapper<int>(value: 1)
+    got := Data(text: text).value()
+    nested := Line(from: Point(x: 1, y: 2), to: Point(x: 3, y: 4))
 }
 // file src/simple/control_flow.sol
 #![doc(" Control flow (GRAMMAR 5.4, 5.5, 5.17, 5.37): `if`, `for`, `limit`, labels, `break`, `continue`.")]
@@ -194,7 +194,7 @@ conditions() none {
     } else {
         3
     }
-    withStruct := if (point == Point{x: 1, y: 2}) {
+    withStruct := if point == Point(x: 1, y: 2) {
         1
     } else {
         2
@@ -566,13 +566,13 @@ Counter::bump(&mut this, by uint = 1) none {
     this.count += by
 }
 pub const Counter::zero() Counter {
-    Counter{..}
+    Counter(..)
 }
 Counter.(count uint) {
-    This{count, ..}
+    This(count: count, ..)
 }
 Counter.() {
-    This{..}
+    This(..)
 }
 Counter::first() none {}
 Counter::second() none {}
@@ -779,29 +779,29 @@ trait Forms {
     sixth() This
 }
 // file src/simple/unions.sol
-#![doc(" Unions (GRAMMAR 2.7): unit, tuple and struct-like variants.")]
-pub union Shape(
+#![doc(" Tagged enums (GRAMMAR 2.7): unit, tuple and struct-like variants.")]
+pub enum Shape(
     Empty,
     Circle(int),
-    Rect{w int, h int},
+    Rect(w int, h int),
 )
 Shape::area(&this) int {
     0
 }
-union Compact(
+enum Compact(
     Empty,
     Circle(int),
-    Rect{w int, h int},
+    Rect(w int, h int),
 )
-union Plain(
+enum Plain(
     Empty,
     Circle(int),
-    Rect{w int, h int},
+    Rect(w int, h int),
 )
-union Token(
+enum Token(
     Number(int, str),
     Symbol(Symbol),
-    Pair{first (int, int), second [dyn]int},
+    Pair(first (int, int), second [dyn]int),
 )
 // file src/simple/variants.sol
 #![doc(" Variants (GRAMMAR 5.8): construction with calls, access with `.Variant{..}` and `->Variant{..}`.")]

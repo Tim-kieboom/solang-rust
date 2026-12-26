@@ -16,8 +16,8 @@ use tokenizer::token::{Literal, TokenKind, keyword::Keyword, symbol::Symbol};
 use utils::{collections::array::Arr, span::Span};
 
 use crate::{
-    Abort, AbortResult, ExpressionHost, FaultCursor, FaultKind, Progress, StructLiterals,
-    expect_ident, expect_symbol, expected,
+    Abort, AbortResult, ExpressionHost, FaultCursor, FaultKind, Place, Progress, expect_ident,
+    expect_symbol, expected,
     expression::{fold_negative_literal, starts_expression},
     fault_here, is_discard, jump_expression, list,
 };
@@ -30,9 +30,9 @@ pub(crate) fn match_expression<'source, 'sinks, P: ExpressionHost<'source, 'sink
     parser: &mut P,
 ) -> AbortResult<Match> {
     parser.cursor().bump_keyword(Keyword::Match);
-    let subject = parser.with_struct_literals(StructLiterals::Forbidden, expression)?;
+    let subject = parser.with_place(Place::Head, expression)?;
     expect_symbol(parser.cursor(), Symbol::CurlyOpen)?;
-    let arms = parser.with_struct_literals(StructLiterals::Allowed, match_arms);
+    let arms = parser.with_place(Place::Body, match_arms);
     expect_symbol(parser.cursor(), Symbol::CurlyClose)?;
 
     Ok(Match {

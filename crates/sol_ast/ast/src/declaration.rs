@@ -1,4 +1,4 @@
-//! Type declarations: `struct`, `union` and `enum` (GRAMMAR 2.6 - 2.8). Their methods (`)::{ ... }`) are
+//! Type declarations: `struct` and `enum` (GRAMMAR 2.6 - 2.8). Their methods (`)::{ ... }`) are
 //! ordinary method functions that follow the declaration in the item list.
 
 use utils::collections::array::Arr;
@@ -66,22 +66,6 @@ pub struct StructField {
     pub default: Option<ExpressionId>,
 }
 
-/// `union Shape(Empty, Circle(int), Rect{w int, h int})`
-#[derive(Debug, Clone)]
-pub struct UnionDeclaration {
-    pub attributes: Arr<Attribute>,
-    pub visibility: Visibility,
-    pub name: Ident,
-    pub variants: Arr<UnionVariant>,
-}
-
-#[derive(Debug, Clone)]
-pub struct UnionVariant {
-    pub attributes: Arr<Attribute>,
-    pub name: Ident,
-    pub kind: VariantKind,
-}
-
 /// One unnamed item of a tuple-like payload, with the attributes in front of it (`#[from] LexFault`).
 #[derive(Debug, Clone)]
 pub struct PayloadItem {
@@ -95,7 +79,7 @@ pub enum VariantKind {
     Unit,
     /// `Circle(int)`, `Lex(#[from] LexFault)`
     Tuple(Arr<PayloadItem>),
-    /// `Rect{w int, h int}` in a union, `Rect(w int, h int)` in an enum
+    /// `Rect(w int, h int)`
     Named(Arr<TupleField>),
 }
 

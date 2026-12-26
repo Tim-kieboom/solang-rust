@@ -45,7 +45,7 @@ struct Wrapper(                             // #21 testSolang.simple.Wrapper :4
 struct Bag(                                 // #23 testSolang.simple.Bag :5
     items,                                  // #24 testSolang.simple.Bag::items :5
 )
-union Parsed(                               // #25 testSolang.simple.Parsed :6
+enum Parsed(                                // #25 testSolang.simple.Parsed :6
     Number,                                 // #26 testSolang.simple.Parsed::Number :6
     Text,                                   // #27 testSolang.simple.Parsed::Text :6
 )
@@ -262,22 +262,22 @@ trait Forms {                               // #148 testSolang.simple.Forms :9
 }
 
 // file src/simple/unions.sol
-pub union Shape(                            // #154 testSolang.simple.Shape :3
+pub enum Shape(                             // #154 testSolang.simple.Shape :3
     Empty,                                  // #155 testSolang.simple.Shape::Empty :4
     Circle,                                 // #156 testSolang.simple.Shape::Circle :5
     Rect,                                   // #157 testSolang.simple.Shape::Rect :6
 )
-union Compact(                              // #158 testSolang.simple.Compact :12
+enum Compact(                               // #158 testSolang.simple.Compact :12
     Empty,                                  // #159 testSolang.simple.Compact::Empty :12
     Circle,                                 // #160 testSolang.simple.Compact::Circle :12
     Rect,                                   // #161 testSolang.simple.Compact::Rect :12
 )
-union Plain(                                // #162 testSolang.simple.Plain :13
+enum Plain(                                 // #162 testSolang.simple.Plain :13
     Empty,                                  // #163 testSolang.simple.Plain::Empty :13
     Circle,                                 // #164 testSolang.simple.Plain::Circle :13
     Rect,                                   // #165 testSolang.simple.Plain::Rect :13
 )
-union Token(                                // #166 testSolang.simple.Token :15
+enum Token(                                 // #166 testSolang.simple.Token :15
     Number,                                 // #167 testSolang.simple.Token::Number :16
     Symbol,                                 // #168 testSolang.simple.Token::Symbol :17
     Pair,                                   // #169 testSolang.simple.Token::Pair :18

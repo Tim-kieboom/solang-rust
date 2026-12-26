@@ -116,10 +116,10 @@ fn a_struct_lists_its_fields_with_their_visibility() {
 }
 
 #[test]
-fn enums_and_unions_list_their_variants_without_a_visibility() {
+fn enums_list_their_variants_without_a_visibility() {
     let text = visualized(&[(
         "src/main.sol",
-        "pub enum Color(Red, Green)\nunion Shape(Empty, Circle(int))",
+        "pub enum Color(Red, Green)\nenum Shape(Empty, Circle(int))",
     )]);
 
     assert_eq!(
@@ -129,7 +129,7 @@ fn enums_and_unions_list_their_variants_without_a_visibility() {
             "    Red,",
             "    Green,",
             ")",
-            "union Shape(",
+            "enum Shape(",
             "    Empty,",
             "    Circle,",
             ")",
@@ -154,7 +154,7 @@ fn a_trait_lists_its_methods_in_braces() {
 fn methods_and_casts_are_written_as_type_colons_name() {
     let text = visualized(&[(
         "src/main.sol",
-        "struct Counter(count uint)\npub Counter::reset(&mut this) {}\nCounter::This.(count uint) => This{count}",
+        "struct Counter(count uint)\npub Counter::reset(&mut this) {}\nCounter::This.(count uint) => This(count:)",
     )]);
 
     assert_eq!(

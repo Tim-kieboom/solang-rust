@@ -12,7 +12,7 @@ conditions() {
     larger := if a > b { a } else { b }
     optional := if a { 1 }
     nested := if a { if b { 1 } else { 2 } } else { 3 }
-    withStruct := if (point == Point{x: 1, y: 2}) { 1 } else { 2 }
+    withStruct := if (point == Point(x: 1, y: 2)) { 1 } else { 2 }
 }
 
 jumps() {

@@ -42,12 +42,6 @@ impl Lowerer<'_, '_> {
         self.emit(ExpressionKind::Error, span)
     }
 
-    fn not_yet(&mut self, what: &str, span: Span) -> ExpressionId {
-        self.cx
-            .fault(LowerFaultKind::NotYetLowered { what: what.into() }, span);
-        self.error_expression(span)
-    }
-
     pub(crate) fn expression(&mut self, id: ast::ExpressionId) -> ExpressionId {
         let krate = self.cx.krate;
         let Ok(node) = krate.expressions().get(id) else {
@@ -318,7 +312,6 @@ impl Lowerer<'_, '_> {
                     .collect();
                 self.emit(ExpressionKind::NamedTuple(Arr::from_vec(fields)), span)
             }
-            Syntax::Struct(_) => self.not_yet("the struct literal `Data{..}`", span),
         }
     }
 

@@ -49,7 +49,6 @@ impl DefId {
 pub enum DefKind {
     // items of a package, in the type namespace
     Struct,
-    Union,
     Enum,
     Trait,
     TypeAlias,
@@ -77,7 +76,6 @@ impl DefKind {
     pub fn name(self) -> &'static str {
         match self {
             Self::Struct => "struct",
-            Self::Union => "union",
             Self::Enum => "enum",
             Self::Trait => "trait",
             Self::TypeAlias => "type_alias",
@@ -98,9 +96,7 @@ impl DefKind {
     /// The namespace of an item of a package; `None` for members and impl blocks.
     pub fn namespace(self) -> Option<Namespace> {
         match self {
-            Self::Struct | Self::Union | Self::Enum | Self::Trait | Self::TypeAlias => {
-                Some(Namespace::Type)
-            }
+            Self::Struct | Self::Enum | Self::Trait | Self::TypeAlias => Some(Namespace::Type),
             Self::Function | Self::Constant | Self::Global => Some(Namespace::Value),
             Self::Method
             | Self::Cast
@@ -126,7 +122,6 @@ impl DefKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ItemKind {
     Struct,
-    Union,
     Enum,
     Trait,
     TypeAlias,
@@ -138,9 +133,7 @@ pub enum ItemKind {
 impl ItemKind {
     pub fn namespace(self) -> Namespace {
         match self {
-            Self::Struct | Self::Union | Self::Enum | Self::Trait | Self::TypeAlias => {
-                Namespace::Type
-            }
+            Self::Struct | Self::Enum | Self::Trait | Self::TypeAlias => Namespace::Type,
             Self::Function | Self::Constant | Self::Global => Namespace::Value,
         }
     }
@@ -150,7 +143,6 @@ impl From<ItemKind> for DefKind {
     fn from(kind: ItemKind) -> Self {
         match kind {
             ItemKind::Struct => Self::Struct,
-            ItemKind::Union => Self::Union,
             ItemKind::Enum => Self::Enum,
             ItemKind::Trait => Self::Trait,
             ItemKind::TypeAlias => Self::TypeAlias,
@@ -221,7 +213,6 @@ impl NewDefinition<DefKind> {
     pub fn into_item(self) -> Option<NewDefinition<ItemKind>> {
         let kind = match self.kind {
             DefKind::Struct => ItemKind::Struct,
-            DefKind::Union => ItemKind::Union,
             DefKind::Enum => ItemKind::Enum,
             DefKind::Trait => ItemKind::Trait,
             DefKind::TypeAlias => ItemKind::TypeAlias,

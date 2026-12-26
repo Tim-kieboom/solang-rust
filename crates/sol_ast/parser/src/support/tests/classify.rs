@@ -43,7 +43,6 @@ fn keywords_decide() {
     assert_eq!(start("continue"), Keyword(Keyword::Continue));
     assert_eq!(start("import crate.a"), Keyword(Keyword::Import));
     assert_eq!(start("struct Data(a int)"), Keyword(Keyword::Struct));
-    assert_eq!(start("union U(A)"), Keyword(Keyword::Union));
     assert_eq!(start("enum E(A)"), Keyword(Keyword::Enum));
     assert_eq!(start("trait T { }"), Keyword(Keyword::Trait));
     assert_eq!(start("pub struct Data(a int)"), Keyword(Keyword::Struct));
@@ -126,7 +125,7 @@ fn calls_are_expressions() {
         "parse<int>(\"1\")",
         "pair<int, str>(1, \"a\")",
         "List<int>.new()",
-        "Point<int>{x: 1}",
+        "Point<int>(x: 1)",
         "add(a)\n{ x }",
         "add(a)\nint",
     ] {
@@ -174,7 +173,7 @@ fn methods_casts_and_method_blocks() {
     assert_eq!(start("&Data::f() {}"), Method);
     assert_eq!(start("Data::{ value(&this) int => 1 }"), MethodBlock);
     assert_eq!(start("Data::{\n a() {}\n}"), MethodBlock);
-    assert_eq!(start("Data::This.(name str) => This{name, ..}"), Cast);
+    assert_eq!(start("Data::This.(name str) => This(name:, ..)"), Cast);
     assert_eq!(start("pub Data::This.(x int) => 1"), Cast);
 }
 
@@ -196,12 +195,12 @@ fn unbalanced_input_is_an_expression_not_a_hang() {
 
 #[test]
 fn generics_in_expressions_follow_the_tight_rule() {
-    // ok: tight `<`, balanced `>`, tight `(` `{` `.`
+    // ok: tight `<`, balanced `>`, tight `(` `.`
     for src in [
         "f<int>(1)",
         "pair<int, str>(1, \"a\")",
         "List<int>.new()",
-        "Point<int>{x: 1}",
+        "Point<int>(x: 1)",
         "Map<str, List<int>>.new()",
         "f< int >(1)",
         "f<&int>(1)",

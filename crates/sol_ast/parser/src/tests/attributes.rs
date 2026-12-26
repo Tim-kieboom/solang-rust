@@ -44,8 +44,8 @@ fn an_attribute_without_parentheses_has_no_arguments() {
 #[test]
 fn the_question_mark_attribute_is_an_ordinary_attribute() {
     assert_eq!(
-        ok("union E(#[?] Early(int), Other)"),
-        "union E(\n    #[?]\n    Early(int),\n    Other,\n)"
+        ok("enum E(#[?] Early(int), Other)"),
+        "enum E(\n    #[?]\n    Early(int),\n    Other,\n)"
     );
 }
 

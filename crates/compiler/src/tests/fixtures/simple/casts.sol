@@ -3,15 +3,15 @@
 struct Meters(value f64)
 struct Wrapper<T>(inner T)
 struct Bag<T>(items [dyn]T)
-union Parsed(Number(int), Text(str))
+enum Parsed(Number(int), Text(str))
 
 // single-argument cast and the default value
-pub Meters::This.(value f64) => This{value}
-Meters::This.() => This{value: 0.0}
+pub Meters::This.(value f64) => This(value:)
+Meters::This.() => This(value: 0.0)
 
 // inside a method block the `Type::` prefix is implied
 Meters::{
-    pub This.(text str) => This{value: parseFloat(text)}
+    pub This.(text str) => This(value: parseFloat(text))
     value(&this) f64 => this.value
 }
 

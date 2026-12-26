@@ -279,8 +279,6 @@ define_tagged_enum! {
         #[error("a cast takes one value, or none for the default value")]
         CastValueCount,
 
-        #[error("a struct literal in the head of an `if`, `for` or `match` needs parentheses")]
-        StructLiteralInHead,
 
         #[error("`..` must be the last entry of a struct literal")]
         RestNotLast,

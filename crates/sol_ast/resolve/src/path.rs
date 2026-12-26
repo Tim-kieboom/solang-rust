@@ -374,7 +374,7 @@ fn find_item<'crates>(
 fn has_path_members(kind: DefKind) -> bool {
     matches!(
         kind,
-        DefKind::Struct | DefKind::Union | DefKind::Enum | DefKind::Trait | DefKind::TypeAlias
+        DefKind::Struct | DefKind::Enum | DefKind::Trait | DefKind::TypeAlias
     )
 }
 

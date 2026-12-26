@@ -36,9 +36,9 @@ calls() {
 generics() {
     parsed := parse<int>("1")
     paired := pair<int, str>(1, "a")
-    boxed := Wrapper<int>{value: 1}
+    boxed := Wrapper<int>(value: 1)
     mapped := object.map<str>(helper)
-    point := Point<int>{x: 1, y: 2}
+    point := Point<int>(x: 1, y: 2)
     path := Std.Fs.read<str>(name)
 }
 

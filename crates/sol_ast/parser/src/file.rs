@@ -12,8 +12,8 @@ use utils::{
 };
 
 use crate::{
-    AbortResult, Depth, ExpressionHost, Fault, FaultCursor, HasCursor, StatementHost,
-    StructLiterals, item_list,
+    AbortResult, Depth, ExpressionHost, Fault, FaultCursor, HasCursor, Place, StatementHost,
+    item_list,
 };
 
 /// What [`parse_file`] hands back: the items that did parse and every fault found on the way.
@@ -59,7 +59,7 @@ pub fn parse_file_as(
         cursor: Cursor::new(source, file, factory, &mut faults),
         depth: Depth::new(),
         language,
-        struct_literals: StructLiterals::Allowed,
+        place: Place::Body,
         expressions,
         statements,
         functions,
@@ -81,7 +81,7 @@ pub struct FileParser<'source, 'sinks> {
     pub(crate) cursor: FaultCursor<'source, 'sinks>,
     pub(crate) depth: Depth,
     language: Language,
-    struct_literals: StructLiterals,
+    place: Place,
     pub(crate) expressions: &'sinks mut IdArena<ExpressionId, Expression>,
     pub(crate) statements: &'sinks mut IdArena<StatementId, Statement>,
     pub(crate) functions: &'sinks mut IdArena<FunctionId, Function>,
@@ -95,11 +95,6 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
             Some(end) => start.combine(end),
             None => start,
         }
-    }
-
-    /// False in the head of an `if` / `for` / `match`, where `name {` starts the body.
-    pub(crate) fn struct_literals_allowed(&self) -> bool {
-        self.struct_literals == StructLiterals::Allowed
     }
 
     pub(crate) fn alloc_kind(&mut self, kind: ExpressionKind, span: Span) -> ExpressionId {
@@ -143,17 +138,13 @@ impl<'source, 'sinks> ExpressionHost<'source, 'sinks> for FileParser<'source, 's
     }
 
     fn in_body(&self) -> bool {
-        self.struct_literals != StructLiterals::Forbidden
+        self.place != Place::Head
     }
 
-    fn with_struct_literals<T>(
-        &mut self,
-        literals: StructLiterals,
-        f: impl FnOnce(&mut Self) -> T,
-    ) -> T {
-        let before = std::mem::replace(&mut self.struct_literals, literals);
+    fn with_place<T>(&mut self, place: Place, f: impl FnOnce(&mut Self) -> T) -> T {
+        let before = std::mem::replace(&mut self.place, place);
         let result = f(self);
-        self.struct_literals = before;
+        self.place = before;
         result
     }
 }

@@ -48,7 +48,6 @@ pub(crate) fn add_attributes_to(
     match &mut statements.force_get_mut(id).kind {
         StatementKind::Declare(declare) => prepend(&mut declare.attributes, attributes),
         StatementKind::Struct(declaration) => prepend(&mut declaration.attributes, attributes),
-        StatementKind::Union(declaration) => prepend(&mut declaration.attributes, attributes),
         StatementKind::Enum(declaration) => prepend(&mut declaration.attributes, attributes),
         StatementKind::Trait(declaration) => prepend(&mut declaration.attributes, attributes),
         StatementKind::TypeAlias(declaration) => prepend(&mut declaration.attributes, attributes),

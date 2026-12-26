@@ -26,10 +26,10 @@ namedTuples() {
 }
 
 structLiterals() {
-    point := Point{x: 1, y: 2}
-    shorthand := Data{text, value: 2, ..}
-    defaults := Data{..}
-    generic := Wrapper<int>{value: 1}
-    got := Data{text}.value()
-    nested := Line{from: Point{x: 1, y: 2}, to: Point{x: 3, y: 4}}
+    point := Point(x: 1, y: 2)
+    shorthand := Data(text:, value: 2, ..)
+    defaults := Data(..)
+    generic := Wrapper<int>(value: 1)
+    got := Data(text:).value()
+    nested := Line(from: Point(x: 1, y: 2), to: Point(x: 3, y: 4))
 }

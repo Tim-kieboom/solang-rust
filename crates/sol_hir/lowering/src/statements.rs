@@ -141,7 +141,6 @@ impl Lowerer<'_, '_> {
             }
             Syntax::Function(_)
             | Syntax::Struct(_)
-            | Syntax::Union(_)
             | Syntax::Enum(_)
             | Syntax::Trait(_)
             | Syntax::TypeAlias(_)

@@ -1,7 +1,7 @@
 use crate::{
     Constness, EnumDeclaration, FunctionKind, GenericType, ImplDeclaration, Invariant,
     InvariantKind, Lifetime, LifetimeParameter, StructDeclaration, TraitDeclaration,
-    TypeAliasDeclaration, TypeNode, UnionDeclaration, VariantKind, ViewKind, Visibility,
+    TypeAliasDeclaration, TypeNode, VariantKind, ViewKind, Visibility,
     visualize::{Visualize, Visualizer, Writer},
 };
 
@@ -121,54 +121,6 @@ impl Visualize<Visualizer<'_>> for StructDeclaration {
         }
         v.write(")");
         declaration_tail(v, &self.holds, &self.invariants);
-    }
-}
-
-impl Visualize<Visualizer<'_>> for UnionDeclaration {
-    fn visualize(&self, v: &mut Visualizer<'_>) {
-        v.attributes(&self.attributes);
-        visibility(v, self.visibility);
-        v.write("union ");
-        v.write(self.name.as_str());
-        v.write("(");
-        v.indented(|v| {
-            for variant in self.variants.iter() {
-                v.newline();
-                v.attributes(&variant.attributes);
-                v.write(variant.name.as_str());
-                match &variant.kind {
-                    VariantKind::Unit => (),
-                    VariantKind::Tuple(types) => {
-                        v.write("(");
-                        for (index, item) in types.iter().enumerate() {
-                            if index != 0 {
-                                v.write(", ");
-                            }
-                            v.inline_attributes(&item.attributes);
-                            v.ty(&item.ty);
-                        }
-                        v.write(")");
-                    }
-                    VariantKind::Named(fields) => {
-                        v.write("{");
-                        for (index, field) in fields.iter().enumerate() {
-                            if index != 0 {
-                                v.write(", ");
-                            }
-                            v.write(field.name.as_str());
-                            v.write(" ");
-                            v.ty(&field.ty);
-                        }
-                        v.write("}");
-                    }
-                }
-                v.write(",");
-            }
-        });
-        if !self.variants.is_empty() {
-            v.newline();
-        }
-        v.write(")");
     }
 }
 

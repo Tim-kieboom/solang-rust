@@ -157,8 +157,6 @@ pub enum ExpressionKind {
     Tuple(Arr<ExpressionId>),
     /// `(id: 1, name: "a")`, or `(id:, name:)`
     NamedTuple(Arr<FieldValue>),
-    /// `Data{text, value: 2, ..}`
-    Struct(StructLiteral),
 }
 
 /// The `for` of a generator, without its brackets. The shorthand `for xs` has no `element` and no `body`.
@@ -170,22 +168,12 @@ pub struct Generator {
     pub body: Option<ExpressionId>,
 }
 
-/// One `name: value` entry of a struct or named tuple literal. `value` is `None` for the shorthand `name`,
+/// One `name: value` entry of a named tuple literal. `value` is `None` for the shorthand `name`,
 /// which takes the value of the variable with that name.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FieldValue {
     pub name: Ident,
     pub value: Option<ExpressionId>,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct StructLiteral {
-    pub name: Ident,
-    /// `Point<int>{..}`: the type arguments, empty when none are written
-    pub generics: Arr<TypeNode>,
-    pub fields: Arr<FieldValue>,
-    /// the trailing `..`: the fields not listed take their default value
-    pub rest: RestMarker,
 }
 
 #[derive(Debug, Clone, PartialEq)]

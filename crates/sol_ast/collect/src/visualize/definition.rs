@@ -11,7 +11,7 @@ impl<'a> Visualize<Printer<'a>> for Definition {
         let members = nested_members(printer.map, self);
 
         match self.kind {
-            DefKind::Struct | DefKind::Union | DefKind::Enum => {
+            DefKind::Struct | DefKind::Enum => {
                 let keyword = self.kind.name();
                 if members.is_empty() {
                     printer.annotated(&format!("{visibility}{keyword} {name}()"), self);

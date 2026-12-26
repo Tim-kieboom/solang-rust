@@ -144,7 +144,7 @@ fn double_colon_is_one_symbol() {
 
 #[test]
 fn item_words_are_keywords() {
-    for word in ["struct", "union", "enum", "trait"] {
+    for word in ["struct", "enum", "trait"] {
         assert_eq!(lex(word), vec![T::Keyword(word)], "{word}");
     }
 }

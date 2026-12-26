@@ -6,14 +6,14 @@ use utils::span::Span;
 
 use crate::{AbortResult, HasCursor};
 
-/// Whether `Name { .. }` may be read as a struct literal at this point.
+/// Where the parser is, which decides whether a `{` may continue the expression before it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum StructLiterals {
-    Allowed,
-    /// In the head of an `if`, `for` or `match`, where `name {` starts the body.
-    Forbidden,
-    /// In a contract clause (`requires`, `ensures`): the body block may follow on the same line, so no struct
-    /// literal, but nothing continues from a `{` that is not the body, so a variant block (`.Some{..}`) is fine.
+pub(crate) enum Place {
+    Body,
+    /// In the head of an `if`, `for` or `match`, where `{` starts the body.
+    Head,
+    /// In a contract clause (`requires`, `ensures`): the body block may follow on the same line, but nothing
+    /// else continues from a `{` that is not the body, so a variant block (`.Some{..}`) is fine.
     Contract,
 }
 
@@ -32,7 +32,7 @@ pub(crate) trait ExpressionHost<'source, 'sinks>: HasCursor<'source, 'sinks> {
     fn span_of(&mut self, id: ExpressionId) -> Span;
 
     /// One expression leaf: literal, name (with its call), `this`, `(expr)`, block, `if` / `for` / `match`,
-    /// array / tuple / struct literal. Must consume at least one token or record a fault.
+    /// array / tuple literal. Must consume at least one token or record a fault.
     fn primary(&mut self) -> AbortResult<ExpressionId>;
 
     /// The block of a variant chain (GRAMMAR 5.8), at the `{`: `{ statements }` or `{ name => statements }`.
@@ -48,14 +48,9 @@ pub(crate) trait ExpressionHost<'source, 'sinks>: HasCursor<'source, 'sinks> {
         true
     }
 
-    /// Runs `f` with struct literals allowed or not. They are not allowed in the head of an `if`, `for` or
-    /// `match` (`if x {` is not a struct literal), and allowed again inside any bracket. A host without
-    /// struct literals can ignore this.
-    fn with_struct_literals<T>(
-        &mut self,
-        _literals: StructLiterals,
-        f: impl FnOnce(&mut Self) -> T,
-    ) -> T
+    /// Runs `f` at `place`. A `{` in a head never continues the expression (`if x {`), and inside any bracket
+    /// the place is a body again. A host without heads can ignore this.
+    fn with_place<T>(&mut self, _place: Place, f: impl FnOnce(&mut Self) -> T) -> T
     where
         Self: Sized,
     {

@@ -47,7 +47,7 @@ fn only(map: &DefMap, namespace: Namespace, name: &str) -> DefId {
 fn every_kind_of_item_is_defined_in_its_namespace() {
     let map = one("
         struct Point(x int)
-        union Shape(Empty, Circle(int))
+        enum Shape(Empty, Circle(int))
         enum Color(Red, Green)
         trait Describe { name(&this) str }
         run() {}
@@ -76,7 +76,7 @@ fn every_kind_of_item_is_defined_in_its_namespace() {
             .kind
     };
     assert_eq!(kind(Namespace::Type, "Point"), DefKind::Struct);
-    assert_eq!(kind(Namespace::Type, "Shape"), DefKind::Union);
+    assert_eq!(kind(Namespace::Type, "Shape"), DefKind::Enum);
     assert_eq!(kind(Namespace::Type, "Color"), DefKind::Enum);
     assert_eq!(kind(Namespace::Type, "Describe"), DefKind::Trait);
     assert_eq!(kind(Namespace::Value, "run"), DefKind::Function);
@@ -130,10 +130,10 @@ fn the_fields_of_a_struct_are_members_with_their_own_visibility() {
 }
 
 #[test]
-fn the_variants_of_an_enum_and_a_union_are_members() {
+fn the_variants_of_two_enums_are_members() {
     let map = one("
         pub enum Color(Red, Green)
-        union Shape(Empty, Circle(int))
+        enum Shape(Empty, Circle(int))
     ");
 
     let color = only(&map, Namespace::Type, "Color");
@@ -185,7 +185,7 @@ fn methods_and_casts_belong_to_their_type() {
         pub Counter::reset(&mut this) { this.count = 0 }
         Counter::{
             peek(&this) uint => this.count
-            This.(count uint) => This{count}
+            This.(count uint) => This(count:)
         }
     ");
 

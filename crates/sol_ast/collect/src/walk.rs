@@ -131,25 +131,6 @@ impl Walker<'_> {
                         );
                     }
                 }
-                StatementKind::Union(declaration) => {
-                    let parent = self.item(
-                        ItemKind::Union,
-                        &declaration.name,
-                        declaration.visibility,
-                        at,
-                    );
-                    for variant in declaration.variants.iter() {
-                        let place = at.with_span(variant.name.span);
-                        let visibility = declaration.visibility;
-                        self.member(
-                            parent,
-                            MemberKind::Variant,
-                            &variant.name,
-                            visibility,
-                            place,
-                        );
-                    }
-                }
                 StatementKind::Enum(declaration) => {
                     let parent = self.item(
                         ItemKind::Enum,

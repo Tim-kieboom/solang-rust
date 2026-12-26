@@ -2,8 +2,8 @@
 
 use ast::{
     Asyncness, Capture, DeclarePattern, ExpressionId, ExpressionKind, FieldValue, For, ForKind,
-    GenericTypeKind, If, IfBranch, Lifetime, Limit, RestMarker, SpawnKind, StructLiteral, TaskKind,
-    TypeNode, TypeNodeKind, VariablePattern,
+    GenericTypeKind, If, IfBranch, Lifetime, Limit, SpawnKind, TaskKind, TypeNode, TypeNodeKind,
+    VariablePattern,
 };
 use tokenizer::token::{
     DocKind, Ident, Literal, NumberValue, SuffixedNumber, TokenKind, keyword::Keyword,
@@ -16,9 +16,9 @@ use crate::file::FileParser;
 use crate::skip_type;
 use crate::ty::generic_arguments_type_only;
 use crate::{
-    AbortResult, ExpressionHost, FaultKind, HasCursor, Report, StructLiterals, attribute,
-    binding_pattern, block, call_args, expect_ident, expect_symbol, expected, expression, fault_at,
-    fault_here, generic_args_follow, is_discard, list, match_expression,
+    AbortResult, ExpressionHost, FaultKind, HasCursor, Place, Report, attribute, binding_pattern,
+    block, call_args, expect_ident, expect_symbol, expected, expression, fault_at, fault_here,
+    generic_args_follow, is_discard, list, match_expression,
 };
 
 impl<'source, 'sinks> FileParser<'source, 'sinks> {
@@ -327,20 +327,7 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
                 return self.cast_of(ty, start);
             }
 
-            self.expect_call_or_literal()?;
-        }
-
-        let literals_allowed = self.struct_literals_allowed() || !generics.is_empty();
-        let cursor = &mut self.cursor;
-        if cursor.at_symbol(Symbol::CurlyOpen) && literals_allowed {
-            return self.struct_literal(name, generics, start);
-        }
-
-        if cursor.at_symbol(Symbol::CurlyOpen) && self.struct_literal_then_body() {
-            // `if a == Data{x} { ... }`: the fields are followed by the real body. Say what is wrong and
-            // parse the literal anyway, so the rest of the statement is not lost.
-            let _ = fault_here(&mut self.cursor, FaultKind::StructLiteralInHead);
-            return self.struct_literal(name, generics, start);
+            self.expect_call()?;
         }
 
         let cursor = &mut self.cursor;
@@ -358,16 +345,16 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
         Ok(self.alloc_kind(kind, self.span_from(start)))
     }
 
-    /// After type arguments in expression position: only `(` (a call) or `{` (a struct literal) may follow.
-    fn expect_call_or_literal(&mut self) -> AbortResult<()> {
+    /// After type arguments in expression position: only `(` (a call) may follow.
+    fn expect_call(&mut self) -> AbortResult<()> {
         let cursor = &mut self.cursor;
         if cursor.at_symbol(Symbol::Dot) {
             let what = "a static member of a generic type";
             return Err(fault_here(cursor, FaultKind::Unsupported(what.into())));
         }
 
-        if !cursor.at_symbol(Symbol::RoundOpen) && !cursor.at_symbol(Symbol::CurlyOpen) {
-            return Err(expected(cursor, "`(` or `{`"));
+        if !cursor.at_symbol(Symbol::RoundOpen) {
+            return Err(expected(cursor, "`(`"));
         }
 
         Ok(())
@@ -399,17 +386,6 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
             &mut self.cursor,
             FaultKind::LabelInInvalidContext,
         ))
-    }
-
-    /// In a head, where `name {` is normally the body: whether this `{ ... }` is directly followed by another
-    /// `{`, which makes the first one a struct literal that needed parentheses.
-    fn struct_literal_then_body(&mut self) -> bool {
-        let cursor = &mut self.cursor;
-        let Some(close) = cursor.matching_close() else {
-            return false;
-        };
-
-        cursor.nth(close + 1).kind == TokenKind::Symbol(Symbol::CurlyOpen)
     }
 
     /// After a type name: `.(` with nothing between them, as in `int.('a')`. A `.(` anywhere else is a tuple
@@ -507,7 +483,7 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
         let value = if self.cursor.eat_symbol(Symbol::RoundClose) {
             None
         } else {
-            let value = self.with_struct_literals(StructLiterals::Allowed, expression)?;
+            let value = self.with_place(Place::Body, expression)?;
             if self.cursor.at_symbol(Symbol::Comma) {
                 return Err(fault_here(&mut self.cursor, FaultKind::CastValueCount));
             }
@@ -545,7 +521,7 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
             let (index, element, collection) = self.foreach_head()?;
 
             crate::expect_symbol(&mut self.cursor, Symbol::Arrow)?;
-            let body = self.with_struct_literals(StructLiterals::Allowed, expression)?;
+            let body = self.with_place(Place::Body, expression)?;
             ast::Generator {
                 index,
                 element: Some(element),
@@ -553,7 +529,7 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
                 body: Some(body),
             }
         } else {
-            let source = self.with_struct_literals(StructLiterals::Allowed, expression)?;
+            let source = self.with_place(Place::Body, expression)?;
             if self.cursor.at_symbol(Symbol::Arrow) {
                 return Err(fault_here(&mut self.cursor, FaultKind::MissingForPattern));
             }
@@ -592,65 +568,9 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
         Ok(self.alloc_kind(kind, self.span_from(start)))
     }
 
-    /// `Name{field, field: value, ..}`, at the `{` after the name.
-    fn struct_literal(
-        &mut self,
-        name: Ident,
-        generics: Arr<TypeNode>,
-        start: utils::span::Span,
-    ) -> AbortResult<ExpressionId> {
-        let fields = self.field_values(false)?;
-        let literal = StructLiteral {
-            name,
-            generics,
-            fields: Arr::from_vec(fields.values),
-            rest: fields.rest,
-        };
-        Ok(self.alloc_kind(ExpressionKind::Struct(literal), self.span_from(start)))
-    }
-
     /// `open expression, expression, ... close`
     fn expression_list(&mut self, open: Symbol, close: Symbol) -> AbortResult<Vec<ExpressionId>> {
-        self.with_struct_literals(StructLiterals::Allowed, |parser| {
-            list(parser, open, close, expression)
-        })
-    }
-
-    /// The `{ ... }` of a struct literal (`named` is false: `name` alone is allowed, `..` ends the list) or of
-    /// a named tuple (`named` is true: every entry is `name: value`).
-    fn field_values(&mut self, named: bool) -> AbortResult<FieldValues> {
-        let mut rest = false;
-        let values = self.with_struct_literals(StructLiterals::Allowed, |parser| {
-            list(parser, Symbol::CurlyOpen, Symbol::CurlyClose, |parser| {
-                if rest {
-                    return Err(fault_here(&mut parser.cursor, FaultKind::RestNotLast));
-                }
-
-                if !named && parser.cursor.eat_symbol(Symbol::Range) {
-                    rest = true;
-                    return Ok(None);
-                }
-
-                let name = expect_ident(&mut parser.cursor)?;
-                let value = if parser.cursor.eat_symbol(Symbol::Colon) {
-                    Some(expression(parser)?)
-                } else if named {
-                    return Err(fault_here(
-                        &mut parser.cursor,
-                        FaultKind::ExpectedFieldValue,
-                    ));
-                } else {
-                    None
-                };
-
-                Ok(Some(FieldValue { name, value }))
-            })
-        })?;
-
-        Ok(FieldValues {
-            values: values.into_iter().flatten().collect(),
-            rest: RestMarker::from_present(rest),
-        })
+        self.with_place(Place::Body, |parser| list(parser, open, close, expression))
     }
 
     /// `()`, `(expression)`, a tuple `(a, b)` / `(a,)` or a named tuple `(id: 1, name:)`, at the `(`.
@@ -665,7 +585,7 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
         }
 
         if self.at_named_tuple_field() {
-            let fields = self.with_struct_literals(StructLiterals::Allowed, |parser| {
+            let fields = self.with_place(Place::Body, |parser| {
                 list(
                     parser,
                     Symbol::RoundOpen,
@@ -678,7 +598,7 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
         }
 
         let mut comma = false;
-        let mut items = self.with_struct_literals(StructLiterals::Allowed, |parser| {
+        let mut items = self.with_place(Place::Body, |parser| {
             list(parser, Symbol::RoundOpen, Symbol::RoundClose, |parser| {
                 let item = expression(parser)?;
                 comma |= parser.cursor().at_symbol(Symbol::Comma);
@@ -704,7 +624,7 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
     /// `if condition block [else (if | block)]`, at the `if`.
     fn if_expression(&mut self) -> AbortResult<If> {
         self.cursor.bump_keyword(Keyword::If);
-        let condition = self.with_struct_literals(StructLiterals::Forbidden, expression)?;
+        let condition = self.with_place(Place::Head, expression)?;
         let then = block(self)?;
 
         let branch = if self.cursor.eat(&TokenKind::Keyword(Keyword::Else)) {
@@ -740,11 +660,11 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
                 collection,
             }
         } else {
-            ForKind::While(self.with_struct_literals(StructLiterals::Forbidden, expression)?)
+            ForKind::While(self.with_place(Place::Head, expression)?)
         };
 
         let rounds = if self.cursor.eat(&TokenKind::Keyword(Keyword::Limit)) {
-            Some(self.with_struct_literals(StructLiterals::Forbidden, expression)?)
+            Some(self.with_place(Place::Head, expression)?)
         } else {
             None
         };
@@ -857,14 +777,9 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
             return Err(expected(&mut self.cursor, "`in`"));
         }
 
-        let collection = self.with_struct_literals(StructLiterals::Forbidden, expression)?;
+        let collection = self.with_place(Place::Head, expression)?;
         Ok((index, element, collection))
     }
-}
-
-struct FieldValues {
-    values: Vec<FieldValue>,
-    rest: RestMarker,
 }
 
 fn binding(name: Ident) -> ExpressionKind {
