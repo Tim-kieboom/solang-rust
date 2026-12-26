@@ -288,3 +288,11 @@ fn a_local_may_share_a_name_with_what_it_does_not_hide() {
         assert_eq!(faults_beside_util(source), [], "{source}");
     }
 }
+
+#[test]
+fn the_type_of_a_closure_parameter_is_looked_up() {
+    assert_faults(
+        "f() {\n    g := Fn{a Nothing => a}\n}",
+        &[LowerFaultTag::UnknownName],
+    );
+}

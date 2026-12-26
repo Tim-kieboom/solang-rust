@@ -20,6 +20,8 @@ pub(crate) struct BodyState {
     pub(crate) limit_else: Option<usize>,
     /// the parameters of a closure that are patterns: each is a hidden parameter, taken apart at the top of the body
     pub(crate) destructures: Vec<(hir::PatternId, LocalId)>,
+    /// the parameters of a closure that have a written type
+    pub(crate) parameter_types: Vec<(LocalId, hir::Type)>,
 }
 
 /// What one block declares.
@@ -66,6 +68,7 @@ impl BodyState {
             targets: Vec::new(),
             limit_else: None,
             destructures: Vec::new(),
+            parameter_types: Vec::new(),
         }
     }
 

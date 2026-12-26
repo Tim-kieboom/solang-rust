@@ -155,3 +155,17 @@ fn a_function_of_an_extern_block_is_a_signature() {
         "extern \"C\" abs(x i32) i32\nextern \"C\" unsafe stop() none\n",
     );
 }
+
+/// GRAMMAR 5.10: the type of a closure parameter is optional, and kept.
+#[test]
+fn a_closure_keeps_the_types_written_on_its_parameters() {
+    assert_printout(
+        "f() {\n    add := Fn{a int, b => a + b}\n}",
+        r#"f() none => {
+    add := Fn{ a int, b => {
+        a + b
+    } }
+}
+"#,
+    );
+}

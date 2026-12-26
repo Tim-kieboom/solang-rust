@@ -246,6 +246,7 @@ fn a_closure_names_what_it_captures_as_the_enclosing_body_does() {
             mode: CaptureMode::Move,
         }]),
         parameters: Arr::from_slice(inner.parameters()),
+        parameter_types: Arr::new(),
         body: inner.id(),
     };
     let value = sketch

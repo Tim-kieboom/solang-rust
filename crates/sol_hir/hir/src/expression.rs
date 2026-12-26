@@ -244,6 +244,8 @@ pub struct Closure {
     pub captures: Arr<Capture>,
     /// the parameters, as the locals of the closure body; `Fn{it + 1}` has the one local `it`
     pub parameters: Arr<LocalId>,
+    /// the written type of each parameter, in the order of `parameters`
+    pub parameter_types: Arr<Option<Type>>,
     pub body: BodyId,
 }
 

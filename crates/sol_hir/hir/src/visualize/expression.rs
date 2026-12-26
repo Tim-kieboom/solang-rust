@@ -495,16 +495,21 @@ impl Visualizer<'_> {
             return;
         };
 
-        let mut heads = weak;
-        heads.extend(
-            closure
-                .parameters
-                .iter()
-                .map(|local| inner.local(*local).name.as_str().to_owned()),
-        );
-        if !heads.is_empty() || closure.kind == ClosureKind::Closure {
-            self.write(&heads.join(", "));
-            self.write(if heads.is_empty() { "=> " } else { " => " });
+        let heads = weak;
+        self.write(&heads.join(", "));
+        for (index, local) in closure.parameters.iter().enumerate() {
+            if index != 0 || !heads.is_empty() {
+                self.write(", ");
+            }
+            self.write(inner.local(*local).name.as_str());
+            if let Some(Some(written)) = closure.parameter_types.get(index) {
+                self.write(" ");
+                self.ty(written);
+            }
+        }
+        let empty = heads.is_empty() && closure.parameters.is_empty();
+        if !empty || closure.kind == ClosureKind::Closure {
+            self.write(if empty { "=> " } else { " => " });
         }
 
         self.captures.push(names);

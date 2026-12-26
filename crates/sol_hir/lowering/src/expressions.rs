@@ -1,7 +1,7 @@
 use ast::{Asyncness, Capture, ExpressionKind as Syntax, ForKind, IfBranch};
 use hir::{
     Argument, CaptureMode, ClosureKind, DesugarKind, ExpressionId, ExpressionKind, LanguageItem,
-    Origin, Path, Resolution,
+    LocalId, Origin, Path, Resolution,
 };
 use utils::{collections::array::Arr, span::Span};
 use vocab::{Ident, InternalType, Literal, NumberValue};
@@ -762,13 +762,21 @@ impl Lowerer<'_, '_> {
         let value = self.destructure_parameters(value, span);
 
         let entries = std::mem::take(&mut self.top().captures);
+        let typed = std::mem::take(&mut self.top().parameter_types);
         let body = self.pop_body(value);
-        let parameters = self
+        let parameters: Arr<LocalId> = self
             .cx
             .hir
             .body(body)
             .map(|body| Arr::from_slice(body.parameters()))
             .unwrap_or_default();
+        let parameter_types = parameters
+            .iter()
+            .map(|parameter| {
+                let written = typed.iter().find(|(local, _)| local == parameter);
+                written.map(|(_, ty)| ty.clone())
+            })
+            .collect();
 
         let captures = entries
             .into_iter()
@@ -794,6 +802,7 @@ impl Lowerer<'_, '_> {
                 asyncness: spec.asyncness,
                 captures: Arr::from_vec(captures),
                 parameters,
+                parameter_types: Arr::from_vec(parameter_types),
                 body,
             }),
             span,
@@ -848,26 +857,38 @@ impl Lowerer<'_, '_> {
             ast::DeclareKind::Variable(name) => {
                 let local = self.top().builder.param(name.clone(), mutable);
                 self.bind(name.as_str(), local, name.span);
+                self.parameter_type(local, pattern);
             }
-            ast::DeclareKind::Discard => self.discarded_parameter(span),
+            ast::DeclareKind::Discard => {
+                let local = self.discarded_parameter(span);
+                self.parameter_type(local, pattern);
+            }
             _ => {
                 let name = Ident {
                     span,
                     str: utils::collections::shared_str::SharedStr::new("argument"),
                 };
                 let local = self.top().builder.param(name, ast::Mutable::Immut);
+                self.parameter_type(local, pattern);
                 let pattern = self.declare_pattern(pattern, span);
                 self.top().destructures.push((pattern, local));
             }
         }
     }
 
-    fn discarded_parameter(&mut self, span: Span) {
+    fn discarded_parameter(&mut self, span: Span) -> LocalId {
         let name = Ident {
             span,
             str: utils::collections::shared_str::SharedStr::new("_"),
         };
-        self.top().builder.param(name, ast::Mutable::Immut);
+        self.top().builder.param(name, ast::Mutable::Immut)
+    }
+
+    fn parameter_type(&mut self, local: LocalId, pattern: &ast::DeclarePattern) {
+        if let Some(node) = &pattern.ty {
+            let ty = self.lower_type(node);
+            self.top().parameter_types.push((local, ty));
+        }
     }
 
     /// `[for i, el in xs => f(el)]`
