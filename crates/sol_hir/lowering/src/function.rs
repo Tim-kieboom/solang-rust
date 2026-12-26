@@ -30,7 +30,7 @@ pub(crate) struct FunctionSource<'f> {
 /// A generic parameter in scope: what a type name `T` means.
 #[derive(Debug, Clone)]
 pub(crate) struct ScopedGeneric {
-    pub(crate) name: String,
+    pub(crate) name: SharedStr,
     pub(crate) owner: DefId,
     pub(crate) index: u32,
 }
@@ -215,7 +215,7 @@ impl<'c, 'a> Lowerer<'c, 'a> {
 
         for (index, parameter) in all.iter().enumerate() {
             self.generics.push(ScopedGeneric {
-                name: parameter.name.as_str().to_owned(),
+                name: parameter.name.str.clone(),
                 owner: self.generic_owner,
                 index: index as u32,
             });

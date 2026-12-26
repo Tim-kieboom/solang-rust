@@ -6,7 +6,10 @@ use ast::{
 };
 use collect::{DefId, Viewer};
 use hir::{BodyKind, Item, ItemKind};
-use utils::{collections::array::Arr, span::Span};
+use utils::{
+    collections::{array::Arr, shared_str::SharedStr},
+    span::Span,
+};
 
 use crate::{
     LowerFaultKind, SourceFile,
@@ -63,7 +66,7 @@ impl Context<'_> {
             StatementKind::Function(function) => {
                 let function = krate.functions().get(*function).ok()?;
                 let signature = &function.signature;
-                let name = signature.name.as_str();
+                let name = &signature.name.str;
                 let definition = self
                     .find_definition(viewer.file, span, name)
                     .or_else(|| self.definition(viewer.file, signature.span, name));
@@ -108,7 +111,7 @@ impl Context<'_> {
     fn extern_block(&mut self, viewer: Viewer, block: &ExternBlock) {
         for function in block.functions.iter() {
             let signature = &function.signature;
-            let Some(owner) = self.definition(viewer.file, signature.span, signature.name.as_str())
+            let Some(owner) = self.definition(viewer.file, signature.span, &signature.name.str)
             else {
                 continue;
             };
@@ -138,7 +141,7 @@ impl Context<'_> {
         span: Span,
         declaration: &StructDeclaration,
     ) -> Option<DefId> {
-        let def = self.definition(viewer.file, span, declaration.name.as_str())?;
+        let def = self.definition(viewer.file, span, &declaration.name.str)?;
         if !declaration.invariants.is_empty() {
             self.not_lowered("invariant", span);
         }
@@ -188,7 +191,7 @@ impl Context<'_> {
         span: Span,
         declaration: &EnumDeclaration,
     ) -> Option<DefId> {
-        let def = self.definition(viewer.file, span, declaration.name.as_str())?;
+        let def = self.definition(viewer.file, span, &declaration.name.str)?;
         if !declaration.invariants.is_empty() {
             self.not_lowered("invariant", span);
         }
@@ -262,7 +265,7 @@ impl Context<'_> {
         span: Span,
         declaration: &TypeAliasDeclaration,
     ) -> Option<DefId> {
-        let def = self.definition(viewer.file, span, declaration.name.as_str())?;
+        let def = self.definition(viewer.file, span, &declaration.name.str)?;
 
         let mut lowerer = Lowerer::new(self, viewer, def, Vec::new());
         let generics =
@@ -295,7 +298,7 @@ impl Context<'_> {
         span: Span,
         declaration: &TraitDeclaration,
     ) -> Option<DefId> {
-        let def = self.definition(viewer.file, span, declaration.name.as_str())?;
+        let def = self.definition(viewer.file, span, &declaration.name.str)?;
         if !declaration.laws.is_empty() {
             self.not_lowered("law", span);
         }
@@ -313,7 +316,7 @@ impl Context<'_> {
         let associated_types: Vec<_> = lowered
             .into_iter()
             .filter_map(|(name, bounds, default)| {
-                let def = self.definition(viewer.file, name.span, name.as_str())?;
+                let def = self.definition(viewer.file, name.span, &name.str)?;
                 Some(hir::TraitAssociatedType {
                     def,
                     name,
@@ -327,7 +330,7 @@ impl Context<'_> {
         for method in declaration.methods.iter() {
             let signature = &method.signature;
             let name = &signature.name;
-            let Some(owner) = self.definition(viewer.file, name.span, name.as_str()) else {
+            let Some(owner) = self.definition(viewer.file, name.span, &name.str) else {
                 continue;
             };
             methods.push(owner);
@@ -369,7 +372,7 @@ impl Context<'_> {
         span: Span,
         declaration: &ImplDeclaration,
     ) -> Option<DefId> {
-        let def = self.definition(viewer.file, span, "")?;
+        let def = self.definition(viewer.file, span, &SharedStr::new(""))?;
 
         let head = type_head_generics(&declaration.receiver, span);
         let mut lowerer = Lowerer::new(self, viewer, def, Vec::new());
@@ -426,7 +429,7 @@ impl Context<'_> {
                 continue;
             };
             let signature = &function.signature;
-            let Some(owner) = self.definition(viewer.file, signature.span, signature.name.as_str())
+            let Some(owner) = self.definition(viewer.file, signature.span, &signature.name.str)
             else {
                 continue;
             };
@@ -454,7 +457,7 @@ impl Context<'_> {
             self.not_lowered("destructuring constant", span);
             return;
         };
-        let Some(def) = self.definition(viewer.file, name.span, name.as_str()) else {
+        let Some(def) = self.definition(viewer.file, name.span, &name.str) else {
             return;
         };
 

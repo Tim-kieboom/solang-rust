@@ -123,7 +123,7 @@ impl Lowerer<'_, '_> {
             Syntax::Labeled { label, body } => {
                 let id = self.top().builder.label(label.name.clone());
                 self.top().targets.push(Target {
-                    name: Some(label.name.as_str().to_owned()),
+                    name: Some(label.name.str.clone()),
                     label: Some(id),
                     kind: TargetKind::Block,
                 });
@@ -343,11 +343,10 @@ impl Lowerer<'_, '_> {
     }
 
     fn variable_or_this(&mut self, ident: &Ident) -> Option<Resolution> {
-        let name = ident.as_str();
-        if name == "this" && self.has_this {
+        if ident.as_str() == "this" && self.has_this {
             return Some(Resolution::ThisValue);
         }
-        self.variable(name, ident.span)
+        self.variable(&ident.str, ident.span)
     }
 
     fn binding(&mut self, pattern: &ast::VariablePattern, span: Span) -> ExpressionId {
@@ -757,7 +756,7 @@ impl Lowerer<'_, '_> {
         self.push_body(id, hir::BodyKind::Closure, span);
         // a weak capture is a capture even when the body does not read the name
         for name in spec.weak {
-            self.variable(name.as_str(), name.span);
+            self.variable(&name.str, name.span);
         }
         let value = build(self);
         let value = self.destructure_parameters(value, span);
@@ -782,7 +781,7 @@ impl Lowerer<'_, '_> {
         let captures = entries
             .into_iter()
             .map(|entry| {
-                let weak = spec.weak.iter().any(|name| name.as_str() == entry.name);
+                let weak = spec.weak.iter().any(|name| name.str == entry.name);
                 let mode = if weak {
                     CaptureMode::Weak
                 } else if spec.capture == Capture::Move {
@@ -929,10 +928,7 @@ impl Lowerer<'_, '_> {
             .as_ref()
             .map(|limit| self.rounds_left(limit, span));
         self.top().targets.push(Target {
-            name: node
-                .label
-                .as_ref()
-                .map(|label| label.name.as_str().to_owned()),
+            name: node.label.as_ref().map(|label| label.name.str.clone()),
             label,
             kind: match node.kind {
                 ForKind::Loop => TargetKind::Loop,

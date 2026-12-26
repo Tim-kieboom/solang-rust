@@ -57,13 +57,13 @@ enum Found {
 
 /// A variable of an enclosing body that this closure reads.
 pub(crate) struct CaptureEntry {
-    pub(crate) name: String,
+    pub(crate) name: SharedStr,
     pub(crate) source: CaptureSource,
 }
 
 /// Something `break` or `continue` can leave: a loop, or a labelled block (`break 'name value`).
 pub(crate) struct Target {
-    pub(crate) name: Option<String>,
+    pub(crate) name: Option<SharedStr>,
     pub(crate) label: Option<LabelId>,
     pub(crate) kind: TargetKind,
 }
@@ -214,7 +214,7 @@ impl Lowerer<'_, '_> {
     }
 
     /// The name looked up in the blocks around the item that is lowered.
-    fn ambient_variable(&mut self, name: &str, span: Span) -> Option<Resolution> {
+    fn ambient_variable(&mut self, name: &SharedStr, span: Span) -> Option<Resolution> {
         let entry = *self.ambient.get(name)?;
         if let Some(id) = entry.function {
             return Some(Resolution::Nested(id));
@@ -222,7 +222,9 @@ impl Lowerer<'_, '_> {
         if !entry.local {
             return None;
         }
-        let kind = LowerFaultKind::LocalFromOuterFunction { name: name.into() };
+        let kind = LowerFaultKind::LocalFromOuterFunction {
+            name: (&**name).into(),
+        };
         self.cx.fault_once(kind, span);
         Some(Resolution::Error)
     }
@@ -230,22 +232,30 @@ impl Lowerer<'_, '_> {
     /// A new name may not be that of its own scope (`repeated`) or hide an item (GRAMMAR 4.1).
     /// An item or import of a body hides more than a local does, but what an enclosing block declares or
     /// imports it may hide (GRAMMAR 4.5).
-    fn check_item_shadowing(&mut self, repeated: bool, name: &str, span: Span) {
+    fn check_item_shadowing(&mut self, repeated: bool, name: &SharedStr, span: Span) {
         if repeated || self.cx.resolver.hides_any_item(&self.viewer, name, span) {
-            self.cx
-                .fault_once(LowerFaultKind::ShadowedName { name: name.into() }, span);
+            self.cx.fault_once(
+                LowerFaultKind::ShadowedName {
+                    name: (&**name).into(),
+                },
+                span,
+            );
         }
     }
 
-    fn check_shadowing(&mut self, repeated: bool, name: &str, span: Span) {
-        if name == "_" {
+    fn check_shadowing(&mut self, repeated: bool, name: &SharedStr, span: Span) {
+        if &**name == "_" {
             return;
         }
 
         if repeated || self.cx.resolver.hides_item(&self.viewer, name, span) {
             // a parameter is bound again for every default that sees it
-            self.cx
-                .fault_once(LowerFaultKind::ShadowedName { name: name.into() }, span);
+            self.cx.fault_once(
+                LowerFaultKind::ShadowedName {
+                    name: (&**name).into(),
+                },
+                span,
+            );
         }
     }
 
@@ -253,19 +263,19 @@ impl Lowerer<'_, '_> {
     pub(crate) fn declare_hidden(&mut self, name: &str, span: Span) -> LocalId {
         let ident = Ident {
             span,
-            str: utils::collections::shared_str::SharedStr::new(name),
+            str: SharedStr::new(name),
         };
         self.top().builder.local(ident, Mutable::Mut)
     }
 
     /// What the name means in the bodies being lowered: a local of this body, one of an enclosing body (a
     /// capture), or a nested function. A nested function cannot read the locals around it.
-    pub(crate) fn variable(&mut self, name: &str, span: Span) -> Option<Resolution> {
+    pub(crate) fn variable(&mut self, name: &SharedStr, span: Span) -> Option<Resolution> {
         let depth = self.stack.len() - 1;
         self.variable_in(depth, name, span)
     }
 
-    fn variable_in(&mut self, depth: usize, name: &str, span: Span) -> Option<Resolution> {
+    fn variable_in(&mut self, depth: usize, name: &SharedStr, span: Span) -> Option<Resolution> {
         match self.stack[depth].find(name) {
             Some(Found::Local(local)) => return Some(Resolution::Local(local)),
             Some(Found::Function(id)) => return Some(Resolution::Nested(id)),
@@ -280,11 +290,11 @@ impl Lowerer<'_, '_> {
             other => return Some(other),
         };
         let captures = &mut self.stack[depth].captures;
-        let index = match captures.iter().position(|entry| entry.name == name) {
+        let index = match captures.iter().position(|entry| entry.name == *name) {
             Some(index) => index,
             None => {
                 captures.push(CaptureEntry {
-                    name: name.to_owned(),
+                    name: name.clone(),
                     source,
                 });
                 captures.len() - 1
@@ -294,7 +304,7 @@ impl Lowerer<'_, '_> {
     }
 
     /// The name looked up outside the nested function that starts at `depth`: only functions are usable there.
-    fn outer_function(&mut self, depth: usize, name: &str, span: Span) -> Option<Resolution> {
+    fn outer_function(&mut self, depth: usize, name: &SharedStr, span: Span) -> Option<Resolution> {
         let found = self.stack[..depth]
             .iter()
             .rev()
@@ -306,7 +316,9 @@ impl Lowerer<'_, '_> {
             Found::Function(id) => Some(Resolution::Nested(id)),
             Found::Local(_) => {
                 self.cx.fault_once(
-                    LowerFaultKind::LocalFromOuterFunction { name: name.into() },
+                    LowerFaultKind::LocalFromOuterFunction {
+                        name: (&**name).into(),
+                    },
                     span,
                 );
                 Some(Resolution::Error)

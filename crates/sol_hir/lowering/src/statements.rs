@@ -3,7 +3,10 @@ use std::collections::HashMap;
 use ast::{AssignOperator, FunctionKind, StatementKind as Syntax, TypeNode, TypeNodeKind};
 use collect::DefId;
 use hir::{Block, BodyId, ExpressionId, ExpressionKind, Statement, StatementKind};
-use utils::{collections::array::Arr, span::Span};
+use utils::{
+    collections::{array::Arr, shared_str::SharedStr},
+    span::Span,
+};
 
 use crate::{LowerFaultKind, function::Lowerer};
 
@@ -95,7 +98,7 @@ impl Lowerer<'_, '_> {
                 Syntax::TypeAlias(declaration) => &declaration.name,
                 _ => continue,
             };
-            let def = self.definition_at(name.as_str(), statement.span);
+            let def = self.definition_at(&name.str, statement.span);
             // one of two with one name is all that can be found by it; the other is reported
             let Some(def) = def.or_else(|| self.cx.map.local(block, name.as_str())) else {
                 continue;
@@ -104,7 +107,7 @@ impl Lowerer<'_, '_> {
         }
     }
 
-    fn definition_at(&self, name: &str, span: Span) -> Option<DefId> {
+    fn definition_at(&self, name: &SharedStr, span: Span) -> Option<DefId> {
         self.cx.find_definition(self.viewer.file, span, name)
     }
 

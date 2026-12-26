@@ -329,8 +329,8 @@ impl Lowerer<'_, '_> {
             return hir::Path::new(Resolution::Definition(def), span);
         }
         let found = self
-            .lookup(text, resolve::Slot::Value, name.span)
-            .or_else(|| self.lookup(text, resolve::Slot::Type, name.span));
+            .lookup(&name.str, resolve::Slot::Value, name.span)
+            .or_else(|| self.lookup(&name.str, resolve::Slot::Type, name.span));
         let resolution = match found {
             Some(resolution) => resolution,
             None if language_variant(text).is_some() => {

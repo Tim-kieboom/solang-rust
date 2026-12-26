@@ -7,12 +7,15 @@ use collect::{DefId, DefMap};
 use faults::Faultable;
 use hir::Hir;
 use resolve::Resolver;
-use utils::span::{FileId, Span};
+use utils::{
+    collections::shared_str::SharedStr,
+    span::{FileId, Span},
+};
 
 use crate::{LowerFault, LowerFaultKind, scope::Ambient};
 
 /// Where a definition was written: the file, the line and column of its start, and its name.
-type Place = (FileId, usize, usize, String);
+type Place = (FileId, usize, usize, SharedStr);
 
 pub(crate) struct Context<'a> {
     pub(crate) krate: &'a Crate,
@@ -73,22 +76,32 @@ impl<'a> Context<'a> {
     }
 
     /// The definition written at `span` of `file` under `name`; a missing one is a bug and faults.
-    pub(crate) fn definition(&mut self, file: FileId, span: Span, name: &str) -> Option<DefId> {
+    pub(crate) fn definition(
+        &mut self,
+        file: FileId,
+        span: Span,
+        name: &SharedStr,
+    ) -> Option<DefId> {
         let found = self.find_definition(file, span, name);
         if found.is_none() {
             self.fault(
-                LowerFaultKind::Internal(format!("no definition for `{name}`").into()),
+                LowerFaultKind::Internal(format!("no definition for `{}`", &**name).into()),
                 span,
             );
         }
         found
     }
 
-    pub(crate) fn find_definition(&self, file: FileId, span: Span, name: &str) -> Option<DefId> {
+    pub(crate) fn find_definition(
+        &self,
+        file: FileId,
+        span: Span,
+        name: &SharedStr,
+    ) -> Option<DefId> {
         self.definitions.get(&place(file, span, name)).copied()
     }
 }
 
-fn place(file: FileId, span: Span, name: &str) -> Place {
-    (file, span.start.line, span.start.offset, name.to_owned())
+fn place(file: FileId, span: Span, name: &SharedStr) -> Place {
+    (file, span.start.line, span.start.offset, name.clone())
 }

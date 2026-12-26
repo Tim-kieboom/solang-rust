@@ -82,7 +82,7 @@ impl Lowerer<'_, '_> {
     }
 
     /// `List<int>`, `Iterator<Item = T>`: the name, its type arguments and the bindings of associated types.
-    fn generic_type(&mut self, name: &str, args: &[GenericTypeKind], span: Span) -> Type {
+    fn generic_type(&mut self, name: &SharedStr, args: &[GenericTypeKind], span: Span) -> Type {
         let mut generics = Vec::new();
         let mut bindings = Vec::new();
         for arg in args {
@@ -109,7 +109,7 @@ impl Lowerer<'_, '_> {
 
     /// What a type name means: this type, a generic parameter, or an item of the scope. What follows `This`
     /// or a parameter (`This.Item`, `T.Output`) is for typeck, so it stays as the tail of the path.
-    pub(crate) fn type_path(&mut self, name: &str, generics: Arr<Type>, span: Span) -> Path {
+    pub(crate) fn type_path(&mut self, name: &SharedStr, generics: Arr<Type>, span: Span) -> Path {
         if let Some((head, rest)) = name.split_once('.')
             && let Some(resolution) = self.local_type(head)
         {
@@ -153,7 +153,7 @@ impl Lowerer<'_, '_> {
             .generics
             .iter()
             .rev()
-            .find(|generic| generic.name == name)?;
+            .find(|generic| &*generic.name == name)?;
         Some(Resolution::Generic {
             owner: generic.owner,
             index: generic.index,
@@ -161,19 +161,33 @@ impl Lowerer<'_, '_> {
     }
 
     /// Looks `name` up in the scope of the file and reports what the lookup says when it fails.
-    pub(crate) fn scope_resolution(&mut self, name: &str, slot: Slot, span: Span) -> Resolution {
+    pub(crate) fn scope_resolution(
+        &mut self,
+        name: &SharedStr,
+        slot: Slot,
+        span: Span,
+    ) -> Resolution {
         match self.lookup(name, slot, span) {
             Some(resolution) => resolution,
             None => {
-                self.cx
-                    .fault(LowerFaultKind::UnknownName { name: name.into() }, span);
+                self.cx.fault(
+                    LowerFaultKind::UnknownName {
+                        name: (&**name).into(),
+                    },
+                    span,
+                );
                 Resolution::Error
             }
         }
     }
 
     /// `None` when nothing binds the name, or when the lookup faulted (the fault is reported here).
-    pub(crate) fn lookup(&mut self, name: &str, slot: Slot, span: Span) -> Option<Resolution> {
+    pub(crate) fn lookup(
+        &mut self,
+        name: &SharedStr,
+        slot: Slot,
+        span: Span,
+    ) -> Option<Resolution> {
         match self.cx.resolver.lookup_name(&self.viewer, slot, name, span) {
             Ok(Some(Res::Definition(def))) => Some(Resolution::Definition(def)),
             Ok(Some(_)) => {
