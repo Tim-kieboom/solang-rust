@@ -53,10 +53,7 @@ pub(super) fn compiled_for(target: Target, files: &[(&str, &str)]) -> (Compiler,
 
 /// What compiling made of the crate: its THIR and its type faults.
 fn check(compiler: &Compiler, krate: CrateId) -> (&Thir, Vec<&TypeFault>) {
-    let thir = compiler
-        .crate_data(krate)
-        .and_then(|data| data.thir())
-        .expect("typed");
+    let thir = compiler.crate_data(krate).expect("compiled").thir();
     let faults = compiler
         .faults()
         .iter()
@@ -262,7 +259,7 @@ fn type_parameters_and_arguments_are_printed() {
     // nothing writes them yet: generics do
     let (compiler, krate) = compiled("struct Pair(left int)\nf(a Pair) {}");
     let data = compiler.crate_data(krate).expect("compiled");
-    let mut thir = data.thir().expect("typed").clone();
+    let mut thir = data.thir().clone();
     let def = thir
         .items()
         .find_map(|(def, item)| matches!(item, Item::Struct(_)).then_some(def))

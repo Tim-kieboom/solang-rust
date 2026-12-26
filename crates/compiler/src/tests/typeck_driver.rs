@@ -24,7 +24,7 @@ fn compiling_a_crate_types_it() {
     let (compiler, krate) = compiled("f(x int) int => x\ng() { x u8 := 300 }");
     let data = compiler.crate_data(krate).expect("compiled");
 
-    assert_eq!(data.thir().expect("typed").items().count(), 2);
+    assert_eq!(data.thir().items().count(), 2);
     assert_eq!(type_faults("g() { x u8 := 300 }"), [LiteralOutOfRange]);
 }
 
@@ -32,11 +32,8 @@ fn compiling_a_crate_types_it() {
 fn std_is_typed_and_lowered_and_what_is_not_supported_in_it_is_not_reported() {
     let (compiler, _) = compiled("pub main() {}");
     let std = compiler.crates().by_name("std").expect("std").krate();
-    let data = compiler.crate_data(std).expect("std");
+    compiler.crate_data(std).expect("std");
 
-    assert!(data.thir().is_some());
-    assert!(data.mir().is_some());
-    assert!(data.layouts().is_some());
     assert!(compiler.faults().is_empty(), "{:?}", compiler.faults());
 }
 

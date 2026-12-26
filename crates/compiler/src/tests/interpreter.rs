@@ -35,7 +35,6 @@ fn run_f(compiler: &Compiler, krate: CrateId, target: Target) -> Result<Value, R
     let data = compiler.crate_data(krate).expect("compiled");
     let function = data
         .thir()
-        .expect("typed")
         .items()
         .find_map(|(def, item)| match item {
             Item::Function(signature) if signature.name.as_str() == "f" => Some(def),
@@ -46,8 +45,8 @@ fn run_f(compiler: &Compiler, krate: CrateId, target: Target) -> Result<Value, R
         .crate_datas()
         .values()
         .map(|data| mono::Source {
-            mir: data.mir().expect("lowered"),
-            thir: data.thir().expect("typed"),
+            mir: data.mir(),
+            thir: data.thir(),
         })
         .collect();
     let program = mono::monomorphize(

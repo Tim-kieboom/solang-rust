@@ -62,9 +62,9 @@ pub struct CrateData {
     parsed: ParsedCrate,
     attached: Attached,
     hir: hir::Hir,
-    thir: Option<thir::Thir>,
-    mir: Option<mir::Mir>,
-    layouts: Option<layout::CrateLayouts>,
+    thir: thir::Thir,
+    mir: mir::Mir,
+    layouts: layout::CrateLayouts,
     /// what `main` reaches, of a crate that compiled without errors
     concrete: Option<Concrete>,
 }
@@ -86,18 +86,18 @@ impl CrateData {
     }
 
     /// The typed items and bodies.
-    pub fn thir(&self) -> Option<&thir::Thir> {
-        self.thir.as_ref()
+    pub fn thir(&self) -> &thir::Thir {
+        &self.thir
     }
 
     /// The function bodies lowered from the THIR, those that can be.
-    pub fn mir(&self) -> Option<&mir::Mir> {
-        self.mir.as_ref()
+    pub fn mir(&self) -> &mir::Mir {
+        &self.mir
     }
 
     /// The layouts of the types of the crate for the target.
-    pub fn layouts(&self) -> Option<&layout::CrateLayouts> {
-        self.layouts.as_ref()
+    pub fn layouts(&self) -> &layout::CrateLayouts {
+        &self.layouts
     }
 }
 
@@ -196,7 +196,7 @@ impl Compiler {
 
     /// What reports the result of the `main` of `krate`, when that returns a `Res`.
     fn report_of(&self, krate: CrateId) -> Option<mono::Report> {
-        let error = self.data.get(krate)?.thir()?.main_error()?;
+        let error = self.data.get(krate)?.thir().main_error()?;
         let standard = self.crates.by_name(standard::STANDARD_NAME)?;
         let package = standard.package_by_names(&["io"])?;
         let function = *standard
@@ -215,13 +215,11 @@ impl Compiler {
         let sources = self
             .data
             .values()
-            .map(|data| {
-                Some(mono::Source {
-                    mir: data.mir()?,
-                    thir: data.thir()?,
-                })
+            .map(|data| mono::Source {
+                mir: data.mir(),
+                thir: data.thir(),
             })
-            .collect::<Option<Vec<_>>>()?;
+            .collect::<Vec<_>>();
         let program = match mono::monomorphize(
             &sources,
             &self.crates,
@@ -326,7 +324,7 @@ impl Compiler {
         if checked && !moved {
             // the signatures of this crate, then of those that were compiled before it
             let signature_of = |def| {
-                let others = self.data.values().filter_map(|data| data.thir());
+                let others = self.data.values().map(CrateData::thir);
                 std::iter::once(&thir)
                     .chain(others)
                     .find_map(|thir| match thir.item(def) {
@@ -348,9 +346,9 @@ impl Compiler {
                 parsed,
                 attached,
                 hir,
-                thir: Some(thir),
-                mir: Some(mir),
-                layouts: Some(layouts),
+                thir,
+                mir,
+                layouts,
                 concrete: None,
             },
         );

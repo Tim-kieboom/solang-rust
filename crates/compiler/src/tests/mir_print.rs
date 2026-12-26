@@ -38,7 +38,7 @@ fn declarations(thir: &Thir) -> (DefId, DefId, Vec<Ident>, Vec<Ident>) {
 fn printed(build: impl FnOnce(&mut Thir, DefId, DefId, &[Ident], &[Ident]) -> Body) -> String {
     let (compiler, krate): (Compiler, _) = compiled(SOURCE);
     let data = compiler.crate_data(krate).expect("compiled");
-    let mut thir = data.thir().expect("typed").clone();
+    let mut thir = data.thir().clone();
     let (add, point, parameters, fields) = declarations(&thir);
     let body = build(&mut thir, add, point, &parameters, &fields);
     let mut mir = Mir::new(krate, thir.types().clone());

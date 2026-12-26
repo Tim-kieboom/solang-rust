@@ -134,9 +134,10 @@ fn hir(out: &Path, compiler: &compiler::Compiler) -> CompileResult {
 
 /// The typed items, bodies and default values of the compiled crate. `std` is not typed.
 fn thir(out: &Path, root: CrateId, compiler: &compiler::Compiler) -> CompileResult {
-    let Some(thir) = compiler.crate_data(root).and_then(|data| data.thir()) else {
+    let Some(data) = compiler.crate_data(root) else {
         return Ok(());
     };
+    let thir = data.thir();
     let mut code = thir::visualize::thir_to_code(thir, compiler.crates());
     code.push('\n');
     code.push_str(&thir::visualize::bodies_to_code(thir, compiler.crates()));
@@ -146,9 +147,10 @@ fn thir(out: &Path, root: CrateId, compiler: &compiler::Compiler) -> CompileResu
 }
 
 fn mir(out: &Path, root: CrateId, compiler: &compiler::Compiler) -> CompileResult {
-    let Some(mir) = compiler.crate_data(root).and_then(|data| data.mir()) else {
+    let Some(data) = compiler.crate_data(root) else {
         return Ok(());
     };
+    let mir = data.mir();
     let code = mir::visualize::mir_to_code(mir, compiler.crates());
 
     write_output(out, MIR_OUTPUT, &code)?;
@@ -169,10 +171,12 @@ fn layout(out: &Path, root: CrateId, compiler: &compiler::Compiler) -> CompileRe
     let Some(data) = compiler.crate_data(root) else {
         return Ok(());
     };
-    let (Some(layouts), Some(thir), Some(mir)) = (data.layouts(), data.thir(), data.mir()) else {
-        return Ok(());
-    };
-    let code = layout::visualize::layout_to_code(layouts, thir, mir, compiler.crates());
+    let code = layout::visualize::layout_to_code(
+        data.layouts(),
+        data.thir(),
+        data.mir(),
+        compiler.crates(),
+    );
 
     write_output(out, LAYOUT_OUTPUT, &code)?;
     Ok(())

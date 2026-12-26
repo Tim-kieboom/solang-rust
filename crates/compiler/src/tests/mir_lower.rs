@@ -9,10 +9,7 @@ use builder::BuildFaultTag;
 /// The MIR of `source`, printed.
 fn printed(source: &str) -> String {
     let (compiler, krate) = compiled(source);
-    let mir = compiler
-        .crate_data(krate)
-        .and_then(|data| data.mir())
-        .expect("lowered");
+    let mir = compiler.crate_data(krate).expect("compiled").mir();
     mir::visualize::mir_to_code(mir, compiler.crates())
 }
 
@@ -1254,10 +1251,7 @@ fn a_name_bound_by_an_arm_ends_also_when_its_guard_fails() {
 #[test]
 fn every_local_has_the_span_of_its_declaration() {
     let (compiler, krate) = compiled("f(n int) int {\n    x := n\n    x + 1\n}");
-    let mir = compiler
-        .crate_data(krate)
-        .and_then(|data| data.mir())
-        .expect("lowered");
+    let mir = compiler.crate_data(krate).expect("compiled").mir();
     let (_, body) = mir.bodies().next().expect("`f`");
     let lines: Vec<_> = body
         .locals()

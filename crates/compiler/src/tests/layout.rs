@@ -26,10 +26,7 @@ fn parameters(pointer_width: PointerWidth, source: &str) -> Vec<Result<Layout, L
             .all(|fault| matches!(fault, CompileFault::Layout(_))),
         "{source}"
     );
-    let thir = compiler
-        .crate_data(krate)
-        .and_then(|data| data.thir())
-        .expect("typed");
+    let thir = compiler.crate_data(krate).expect("compiled").thir();
     let target = Target {
         pointer_width,
         ..Target::default()
@@ -145,10 +142,7 @@ fn text_is_a_pointer_and_a_length() {
 #[test]
 fn a_string_literal_is_laid_out_without_its_type_being_written() {
     let (compiler, krate) = compiled("pub main() { _ := \"a\" }");
-    let thir = compiler
-        .crate_data(krate)
-        .and_then(|data| data.thir())
-        .expect("typed");
+    let thir = compiler.crate_data(krate).expect("compiled").thir();
     let mut references = 0;
     for r#type in thir.types().ids() {
         if matches!(thir.types().get(r#type), thir::Type::Reference { .. }) {
@@ -278,12 +272,7 @@ fn layouts_are_printed_with_the_fields_where_they_are() {
         "struct A(a bool, b int)\ntype Id := distinct u32\nf(x &A, id Id, t (u8, u64)) {}",
     );
     let data = compiler.crate_data(krate).expect("compiled");
-    let text = layout_to_code(
-        data.layouts().expect("laid out"),
-        data.thir().expect("typed"),
-        data.mir().expect("lowered"),
-        compiler.crates(),
-    );
+    let text = layout_to_code(data.layouts(), data.thir(), data.mir(), compiler.crates());
     // without the column the comments are lined up in
     let lines: Vec<String> = text
         .lines()
@@ -306,12 +295,7 @@ fn an_enum_has_a_small_tag_whose_padding_the_fields_use() {
         "enum Shape (Empty, Circle(int), Mixed(c int, a u8, b u16))\nenum One (Only(u32))\nf(s Shape, o One) {}",
     );
     let data = compiler.crate_data(krate).expect("compiled");
-    let text = layout_to_code(
-        data.layouts().expect("laid out"),
-        data.thir().expect("typed"),
-        data.mir().expect("lowered"),
-        compiler.crates(),
-    );
+    let text = layout_to_code(data.layouts(), data.thir(), data.mir(), compiler.crates());
     let lines: Vec<String> = text
         .lines()
         .map(|line| line.split_whitespace().collect::<Vec<_>>().join(" "))
