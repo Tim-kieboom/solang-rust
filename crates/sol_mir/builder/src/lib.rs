@@ -11,6 +11,8 @@ mod place;
 mod variant;
 
 pub use fault::{BuildFault, BuildFaultKind, BuildFaultTag};
+
+use collect::DefId;
 use faults::Faultable;
 use mir::Mir;
 use thir::{Item, Signature, Thir};
@@ -36,28 +38,44 @@ pub fn lower_crate(thir: &Thir) -> (Mir, Vec<BuildFault>) {
     }
     // what cannot be lowered of a default is reported where a call writes it out
     for (def, position, source) in thir.defaults() {
-        let Some(Item::Function(signature)) = thir.item(def) else {
+        let Some(of_default) = default_signature(thir, def, position) else {
             continue;
-        };
-        let Some(parameter) = signature.parameters.get(position) else {
-            continue;
-        };
-        let of_default = Signature {
-            this: None,
-            parameters: Arr::from_vec(
-                signature
-                    .parameters
-                    .iter()
-                    .take(position)
-                    .cloned()
-                    .collect(),
-            ),
-            return_type: parameter.r#type,
-            ..signature.clone()
         };
         if let Ok(Some(body)) = body::lower(thir, &mut mir, &of_default, source) {
             mir.insert_default(def, position, body);
         }
     }
     (mir, faults)
+}
+
+/// A default as a function: that of a parameter takes the parameters before it, that of a field nothing.
+fn default_signature(thir: &Thir, def: DefId, position: usize) -> Option<Signature> {
+    match thir.item(def)? {
+        Item::Function(signature) => {
+            let parameter = signature.parameters.get(position)?;
+            let earlier = signature.parameters.iter().take(position);
+            Some(Signature {
+                this: None,
+                parameters: Arr::from_vec(earlier.cloned().collect()),
+                return_type: parameter.r#type,
+                ..signature.clone()
+            })
+        }
+        Item::Struct(declaration) => {
+            let field = declaration.fields.get(position)?;
+            Some(Signature {
+                name: field.name.clone(),
+                generics: declaration.generics.clone(),
+                bounds: Arr::new(),
+                receiver: None,
+                this: None,
+                parameters: Arr::new(),
+                return_type: field.r#type,
+                safety: ast::Safety::Safe,
+                foreign: None,
+                borrowing: None,
+            })
+        }
+        _ => None,
+    }
 }

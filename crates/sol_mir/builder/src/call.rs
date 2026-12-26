@@ -218,7 +218,7 @@ impl Builder<'_> {
 
     /// Calls the default value at `position` of `function`, which gets its type parameters from the call, in
     /// a generic body of this crate or in another crate.
-    fn default_call(
+    pub(crate) fn default_call(
         &mut self,
         function: &FunctionRef,
         position: usize,

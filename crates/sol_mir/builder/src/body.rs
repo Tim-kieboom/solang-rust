@@ -483,7 +483,7 @@ impl<'a> Builder<'a> {
                 fields,
                 base,
             } => {
-                let value = self.aggregate(*r#struct, fields, *base)?;
+                let value = self.aggregate(*r#struct, fields, *base, r#type, span)?;
                 self.assign(place, value, span);
             }
             ExpressionKind::Reference { mutable, operand } => {

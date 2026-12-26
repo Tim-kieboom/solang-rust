@@ -1,9 +1,9 @@
 //! Places, struct literals and the default values that fill what a literal or a call leaves out.
 
 use collect::DefId;
-use mir::{Operand, Owner, Place, Projection, Rvalue};
-use thir::{Argument, ExpressionId, ExpressionKind, Item, StructBase, TypeId};
-use utils::collections::array::Arr;
+use mir::{FunctionRef, Operand, Owner, Place, Projection, Rvalue};
+use thir::{Argument, ExpressionId, ExpressionKind, Item, StructBase, Type, TypeId};
+use utils::{collections::array::Arr, span::Span};
 
 use crate::{
     body::{Builder, Lowered, Stop},
@@ -51,9 +51,10 @@ impl Builder<'_> {
         r#struct: DefId,
         fields: &[Argument],
         base: Option<StructBase>,
+        r#type: TypeId,
+        span: Span,
     ) -> Lowered<Rvalue> {
-        // only the structs of this crate are in the THIR
-        let Some(Item::Struct(declaration)) = self.thir.item(r#struct) else {
+        let Some(Item::Struct(declaration)) = self.thir.shape(r#struct) else {
             return Err(Stop::Unsupported);
         };
 
@@ -97,7 +98,22 @@ impl Builder<'_> {
                         false => Operand::Copy(place),
                     }
                 }
-                (None, None) => self.default_value(r#struct, index, &[])?,
+                (None, None) if r#struct.krate() == self.thir.krate() => {
+                    self.default_value(r#struct, index, &[])?
+                }
+                // the default is a body of the crate that declares the struct
+                (None, None) => {
+                    let generics = match self.thir.types().get(r#type) {
+                        Type::Named { arguments, .. } => arguments.iter().copied().collect(),
+                        _ => return Err(Stop::Unsupported),
+                    };
+                    let function = FunctionRef {
+                        function: r#struct,
+                        generics,
+                        default: Some(index),
+                    };
+                    self.default_call(&function, index, field.r#type, &[], span)?
+                }
             });
         }
         Ok(Rvalue::Aggregate {

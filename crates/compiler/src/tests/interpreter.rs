@@ -872,3 +872,56 @@ fn a_name_beside_a_text_pattern_is_the_text() {
         Value::Int(39),
     );
 }
+
+#[track_caller]
+fn std_gives(standard: &str, imports: &str, main: &str, expected: i64) {
+    for pointer_width in WIDTHS {
+        let target = Target {
+            pointer_width,
+            ..Target::default()
+        };
+        let (compiler, krate) = with_standard(target, standard, imports, main);
+        assert!(compiler.faults().is_empty(), "{:?}", compiler.faults());
+        assert_eq!(
+            run_f(&compiler, krate, target),
+            Ok(Value::Int(expected.into())),
+            "{main}"
+        );
+    }
+}
+
+#[test]
+fn a_call_into_another_crate_may_leave_out_a_default() {
+    std_gives(
+        "pub add(a int, b int = 5) int => a + b",
+        "add",
+        "f() int => add(1) * 10 + add(1, 2)",
+        63,
+    );
+}
+
+#[test]
+fn a_struct_of_another_crate_is_made_by_a_literal() {
+    std_gives(
+        "pub struct Pair(pub left u8, pub right int)\npub Pair::plus(&this, n int = 5) int => this.right + n",
+        "Pair",
+        "f() int => Pair(left: 1u8, right: 7).plus()",
+        12,
+    );
+    std_gives(
+        "pub struct Held<T>(pub value T)\npub same<T>(v T) T => v",
+        "Held, same",
+        "f() int => same(Held(value: 4)).value",
+        4,
+    );
+}
+
+#[test]
+fn a_literal_of_another_crates_struct_takes_its_field_defaults() {
+    std_gives(
+        "pub struct Cfg(pub a int = 3, pub b int, pub c int = two() * 2)\ntwo() int => 2",
+        "Cfg",
+        "f() int {\n    c := Cfg(b: 1, ..)\n    c.a * 100 + c.b * 10 + c.c\n}",
+        314,
+    );
+}
