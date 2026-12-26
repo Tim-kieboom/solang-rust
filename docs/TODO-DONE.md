@@ -5,6 +5,8 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 ## Implementation
 
 ### Slice 4: compile time
+- 2026-12-27 `8995547` 3. An array length is any `const` expression of type `uint`: a constant, arithmetic, a call of a
+  `const` function. What is left of it is in TODO.md.
 - 2026-12-27 `c2c0880` 2. Constants are worked out at compile time on the interpreter: `const` expressions and functions,
   and the six `Const..` faults. What is left of it is in TODO.md.
 - 2026-12-27 `8d7c5d4` 1. Package constants with a literal value are typed, lowered and run, also from another package, and
