@@ -114,6 +114,10 @@ impl<'source, 'sinks> HasCursor<'source, 'sinks> for FileParser<'source, 'sinks>
     fn language(&self) -> Language {
         self.language
     }
+
+    fn array_length(&mut self) -> AbortResult<ExpressionId> {
+        crate::expression(self)
+    }
 }
 
 impl<'source, 'sinks> ExpressionHost<'source, 'sinks> for FileParser<'source, 'sinks> {

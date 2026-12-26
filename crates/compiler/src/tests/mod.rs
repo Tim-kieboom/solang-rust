@@ -1,3 +1,4 @@
+mod array_lengths;
 mod associated;
 mod auto_copy;
 mod borrows;

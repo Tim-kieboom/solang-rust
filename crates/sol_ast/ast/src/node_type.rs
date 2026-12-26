@@ -101,6 +101,8 @@ pub struct TupleField {
 pub enum ArrayKind {
     /// `[3]int`
     Fixed(u64),
+    /// `[N * 2]int`: fixed, the length is a `const` expression (GRAMMAR 5.13)
+    Computed(crate::ExpressionId),
     /// `[_]int`: fixed, the length is inferred from the literal
     Inferred,
     /// `[]int`: non-dynamic, the length is not written

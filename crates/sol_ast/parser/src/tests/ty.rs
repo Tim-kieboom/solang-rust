@@ -119,6 +119,26 @@ fn a_type_name_before_generics_is_not_a_field_name() {
 }
 
 #[test]
+fn a_length_may_be_an_expression() {
+    for source in [
+        "[N]int",
+        "[N * 2]int",
+        "[size()]int",
+        "[(1 + 2)]u8",
+        "[a.b]u8",
+        "[2][N * 2]int",
+        "List<[N * 2]u8>",
+        "Map<int, &[N * 2]u8>",
+        "List<?[size()]u8>",
+        "List<[2][N * 2]u8>",
+    ] {
+        let Run { faults, left, .. } = run(source, |p| ty(p));
+        assert!(faults.is_empty(), "{source}");
+        assert_eq!(left, "", "{source}");
+    }
+}
+
+#[test]
 fn arrays() {
     assert_eq!(parse("[3]int"), "[3]int");
     assert_eq!(parse("[_]int"), "[_]int");
@@ -165,7 +185,7 @@ fn broken_types_are_one_fault() {
     fails("List<int");
     fails("(int, id str)"); // mixed named and unnamed
     fails("[3 := 1"); // unclosed
-    fails("[x]int");
+    fails("[+]int");
     fails("[3]"); // no element
     fails("&");
     fails("*");

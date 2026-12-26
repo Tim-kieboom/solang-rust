@@ -6,47 +6,171 @@ mod fault;
 
 use std::collections::{HashMap, HashSet};
 
+use ::resolve::Attached;
 use ast::{ArrayKind, AttributeTokenKind, CrateId};
 use collect::DefId;
-use faults::Faultable;
+use faults::{FaultMode, Faultable};
 use interpreter::{ConstError, ConstLimits, RunError, Value};
 use mir::{
-    AssertKind, Constant, ConstantKind, Operand, Place, Rvalue, Statement, StatementKind,
-    Terminator, TerminatorKind,
+    AssertKind, Constant, ConstantKind, FunctionRef, Operand, Place, Rvalue, Statement,
+    StatementKind, Terminator, TerminatorKind,
 };
-use thir::{Item, Type, TypeId};
+use thir::{Item, Thir, Type, TypeId};
 use utils::{collections::shared_str::SharedStrFactory, span::Span};
 use vocab::{InternalType, Literal, LiteralString, NumberValue, SuffixedNumber};
 
 pub use fault::{ConstFault, ConstFaultKind, ConstFaultTag};
 
-use crate::{CompileFault, Compiler};
+use crate::{CompileFault, Compiler, ParsedCrate};
 
 /// The steps a constant may take when its file says nothing (GRAMMAR 5.29).
 const FUEL: u64 = 10_000_000;
 /// The calls that may be nested in a constant.
 const DEPTH: usize = 256;
 
-/// The constant that is being worked out.
+/// What is being worked out: a constant, or the length of an array type.
 struct Evaluated {
+    /// the constant, or what the length is written in
     def: DefId,
-    /// the whole declaration
-    item: Span,
+    name: Box<str>,
     /// the value as it is written
     value: Span,
     r#type: TypeId,
+    fuel: u64,
 }
 
 impl Compiler {
+    /// Types `krate`. The lengths of its array types that are expressions are worked out on the way, which
+    /// needs the crate typed: it is typed again with the numbers, until none is left.
+    pub(crate) fn type_check_with_lengths(
+        &mut self,
+        krate: CrateId,
+        parsed: &ParsedCrate,
+        hir: &hir::Hir,
+        attached: &Attached,
+    ) -> Thir {
+        let mut said = Vec::new();
+        loop {
+            let before = self.faults.len();
+            let thir = self.type_check(krate, hir, attached);
+            let pending: Vec<_> = thir
+                .lengths()
+                .map(|(length, _)| length)
+                .filter(|length| !self.lengths.contains_key(length))
+                .collect();
+            if pending.is_empty() {
+                self.faults.append(&mut said);
+                return thir;
+            }
+            let of_pass = self.faults.split_off(before);
+            let worked_out = self.evaluate_lengths(&thir, parsed, hir, &mut said);
+            if worked_out > 0 {
+                continue;
+            }
+            // none can be: each needs itself, unless a fault of the crate is in the way
+            let faulty = of_pass.iter().any(|fault| fault.mode() == FaultMode::Error);
+            if !faulty
+                && said.is_empty()
+                && let Some(body) = pending.first().and_then(|length| hir.body(*length))
+            {
+                let chain = "an array length is needed to work it out".into();
+                let kind = ConstFaultKind::ConstCycle { chain };
+                said.push(ConstFault::new_error(kind, body.span()).into());
+            }
+            self.lengths
+                .extend(pending.into_iter().map(|length| (length, None)));
+        }
+    }
+
+    /// Works out the lengths of `thir` that are not known and can be. Gives how many that was. One that fails
+    /// in a pass where others were worked out is tried again, since it may need one of those; what fails in a
+    /// pass where none was is said, and has no number.
+    fn evaluate_lengths(
+        &mut self,
+        thir: &Thir,
+        parsed: &ParsedCrate,
+        hir: &hir::Hir,
+        faults: &mut Vec<CompileFault>,
+    ) -> usize {
+        let (mut mir, _) = builder::lower_crate(thir);
+        let mut entries = Vec::new();
+        for (position, (length, source)) in thir.lengths().enumerate() {
+            if self.lengths.contains_key(&length) {
+                continue;
+            }
+            let Some(body) = builder::lower_length(thir, &mut mir, source) else {
+                continue;
+            };
+            // bodies of its own, at positions no default value has
+            let position = usize::MAX - position;
+            mir.insert_default(length.owner(), position, body);
+            entries.push((length, position));
+        }
+        borrowck::elaborate_drops(&mut mir);
+
+        let mut constants = self.constants();
+        constants.extend(constants_in(thir));
+        let mut worked_out = 0;
+        let mut failed = Vec::new();
+        for (length, position) in entries {
+            let Some(source) = hir.body(length) else {
+                continue;
+            };
+            let evaluated = Evaluated {
+                def: length.owner(),
+                name: "[..]".into(),
+                value: source.span(),
+                r#type: TypeId::ERROR,
+                fuel: fuel_of(parsed, source.span()),
+            };
+            let entry = FunctionRef {
+                function: length.owner(),
+                generics: Default::default(),
+                default: Some(position),
+            };
+            let current = mono::Source { mir: &mir, thir };
+            match self.evaluate(Some(current), entry, &evaluated, &constants) {
+                Ok(Some(Value::Uint(value))) => {
+                    self.lengths.insert(length, u64::try_from(value).ok());
+                    worked_out += 1;
+                }
+                Ok(_) => (),
+                Err(Stopped::Fault(fault)) => failed.push((length, Some(fault))),
+                // a function it calls has no body yet: it may have one the next time
+                Err(Stopped::Run(error, _)) if matches!(error.error, RunError::NoBody(_)) => {}
+                // only constants can be in a circle, which is said for them
+                Err(Stopped::Run(error, _)) if error.error == RunError::ConstCycle => {
+                    failed.push((length, None));
+                }
+                Err(Stopped::Run(error, message)) => {
+                    let uses = HashMap::new();
+                    let fault = self.failed(&evaluated, &constants, &uses, error, message);
+                    // without a fault when another constant or an earlier fault says it
+                    failed.push((length, fault.map(|(fault, _)| fault)));
+                }
+            }
+        }
+        if worked_out > 0 {
+            return worked_out;
+        }
+        let settled = failed.len();
+        for (length, fault) in failed {
+            self.lengths.insert(length, None);
+            faults.extend(fault);
+        }
+        settled
+    }
+
+    /// The constants of the compiled crates.
+    fn constants(&self) -> HashSet<DefId> {
+        self.data
+            .values()
+            .flat_map(|data| constants_in(&data.thir))
+            .collect()
+    }
     /// Works out the constants of `krate`, which has its data, and says what went wrong.
     pub(crate) fn evaluate_constants(&mut self, krate: CrateId) -> Vec<CompileFault> {
-        let constants: HashSet<DefId> = self
-            .data
-            .values()
-            .flat_map(|data| data.thir.items())
-            .filter(|(_, item)| matches!(item, Item::Global(_)))
-            .map(|(def, _)| def)
-            .collect();
+        let constants = self.constants();
         let uses = self.uses_of(krate, &constants);
         let mut faults = Vec::new();
         let mut in_a_cycle = HashSet::new();
@@ -54,7 +178,8 @@ impl Compiler {
             if in_a_cycle.contains(&evaluated.def) {
                 continue;
             }
-            match self.evaluate(&evaluated, &constants) {
+            let entry = FunctionRef::plain(evaluated.def);
+            match self.evaluate(None, entry, &evaluated, &constants) {
                 Ok(None) => (),
                 Ok(Some(value)) => self.fold(krate, &evaluated, value),
                 Err(Stopped::Fault(fault)) => faults.push(fault),
@@ -82,11 +207,13 @@ impl Compiler {
                     return None;
                 };
                 let body = data.mir.body(def)?;
+                let item = data.hir.item(def)?.span;
                 Some(Evaluated {
                     def,
-                    item: data.hir.item(def)?.span,
+                    name: self.definition_name(def),
                     value: body.local(body.return_local()).span,
                     r#type,
+                    fuel: fuel_of(&data.parsed, item),
                 })
             })
             .collect()
@@ -114,8 +241,11 @@ impl Compiler {
         uses
     }
 
+    /// Runs `entry`, which is in a compiled crate or in `current`.
     fn evaluate(
         &self,
+        current: Option<mono::Source<'_>>,
+        entry: FunctionRef,
         evaluated: &Evaluated,
         constants: &HashSet<DefId>,
     ) -> Result<Option<Value>, Stopped> {
@@ -126,11 +256,12 @@ impl Compiler {
                 mir: &data.mir,
                 thir: &data.thir,
             })
+            .chain(current)
             .collect();
         let program = mono::monomorphize(
             &sources,
             &self.crates,
-            evaluated.def,
+            entry,
             None,
             self.pointer_types(),
             self.drop_trait(),
@@ -146,7 +277,7 @@ impl Compiler {
             program: &program,
             layouts: &layouts,
             target: self.target,
-            step_limit: self.fuel_of(evaluated),
+            step_limit: evaluated.fuel,
         };
         let limits = ConstLimits {
             constants,
@@ -162,26 +293,6 @@ impl Compiler {
         }
     }
 
-    /// `#![constFuel(n)]` of the file that declares the constant, or the default.
-    fn fuel_of(&self, evaluated: &Evaluated) -> u64 {
-        let files = self
-            .data
-            .get(evaluated.def.krate())
-            .into_iter()
-            .flat_map(|data| &data.parsed.files);
-        files
-            .filter(|file| file.id == evaluated.item.path)
-            .flat_map(|file| file.file.attributes.iter())
-            .filter(|attribute| &*attribute.name == "constFuel")
-            .filter_map(|attribute| attribute.arguments.as_ref())
-            .find_map(|arguments| match &arguments.first()?.kind {
-                AttributeTokenKind::Literal(Literal::Int(fuel)) => u64::try_from(*fuel).ok(),
-                AttributeTokenKind::Literal(Literal::Uint(fuel)) => u64::try_from(*fuel).ok(),
-                _ => None,
-            })
-            .unwrap_or(FUEL)
-    }
-
     /// The fault of a run that did not end with a value, and the constants of the circle when it is one.
     /// `None` when another constant or an earlier fault says it.
     fn failed(
@@ -193,7 +304,7 @@ impl Compiler {
         message: Box<str>,
     ) -> Option<(CompileFault, Vec<DefId>)> {
         let ConstError { error, calls } = error;
-        let name = self.definition_name(evaluated.def);
+        let name = evaluated.name.clone();
         let chain = || self.chain(&calls);
         // what goes wrong inside another constant is that one's to say
         let innermost = calls.iter().rev().find(|def| constants.contains(def));
@@ -204,7 +315,7 @@ impl Compiler {
             RunError::ConstCycle => ConstFaultKind::ConstCycle { chain: chain() },
             RunError::StepLimit => ConstFaultKind::ConstFuelExhausted {
                 name,
-                limit: self.fuel_of(evaluated),
+                limit: evaluated.fuel,
                 chain: chain(),
             },
             RunError::StackOverflow => ConstFaultKind::ConstDepth { name, limit: DEPTH },
@@ -293,6 +404,29 @@ impl Compiler {
         });
         data.mir.insert_body(evaluated.def, body);
     }
+}
+
+fn constants_in(thir: &Thir) -> impl Iterator<Item = DefId> {
+    thir.items()
+        .filter(|(_, item)| matches!(item, Item::Global(_)))
+        .map(|(def, _)| def)
+}
+
+/// `#![constFuel(n)]` of the file that `span` is in, or the default.
+fn fuel_of(parsed: &ParsedCrate, span: Span) -> u64 {
+    parsed
+        .files
+        .iter()
+        .filter(|file| file.id == span.path)
+        .flat_map(|file| file.file.attributes.iter())
+        .filter(|attribute| &*attribute.name == "constFuel")
+        .filter_map(|attribute| attribute.arguments.as_ref())
+        .find_map(|arguments| match &arguments.first()?.kind {
+            AttributeTokenKind::Literal(Literal::Int(fuel)) => u64::try_from(*fuel).ok(),
+            AttributeTokenKind::Literal(Literal::Uint(fuel)) => u64::try_from(*fuel).ok(),
+            _ => None,
+        })
+        .unwrap_or(FUEL)
 }
 
 /// Why a constant has no value.

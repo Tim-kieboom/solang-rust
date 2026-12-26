@@ -318,6 +318,7 @@ version = "0.0.1"
 dependencies = [
  "ast",
  "collect",
+ "hir",
  "resolve",
  "utils",
  "vocab",

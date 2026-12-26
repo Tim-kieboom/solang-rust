@@ -1,8 +1,8 @@
-use ast::{GenericTypeKind, TypeNode, TypeNodeKind};
+use ast::{ArrayKind, GenericTypeKind, TypeNode, TypeNodeKind};
 use collect::{DefId, DefKind, Namespace};
 use hir::{
-    AssociatedTypeBinding, FunctionTraitKind, NamedTypeField, Path, Resolution, TailSegment, Type,
-    TypeKind,
+    AssociatedTypeBinding, BodyKind, FunctionTraitKind, NamedTypeField, Path, Resolution,
+    TailSegment, Type, TypeKind,
 };
 use resolve::{PathRoot, RawPath, Res, Slot};
 use utils::{
@@ -75,6 +75,12 @@ impl Lowerer<'_, '_> {
                 element,
             } => TypeKind::Array {
                 kind: *kind,
+                length: match kind {
+                    ArrayKind::Computed(length) => {
+                        Some(self.standalone_body(BodyKind::Compile, *length, &[], span))
+                    }
+                    _ => None,
+                },
                 lifetime: lifetime.clone(),
                 element: Box::new(self.lower_type(element)),
             },

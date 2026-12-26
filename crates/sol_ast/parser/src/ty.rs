@@ -494,7 +494,19 @@ fn tuple_item<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
     Ok(TupleItem::Named(TupleField { name, ty }))
 }
 
-/// `[3]T`, `[_]T`, `[..]T`, `[]T`, `[&]T`, `[&mut]T`, `[dyn]T`
+/// Whether the length of an array can start with `kind`: a name, a number or a group.
+fn starts_length(kind: &TokenKind) -> bool {
+    matches!(
+        kind,
+        TokenKind::Ident(_)
+            | TokenKind::InternalType(_)
+            | TokenKind::Literal(_)
+            | TokenKind::Keyword(Keyword::Crate | Keyword::Extern)
+            | TokenKind::Symbol(Symbol::RoundOpen | Symbol::Sub | Symbol::Not)
+    )
+}
+
+/// `[3]T`, `[N * 2]T`, `[_]T`, `[..]T`, `[]T`, `[&]T`, `[&mut]T`, `[dyn]T`
 fn array<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
     parser: &mut P,
 ) -> AbortResult<TypeNodeKind> {
@@ -502,7 +514,10 @@ fn array<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
     let mut lifetime = None;
     let kind = match parser.cursor().kind().clone() {
         TokenKind::Symbol(Symbol::SquareClose) => ArrayKind::NoLen,
-        TokenKind::Literal(Literal::Uint(len)) => {
+        // a number that is all there is between the brackets
+        TokenKind::Literal(Literal::Uint(len))
+            if parser.cursor().nth(1).kind == TokenKind::Symbol(Symbol::SquareClose) =>
+        {
             let Ok(len) = u64::try_from(len) else {
                 return Err(fault_here(parser.cursor(), FaultKind::LiteralOutOfRange));
             };
@@ -530,6 +545,7 @@ fn array<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
                 ArrayKind::RefSlice
             }
         }
+        kind if starts_length(&kind) => ArrayKind::Computed(parser.array_length()?),
         _ => {
             return Err(fault_here(parser.cursor(), FaultKind::ExpectedArrayLength));
         }

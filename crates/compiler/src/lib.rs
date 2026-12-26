@@ -48,6 +48,8 @@ pub struct Compiler {
     faults: Vec<CompileFault>,
     factory: SharedStrFactory,
     crates: Crates,
+    /// the lengths of array types that are written as expressions, of every compiled crate
+    lengths: typeck::ArrayLengths,
     /// What the stages made of each compiled crate, `std` included.
     data: VecMap<CrateId, CrateData>,
 }
@@ -116,6 +118,7 @@ impl Compiler {
             ast_context: AstContext::new(),
             factory: SharedStrFactory::new(),
             crates: Crates::new(),
+            lengths: Default::default(),
             data: VecMap::new(),
         }
     }
@@ -228,7 +231,7 @@ impl Compiler {
         let program = match mono::monomorphize(
             &sources,
             &self.crates,
-            main,
+            mir::FunctionRef::plain(main),
             self.report_of(krate),
             self.pointer_types(),
             self.drop_trait(),
@@ -308,7 +311,7 @@ impl Compiler {
         // a `main` that a fault kept from being read is not missed as well
         let readable = self.error_count() == before;
         let reported = self.error_count();
-        let thir = self.type_check(krate, &hir, &attached);
+        let thir = self.type_check_with_lengths(krate, &parsed, &hir, &attached);
         // what a line that does not parse would have declared is not missed after it
         let items = per_body::Items::of(&hir);
         let later = self.faults.split_off(read);
@@ -588,6 +591,7 @@ impl Compiler {
                     self.data.get(asked).map(CrateData::hir)
                 }
             },
+            &self.lengths,
         );
         self.faults
             .extend(faults.into_iter().map(CompileFault::from));

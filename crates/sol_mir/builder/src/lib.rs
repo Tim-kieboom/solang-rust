@@ -58,6 +58,15 @@ pub fn lower_crate(thir: &Thir) -> (Mir, Vec<BuildFault>) {
     (mir, faults)
 }
 
+/// The body of the length of an array type, which takes nothing as a constant does. `None` when it cannot be
+/// built: something it calls may not be typed yet.
+pub fn lower_length(thir: &Thir, mir: &mut Mir, source: &thir::Body) -> Option<mir::Body> {
+    let r#type = source.expression(source.value()?).r#type;
+    body::lower(thir, mir, &constant_signature(r#type), source)
+        .ok()
+        .flatten()
+}
+
 /// A constant as a function: it takes nothing and gives its value.
 fn constant_signature(r#type: TypeId) -> Signature {
     let mut names = SharedStrFactory::default();

@@ -77,6 +77,10 @@ pub struct Program<'a> {
 /// The name of the crate that may implement any trait for any type, and binds the operators.
 const STANDARD_CRATE: &str = "std";
 
+/// The lengths of array types that were worked out, by the body of their expression; `None` for one that
+/// cannot be, which was said where it was worked out. What is not here is put in the THIR to be worked out.
+pub type ArrayLengths = HashMap<hir::BodyId, Option<u64>>;
+
 /// Types every item of `krate` for `target`. `hir_of` gives the HIR of a crate: this one, and the ones it uses, which are
 /// read only as far as this crate asks.
 pub fn check_crate<'a>(
@@ -85,6 +89,7 @@ pub fn check_crate<'a>(
     language: LanguageItems,
     program: Program<'a>,
     hir_of: impl Fn(CrateId) -> Option<&'a Hir>,
+    lengths: &'a ArrayLengths,
 ) -> (Thir, Vec<TypeFault>) {
     let thir = Thir::new(krate);
     let Some(hir) = hir_of(krate) else {
@@ -106,6 +111,8 @@ pub fn check_crate<'a>(
         thir,
         signatures: HashMap::new(),
         global_types: HashMap::new(),
+        lengths,
+        typed_lengths: HashMap::new(),
         typing: Vec::new(),
         cycles: Vec::new(),
         structures: HashMap::new(),
@@ -142,6 +149,9 @@ where
     signatures: HashMap<DefId, Option<thir::Signature>>,
     /// the types of the constants that are used
     global_types: HashMap<DefId, TypeId>,
+    lengths: &'a ArrayLengths,
+    /// the lengths that were typed: whether without a fault
+    typed_lengths: HashMap<hir::BodyId, bool>,
     /// the constants whose values are being typed, the outermost first
     typing: Vec<DefId>,
     /// the constants whose types need each other

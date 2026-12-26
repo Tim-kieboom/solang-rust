@@ -93,6 +93,7 @@ where
                 kind,
                 lifetime,
                 element,
+                ..
             } => {
                 if matches!(kind, ArrayKind::RefSlice | ArrayKind::MutRefSlice) {
                     self.lifetime(lifetime.as_ref(), elided, into);
@@ -179,6 +180,7 @@ where
                 kind: kind @ (ArrayKind::RefSlice | ArrayKind::MutRefSlice),
                 lifetime,
                 element,
+                ..
             } => {
                 let mut outer = Vec::new();
                 self.lifetime(lifetime.as_ref(), None, &mut outer);

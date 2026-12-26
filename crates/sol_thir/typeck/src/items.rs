@@ -300,6 +300,52 @@ where
         r#type
     }
 
+    /// The value of the length written as the body `length`, when it has been worked out. The body is typed
+    /// the first time, as `const` code that gives a `uint`.
+    pub(crate) fn array_length(&mut self, length: hir::BodyId) -> Option<u64> {
+        if length.owner().krate() == self.thir.krate() && !self.typed_lengths.contains_key(&length)
+        {
+            // false while it is typed, so that a type in it that needs it again ends here
+            self.typed_lengths.insert(length, false);
+            let typed = self.type_length(length);
+            self.typed_lengths.insert(length, typed);
+        }
+        self.lengths.get(&length).copied().flatten()
+    }
+
+    /// Whether the length could be typed, so that it can be worked out.
+    fn type_length(&mut self, length: hir::BodyId) -> bool {
+        let Some(source) = self.body_of(length) else {
+            return false;
+        };
+        let reported = self.faults.len();
+        let context = Context {
+            def: length.owner(),
+            receiver: None,
+            this: None,
+            parameters: Vec::new(),
+            lifetimes: Vec::new(),
+            expected: Some(self.thir.intern(Type::Primitive(InternalType::Uint))),
+            safety: Safety::Safe,
+        };
+        let body = self.with_parameters(Vec::new(), |checker| {
+            let bounds = std::mem::take(&mut checker.bounds);
+            let (body, _) = checker.check_body(source, context);
+            checker.check_const_calls(&body);
+            checker.bounds = bounds;
+            body
+        });
+        // what names nothing was said by the stage before this one
+        let unknown = body
+            .expressions()
+            .any(|expression| expression.r#type == TypeId::ERROR);
+        if unknown || self.faults.len() > reported {
+            return false;
+        }
+        self.thir.insert_length(length, body);
+        true
+    }
+
     /// `ConstCycle` for the constants whose types need each other, once for each circle of them.
     pub(crate) fn report_cycles(&mut self) {
         let mut said = HashSet::new();

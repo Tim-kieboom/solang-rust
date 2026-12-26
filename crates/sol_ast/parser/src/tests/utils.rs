@@ -458,12 +458,15 @@ pub fn show_type(ty: &TypeNode) -> String {
             kind,
             lifetime,
             element,
+            ..
         } => {
             let lifetime = lifetime.as_ref().map_or(String::new(), |lifetime| {
                 format!("'{}", lifetime.name.as_str())
             });
             let kind = match kind {
                 ArrayKind::Fixed(length) => length.to_string(),
+                // the expression needs the arena
+                ArrayKind::Computed(_) => "?".to_string(),
                 ArrayKind::Inferred => "_".to_string(),
                 ArrayKind::NoLen => String::new(),
                 ArrayKind::RefSlice => format!("&{lifetime}"),
@@ -762,6 +765,10 @@ impl<'src, 'a> HasCursor<'src, 'a> for Host<'src, 'a> {
 
     fn depth(&mut self) -> &mut Depth {
         &mut self.depth
+    }
+
+    fn array_length(&mut self) -> AbortResult<ExpressionId> {
+        expression(self)
     }
 }
 

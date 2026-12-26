@@ -19,6 +19,13 @@ pub(crate) trait HasCursor<'source, 'sinks> {
     /// The recursion guard of this parse.
     fn depth(&mut self) -> &mut Depth;
 
+    /// The expression that is the length of an array type. A host that parses no expressions has none.
+    fn array_length(&mut self) -> AbortResult<ast::ExpressionId> {
+        let span = self.cursor().span();
+        let kind = FaultKind::ExpectedArrayLength;
+        Err(self.cursor().faults_mut().error(kind, span))
+    }
+
     /// The language of the file: gol adds a few forms to sol's syntax.
     fn language(&self) -> ast::Language {
         ast::Language::Sol

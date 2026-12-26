@@ -50,6 +50,8 @@ pub enum TypeKind {
     NamedTuple(Arr<NamedTypeField>),
     Array {
         kind: ArrayKind,
+        /// the body of the length of an [`ArrayKind::Computed`] one
+        length: Option<crate::BodyId>,
         lifetime: Option<Lifetime>,
         element: Box<Type>,
     },

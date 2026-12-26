@@ -88,6 +88,7 @@ fn mutably_borrows_itself(written: &Type, own: &impl Fn(Option<&Lifetime>) -> bo
             kind: ArrayKind::MutRefSlice,
             lifetime,
             element,
+            ..
         } => Some((lifetime, element)),
         _ => None,
     };

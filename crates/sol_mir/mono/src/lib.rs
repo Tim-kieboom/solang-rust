@@ -145,12 +145,11 @@ pub struct Report {
 pub fn monomorphize(
     sources: &[Source<'_>],
     crates: &Crates,
-    entry: DefId,
+    entry: FunctionRef,
     report: Option<Report>,
     pointers: Vec<DefId>,
     drop_trait: Option<DefId>,
 ) -> Result<Program, MonoFault> {
-    let entry = FunctionRef::plain(entry);
     let mut builder = Builder {
         sources,
         crates,

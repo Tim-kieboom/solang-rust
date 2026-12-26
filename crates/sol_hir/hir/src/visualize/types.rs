@@ -99,10 +99,18 @@ impl Visualizer<'_> {
             }
             TypeKind::Array {
                 kind,
+                length,
                 lifetime,
                 element,
             } => {
-                self.array_kind(*kind, lifetime.as_ref());
+                match length {
+                    Some(length) => {
+                        self.write("[");
+                        self.inline_body(*length);
+                        self.write("]");
+                    }
+                    None => self.array_kind(*kind, lifetime.as_ref()),
+                }
                 self.ty(element);
             }
             TypeKind::Infer => self.write("_"),
@@ -146,6 +154,8 @@ impl Visualizer<'_> {
         self.write("[");
         match kind {
             ArrayKind::Fixed(length) => self.write(&length.to_string()),
+            // written with its body
+            ArrayKind::Computed(_) => (),
             ArrayKind::Inferred => self.write("_"),
             ArrayKind::NoLen => (),
             ArrayKind::RefSlice | ArrayKind::MutRefSlice => {

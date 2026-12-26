@@ -138,6 +138,11 @@ impl Visualize<Visualizer<'_>> for TypeNode {
             } => {
                 match kind {
                     ArrayKind::Fixed(len) => v.write(&format!("[{len}]")),
+                    ArrayKind::Computed(length) => {
+                        v.write("[");
+                        v.expression(*length);
+                        v.write("]");
+                    }
                     ArrayKind::Inferred => v.write("[_]"),
                     ArrayKind::NoLen => v.write("[]"),
                     ArrayKind::RefSlice | ArrayKind::MutRefSlice => {

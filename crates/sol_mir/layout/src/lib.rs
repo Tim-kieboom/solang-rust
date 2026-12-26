@@ -221,7 +221,7 @@ impl<'a> Layouts<'a> {
             // a pointer, a length and a capacity
             ArrayKind::Dynamic => Ok(self.words(3)),
             ArrayKind::Unsized => Err(LayoutError::Unsized),
-            ArrayKind::Inferred => Err(LayoutError::Unsupported),
+            ArrayKind::Inferred | ArrayKind::Computed(_) => Err(LayoutError::Unsupported),
         }
     }
 

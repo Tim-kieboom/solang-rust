@@ -317,6 +317,8 @@ pub fn write_name(writer: &mut Writer, crates: &Crates, def: DefId) {
 fn write_array_kind(writer: &mut Writer, kind: ArrayKind) {
     match kind {
         ArrayKind::Fixed(length) => writer.write_fmt(format_args!("[{length}]")),
+        // no type holds one: typeck has the number
+        ArrayKind::Computed(_) => writer.write("[?]"),
         ArrayKind::Inferred => writer.write("[_]"),
         ArrayKind::NoLen => writer.write("[]"),
         ArrayKind::RefSlice => writer.write("[&]"),

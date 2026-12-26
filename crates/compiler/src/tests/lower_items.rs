@@ -154,3 +154,8 @@ fn a_type_of_this_keeps_the_rest_of_its_path_for_typeck() {
         &["next(&mut this) ?This.Item"],
     );
 }
+
+#[test]
+fn a_computed_array_length_is_printed_with_its_expression() {
+    assert_prints("const N uint := 2\nstruct S(buf [N * 2]u8)", &["[N * 2]u8"]);
+}

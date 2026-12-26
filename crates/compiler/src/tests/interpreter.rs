@@ -56,7 +56,7 @@ pub(super) fn run_f(
     let program = mono::monomorphize(
         &sources,
         compiler.crates(),
-        function,
+        mir::FunctionRef::plain(function),
         None,
         compiler.pointer_types(),
         compiler.drop_trait(),

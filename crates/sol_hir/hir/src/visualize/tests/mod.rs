@@ -290,6 +290,7 @@ fn types_print_in_sol_syntax() {
     printer.write(" ");
     printer.ty(&Type::new(
         TypeKind::Array {
+            length: None,
             kind: ast::ArrayKind::Dynamic,
             lifetime: None,
             element: Box::new(int()),

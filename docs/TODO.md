@@ -239,9 +239,12 @@ Error[BorrowConflict] at src/main.sol:4:5 - 15:
 
 How it works is in the pipeline plan (the DECIDED points on templates, inference and `const` expansion); what the language says is
 GRAMMAR 2.5, 5.13, 5.14 and 5.29. One commit per step, each usable on its own. Today a `const` in a body works, a package constant
-may be any `const` expression, and `[N]T` and `const if` do not parse.
+and an array length may be any `const` expression, and `const if` does not parse.
 
-- [ ] **3. Constants in types:** `[N]T` and any constant expression as a length, in the parser and typeck.
+- What step 3 left: const generics (`<const N uint>`) do not parse, so `[N]T` only takes a constant; `[_]T` in a
+  signature and array literals are not built, so no fixed array can be made yet; a type whose length needs the size of
+  that type (`struct S(a [sizeOf<S>()]u8)`) is said as `NotYetSupported`, not `ConstCycle`; the type-checked crate is
+  typed again for every round of lengths that need each other.
 - [ ] **4. Associated constants:** of an impl, a trait and a method block, also as `T.MAX` of a type parameter. Check first how
   far they are built. `ZeroLimit` for a `limit` that is a constant zero.
 - [ ] **5. `const if`, `const for`, `const match`, `const { }`:** in the parser; expanded by typeck, so a template is checked per
@@ -282,6 +285,10 @@ may be any `const` expression, and `[N]T` and `const if` do not parse.
 
 ## Design questions found while implementing
 
+- GRAMMAR's `array_type` is `'[' INT ']' type`, and only a const generic is shown as a name there (`[N]u8`). May a
+  length be any `const` expression (`[SIZE * 2]u8`)? The compiler takes one, of type `uint`.
+- `const N := 4` is an `int` (5.24), so `[N]u8` is `MismatchedTypes` and needs `const N uint := 4`. Should an untyped
+  integer constant take the type of its use?
 - May an associated type leave a lifetime out, as in `type Item := &T` for `get(&this) This.Item => &this.value`? Rust says no. The
   compiler reads it as if the method wrote `&T`, so it borrows from `this`.
 - 3.1 says what `MutBorrowsView` is for a view with one lifetime. Is `&'a mut Pair&['a, 'b]` in a type with several a fault too? It is

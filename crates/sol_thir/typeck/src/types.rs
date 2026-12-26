@@ -65,6 +65,20 @@ where
                 };
                 Type::Reference { mutable, inner }
             }
+            TypeKind::Array {
+                length: Some(length),
+                element,
+                ..
+            } => {
+                let element = self.lower_type(element, this);
+                let Some(length) = self.array_length(*length) else {
+                    return TypeId::ERROR;
+                };
+                Type::Array {
+                    kind: ArrayKind::Fixed(length),
+                    element,
+                }
+            }
             TypeKind::Array { kind, element, .. } => {
                 let element = self.lower_type(element, this);
                 match (kind, self.language.dyn_array) {

@@ -1,5 +1,6 @@
 //! The type of each item, and the [`Thir`] of a crate.
 
+use hir::BodyId;
 use std::collections::BTreeMap;
 
 use ast::{AliasKind, CrateId, Mutable, Safety};
@@ -161,6 +162,8 @@ pub struct Thir {
     foreign: BTreeMap<DefId, Item>,
     /// the typed body of a function or the initializer of a constant, by the item
     bodies: BTreeMap<DefId, Body>,
+    /// the typed lengths of array types that are written as expressions
+    lengths: Vec<(BodyId, Body)>,
     /// the typed default values, by the function or struct and the position of the parameter or field
     defaults: BTreeMap<(DefId, usize), Body>,
     implementations: Vec<Implementation>,
@@ -175,6 +178,7 @@ impl Thir {
             items: BTreeMap::new(),
             foreign: BTreeMap::new(),
             bodies: BTreeMap::new(),
+            lengths: Vec::new(),
             defaults: BTreeMap::new(),
             implementations: Vec::new(),
             main_error: None,
@@ -241,6 +245,14 @@ impl Thir {
 
     pub fn insert_implementation(&mut self, implementation: Implementation) {
         self.implementations.push(implementation);
+    }
+
+    pub fn insert_length(&mut self, length: BodyId, body: Body) {
+        self.lengths.push((length, body));
+    }
+
+    pub fn lengths(&self) -> impl Iterator<Item = (BodyId, &Body)> {
+        self.lengths.iter().map(|(length, body)| (*length, body))
     }
 
     pub fn implementations(&self) -> &[Implementation] {

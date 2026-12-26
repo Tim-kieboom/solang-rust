@@ -438,8 +438,20 @@ fn skip_view(cursor: &mut FaultCursor, i: usize) -> usize {
 /// `<T: Display + Clone>`).
 fn scan_angle(cursor: &mut FaultCursor, open: usize, bounds: bool) -> Option<usize> {
     let mut depth = 0usize;
+    // the tokens before this one are inside the brackets of an array length, which is an expression
+    let mut after_length = open;
     // ends at the first token that is not type-like, at the latest at `EndFile`
     for i in open.. {
+        if i < after_length {
+            continue;
+        }
+        if i > open
+            && is_symbol(cursor, i, Symbol::SquareOpen)
+            && let Some(after) = after_array_prefix(cursor, i)
+        {
+            after_length = after;
+            continue;
+        }
         match &cursor.nth(i).kind {
             TokenKind::Symbol(Symbol::Lesser) => depth += 1,
             TokenKind::Symbol(Symbol::Greater) => {
@@ -480,6 +492,32 @@ fn scan_angle(cursor: &mut FaultCursor, open: usize, bounds: bool) -> Option<usi
     }
 
     None
+}
+
+/// The token after the `[..]` at `i`, when it is the prefix of an array type: it stands where a type may
+/// and a type follows it.
+fn after_array_prefix(cursor: &mut FaultCursor, i: usize) -> Option<usize> {
+    let before = matches!(
+        cursor.nth(i - 1).kind,
+        TokenKind::Lifetime(_)
+            | TokenKind::Keyword(Keyword::Mut)
+            | TokenKind::Symbol(
+                Symbol::Lesser
+                    | Symbol::Comma
+                    | Symbol::And
+                    | Symbol::LogicalAnd
+                    | Symbol::Mul
+                    | Symbol::Pow
+                    | Symbol::Question
+                    | Symbol::SquareClose
+            )
+    );
+    if !before {
+        return None;
+    }
+    let after = cursor.matching_close_from(i)? + 1;
+    let next = cursor.nth(after).kind.clone();
+    starts_type(&next).then_some(after)
 }
 
 fn is_symbol(cursor: &mut FaultCursor, i: usize, symbol: Symbol) -> bool {
