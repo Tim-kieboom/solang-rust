@@ -67,6 +67,7 @@ fn assign(place: Place, value: Rvalue) -> Statement {
     Statement {
         kind: StatementKind::Assign { place, value },
         span: Span::new_error(),
+        written: Span::new_error(),
     }
 }
 

@@ -471,7 +471,7 @@ impl Walk<'_> {
                 unwind,
             } => {
                 self.live = before.clone();
-                self.arguments(arguments, after, span);
+                self.arguments(id, arguments, after, span);
                 next.extend(unwound(*unwind, &self.holds));
                 let given = self.given_back(function.function, arguments);
                 self.required_static(function.function, arguments, span);
@@ -518,7 +518,7 @@ impl Walk<'_> {
             StatementKind::Assign { place, value } => {
                 let loans = self.rvalue(at, place, value, span);
                 self.live = after.clone();
-                self.written(place, loans, span);
+                self.written(place, loans, statement.written);
             }
             StatementKind::StorageLive(local) => {
                 self.holds.remove(&local.index());
@@ -767,8 +767,12 @@ impl Walk<'_> {
 
     /// The arguments are read, and then the `&mut`s among them start to be used. A reference that only was
     /// needed to read an argument is done with by then, as in `xs.push(xs[0])`.
-    fn arguments(&mut self, arguments: &[Operand], after: &Live, span: Span) {
-        arguments.iter().for_each(|it| self.operand(it, span));
+    fn arguments(&mut self, block: BlockId, arguments: &[Operand], after: &Live, span: Span) {
+        let body = self.body;
+        let at = |position| body.argument_span(block, position).unwrap_or(span);
+        for (position, argument) in arguments.iter().enumerate() {
+            self.operand(argument, at(position));
+        }
         self.live = after.clone();
         for argument in arguments {
             if let Operand::Copy(place) | Operand::Move(place) = argument
@@ -777,7 +781,8 @@ impl Walk<'_> {
                 self.live.insert(place.local.index());
             }
         }
-        for argument in arguments {
+        for (position, argument) in arguments.iter().enumerate() {
+            let span = at(position);
             let (Operand::Copy(place) | Operand::Move(place)) = argument else {
                 continue;
             };

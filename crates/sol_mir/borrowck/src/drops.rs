@@ -136,6 +136,7 @@ fn keep_flags(body: &mut Body, flags: &[Flag], bool: TypeId) {
             })),
         },
         span,
+        written: span,
     };
     let blocks: Vec<_> = body.blocks().map(|(id, _)| id).collect();
     for (position, &id) in blocks.iter().enumerate() {

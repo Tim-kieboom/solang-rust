@@ -49,6 +49,7 @@ impl Cursor<'_> {
         let statement = Statement {
             kind: StatementKind::Assign { place, value },
             span: self.span,
+            written: self.span,
         };
         self.body.block_mut(self.block).statements.push(statement);
     }

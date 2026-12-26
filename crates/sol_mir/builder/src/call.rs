@@ -159,6 +159,7 @@ impl Builder<'_> {
             Type::Primitive(InternalType::Never)
         );
 
+        let receiver_value = receiver;
         let mut values: Vec<_> = receiver.into_iter().collect();
         values.extend(arguments.iter().map(|argument| argument.value));
         let mut operands = self.operands(&values)?.into_iter();
@@ -198,7 +199,9 @@ impl Builder<'_> {
             };
             parameters.push(value);
         }
+        let spans = self.argument_spans(receiver_value, arguments, parameters.len(), span);
         let passed: Vec<_> = receiver.into_iter().chain(parameters).collect();
+        self.body.set_argument_spans(self.block, spans);
 
         // a function that never returns has no block to go on in
         let next = (!never).then(|| self.body.alloc_block());
@@ -214,6 +217,25 @@ impl Builder<'_> {
         );
         self.block = next.ok_or(Stop::Diverged)?;
         Ok(())
+    }
+
+    /// Where each operand of a call is written: the receiver, then the parameters in their order. A default is
+    /// written nowhere here, so it is marked as the call.
+    fn argument_spans(
+        &self,
+        receiver: Option<ExpressionId>,
+        arguments: &[Argument],
+        parameters: usize,
+        call: Span,
+    ) -> Vec<Span> {
+        let written = |value| self.source.expression(value).span;
+        let given = (0..parameters).map(|position| {
+            arguments
+                .iter()
+                .find(|argument| argument.index == position)
+                .map_or(call, |argument| written(argument.value))
+        });
+        receiver.map(written).into_iter().chain(given).collect()
     }
 
     /// Calls the default value at `position` of `function`, which gets its type parameters from the call, in

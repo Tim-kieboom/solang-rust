@@ -203,8 +203,19 @@ impl<'a> Builder<'a> {
         self.push(StatementKind::Assign { place, value }, span);
     }
 
+    /// Says where the place that the last statement writes is named.
+    fn written_at(&mut self, span: Span) {
+        if let Some(statement) = self.body.block_mut(self.block).statements.last_mut() {
+            statement.written = span;
+        }
+    }
+
     fn push(&mut self, kind: StatementKind, span: Span) {
-        let statement = Statement { kind, span };
+        let statement = Statement {
+            kind,
+            span,
+            written: span,
+        };
         self.body.block_mut(self.block).statements.push(statement);
     }
 
@@ -692,6 +703,7 @@ impl<'a> Builder<'a> {
     /// `left = right`: the value first, then the place, then one write.
     fn assignment(&mut self, left: ExpressionId, right: ExpressionId, span: Span) -> Lowered<()> {
         let r#type = self.checked(left)?.r#type;
+        let named = self.source.expression(left).span;
         // what a pointer points at may hold nothing yet, so writing there drops nothing
         if self.source.is_dropped(r#type) && !self.through_pointer(left) {
             // the value is found before the old one goes, which it may be made from
@@ -703,16 +715,20 @@ impl<'a> Builder<'a> {
             self.drop_value(place.clone(), r#type, unwind, span);
             let value = self.read(value, r#type);
             self.assign(place, Rvalue::Use(value), span);
+            self.written_at(named);
             return Ok(());
         }
         // a value that one statement writes, into a place that takes none to find, needs no temporary
         if !self.may_write(left) && !self.writes_in_steps(right) {
             let place = self.place_of(left)?;
-            return self.write_into(place, right);
+            self.write_into(place, right)?;
+            self.written_at(named);
+            return Ok(());
         }
         let value = self.operand_before(right, &[left])?;
         let place = self.place_of(left)?;
         self.assign(place, Rvalue::Use(value), span);
+        self.written_at(named);
         Ok(())
     }
 

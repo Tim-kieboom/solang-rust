@@ -225,7 +225,7 @@ impl Walk<'_> {
             match &statement.kind {
                 StatementKind::Assign { place, value } => {
                     self.rvalue(value, statement.span);
-                    self.write(place, statement.span);
+                    self.write(place, statement.written);
                 }
                 StatementKind::StorageLive(local) | StatementKind::StorageDead(local) => {
                     let all = Path::new(*local, Vec::new());
@@ -264,8 +264,9 @@ impl Walk<'_> {
                 unwind,
                 ..
             } => {
-                for argument in arguments.iter() {
-                    self.operand(argument, span);
+                for (position, argument) in arguments.iter().enumerate() {
+                    let written = self.body.argument_span(id, position);
+                    self.operand(argument, written.unwrap_or(span));
                 }
                 let unwind = self.unwound(*unwind);
                 self.write(destination, span);

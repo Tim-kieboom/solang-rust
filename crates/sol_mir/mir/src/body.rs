@@ -1,5 +1,7 @@
 //! A body: its locals and its basic blocks.
 
+use std::collections::HashMap;
+
 use ast::{BinaryOperatorKind, Mutable, UnaryOperatorKind};
 use collect::DefId;
 use thir::TypeId;
@@ -249,6 +251,8 @@ pub enum StatementKind {
 pub struct Statement {
     pub kind: StatementKind,
     pub span: Span,
+    /// where the place that is written is named, for a fault of the write
+    pub written: Span,
 }
 
 /// Where a panic goes from a terminator that can have one.
@@ -382,9 +386,20 @@ pub struct Body {
     parameters: Vec<LocalId>,
     /// the temporaries that hold the `&mut this` of a method while its arguments are evaluated
     two_phase: Vec<LocalId>,
+    /// where each argument of a call is written, by the block the call ends
+    argument_spans: HashMap<BlockId, Vec<Span>>,
 }
 
 impl Body {
+    pub fn set_argument_spans(&mut self, block: BlockId, spans: Vec<Span>) {
+        self.argument_spans.insert(block, spans);
+    }
+
+    /// Where the argument at `position` of the call that ends `block` is written, when that is known.
+    pub fn argument_span(&self, block: BlockId, position: usize) -> Option<Span> {
+        self.argument_spans.get(&block)?.get(position).copied()
+    }
+
     /// A method's `&mut this` is a `&` until the call: GRAMMAR's two-phase borrow.
     pub fn mark_two_phase(&mut self, local: LocalId) {
         self.two_phase.push(local);
@@ -454,6 +469,7 @@ impl Body {
             return_local,
             parameters: Vec::new(),
             two_phase: Vec::new(),
+            argument_spans: HashMap::new(),
         }
     }
 
