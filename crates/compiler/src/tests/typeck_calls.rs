@@ -296,7 +296,7 @@ fn what_another_package_hides_cannot_be_used() {
     let check = |body: &str, expected: &[TypeFaultTag]| {
         let main = format!("import crate.shapes.{{Point, make}}\n{body}\n");
         let (text, tags) = typed_crate(&[
-            ("<crate>/src/main.sol", &main),
+            (super::root_file(&main), &main),
             ("<crate>/src/shapes/shapes.sol", shapes),
         ]);
         assert_eq!(tags, expected, "{body}\n{text}");

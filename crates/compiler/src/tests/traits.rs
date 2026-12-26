@@ -14,7 +14,7 @@ use crate::{CompileFault, Compiler, MemoryFileSystem, Mode};
 /// The tags of every fault of `source`, of whichever stage.
 fn faults(source: &str) -> Vec<TypeFaultTag> {
     let mut file_system = MemoryFileSystem::new();
-    file_system.file("<crate>/src/main.sol", source);
+    file_system.file(super::root_file(source), source);
     let mut compiler = Compiler::new(Mode::Normal);
     compiler.load_standard().expect("std");
     compiler
@@ -189,7 +189,7 @@ fn a_method_of_a_trait_needs_the_trait_in_scope() {
     let check = |import: &str, expected: &[TypeFaultTag]| {
         let main = format!("import crate.shapes.{{{import}}}\nf(d Data) int => d.read()\n");
         let (text, tags) = typed_crate(&[
-            ("<crate>/src/main.sol", &main),
+            (super::root_file(&main), &main),
             ("<crate>/src/shapes/shapes.sol", shapes),
         ]);
         assert_eq!(tags, expected, "{import}\n{text}");

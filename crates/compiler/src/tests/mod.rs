@@ -59,3 +59,12 @@ pub(crate) fn is_not_yet_supported(fault: &crate::CompileFault) -> bool {
         crate::CompileFault::Type(fault) if fault.kind().tag() == typeck::TypeFaultTag::NotYetSupported
     )
 }
+
+/// The root file of a test crate of one file: `source` is a binary when it has a `main`, else a library
+/// (GRAMMAR 5.19).
+pub(crate) fn root_file(source: &str) -> &'static str {
+    match source.contains("main(") {
+        true => "<crate>/src/main.sol",
+        false => "<crate>/src/lib.sol",
+    }
+}

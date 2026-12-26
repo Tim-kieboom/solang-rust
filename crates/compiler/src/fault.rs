@@ -45,8 +45,12 @@ define_tagged_enum! {
         #[error("`main` takes no parameters and returns nothing")]
         BadMainSignature,
 
-        #[error("this `main` is not `pub`, so the crate has no entry point")]
+        /// A binary has a `pub main` in its root package (GRAMMAR 5.19).
+        #[error("the crate has no `pub main`, so it has no entry point")]
         MissingMain,
+
+        #[error("a library has no `pub main`: a binary has its `main` in `src/main.sol`")]
+        MainInLibrary,
 
         /// The compiler's own bookkeeping failed, for example an id that names no crate. Not a fault of the
         /// source text.

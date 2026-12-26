@@ -19,7 +19,7 @@ pub(super) fn run_for(pointer_width: PointerWidth, source: &str) -> Result<Value
         pointer_width,
         ..Target::default()
     };
-    let (compiler, krate) = compiled_for(target, &[("<crate>/src/main.sol", source)]);
+    let (compiler, krate) = compiled_for(target, &[(super::root_file(source), source)]);
     // a warning is no reason not to run
     let errors = compiler
         .faults()
@@ -382,7 +382,7 @@ fn with_standard(
     );
     standard.file("<std>/src/math/math.sol", functions);
     let mut app = MemoryFileSystem::new();
-    app.file("<crate>/src/main.sol", source);
+    app.file(super::root_file(source), source);
 
     let mut compiler = Compiler::new(Mode::Normal).with_target(target);
     compiler
@@ -580,7 +580,7 @@ fn prints(source: &str, expected: &str) {
             pointer_width: width,
             ..Target::default()
         };
-        let (compiler, krate) = compiled_for(target, &[("<crate>/src/main.sol", source)]);
+        let (compiler, krate) = compiled_for(target, &[(super::root_file(source), source)]);
         assert!(
             compiler.faults().is_empty(),
             "{:?}\n{source}",
@@ -635,7 +635,7 @@ pub main() {
 
 #[test]
 fn a_crate_without_main_has_nothing_to_run() {
-    let (compiler, krate) = compiled_for(Target::default(), &[("<crate>/src/main.sol", "f() {}")]);
+    let (compiler, krate) = compiled_for(Target::default(), &[("<crate>/src/lib.sol", "f() {}")]);
     assert!(
         compiler
             .run_main(krate, &mut Vec::new(), &mut Vec::new())
@@ -682,7 +682,7 @@ fn a_host_function_takes_only_the_pointer_it_is_declared_with() {
 fn a_program_that_is_wrong_is_rejected_by_its_fault() {
     #[track_caller]
     fn faults(source: &str) -> Vec<CompileFault> {
-        let (compiler, _) = compiled_for(Target::default(), &[("<crate>/src/main.sol", source)]);
+        let (compiler, _) = compiled_for(Target::default(), &[(super::root_file(source), source)]);
         compiler.faults().to_vec()
     }
     let found = faults("pub main() { println(missing) }");
@@ -768,8 +768,13 @@ fn main_faults(source: &str) -> Vec<DriverFaultTag> {
 }
 
 fn compiled_with_driver_faults(source: &str) -> (Compiler, CrateId) {
+    compiled_from("<crate>/src/main.sol", source)
+}
+
+/// The crate whose root file is at `path`.
+fn compiled_from(path: &str, source: &str) -> (Compiler, CrateId) {
     let mut file_system = MemoryFileSystem::new();
-    file_system.file("<crate>/src/main.sol", source);
+    file_system.file(path, source);
     let mut compiler = Compiler::new(Mode::Normal);
     compiler.load_standard().expect("std");
     let krate = compiler
@@ -792,6 +797,32 @@ fn main_takes_nothing_and_returns_nothing() {
             [DriverFaultTag::BadMainSignature],
             "{source}"
         );
+    }
+}
+
+#[test]
+fn a_binary_without_a_main_is_missing_one() {
+    assert_eq!(main_faults("f() int => 1"), [DriverFaultTag::MissingMain]);
+}
+
+#[test]
+fn a_library_has_no_main() {
+    // GRAMMAR 5.19: `pub main` belongs to a binary, a private `main` is a function like any other
+    for (source, expected) in [
+        ("pub main() {}", &[DriverFaultTag::MainInLibrary][..]),
+        ("f() int => 1", &[]),
+        ("main() {}", &[]),
+    ] {
+        let (compiler, _) = compiled_from("<crate>/src/lib.sol", source);
+        let faults: Vec<_> = compiler
+            .faults()
+            .iter()
+            .map(|fault| match fault {
+                CompileFault::Driver(fault) => fault.kind.tag(),
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(faults, expected, "{source}");
     }
 }
 

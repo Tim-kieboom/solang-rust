@@ -8,7 +8,7 @@ use crate::{CompileFault, Compiler, MemoryFileSystem, Mode};
 /// The HIR of `source` as text, and the tags of the lowering faults.
 pub(super) fn lowered(source: &str) -> (String, Vec<LowerFaultTag>) {
     let mut file_system = MemoryFileSystem::new();
-    file_system.file("<crate>/src/main.sol", source);
+    file_system.file(super::root_file(source), source);
     let mut compiler = Compiler::new(Mode::Normal);
     let krate = compiler
         .compile_crate_with("app", "<crate>", &file_system)
@@ -239,7 +239,7 @@ fn a_parameter_is_at_fault_once_however_many_defaults_see_it() {
 /// The lowering faults of a program with `std` and a package `util` beside `main.sol`.
 fn faults_beside_util(source: &str) -> Vec<LowerFaultTag> {
     let mut file_system = MemoryFileSystem::new();
-    file_system.file("<crate>/src/main.sol", source);
+    file_system.file(super::root_file(source), source);
     file_system.file("<crate>/src/util/util.sol", "pub helper() int => 1");
     let mut compiler = Compiler::new(Mode::Normal);
     compiler.load_standard().expect("std");

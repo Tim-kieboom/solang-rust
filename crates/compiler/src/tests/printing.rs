@@ -8,7 +8,7 @@ use crate::{CompileFault, Compiler, MemoryFileSystem, Mode};
 
 fn compiled(source: &str) -> (Compiler, ast::CrateId) {
     let mut file_system = MemoryFileSystem::new();
-    file_system.file("<crate>/src/main.sol", source);
+    file_system.file(super::root_file(source), source);
     let mut compiler = Compiler::new(Mode::Normal);
     compiler.load_standard().expect("std");
     let krate = compiler

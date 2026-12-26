@@ -284,10 +284,12 @@ impl Compiler {
         let def_map = self.collect(&parsed, name)?;
         let attached = self.check_crate(def_map)?;
         let hir = self.lower(krate, &parsed, &attached)?;
+        // a `main` that a fault kept from being read is not missed as well
+        let readable = self.error_count() == before;
         let reported = self.error_count();
         let thir = self.type_check(krate, &hir, &attached);
         if name != standard::STANDARD_NAME {
-            self.check_main(krate, &thir);
+            self.check_main(krate, &thir, &parsed, readable);
         }
         let (mut mir, faults) = builder::lower_crate(&thir);
         // a body with a fault of an earlier stage may stop the builder too: that is no second fault
@@ -521,29 +523,41 @@ impl Compiler {
         thir
     }
 
-    /// A `main` in the root package is the entry point: `pub`, without parameters and without a result
-    /// (GRAMMAR 5.19). `Res<none, E>` is not typed yet, so a result that typeck could not type passes.
-    fn check_main(&mut self, krate: CrateId, thir: &thir::Thir) {
+    /// The `main` of the root package (GRAMMAR 5.19). A binary, with its `src/main` file, has one that is
+    /// `pub`, without parameters and without a result; a library has no `pub main`. `Res<none, E>` is not
+    /// typed yet, so a result that typeck could not type passes.
+    fn check_main(
+        &mut self,
+        krate: CrateId,
+        thir: &thir::Thir,
+        parsed: &ParsedCrate,
+        readable: bool,
+    ) {
         let Some(map) = self.crates.get(krate) else {
             return;
         };
-        let Some(main) = map
+        let definition = map
             .root_package()
             .and_then(|root| map.named(root, Namespace::Value, "main").first())
-        else {
-            return;
+            .and_then(|main| Some((*main, map.definition(*main)?)));
+        let (kind, span) = match (parsed.root_file("main"), definition) {
+            (Some(file), None) if readable => (DriverFaultKind::MissingMain, file),
+            (Some(_), Some((main, definition))) => {
+                let kind = if definition.visibility() != Visibility::Pub {
+                    DriverFaultKind::MissingMain
+                } else if is_entry_point(thir, main) {
+                    return;
+                } else {
+                    DriverFaultKind::BadMainSignature
+                };
+                (kind, definition.span())
+            }
+            (None, Some((_, definition))) if definition.visibility() == Visibility::Pub => {
+                (DriverFaultKind::MainInLibrary, definition.span())
+            }
+            _ => return,
         };
-        let Some(definition) = map.definition(*main) else {
-            return;
-        };
-        let kind = if definition.visibility() != Visibility::Pub {
-            DriverFaultKind::MissingMain
-        } else if is_entry_point(thir, *main) {
-            return;
-        } else {
-            DriverFaultKind::BadMainSignature
-        };
-        let fault = DriverFault::new_error(kind, definition.span());
+        let fault = DriverFault::new_error(kind, span);
         self.faults.push(fault.into());
     }
 

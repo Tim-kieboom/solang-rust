@@ -9,7 +9,7 @@ use ast::{AstContext, CrateId};
 use crate::fault::PathError;
 use utils::{
     collections::shared_str::SharedStrFactory,
-    span::{FileId, Span},
+    span::{FileId, Span, SpanLine},
 };
 
 use crate::{
@@ -34,6 +34,16 @@ pub struct ParsedFile {
 pub struct ParsedCrate {
     pub(crate) krate: CrateId,
     pub(crate) files: Vec<ParsedFile>,
+}
+
+impl ParsedCrate {
+    /// The start of the file of the root package that is named `stem`, such as `main`.
+    pub(crate) fn root_file(&self, stem: &str) -> Option<Span> {
+        let root = self.files.iter().find(|file| {
+            file.package == Path::new("src") && file.path.file_stem() == Some(stem.as_ref())
+        })?;
+        Some(Span::new_line(root.id, SpanLine { line: 1, offset: 0 }))
+    }
 }
 
 /// Finds and parses the crate in `crate_folder` of `file_system`: its `src/` and, in [`Mode::Test`], its `tests/`.

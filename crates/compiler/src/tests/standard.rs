@@ -288,7 +288,7 @@ fn assert_compiles_with_std(source: &str) {
     compiler.load_standard().expect("loads");
 
     let mut file_system = MemoryFileSystem::new();
-    file_system.file("<crate>/src/main.sol", source);
+    file_system.file(super::root_file(source), source);
     compiler
         .compile_crate_with("app", "<crate>", &file_system)
         .expect("registers");

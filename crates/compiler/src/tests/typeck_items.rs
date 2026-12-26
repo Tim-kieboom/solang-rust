@@ -12,7 +12,7 @@ use crate::{CompileFault, Compiler, MemoryFileSystem, Mode, Target};
 
 /// `source` compiled as a crate, `std` loaded.
 pub(super) fn compiled(source: &str) -> (Compiler, CrateId) {
-    compiled_files(&[("<crate>/src/main.sol", source)])
+    compiled_files(&[(super::root_file(source), source)])
 }
 
 /// The files of a crate compiled, `std` loaded.
@@ -93,7 +93,7 @@ fn typed(source: &str) -> (String, Vec<TypeFaultTag>, Vec<String>) {
 
 /// The bodies of `source` as text, and the tags of the type faults.
 pub(super) fn typed_bodies(source: &str) -> (String, Vec<TypeFaultTag>) {
-    typed_crate(&[("<crate>/src/main.sol", source)])
+    typed_crate(&[(super::root_file(source), source)])
 }
 
 /// [`typed_bodies`] for a crate of several files.

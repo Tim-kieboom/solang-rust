@@ -225,7 +225,7 @@ pub(super) fn faults(pointer_width: PointerWidth, source: &str) -> Vec<LayoutFau
         pointer_width,
         ..Target::default()
     };
-    let (compiler, _) = compiled_for(target, &[("<crate>/src/main.sol", source)]);
+    let (compiler, _) = compiled_for(target, &[(super::root_file(source), source)]);
     compiler
         .faults()
         .iter()

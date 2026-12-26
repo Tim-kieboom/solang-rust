@@ -8,7 +8,7 @@ use crate::{CompileFault, Compiler, MemoryFileSystem, Mode};
 
 fn faults(source: &str) -> Vec<String> {
     let mut file_system = MemoryFileSystem::new();
-    file_system.file("<crate>/src/main.sol", source);
+    file_system.file(super::root_file(source), source);
     let mut compiler = Compiler::new(Mode::Normal);
     compiler.load_standard().expect("std");
     compiler
@@ -53,7 +53,7 @@ fn a_generic_struct_that_holds_itself_is_reported_where_the_program_has_it() {
 fn the_program_that_runs_has_one_copy_of_a_body_per_set_of_types() {
     let source = "gen<T>(v T) T => v\nunused() {}\npub main() {\n    a := gen(1)\n    b := gen(true)\n    c := gen(2)\n}";
     let mut file_system = MemoryFileSystem::new();
-    file_system.file("<crate>/src/main.sol", source);
+    file_system.file(super::root_file(source), source);
     let mut compiler = Compiler::new(Mode::Normal);
     compiler.load_standard().expect("std");
     let krate = compiler

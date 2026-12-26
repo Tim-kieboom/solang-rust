@@ -12,7 +12,7 @@ use crate::{CompileFault, Compiler, MemoryFileSystem, Mode};
 /// The tags of every fault of `source`.
 fn faults(source: &str) -> Vec<TypeFaultTag> {
     let mut file_system = MemoryFileSystem::new();
-    file_system.file("<crate>/src/main.sol", source);
+    file_system.file(super::root_file(source), source);
     let mut compiler = Compiler::new(Mode::Normal);
     compiler.load_standard().expect("std");
     compiler

@@ -7,7 +7,7 @@ use crate::{CompileFault, Compiler, MemoryFileSystem, Mode};
 /// The source text each lowering fault of `source` points at.
 fn lowering_fault_texts(source: &str) -> Vec<&str> {
     let mut file_system = MemoryFileSystem::new();
-    file_system.file("<crate>/src/main.sol", source);
+    file_system.file(super::root_file(source), source);
     let mut compiler = Compiler::new(Mode::Normal);
     compiler
         .compile_crate_with("app", "<crate>", &file_system)
