@@ -4,6 +4,10 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### Fault names
+- 2026-12-26 `a603433` The fault names of O155 in typeck, layout and the parser, no longer hidden for `std`; `Debug.debug` and `Formatter&` (O158)
+- 2026-12-26 `d23201d` Design questions answered (O154 to O158): implicit traits, fault names, the rules as built, small rules, formatting
+
 ### Loops
 - 2026-12-25 `6a1ef90` Limited loops (O153, GRAMMAR 5.5): `for <head> limit N { } else { }` for `for cond` and `for { }`, `LimitWithoutElse`, `ElseWithoutLimit`, `BreakValueWithHead`, and the first warnings, `ZeroLimit` and `ContinueInLimitElse`, which stop nothing
 
