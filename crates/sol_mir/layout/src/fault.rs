@@ -1,4 +1,4 @@
-use faults::{Backtrace, FaultMode, Faultable};
+use faults::{Backtrace, Details, FaultMode, Faultable};
 use thiserror::Error;
 use utils::{define_tagged_enum, span::Span};
 
@@ -17,6 +17,7 @@ pub struct LayoutFault {
     pub span: Span,
     pub kind: LayoutFaultKind,
     pub mode: FaultMode,
+    pub details: Details,
     #[cfg(debug_assertions)]
     pub backtrace: Backtrace,
 }
@@ -34,6 +35,18 @@ impl Faultable<LayoutFaultKind> for LayoutFault {
         &self.mode
     }
 
+    fn name(&self) -> &'static str {
+        self.kind.name()
+    }
+
+    fn details(&self) -> &Details {
+        &self.details
+    }
+
+    fn details_mut(&mut self) -> &mut Details {
+        &mut self.details
+    }
+
     #[cfg(debug_assertions)]
     fn backtrace(&self) -> &Backtrace {
         &self.backtrace
@@ -41,6 +54,7 @@ impl Faultable<LayoutFaultKind> for LayoutFault {
 
     fn new_fault(kind: LayoutFaultKind, span: Span, mode: FaultMode) -> Self {
         Self {
+            details: Details::default(),
             span,
             kind,
             mode,

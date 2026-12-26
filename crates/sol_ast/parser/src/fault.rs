@@ -1,4 +1,4 @@
-use faults::{Backtrace, FaultMode, Faultable};
+use faults::{Backtrace, Details, FaultMode, Faultable};
 use thiserror::Error;
 use tokenizer::error::TokenFault;
 use utils::define_tagged_enum;
@@ -11,6 +11,7 @@ pub struct Fault {
     pub span: Span,
     pub kind: FaultKind,
     pub mode: FaultMode,
+    pub details: Details,
     #[cfg(debug_assertions)]
     pub backtrace: faults::Backtrace,
 }
@@ -312,11 +313,12 @@ define_tagged_enum! {
 
 impl From<TokenFault> for Fault {
     fn from(value: TokenFault) -> Self {
-        let (span, mode, kind) = value.into_parts();
+        let (span, mode, kind, details) = value.into_parts();
         Self {
             mode,
             span,
             kind: kind.into(),
+            details,
             #[cfg(debug_assertions)]
             backtrace: Backtrace::capture_or_empty(),
         }
@@ -336,6 +338,21 @@ impl Faultable<FaultKind> for Fault {
         &self.mode
     }
 
+    fn name(&self) -> &'static str {
+        match &self.kind {
+            FaultKind::Token(kind) => kind.name(),
+            kind => kind.name(),
+        }
+    }
+
+    fn details(&self) -> &Details {
+        &self.details
+    }
+
+    fn details_mut(&mut self) -> &mut Details {
+        &mut self.details
+    }
+
     #[cfg(debug_assertions)]
     fn backtrace(&self) -> &faults::Backtrace {
         &self.backtrace
@@ -343,6 +360,7 @@ impl Faultable<FaultKind> for Fault {
 
     fn new_fault(kind: FaultKind, span: Span, mode: FaultMode) -> Self {
         Self {
+            details: Details::default(),
             span,
             kind,
             mode,

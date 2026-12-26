@@ -1,7 +1,7 @@
 //! The faults of the whole compiler. Every stage has a fault type of its own (the parser's is [`parser::Fault`]);
 //! [`CompileFault`] wraps them so that one list can hold them all, and the driver's own faults live here.
 
-use faults::{Backtrace, DisplayErrorMode, FaultMode, Faultable};
+use faults::{Backtrace, Details, DisplayErrorMode, FaultMode, Faultable};
 use std::{fmt::Display, path::PathBuf};
 
 use collect::CollectFault;
@@ -64,6 +64,7 @@ pub struct DriverFault {
     pub span: Span,
     pub kind: DriverFaultKind,
     pub mode: FaultMode,
+    pub details: Details,
     #[cfg(debug_assertions)]
     pub backtrace: Backtrace,
 }
@@ -81,6 +82,18 @@ impl Faultable<DriverFaultKind> for DriverFault {
         &self.mode
     }
 
+    fn name(&self) -> &'static str {
+        self.kind.name()
+    }
+
+    fn details(&self) -> &Details {
+        &self.details
+    }
+
+    fn details_mut(&mut self) -> &mut Details {
+        &mut self.details
+    }
+
     #[cfg(debug_assertions)]
     fn backtrace(&self) -> &Backtrace {
         &self.backtrace
@@ -88,6 +101,7 @@ impl Faultable<DriverFaultKind> for DriverFault {
 
     fn new_fault(kind: DriverFaultKind, span: Span, mode: FaultMode) -> Self {
         Self {
+            details: Details::default(),
             span,
             kind,
             mode,

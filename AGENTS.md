@@ -29,7 +29,7 @@ This repository is the sol compiler, written in Rust (edition 2024).
 | `crates/compiler` | the `Compiler` driver (`compile_crate` runs parse, collect and the import and member checks for every crate, `std` included, and keeps each crate's results in `CrateData`; finds `.sol` and `.gol` files, `MixedPackage`), `CompileFault`, `FileSystem`, the prelude loader; snapshot tests |
 | `crates/tester` | the default binary: runs the compiler over `testSolang/` and writes printouts to `testSolang/<package>/output/visualize/*.solc`, plus `output/faults.log` when there are faults, and otherwise runs `main` |
 | `crates/sol_common/utils` | collections, spans, ids, colours and the shared printer (`utils::visualize`) |
-| `crates/sol_common/faults` | the fault machinery: `Faultable`, `FaultMode`, `DisplayErrorMode`, `Backtrace` (the only crate with a `backtrace` dependency) |
+| `crates/sol_common/faults` | the fault machinery: `Faultable`, `FaultMode`, `DisplayErrorMode`, `Details` (labelled places, notes, fixes) and the renderer, `Backtrace` (the only crate with a `backtrace` dependency) |
 | `testSolang/` | sample sol crates (`sol` is the calc sample, `tally`; `compiler` is a scratch package agents may edit to try the compiler) and a gol one (`gol`): the finish line, not test fixtures to edit |
 
 ## Which document decides

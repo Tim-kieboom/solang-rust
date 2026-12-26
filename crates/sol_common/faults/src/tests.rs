@@ -1,12 +1,13 @@
 //! Showing a fault: the preview comes from the [`SourceMap`], never from the disk.
 
-use crate::{Backtrace, DisplayErrorMode, FaultMode, Faultable};
+use crate::{Backtrace, Details, DisplayErrorMode, FaultMode, Faultable, Fix, FixSafety};
 use utils::span::{SourceMap, Span, SpanLine};
 
 struct Fault {
     kind: String,
     span: Span,
     mode: FaultMode,
+    details: Details,
     #[cfg(debug_assertions)]
     backtrace: Backtrace,
 }
@@ -24,6 +25,18 @@ impl Faultable<String> for Fault {
         &self.mode
     }
 
+    fn name(&self) -> &'static str {
+        "Bad"
+    }
+
+    fn details(&self) -> &Details {
+        &self.details
+    }
+
+    fn details_mut(&mut self) -> &mut Details {
+        &mut self.details
+    }
+
     #[cfg(debug_assertions)]
     fn backtrace(&self) -> &Backtrace {
         &self.backtrace
@@ -34,6 +47,7 @@ impl Faultable<String> for Fault {
             kind,
             span,
             mode,
+            details: Details::default(),
             #[cfg(debug_assertions)]
             backtrace: Backtrace::capture_or_empty(),
         }
@@ -151,4 +165,86 @@ fn a_span_over_several_lines_marks_the_rest_of_the_first_the_whole_middle_and_th
 
     // `f(` to the end of line 1, all of line 2, `    two` up to the end of the span on line 3
     assert_eq!(carets_of(&shown), [(5, 2), (0, 8), (0, 7)], "{shown}");
+}
+
+fn line_span(file: utils::span::FileId, line: usize, from: usize, to: usize) -> Span {
+    Span {
+        path: file,
+        start: SpanLine { line, offset: from },
+        end: SpanLine { line, offset: to },
+    }
+}
+
+#[test]
+fn a_fault_shows_its_name_its_places_in_source_order_and_its_notes_and_fixes() {
+    let mut files = SourceMap::new();
+    let id = files.insert_with_text("src/main.sol", b"a := 1\n\nb := a + true\n");
+
+    let shown = at(3, 9, 13, id)
+        .with_primary("this is a `bool`")
+        .with_label(line_span(id, 1, 0, 1), "`a` is an `int`")
+        .with_label(line_span(id, 3, 5, 6), "used here")
+        .with_note("`+` takes two numbers")
+        .with_fix(Fix {
+            span: line_span(id, 3, 9, 13),
+            replacement: "1".into(),
+            message: "add a number".into(),
+            safety: FixSafety::Suggested,
+        })
+        .to_display(&files, PREVIEW)
+        .to_string();
+
+    let expected = "\
+Error[Bad]: bad
+  at src/main.sol:3:10
+  1.│ a := 1
+    │ - `a` is an `int`
+  3.│ b := a + true
+    │      - used here
+    │          ^^^^ this is a `bool`
+  = note: `+` takes two numbers
+  = help: add a number: `1` (suggested)
+";
+    assert_eq!(shown, expected);
+}
+
+#[test]
+fn a_place_in_another_file_comes_after_the_primary_one_under_its_own_path() {
+    let mut files = SourceMap::new();
+    let first = files.insert_with_text("src/a.sol", b"one\n");
+    let second = files.insert_with_text("src/b.sol", b"x\nx\nx\nx\nx\nx\nx\nx\nx\nsecond\n");
+
+    let shown = at(10, 0, 6, second)
+        .with_label(line_span(first, 1, 0, 3), "defined here")
+        .to_display(&files, PREVIEW)
+        .to_string();
+
+    let expected = "\
+Error[Bad]: bad
+  at src/b.sol:10:1
+  10.│ second
+     │ ^^^^^^
+  at src/a.sol:1:1
+   1.│ one
+     │ --- defined here
+";
+    assert_eq!(shown, expected);
+}
+
+#[test]
+fn without_a_preview_the_other_places_are_still_named() {
+    let mut files = SourceMap::new();
+    let id = files.insert_with_text("src/main.sol", b"ab\ncd\n");
+
+    let shown = at(2, 0, 2, id)
+        .with_label(line_span(id, 1, 0, 2), "first here")
+        .to_display(&files, DisplayErrorMode::NONE)
+        .to_string();
+
+    let expected = "\
+Error[Bad]: bad
+  at src/main.sol:2:1
+  at src/main.sol:1:1: first here
+";
+    assert_eq!(shown, expected);
 }

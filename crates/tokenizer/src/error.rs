@@ -1,4 +1,4 @@
-use faults::{FaultMode, Faultable};
+use faults::{Details, FaultMode, Faultable};
 use std::num::{ParseFloatError, ParseIntError};
 
 use thiserror::Error;
@@ -12,14 +12,15 @@ pub struct TokenFault {
     pub(crate) span: Span,
     pub(crate) mode: FaultMode,
     pub(crate) kind: TokenFaultKind,
+    pub(crate) details: Details,
     #[cfg(debug_assertions)]
     pub(crate) backtrace: faults::Backtrace,
 }
 
 impl TokenFault {
     /// The span, the mode and the kind, for a stage that wraps the fault in a fault of its own.
-    pub fn into_parts(self) -> (Span, FaultMode, TokenFaultKind) {
-        (self.span, self.mode, self.kind)
+    pub fn into_parts(self) -> (Span, FaultMode, TokenFaultKind, Details) {
+        (self.span, self.mode, self.kind, self.details)
     }
 }
 
@@ -113,6 +114,18 @@ impl Faultable<TokenFaultKind> for TokenFault {
         &self.mode
     }
 
+    fn name(&self) -> &'static str {
+        self.kind.name()
+    }
+
+    fn details(&self) -> &Details {
+        &self.details
+    }
+
+    fn details_mut(&mut self) -> &mut Details {
+        &mut self.details
+    }
+
     #[cfg(debug_assertions)]
     fn backtrace(&self) -> &faults::Backtrace {
         &self.backtrace
@@ -123,6 +136,7 @@ impl Faultable<TokenFaultKind> for TokenFault {
             span,
             mode,
             kind,
+            details: Details::default(),
             #[cfg(debug_assertions)]
             backtrace: faults::Backtrace::capture_or_empty(),
         }

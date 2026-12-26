@@ -153,6 +153,14 @@ macro_rules! define_tagged_enum {
         }
 
         impl $name {
+            /// The name of the variant of this value.
+            #[allow(dead_code)]
+            pub fn name(&self) -> &'static str {
+                match self {
+                    $( $name::$variant { .. } => stringify!($variant), )*
+                }
+            }
+
             /// The payload-free tag of this value.
             pub fn tag(&self) -> $tag {
                 match self {
