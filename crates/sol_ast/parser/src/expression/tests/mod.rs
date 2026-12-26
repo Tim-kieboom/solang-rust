@@ -362,7 +362,7 @@ fn operator_tables() {
 fn starts_expression_matches_what_primary_can_begin_with() {
     let starts = |src: &str| run(src, |p| starts_expression(p.cursor().kind())).result;
     for src in [
-        "1", "a", "true", "this", "if", "(", "[", "-", "!", "&", "*", ".", "int",
+        "1", "a", "true", "this", "if", "(", "[", "-", "!", "&", "*", ".", "int", "crate", "extern",
     ] {
         assert!(starts(src), "{src}");
     }

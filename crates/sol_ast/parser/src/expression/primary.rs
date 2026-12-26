@@ -93,6 +93,7 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
                 let binding = ExpressionKind::Binding(VariablePattern::Variable(name));
                 Ok(self.alloc_kind(binding, span))
             }
+            Keyword::Crate | Keyword::Extern => self.path_root(keyword),
             Keyword::Async => self.nested(|parser| parser.async_closure()),
             Keyword::Task | Keyword::Spawn => self.nested(|parser| parser.scope_block(keyword)),
             Keyword::If => self.nested(|parser| {
@@ -114,6 +115,32 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
             }),
             _ => Err(expected(&mut self.cursor, "an expression")),
         }
+    }
+
+    /// The `crate`, `crate.this` or `extern` that starts a path (GRAMMAR 5.43): the first name of it, the rest
+    /// being fields and calls as in any path. A keyword is no variable, so the two cannot be mistaken.
+    fn path_root(&mut self, keyword: Keyword) -> AbortResult<ExpressionId> {
+        let start = self.cursor.span();
+        self.cursor.bump();
+        let mut root = String::from(keyword.as_str());
+        let this = self.cursor.at_symbol(Symbol::Dot)
+            && self.cursor.nth(1).kind == TokenKind::Keyword(Keyword::This);
+        if keyword == Keyword::Crate && this {
+            self.cursor.bump();
+            self.cursor.bump();
+            root.push_str(".this");
+        }
+
+        let named = self.cursor.at_symbol(Symbol::Dot)
+            && matches!(self.cursor.nth(1).kind, TokenKind::Ident(_));
+        if !named {
+            return Err(expected(&mut self.cursor, "`.` and a name"));
+        }
+
+        let span = self.span_from(start);
+        let name = Ident::new(self.cursor.factory_mut(), &root, span);
+        let binding = ExpressionKind::Binding(VariablePattern::Variable(name));
+        Ok(self.alloc_kind(binding, span))
     }
 
     /// `name`, `_`, or a call `name(args)`.

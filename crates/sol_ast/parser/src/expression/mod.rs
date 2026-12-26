@@ -49,6 +49,8 @@ pub(crate) fn starts_expression(kind: &TokenKind) -> bool {
                 | Keyword::Async
                 | Keyword::Task
                 | Keyword::Spawn
+                | Keyword::Crate
+                | Keyword::Extern
         ),
         TokenKind::Symbol(symbol) => matches!(
             symbol,

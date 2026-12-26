@@ -1109,3 +1109,18 @@ fn a_member_type_elsewhere_or_with_parameters_is_a_fault() {
         assert_fault(source, FaultTag::GenericMemberType);
     }
 }
+
+#[test]
+fn a_path_may_start_at_a_root() {
+    for source in [
+        "f() => crate.a.add(1, 2)",
+        "f() => crate.this.helper()",
+        "f() {\n crate.a.count = extern.a.b\n}",
+    ] {
+        let code = ok(source);
+        assert_eq!(ok(&code), code, "{source}");
+    }
+    for source in ["f() => crate", "f() => crate.", "f() => extern + 1"] {
+        assert_fault(source, FaultTag::ExpectedExactToken);
+    }
+}
