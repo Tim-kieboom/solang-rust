@@ -15,6 +15,8 @@ define_tagged_enum! {
         ShadowedName { name: Box<str> },
         #[error("`{name}` is a variable of the enclosing function: a nested function cannot read it, use a closure")]
         LocalFromOuterFunction { name: Box<str> },
+        #[error("a method or impl in a body is only for a type declared in the same block")]
+        NonLocalImpl,
         #[error("`break` and `continue` need a loop around them")]
         BreakOutsideLoop,
         #[error("only `for {{ }}`, without a head, gives a value: this `break` cannot have one")]

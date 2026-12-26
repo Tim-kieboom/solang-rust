@@ -3,6 +3,7 @@ use hir::{
     Argument, CaptureMode, ClosureKind, DesugarKind, ExpressionId, ExpressionKind, LanguageItem,
     LocalId, Origin, Path, Resolution,
 };
+use utils::collections::shared_str::SharedStr;
 use utils::{collections::array::Arr, span::Span};
 use vocab::{Ident, InternalType, Literal, NumberValue};
 
@@ -847,7 +848,7 @@ impl Lowerer<'_, '_> {
             str: utils::collections::shared_str::SharedStr::new("it"),
         };
         let local = self.top().builder.param(name.clone(), ast::Mutable::Immut);
-        self.bind("it", local, span);
+        self.bind(&SharedStr::new("it"), local, span);
     }
 
     /// A parameter of a closure: a name, or `_`. Closure parameters have no destructuring in the HIR.
@@ -856,7 +857,7 @@ impl Lowerer<'_, '_> {
         match &pattern.kind {
             ast::DeclareKind::Variable(name) => {
                 let local = self.top().builder.param(name.clone(), mutable);
-                self.bind(name.as_str(), local, name.span);
+                self.bind(&name.str, local, name.span);
                 self.parameter_type(local, pattern);
             }
             ast::DeclareKind::Discard => {

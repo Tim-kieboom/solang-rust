@@ -131,7 +131,10 @@ impl Lowerer<'_, '_> {
             return path;
         }
 
-        let resolution = match self.local_type(name) {
+        let found = self
+            .local_type(name)
+            .or_else(|| self.body_type(name).map(Resolution::Definition));
+        let resolution = match found {
             Some(resolution) => resolution,
             None => self.scope_resolution(name, Slot::Type, span),
         };

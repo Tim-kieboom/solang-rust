@@ -1,7 +1,7 @@
 //! A [`Body`] holds the nodes of one body of code in arenas, and [`Hir`] holds the items and bodies of
 //! one crate.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use ast::{CrateId, Mutable};
 use collect::DefId;
@@ -203,6 +203,8 @@ pub struct Hir {
     krate: CrateId,
     items: HashMap<DefId, Item>,
     bodies: HashMap<BodyId, Body>,
+    /// the items declared inside bodies
+    local: HashSet<DefId>,
 }
 
 impl Hir {
@@ -211,6 +213,7 @@ impl Hir {
             krate,
             items: HashMap::new(),
             bodies: HashMap::new(),
+            local: HashSet::new(),
         }
     }
 
@@ -220,6 +223,15 @@ impl Hir {
 
     pub fn insert_item(&mut self, item: Item) {
         self.items.insert(item.def, item);
+    }
+
+    /// Says that the item of `def` is declared inside a body.
+    pub fn mark_local(&mut self, def: DefId) {
+        self.local.insert(def);
+    }
+
+    pub fn is_local(&self, def: DefId) -> bool {
+        def.is_nested() || self.local.contains(&def)
     }
 
     pub fn insert_body(&mut self, body: Body) {

@@ -460,6 +460,7 @@ impl Visualizer<'_> {
             }
             StatementKind::Expression(expression) => v.expression(*expression),
             StatementKind::Function(id) => v.nested(*id),
+            StatementKind::Item(def) => v.local_item(*def),
         });
     }
 

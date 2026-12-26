@@ -838,7 +838,7 @@ where
                 Some(Statement::Expression(self.expression(*expression).0))
             }
             // it is an item of its own, typed like the others
-            hir::StatementKind::Function(_) => None,
+            hir::StatementKind::Function(_) | hir::StatementKind::Item(_) => None,
         }
     }
 

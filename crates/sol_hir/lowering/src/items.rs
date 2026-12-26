@@ -54,25 +54,20 @@ impl Context<'_> {
         }
     }
 
-    fn lower_item(&mut self, viewer: Viewer, id: StatementId) {
+    /// Gives the definition of the item, when it has one of its own.
+    pub(crate) fn lower_item(&mut self, viewer: Viewer, id: StatementId) -> Option<DefId> {
         let krate = self.krate;
-        let Ok(statement) = krate.statements().get(id) else {
-            return;
-        };
+        let statement = krate.statements().get(id).ok()?;
         let span = statement.span;
         match &statement.kind {
             StatementKind::Function(function) => {
-                let Ok(function) = krate.functions().get(*function) else {
-                    return;
-                };
+                let function = krate.functions().get(*function).ok()?;
                 let signature = &function.signature;
                 let name = signature.name.as_str();
                 let definition = self
                     .find_definition(viewer.file, span, name)
                     .or_else(|| self.definition(viewer.file, signature.span, name));
-                let Some(owner) = definition else {
-                    return;
-                };
+                let owner = definition?;
                 Lowerer::lower_function(
                     self,
                     FunctionSource {
@@ -86,19 +81,26 @@ impl Context<'_> {
                         declares_head: true,
                     },
                 );
+                Some(owner)
             }
-            StatementKind::ExternBlock(block) => self.extern_block(viewer, block),
+            StatementKind::ExternBlock(block) => {
+                self.extern_block(viewer, block);
+                None
+            }
             StatementKind::Struct(declaration) => self.structure(viewer, span, declaration),
             StatementKind::Enum(declaration) => self.enumeration(viewer, span, declaration),
             StatementKind::TypeAlias(declaration) => self.alias(viewer, span, declaration),
             StatementKind::Trait(declaration) => self.trait_item(viewer, span, declaration),
             StatementKind::Impl(declaration) => self.implementation(viewer, span, declaration),
-            StatementKind::Declare(declare) => self.global(viewer, span, declare),
+            StatementKind::Declare(declare) => {
+                self.global(viewer, span, declare);
+                None
+            }
             // imports are in `File::imports`; the rest cannot stand in a package
             StatementKind::Import
             | StatementKind::Expression { .. }
             | StatementKind::Assign { .. }
-            | StatementKind::Return { .. } => {}
+            | StatementKind::Return { .. } => None,
         }
     }
 
@@ -129,10 +131,13 @@ impl Context<'_> {
         self.fault(LowerFaultKind::NotYetLowered { what: what.into() }, span);
     }
 
-    fn structure(&mut self, viewer: Viewer, span: Span, declaration: &StructDeclaration) {
-        let Some(def) = self.definition(viewer.file, span, declaration.name.as_str()) else {
-            return;
-        };
+    fn structure(
+        &mut self,
+        viewer: Viewer,
+        span: Span,
+        declaration: &StructDeclaration,
+    ) -> Option<DefId> {
+        let def = self.definition(viewer.file, span, declaration.name.as_str())?;
         if !declaration.invariants.is_empty() {
             self.not_lowered("invariant", span);
         }
@@ -173,12 +178,16 @@ impl Context<'_> {
             invariants: Arr::new(),
         }));
         self.hir.insert_item(item);
+        Some(def)
     }
 
-    fn enumeration(&mut self, viewer: Viewer, span: Span, declaration: &EnumDeclaration) {
-        let Some(def) = self.definition(viewer.file, span, declaration.name.as_str()) else {
-            return;
-        };
+    fn enumeration(
+        &mut self,
+        viewer: Viewer,
+        span: Span,
+        declaration: &EnumDeclaration,
+    ) -> Option<DefId> {
+        let def = self.definition(viewer.file, span, declaration.name.as_str())?;
         if !declaration.invariants.is_empty() {
             self.not_lowered("invariant", span);
         }
@@ -243,12 +252,16 @@ impl Context<'_> {
             invariants: Arr::new(),
         }));
         self.hir.insert_item(item);
+        Some(def)
     }
 
-    fn alias(&mut self, viewer: Viewer, span: Span, declaration: &TypeAliasDeclaration) {
-        let Some(def) = self.definition(viewer.file, span, declaration.name.as_str()) else {
-            return;
-        };
+    fn alias(
+        &mut self,
+        viewer: Viewer,
+        span: Span,
+        declaration: &TypeAliasDeclaration,
+    ) -> Option<DefId> {
+        let def = self.definition(viewer.file, span, declaration.name.as_str())?;
 
         let mut lowerer = Lowerer::new(self, viewer, def, Vec::new());
         let generics =
@@ -272,12 +285,16 @@ impl Context<'_> {
             limit,
         }));
         self.hir.insert_item(item);
+        Some(def)
     }
 
-    fn trait_item(&mut self, viewer: Viewer, span: Span, declaration: &TraitDeclaration) {
-        let Some(def) = self.definition(viewer.file, span, declaration.name.as_str()) else {
-            return;
-        };
+    fn trait_item(
+        &mut self,
+        viewer: Viewer,
+        span: Span,
+        declaration: &TraitDeclaration,
+    ) -> Option<DefId> {
+        let def = self.definition(viewer.file, span, declaration.name.as_str())?;
         if !declaration.laws.is_empty() {
             self.not_lowered("law", span);
         }
@@ -342,12 +359,16 @@ impl Context<'_> {
             laws: Arr::new(),
         }));
         self.hir.insert_item(item);
+        Some(def)
     }
 
-    fn implementation(&mut self, viewer: Viewer, span: Span, declaration: &ImplDeclaration) {
-        let Some(def) = self.definition(viewer.file, span, "") else {
-            return;
-        };
+    fn implementation(
+        &mut self,
+        viewer: Viewer,
+        span: Span,
+        declaration: &ImplDeclaration,
+    ) -> Option<DefId> {
+        let def = self.definition(viewer.file, span, "")?;
 
         let head = type_head_generics(&declaration.receiver, span);
         let mut lowerer = Lowerer::new(self, viewer, def, Vec::new());
@@ -381,6 +402,7 @@ impl Context<'_> {
             members,
         }));
         self.hir.insert_item(item);
+        Some(def)
     }
 
     /// The methods of an impl block, lowered with the generics of the block in scope.

@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
-use ast::{AssignOperator, FunctionKind, StatementKind as Syntax};
+use ast::{AssignOperator, FunctionKind, StatementKind as Syntax, TypeNode, TypeNodeKind};
+use collect::DefId;
 use hir::{Block, BodyId, ExpressionId, ExpressionKind, Statement, StatementKind};
 use utils::{collections::array::Arr, span::Span};
 
@@ -40,10 +41,11 @@ impl Lowerer<'_, '_> {
             ids = rest;
         }
 
+        self.hoist_types(id, &body.statements);
         let hoisted = self.hoist(&body.statements);
         let statements: Vec<_> = ids
             .iter()
-            .filter_map(|statement| self.statement(*statement, &hoisted))
+            .filter_map(|statement| self.statement(*statement, id, &hoisted))
             .collect();
         let tail = tail.map(|value| self.expression(value));
 
@@ -55,6 +57,57 @@ impl Lowerer<'_, '_> {
             }),
             body.span,
         )
+    }
+
+    /// Declares the types of a block before anything of it is lowered (GRAMMAR 4.5).
+    fn hoist_types(&mut self, block: ast::BodyId, statements: &[ast::StatementId]) {
+        let krate = self.cx.krate;
+        for id in statements {
+            let Ok(statement) = krate.statements().get(*id) else {
+                continue;
+            };
+            let name = match &statement.kind {
+                Syntax::Struct(declaration) => &declaration.name,
+                Syntax::Enum(declaration) => &declaration.name,
+                Syntax::TypeAlias(declaration) => &declaration.name,
+                _ => continue,
+            };
+            let def = self.definition_at(name.as_str(), statement.span);
+            // one of two with one name is all that can be found by it; the other is reported
+            let Some(def) = def.or_else(|| self.cx.map.local(block, name.as_str())) else {
+                continue;
+            };
+            self.bind_type(&name.str, def, name.span);
+        }
+    }
+
+    fn definition_at(&self, name: &str, span: Span) -> Option<DefId> {
+        self.cx.find_definition(self.viewer.file, span, name)
+    }
+
+    /// Lowers a type, method or impl of a body, which is an item like those of a package.
+    fn local_item(&mut self, id: ast::StatementId) -> Option<StatementKind> {
+        let visible = self.visible();
+        let around = std::mem::replace(&mut self.cx.ambient, visible);
+        let def = self.cx.lower_item(self.viewer, id);
+        self.cx.ambient = around;
+
+        let def = def?;
+        self.cx.hir.mark_local(def);
+        Some(StatementKind::Item(def))
+    }
+
+    /// Whether `receiver` names a type that `block` declares, which is what a method or impl in it is for.
+    fn is_local_receiver(&mut self, block: ast::BodyId, receiver: &TypeNode, span: Span) -> bool {
+        let name = match &receiver.kind {
+            TypeNodeKind::Custom(name) | TypeNodeKind::Generic { name, .. } => Some(name),
+            _ => None,
+        };
+        let local = name.is_some_and(|name| self.cx.map.local(block, name).is_some());
+        if !local {
+            self.cx.fault(LowerFaultKind::NonLocalImpl, span);
+        }
+        local
     }
 
     /// Declares the functions of a block before its statements are lowered, so all of it can call them
@@ -80,7 +133,7 @@ impl Lowerer<'_, '_> {
 
             let body = self.next_body_id();
             let name = &signature.name;
-            self.bind_function(name.as_str(), body, name.span);
+            self.bind_function(&name.str, body, name.span);
             hoisted.insert(*id, body);
         }
         hoisted
@@ -89,6 +142,7 @@ impl Lowerer<'_, '_> {
     fn statement(
         &mut self,
         id: ast::StatementId,
+        block: ast::BodyId,
         hoisted: &HashMap<ast::StatementId, BodyId>,
     ) -> Option<Statement> {
         let krate = self.cx.krate;
@@ -139,17 +193,35 @@ impl Lowerer<'_, '_> {
                 self.lower_nested(body, &function.signature, function.body, span);
                 StatementKind::Function(body)
             }
-            Syntax::Function(_)
-            | Syntax::Struct(_)
-            | Syntax::Enum(_)
-            | Syntax::Trait(_)
-            | Syntax::TypeAlias(_)
-            | Syntax::Impl(_)
-            | Syntax::ExternBlock(_) => {
+            Syntax::Struct(_) | Syntax::Enum(_) | Syntax::TypeAlias(_) => self.local_item(id)?,
+            Syntax::Impl(declaration) => {
+                if !self.is_local_receiver(block, &declaration.receiver, span) {
+                    return None;
+                }
+                self.local_item(id)?
+            }
+            Syntax::Function(function) => {
+                let function = krate.functions().get(*function).ok()?;
+                if let FunctionKind::Method { ty, .. } | FunctionKind::Cast { ty } =
+                    &function.signature.kind
+                {
+                    if !self.is_local_receiver(block, ty, function.signature.span) {
+                        return None;
+                    }
+                    self.local_item(id)?
+                } else {
+                    self.cx.fault(
+                        LowerFaultKind::Internal(
+                            "a function in a body that was not hoisted".into(),
+                        ),
+                        span,
+                    );
+                    return None;
+                }
+            }
+            Syntax::Trait(_) | Syntax::ExternBlock(_) => {
                 self.cx.fault(
-                    LowerFaultKind::NotYetLowered {
-                        what: "an item declared inside a body".into(),
-                    },
+                    LowerFaultKind::Internal("an item the parser refuses in a body".into()),
                     span,
                 );
                 return None;

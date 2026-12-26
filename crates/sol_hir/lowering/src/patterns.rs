@@ -266,22 +266,40 @@ impl Lowerer<'_, '_> {
             return Self::rooted_path(resolution, rest, span);
         }
 
+        let segments: Vec<_> = names
+            .iter()
+            .map(|name| resolve::PathSegment {
+                name: name.str.clone(),
+                span: name.span,
+            })
+            .collect();
+        // a type of a body is found in its block, its members as those of any type
+        if let Some(def) = self.body_type(first.as_str()) {
+            let resolved = self
+                .cx
+                .resolver
+                .resolve_members(&self.viewer, def, &segments[1..]);
+            return self.checked_path(resolved, span);
+        }
+
         let raw = resolve::RawPath {
             root: resolve::PathRoot::Name,
             span,
-            segments: names
-                .iter()
-                .map(|name| resolve::PathSegment {
-                    name: name.str.clone(),
-                    span: name.span,
-                })
-                .collect(),
+            segments,
         };
-        match self
+        let resolved = self
             .cx
             .resolver
-            .resolve_path(&self.viewer, &raw, collect::Namespace::Value)
-        {
+            .resolve_path(&self.viewer, &raw, collect::Namespace::Value);
+        self.checked_path(resolved, span)
+    }
+
+    fn checked_path(
+        &mut self,
+        resolved: Result<resolve::ResolvedPath, resolve::ResolveFault>,
+        span: Span,
+    ) -> hir::Path {
+        match resolved {
             Ok(resolved) => self.resolved_path(resolved, span),
             Err(fault) => {
                 self.cx
@@ -307,6 +325,9 @@ impl Lowerer<'_, '_> {
 
     fn single_name_path(&mut self, name: &Ident, span: Span) -> hir::Path {
         let text = name.as_str();
+        if let Some(def) = self.body_type(text) {
+            return hir::Path::new(Resolution::Definition(def), span);
+        }
         let found = self
             .lookup(text, resolve::Slot::Value, name.span)
             .or_else(|| self.lookup(text, resolve::Slot::Type, name.span));

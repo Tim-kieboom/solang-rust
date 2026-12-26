@@ -3,8 +3,9 @@
 use std::collections::HashMap;
 
 use ast::Mutable;
+use collect::DefId;
 use hir::{BodyBuilder, BodyId, CaptureSource, LabelId, LocalId, Resolution};
-use utils::span::Span;
+use utils::{collections::shared_str::SharedStr, span::Span};
 use vocab::Ident;
 
 use crate::{LowerFaultKind, function::Lowerer};
@@ -27,9 +28,23 @@ pub(crate) struct BodyState {
 /// What one block declares.
 #[derive(Default)]
 struct Scope {
-    locals: HashMap<String, LocalId>,
+    locals: HashMap<SharedStr, LocalId>,
     /// the functions declared in the block, visible in all of it
-    functions: HashMap<String, BodyId>,
+    functions: HashMap<SharedStr, BodyId>,
+    /// the types declared in the block, likewise
+    types: HashMap<SharedStr, DefId>,
+}
+
+/// What an item in a body sees of the blocks around it (GRAMMAR 4.5), by name.
+pub(crate) type Ambient = HashMap<SharedStr, AmbientEntry>;
+
+/// What one name means around an item: a type and a value may share it.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct AmbientEntry {
+    r#type: Option<DefId>,
+    function: Option<BodyId>,
+    /// a local, which the item knows only to say that it cannot read it
+    local: bool,
 }
 
 /// What a name means in the scopes of one body.
@@ -114,32 +129,86 @@ impl Lowerer<'_, '_> {
             return *local;
         }
         let local = self.top().builder.local(name.clone(), mutable);
-        self.bind(name.as_str(), local, name.span);
+        self.bind(&name.str, local, name.span);
         local
     }
 
     /// Makes `name` mean `local` in the current scope.
-    pub(crate) fn bind(&mut self, name: &str, local: LocalId, span: Span) {
+    pub(crate) fn bind(&mut self, name: &SharedStr, local: LocalId, span: Span) {
         let scope = self.top().scopes.last_mut().expect("a scope");
-        let repeated = scope.locals.insert(name.to_owned(), local).is_some()
-            || scope.functions.contains_key(name);
+        let repeated = scope.locals.insert(name.clone(), local).is_some()
+            || scope.functions.contains_key(name)
+            || scope.types.contains_key(name);
         self.check_shadowing(repeated, name, span);
     }
 
     /// [`Lowerer::bind`] for a name that was checked where it is declared.
-    pub(crate) fn rebind(&mut self, name: &str, local: LocalId) {
+    pub(crate) fn rebind(&mut self, name: &SharedStr, local: LocalId) {
         let scope = self.top().scopes.last_mut().expect("a scope");
-        scope.locals.insert(name.to_owned(), local);
+        scope.locals.insert(name.clone(), local);
     }
 
     /// Makes `name` mean the nested function `id` in the current scope.
-    pub(crate) fn bind_function(&mut self, name: &str, id: BodyId, span: Span) {
+    pub(crate) fn bind_function(&mut self, name: &SharedStr, id: BodyId, span: Span) {
         let scope = self.top().scopes.last_mut().expect("a scope");
-        let repeated = scope.functions.insert(name.to_owned(), id).is_some()
-            || scope.locals.contains_key(name);
+        let repeated = scope.functions.insert(name.clone(), id).is_some()
+            || scope.locals.contains_key(name)
+            || scope.types.contains_key(name);
         // an item in a body hides more than a local does (GRAMMAR 4.5)
         let taken = repeated || self.cx.resolver.hides_any_item(&self.viewer, name, span);
         self.check_shadowing(taken, name, span);
+    }
+
+    /// Makes `name` mean the type `def` of the current block.
+    pub(crate) fn bind_type(&mut self, name: &SharedStr, def: DefId, span: Span) {
+        let scope = self.top().scopes.last_mut().expect("a scope");
+        let repeated = scope.types.insert(name.clone(), def).is_some()
+            || scope.locals.contains_key(name)
+            || scope.functions.contains_key(name);
+        let taken = repeated || self.cx.resolver.hides_any_item(&self.viewer, name, span);
+        self.check_shadowing(taken, name, span);
+    }
+
+    /// The type declared in a body that `name` means here.
+    pub(crate) fn body_type(&self, name: &str) -> Option<DefId> {
+        let mut scopes = self
+            .stack
+            .iter()
+            .rev()
+            .flat_map(|state| state.scopes.iter().rev());
+        let found = scopes.find_map(|scope| scope.types.get(name)).copied();
+        found.or_else(|| self.ambient.get(name)?.r#type)
+    }
+
+    /// What an item written here sees.
+    pub(crate) fn visible(&self) -> Ambient {
+        let mut visible = self.ambient.clone();
+        for scope in self.stack.iter().flat_map(|state| state.scopes.iter()) {
+            for name in scope.locals.keys() {
+                visible.entry(name.clone()).or_default().local = true;
+            }
+            for (name, def) in &scope.types {
+                visible.entry(name.clone()).or_default().r#type = Some(*def);
+            }
+            for (name, id) in &scope.functions {
+                visible.entry(name.clone()).or_default().function = Some(*id);
+            }
+        }
+        visible
+    }
+
+    /// The name looked up in the blocks around the item that is lowered.
+    fn ambient_variable(&mut self, name: &str, span: Span) -> Option<Resolution> {
+        let entry = *self.ambient.get(name)?;
+        if let Some(id) = entry.function {
+            return Some(Resolution::Nested(id));
+        }
+        if !entry.local {
+            return None;
+        }
+        let kind = LowerFaultKind::LocalFromOuterFunction { name: name.into() };
+        self.cx.fault_once(kind, span);
+        Some(Resolution::Error)
     }
 
     /// A new name may not be that of its own scope (`repeated`) or hide an item (GRAMMAR 4.1).
@@ -175,7 +244,7 @@ impl Lowerer<'_, '_> {
         match self.stack[depth].find(name) {
             Some(Found::Local(local)) => return Some(Resolution::Local(local)),
             Some(Found::Function(id)) => return Some(Resolution::Nested(id)),
-            None if depth == 0 => return None,
+            None if depth == 0 => return self.ambient_variable(name, span),
             None if depth == self.barrier => return self.outer_function(depth, name, span),
             None => (),
         }
@@ -204,7 +273,10 @@ impl Lowerer<'_, '_> {
         let found = self.stack[..depth]
             .iter()
             .rev()
-            .find_map(|state| state.find(name))?;
+            .find_map(|state| state.find(name));
+        let Some(found) = found else {
+            return self.ambient_variable(name, span);
+        };
         match found {
             Found::Function(id) => Some(Resolution::Nested(id)),
             Found::Local(_) => {

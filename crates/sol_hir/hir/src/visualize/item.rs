@@ -39,6 +39,14 @@ impl Visualizer<'_> {
         self.flush_note();
     }
 
+    /// A type, method or impl declared inside a body.
+    pub(super) fn local_item(&mut self, def: DefId) {
+        match self.hir.item(def) {
+            Some(item) => self.item(item),
+            None => self.write("<missing item>"),
+        }
+    }
+
     /// A function declared inside a body.
     pub(super) fn nested(&mut self, id: BodyId) {
         match self.hir.nested(id) {

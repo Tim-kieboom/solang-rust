@@ -9,7 +9,7 @@ use hir::Hir;
 use resolve::Resolver;
 use utils::span::{FileId, Span};
 
-use crate::{LowerFault, LowerFaultKind};
+use crate::{LowerFault, LowerFaultKind, scope::Ambient};
 
 /// Where a definition was written: the file, the line and column of its start, and its name.
 type Place = (FileId, usize, usize, String);
@@ -19,6 +19,8 @@ pub(crate) struct Context<'a> {
     pub(crate) map: &'a DefMap,
     pub(crate) resolver: Resolver<'a>,
     pub(crate) hir: Hir,
+    /// what the item that is lowered sees of the blocks around it; empty for an item of a package
+    pub(crate) ambient: Ambient,
     faults: Vec<LowerFault>,
     definitions: HashMap<Place, DefId>,
 }
@@ -41,6 +43,7 @@ impl<'a> Context<'a> {
             map,
             resolver,
             hir: Hir::new(krate.id()),
+            ambient: Ambient::default(),
             faults: Vec::new(),
             definitions,
         }

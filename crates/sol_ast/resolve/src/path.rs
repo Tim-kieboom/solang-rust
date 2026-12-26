@@ -102,6 +102,21 @@ impl<'a> Resolver<'a> {
         Lookup::new(self.crates).check_imports(krate)
     }
 
+    /// Follows `segments` into the members of `item`, which the caller looked up by its own rules (a type
+    /// declared inside a body).
+    pub fn resolve_members(
+        &self,
+        from: &Viewer,
+        item: DefId,
+        segments: &[PathSegment],
+    ) -> Result<ResolvedPath, ResolveFault> {
+        let (id, used) = self.walk_members(item, segments, from)?;
+        Ok(ResolvedPath {
+            res: Res::Definition(id),
+            tail: segments[used..].to_vec(),
+        })
+    }
+
     /// Walks `path` as written in the file of `from`: the packages first (one per folder), then one item, then the
     /// members of that item as far as the [`DefMap`] knows them (a variant before a method). `last` is the
     /// namespace of the item when it is the last segment; before more segments an item is a type if there is one,

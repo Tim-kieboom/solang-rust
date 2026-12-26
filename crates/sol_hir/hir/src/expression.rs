@@ -6,6 +6,7 @@ use ast::{
     Asyncness, BinaryOperatorKind, IsKind, Mutable, RangeKind, SpawnKind, TaskKind,
     UnaryOperatorKind, VariantMode,
 };
+use collect::DefId;
 use utils::{collections::array::Arr, span::Span};
 use vocab::{Ident, Literal};
 
@@ -211,6 +212,8 @@ pub enum StatementKind {
     },
     /// an expression statement; its value is dropped
     Expression(ExpressionId),
+    /// A type, method or impl declared here: an item like those of a package, seen only in this block.
+    Item(DefId),
     /// A function declared here, see [`Hir::nested`](crate::Hir).
     Function(crate::BodyId),
 }

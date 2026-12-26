@@ -6,8 +6,10 @@ use hir::{
     Body, BodyBuilder, BodyId, BodyKind, ExpressionId, GenericParameter, Generics, Item, ItemKind,
     Parameter,
 };
+use utils::collections::shared_str::SharedStr;
 use utils::{collections::array::Arr, span::Span};
 
+use crate::scope::Ambient;
 use crate::{context::Context, scope::BodyState};
 
 pub(crate) struct FunctionSource<'f> {
@@ -47,6 +49,8 @@ pub(crate) struct Lowerer<'c, 'a> {
     /// a method: `this` is its receiver
     pub(crate) has_this: bool,
     pub(crate) stack: Vec<BodyState>,
+    /// see [`Ambient`]
+    pub(crate) ambient: Ambient,
     /// while the alternatives after the first of an or-pattern are lowered: a name they bind is the local the
     /// first alternative bound
     pub(crate) reuse_bindings: bool,
@@ -62,7 +66,9 @@ impl<'c, 'a> Lowerer<'c, 'a> {
         owner: DefId,
         generics: Vec<ScopedGeneric>,
     ) -> Self {
+        let ambient = cx.ambient.clone();
         Lowerer {
+            ambient,
             cx,
             viewer,
             owner,
@@ -280,7 +286,7 @@ impl<'c, 'a> Lowerer<'c, 'a> {
                 str: utils::collections::shared_str::SharedStr::new("result"),
             };
             let local = self.top().builder.local(name, ast::Mutable::Immut);
-            self.bind("result", local, signature.span);
+            self.bind(&SharedStr::new("result"), local, signature.span);
         }
         let value = self.expression(contract.condition);
         self.pop_body(value)
@@ -302,7 +308,7 @@ impl<'c, 'a> Lowerer<'c, 'a> {
                 .top()
                 .builder
                 .param(parameter.name.clone(), parameter.mutable);
-            self.rebind(parameter.name.as_str(), local);
+            self.rebind(&parameter.name.str, local);
         }
         let value = self.expression(value);
         self.pop_body(value)
@@ -314,7 +320,7 @@ impl<'c, 'a> Lowerer<'c, 'a> {
                 .top()
                 .builder
                 .param(parameter.name.clone(), parameter.mutable);
-            self.bind(parameter.name.as_str(), local, parameter.name.span);
+            self.bind(&parameter.name.str, local, parameter.name.span);
         }
     }
 

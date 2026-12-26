@@ -29,6 +29,7 @@ mod interpreter;
 mod layout;
 mod lifetimes;
 mod limits;
+mod local_types;
 mod lower;
 mod lower_items;
 mod lower_nested;
