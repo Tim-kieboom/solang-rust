@@ -157,6 +157,17 @@ impl BodyBuilder {
             .alloc(Expression::desugared(kind, span, origin))
     }
 
+    /// The local that `expression` reads, when that is all it does.
+    pub fn local_read(&self, expression: ExpressionId) -> Option<LocalId> {
+        match &self.expressions.force_get(expression).kind {
+            ExpressionKind::Path(path) if path.tail.is_empty() => match path.resolution {
+                crate::Resolution::Local(local) => Some(local),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
     pub fn pattern(&mut self, kind: PatternKind, span: Span) -> PatternId {
         self.patterns.alloc(Pattern::new(kind, span))
     }

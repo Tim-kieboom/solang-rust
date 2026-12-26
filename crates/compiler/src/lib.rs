@@ -379,6 +379,8 @@ impl Compiler {
             let found = self.evaluate_constants(krate).into_iter();
             let found = items.untouched(found, &self.faults[first..]);
             self.faults.extend(found);
+            let warnings = self.zero_limits(krate);
+            self.faults.extend(warnings);
         }
         // only a program without errors is run, and only that one has to be concrete
         if self.error_count() == before && name != standard::STANDARD_NAME {

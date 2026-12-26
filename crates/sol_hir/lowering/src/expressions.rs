@@ -742,7 +742,7 @@ impl Lowerer<'_, '_> {
     }
 
     /// Whether `id` is written as `0`: a `const` that is zero is not seen.
-    fn is_literal_zero(&self, id: ast::ExpressionId) -> bool {
+    pub(crate) fn is_literal_zero(&self, id: ast::ExpressionId) -> bool {
         self.cx.krate.expressions().get(id).is_ok_and(|node| {
             matches!(
                 &node.kind,
@@ -1067,7 +1067,9 @@ impl Lowerer<'_, '_> {
     /// `mut rounds uint := n`, the rounds a limited loop has left.
     fn rounds_left(&mut self, limit: &ast::Limit, span: Span) -> (hir::LocalId, hir::Statement) {
         let rounds = self.expression(limit.rounds);
-        if self.is_literal_zero(limit.rounds) {
+        let local = self.top().builder.local_read(rounds);
+        let zero_constant = local.is_some_and(|local| self.is_zero_constant(local));
+        if zero_constant || self.is_literal_zero(limit.rounds) {
             let span = self.span_of_ast(limit.rounds, span);
             self.cx.warning(LowerFaultKind::ZeroLimit, span);
         }

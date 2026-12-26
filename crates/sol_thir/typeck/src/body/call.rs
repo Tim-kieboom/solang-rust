@@ -360,7 +360,12 @@ where
             self.checker.thir.types().get(receiver),
             Type::Named { arguments, .. } if arguments.is_empty()
         );
-        if !only_named {
+        // `This` of a trait's member is whatever it is called on
+        let this = matches!(
+            self.checker.thir.types().get(declared),
+            Type::Parameter { .. }
+        );
+        if !only_named || this {
             let declared = self.instantiate(declared, parameters);
             let on = self.inference.known(receiver);
             self.coerce(on, declared, Asker::Nothing, span);

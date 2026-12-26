@@ -190,6 +190,12 @@ impl Lowerer<'_, '_> {
                 let initializer = self.expression(declare.right);
                 let r#type = declare.pattern.ty.as_ref().map(|ty| self.lower_type(ty));
                 let pattern = self.declare_pattern(&declare.pattern, span);
+                if declare.pattern.modifier == ast::TypeModifier::Comptime
+                    && let ast::DeclareKind::Variable(name) = &declare.pattern.kind
+                    && self.is_literal_zero(declare.right)
+                {
+                    self.mark_zero_constant(&name.str);
+                }
                 StatementKind::Let {
                     pattern,
                     r#type,

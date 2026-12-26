@@ -10,7 +10,9 @@ use ::resolve::Attached;
 use ast::{ArrayKind, AttributeTokenKind, CrateId};
 use collect::DefId;
 use faults::{FaultMode, Faultable};
+use hir::{FunctionKind, ItemKind};
 use interpreter::{ConstError, ConstLimits, RunError, Value};
+use lowering::{LowerFault, LowerFaultKind};
 use mir::{
     AssertKind, Constant, ConstantKind, FunctionRef, Operand, Place, Rvalue, Statement,
     StatementKind, Terminator, TerminatorKind,
@@ -109,7 +111,7 @@ impl Compiler {
         borrowck::elaborate_drops(&mut mir);
 
         let mut constants = self.constants();
-        constants.extend(constants_in(thir));
+        constants.extend(constants_in(thir, hir));
         let mut worked_out = 0;
         let mut failed = Vec::new();
         for (length, position) in entries {
@@ -165,7 +167,7 @@ impl Compiler {
     fn constants(&self) -> HashSet<DefId> {
         self.data
             .values()
-            .flat_map(|data| constants_in(&data.thir))
+            .flat_map(|data| constants_in(&data.thir, &data.hir))
             .collect()
     }
     /// Works out the constants of `krate`, which has its data, and says what went wrong.
@@ -195,16 +197,35 @@ impl Compiler {
         faults
     }
 
+    /// `ZeroLimit` for the loops of `krate` whose limit is a constant that was worked out to zero.
+    pub(crate) fn zero_limits(&self, krate: CrateId) -> Vec<CompileFault> {
+        let Some(data) = self.data.get(krate) else {
+            return Vec::new();
+        };
+        data.thir
+            .limits()
+            .iter()
+            .filter(|(constant, _)| {
+                let defined = self.data.get(constant.krate());
+                defined
+                    .and_then(|data| data.mir.body(*constant))
+                    .is_some_and(gives_zero)
+            })
+            .map(|(_, span)| LowerFault::new_warning(LowerFaultKind::ZeroLimit, *span).into())
+            .collect()
+    }
+
     /// The constants of `krate` that have a body to run.
     fn constants_of(&self, krate: CrateId) -> Vec<Evaluated> {
         let Some(data) = self.data.get(krate) else {
             return Vec::new();
         };
-        data.thir
-            .items()
-            .filter_map(|(def, item)| {
-                let &Item::Global(r#type) = item else {
-                    return None;
+        constants_in(&data.thir, &data.hir)
+            .filter_map(|def| {
+                let r#type = match data.thir.item(def)? {
+                    Item::Global(r#type) => *r#type,
+                    Item::Function(signature) => signature.return_type,
+                    _ => return None,
                 };
                 let body = data.mir.body(def)?;
                 let item = data.hir.item(def)?.span;
@@ -406,10 +427,50 @@ impl Compiler {
     }
 }
 
-fn constants_in(thir: &Thir) -> impl Iterator<Item = DefId> {
+/// The constants of `thir`: those of a package, and those of a type whose value does not depend on a type
+/// parameter. One that does is worked out where it is used.
+fn constants_in<'a>(thir: &'a Thir, hir: &'a hir::Hir) -> impl Iterator<Item = DefId> + 'a {
     thir.items()
-        .filter(|(_, item)| matches!(item, Item::Global(_)))
+        .filter(|(def, item)| match item {
+            Item::Global(_) => true,
+            Item::Function(signature) => {
+                signature.generics.is_empty() && is_associated_constant(hir, *def)
+            }
+            _ => false,
+        })
         .map(|(def, _)| def)
+}
+
+fn is_associated_constant(hir: &hir::Hir, def: DefId) -> bool {
+    matches!(
+        hir.item(def).map(|item| &item.kind),
+        Some(ItemKind::Function(function)) if matches!(function.kind, FunctionKind::Constant)
+    )
+}
+
+/// The literal zero that `body` gives, when that is all it does.
+fn gives_zero(body: &mir::Body) -> bool {
+    let Some((_, entry)) = body.blocks().next() else {
+        return false;
+    };
+    let value = match entry.statements.first().map(|statement| &statement.kind) {
+        Some(StatementKind::Assign {
+            value: Rvalue::Use(Operand::Constant(constant)),
+            ..
+        }) => &constant.kind,
+        _ => return false,
+    };
+    let ConstantKind::Literal(literal) = value else {
+        return false;
+    };
+    match literal {
+        Literal::Int(value) => *value == 0,
+        Literal::Uint(value) => *value == 0,
+        Literal::Suffixed(number) => {
+            matches!(number.value, NumberValue::Int(0) | NumberValue::Uint(0))
+        }
+        _ => false,
+    }
 }
 
 /// `#![constFuel(n)]` of the file that `span` is in, or the default.

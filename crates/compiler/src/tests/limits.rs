@@ -134,3 +134,33 @@ fn a_warning_does_not_stop_the_later_checks() {
 
     assert_eq!(found, [FaultMode::Warning, FaultMode::Error]);
 }
+
+#[test]
+fn a_limit_of_a_constant_that_is_zero_is_a_warning() {
+    let looped = |items: &str, body: &str, limit: &str| {
+        format!("{items}f() {{ {body}for true limit {limit} {{}} else {{}} }}")
+    };
+    let names = |source: String| {
+        let (compiler, _) = super::typeck_items::compiled(&source);
+        let names: Vec<_> = compiler.faults().iter().map(|fault| fault.name()).collect();
+        names
+    };
+    let associated =
+        "trait T { const N uint }\nstruct S(x u8)\nS::impl T { const N uint => 1 - 1 }\n";
+    for source in [
+        looped("const NONE uint := 0\n", "", "NONE"),
+        looped("const NONE uint := 2 - 2\n", "", "NONE"),
+        looped(associated, "", "S.N"),
+        looped("", "const NONE uint := 0\n    ", "NONE"),
+    ] {
+        assert_eq!(names(source.clone()), ["ZeroLimit"], "{source}");
+    }
+    for source in [
+        looped("const SOME uint := 1\n", "", "SOME"),
+        looped("", "const SOME uint := 1\n    ", "SOME"),
+        // not a constant
+        looped("", "zero uint := 0\n    ", "zero"),
+    ] {
+        assert!(names(source.clone()).is_empty(), "{source}");
+    }
+}

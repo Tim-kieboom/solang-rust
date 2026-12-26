@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use ast::{AliasKind, CrateId, Mutable, Safety};
 use collect::DefId;
-use utils::collections::array::Arr;
+use utils::{collections::array::Arr, span::Span};
 use vocab::Ident;
 
 use crate::{Body, Type, TypeId, TypeTable};
@@ -164,6 +164,8 @@ pub struct Thir {
     bodies: BTreeMap<DefId, Body>,
     /// the typed lengths of array types that are written as expressions
     lengths: Vec<(BodyId, Body)>,
+    /// the limits of loops that are constants, and where each is written
+    limits: Vec<(DefId, Span)>,
     /// the typed default values, by the function or struct and the position of the parameter or field
     defaults: BTreeMap<(DefId, usize), Body>,
     implementations: Vec<Implementation>,
@@ -179,6 +181,7 @@ impl Thir {
             foreign: BTreeMap::new(),
             bodies: BTreeMap::new(),
             lengths: Vec::new(),
+            limits: Vec::new(),
             defaults: BTreeMap::new(),
             implementations: Vec::new(),
             main_error: None,
@@ -253,6 +256,14 @@ impl Thir {
 
     pub fn lengths(&self) -> impl Iterator<Item = (BodyId, &Body)> {
         self.lengths.iter().map(|(length, body)| (*length, body))
+    }
+
+    pub fn insert_limit(&mut self, constant: DefId, span: Span) {
+        self.limits.push((constant, span));
+    }
+
+    pub fn limits(&self) -> &[(DefId, Span)] {
+        &self.limits
     }
 
     pub fn implementations(&self) -> &[Implementation] {

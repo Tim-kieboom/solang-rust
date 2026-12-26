@@ -188,7 +188,7 @@ One commit per step. Steps 1 to 5 and 8 have their fault names in GRAMMAR; those
 ### Limited loops: what is left of O153
 
 `for <head> limit N { } else { }` is built for `for cond` and `for { }` (TODO-DONE.md). Left: a loop over items is not typed yet, so
-neither is `it` in its `else`; `ZeroLimit` is seen for a `0` that is written there, not for a `const` that is zero (slice 4).
+neither is `it` in its `else`.
 
 ### Decided, not built yet
 - [ ] O157: `#[operator("-")]` on `Neg.neg`; an alias of a type that borrows needs its `&`; an integer `**` with a negative exponent panics
@@ -245,8 +245,9 @@ and an array length may be any `const` expression, and `const if` does not parse
   signature and array literals are not built, so no fixed array can be made yet; a type whose length needs the size of
   that type (`struct S(a [sizeOf<S>()]u8)`) is said as `NotYetSupported`, not `ConstCycle`; the type-checked crate is
   typed again for every round of lengths that need each other.
-- [ ] **4. Associated constants:** of an impl, a trait and a method block, also as `T.MAX` of a type parameter. Check first how
-  far they are built. `ZeroLimit` for a `limit` that is a constant zero.
+- What step 4 left: a constant that depends on `This` (a default of a trait, one of a generic impl) is not checked when
+  it is compiled, only when it runs; `ZeroLimit` is for a name of a constant, not for `N - N` or `T.N`; a method block
+  takes no constants (see the design questions); `int.MAX` and `int.MIN` of `std` are worked out at every use.
 - [ ] **5. `const if`, `const for`, `const match`, `const { }`:** in the parser; expanded by typeck, so a template is checked per
   instance. `constPanic`, `ComputedTypeInSignature`, `InstantiationTooDeep` through such an expansion.
 - [ ] **6. `X.type` and reflection:** `TypeInfo`, `FieldInfo` and the others as compile-time values, computed types (`tupleOf`, ..),
@@ -285,6 +286,8 @@ and an array length may be any `const` expression, and `const if` does not parse
 
 ## Design questions found while implementing
 
+- May a method block declare an associated constant (`S::{ const N u8 => 3 }`)? `method_block` in GRAMMAR 2.3 lists no
+  `assoc_const`, which stands in a trait or an impl. The parser does not take one.
 - GRAMMAR's `array_type` is `'[' INT ']' type`, and only a const generic is shown as a name there (`[N]u8`). May a
   length be any `const` expression (`[SIZE * 2]u8`)? The compiler takes one, of type `uint`.
 - `const N := 4` is an `int` (5.24), so `[N]u8` is `MismatchedTypes` and needs `const N uint := 4`. Should an untyped
@@ -344,8 +347,6 @@ Add them here as they come up; each one leaves as an O-decision in GRAMMAR.md (a
 - GRAMMAR 5.21 does not say whether a reference (`&i32`, `&mut Point`) may be in a foreign signature. Typeck reports `NotYetSupported` for it, and `NotFfiSafe` for text and arrays that own memory.
 - **Methods of the numbers:** `docs/PRELUDE.md` 4 names them without signatures. Built: `abs(this)` of the signed integers and floats
   (none for the unsigned ones), `min(this, other)` and `max(this, other)`; for floats the one that is not `NaN` wins.
-- **`int.MAX` and `int.MIN`** (GRAMMAR 5.33) depend on the target. An associated constant is a literal so far and `std` has no literal for
-  them, so `int` has no `MaxValue` or `MinValue`. It needs the constant evaluator, or a way for `std` to ask the width of `int`.
 - **`MaxValue` and `MinValue`** are not in `docs/PRELUDE.md`; they are in the prelude, so `u8.MAX` needs no import.
 - **Layout** (decided with the user): fields may be reordered, a compiler-chosen enum tag is the smallest that fits, and a primitive is aligned to its size. GRAMMAR 5.31 leaves layout unspecified, so it needs no change unless it wants to promise the tag size.
 - What does `return` inside a parameter default mean, and may a default read `this` (GRAMMAR 5.38 says "parameters declared before it")? Neither is built.

@@ -24,6 +24,8 @@ pub(crate) struct BodyState {
     pub(crate) destructures: Vec<(hir::PatternId, LocalId)>,
     /// the parameters of a closure that have a written type
     pub(crate) parameter_types: Vec<(LocalId, hir::Type)>,
+    /// the `const` locals whose value is written as zero
+    zero_constants: Vec<LocalId>,
 }
 
 /// What one block declares.
@@ -87,6 +89,7 @@ impl BodyState {
             limit_else: None,
             destructures: Vec::new(),
             parameter_types: Vec::new(),
+            zero_constants: Vec::new(),
         }
     }
 
@@ -134,6 +137,17 @@ impl Lowerer<'_, '_> {
         let local = self.top().builder.local(name.clone(), mutable);
         self.bind(&name.str, local, name.span);
         local
+    }
+
+    /// Remembers that the local `name`, declared last, is a `const` of zero.
+    pub(crate) fn mark_zero_constant(&mut self, name: &SharedStr) {
+        let state = self.top();
+        let local = state.scopes.last().and_then(|scope| scope.locals.get(name));
+        state.zero_constants.extend(local.copied());
+    }
+
+    pub(crate) fn is_zero_constant(&mut self, local: LocalId) -> bool {
+        self.top().zero_constants.contains(&local)
     }
 
     /// Makes `name` mean `local` in the current scope.

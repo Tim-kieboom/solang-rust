@@ -5,6 +5,27 @@ int::{
     pub abs(this) int => if this < 0 { -this } else { this }
     pub min(this, other int) int => if other < this { other } else { this }
     pub max(this, other int) int => if other > this { other } else { this }
+
+    // as wide as a pointer of the target: the lowest value is the sign bit, which is shifted to
+    impl MaxValue {
+        const MAX int => {
+            mut bit := 1
+            for bit > 0 {
+                bit = bit << 1
+            }
+            !bit
+        }
+    }
+
+    impl MinValue {
+        const MIN int => {
+            mut bit := 1
+            for bit > 0 {
+                bit = bit << 1
+            }
+            bit
+        }
+    }
 }
 
 i8::{

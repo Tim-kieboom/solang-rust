@@ -508,7 +508,13 @@ where
                 left,
                 right,
             } => self.assign_operator(*operator, *left, *right, span),
-            Source::Block(block) => self.block(block, span),
+            Source::Block(block) => {
+                let typed = self.block(block, span);
+                if limited(expression) {
+                    self.note_limit(typed.0);
+                }
+                typed
+            }
             Source::Error => self.error_node(span),
             Source::Call { callee, arguments } => self.call(*callee, arguments, span),
             Source::MethodCall {
@@ -790,6 +796,29 @@ where
         self.typed(kind, span, none)
     }
 
+    /// Remembers the limit of the loop `looped` when it is a constant of a package or of a type, whose value
+    /// is worked out later: a limit of zero is a warning (GRAMMAR 5.5).
+    fn note_limit(&mut self, looped: thir::ExpressionId) {
+        let ExpressionKind::Block { statements, .. } = &self.body.expression(looped).kind else {
+            return;
+        };
+        let Some(Statement::Let { initializer, .. }) = statements.last() else {
+            return;
+        };
+        let rounds = self.body.expression(*initializer);
+        let constant = match &rounds.kind {
+            ExpressionKind::Constant(def) => *def,
+            ExpressionKind::Call {
+                function,
+                arguments,
+                ..
+            } if arguments.is_empty() && self.checker.is_constant(*function) => *function,
+            _ => return,
+        };
+        let span = rounds.span;
+        self.checker.thir.insert_limit(constant, span);
+    }
+
     fn block(&mut self, block: &hir::Block, span: Span) -> Typed {
         if block.label.is_some() {
             return self.not_yet("a labelled block", span);
@@ -909,6 +938,17 @@ where
 }
 
 /// Sugar that needs traits: one fault for the whole of what lowering made of it, not one per call inside.
+/// Whether `expression` is what a limited loop is written out as.
+fn limited(expression: &hir::Expression) -> bool {
+    matches!(
+        expression.origin,
+        hir::Origin::Desugar {
+            kind: hir::DesugarKind::LimitedLoop,
+            ..
+        }
+    )
+}
+
 fn unsupported_sugar(expression: &hir::Expression) -> Option<&'static str> {
     use hir::{DesugarKind, ExpressionKind, Origin};
 

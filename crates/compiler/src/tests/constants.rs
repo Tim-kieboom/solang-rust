@@ -72,7 +72,7 @@ fn a_constant_of_a_trait_is_in_each_of_its_impls() {
 
 #[test]
 fn what_is_not_built_of_constants_is_not_typed() {
-    // no constant evaluator yet (slice 4), so only a literal is a value
+    // a value is `const` code (GRAMMAR 5.13)
     assert_type_fault(
         "trait Named { const ID u8 }\none() u8 => 1\nstruct A(x u8)\nA::impl Named { const ID u8 => one() }",
         TypeFaultTag::NotYetSupported,
@@ -175,5 +175,52 @@ fn a_constant_is_not_worked_out_by_a_function_that_is_not_const() {
     assert_type_fault(
         "one() u8 => 1\nconst N u8 := one()",
         TypeFaultTag::NotYetSupported,
+    );
+}
+
+/// The names of the faults of `source`, those of every stage.
+#[track_caller]
+fn gives(source: &str, expected: &[&str]) {
+    let (compiler, _) = compiled(source);
+    let names: Vec<_> = compiler.faults().iter().map(|fault| fault.name()).collect();
+    assert_eq!(names, expected, "{source}");
+}
+
+#[test]
+fn an_associated_constant_is_a_const_expression() {
+    prints(
+        "const twice(n u8) u8 => n * 2\nconst BASE u8 := 3\ntrait Shape {\n    const SIDES u8 => 1 + 1\n    const TWICE u8 => twice(This.SIDES)\n}\nstruct Line(x u8)\nLine::impl Shape {}\nstruct Square(x u8)\nSquare::impl Shape { const SIDES u8 => BASE + 1 }\npub main() {\n    println(Line.SIDES)\n    println(Line.TWICE)\n    println(Square.SIDES)\n    println(Square.TWICE)\n}",
+        "2\n4\n4\n8\n",
+    );
+}
+
+#[test]
+fn an_associated_constant_is_worked_out_when_it_is_compiled() {
+    let of = |value: &str| {
+        format!("trait T {{ const N u8 }}\nstruct A(x u8)\nA::impl T {{ const N u8 => {value} }}")
+    };
+    gives(&of("200 + 100"), &["ConstOverflow"]);
+    gives(&of("1 / 0"), &["ConstDivideByZero"]);
+    gives(&of("A.N + 1"), &["ConstCycle"]);
+    gives(
+        "trait T {\n    const A u8\n    const B u8\n}\nstruct S(x u8)\nS::impl T {\n    const A u8 => S.B\n    const B u8 => S.A\n}",
+        &["ConstCycle"],
+    );
+}
+
+#[test]
+fn an_associated_constant_is_an_array_length() {
+    gives(
+        "trait T { const N uint }\nstruct S(x u8)\nS::impl T { const N uint => 1 + 2 }\nf(a &[S.N]u8) &[3]u8 => a\ng(a &[S.N * 2]u8) &[6]u8 => a",
+        &[],
+    );
+}
+
+#[test]
+fn an_int_has_its_largest_and_smallest_value() {
+    // of the width of the target (GRAMMAR 5.33); `prints` runs both
+    prints(
+        "pub main() {\n    println(int.MIN < 0)\n    println(int.MAX > 2147483646)\n    println(int.MIN == -int.MAX - 1)\n    println(int.MAX / 2 > 0)\n}",
+        "true\ntrue\ntrue\ntrue\n",
     );
 }
