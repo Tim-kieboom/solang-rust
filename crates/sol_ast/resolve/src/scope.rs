@@ -69,7 +69,7 @@ pub(crate) enum Edge {
 #[derive(Clone, Copy)]
 pub(crate) struct Ask<'a> {
     pub slot: Slot,
-    pub name: &'a str,
+    pub name: &'a SharedStr,
     pub viewer: &'a Viewer,
     pub span: Span,
 }
@@ -195,7 +195,7 @@ impl<'crates> Lookup<'crates> {
         &mut self,
         from: &Viewer,
         slot: Slot,
-        name: &str,
+        name: &SharedStr,
         span: Span,
     ) -> Result<Option<Res>, ResolveFault> {
         let crates = self.crates;
@@ -213,7 +213,7 @@ impl<'crates> Lookup<'crates> {
 
         for record in &records {
             for binding in explicit_bindings(record.import()) {
-                if &*binding.bound.str == name
+                if binding.bound.str == *name
                     && let Some(res) = self.bind(from, record, &binding, slot)?
                 {
                     return Ok(Some(res));
@@ -260,11 +260,11 @@ impl<'crates> Lookup<'crates> {
     /// Whether a local called `name` would hide something: a function or constant of the package, an import, or
     /// a type of the prelude (GRAMMAR 4.1). Prelude functions may be hidden. An import that is broken is
     /// reported where imports are checked.
-    pub(crate) fn hides_item(&mut self, from: &Viewer, name: &str, span: Span) -> bool {
+    pub(crate) fn hides_item(&mut self, from: &Viewer, name: &SharedStr, span: Span) -> bool {
         let imported = self.imports_for(from).iter().any(|record| {
             explicit_bindings(record.import())
                 .iter()
-                .any(|binding| &*binding.bound.str == name)
+                .any(|binding| binding.bound.str == *name)
         });
         if imported {
             return true;
@@ -283,7 +283,7 @@ impl<'crates> Lookup<'crates> {
 
     /// Whether an item declared inside a body may not be called `name` (GRAMMAR 4.5): it is an item of the
     /// package, an import of the file or a name of the prelude, in either namespace.
-    pub(crate) fn hides_any_item(&mut self, from: &Viewer, name: &str, span: Span) -> bool {
+    pub(crate) fn hides_any_item(&mut self, from: &Viewer, name: &SharedStr, span: Span) -> bool {
         let declared = self.crates.get(from.krate).is_some_and(|map| {
             [Namespace::Type, Namespace::Value]
                 .into_iter()
@@ -308,7 +308,7 @@ impl<'crates> Lookup<'crates> {
         &mut self,
         from: &Viewer,
         slot: Slot,
-        name: &str,
+        name: &SharedStr,
         span: Span,
     ) -> Result<Option<Res>, ResolveFault> {
         let Some(std) = self.crates.by_name("std") else {
@@ -348,7 +348,7 @@ impl<'crates> Lookup<'crates> {
             viewer,
             span,
         } = ask;
-        let key = (map.krate(), package, slot, SharedStr::new(name));
+        let key = (map.krate(), package, slot, name.clone());
         if self.stack.contains(&key) {
             return match edge {
                 Edge::Explicit => Err(fault(
@@ -371,7 +371,7 @@ impl<'crates> Lookup<'crates> {
         map: &'crates DefMap,
         package: PackageIndex,
         slot: Slot,
-        name: &str,
+        name: &SharedStr,
         viewer: &Viewer,
         span: Span,
     ) -> Result<Found, ResolveFault> {
@@ -407,7 +407,7 @@ impl<'crates> Lookup<'crates> {
         map: &'crates DefMap,
         package: PackageIndex,
         slot: Slot,
-        name: &str,
+        name: &SharedStr,
         viewer: &Viewer,
     ) -> Result<Found, ResolveFault> {
         let mut hidden = false;
@@ -426,7 +426,7 @@ impl<'crates> Lookup<'crates> {
             let importer = viewer_of(record, map.krate());
 
             for binding in explicit_bindings(record.import()) {
-                if &*binding.bound.str != name {
+                if binding.bound.str != *name {
                     continue;
                 }
                 // not bound for a viewer who cannot use it: a broken re-export is not that viewer's fault
@@ -456,7 +456,7 @@ impl<'crates> Lookup<'crates> {
         map: &'crates DefMap,
         package: PackageIndex,
         slot: Slot,
-        name: &str,
+        name: &SharedStr,
         viewer: &Viewer,
         hidden: &mut bool,
     ) -> Result<Vec<Res>, ResolveFault> {
@@ -469,7 +469,7 @@ impl<'crates> Lookup<'crates> {
             if !seen.insert((target_map.krate(), target, importer)) {
                 continue;
             }
-            let key = (target_map.krate(), target, slot, SharedStr::new(name));
+            let key = (target_map.krate(), target, slot, name.clone());
             if self.stack.contains(&key) {
                 continue;
             }

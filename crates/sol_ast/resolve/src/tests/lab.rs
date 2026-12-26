@@ -255,7 +255,7 @@ pub(crate) fn look_up(
     slot: crate::Slot,
     name: &str,
 ) -> Result<Option<crate::Res>, crate::ResolveFault> {
-    crate::Resolver::new(crates).lookup_name(from, slot, name, line(from.file, 99))
+    crate::Resolver::new(crates).lookup_name(from, slot, &SharedStr::new(name), line(from.file, 99))
 }
 
 /// The app crate most tests share: a root package with two files, `shapes` with two, `work/queue`, and `net`.

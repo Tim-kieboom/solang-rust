@@ -22,6 +22,7 @@ use collect::{
     DefId, DefKind, DefMap, Definition, Namespace, SegmentKind, UnattachedMember, Viewer,
 };
 use faults::Faultable;
+use utils::collections::shared_str::SharedStr;
 use vocab::InternalType;
 
 use crate::{Res, ResolveFault, ResolveFaultKind, Resolver, Slot};
@@ -276,7 +277,7 @@ impl<'crates> Resolver<'crates> {
         member_krate: CrateId,
         definition: &Definition,
         home: Home<'_>,
-        name: &str,
+        name: &SharedStr,
         depth: usize,
     ) -> Result<Receiver, ResolveFault> {
         let viewer = Viewer {
@@ -292,7 +293,9 @@ impl<'crates> Resolver<'crates> {
             });
 
         let unresolved = || {
-            let kind = ResolveFaultKind::UnresolvedType { name: name.into() };
+            let kind = ResolveFaultKind::UnresolvedType {
+                name: (&**name).into(),
+            };
             ResolveFault::new_error(kind, definition.span())
         };
         let Some((id, found)) =

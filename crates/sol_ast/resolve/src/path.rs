@@ -105,19 +105,19 @@ impl<'a> Resolver<'a> {
         &self,
         from: &Viewer,
         slot: Slot,
-        name: &str,
+        name: &SharedStr,
         span: Span,
     ) -> Result<Option<Res>, ResolveFault> {
         self.lookup().scope(from, slot, name, span)
     }
 
     /// Whether a local called `name` in the file of `from` would hide an item (GRAMMAR 4.1).
-    pub fn hides_item(&self, from: &Viewer, name: &str, span: Span) -> bool {
+    pub fn hides_item(&self, from: &Viewer, name: &SharedStr, span: Span) -> bool {
         self.lookup().hides_item(from, name, span)
     }
 
     /// Whether an item declared inside a body may not be called `name`, which would hide an item (GRAMMAR 4.5).
-    pub fn hides_any_item(&self, from: &Viewer, name: &str, span: Span) -> bool {
+    pub fn hides_any_item(&self, from: &Viewer, name: &SharedStr, span: Span) -> bool {
         // what a block around imports may be hidden by an item
         Lookup::new(self.crates).hides_any_item(from, name, span)
     }

@@ -290,7 +290,7 @@ fn a_name_that_no_glob_re_exports_is_not_searched_along_every_path() {
     let found = lookup.scope(
         &viewer,
         Slot::Value,
-        "nothing",
+        &utils::collections::shared_str::SharedStr::new("nothing"),
         super::line(viewer.file, 99),
     );
 

@@ -5,7 +5,10 @@ use std::path::Path;
 
 use ::resolve::{Res, Resolver, Slot};
 use collect::Viewer;
-use utils::span::{Span, SpanLine};
+use utils::{
+    collections::shared_str::SharedStr,
+    span::{Span, SpanLine},
+};
 
 use crate::{CompileFault, Compiler, MemoryFileSystem, Mode};
 
@@ -92,7 +95,7 @@ fn a_name_of_the_prelude_is_in_the_scope_of_the_crate_that_is_compiled() {
 
     let span = Span::new_line(viewer.file, SpanLine { line: 0, offset: 0 });
     let found = Resolver::new(compiler.crates())
-        .lookup_name(&viewer, Slot::Value, "max", span)
+        .lookup_name(&viewer, Slot::Value, &SharedStr::new("max"), span)
         .expect("no fault");
 
     let Some(Res::Definition(id)) = found else {
@@ -176,7 +179,7 @@ fn the_comparison_traits_are_in_the_prelude() {
     let span = Span::new_line(viewer.file, SpanLine { line: 0, offset: 0 });
     for name in ["PartialEq", "PartialOrd"] {
         let found = Resolver::new(compiler.crates())
-            .lookup_name(&viewer, Slot::Type, name, span)
+            .lookup_name(&viewer, Slot::Type, &SharedStr::new(name), span)
             .expect("no fault");
 
         let Some(Res::Definition(id)) = found else {
@@ -431,7 +434,7 @@ fn a_prelude_name_is_the_re_export_of_a_std_package() {
         for (home, names) in table {
             for name in *names {
                 let found = Resolver::new(compiler.crates())
-                    .lookup_name(&viewer, slot, name, span)
+                    .lookup_name(&viewer, slot, &SharedStr::new(name), span)
                     .expect("no fault");
                 let Some(Res::Definition(id)) = found else {
                     panic!("{name} is not found: {found:?}");
