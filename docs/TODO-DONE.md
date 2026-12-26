@@ -31,6 +31,8 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 - 2026-12-20 `da0e4df` Resolve: the path walk over `DefMap`s (crate, `crate.this`, extern roots, packages, items, members)
 
 ### Slice 0: collect and the front door
+- 2026-12-26 `87bac7f` The old struct literal `Data{..}` and `union` are gone from the tokenizer, parser, AST, collect and lowering; the frozen fixture `fixtures/simple` writes `Data(..)` and `enum`. The string fault helpers of the compiler tests are typed with `TypeFaultTag`
+- 2026-12-25 `481de6c` The embedded `std` (from `5be123d`): the crate is read from `<std>` through a `MemoryFileSystem`, `build.rs` lists its files
 - 2026-12-24 `782fd61` `Target { pointer_width, endianness }` (`vocab`), taken by the `Compiler`; `int` and `uint` follow it in typeck
 - 2026-12-24 `f7fbadb` Parser catch-up with the grammar (O111 to O142): `sol`, `tally` and `gol` parse and resolve with 0 faults, including the gol forms (`sol { }`, `f".."`, `&expr.method()[..]`, `move Fn{..}`, `async Fn{..}`) and the proposal syntax of GRAMMAR 10 to 12 (parse only). Left in TODO: removing `Data{..}` and `union`
 - 2026-12-19 `4e72c64` The `DefMap` printer and its snapshot test
