@@ -1,7 +1,7 @@
 # sol prelude (draft v0)
 
 The names every sol file sees without an import. The grammar (`GRAMMAR.md`) fixes the syntax; this file lists the library surface that the mock projects
-(`testMol/test/miniLang`, `comptime`, the molLang ports) assume, so an implementation knows what to provide.
+(`testSolang/test/miniLang`, `comptime`, the solang ports) assume, so an implementation knows what to provide.
 **Status:** `G` = already defined by a section of GRAMMAR.md, `D` = drafted here, a proposal to review. Signatures use sol syntax; `T`, `E` are type parameters.
 Method names follow camelCase (O15). Nothing here is implemented.
 

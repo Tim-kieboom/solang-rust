@@ -23,7 +23,7 @@ Each slice ends with a running program and tests. The parser grows when a slice 
   2. literals, locals, operators, `int`/`f64` defaults (`MismatchedOperands`, `LiteralOutOfRange`) (built for function bodies and constants; `int` and `uint` follow the target since layout step 1; default values are checked since step 5)
   3. calls, returns, struct literals, fields, methods (`UntypedReceiver`) (built; `UntypedReceiver` has no case yet, since every value that exists so far has a type once its numbers are defaulted: it comes with closures and generics. Not built: default values are still not checked, calls of closures and of function values, type arguments, `&value`, the `&mut` to `&` coercion, constants used by name)
   4. `if`, loops, `break` values, `never`, `match` on literals (built, with `NonExhaustiveMatch` and `MutBindingInRefMode`. Not built: variant, tuple and struct patterns, `is`, `for .. in`, labelled blocks, the `UnreachableArm` warning)
-  5. `NotYetSupported` for the rest, run by the `Compiler`, tried on `testMol/compiler` (built: the `Compiler` runs typeck for every crate but `std`, default values are typed, and the tester writes `visualize/thir.solc`)
+  5. `NotYetSupported` for the rest, run by the `Compiler`, tried on `testSolang/compiler` (built: the `Compiler` runs typeck for every crate but `std`, default values are typed, and the tester writes `visualize/thir.solc`)
 
   Left of this item: `UntypedReceiver`, `UntypedGenerator` and `UntypedEmptyArray` (no case reaches them yet).
 - [ ] Lower THIR to MIR. Crates `crates/sol_mir/{mir,builder}`; MIR is generic-ready but slice 1 lowers only what typeck types, so every value is copied and nothing is dropped (moves and drop elaboration are slice 3). A body with an `Error` node is not lowered. One commit per step:
@@ -210,8 +210,8 @@ neither is `it` in its `else`; `ZeroLimit` is seen for a `0` that is written the
 
 ## Finish line for v0
 
-- [ ] `testMol/sol` (the calc sample) compiles and its tests pass
-- [ ] `testMol/tally` compiles without sections 10 to 12 (or with them, if they are accepted by then)
+- [ ] `testSolang/sol` (the calc sample) compiles and its tests pass
+- [ ] `testSolang/tally` compiles without sections 10 to 12 (or with them, if they are accepted by then)
 
 ## Parked, and until when
 
@@ -221,7 +221,7 @@ neither is `it` in its `else`; `ZeroLimit` is seen for a `0` that is written the
 - [ ] **gol: generics across the boundary** (GOL.md 11): whether a generic gol function can be called from sol, and how a sol
   generic instantiated with a `shared` type is laid out. Decide when gol starts.
 - [ ] **gol: the collector, `Sync<T>` locking, `gol explain`** (GOL.md 11): when gol starts.
-- [ ] **The agent reference page** (GRAMMAR 9, open list): once `testMol` compiles and passes.
+- [ ] **The agent reference page** (GRAMMAR 9, open list): once `testSolang` compiles and passes.
 - [ ] **std packages beyond the prelude** (docs/PRELUDE.md 8): drafted when a sample needs them.
 
 ## Design questions found while implementing
@@ -281,10 +281,10 @@ neither is `it` in its `else`; `ZeroLimit` is seen for a `0` that is written the
 
 Add them here as they come up; each one leaves as an O-decision in GRAMMAR.md (and moves to TODO-DONE.md).
 
-- `testMol/sol/src/parser/test_parser.sol` ends inside `lexFaultsPassThrough() { assert(..)`: the closing `}` is missing, so the file is a parse fault. Sample files are not edited here; the owner of `testMol` fixes it.
+- `testSolang/sol/src/parser/test_parser.sol` ends inside `lexFaultsPassThrough() { assert(..)`: the closing `}` is missing, so the file is a parse fault. Sample files are not edited here; the owner of `testSolang` fixes it.
 - GRAMMAR 5.10 lists `err Fn{a b => a}` (missing comma), but `closure_param = pattern [ type ]` makes `a b` a parameter `a` of type `b`, which is legal. The parser takes the typed reading; the `err` example needs another rule (or removal).
-- `testMol/gol/src/api/routes.gol` writes `import ( .. json )`, a bare external crate name. GRAMMAR's `import_path = root ( segment_chain | '.' group )` needs a segment after the root, so the parser reports `invalid import path`. Is `import json` (the crate itself) allowed?
-- `testMol/gol/src/api/routes.gol:30-34`: `Response.json(\n 200,\n json.toString(..).Err{ .. }\n ),` has a newline before `)` without a trailing `,` (the list rule, GRAMMAR 1.2). A sample bug unless the rule has an exception for a last argument that ends in `}`.
+- `testSolang/gol/src/api/routes.gol` writes `import ( .. json )`, a bare external crate name. GRAMMAR's `import_path = root ( segment_chain | '.' group )` needs a segment after the root, so the parser reports `invalid import path`. Is `import json` (the crate itself) allowed?
+- `testSolang/gol/src/api/routes.gol:30-34`: `Response.json(\n 200,\n json.toString(..).Err{ .. }\n ),` has a newline before `)` without a trailing `,` (the list rule, GRAMMAR 1.2). A sample bug unless the rule has an exception for a last argument that ends in `}`.
 - `Fn{weak w, item => ..}` (GOL.md 4): the parser reads `weak` before every captured name (`Fn{weak a, weak b, x => ..}`), because `item` after the comma is a parameter. GOL.md should say whether one `weak` covers a list.
 - `PositionalStructPattern` (O146): the checker reports a positional field on a struct pattern (`Wrapper(x) := w`) and `RefutableBinding` for a variant in a `:=`. The parser accepts both already; build it with name resolution of bodies. (review P5)
 - `1_` (a trailing `_` on a number) lexes as the number `1` and the name `_`. Is it a fault (`BadNumberSeparator`), or are `1_` and `1_u8` legal? (review T Minor)
@@ -296,7 +296,7 @@ Add them here as they come up; each one leaves as an O-decision in GRAMMAR.md (a
 - GRAMMAR 5.7 and 5.38 do not name the fault for a struct literal without `..` that leaves a field out, also one with a default. Typeck reports `MissingArgument`, reading "a struct is built like a call".
 - GRAMMAR 7.1 names `UnknownName` / `UnknownItem` for a name that does not resolve. Typeck reports `UnknownItem` for an unknown field or method, and `PrivateItem` (resolve's name) for one it may not see.
 - A method written on a plain alias in the alias's own package (`type A := Data`, `A::m`) is collected as a member of `A`, so a second `m` on `Data` is not reported as `DuplicateItem`. Typeck finds it; collect or resolve should attach it to `Data`.
-- **A loop body may end in a value, which is dropped** (decided with the user: `testMol/sol/src/lexer/lexer.sol` writes `for .. { this.bump() }` with `bump` returning a `char`). Built; GRAMMAR 5.5 should say so.
+- **A loop body may end in a value, which is dropped** (decided with the user: `testSolang/sol/src/lexer/lexer.sol` writes `for .. { this.bump() }` with `bump` returning a `char`). Built; GRAMMAR 5.5 should say so.
 - GRAMMAR 5.4 says an `if` without `else` is `none`: may its block end in a value that is then dropped (`if c { 1 }`)? Typeck wants `none` and reports the wrong-type case above. The same for `break value` in a `for cond` loop.
 - GRAMMAR names no fault for a type that names itself (`type A := B`, `type B := A`). Typeck reports `NotYetSupported` until it has a name (proposal: `TypeCycle`).
 - GRAMMAR names no fault for assigning to a local that is not `mut` (`x := 1` then `x = 2`). Typeck reports `NotYetSupported` until it has a name (proposal: `AssignToImmutable`). The same goes for `&mut` of a place that is not `mut`.
@@ -332,5 +332,5 @@ Add them here as they come up; each one leaves as an O-decision in GRAMMAR.md (a
   - `toString()` returns `str` and panics when a `fmt` fails. `println` and `eprintln` return nothing and drop errors.
   - File writes are buffered; `close(this) Res<none, IoError>` flushes and reports. Dropping a written file without `close` does nothing: the write can be lost, and the docs say so.
   - Width and alignment: the value is rendered into a temporary string, then padded.
-  - **To change to match:** GRAMMAR 5.13 and 5.14 write `fmt(..) none` (the reflection `Debug` and the override example), PRELUDE.md 1 and 2 give `Formatter.write` and `fmt` as returning `none`, and the `Display` impls of `testMol` omit the return type.
+  - **To change to match:** GRAMMAR 5.13 and 5.14 write `fmt(..) none` (the reflection `Debug` and the override example), PRELUDE.md 1 and 2 give `Formatter.write` and `fmt` as returning `none`, and the `Display` impls of `testSolang` omit the return type.
   - **Open:** how a `distinct none` value is written (`FmtError.()`, the default cast, is assumed).

@@ -6,8 +6,8 @@
 !/docs/GOL.md
 !/docs/TODO.md
 !/docs/TODO-DONE.md
-/testMol/*/output
-/testMol/test_syntax
+/testSolang/*/output
+/testSolang/test_syntax
 .trcode
 .vscode
 /.direnv

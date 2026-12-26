@@ -1,291 +1,291 @@
-// crate testMol (198 definitions)
+// crate testSolang (198 definitions)
 
 // package src (root)
 
 // file src/main.sol
-main()                                      // #0 testMol.main :1
+main()                                      // #0 testSolang.main :1
 
 // package src/simple (simple)
 
 // file src/simple/assignments.sol
-assignments()                               // #1 testMol.simple.assignments :3
+assignments()                               // #1 testSolang.simple.assignments :3
 
 // file src/simple/attributes.sol
 import crate.NAME
-inlined()                                   // #2 testMol.simple.inlined :6
-stacked()                                   // #3 testMol.simple.stacked :9
-pub struct Tagged(                          // #4 testMol.simple.Tagged :15
-    id,                                     // #5 testMol.simple.Tagged::id :16
-    backtrace,                              // #6 testMol.simple.Tagged::backtrace :18
-    token,                                  // #7 testMol.simple.Tagged::token :19
+inlined()                                   // #2 testSolang.simple.inlined :6
+stacked()                                   // #3 testSolang.simple.stacked :9
+pub struct Tagged(                          // #4 testSolang.simple.Tagged :15
+    id,                                     // #5 testSolang.simple.Tagged::id :16
+    backtrace,                              // #6 testSolang.simple.Tagged::backtrace :18
+    token,                                  // #7 testSolang.simple.Tagged::token :19
 )
-pub struct Secret(                          // #8 testMol.simple.Secret :21
-    key,                                    // #9 testMol.simple.Secret::key :21
+pub struct Secret(                          // #8 testSolang.simple.Secret :21
+    key,                                    // #9 testSolang.simple.Secret::key :21
 )
-enum Tagged3(                               // #10 testMol.simple.Tagged3 :24
-    First,                                  // #11 testMol.simple.Tagged3::First :25
-    Second,                                 // #12 testMol.simple.Tagged3::Second :26
+enum Tagged3(                               // #10 testSolang.simple.Tagged3 :24
+    First,                                  // #11 testSolang.simple.Tagged3::First :25
+    Second,                                 // #12 testSolang.simple.Tagged3::Second :26
 )
-inBodies()                                  // #13 testMol.simple.inBodies :30
+inBodies()                                  // #13 testSolang.simple.inBodies :30
 
 // file src/simple/calls.sol
-comparisons()                               // #14 testMol.simple.comparisons :3
-methods()                                   // #15 testMol.simple.methods :10
-calls()                                     // #16 testMol.simple.calls :23
-generics()                                  // #17 testMol.simple.generics :36
-functionsAsValues()                         // #18 testMol.simple.functionsAsValues :45
+comparisons()                               // #14 testSolang.simple.comparisons :3
+methods()                                   // #15 testSolang.simple.methods :10
+calls()                                     // #16 testSolang.simple.calls :23
+generics()                                  // #17 testSolang.simple.generics :36
+functionsAsValues()                         // #18 testSolang.simple.functionsAsValues :45
 
 // file src/simple/casts.sol
-struct Meters(                              // #19 testMol.simple.Meters :3
-    value,                                  // #20 testMol.simple.Meters::value :3
+struct Meters(                              // #19 testSolang.simple.Meters :3
+    value,                                  // #20 testSolang.simple.Meters::value :3
 )
-struct Wrapper(                             // #21 testMol.simple.Wrapper :4
-    inner,                                  // #22 testMol.simple.Wrapper::inner :4
+struct Wrapper(                             // #21 testSolang.simple.Wrapper :4
+    inner,                                  // #22 testSolang.simple.Wrapper::inner :4
 )
-struct Bag(                                 // #23 testMol.simple.Bag :5
-    items,                                  // #24 testMol.simple.Bag::items :5
+struct Bag(                                 // #23 testSolang.simple.Bag :5
+    items,                                  // #24 testSolang.simple.Bag::items :5
 )
-union Parsed(                               // #25 testMol.simple.Parsed :6
-    Number,                                 // #26 testMol.simple.Parsed::Number :6
-    Text,                                   // #27 testMol.simple.Parsed::Text :6
+union Parsed(                               // #25 testSolang.simple.Parsed :6
+    Number,                                 // #26 testSolang.simple.Parsed::Number :6
+    Text,                                   // #27 testSolang.simple.Parsed::Text :6
 )
-useCasts()                                  // #28 testMol.simple.useCasts :19
-pub Meters::This.()                         // #171 testMol.simple.Meters::This :9
-Meters::This.()                             // #172 testMol.simple.Meters::This#1 :10
-pub Meters::This.()                         // #173 testMol.simple.Meters::This#2 :14
-Meters::value()                             // #174 testMol.simple.Meters::value :15
+useCasts()                                  // #28 testSolang.simple.useCasts :19
+pub Meters::This.()                         // #171 testSolang.simple.Meters::This :9
+Meters::This.()                             // #172 testSolang.simple.Meters::This#1 :10
+pub Meters::This.()                         // #173 testSolang.simple.Meters::This#2 :14
+Meters::value()                             // #174 testSolang.simple.Meters::value :15
 
 // file src/simple/constructors.sol
-arrayLiterals()                             // #29 testMol.simple.arrayLiterals :3
-tupleLiterals()                             // #30 testMol.simple.tupleLiterals :17
-namedTuples()                               // #31 testMol.simple.namedTuples :23
-structLiterals()                            // #32 testMol.simple.structLiterals :28
+arrayLiterals()                             // #29 testSolang.simple.arrayLiterals :3
+tupleLiterals()                             // #30 testSolang.simple.tupleLiterals :17
+namedTuples()                               // #31 testSolang.simple.namedTuples :23
+structLiterals()                            // #32 testSolang.simple.structLiterals :28
 
 // file src/simple/control_flow.sol
-conditions()                                // #33 testMol.simple.conditions :3
-jumps()                                     // #34 testMol.simple.jumps :18
-loops()                                     // #35 testMol.simple.loops :30
-labels()                                    // #36 testMol.simple.labels :57
+conditions()                                // #33 testSolang.simple.conditions :3
+jumps()                                     // #34 testSolang.simple.jumps :18
+loops()                                     // #35 testSolang.simple.loops :30
+labels()                                    // #36 testSolang.simple.labels :57
 
 // file src/simple/declarations.sol
-declarations()                              // #37 testMol.simple.declarations :3
+declarations()                              // #37 testSolang.simple.declarations :3
 
 // file src/simple/destructuring.sol
-declare()                                   // #38 testMol.simple.declare :3
-destructuringLoops()                        // #39 testMol.simple.destructuringLoops :8
+declare()                                   // #38 testSolang.simple.declare :3
+destructuringLoops()                        // #39 testSolang.simple.destructuringLoops :8
 
 // file src/simple/docs.sol
-documented()                                // #40 testMol.simple.documented :11
-pub struct Documented(                      // #41 testMol.simple.Documented :14
-    first,                                  // #42 testMol.simple.Documented::first :16
-    second,                                 // #43 testMol.simple.Documented::second :19
+documented()                                // #40 testSolang.simple.documented :11
+pub struct Documented(                      // #41 testSolang.simple.Documented :14
+    first,                                  // #42 testSolang.simple.Documented::first :16
+    second,                                 // #43 testSolang.simple.Documented::second :19
 )
-enum DocumentedEnum(                        // #44 testMol.simple.DocumentedEnum :23
-    First,                                  // #45 testMol.simple.DocumentedEnum::First :25
-    Second,                                 // #46 testMol.simple.DocumentedEnum::Second :27
+enum DocumentedEnum(                        // #44 testSolang.simple.DocumentedEnum :23
+    First,                                  // #45 testSolang.simple.DocumentedEnum::First :25
+    Second,                                 // #46 testSolang.simple.DocumentedEnum::Second :27
 )
-const DOCUMENTED                            // #47 testMol.simple.DOCUMENTED :31
+const DOCUMENTED                            // #47 testSolang.simple.DOCUMENTED :31
 
 // file src/simple/enums.sol
-pub enum Color(                             // #48 testMol.simple.Color :3
-    Red,                                    // #49 testMol.simple.Color::Red :3
-    Green,                                  // #50 testMol.simple.Color::Green :3
-    Blue,                                   // #51 testMol.simple.Color::Blue :3
+pub enum Color(                             // #48 testSolang.simple.Color :3
+    Red,                                    // #49 testSolang.simple.Color::Red :3
+    Green,                                  // #50 testSolang.simple.Color::Green :3
+    Blue,                                   // #51 testSolang.simple.Color::Blue :3
 )
-enum Symbol(                                // #52 testMol.simple.Symbol :4
-    Plus,                                   // #53 testMol.simple.Symbol::Plus :4
-    Minus,                                  // #54 testMol.simple.Symbol::Minus :4
-    Arrow,                                  // #55 testMol.simple.Symbol::Arrow :4
+enum Symbol(                                // #52 testSolang.simple.Symbol :4
+    Plus,                                   // #53 testSolang.simple.Symbol::Plus :4
+    Minus,                                  // #54 testSolang.simple.Symbol::Minus :4
+    Arrow,                                  // #55 testSolang.simple.Symbol::Arrow :4
 )
-enum Mode(                                  // #56 testMol.simple.Mode :5
-    Fast,                                   // #57 testMol.simple.Mode::Fast :5
-    Slow,                                   // #58 testMol.simple.Mode::Slow :5
+enum Mode(                                  // #56 testSolang.simple.Mode :5
+    Fast,                                   // #57 testSolang.simple.Mode::Fast :5
+    Slow,                                   // #58 testSolang.simple.Mode::Slow :5
 )
-pub enum Letter(                            // #59 testMol.simple.Letter :6
-    A,                                      // #60 testMol.simple.Letter::A :6
-    B,                                      // #61 testMol.simple.Letter::B :6
+pub enum Letter(                            // #59 testSolang.simple.Letter :6
+    A,                                      // #60 testSolang.simple.Letter::A :6
+    B,                                      // #61 testSolang.simple.Letter::B :6
 )
-enum Flag(                                  // #62 testMol.simple.Flag :7
-    Off,                                    // #63 testMol.simple.Flag::Off :7
-    On,                                     // #64 testMol.simple.Flag::On :7
+enum Flag(                                  // #62 testSolang.simple.Flag :7
+    Off,                                    // #63 testSolang.simple.Flag::Off :7
+    On,                                     // #64 testSolang.simple.Flag::On :7
 )
-enum Level(                                 // #65 testMol.simple.Level :8
-    Low,                                    // #66 testMol.simple.Level::Low :9
-    Zero,                                   // #67 testMol.simple.Level::Zero :10
-    High,                                   // #68 testMol.simple.Level::High :11
+enum Level(                                 // #65 testSolang.simple.Level :8
+    Low,                                    // #66 testSolang.simple.Level::Low :9
+    Zero,                                   // #67 testSolang.simple.Level::Zero :10
+    High,                                   // #68 testSolang.simple.Level::High :11
 )
-pub(crate) enum Wide(                       // #69 testMol.simple.Wide :15
-    Small,                                  // #70 testMol.simple.Wide::Small :15
-    Large,                                  // #71 testMol.simple.Wide::Large :15
+pub(crate) enum Wide(                       // #69 testSolang.simple.Wide :15
+    Small,                                  // #70 testSolang.simple.Wide::Small :15
+    Large,                                  // #71 testSolang.simple.Wide::Large :15
 )
-useEnums()                                  // #72 testMol.simple.useEnums :18
-Level::isHigh()                             // #175 testMol.simple.Level::isHigh :13
+useEnums()                                  // #72 testSolang.simple.useEnums :18
+Level::isHigh()                             // #175 testSolang.simple.Level::isHigh :13
 
 // file src/simple/functions.sol
-pub addBlock()                              // #73 testMol.simple.addBlock :4
-addExpression()                             // #74 testMol.simple.addExpression :5
-addTail()                                   // #75 testMol.simple.addTail :6
-longSignature()                             // #76 testMol.simple.longSignature :9
-pub visibleToEveryone()                     // #77 testMol.simple.visibleToEveryone :16
-pub(crate) visibleToTheCrate()              // #78 testMol.simple.visibleToTheCrate :17
-pub(this) visibleToThePackage()             // #79 testMol.simple.visibleToThePackage :18
-pub(crate) visibleConst()                   // #80 testMol.simple.visibleConst :19
-passAround()                                // #81 testMol.simple.passAround :22
-identityInt()                               // #82 testMol.simple.identityInt :23
-pub main()                                  // #83 testMol.simple.main :25
+pub addBlock()                              // #73 testSolang.simple.addBlock :4
+addExpression()                             // #74 testSolang.simple.addExpression :5
+addTail()                                   // #75 testSolang.simple.addTail :6
+longSignature()                             // #76 testSolang.simple.longSignature :9
+pub visibleToEveryone()                     // #77 testSolang.simple.visibleToEveryone :16
+pub(crate) visibleToTheCrate()              // #78 testSolang.simple.visibleToTheCrate :17
+pub(this) visibleToThePackage()             // #79 testSolang.simple.visibleToThePackage :18
+pub(crate) visibleConst()                   // #80 testSolang.simple.visibleConst :19
+passAround()                                // #81 testSolang.simple.passAround :22
+identityInt()                               // #82 testSolang.simple.identityInt :23
+pub main()                                  // #83 testSolang.simple.main :25
 
 // file src/simple/globals.sol
-const global                                // #84 testMol.simple.global :3
-const limit_value                           // #85 testMol.simple.limit_value :4
-pub const MAX                               // #86 testMol.simple.MAX :5
-pub(crate) const CRATE_NAME                 // #87 testMol.simple.CRATE_NAME :6
-pub(this) const PACKAGE_ID                  // #88 testMol.simple.PACKAGE_ID :7
-const TABLE                                 // #89 testMol.simple.TABLE :8
-const NAMES                                 // #90 testMol.simple.NAMES :9
-const COMPUTED                              // #91 testMol.simple.COMPUTED :10
+const global                                // #84 testSolang.simple.global :3
+const limit_value                           // #85 testSolang.simple.limit_value :4
+pub const MAX                               // #86 testSolang.simple.MAX :5
+pub(crate) const CRATE_NAME                 // #87 testSolang.simple.CRATE_NAME :6
+pub(this) const PACKAGE_ID                  // #88 testSolang.simple.PACKAGE_ID :7
+const TABLE                                 // #89 testSolang.simple.TABLE :8
+const NAMES                                 // #90 testSolang.simple.NAMES :9
+const COMPUTED                              // #91 testSolang.simple.COMPUTED :10
 
 // file src/simple/lifetimes.sol
-useLifetimes()                              // #92 testMol.simple.useLifetimes :11
-Entry<T>&'a::orInsert()                     // #176 testMol.simple.Entry<T>&'a::orInsert :5
-Entry<T>&'a::peek()                         // #177 testMol.simple.Entry<T>&'a::peek :6
-Entry<T>&'a::shared()                       // #178 testMol.simple.Entry<T>&'a::shared :7
+useLifetimes()                              // #92 testSolang.simple.useLifetimes :11
+Entry<T>&'a::orInsert()                     // #176 testSolang.simple.Entry<T>&'a::orInsert :5
+Entry<T>&'a::peek()                         // #177 testSolang.simple.Entry<T>&'a::peek :6
+Entry<T>&'a::shared()                       // #178 testSolang.simple.Entry<T>&'a::shared :7
 
 // file src/simple/literals.sol
-numbers()                                   // #93 testMol.simple.numbers :3
-texts()                                     // #94 testMol.simple.texts :36
-formats()                                   // #95 testMol.simple.formats :57
+numbers()                                   // #93 testSolang.simple.numbers :3
+texts()                                     // #94 testSolang.simple.texts :36
+formats()                                   // #95 testSolang.simple.formats :57
 
 // file src/simple/match.sol
-literalsAndRanges()                         // #96 testMol.simple.literalsAndRanges :3
-tuplePatterns()                             // #97 testMol.simple.tuplePatterns :16
-emptyMatch()                                // #98 testMol.simple.emptyMatch :26
-asOperand()                                 // #99 testMol.simple.asOperand :27
-noTrailingComma()                           // #100 testMol.simple.noTrailingComma :28
+literalsAndRanges()                         // #96 testSolang.simple.literalsAndRanges :3
+tuplePatterns()                             // #97 testSolang.simple.tuplePatterns :16
+emptyMatch()                                // #98 testSolang.simple.emptyMatch :26
+asOperand()                                 // #99 testSolang.simple.asOperand :27
+noTrailingComma()                           // #100 testSolang.simple.noTrailingComma :28
 
 // file src/simple/members.sol
-dereference()                               // #101 testMol.simple.dereference :3
-postfix()                                   // #102 testMol.simple.postfix :12
+dereference()                               // #101 testSolang.simple.dereference :3
+postfix()                                   // #102 testSolang.simple.postfix :12
 
 // file src/simple/methods.sol
-struct Counter(                             // #103 testMol.simple.Counter :3
-    count,                                  // #104 testMol.simple.Counter::count :3
-    step,                                   // #105 testMol.simple.Counter::step :3
+struct Counter(                             // #103 testSolang.simple.Counter :3
+    count,                                  // #104 testSolang.simple.Counter::count :3
+    step,                                   // #105 testSolang.simple.Counter::step :3
 )
-struct Holder(                              // #106 testMol.simple.Holder :25
-    value,                                  // #107 testMol.simple.Holder::value :25
+struct Holder(                              // #106 testSolang.simple.Holder :25
+    value,                                  // #107 testSolang.simple.Holder::value :25
 )
-pub Counter::reset()                        // #179 testMol.simple.Counter::reset :6
-pub(crate) Counter::capacity()              // #180 testMol.simple.Counter::capacity :7
-pub(this) Counter::stepOf()                 // #181 testMol.simple.Counter::stepOf :8
-u8::maximum()                               // #182 testMol.simple.u8::maximum :11
-Counter::peek()                             // #183 testMol.simple.Counter::peek :15
-Counter::bump()                             // #184 testMol.simple.Counter::bump :16
-pub Counter::zero()                         // #185 testMol.simple.Counter::zero :17
-Counter::This.()                            // #186 testMol.simple.Counter::This :18
-Counter::This.()                            // #187 testMol.simple.Counter::This#1 :19
-Counter::first()                            // #188 testMol.simple.Counter::first :23
-Counter::second()                           // #189 testMol.simple.Counter::second :23
-Holder::get()                               // #190 testMol.simple.Holder::get :29
-Holder::replace()                           // #191 testMol.simple.Holder::replace :30
-[dyn]Counter::total()                       // #192 testMol.simple.[dyn]Counter::total :35
-[]Counter::lengthOf()                       // #193 testMol.simple.[]Counter::lengthOf :37
-[&]Counter::firstOf()                       // #194 testMol.simple.[&]Counter::firstOf :38
+pub Counter::reset()                        // #179 testSolang.simple.Counter::reset :6
+pub(crate) Counter::capacity()              // #180 testSolang.simple.Counter::capacity :7
+pub(this) Counter::stepOf()                 // #181 testSolang.simple.Counter::stepOf :8
+u8::maximum()                               // #182 testSolang.simple.u8::maximum :11
+Counter::peek()                             // #183 testSolang.simple.Counter::peek :15
+Counter::bump()                             // #184 testSolang.simple.Counter::bump :16
+pub Counter::zero()                         // #185 testSolang.simple.Counter::zero :17
+Counter::This.()                            // #186 testSolang.simple.Counter::This :18
+Counter::This.()                            // #187 testSolang.simple.Counter::This#1 :19
+Counter::first()                            // #188 testSolang.simple.Counter::first :23
+Counter::second()                           // #189 testSolang.simple.Counter::second :23
+Holder::get()                               // #190 testSolang.simple.Holder::get :29
+Holder::replace()                           // #191 testSolang.simple.Holder::replace :30
+[dyn]Counter::total()                       // #192 testSolang.simple.[dyn]Counter::total :35
+[]Counter::lengthOf()                       // #193 testSolang.simple.[]Counter::lengthOf :37
+[&]Counter::firstOf()                       // #194 testSolang.simple.[&]Counter::firstOf :38
 
 // file src/simple/nested_functions.sol
-pub outer()                                 // #108 testMol.simple.outer :3
-alsoOuter()                                 // #109 testMol.simple.alsoOuter :14
-mixed()                                     // #110 testMol.simple.mixed :20
+pub outer()                                 // #108 testSolang.simple.outer :3
+alsoOuter()                                 // #109 testSolang.simple.alsoOuter :14
+mixed()                                     // #110 testSolang.simple.mixed :20
 
 // file src/simple/operators.sol
-arithmetic()                                // #111 testMol.simple.arithmetic :3
-logic()                                     // #112 testMol.simple.logic :10
-bits()                                      // #113 testMol.simple.bits :19
-prefix()                                    // #114 testMol.simple.prefix :25
-ranges()                                    // #115 testMol.simple.ranges :37
-continuation()                              // #116 testMol.simple.continuation :49
+arithmetic()                                // #111 testSolang.simple.arithmetic :3
+logic()                                     // #112 testSolang.simple.logic :10
+bits()                                      // #113 testSolang.simple.bits :19
+prefix()                                    // #114 testSolang.simple.prefix :25
+ranges()                                    // #115 testSolang.simple.ranges :37
+continuation()                              // #116 testSolang.simple.continuation :49
 
 // file src/simple/references.sol
-nested()                                    // #117 testMol.simple.nested :4
+nested()                                    // #117 testSolang.simple.nested :4
 
 // file src/simple/slices.sol
-arrays()                                    // #118 testMol.simple.arrays :3
+arrays()                                    // #118 testSolang.simple.arrays :3
 
 // file src/simple/structs.sol
-struct Point(                               // #119 testMol.simple.Point :3
-    x,                                      // #120 testMol.simple.Point::x :3
-    y,                                      // #121 testMol.simple.Point::y :3
+struct Point(                               // #119 testSolang.simple.Point :3
+    x,                                      // #120 testSolang.simple.Point::x :3
+    y,                                      // #121 testSolang.simple.Point::y :3
 )
-pub struct Data(                            // #122 testMol.simple.Data :5
-    text,                                   // #123 testMol.simple.Data::text :6
-    value,                                  // #124 testMol.simple.Data::value :7
-    pub condition,                          // #125 testMol.simple.Data::condition :8
-    pub shared,                             // #126 testMol.simple.Data::shared :9
-    pub(crate) both,                        // #127 testMol.simple.Data::both :10
+pub struct Data(                            // #122 testSolang.simple.Data :5
+    text,                                   // #123 testSolang.simple.Data::text :6
+    value,                                  // #124 testSolang.simple.Data::value :7
+    pub condition,                          // #125 testSolang.simple.Data::condition :8
+    pub shared,                             // #126 testSolang.simple.Data::shared :9
+    pub(crate) both,                        // #127 testSolang.simple.Data::both :10
 )
-struct Line(                                // #128 testMol.simple.Line :19
-    from,                                   // #129 testMol.simple.Line::from :19
-    to,                                     // #130 testMol.simple.Line::to :19
+struct Line(                                // #128 testSolang.simple.Line :19
+    from,                                   // #129 testSolang.simple.Line::from :19
+    to,                                     // #130 testSolang.simple.Line::to :19
 )
-pub(crate) struct Visible(                  // #131 testMol.simple.Visible :21
-    pub a,                                  // #132 testMol.simple.Visible::a :21
-    pub(this) b,                            // #133 testMol.simple.Visible::b :21
-    pub(crate) c,                           // #134 testMol.simple.Visible::c :21
+pub(crate) struct Visible(                  // #131 testSolang.simple.Visible :21
+    pub a,                                  // #132 testSolang.simple.Visible::a :21
+    pub(this) b,                            // #133 testSolang.simple.Visible::b :21
+    pub(crate) c,                           // #134 testSolang.simple.Visible::c :21
 )
-Data::value()                               // #195 testMol.simple.Data::value :12
-Data::set()                                 // #196 testMol.simple.Data::set :13
+Data::value()                               // #195 testSolang.simple.Data::value :12
+Data::set()                                 // #196 testSolang.simple.Data::set :13
 
 // file src/simple/terminators.sol
-continued()                                 // #135 testMol.simple.continued :4
-separated()                                 // #136 testMol.simple.separated :22
-elseOnNextLine()                            // #137 testMol.simple.elseOnNextLine :28
-chained()                                   // #138 testMol.simple.chained :38
+continued()                                 // #135 testSolang.simple.continued :4
+separated()                                 // #136 testSolang.simple.separated :22
+elseOnNextLine()                            // #137 testSolang.simple.elseOnNextLine :28
+chained()                                   // #138 testSolang.simple.chained :38
 
 // file src/simple/test_attributes.sol
-numbersLex()                                // #139 testMol.simple.numbersLex :4
-panics()                                    // #140 testMol.simple.panics :8
-panicsWithMessage()                         // #141 testMol.simple.panicsWithMessage :12
-ignored()                                   // #142 testMol.simple.ignored :16
-ignoredWithReason()                         // #143 testMol.simple.ignoredWithReason :20
-tokens()                                    // #144 testMol.simple.tokens :23
+numbersLex()                                // #139 testSolang.simple.numbersLex :4
+panics()                                    // #140 testSolang.simple.panics :8
+panicsWithMessage()                         // #141 testSolang.simple.panicsWithMessage :12
+ignored()                                   // #142 testSolang.simple.ignored :16
+ignoredWithReason()                         // #143 testSolang.simple.ignoredWithReason :20
+tokens()                                    // #144 testSolang.simple.tokens :23
 
 // file src/simple/traits.sol
-trait Describe {                            // #145 testMol.simple.Describe :3
-    name()                                  // #146 testMol.simple.Describe::name :4
-    describe()                              // #147 testMol.simple.Describe::describe :5
+trait Describe {                            // #145 testSolang.simple.Describe :3
+    name()                                  // #146 testSolang.simple.Describe::name :4
+    describe()                              // #147 testSolang.simple.Describe::describe :5
 }
-trait Forms {                               // #148 testMol.simple.Forms :9
-    first()                                 // #149 testMol.simple.Forms::first :10
-    second()                                // #150 testMol.simple.Forms::second :11
-    fourth()                                // #151 testMol.simple.Forms::fourth :12
-    fifth()                                 // #152 testMol.simple.Forms::fifth :13
-    sixth()                                 // #153 testMol.simple.Forms::sixth :14
+trait Forms {                               // #148 testSolang.simple.Forms :9
+    first()                                 // #149 testSolang.simple.Forms::first :10
+    second()                                // #150 testSolang.simple.Forms::second :11
+    fourth()                                // #151 testSolang.simple.Forms::fourth :12
+    fifth()                                 // #152 testSolang.simple.Forms::fifth :13
+    sixth()                                 // #153 testSolang.simple.Forms::sixth :14
 }
 
 // file src/simple/unions.sol
-pub union Shape(                            // #154 testMol.simple.Shape :3
-    Empty,                                  // #155 testMol.simple.Shape::Empty :4
-    Circle,                                 // #156 testMol.simple.Shape::Circle :5
-    Rect,                                   // #157 testMol.simple.Shape::Rect :6
+pub union Shape(                            // #154 testSolang.simple.Shape :3
+    Empty,                                  // #155 testSolang.simple.Shape::Empty :4
+    Circle,                                 // #156 testSolang.simple.Shape::Circle :5
+    Rect,                                   // #157 testSolang.simple.Shape::Rect :6
 )
-union Compact(                              // #158 testMol.simple.Compact :12
-    Empty,                                  // #159 testMol.simple.Compact::Empty :12
-    Circle,                                 // #160 testMol.simple.Compact::Circle :12
-    Rect,                                   // #161 testMol.simple.Compact::Rect :12
+union Compact(                              // #158 testSolang.simple.Compact :12
+    Empty,                                  // #159 testSolang.simple.Compact::Empty :12
+    Circle,                                 // #160 testSolang.simple.Compact::Circle :12
+    Rect,                                   // #161 testSolang.simple.Compact::Rect :12
 )
-union Plain(                                // #162 testMol.simple.Plain :13
-    Empty,                                  // #163 testMol.simple.Plain::Empty :13
-    Circle,                                 // #164 testMol.simple.Plain::Circle :13
-    Rect,                                   // #165 testMol.simple.Plain::Rect :13
+union Plain(                                // #162 testSolang.simple.Plain :13
+    Empty,                                  // #163 testSolang.simple.Plain::Empty :13
+    Circle,                                 // #164 testSolang.simple.Plain::Circle :13
+    Rect,                                   // #165 testSolang.simple.Plain::Rect :13
 )
-union Token(                                // #166 testMol.simple.Token :15
-    Number,                                 // #167 testMol.simple.Token::Number :16
-    Symbol,                                 // #168 testMol.simple.Token::Symbol :17
-    Pair,                                   // #169 testMol.simple.Token::Pair :18
+union Token(                                // #166 testSolang.simple.Token :15
+    Number,                                 // #167 testSolang.simple.Token::Number :16
+    Symbol,                                 // #168 testSolang.simple.Token::Symbol :17
+    Pair,                                   // #169 testSolang.simple.Token::Pair :18
 )
-Shape::area()                               // #197 testMol.simple.Shape::area :8
+Shape::area()                               // #197 testSolang.simple.Shape::area :8
 
 // file src/simple/variants.sol
-construction()                              // #170 testMol.simple.construction :3
+construction()                              // #170 testSolang.simple.construction :3
 
 // names
 //   src value: main

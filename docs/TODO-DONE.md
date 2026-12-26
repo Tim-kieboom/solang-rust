@@ -45,5 +45,5 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 - 2026-12-23 `9ec2647` gol: every sol crate usable from gol (G20 to G26)
 - 2026-12-23 `68d2adb` gol: the way into sol is spelled `sol { }` and `Sol<T>` (G19)
 - 2026-12-23 `656694b` Strictness is opt-in (S20)
-- 2026-12-21 `13d1b05` gol designed (G1 to G18) with the `testMol/gol` sample
+- 2026-12-21 `13d1b05` gol designed (G1 to G18) with the `testSolang/gol` sample
 - Up to 2026-12-23 The core of GRAMMAR.md, sections 1 to 9 (O1 to O142), frozen for v0

@@ -1,4 +1,4 @@
-# testMol: calc
+# testSolang: calc
 
 A small calculator language written in sol, to check that the grammar holds up in real code. It is
 **not compiled yet**: the parser in `crates/` only covers slice 1, so most of this is written ahead of it.
@@ -61,5 +61,5 @@ Friction that is a trade-off, not a bug:
 `str.find(char) ?uint` / `str.rfind(char) ?uint`, `str.repeat(n uint) str`, `str.endsWith(&str) bool`, `Option.take()`.
 (PRELUDE.md wrote `iter() Iterator<&T>` and `chars() Iterator<char>`; now `impl Iterator<Item = ..>`.)
 
-The old contents of `testMol` (the syntax tour, `test_syntax/*`, generated `output/`) are archived in
+The old contents of `testSolang` (the syntax tour, `test_syntax/*`, generated `output/`) are archived in
 `~/molLang-testMol-backup-2026-12-21.tar.gz`.

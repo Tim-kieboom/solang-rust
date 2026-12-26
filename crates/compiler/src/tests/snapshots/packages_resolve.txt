@@ -1,9 +1,9 @@
-// crate testMol (4 imports)
+// crate testSolang (4 imports)
 
 // package src (root)
 
 // file src/main.sol
-import crate.net.Client                     // Client = type testMol.net.Client
-import crate.net.{connect, missing}         // connect = value testMol.net.connect; missing = error: there is no item `missing` here
+import crate.net.Client                     // Client = type testSolang.net.Client
+import crate.net.{connect, missing}         // connect = value testSolang.net.connect; missing = error: there is no item `missing` here
 import std.io.IoError                       // IoError = type std.io.IoError
 import crate.nowhere.Thing                  // Thing = error: there is no package `nowhere` here

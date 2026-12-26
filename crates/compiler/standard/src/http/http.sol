@@ -1,4 +1,4 @@
-// std.http: a small HTTP server, as the beacon sample uses it (testMol/gol). Not in docs/PRELUDE.md yet. A stub: the
+// std.http: a small HTTP server, as the beacon sample uses it (testSolang/gol). Not in docs/PRELUDE.md yet. A stub: the
 // signatures are the contract, the bodies are placeholders.
 
 import crate.io.IoError

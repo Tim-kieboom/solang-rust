@@ -27,10 +27,10 @@ This repository is the sol compiler, written in Rust (edition 2024).
 | `crates/sol_mir/layout` | the size, alignment and field offsets of a type on a `Target`; so far no enums; the `Compiler` runs it for every crate, reports `InfiniteSize`, keeps the `CrateLayouts` in `CrateData`, and it prints them with `layout::visualize` (its tests are in `src/tests.rs`, those of structs, `distinct` types and the printout in `crates/compiler`) |
 | `crates/sol_mir/interpreter` | runs the MIR on byte-addressed memory; so far numbers, `bool`, `char`, operators with their checks, jumps, calls (also into other crates and to host functions), structs, references and string literals, and writes to a sink through the host's `write`, and unwinds a panic; a finished run says what heap memory is left (its tests are in `crates/compiler`) |
 | `crates/compiler` | the `Compiler` driver (`compile_crate` runs parse, collect and the import and member checks for every crate, `std` included, and keeps each crate's results in `CrateData`; finds `.sol` and `.gol` files, `MixedPackage`), `CompileFault`, `FileSystem`, the prelude loader; snapshot tests |
-| `crates/tester` | the default binary: runs the compiler over `testMol/` and writes printouts to `testMol/<package>/output/visualize/*.solc`, plus `output/faults.log` when there are faults, and otherwise runs `main` |
+| `crates/tester` | the default binary: runs the compiler over `testSolang/` and writes printouts to `testSolang/<package>/output/visualize/*.solc`, plus `output/faults.log` when there are faults, and otherwise runs `main` |
 | `crates/sol_common/utils` | collections, spans, ids, colours and the shared printer (`utils::visualize`) |
 | `crates/sol_common/faults` | the fault machinery: `Faultable`, `FaultMode`, `DisplayErrorMode`, `Backtrace` (the only crate with a `backtrace` dependency) |
-| `testMol/` | sample sol crates (`sol` is the calc sample, `tally`; `compiler` is a scratch package agents may edit to try the compiler) and a gol one (`gol`): the finish line, not test fixtures to edit |
+| `testSolang/` | sample sol crates (`sol` is the calc sample, `tally`; `compiler` is a scratch package agents may edit to try the compiler) and a gol one (`gol`): the finish line, not test fixtures to edit |
 
 ## Which document decides
 
@@ -51,7 +51,7 @@ Run inside the dev shell (`nix develop`, or direnv with `.envrc`); it provides c
 cargo build
 cargo test --workspace                         # every crate (plain `cargo test` runs only the tester, which has no tests)
 cargo test -p parser                         # one crate: parser, collect, resolve, compiler, tokenizer, utils
-cargo run                                    # the tester over testMol/; printouts in testMol/<package>/output/
+cargo run                                    # the tester over testSolang/; printouts in testSolang/<package>/output/
 cargo clippy --workspace --all-targets
 cargo fmt
 UPDATE_SNAPSHOTS=1 cargo test -p compiler    # accept changed snapshots, then read their diff before committing
@@ -80,7 +80,7 @@ UPDATE_SNAPSHOTS=1 cargo test -p compiler    # accept changed snapshots, then re
 - **Tests name the fault kind, never the message.** Every checker gets positive and negative cases. A fault kind has a typed tag: `fault.kind.tag() == FaultTag::PositionalAfterNamed` (`FaultTag` is the parser's, in `parser::fault`; `TokenFaultTag`, `ParseTag`, generated next to the enum by `define_tagged_enum!`); parser tests use `assert_fault(src, FaultTag::..)` and `fails(src, FaultTag::..)`, never a `contains("..")` on a message.
 - **Every stage has a printer** built on `utils::visualize` (`Writer`, the `Visualize` trait) that writes sol syntax; tests compare printouts.
 - **Snapshots** live in `crates/compiler/src/tests/snapshots/`. Never accept a changed snapshot without reading the diff.
-- **A `testMol` package the parser cannot handle yet is hidden** by renaming it to `.name`, not deleted or rewritten.
+- **A `testSolang` package the parser cannot handle yet is hidden** by renaming it to `.name`, not deleted or rewritten.
 
 ## sol is not Rust
 
@@ -99,4 +99,4 @@ When writing `.sol` code (tests, samples, the prelude), do not write Rust. A Rus
 | `match` with `if let` | `match`, `is`, and variant blocks `.Some{ .. }` / `.Err{ .. }` (GRAMMAR 5.8) |
 | `self`, `Self`, `loop`, `while` | `this`, `This`, `for { }`, `for cond { }` |
 
-When unsure, find a construct in `testMol/sol` or `docs/GRAMMAR.md` and copy its shape.
+When unsure, find a construct in `testSolang/sol` or `docs/GRAMMAR.md` and copy its shape.

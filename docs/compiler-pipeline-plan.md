@@ -313,7 +313,7 @@ The parser work is pulled by the slices: each slice lists the syntax it needs, a
 **Slice 0 - collect and the front door.** Work: a `FileSystem` trait (`list`, `read`) with a disk and an in-memory implementation, and
 `parse_crate` over it; the embedded prelude loader (virtual paths `<prelude>/io.sol`); `Target { pointer_width, endianness }`; collect
 and `DefMap` (see "Collect and `DefMap`" above); a `DefMap` printer; `CompileFault` plumbing (done, `f3da78a`). Test: collect
-`testMol/src/simple` and compare the printed `DefMap` with a snapshot, plus direct `DefMap` queries (`lookup(package, name, namespace,
+`testSolang/src/simple` and compare the printed `DefMap` with a snapshot, plus direct `DefMap` queries (`lookup(package, name, namespace,
 from_file)`) and the duplicate-name cases. The HIR model, its printer and resolve are slice 1.
 
 **Slice 1 - fizzbuzz.** Syntax: already parsed (`simple/`, plus `extern "C"` blocks to add: functions, structs with `Type(field: ..)` literals (O117), methods `Type::name`, `for`, `if`, `match` on

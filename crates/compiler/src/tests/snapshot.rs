@@ -49,11 +49,11 @@ pub(crate) fn assert_snapshot(name: &str, actual: &str) {
     }
 }
 
-const CRATE_NAME: &str = "testMol";
-const VIRTUAL_ROOT: &str = "<testMol>";
+const CRATE_NAME: &str = "testSolang";
+const VIRTUAL_ROOT: &str = "<testSolang>";
 
-/// The files of `fixtures/simple` (a frozen copy of the old `testMol/src/simple`) in a crate of their own, so the
-/// snapshot does not depend on `testMol`, which follows the grammar and has packages the parser cannot read yet.
+/// The files of `fixtures/simple` (a frozen copy of the old `testSolang/src/simple`) in a crate of their own, so the
+/// snapshot does not depend on `testSolang`, which follows the grammar and has packages the parser cannot read yet.
 fn simple_package() -> MemoryFileSystem {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/tests/fixtures/simple");
     let mut names: Vec<PathBuf> = fs::read_dir(&folder)

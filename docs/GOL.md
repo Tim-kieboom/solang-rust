@@ -230,7 +230,7 @@ imports `std` and any sol crate directly, and the boundary rules of section 7 ap
 - **G15** Async is sol's; `spawn` interleaves and `spawn.parallel` is explicit, in both languages (sol O141).
 - **G16** `sol { }` sees all gol locals, like an inline sol function.
 - **G17** gol has its own fault names; no message mentions lifetimes or borrows.
-- **G18** (from the `testMol/gol` sample) A string literal is a `str` in gol; closure fields are left out of the `DropInCycle` type check,
+- **G18** (from the `testSolang/gol` sample) A string literal is a `str` in gol; closure fields are left out of the `DropInCycle` type check,
   because a stored closure is checked by its actual captures.
 - **G19** The way into sol is spelled `sol { }`, `Sol<T>`, `Sol.(o)` and `Sol.tryFrom(o)` (was `strict { }` and `Strict<T>`), so `strict` means only the strictness levels; `sol` is a gol keyword (6).
 - **G20** A gol copy-on-write buffer is sol's own value behind an `Rc` (`Rc<[dyn]T>`, `Rc<str>`, `Rc<Map<K, V>>`), not a layout of its own. Sol pays nothing; a sol value returned into gol is adopted in O(1); a unique one goes back in O(1). The price is one more pointer hop on gol element access. Chosen over a counted header in every sol buffer (Swift's `Array`), which would cost every sol crate, `critical` and embedded ones included, a word per buffer. This is what keeps every sol crate usable from gol without conversion code (10).

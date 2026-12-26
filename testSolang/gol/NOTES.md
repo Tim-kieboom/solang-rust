@@ -1,4 +1,4 @@
-# testMol/gol: beacon
+# testSolang/gol: beacon
 
 A small web-analytics service, written the way you would write it in Go or Swift, in **gol** (GOL.md), with
 the hot path in **sol**. Sites upload access logs; beacon keeps a summary per upload, a latency histogram per

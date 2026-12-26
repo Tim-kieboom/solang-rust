@@ -1,4 +1,4 @@
-// crate testMol (1 imports)
+// crate testSolang (1 imports)
 
 // package src/simple (simple)
 

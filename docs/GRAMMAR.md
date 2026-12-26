@@ -2861,12 +2861,12 @@ Early questions (all decided):
 
 **Open, to discuss later:**
 
-Decided: O1 to O153. The sample crate `testMol` (a calculator: lexer, Pratt parser, evaluator; never compiled) exercises the core; what it raised is decided in O137 to O139.
+Decided: O1 to O153. The sample crate `testSolang` (a calculator: lexer, Pratt parser, evaluator; never compiled) exercises the core; what it raised is decided in O137 to O139.
 
 - Contracts, laws and property tests (C1 to C16) are a proposal in section 10, not yet decided.
 - Capabilities (K1 to K10: capability values, `holds` on types, grants for the five escape hatches, a sandboxed `build.sol`) are a proposal in section 11, not yet decided.
 - Strictness levels (S1 to S20: an opt-in default plus `careful` and `critical` as bundles of restrictions, the overflow operators `+% +| +? /? %?`, `Finite` iterators, `#[recursionLimit]`) are a proposal in section 12, not yet decided.
-- **Later, once the language is more mature:** write one compact reference page meant for an AI agent's context window (the whole language on a few pages: syntax by example, the Rust-to-sol differences, the fault names), with code samples for code agents to learn from. It teaches the core (sections 1 to 9, S20) and names the advanced parts in a line each, for example: sol has Zig's wrapping `+%` and saturating `+|` operators plus a checked `+?` giving `?T`, also offered by fault hints. The `testMol` crates (`sol`, `gol`, `tally`) are the seed of those samples; they must compile and pass first. Sol has no training data, so this page and the samples stand in for it.
+- **Later, once the language is more mature:** write one compact reference page meant for an AI agent's context window (the whole language on a few pages: syntax by example, the Rust-to-sol differences, the fault names), with code samples for code agents to learn from. It teaches the core (sections 1 to 9, S20) and names the advanced parts in a line each, for example: sol has Zig's wrapping `+%` and saturating `+|` operators plus a checked `+?` giving `?T`, also offered by fault hints. The `testSolang` crates (`sol`, `gol`, `tally`) are the seed of those samples; they must compile and pass first. Sol has no training data, so this page and the samples stand in for it.
 - New questions go here.
 
 
@@ -2875,7 +2875,7 @@ Decided: O1 to O153. The sample crate `testMol` (a calculator: lexer, Pratt pars
 ## 10. Proposal: contracts, laws and property tests (not decided)
 
 **Status: a proposal, not part of the grammar.** Nothing in sections 1 to 9 depends on it, and no O number is given until it is accepted; the draft decisions are numbered C1 to C16.
-The sample crate `testMol/tally` (a double-entry ledger) uses all of it; what it raised is C11 to C16.
+The sample crate `testSolang/tally` (a double-entry ledger) uses all of it; what it raised is C11 to C16.
 It came out of a discussion on making sol easier to write and check for AI agents: an agent states what a function should do in a form the machine checks, and the same
 statement is reused by every rung of a testing ladder.
 
@@ -2897,7 +2897,7 @@ so `const` is the purity marker. Methods of `Cell`, `RefCell`, atomics and `Mute
 - **Bounds** may demand it: `T: const Ord`. New in `bound`: `[ 'const' ] type`.
 - The trait declaration is never marked: whether an impl is const is the impl's choice.
 - **Closures.** A closure is `const`-callable when its body only calls `const` functions and captures nothing by `&mut`; that is checked where it is passed to a `const Fn` bound, so `xs.iter().any(Fn{p => p.contains(d)})` works in a contract. The prelude makes iterator adaptors and the read and local-mutation methods of `[dyn]T`, `str`, `Map` and `Set` `const`.
-- **Spreading.** Every query a contract uses must be `const`, and so must what those call (in `testMol/tally`, eleven methods, one of them `&mut this`). The lint `CouldBeConst` flags a `pub` function whose body would pass as `const`, so an agent gets the hint before the contract fails to compile.
+- **Spreading.** Every query a contract uses must be `const`, and so must what those call (in `testSolang/tally`, eleven methods, one of them `&mut this`). The lint `CouldBeConst` flags a `pub` function whose body would pass as `const`, so an agent gets the hint before the contract fails to compile.
 
 ### 10.2 Function contracts
 
@@ -3054,7 +3054,7 @@ ok   #[property]
 - **C8** Trait method contracts are inherited; an impl may add `ensures`, not `requires` (10.5).
 - **C9** `law` items in traits, run by `sol test` against every impl; the prelude ships laws for its core traits (10.5).
 - **C10** `#[property]` tests; `Arbitrary` built through the `pub` API for invariant and limited types, hand-written impls override; `requires` filters with a cap (10.6).
-- **C11** *From `testMol/tally`:* a struct literal of a type with an invariant only in its own package (`InvariantLiteral`); trait impl methods count as `pub` for the invariant check (10.4).
+- **C11** *From `testSolang/tally`:* a struct literal of a type with an invariant only in its own package (`InvariantLiteral`); trait impl methods count as `pub` for the invariant check (10.4).
 - **C12** Contracts are checked while another contract is evaluated, except a function's own contracts inside its own contract (10.2).
 - **C13** `const` closures (checked at the `const Fn` bound), a `const` prelude for iterators and collections, and the lint `CouldBeConst` (10.1).
 - **C14** `invariant.test` for invariants that cost more than the methods they guard; after `invariant` clauses the trailing `::` may start the next line (10.4).
@@ -3205,7 +3205,7 @@ gol has the same model and the same types; a gol `bin` crate also starts with `a
 ## 12. Proposal: strictness levels (not decided)
 
 **Status: a proposal, not part of the grammar.** Nothing in sections 1 to 11 depends on it; the draft decisions are numbered S1 to S20.
-The sample crate `testMol/tally` has packages at every level; what it raised is S13 to S19.
+The sample crate `testSolang/tally` has packages at every level; what it raised is S13 to S19.
 
 **Core and advanced (S20).** Strictness is opt-in. A crate whose `Sol.toml` has no `[strict]` is plain sol: it never meets a level name, a `#![strict]` line, a restriction fault
 or a need for the overflow operators. Sections 1 to 9 are the core and teach only that; sections 10 to 12 are the advanced chapter, for crates that ask for more.
@@ -3384,7 +3384,7 @@ A cover names a function that exists (`UnknownCover`); `sol audit` lists which f
 - **S10** `#[recursionLimit(n)]` on every function of a recursive cycle; past it, a `RecursionLimit` panic (12.6).
 - **S11** Calls through closures and `dyn` stay opaque to the cycle check, as to capabilities (12.6).
 - **S12** `contracts` is part of `critical` only if section 10 is accepted (12.3).
-- **S13** *From `testMol/tally`:* every non-test file of a package states the package's level with `#![strict(..)]`, so the level is visible where the code is; the package's level is the strictest any file states, and a file that states less is `MissingStrictness` (safe fix). `Sol.toml` holds only the crate's floor, so it does not grow with the packages (12.2).
+- **S13** *From `testSolang/tally`:* every non-test file of a package states the package's level with `#![strict(..)]`, so the level is visible where the code is; the package's level is the strictest any file states, and a file that states less is `MissingStrictness` (safe fix). `Sol.toml` holds only the crate's floor, so it does not grow with the packages (12.2).
 - **S14** Test and bench files are checked at the default (12.2).
 - **S15** `contracts` is satisfied by a contract, a `#[property(covers: ..)]` test or a trait `law`; `const` functions with an expression body are exempt (12.7).
 - **S16** `noHiddenPanic` covers `/` and `%`: the divisor must be proved non-zero, or the code uses the checked operators `/?` `%?` (12.4).

@@ -11,9 +11,9 @@ use std::{path::PathBuf, sync::LazyLock};
 
 const COMPILER_MODE: compiler::Mode = compiler::Mode::Test;
 static TEST_PROJECTS_PATH: LazyLock<PathBuf> =
-    LazyLock::new(|| PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../testMol")));
+    LazyLock::new(|| PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../testSolang")));
 
-/// The package of `testMol/` to compile when none is named on the command line.
+/// The package of `testSolang/` to compile when none is named on the command line.
 const DEFAULT_PACKAGE: &str = "sol";
 
 const ERROR_MODE: DisplayErrorMode = DisplayErrorMode::NONE
@@ -40,7 +40,7 @@ fn main() -> ExitCode {
 fn run(input: &mut Input) -> CompileResult<ExitCode> {
     let Input { compiler, package } = input;
 
-    // canonical, so the `// file` headers do not show `crates/tester/../../testMol`
+    // canonical, so the `// file` headers do not show `crates/tester/../../testSolang`
     let folder = TEST_PROJECTS_PATH.join(&package);
     let project = folder.canonicalize().unwrap_or(folder);
 

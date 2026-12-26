@@ -1,4 +1,4 @@
-# testMol: tally
+# testSolang: tally
 
 A small double-entry ledger library, written to try three proposals in GRAMMAR.md: **contracts** (section 10:
 `requires`, `ensures`, `invariant`, `law`, `#[property]`), **capabilities** (section 11: a `Dir` handed in, `holds fs`)

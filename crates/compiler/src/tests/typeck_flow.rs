@@ -211,7 +211,7 @@ fn a_question_mark_is_not_yet_supported_once() {
     assert_faults("f(a int) { _ := a? }", &[NotYetSupported]);
 }
 
-/// `testMol/sol` writes `for .. { this.bump() }` with a `bump` that returns a value.
+/// `testSolang/sol` writes `for .. { this.bump() }` with a `bump` that returns a value.
 #[test]
 fn the_value_of_a_loop_body_is_dropped() {
     assert_bodies(
