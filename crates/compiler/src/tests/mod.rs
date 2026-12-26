@@ -34,6 +34,7 @@ mod lower;
 mod lower_items;
 mod lower_nested;
 mod lower_printout;
+mod member_types;
 mod mir_lower;
 mod mir_print;
 mod mono;

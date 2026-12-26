@@ -45,6 +45,7 @@ impl DefMapBuilder {
                 impl_targets: HashMap::new(),
                 locals: HashMap::new(),
                 block_imports: HashMap::new(),
+                member_generics: HashMap::new(),
                 nested: HashMap::new(),
             },
             path_counts: HashMap::new(),
@@ -98,6 +99,48 @@ impl DefMapBuilder {
         let names = self.map.locals.entry(block).or_default();
         names.entry(name).or_default().push(id);
         id
+    }
+
+    /// A type declared in the block of `owner` (GRAMMAR 2.11): it is found by name only through it.
+    pub fn define_member_type(&mut self, owner: DefId, new: NewDefinition<ItemKind>) -> DefId {
+        let base = match self.path_of(owner) {
+            Some(path) => path,
+            None => {
+                self.unknown_parent(owner);
+                self.package_path(new.package)
+            }
+        };
+        let path = base.child(SegmentKind::Type, new.name.clone());
+        let id = self.push(new, Some(owner), path);
+        self.map.members.entry(owner).or_default().push(id);
+        id
+    }
+
+    /// Says how many type parameters the member type `id` has from its owner.
+    pub fn set_member_generics(&mut self, id: DefId, count: usize) {
+        self.map.member_generics.insert(id, count);
+    }
+
+    /// The member type of `owner` called `name`.
+    pub fn member_type(&self, owner: DefId, name: &str) -> Option<DefId> {
+        self.map.members_of(owner).iter().copied().find(|id| {
+            self.map.member_generics.contains_key(id)
+                && &*self.map.definitions[id.index as usize].name == name
+        })
+    }
+
+    /// An associated type that an impl gives to `owner` may not have the name of a member type of it.
+    pub fn check_against_member_type(&mut self, owner: DefId, name: &Ident, span: Span) {
+        let Some(member) = self.member_type(owner, name.as_str()) else {
+            return;
+        };
+        let first = self.map.definitions[member.index as usize].span;
+        let kind = CollectFaultKind::DuplicateItem {
+            name: name.as_str().into(),
+            namespace: None,
+            first,
+        };
+        self.faults.push(CollectFault::new_error(kind, span));
     }
 
     /// The type `block` declares under `name`, see [`DefMap::local`].

@@ -8,7 +8,7 @@ use std::{collections::HashMap, path::Path};
 
 use ast::{
     BodyId, Crate, DeclareKind, DeclarePattern, File, FunctionKind, FunctionSignature,
-    ImplDeclaration, StatementKind, TypeModifier, TypeNode, TypeNodeKind, Visibility,
+    ImplDeclaration, StatementId, StatementKind, TypeModifier, TypeNode, TypeNodeKind, Visibility,
     visualize::Visualizer,
 };
 use utils::{
@@ -41,6 +41,7 @@ pub fn collect_crate<'a>(
         builder: DefMapBuilder::new(krate.id(), SharedStr::new(crate_name)),
         methods: vec![],
         impls: vec![],
+        member_types: vec![],
     };
 
     let mut files = HashMap::new();
@@ -49,6 +50,8 @@ pub fn collect_crate<'a>(
         files.insert(unit.file.id, package);
     }
     walker.blocks(&files);
+    // every owner is defined now, and the methods of a member type need the member
+    walker.define_member_types();
     walker.attach_methods();
     walker.define_impls();
     walker.builder.finish()
@@ -70,11 +73,35 @@ struct PendingImpl {
     block: Option<BodyId>,
 }
 
+/// A member type, waiting for its owner to be defined.
+struct PendingMemberType {
+    place: Place,
+    owner: TypeNode,
+    generics: usize,
+    item: StatementId,
+    block: Option<BodyId>,
+}
+
+/// Where a type is declared.
+#[derive(Clone, Copy)]
+enum Home {
+    Package,
+    Block(BodyId),
+    Member(DefId),
+}
+
+impl From<Option<BodyId>> for Home {
+    fn from(block: Option<BodyId>) -> Self {
+        block.map_or(Self::Package, Self::Block)
+    }
+}
+
 struct Walker<'a> {
     krate: &'a Crate,
     builder: DefMapBuilder,
     methods: Vec<PendingMethod>,
     impls: Vec<PendingImpl>,
+    member_types: Vec<PendingMemberType>,
 }
 
 impl Walker<'_> {
@@ -129,7 +156,8 @@ impl Walker<'_> {
             StatementKind::Struct(_)
             | StatementKind::Enum(_)
             | StatementKind::TypeAlias(_)
-            | StatementKind::Impl(_) => self.type_statement(statement, at, None),
+            | StatementKind::Impl(_)
+            | StatementKind::MemberType { .. } => self.type_statement(statement, at, None),
             StatementKind::Trait(declaration) => {
                 let parent = self.item(
                     ItemKind::Trait,
@@ -150,8 +178,6 @@ impl Walker<'_> {
                     self.member(parent, MemberKind::TraitMethod, name, visibility, place);
                 }
             }
-            // defined by the next stage
-            StatementKind::MemberType { .. } => {}
             // imports are in `File::imports`; the rest cannot stand in a package
             StatementKind::Import
             | StatementKind::BodyImport(_)
@@ -164,13 +190,49 @@ impl Walker<'_> {
     /// A type or an impl, of a package or of the body `block`.
     fn type_statement(&mut self, statement: &StatementKind, at: Place, block: Option<BodyId>) {
         match statement {
+            StatementKind::MemberType {
+                owner,
+                generics,
+                item,
+            } => self.member_types.push(PendingMemberType {
+                place: at,
+                owner: owner.clone(),
+                generics: generics.len(),
+                item: *item,
+                block,
+            }),
+            _ => {
+                self.declaration(statement, at, block.into());
+            }
+        }
+    }
+
+    fn define_member_types(&mut self) {
+        for pending in std::mem::take(&mut self.member_types) {
+            let owner = self.receiver_owner(&pending.owner, pending.place, pending.block);
+            let Ok(statement) = self.krate.statements().get(pending.item) else {
+                continue;
+            };
+            let at = pending.place.with_span(statement.span);
+            if let Some(owner) = owner {
+                let defined = self.declaration(&statement.kind, at, Home::Member(owner));
+                if let Some(id) = defined {
+                    self.builder.set_member_generics(id, pending.generics);
+                }
+            }
+        }
+    }
+
+    /// The type or impl `statement` declares; the id of a type.
+    fn declaration(&mut self, statement: &StatementKind, at: Place, home: Home) -> Option<DefId> {
+        match statement {
             StatementKind::Struct(declaration) => {
                 let parent = self.type_item(
                     ItemKind::Struct,
                     &declaration.name,
                     declaration.visibility,
                     at,
-                    block,
+                    home,
                 );
                 for field in declaration.fields.iter() {
                     let place = at.with_span(field.name.span);
@@ -182,6 +244,7 @@ impl Walker<'_> {
                         place,
                     );
                 }
+                Some(parent)
             }
             StatementKind::Enum(declaration) => {
                 let parent = self.type_item(
@@ -189,7 +252,7 @@ impl Walker<'_> {
                     &declaration.name,
                     declaration.visibility,
                     at,
-                    block,
+                    home,
                 );
                 for variant in declaration.variants.iter() {
                     let place = at.with_span(variant.name.span);
@@ -202,6 +265,7 @@ impl Walker<'_> {
                         place,
                     );
                 }
+                Some(parent)
             }
             StatementKind::TypeAlias(declaration) => {
                 let id = self.type_item(
@@ -209,18 +273,26 @@ impl Walker<'_> {
                     &declaration.name,
                     declaration.visibility,
                     at,
-                    block,
+                    home,
                 );
                 let distinct = declaration.alias.is_distinct();
                 self.builder.set_alias(id, declaration.ty.clone(), distinct);
+                Some(id)
             }
             // an impl block hangs on the type it is for, which the first pass has to define first
-            StatementKind::Impl(declaration) => self.impls.push(PendingImpl {
-                place: at,
-                declaration: declaration.clone(),
-                block,
-            }),
-            _ => {}
+            StatementKind::Impl(declaration) => {
+                let block = match home {
+                    Home::Block(block) => Some(block),
+                    Home::Package | Home::Member(_) => None,
+                };
+                self.impls.push(PendingImpl {
+                    place: at,
+                    declaration: declaration.clone(),
+                    block,
+                });
+                None
+            }
+            _ => None,
         }
     }
 
@@ -230,14 +302,18 @@ impl Walker<'_> {
         name: &Ident,
         visibility: Visibility,
         at: Place,
-        block: Option<BodyId>,
+        home: Home,
     ) -> DefId {
-        match block {
-            Some(block) => {
+        match home {
+            Home::Package => self.item(kind, name, visibility, at),
+            Home::Block(block) => {
                 let definition = at.definition(kind, name, visibility);
                 self.builder.define_local(block, definition)
             }
-            None => self.item(kind, name, visibility, at),
+            Home::Member(owner) => {
+                let definition = at.definition(kind, name, visibility);
+                self.builder.define_member_type(owner, definition)
+            }
         }
     }
 
@@ -282,14 +358,18 @@ impl Walker<'_> {
         at: Place,
         block: Option<BodyId>,
     ) -> Option<DefId> {
-        let name = receiver_name(receiver)?;
-        match block {
+        let (name, member) = receiver_name(receiver)?;
+        let owner = match block {
             Some(block) => self.builder.local(block, name),
             None => self
                 .builder
                 .lookup(at.package, Namespace::Type, name, at.file)
                 .first()
                 .copied(),
+        }?;
+        match member {
+            Some(member) => self.builder.member_type(owner, member),
+            None => Some(owner),
         }
     }
 
@@ -406,6 +486,13 @@ impl Walker<'_> {
                 traits: declaration.traits.to_vec(),
             };
             let id = self.builder.define_impl(owner, definition, target);
+            if let Some(owner) = owner {
+                for associated in declaration.associated_types.iter() {
+                    let at = place.with_span(associated.name.span);
+                    self.builder
+                        .check_against_member_type(owner, &associated.name, at.span);
+                }
+            }
 
             for member in declaration.members.iter() {
                 let Ok(statement) = self.krate.statements().get(*member) else {
@@ -495,9 +582,19 @@ fn collect_names(pattern: &DeclarePattern, names: &mut Vec<Ident>) {
 }
 
 /// The name of the type a method block is written for, when it is a named type.
-fn receiver_name(receiver: &TypeNode) -> Option<&str> {
+/// The type a receiver names, and the member type of it when it names one (`MyMap.Entry`, `Map<K, V>.Entry`).
+fn receiver_name(receiver: &TypeNode) -> Option<(&str, Option<&str>)> {
     match &receiver.kind {
-        TypeNodeKind::Custom(name) | TypeNodeKind::Generic { name, .. } => Some(name),
+        TypeNodeKind::Custom(name) | TypeNodeKind::Generic { name, .. } => {
+            Some(match name.split_once('.') {
+                Some((owner, member)) => (owner, Some(member)),
+                None => (name, None),
+            })
+        }
+        TypeNodeKind::Member { owner, name } => {
+            let (owner, _) = receiver_name(owner)?;
+            Some((owner, Some(name.as_str())))
+        }
         _ => None,
     }
 }

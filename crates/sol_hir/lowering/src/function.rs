@@ -364,6 +364,10 @@ pub(crate) fn head_generics(signature: &InnerFunctionSignature) -> Vec<ast::Gene
 }
 
 pub(crate) fn type_head_generics(head: &TypeNode, span: Span) -> Vec<ast::GenericType> {
+    // `Map<K, V>.Entry`: the parameters are the owner's
+    if let TypeNodeKind::Member { owner, .. } = &head.kind {
+        return type_head_generics(owner, span);
+    }
     let TypeNodeKind::Generic { args, .. } = &head.kind else {
         return Vec::new();
     };

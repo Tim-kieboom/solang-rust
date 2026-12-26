@@ -90,9 +90,26 @@ impl Context<'_> {
                 self.extern_block(viewer, block);
                 None
             }
-            StatementKind::Struct(declaration) => self.structure(viewer, span, declaration),
-            StatementKind::Enum(declaration) => self.enumeration(viewer, span, declaration),
-            StatementKind::TypeAlias(declaration) => self.alias(viewer, span, declaration),
+            StatementKind::Struct(declaration) => self.structure(viewer, span, declaration, &[]),
+            StatementKind::Enum(declaration) => self.enumeration(viewer, span, declaration, &[]),
+            StatementKind::TypeAlias(declaration) => self.alias(viewer, span, declaration, &[]),
+            // a member type has the type parameters of its owner before any it may have
+            StatementKind::MemberType { generics, item, .. } => {
+                let item = krate.statements().get(*item).ok()?;
+                let span = item.span;
+                match &item.kind {
+                    StatementKind::Struct(declaration) => {
+                        self.structure(viewer, span, declaration, generics)
+                    }
+                    StatementKind::Enum(declaration) => {
+                        self.enumeration(viewer, span, declaration, generics)
+                    }
+                    StatementKind::TypeAlias(declaration) => {
+                        self.alias(viewer, span, declaration, generics)
+                    }
+                    _ => None,
+                }
+            }
             StatementKind::Trait(declaration) => self.trait_item(viewer, span, declaration),
             StatementKind::Impl(declaration) => self.implementation(viewer, span, declaration),
             StatementKind::Declare(declare) => {
@@ -100,8 +117,7 @@ impl Context<'_> {
                 None
             }
             // imports are in `File::imports`; the rest cannot stand in a package
-            StatementKind::MemberType { .. }
-            | StatementKind::Import
+            StatementKind::Import
             | StatementKind::BodyImport(_)
             | StatementKind::Expression { .. }
             | StatementKind::Assign { .. }
@@ -141,6 +157,7 @@ impl Context<'_> {
         viewer: Viewer,
         span: Span,
         declaration: &StructDeclaration,
+        inherited: &[ast::GenericType],
     ) -> Option<DefId> {
         let def = self.definition(viewer.file, span, &declaration.name.str)?;
         if !declaration.invariants.is_empty() {
@@ -148,8 +165,11 @@ impl Context<'_> {
         }
 
         let mut lowerer = Lowerer::new(self, viewer, def, Vec::new());
-        let generics =
-            lowerer.generics_of(Vec::new(), &declaration.lifetimes, &declaration.generics);
+        let generics = lowerer.generics_of(
+            inherited.to_vec(),
+            &declaration.lifetimes,
+            &declaration.generics,
+        );
         let fields = declaration
             .fields
             .iter()
@@ -191,6 +211,7 @@ impl Context<'_> {
         viewer: Viewer,
         span: Span,
         declaration: &EnumDeclaration,
+        inherited: &[ast::GenericType],
     ) -> Option<DefId> {
         let def = self.definition(viewer.file, span, &declaration.name.str)?;
         if !declaration.invariants.is_empty() {
@@ -198,8 +219,11 @@ impl Context<'_> {
         }
 
         let mut lowerer = Lowerer::new(self, viewer, def, Vec::new());
-        let generics =
-            lowerer.generics_of(Vec::new(), &declaration.lifetimes, &declaration.generics);
+        let generics = lowerer.generics_of(
+            inherited.to_vec(),
+            &declaration.lifetimes,
+            &declaration.generics,
+        );
         let representation = declaration
             .representation
             .as_ref()
@@ -265,12 +289,16 @@ impl Context<'_> {
         viewer: Viewer,
         span: Span,
         declaration: &TypeAliasDeclaration,
+        inherited: &[ast::GenericType],
     ) -> Option<DefId> {
         let def = self.definition(viewer.file, span, &declaration.name.str)?;
 
         let mut lowerer = Lowerer::new(self, viewer, def, Vec::new());
-        let generics =
-            lowerer.generics_of(Vec::new(), &declaration.lifetimes, &declaration.generics);
+        let generics = lowerer.generics_of(
+            inherited.to_vec(),
+            &declaration.lifetimes,
+            &declaration.generics,
+        );
         let r#type = lowerer.lower_type(&declaration.ty);
         let limit = declaration
             .limit

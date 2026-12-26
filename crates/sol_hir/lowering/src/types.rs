@@ -1,4 +1,5 @@
 use ast::{GenericTypeKind, TypeNode, TypeNodeKind};
+use collect::{DefId, DefKind};
 use hir::{
     AssociatedTypeBinding, FunctionTraitKind, NamedTypeField, Path, Resolution, TailSegment, Type,
     TypeKind,
@@ -124,6 +125,20 @@ impl Lowerer<'_, '_> {
     /// or a parameter (`This.Item`, `T.Output`) is for typeck, so it stays as the tail of the path.
     pub(crate) fn type_path(&mut self, name: &SharedStr, generics: Arr<Type>, span: Span) -> Path {
         if let Some((head, rest)) = name.split_once('.')
+            && let Some(path) = self.member_type_path(head, rest, &generics, span)
+        {
+            return path;
+        }
+        // `This` on the right of a member `type` is the owner
+        if &**name == "This"
+            && let Some(owner) = self.aliased_owner()
+        {
+            let mut path = Path::new(Resolution::Definition(owner), span);
+            path.generics = generics;
+            return path;
+        }
+
+        if let Some((head, rest)) = name.split_once('.')
             && let Some(resolution) = self.local_type(head)
         {
             let mut tail: Vec<TailSegment> = rest
@@ -154,6 +169,107 @@ impl Lowerer<'_, '_> {
         let mut path = Path::new(resolution, span);
         path.generics = generics;
         path
+    }
+
+    /// `This.Entry` or `MyMap.Entry` (GRAMMAR 2.11); `None` when `rest` names no member type of `head`.
+    fn member_type_path(
+        &mut self,
+        head: &str,
+        rest: &str,
+        generics: &Arr<Type>,
+        span: Span,
+    ) -> Option<Path> {
+        if head == "This" && self.barrier == 0 {
+            let member = self.this_member(rest)?;
+            // the owner's parameters are in front of any other in scope
+            let count = self.cx.map.member_generics(member).unwrap_or(0);
+            let arguments: Vec<_> = self
+                .generics
+                .iter()
+                .take(count)
+                .map(|generic| {
+                    let resolution = Resolution::Generic {
+                        owner: generic.owner,
+                        index: generic.index,
+                    };
+                    Type::new(TypeKind::Path(Path::new(resolution, span)), span)
+                })
+                .collect();
+            let mut path = Path::new(Resolution::Definition(member), span);
+            path.generics = Arr::from_vec(arguments);
+            return Some(path);
+        }
+        if self.local_type(head).is_some() {
+            return None;
+        }
+
+        let owner = match self.body_type(head) {
+            Some(def) => def,
+            None => match self.lookup(&SharedStr::new(head), Slot::Type, span)? {
+                Resolution::Definition(def) => def,
+                _ => return None,
+            },
+        };
+        let segments: Vec<_> = rest
+            .split('.')
+            .map(|name| resolve::PathSegment {
+                name: SharedStr::new(name),
+                span,
+            })
+            .collect();
+        match self
+            .cx
+            .resolver
+            .resolve_members(&self.viewer, owner, &segments)
+        {
+            Ok(resolved) => {
+                let Res::Definition(def) = resolved.res else {
+                    return None;
+                };
+                let is_member_type = self.cx.resolver.member_generics(def).is_some();
+                if !resolved.tail.is_empty() || !is_member_type {
+                    return None;
+                }
+                let mut path = Path::new(Resolution::Definition(def), span);
+                path.generics = generics.clone();
+                Some(path)
+            }
+            Err(fault) => {
+                self.cx
+                    .fault(LowerFaultKind::Resolve(fault.kind), fault.span);
+                Some(Path::error(span))
+            }
+        }
+    }
+
+    /// The struct or enum that `This` is here: the one declared, or the one whose member or method this is.
+    fn this_owner(&self) -> Option<DefId> {
+        let mut definition = self.cx.map.definition(self.owner)?;
+        while !matches!(definition.kind(), DefKind::Struct | DefKind::Enum) {
+            definition = self.cx.map.definition(definition.parent()?)?;
+        }
+        Some(definition.id())
+    }
+
+    /// The member type of `This` called `name`.
+    pub(crate) fn this_member(&self, name: &str) -> Option<DefId> {
+        let map = self.cx.map;
+        map.members_of(self.this_owner()?)
+            .iter()
+            .copied()
+            .find(|id| {
+                map.member_generics(*id).is_some()
+                    && map
+                        .definition(*id)
+                        .is_some_and(|member| &**member.name() == name)
+            })
+    }
+
+    /// The owner of the member `type` that is lowered.
+    fn aliased_owner(&self) -> Option<DefId> {
+        let definition = self.cx.map.definition(self.owner)?;
+        let is_member_alias = definition.kind() == DefKind::TypeAlias;
+        definition.parent().filter(|_| is_member_alias)
     }
 
     /// `This` or a generic parameter in scope.

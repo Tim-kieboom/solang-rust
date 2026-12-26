@@ -253,6 +253,11 @@ impl Lowerer<'_, '_> {
         };
 
         if first.as_str() == "This" && self.barrier == 0 {
+            if let Some((member, tail)) = rest.split_first()
+                && let Some(def) = self.this_member(member.as_str())
+            {
+                return Self::rooted_path(Resolution::Definition(def), tail, span);
+            }
             return Self::rooted_path(Resolution::ThisType, rest, span);
         }
         if let Ok(primitive) = first.as_str().parse::<vocab::InternalType>() {

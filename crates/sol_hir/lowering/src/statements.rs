@@ -125,11 +125,18 @@ impl Lowerer<'_, '_> {
 
     /// Whether `receiver` names a type that `block` declares, which is what a method or impl in it is for.
     fn is_local_receiver(&mut self, block: ast::BodyId, receiver: &TypeNode, span: Span) -> bool {
+        // a member type is local when its owner is
+        let receiver = match &receiver.kind {
+            TypeNodeKind::Member { owner, .. } => owner,
+            _ => receiver,
+        };
         let name = match &receiver.kind {
             TypeNodeKind::Custom(name) | TypeNodeKind::Generic { name, .. } => Some(name),
             _ => None,
         };
-        let local = name.is_some_and(|name| self.cx.map.local(block, name).is_some());
+        let local = name
+            .map(|name| name.split_once('.').map_or(&**name, |(owner, _)| owner))
+            .is_some_and(|name| self.cx.map.local(block, name).is_some());
         if !local {
             self.cx.fault(LowerFaultKind::NonLocalImpl, span);
         }
@@ -176,7 +183,7 @@ impl Lowerer<'_, '_> {
         let span = statement.span;
 
         let kind = match &statement.kind {
-            Syntax::MemberType { .. } | Syntax::Import | Syntax::BodyImport(_) => return None,
+            Syntax::Import | Syntax::BodyImport(_) => return None,
             Syntax::Expression { value, .. } => StatementKind::Expression(self.expression(*value)),
             Syntax::Declare(declare) => {
                 // the value is read before the names it declares exist: `x := x + 1` reads the old `x`
@@ -219,7 +226,10 @@ impl Lowerer<'_, '_> {
                 self.lower_nested(body, &function.signature, function.body, span);
                 StatementKind::Function(body)
             }
-            Syntax::Struct(_) | Syntax::Enum(_) | Syntax::TypeAlias(_) => self.local_item(id)?,
+            Syntax::Struct(_)
+            | Syntax::MemberType { .. }
+            | Syntax::Enum(_)
+            | Syntax::TypeAlias(_) => self.local_item(id)?,
             Syntax::Impl(declaration) => {
                 if !self.is_local_receiver(block, &declaration.receiver, span) {
                     return None;

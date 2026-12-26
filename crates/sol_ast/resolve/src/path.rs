@@ -133,6 +133,11 @@ impl<'a> Resolver<'a> {
         Lookup::new(self.crates).check_imports(krate)
     }
 
+    /// For a member type of any crate, the number of type parameters it has from its owner.
+    pub fn member_generics(&self, id: DefId) -> Option<usize> {
+        self.crates.get(id.krate())?.member_generics(id)
+    }
+
     /// Follows `segments` into the members of `item`, which the caller looked up by its own rules (a type
     /// declared inside a body).
     pub fn resolve_members(
@@ -439,6 +444,10 @@ fn is_path_member(kind: DefKind) -> bool {
     matches!(
         kind,
         DefKind::Variant
+            // only a member type has an owner
+            | DefKind::Struct
+            | DefKind::Enum
+            | DefKind::TypeAlias
             | DefKind::Method
             | DefKind::Cast
             | DefKind::TraitMethod

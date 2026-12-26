@@ -195,6 +195,8 @@ pub struct DefMap {
     pub(crate) locals: HashMap<BodyId, HashMap<SharedStr, Vec<DefId>>>,
     /// the imports written in each body, with the span of the body
     pub(crate) block_imports: HashMap<BodyId, (Span, Vec<ImportRecord>)>,
+    /// the member types (GRAMMAR 2.11), with the number of type parameters they have from their owner
+    pub(crate) member_generics: HashMap<DefId, usize>,
     /// the functions declared inside bodies, added once the bodies are read
     pub(crate) nested: HashMap<DefId, Definition>,
 }
@@ -291,6 +293,11 @@ impl DefMap {
     /// The type that the body `block` itself declares under `name`; of two, which is a fault, the first.
     pub fn local(&self, block: BodyId, name: &str) -> Option<DefId> {
         self.locals.get(&block)?.get(name)?.first().copied()
+    }
+
+    /// For a member type, the number of type parameters it has from its owner.
+    pub fn member_generics(&self, id: DefId) -> Option<usize> {
+        self.member_generics.get(&id).copied()
     }
 
     /// The imports the body `block` itself writes.
