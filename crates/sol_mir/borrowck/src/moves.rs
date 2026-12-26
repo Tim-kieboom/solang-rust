@@ -346,9 +346,15 @@ impl Walk<'_> {
             Operand::Move(place) => {
                 self.read(place, span);
                 match Path::of(place) {
-                    (_, false) if owned(place) => self.fault(MoveFaultKind::MoveOutOfDrop, span),
+                    (_, false) if owned(place) => {
+                        let name = self.name_of(place.local);
+                        self.fault(MoveFaultKind::MoveOutOfDrop { name }, span)
+                    }
                     (path, false) => self.state.take(path),
-                    (_, true) => self.fault(MoveFaultKind::MoveOutOfBorrow, span),
+                    (_, true) => {
+                        let name = self.name_of(place.local);
+                        self.fault(MoveFaultKind::MoveOutOfBorrow { name }, span)
+                    }
                 }
             }
             Operand::Constant(_) => (),
@@ -388,9 +394,14 @@ impl Walk<'_> {
     }
 
     fn used_after_move(&mut self, local: LocalId, span: Span) {
-        let name = self.body.local(local).name.as_ref();
-        let name = name.map_or("a value", |name| name.as_str()).into();
+        let name = self.name_of(local);
         self.fault(MoveFaultKind::UseAfterMove { name }, span);
+    }
+
+    /// What the source calls `local`; temporaries have no name.
+    fn name_of(&self, local: LocalId) -> Option<Box<str>> {
+        let name = self.body.local(local).name.as_ref()?;
+        Some(name.as_str().into())
     }
 
     fn fault(&mut self, kind: MoveFaultKind, span: Span) {

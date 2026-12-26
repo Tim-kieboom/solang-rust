@@ -157,6 +157,18 @@ fn header(source: &str) -> String {
 }
 
 #[test]
+fn a_borrow_fault_names_the_variable() {
+    assert_eq!(
+        header("f() {\n    mut x := 1\n    a := &x\n    x = 2\n    b := *a\n}\n"),
+        "Error[BorrowConflict]: `x` is at odds with a borrow that is still in use: a `&mut` is alone, and what is borrowed is not changed"
+    );
+    assert_eq!(
+        header("f(p &str) {}\ng(s str) {\n    t := s\n    f(&s)\n}\n"),
+        "Error[UseAfterMove]: `s` was moved and is used again"
+    );
+}
+
+#[test]
 fn a_fault_names_the_type_or_the_name_it_is_about() {
     let cases = [
         (

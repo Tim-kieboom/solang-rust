@@ -543,8 +543,16 @@ impl Walk<'_> {
                 })
         });
         if borrowed {
-            self.fault(MoveFaultKind::BorrowOutlivesValue, span);
+            let name = self.name_of(local);
+            self.fault(MoveFaultKind::BorrowOutlivesValue { name }, span);
         }
+    }
+
+    /// What the source calls the local at `local`; temporaries have no name.
+    fn name_of(&self, local: usize) -> Option<Box<str>> {
+        let &(id, _) = self.locals.get(&local)?;
+        let name = self.body.local(id).name.as_ref()?;
+        Some(name.as_str().into())
     }
 
     /// Checks what leaves the body: the result, and what was put behind a `&mut` parameter.
@@ -564,11 +572,13 @@ impl Walk<'_> {
             match *origin {
                 Some((position, _)) if sink == Sink::Argument(position) => (),
                 Some(origin) if !self.may_reach(origin, sink) => {
-                    self.fault(MoveFaultKind::LifetimeMismatch, span);
+                    let name = self.name_of(path.local);
+                    self.fault(MoveFaultKind::LifetimeMismatch { name }, span);
                 }
                 Some(_) => (),
                 None if !path.through_reference() => {
-                    self.fault(MoveFaultKind::BorrowOutlivesValue, span);
+                    let name = self.name_of(path.local);
+                    self.fault(MoveFaultKind::BorrowOutlivesValue { name }, span);
                 }
                 None => (),
             }
@@ -847,11 +857,13 @@ impl Walk<'_> {
             let Loan { path, origin, .. } = &self.loans[loan];
             match *origin {
                 Some(origin) if !self.may_reach(origin, Sink::Static) => {
-                    self.fault(MoveFaultKind::LifetimeMismatch, span);
+                    let name = self.name_of(path.local);
+                    self.fault(MoveFaultKind::LifetimeMismatch { name }, span);
                 }
                 Some(_) => (),
                 None if !path.through_reference() => {
-                    self.fault(MoveFaultKind::BorrowOutlivesValue, span);
+                    let name = self.name_of(path.local);
+                    self.fault(MoveFaultKind::BorrowOutlivesValue { name }, span);
                 }
                 None => (),
             }
@@ -949,9 +961,10 @@ impl Walk<'_> {
         if !at_odds {
             return;
         }
+        let name = self.name_of(path.local);
         let kind = match access {
-            Access::Move => MoveFaultKind::MoveWhileBorrowed,
-            _ => MoveFaultKind::BorrowConflict,
+            Access::Move => MoveFaultKind::MoveWhileBorrowed { name },
+            _ => MoveFaultKind::BorrowConflict { name },
         };
         self.fault(kind, span);
     }
