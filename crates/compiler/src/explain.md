@@ -1650,6 +1650,83 @@ const COUNT := 3
 f() { mut count := COUNT; count = 4 }
 ```
 
+## ConstCycle
+Two constants cannot need each other, and neither can one need itself.
+```err
+const A u8 := B
+const B u8 := A
+```
+```ok
+const A u8 := 1
+const B u8 := A
+```
+
+## ConstFuelExhausted
+Working out a constant takes too many steps. The budget is 10 000 000, `#![constFuel(n)]` at the top of the file changes it.
+```err
+#![constFuel(100)]
+const sum() int {
+    mut all := 0
+    for all < 1000 { all += 1 }
+    all
+}
+const A := sum()
+```
+```ok
+const sum() int {
+    mut all := 0
+    for all < 1000 { all += 1 }
+    all
+}
+const A := sum()
+```
+
+## ConstDepth
+The calls in a constant are nested deeper than 256.
+```err
+const down(n int) int => if n == 0 { 0 } else { down(n - 1) }
+const A := down(300)
+```
+```ok
+const down(n int) int => if n == 0 { 0 } else { down(n - 1) }
+const A := down(100)
+```
+
+## ConstPanic
+A constant panics while it is worked out: `panic`, `constPanic`, `todo` or `unreachable` is reached.
+```err
+const checked(n int) int {
+    if n > 100 { constPanic("too large") }
+    n
+}
+const A := checked(200)
+```
+```ok
+const checked(n int) int {
+    if n > 100 { constPanic("too large") }
+    n
+}
+const A := checked(20)
+```
+
+## ConstOverflow
+A number in a constant does not fit its type.
+```err
+const A u8 := 200 + 100
+```
+```ok
+const A u16 := 200 + 100
+```
+
+## ConstDivideByZero
+A constant divides by zero.
+```err
+const A := 1 / 0
+```
+```ok
+const A := 1 / 1
+```
+
 ## UpdateFromReference
 A struct cannot be updated from a reference.
 ```err

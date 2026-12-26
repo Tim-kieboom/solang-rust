@@ -15,5 +15,5 @@ pub import (
     crate.cmp.{PartialEq, Eq, PartialOrd, Ord, Hash, min, max}
     crate.ops.{Drop, Add, Sub, Mul, Div, Rem, Pow, BitAnd, BitOr, BitXor, Shl, Shr, Neg, Not}
     crate.ops.{AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, PowAssign, BitAndAssign, BitOrAssign, BitXorAssign, ShlAssign, ShrAssign}
-    crate.panic.{panic, unreachable, assert, assertEq, assertNe, debugAssert, debugAssertEq, debugAssertNe, todo}
+    crate.panic.{constPanic, panic, unreachable, assert, assertEq, assertNe, debugAssert, debugAssertEq, debugAssertNe, todo}
 )

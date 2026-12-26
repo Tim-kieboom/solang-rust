@@ -5,6 +5,7 @@
 use std::{collections::HashMap, io::Write};
 
 use ast::ArrayKind;
+use collect::DefId;
 use layout::Layout;
 use mir::{
     BlockId, Body, Constant, ConstantKind, FunctionRef, LocalId, Operand, Place, Projection,
@@ -15,7 +16,7 @@ use thir::{Shape, Shapes, Type, TypeId};
 use vocab::{InternalType, Literal, NumberValue, PointerWidth, StringKind};
 
 use crate::{
-    Finished, Program, RunError, Value,
+    ConstError, ConstLimits, Finished, Program, RunError, Value,
     heap::{HEAP, Heap},
     host, operator,
 };
@@ -44,10 +45,15 @@ pub(crate) struct Machine<'a, 'o> {
     panicking: Option<RunError>,
     /// the entry has returned, and its result is being reported
     reporting: bool,
+    /// set while a constant is worked out
+    limits: Option<ConstLimits<'a>>,
+    /// the functions that were being run where a panic started
+    panicked_in: Vec<DefId>,
 }
 
 /// One call that is running.
 struct Frame<'a> {
+    function: DefId,
     body: &'a Body,
     block: BlockId,
     /// where each local starts, in the order of the locals
@@ -91,6 +97,8 @@ impl<'a, 'o> Machine<'a, 'o> {
             frames: Vec::new(),
             panicking: None,
             reporting: false,
+            limits: None,
+            panicked_in: Vec::new(),
         }
     }
 
@@ -106,6 +114,32 @@ impl<'a, 'o> Machine<'a, 'o> {
             }
         }
         Err(RunError::StepLimit)
+    }
+
+    pub(crate) fn evaluate(mut self, limits: ConstLimits<'a>) -> Result<Value, ConstError> {
+        self.limits = Some(limits);
+        self.run_constant().map_err(|error| {
+            // a panic has left the calls by now
+            let calls = match self.panicked_in.is_empty() {
+                true => self.open_calls(),
+                false => std::mem::take(&mut self.panicked_in),
+            };
+            ConstError { error, calls }
+        })
+    }
+
+    fn run_constant(&mut self) -> Result<Value, RunError> {
+        self.enter(self.program.program.entry(), &[], None)?;
+        for _ in 0..self.program.step_limit {
+            if let Some(result) = self.step()? {
+                return Ok(result);
+            }
+        }
+        Err(RunError::StepLimit)
+    }
+
+    fn open_calls(&self) -> Vec<DefId> {
+        self.frames.iter().map(|frame| frame.function).collect()
     }
 
     /// Whether the type is `Ptr<u8>`, which the host takes as the address of bytes.
@@ -246,6 +280,9 @@ impl<'a, 'o> Machine<'a, 'o> {
 
     /// Starts to leave the calls for `error`.
     fn panic(&mut self, error: RunError, unwind: Unwind) -> Result<(), RunError> {
+        if self.limits.is_some() && self.panicking.is_none() {
+            self.panicked_in = self.open_calls();
+        }
         if self.panicking.replace(error).is_some() {
             return Err(RunError::PanicInPanic);
         }
@@ -280,8 +317,18 @@ impl<'a, 'o> Machine<'a, 'o> {
         arguments: &[Vec<u8>],
         resume: Option<Resume>,
     ) -> Result<(), RunError> {
-        if self.frames.len() >= MAX_DEPTH {
+        let depth = self.limits.map_or(MAX_DEPTH, |limits| limits.depth);
+        if self.frames.len() >= depth {
             return Err(RunError::StackOverflow);
+        }
+        if let Some(limits) = self.limits
+            && limits.constants.contains(&function.function)
+            && self
+                .frames
+                .iter()
+                .any(|frame| frame.function == function.function)
+        {
+            return Err(RunError::ConstCycle);
         }
         let body = self
             .program
@@ -309,6 +356,7 @@ impl<'a, 'o> Machine<'a, 'o> {
             locals.push((id, address));
         }
         self.frames.push(Frame {
+            function: function.function,
             body,
             block: entry,
             locals,
@@ -409,7 +457,11 @@ impl<'a, 'o> Machine<'a, 'o> {
                 self.enter(report, &[result], None)?;
                 return Ok(None);
             }
-            let value = self.result(slot.r#type, &result)?;
+            let value = match self.result(slot.r#type, &result) {
+                // the value of a constant with parts is not asked for
+                Err(RunError::NotSupported(_)) if self.limits.is_some() => Value::None,
+                value => value?,
+            };
             return match (self.reporting, value) {
                 (true, Value::Bool(true)) => Err(RunError::MainFailed),
                 (true, _) => Ok(Some(Value::None)),

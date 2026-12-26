@@ -342,6 +342,11 @@ impl Body {
         self.expressions.force_get(id)
     }
 
+    /// Every expression of the body, in the order they were typed.
+    pub fn expressions(&self) -> impl Iterator<Item = &Expression> {
+        self.expressions.iter().map(|(_, expression)| expression)
+    }
+
     pub fn pattern(&self, id: PatternId) -> &Pattern {
         self.patterns.force_get(id)
     }

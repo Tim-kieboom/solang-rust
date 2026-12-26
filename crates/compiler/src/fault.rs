@@ -4,6 +4,7 @@
 use faults::{Backtrace, Details, DisplayErrorMode, FaultMode, Faultable};
 use std::{fmt::Display, path::PathBuf};
 
+use crate::ConstFault;
 use collect::CollectFault;
 use resolve::ResolveFault;
 use thiserror::Error;
@@ -124,6 +125,7 @@ pub enum CompileFault {
     Build(builder::BuildFault),
     Move(borrowck::MoveFault),
     Mono(mono::MonoFault),
+    Const(ConstFault),
 }
 
 impl CompileFault {
@@ -137,8 +139,26 @@ impl CompileFault {
             Self::Type(fault) => fault.mode,
             Self::Layout(fault) => fault.mode,
             Self::Mono(fault) => fault.mode,
+            Self::Const(fault) => fault.mode,
             Self::Build(fault) => fault.mode,
             Self::Move(fault) => fault.mode,
+        }
+    }
+
+    /// The name of the fault, as GRAMMAR and `explain` write it.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::Driver(fault) => fault.name(),
+            Self::Parse(fault) => fault.name(),
+            Self::Collect(fault) => fault.name(),
+            Self::Resolve(fault) => fault.name(),
+            Self::Lower(fault) => fault.name(),
+            Self::Type(fault) => fault.name(),
+            Self::Layout(fault) => fault.name(),
+            Self::Mono(fault) => fault.name(),
+            Self::Const(fault) => fault.name(),
+            Self::Build(fault) => fault.name(),
+            Self::Move(fault) => fault.name(),
         }
     }
 
@@ -152,6 +172,7 @@ impl CompileFault {
             Self::Type(fault) => &fault.span,
             Self::Layout(fault) => &fault.span,
             Self::Mono(fault) => &fault.span,
+            Self::Const(fault) => &fault.span,
             Self::Build(fault) => &fault.span,
             Self::Move(fault) => &fault.span,
         }
@@ -168,6 +189,7 @@ impl CompileFault {
             Self::Type(fault) => (&mut fault.span, &mut fault.details),
             Self::Layout(fault) => (&mut fault.span, &mut fault.details),
             Self::Mono(fault) => (&mut fault.span, &mut fault.details),
+            Self::Const(fault) => (&mut fault.span, &mut fault.details),
             Self::Build(fault) => (&mut fault.span, &mut fault.details),
             Self::Move(fault) => (&mut fault.span, &mut fault.details),
         };
@@ -187,6 +209,7 @@ impl CompileFault {
             Self::Type(fault) => &fault.details,
             Self::Layout(fault) => &fault.details,
             Self::Mono(fault) => &fault.details,
+            Self::Const(fault) => &fault.details,
             Self::Build(fault) => &fault.details,
             Self::Move(fault) => &fault.details,
         }
@@ -202,6 +225,7 @@ impl CompileFault {
             Self::Type(fault) => fault.kind.to_string(),
             Self::Layout(fault) => fault.kind.to_string(),
             Self::Mono(fault) => fault.kind.to_string(),
+            Self::Const(fault) => fault.kind.to_string(),
             Self::Build(fault) => fault.kind.to_string(),
             Self::Move(fault) => fault.kind.to_string(),
         }
@@ -218,6 +242,7 @@ impl CompileFault {
             Self::Type(fault) => fault.to_display(files, mode).to_string(),
             Self::Layout(fault) => fault.to_display(files, mode).to_string(),
             Self::Mono(fault) => fault.to_display(files, mode).to_string(),
+            Self::Const(fault) => fault.to_display(files, mode).to_string(),
             Self::Build(fault) => fault.to_display(files, mode).to_string(),
             Self::Move(fault) => fault.to_display(files, mode).to_string(),
         }
@@ -281,6 +306,12 @@ impl From<borrowck::MoveFault> for CompileFault {
 impl From<mono::MonoFault> for CompileFault {
     fn from(fault: mono::MonoFault) -> Self {
         Self::Mono(fault)
+    }
+}
+
+impl From<ConstFault> for CompileFault {
+    fn from(fault: ConstFault) -> Self {
+        Self::Const(fault)
     }
 }
 

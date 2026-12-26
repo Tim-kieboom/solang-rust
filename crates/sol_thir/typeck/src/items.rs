@@ -4,13 +4,18 @@ use ast::{ArrayKind, Constness, Safety, Semantics, ThisType};
 use collect::DefId;
 use faults::Faultable;
 use hir::{FunctionKind, Item, ItemKind};
-use thir::{Type, TypeId};
+use std::collections::HashSet;
+use thir::{ExpressionKind, OperatorResolution, Type, TypeId};
 use utils::collections::shared_str::{SharedStr, SharedStrFactory};
 use utils::{collections::array::Arr, span::Span};
 use vocab::Ident;
 use vocab::InternalType;
 
-use crate::{Checker, TypeFault, TypeFaultKind, body::Context, traits::names_of};
+use crate::{
+    Checker, STANDARD_CRATE, TypeFault, TypeFaultKind,
+    body::Context,
+    traits::{Container, names_of},
+};
 
 /// What default values belong to.
 #[derive(Debug, Clone, Copy)]
@@ -147,6 +152,9 @@ where
             safety: signature.safety,
         };
         let (body, _) = self.check_body(source, context);
+        if self.is_const_function(def) {
+            self.check_const_calls(&body);
+        }
         self.thir.insert_body(def, body);
     }
 
@@ -206,16 +214,12 @@ where
     }
 
     fn global(&mut self, def: DefId, global: &hir::Global) -> TypeId {
+        self.typing.push(def);
         let (r#type, body) = self.typed_global(def, global);
-        let Some(body) = body else {
-            return r#type;
-        };
-        self.thir.insert_body(def, body);
-        if let Some(source) = self.body_of(global.value)
-            && !is_literal(source, source.value())
-        {
-            let what = "a constant whose value is not a literal";
-            self.unsupported::<()>(what, source.span());
+        self.typing.pop();
+        if let Some(body) = body {
+            self.check_const_calls(&body);
+            self.thir.insert_body(def, body);
         }
         r#type
     }
@@ -265,29 +269,103 @@ where
         let ItemKind::Global(global) = &item.kind else {
             return TypeId::ERROR;
         };
-        let reported = self.faults.len();
-        let has_type = global
+        let written = global
             .r#type
             .as_ref()
-            .is_some_and(|written| written.kind != hir::TypeKind::Infer);
-        // without a written type only a literal says it, so no constant has to be typed to type another
-        let r#type = if has_type
-            || self
-                .body_of(global.value)
-                .is_some_and(|body| is_literal(body, body.value()))
+            .filter(|written| written.kind != hir::TypeKind::Infer);
+        // without a written type the value says it, which may need this constant again
+        if written.is_none()
+            && let Some(start) = self.typing.iter().position(|typed| *typed == def)
         {
-            self.with_parameters(Vec::new(), |checker| {
-                let bounds = std::mem::take(&mut checker.bounds);
-                let (r#type, _) = checker.typed_global(def, global);
-                checker.bounds = bounds;
-                r#type
-            })
-        } else {
-            TypeId::ERROR
-        };
+            self.cycles.push(self.typing[start..].to_vec());
+            return TypeId::ERROR;
+        }
+        let reported = self.faults.len();
+        let r#type = self.with_parameters(Vec::new(), |checker| {
+            let bounds = std::mem::take(&mut checker.bounds);
+            let r#type = match written {
+                Some(written) => checker.lower_type(written, None),
+                None => {
+                    checker.typing.push(def);
+                    let (r#type, _) = checker.typed_global(def, global);
+                    checker.typing.pop();
+                    r#type
+                }
+            };
+            checker.bounds = bounds;
+            r#type
+        });
         self.faults.truncate(reported);
         self.global_types.insert(def, r#type);
         r#type
+    }
+
+    /// `ConstCycle` for the constants whose types need each other, once for each circle of them.
+    pub(crate) fn report_cycles(&mut self) {
+        let mut said = HashSet::new();
+        for cycle in std::mem::take(&mut self.cycles) {
+            let Some(&first) = cycle.iter().min() else {
+                continue;
+            };
+            if first.krate() != self.thir.krate() || cycle.iter().any(|def| said.contains(def)) {
+                continue;
+            }
+            said.extend(cycle);
+            if let Some(item) = self.item_of(first) {
+                self.report(TypeFaultKind::ConstCycle, item.span);
+            }
+        }
+    }
+
+    /// Whether `def` is a `const` function: its own modifier, or that of the `impl const` it is in.
+    fn is_const_function(&self, def: DefId) -> bool {
+        let Some(ItemKind::Function(function)) = self.item_of(def).map(|item| &item.kind) else {
+            return false;
+        };
+        function.constness == Constness::Const
+            || matches!(
+                self.container(def),
+                Some(Container::Implementation(_, implementation))
+                    if implementation.constness == Constness::Const
+            )
+    }
+
+    /// `const` code calls `const` functions only (GRAMMAR 5.13). The grammar names no fault for another, so it
+    /// is not supported.
+    fn check_const_calls(&mut self, body: &thir::Body) {
+        // `std` is trusted: its `panic` writes and unwinds, which the evaluator does
+        if self.is_standard(self.thir.krate()) {
+            return;
+        }
+        for expression in body.expressions() {
+            let function = match &expression.kind {
+                ExpressionKind::Call { function, .. } => *function,
+                ExpressionKind::Binary {
+                    resolution: OperatorResolution::TraitMethod(function),
+                    ..
+                }
+                | ExpressionKind::Unary {
+                    resolution: OperatorResolution::TraitMethod(function),
+                    ..
+                }
+                | ExpressionKind::AssignOperator {
+                    resolution: OperatorResolution::TraitMethod(function),
+                    ..
+                } => *function,
+                _ => continue,
+            };
+            if !self.is_constant(function) && !self.is_const_function(function) {
+                let what = "a call of a function that is not `const` in `const` code";
+                self.unsupported::<()>(what, expression.span);
+            }
+        }
+    }
+
+    fn is_standard(&self, krate: ast::CrateId) -> bool {
+        self.program
+            .crates
+            .get(krate)
+            .is_some_and(|map| &**map.crate_name() == STANDARD_CRATE)
     }
 
     pub(crate) fn signature(
@@ -298,9 +376,6 @@ where
     ) -> Option<thir::Signature> {
         if function.asyncness.is_async() {
             return self.unsupported("`async`", span);
-        }
-        if function.constness == Constness::Const {
-            return self.unsupported("a `const` function", span);
         }
         if !function.contracts.is_empty() {
             return self.unsupported("a contract", span);

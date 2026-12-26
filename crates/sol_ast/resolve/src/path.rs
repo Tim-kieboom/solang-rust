@@ -83,6 +83,11 @@ pub struct Resolver<'a> {
 }
 
 impl<'a> Resolver<'a> {
+    /// The definition `id`, of this crate or of one it uses.
+    pub fn definition(&self, id: DefId) -> Option<&'a collect::Definition> {
+        self.crates.definition(id)
+    }
+
     pub fn new(crates: &'a Crates) -> Self {
         Self {
             crates,

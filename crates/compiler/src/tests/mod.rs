@@ -3,6 +3,7 @@ mod auto_copy;
 mod borrows;
 mod bounds;
 mod compile;
+mod const_eval;
 mod constants;
 mod discover;
 mod drops;

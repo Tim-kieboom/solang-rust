@@ -192,7 +192,10 @@ impl<'c, 'a> Lowerer<'c, 'a> {
             kind,
             asyncness: signature.asyncness,
             safety: signature.safety,
-            constness: ast::Constness::Runtime,
+            constness: match signature.modifier {
+                ast::TypeModifier::Comptime => ast::Constness::Const,
+                _ => ast::Constness::Runtime,
+            },
             generics,
             parameters,
             return_type,

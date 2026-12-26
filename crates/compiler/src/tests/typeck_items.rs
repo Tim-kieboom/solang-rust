@@ -43,6 +43,7 @@ pub(super) fn compiled_for(target: Target, files: &[(&str, &str)]) -> (Compiler,
                 | CompileFault::Layout(_)
                 | CompileFault::Build(_)
                 | CompileFault::Move(_)
+                | CompileFault::Const(_)
         )),
         "{files:?}\n{:?}",
         compiler

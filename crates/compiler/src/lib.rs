@@ -7,6 +7,7 @@
 //! folder under them is a package, and every `.sol` or `.gol` file in a folder belongs to that package. `src/` is the
 //! root package and needs a `main` or a `lib` file.
 
+mod const_eval;
 mod discover;
 mod explain;
 mod fault;
@@ -26,6 +27,7 @@ pub use ::resolve::visualize::imports_to_code;
 use ::resolve::{Attached, Resolver};
 use ::typeck::{LanguageItems, Program, TypeFaultTag};
 use ast::{AstContext, Crate, CrateId, Visibility};
+pub use const_eval::{ConstFault, ConstFaultKind, ConstFaultTag};
 pub use discover::{Mode, SourceFile};
 pub use explain::{Explanation, explain, explanations};
 pub use fault::{CompileFault, DriverFault, DriverFaultKind, DriverFaultTag, PathError};
@@ -370,6 +372,11 @@ impl Compiler {
                 concrete: None,
             },
         );
+        if name != standard::STANDARD_NAME {
+            let found = self.evaluate_constants(krate).into_iter();
+            let found = items.untouched(found, &self.faults[first..]);
+            self.faults.extend(found);
+        }
         // only a program without errors is run, and only that one has to be concrete
         if self.error_count() == before && name != standard::STANDARD_NAME {
             let concrete = self.monomorphize(krate);

@@ -171,8 +171,7 @@ fn a_constant_is_not_assigned() {
 }
 
 #[test]
-fn a_constant_of_a_package_is_a_literal_for_now() {
-    // no constant evaluator yet (slice 4 step 2)
+fn a_constant_is_not_worked_out_by_a_function_that_is_not_const() {
     assert_type_fault(
         "one() u8 => 1\nconst N u8 := one()",
         TypeFaultTag::NotYetSupported,

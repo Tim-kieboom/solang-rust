@@ -47,6 +47,7 @@ fn all_names() -> BTreeSet<String> {
         .chain(of(layout::LayoutFaultTag::ALL))
         .chain(of(borrowck::MoveFaultTag::ALL))
         .chain(of(mono::MonoFaultTag::ALL))
+        .chain(of(crate::ConstFaultTag::ALL))
         .filter(|name| !NEVER_SHOWN.contains(&name.as_str()))
         .filter(|name| !NOT_RAISED.contains(&name.as_str()))
         .collect()

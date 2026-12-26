@@ -9,16 +9,19 @@ extern "C" (
 )
 
 /// Writes `message` to the error stream and unwinds, dropping what is owned (GRAMMAR 5.30).
-pub panic(message impl Display) never {
+pub const panic(message impl Display) never {
     eprintln(message)
     solPanic()
 }
 
-pub unreachable() never => panic("unreachable")
+pub const unreachable() never => panic("unreachable")
+
+/// Stops compilation with `message` (GRAMMAR 5.13, the fault `ConstPanic`).
+pub const constPanic(message impl Display) never => panic(message)
 
 /// Marks unfinished code: panics when it is reached. A release build with a call left in it is the fault
 /// `TodoInRelease` (docs/PRELUDE.md 3).
-pub todo(message impl Display = "") never => panic(message)
+pub const todo(message impl Display = "") never => panic(message)
 
 pub assert(condition bool) => todo()
 

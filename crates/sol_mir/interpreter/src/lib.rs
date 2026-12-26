@@ -6,6 +6,8 @@ mod host;
 mod machine;
 mod operator;
 
+use std::collections::HashSet;
+
 use collect::DefId;
 use layout::CrateLayouts;
 use mir::AssertKind;
@@ -85,6 +87,36 @@ pub enum RunError {
     NotSupported(&'static str),
     /// `main` returned an `Err`, which was printed (GRAMMAR 5.19)
     MainFailed,
+    /// a constant is read while its value is being worked out
+    ConstCycle,
+}
+
+/// What a compile-time evaluation is held to (GRAMMAR 5.29).
+#[derive(Debug, Clone, Copy)]
+pub struct ConstLimits<'a> {
+    /// the constants, none of which may need itself
+    pub constants: &'a HashSet<DefId>,
+    /// the calls that may be open at once
+    pub depth: usize,
+}
+
+/// Why a compile-time evaluation gave no value.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConstError {
+    pub error: RunError,
+    /// the functions that were being run, the one that was asked for first; constants are functions too
+    pub calls: Vec<DefId>,
+}
+
+/// Works out the constant that is the entry of `program`. The value of one with parts is [`Value::None`]: it
+/// was worked out without a fault, and is not given. What a panic writes goes to `errors`.
+pub fn evaluate(
+    program: Program<'_>,
+    limits: ConstLimits<'_>,
+    errors: &mut dyn std::io::Write,
+) -> Result<Value, ConstError> {
+    let mut output = std::io::sink();
+    machine::Machine::new(program, &mut output, errors).evaluate(limits)
 }
 
 /// Runs the entry of the program, a function that takes no arguments, and gives what it returns and what it

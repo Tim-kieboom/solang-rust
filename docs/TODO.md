@@ -56,6 +56,10 @@ Implicit impls (GRAMMAR 5.14) are slice 4, so a type here writes `impl PartialEq
   and an occurs check. A literal stays undecided through `&`, `*` and fields (GRAMMAR 5.24: `x := 5`, `r := &x`, `y u8 := x`).
   (Built: `Type::Parameter` and arguments of `Type::Named`, which nothing writes until step 3; `Slot::Holds` in `infer.rs`. A method call,
   a field and a cast still decide their receiver or source first.)
+- [ ] **What step 2 left:** `[profile] constFuel` is not read (there is no `Sol.toml` reading). A constant divisor or an overflow in a
+  function body is not checked at compile time (`ConstDivideByZero`, GRAMMAR 5.31). A `for .. in` loop, `==` on text and the
+  asserts are `NotYetSupported` in `const` code until `std` marks what they call `const`. A constant with parts (a struct) is
+  worked out once to check it and again at each use, and `NotStaticData` is not reported.
 - [ ] **3. Generic functions and structs without bounds:** the body is checked once against the parameters; arguments written `<..>` or
   inferred (`SpacedGenericArgs` is the parser's). Also `?T` for a parameter, `Sized` by default.
   (Built in typeck, with `?T` read as `T: ?Sized`. Generic bodies and calls are not built into MIR before step 4. Left open: the parser
@@ -235,12 +239,8 @@ Error[BorrowConflict] at src/main.sol:4:5 - 15:
 
 How it works is in the pipeline plan (the DECIDED points on templates, inference and `const` expansion); what the language says is
 GRAMMAR 2.5, 5.13, 5.14 and 5.29. One commit per step, each usable on its own. Today a `const` in a body works, a package constant
-only with a literal value, and `[N]T` and `const if` do not parse.
+may be any `const` expression, and `[N]T` and `const if` do not parse.
 
-- [ ] **2. Const evaluation on the interpreter:** a value that is an expression (operators, other constants, calls of `const`
-  functions). `ConstCycle`, `ConstFuelExhausted` (with `#![constFuel(n)]`), `ConstDepth`, `ConstPanic`, `ConstOverflow`,
-  `ConstDivideByZero`; a non-`const` or `extern` call in a `const` context is a fault (GRAMMAR names none: a design question).
-  Typeck asks the evaluator and the evaluator needs typed bodies, so the interpreter must not depend on typeck (pipeline plan).
 - [ ] **3. Constants in types:** `[N]T` and any constant expression as a length, in the parser and typeck.
 - [ ] **4. Associated constants:** of an impl, a trait and a method block, also as `T.MAX` of a type parameter. Check first how
   far they are built. `ZeroLimit` for a `limit` that is a constant zero.
@@ -307,7 +307,10 @@ only with a literal value, and `[N]T` and `const if` do not parse.
 - GRAMMAR 2.5 gives a package constant a name only (`global`), yet the parser reads `const (a, b) := ..` at package level and lowering
   reports `NotYetLowered`. Which fault should it be?
 
-- GRAMMAR 5.13 says `const` code cannot call a non-`const` function but names no fault for it. Which one?
+- GRAMMAR 5.13 says `const` code cannot call a non-`const` function but names no fault for it. Which one? It is `NotYetSupported`
+  until then.
+- A division by zero in a constant is `ConstPanic` by GRAMMAR 5.15 ("always panic") and `ConstDivideByZero` by 5.31 (and so
+  `MIN / -1`: `ConstPanic` or `ConstOverflow`). Built: `ConstDivideByZero` and `ConstOverflow`.
 - GRAMMAR 5.13 does not say whether a computed type may stand in a signature. The pipeline plan forbids it with a new fault, "e.g.
   `ComputedTypeInSignature`", which GRAMMAR does not have.
 

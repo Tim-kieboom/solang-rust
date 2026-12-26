@@ -1,4 +1,5 @@
 use ast::{Asyncness, Capture, ExpressionKind as Syntax, ForKind, IfBranch};
+use collect::DefKind;
 use hir::{
     Argument, CaptureMode, ClosureKind, DesugarKind, ExpressionId, ExpressionKind, LanguageItem,
     LocalId, Origin, Path, Resolution,
@@ -388,6 +389,9 @@ impl Lowerer<'_, '_> {
     ) -> ExpressionId {
         if let Some(names) = self.path_chain(id) {
             let path = self.names_path(&names, span);
+            if self.starts_with_constant(&path) {
+                return self.parts_of_constant(path, &names, names.len(), span);
+            }
             return self.emit(ExpressionKind::Path(path), span);
         }
         let target = self.expression(target);
@@ -417,7 +421,21 @@ impl Lowerer<'_, '_> {
         };
 
         if let Some(names) = path_names {
-            let callee = self.callee_path(&names, generics, span);
+            let path = self.called_path(&names, span);
+            // `ORIGIN.doubled()` calls a method of the value of a constant
+            if self.starts_with_constant(&path) {
+                let receiver = self.parts_of_constant(path, &names, names.len() - 1, span);
+                let generics = self.types(generics);
+                let arguments = self.arguments(args);
+                let kind = ExpressionKind::MethodCall {
+                    receiver,
+                    name: name.clone(),
+                    generics,
+                    arguments,
+                };
+                return self.emit(kind, span);
+            }
+            let callee = self.callee_path(path, &names, generics, span);
             let arguments = self.arguments(args);
             return self.emit(ExpressionKind::Call { callee, arguments }, span);
         }
@@ -436,23 +454,69 @@ impl Lowerer<'_, '_> {
         )
     }
 
+    /// Whether `path` is a constant of a package and names after it.
+    fn starts_with_constant(&self, path: &Path) -> bool {
+        let Resolution::Definition(def) = path.resolution else {
+            return false;
+        };
+        let definition = self
+            .cx
+            .map
+            .definition(def)
+            .or_else(|| self.cx.resolver.definition(def));
+        !path.tail.is_empty()
+            && definition.is_some_and(|definition| {
+                matches!(definition.kind(), DefKind::Constant | DefKind::Global)
+            })
+    }
+
+    /// The fields of a constant: `path` is the constant and `tail` of the `names`, of which the first `count`
+    /// are read.
+    fn parts_of_constant(
+        &mut self,
+        path: Path,
+        names: &[Ident],
+        count: usize,
+        span: Span,
+    ) -> ExpressionId {
+        let head = names.len().saturating_sub(path.tail.len()).max(1);
+        let to = |last: usize| {
+            names
+                .get(last)
+                .map_or(span, |name| names[0].span.combine(name.span))
+        };
+        let constant = Path::new(path.resolution, to(head - 1));
+        let mut value = self.emit(ExpressionKind::Path(constant), to(head - 1));
+        for (position, name) in names.iter().enumerate().take(count).skip(head) {
+            let kind = ExpressionKind::Field {
+                target: value,
+                name: name.clone(),
+            };
+            value = self.emit(kind, to(position));
+        }
+        value
+    }
+
     /// The function a call names: a variable that holds a closure, or an item.
+    /// What the names of a call are: a variable that holds a closure, or an item.
+    fn called_path(&mut self, names: &[Ident], call: Span) -> Path {
+        let variable = match names {
+            [only] => self.variable_or_this(only),
+            _ => None,
+        };
+        match variable {
+            Some(resolution) => Path::new(resolution, call),
+            None => self.names_path(names, call),
+        }
+    }
+
     fn callee_path(
         &mut self,
+        mut path: Path,
         names: &[Ident],
         generics: &[ast::TypeNode],
         span: Span,
     ) -> ExpressionId {
-        let single = names.len() == 1;
-        let variable = if single {
-            self.variable_or_this(&names[0])
-        } else {
-            None
-        };
-        let mut path = match variable {
-            Some(resolution) => Path::new(resolution, span),
-            None => self.names_path(names, span),
-        };
         path.generics = self.types(generics);
         // the callee is its names, not the call: a fault of what is called marks them
         let named = match names {

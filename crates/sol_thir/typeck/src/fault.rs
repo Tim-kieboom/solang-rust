@@ -113,6 +113,8 @@ define_tagged_enum! {
         AssignToPrivateField { name: Box<str> },
         #[error("`{name}` is a constant, which cannot be assigned")]
         AssignToConst { name: Box<str> },
+        #[error("this constant needs its own value")]
+        ConstCycle,
         #[error("`..` comes last")]
         UpdateNotLast,
         #[error("a struct cannot be updated from a reference")]

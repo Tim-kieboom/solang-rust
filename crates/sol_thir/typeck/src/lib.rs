@@ -106,6 +106,8 @@ pub fn check_crate<'a>(
         thir,
         signatures: HashMap::new(),
         global_types: HashMap::new(),
+        typing: Vec::new(),
+        cycles: Vec::new(),
         structures: HashMap::new(),
         enumerations: HashMap::new(),
         aliases: HashMap::new(),
@@ -120,6 +122,7 @@ pub fn check_crate<'a>(
             checker.thir.insert(item.def, typed);
         }
     }
+    checker.report_cycles();
     checker.lifetime_syntax(hir);
     checker.operator_bindings();
     checker.main_result();
@@ -139,6 +142,10 @@ where
     signatures: HashMap<DefId, Option<thir::Signature>>,
     /// the types of the constants that are used
     global_types: HashMap<DefId, TypeId>,
+    /// the constants whose values are being typed, the outermost first
+    typing: Vec<DefId>,
+    /// the constants whose types need each other
+    cycles: Vec<Vec<DefId>>,
     structures: HashMap<DefId, Option<thir::Struct>>,
     enumerations: HashMap<DefId, Option<thir::Enum>>,
     /// what is built: the typed items and the table their types are in
