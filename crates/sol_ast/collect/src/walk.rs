@@ -150,6 +150,8 @@ impl Walker<'_> {
                     self.member(parent, MemberKind::TraitMethod, name, visibility, place);
                 }
             }
+            // defined by the next stage
+            StatementKind::MemberType { .. } => {}
             // imports are in `File::imports`; the rest cannot stand in a package
             StatementKind::Import
             | StatementKind::BodyImport(_)

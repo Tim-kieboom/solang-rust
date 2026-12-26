@@ -26,6 +26,11 @@ impl Visualize<Visualizer<'_>> for TypeNode {
                 }
                 v.write(">");
             }
+            TypeNodeKind::Member { owner, name } => {
+                v.ty(owner);
+                v.write(".");
+                v.write(&name.str);
+            }
             TypeNodeKind::Ref {
                 lifetime,
                 mutable,

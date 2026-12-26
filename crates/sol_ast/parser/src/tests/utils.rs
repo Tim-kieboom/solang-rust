@@ -233,6 +233,13 @@ impl<'source, 'sinks> Host<'source, 'sinks> {
                     show_type(&node.ty)
                 )
             }
+            StatementKind::MemberType { owner, item, .. } => {
+                format!(
+                    "(member {} {})",
+                    show_type(owner),
+                    self.show_statement(*item)
+                )
+            }
         }
     }
 
@@ -388,6 +395,7 @@ pub fn show_type(ty: &TypeNode) -> String {
 
             format!("{}<{}>", &**name, args.join(","))
         }
+        TypeNodeKind::Member { owner, name } => format!("{}.{}", show_type(owner), &*name.str),
         TypeNodeKind::Ref {
             lifetime,
             mutable,

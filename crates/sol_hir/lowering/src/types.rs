@@ -21,6 +21,10 @@ impl Lowerer<'_, '_> {
                 TypeKind::Path(Path::new(Resolution::Primitive(*primitive), span))
             }
             TypeNodeKind::Generic { name, args } => return self.generic_type(name, args, span),
+            // the arguments are the owner's, and the member has no others
+            TypeNodeKind::Member { owner, name } => {
+                return self.member_of_generic(owner, name, span);
+            }
             TypeNodeKind::Ref {
                 lifetime,
                 mutable,
@@ -105,6 +109,15 @@ impl Lowerer<'_, '_> {
             }
         };
         Type::new(kind, span)
+    }
+
+    /// `Map<str, int>.Entry`.
+    fn member_of_generic(&mut self, owner: &TypeNode, member: &vocab::Ident, span: Span) -> Type {
+        let TypeNodeKind::Generic { name, args } = &owner.kind else {
+            return Type::new(TypeKind::Infer, span);
+        };
+        let joined = format!("{}.{}", &**name, member.as_str());
+        self.generic_type(&SharedStr::new(&joined), args, span)
     }
 
     /// What a type name means: this type, a generic parameter, or an item of the scope. What follows `This`

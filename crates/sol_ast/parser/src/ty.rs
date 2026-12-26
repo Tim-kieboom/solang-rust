@@ -301,9 +301,35 @@ fn named<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
     }
 
     let args = generic_arguments(parser)?;
-    Ok(TypeNodeKind::Generic {
-        name: name.str,
+    let generic = TypeNodeKind::Generic {
+        name: name.str.clone(),
         args,
+    };
+    if !(parser.cursor().at_symbol(Symbol::Dot) && path_segment_follows(parser.cursor())) {
+        return Ok(generic);
+    }
+
+    member_of_generic(parser, generic, name.span)
+}
+
+/// `Map<str, int>.Entry`, at the `.` after the arguments. A function of its own, so that the frames of nested
+/// generic types stay small.
+#[inline(never)]
+fn member_of_generic<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
+    parser: &mut P,
+    generic: TypeNodeKind,
+    start: Span,
+) -> AbortResult<TypeNodeKind> {
+    parser.cursor().bump();
+    let member = expect_ident(parser.cursor())?;
+    if parser.cursor().at_symbol(Symbol::Lesser) {
+        let _ = fault_here(parser.cursor(), FaultKind::GenericMemberType);
+        generic_arguments(parser)?;
+    }
+    let owner = generic.at(span_from(parser, start));
+    Ok(TypeNodeKind::Member {
+        owner: Box::new(owner),
+        name: member,
     })
 }
 

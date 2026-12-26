@@ -10,6 +10,12 @@ impl Visualize<Visualizer<'_>> for Statement {
     fn visualize(&self, v: &mut Visualizer<'_>) {
         // exhaustive on purpose: a new `StatementKind` must be handled here
         match &self.kind {
+            StatementKind::MemberType { owner, item, .. } => {
+                v.ty(owner);
+                v.write("::{ ");
+                v.statement(*item);
+                v.write(" }");
+            }
             // imports are printed from `File::imports`
             StatementKind::Import => (),
             StatementKind::BodyImport(imports) => {

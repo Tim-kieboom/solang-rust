@@ -12,7 +12,10 @@ use ast::{
 use std::sync::Arc;
 
 use tokenizer::token::{Ident, TokenKind, keyword::Keyword, symbol::Symbol};
-use utils::{collections::array::Arr, span::Span};
+use utils::{
+    collections::{array::Arr, shared_str::SharedStr},
+    span::Span,
+};
 
 use crate::{
     Abort, AbortResult, FaultKind, Place, Progress, Scope, StatementHost, expect_ident,
@@ -22,42 +25,152 @@ use crate::{
         associated_constant, at_associated_constant, function_safety, parameter, signature_rest,
         span_since,
     },
-    leading_attributes, list, method_block_body, starts_type,
+    leading_attributes, list, method_block_body, report_unplaced, starts_type,
     statement::{arrow_body, block},
     try_lifetime, ty, visibility, visibility_restriction,
 };
+
+/// The type a block of member types belongs to (GRAMMAR 2.11).
+pub(crate) struct Owner {
+    /// `Map<K, V>`, as its methods name it
+    receiver: TypeNode,
+    generics: Vec<GenericType>,
+}
+
+impl Owner {
+    fn new(name: &Ident, generics: &[GenericType]) -> Self {
+        let arguments: Vec<_> = generics
+            .iter()
+            .map(|GenericType { name, .. }| {
+                GenericTypeKind::Type(TypeNodeKind::Custom(name.str.clone()).at(name.span))
+            })
+            .collect();
+        let receiver = if arguments.is_empty() {
+            TypeNodeKind::Custom(name.str.clone())
+        } else {
+            TypeNodeKind::Generic {
+                name: name.str.clone(),
+                args: Arr::from_vec(arguments),
+            }
+        };
+        Self {
+            receiver: receiver.at(name.span),
+            generics: generics.to_vec(),
+        }
+    }
+
+    /// `MyMap.Entry`, or `Map<K, V>.Entry`.
+    fn member(&self, member: &Ident) -> TypeNode {
+        let kind = match &self.receiver.kind {
+            TypeNodeKind::Custom(owner) => {
+                let joined = format!("{}.{}", &**owner, member.as_str());
+                TypeNodeKind::Custom(SharedStr::new(&joined))
+            }
+            _ => TypeNodeKind::Member {
+                owner: Box::new(self.receiver.clone()),
+                name: member.clone(),
+            },
+        };
+        kind.at(member.span)
+    }
+}
+
+/// The type parameters of a declaration: its own, or those of its owner for a member type, which has no others.
+fn own_generics<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
+    parser: &mut P,
+    member_of: Option<&Owner>,
+) -> AbortResult<Vec<GenericType>> {
+    let span = parser.cursor().span();
+    let generics = generics_definition(parser)?;
+    if member_of.is_none() {
+        return Ok(generics);
+    }
+    if !generics.is_empty() {
+        let _ = fault_at(parser.cursor(), FaultKind::GenericMemberType, span);
+    }
+    Ok(Vec::new())
+}
+
+/// Whether a `struct`, `enum` or `type` declaration starts here, after its visibility.
+pub(crate) fn at_member_type(cursor: &mut crate::FaultCursor) -> Option<Keyword> {
+    let mut at = 0;
+    if matches!(cursor.kind(), TokenKind::Keyword(Keyword::Pub)) {
+        at = 1;
+        if matches!(cursor.nth(1).kind, TokenKind::Symbol(Symbol::RoundOpen)) {
+            at = 4;
+        }
+    }
+    if matches!(&cursor.nth(at).kind, TokenKind::Ident(word) if word.as_str() == "shared") {
+        at += 1;
+    }
+    match cursor.nth(at).kind {
+        TokenKind::Keyword(keyword @ (Keyword::Struct | Keyword::Enum | Keyword::Type)) => {
+            Some(keyword)
+        }
+        _ => None,
+    }
+}
+
+/// A member type of `owner` with its methods, at its first token. The declaration is wrapped, so that it is
+/// not taken for an item of the package.
+pub(crate) fn member_type<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
+    parser: &mut P,
+    keyword: Keyword,
+    owner: &Owner,
+    attributes: Vec<ast::Attribute>,
+    statements: &mut Vec<StatementId>,
+) -> AbortResult {
+    let start = parser.cursor().span();
+    let index = statements.len();
+    match keyword {
+        Keyword::Struct => struct_in(parser, statements, Some(owner))?,
+        Keyword::Enum => enum_in(parser, statements, Some(owner))?,
+        _ => type_in(parser, statements, Some(owner))?,
+    }
+
+    let Some(item) = statements.get(index).copied() else {
+        return Ok(());
+    };
+    if !parser.add_attributes(item, attributes.clone()) {
+        report_unplaced(parser, &attributes);
+    }
+    let kind = StatementKind::MemberType {
+        owner: owner.receiver.clone(),
+        generics: Arr::from_vec(owner.generics.clone()),
+        item,
+    };
+    statements[index] = parser.alloc_statement(Spanned::new(kind, start));
+    Ok(())
+}
 
 /// `[vis] struct Name [<generics>] ( fields ) [:: { methods }]`, at `pub` or `struct`.
 pub(crate) fn struct_declaration<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     parser: &mut P,
     statements: &mut Vec<StatementId>,
 ) -> AbortResult {
+    struct_in(parser, statements, None)
+}
+
+fn struct_in<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
+    parser: &mut P,
+    statements: &mut Vec<StatementId>,
+    member_of: Option<&Owner>,
+) -> AbortResult {
     let start = parser.cursor().span();
     let visibility = visibility(parser.cursor())?;
     let semantics = semantics_word(parser);
     parser.cursor().bump_keyword(Keyword::Struct);
     let name = expect_ident(parser.cursor())?;
-    let generics = generics_definition(parser)?;
+    let generics = own_generics(parser, member_of)?;
     let (view, lifetimes) = view_definition(parser)?;
     let fields = list(parser, Symbol::RoundOpen, Symbol::RoundClose, struct_field)?;
     let tail = declaration_tail(parser)?;
 
-    let receiver_arguments: Vec<_> = generics
-        .iter()
-        .map(|GenericType { name, .. }| {
-            GenericTypeKind::Type(TypeNodeKind::Custom(name.str.clone()).at(name.span))
-        })
-        .collect();
-
-    let receiver = if generics.is_empty() {
-        TypeNodeKind::Custom(name.str.clone())
-    } else {
-        TypeNodeKind::Generic {
-            name: name.str.clone(),
-            args: Arr::from_vec(receiver_arguments),
-        }
+    let owner = Owner::new(&name, &generics);
+    let receiver = match member_of {
+        Some(member_of) => member_of.member(&name),
+        None => owner.receiver.clone(),
     };
-    let receiver = receiver.at(name.span);
 
     let invariants = if tail.invariants.is_empty() {
         Invariants::None
@@ -76,7 +189,13 @@ pub(crate) fn struct_declaration<'source, 'sinks, P: StatementHost<'source, 'sin
         holds: Arr::from_vec(tail.holds),
         invariants: Arr::from_vec(tail.invariants),
     });
-    finish_declaration(parser, start, kind, &receiver, statements, invariants)
+    let declaring = match member_of {
+        Some(_) => None,
+        None => Some(&owner),
+    };
+    finish_declaration(
+        parser, start, kind, &receiver, declaring, statements, invariants,
+    )
 }
 
 /// The `shared` of `shared struct` and `shared enum` (GOL.md 3), consumed when it is there: `Shared`, else
@@ -107,12 +226,20 @@ pub(crate) fn enum_declaration<'source, 'sinks, P: StatementHost<'source, 'sinks
     parser: &mut P,
     statements: &mut Vec<StatementId>,
 ) -> AbortResult {
+    enum_in(parser, statements, None)
+}
+
+fn enum_in<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
+    parser: &mut P,
+    statements: &mut Vec<StatementId>,
+    member_of: Option<&Owner>,
+) -> AbortResult {
     let start = parser.cursor().span();
     let visibility = visibility(parser.cursor())?;
     let semantics = semantics_word(parser);
     parser.cursor().bump_keyword(Keyword::Enum);
     let name = expect_ident(parser.cursor())?;
-    let generics = generics_definition(parser)?;
+    let generics = own_generics(parser, member_of)?;
     let (view, lifetimes) = view_definition(parser)?;
     let representation = if parser.cursor().eat(&TokenKind::Keyword(Keyword::As)) {
         Some(ty(parser)?)
@@ -138,7 +265,11 @@ pub(crate) fn enum_declaration<'source, 'sinks, P: StatementHost<'source, 'sinks
     })?;
 
     let tail = declaration_tail(parser)?;
-    let receiver = TypeNodeKind::Custom(name.str.clone()).at(name.span);
+    let owner = Owner::new(&name, &generics);
+    let receiver = match member_of {
+        Some(member_of) => member_of.member(&name),
+        None => owner.receiver.clone(),
+    };
     let invariants = if tail.invariants.is_empty() {
         Invariants::None
     } else {
@@ -157,7 +288,13 @@ pub(crate) fn enum_declaration<'source, 'sinks, P: StatementHost<'source, 'sinks
         holds: Arr::from_vec(tail.holds),
         invariants: Arr::from_vec(tail.invariants),
     });
-    finish_declaration(parser, start, kind, &receiver, statements, invariants)
+    let declaring = match member_of {
+        Some(_) => None,
+        None => Some(&owner),
+    };
+    finish_declaration(
+        parser, start, kind, &receiver, declaring, statements, invariants,
+    )
 }
 /// The payload of an enum variant (GRAMMAR 2.7), at the token after its name: nothing, `(types)` or
 /// `(name type, ..)`. An item is a field when an identifier is followed by something that starts a type;
@@ -339,11 +476,19 @@ pub(crate) fn type_declaration<'source, 'sinks, P: StatementHost<'source, 'sinks
     parser: &mut P,
     statements: &mut Vec<StatementId>,
 ) -> AbortResult {
+    type_in(parser, statements, None)
+}
+
+fn type_in<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
+    parser: &mut P,
+    statements: &mut Vec<StatementId>,
+    member_of: Option<&Owner>,
+) -> AbortResult {
     let start = parser.cursor().span();
     let visibility = visibility(parser.cursor())?;
     parser.cursor().bump_keyword(Keyword::Type);
     let name = expect_ident(parser.cursor())?;
-    let generics = generics_definition(parser)?;
+    let generics = own_generics(parser, member_of)?;
     let (view, lifetimes) = view_definition(parser)?;
     expect_symbol(parser.cursor(), Symbol::Declare)?;
     let alias = if parser.cursor().eat(&TokenKind::Keyword(Keyword::Distinct)) {
@@ -530,6 +675,7 @@ fn finish_declaration<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     start: Span,
     kind: StatementKind,
     receiver: &TypeNode,
+    declaring: Option<&Owner>,
     statements: &mut Vec<StatementId>,
     invariants: Invariants,
 ) -> AbortResult {
@@ -540,7 +686,7 @@ fn finish_declaration<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     // after `invariant` clauses the `::` may start the next line (GRAMMAR 10.4)
     let on_line = !cursor.endline_before() || invariants == Invariants::Some;
     if on_line && cursor.eat_symbol(Symbol::ColonColon) {
-        method_block_body(parser, receiver, statements)?
+        method_block_body(parser, receiver, declaring, statements)?
     };
 
     finish_statement(parser.cursor())?;

@@ -1075,3 +1075,37 @@ fn union_is_an_ordinary_name() {
     ok("f() { union := 1 }");
     assert_fault("union Shape(Empty)", FaultTag::ExpectedItem);
 }
+
+#[test]
+fn a_member_type_stands_in_the_block_of_its_owner() {
+    for source in [
+        "struct MyMap(values []This.Entry)::{\n struct Entry(key str, value int)\n first(&this) &This.Entry => &this.values[0]\n}",
+        "struct MyMap(n int)::{\n pub struct Entry(key str)::{ k(&this) int => 1 }\n pub(crate) enum State (A, B)\n type Entries := [dyn]This.Entry\n}",
+        "enum Shape (Circle)::{ struct Size(r int) }",
+        "struct Map<K, V>(n int)::{ struct Entry(key K, value V) }",
+        "show(e &Map<str, int>.Entry) {}",
+        "Map<K, V>.Entry::impl Report {}",
+    ] {
+        let code = ok(source);
+        assert_eq!(ok(&code), code, "{source}");
+    }
+}
+
+#[test]
+fn a_member_type_elsewhere_or_with_parameters_is_a_fault() {
+    for source in [
+        "MyMap::{ struct Entry(key str) }",
+        "Map<K, V>::{ enum State (A, B) }",
+        "struct S(n int)\nS::impl Report { type E := int\n struct X(a int) }",
+        "struct A(n int)::{ struct B(n int)::{ struct C(n int) } }",
+    ] {
+        assert_fault(source, FaultTag::MisplacedMemberType);
+    }
+    for source in [
+        "struct Bag<T>(n int)::{ struct Slot<U>(a U) }",
+        "struct Bag(n int)::{ type Slot<U> := [dyn]U }",
+        "show(e &Map<str, int>.Entry<int>) {}",
+    ] {
+        assert_fault(source, FaultTag::GenericMemberType);
+    }
+}

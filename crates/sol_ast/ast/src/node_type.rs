@@ -27,6 +27,11 @@ pub enum TypeNodeKind {
         name: SharedStr,
         args: Arr<GenericTypeKind>,
     },
+    /// A member type of a generic type (GRAMMAR 2.11): `Map<str, int>.Entry`. The arguments are the owner's.
+    Member {
+        owner: Box<TypeNode>,
+        name: Ident,
+    },
     /// `&T` / `&mut T`, with an optional lifetime: `&'a T`, `&'a mut T`
     Ref {
         lifetime: Option<Lifetime>,

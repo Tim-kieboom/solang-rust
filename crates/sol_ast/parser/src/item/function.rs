@@ -13,15 +13,16 @@ use tokenizer::token::{
 use utils::{collections::array::Arr, span::Span};
 
 use crate::{
-    Abort, AbortResult, FaultKind, Progress, Report, Scope, StatementHost, cast_starts_at,
-    expect_ident, expect_symbol, expected, expression, fault_at, fault_here, is_this_type, list,
-    modifier, starts_type, try_lifetime, ty,
+    AbortResult, FaultKind, Progress, Report, Scope, StatementHost, cast_starts_at, expect_ident,
+    expect_symbol, expected, expression, fault_at, fault_here, is_this_type, list, modifier,
+    starts_type, try_lifetime, ty,
 };
 use crate::{
     FaultCursor,
     statement::{arrow_body, block, finish_statement},
 };
 
+use super::declaration::{Owner, at_member_type, member_type};
 pub(crate) use super::function_helpers::*;
 use super::implementation::impl_definition;
 use crate::{Place, leading_attributes, report_unplaced};
@@ -76,7 +77,7 @@ pub(crate) fn method_block<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
 ) -> AbortResult {
     let receiver = ty(parser)?;
     expect_symbol(parser.cursor(), Symbol::ColonColon)?;
-    method_block_body(parser, &receiver, statements)
+    method_block_body(parser, &receiver, None, statements)
 }
 
 /// `Type::impl Trait ..`: a block of exactly one impl, no braces around it.
@@ -94,6 +95,7 @@ fn single_impl<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
 pub(crate) fn method_block_body<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     parser: &mut P,
     receiver: &TypeNode,
+    declaring: Option<&Owner>,
     statements: &mut Vec<StatementId>,
 ) -> AbortResult {
     if parser.cursor().at(&TokenKind::Keyword(Keyword::Impl)) {
@@ -110,9 +112,8 @@ pub(crate) fn method_block_body<'source, 'sinks, P: StatementHost<'source, 'sink
         }
 
         let start_position = cursor.position();
-        match method_block_member(parser, receiver) {
-            Ok(statement) => statements.push(statement),
-            Err(Abort) => recover_statement(parser.cursor(), Scope::Block, start_position),
+        if block_entry(parser, receiver, declaring, statements).is_err() {
+            recover_statement(parser.cursor(), Scope::Block, start_position);
         }
 
         progress.ensure(parser.cursor());
@@ -560,6 +561,28 @@ pub(crate) fn parameter<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     })
 }
 
+/// One member of a method block: a method or impl, or in the block of a declaration (`declaring`) a type.
+fn block_entry<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
+    parser: &mut P,
+    receiver: &TypeNode,
+    declaring: Option<&Owner>,
+    statements: &mut Vec<StatementId>,
+) -> AbortResult {
+    let attributes = leading_attributes(parser)?;
+    if let Some(owner) = declaring
+        && let Some(keyword) = at_member_type(parser.cursor())
+    {
+        return member_type(parser, keyword, owner, attributes, statements);
+    }
+
+    let member = method_block_item(parser, receiver)?;
+    if !parser.add_attributes(member, attributes.clone()) {
+        report_unplaced(parser, &attributes);
+    }
+    statements.push(member);
+    Ok(())
+}
+
 pub(crate) fn method_block_member<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     parser: &mut P,
     receiver: &TypeNode,
@@ -579,6 +602,9 @@ fn method_block_item<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
 ) -> AbortResult<StatementId> {
     if parser.cursor().at(&TokenKind::Keyword(Keyword::Impl)) {
         return impl_definition(parser, receiver);
+    }
+    if at_member_type(parser.cursor()).is_some() {
+        return Err(fault_here(parser.cursor(), FaultKind::MisplacedMemberType));
     }
 
     let start = parser.cursor().span();

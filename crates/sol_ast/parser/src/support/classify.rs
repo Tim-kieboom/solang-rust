@@ -387,7 +387,12 @@ fn skip_named_type(cursor: &mut FaultCursor, mut i: usize) -> Option<usize> {
     // type position: spacing inside the arguments is free
     if is_symbol(cursor, i, Symbol::Lesser) {
         let close = scan_angle(cursor, i, true)?;
-        return Some(skip_view(cursor, close + 1));
+        // `Map<K, V>.Entry`
+        let member = is_symbol(cursor, close + 1, Symbol::Dot)
+            && matches!(cursor.nth(close + 2).kind, TokenKind::Ident(_))
+            && cursor.touches_nth(close + 1, close + 2);
+        let end = if member { close + 3 } else { close + 1 };
+        return Some(skip_view(cursor, end));
     }
 
     Some(skip_view(cursor, i))

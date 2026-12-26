@@ -18,6 +18,13 @@ pub type Statement = Spanned<StatementKind>;
 
 #[derive(Debug, Clone)]
 pub enum StatementKind {
+    /// a `struct`, `enum` or `type` in the block of its owner (GRAMMAR 2.11)
+    MemberType {
+        owner: crate::TypeNode,
+        /// the type parameters of the owner, which are the member's too and are not written there
+        generics: Arr<crate::GenericType>,
+        item: StatementId,
+    },
     //import data is in File
     Import,
     /// an `import` in a body, which holds its own data
@@ -337,6 +344,7 @@ define_str_enum! {
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub enum StatementTag {
         Import => "Import",
+        MemberType => "Member Type",
         Declare => "Variable Declaration",
         Function => "Function",
         Assign => "Assignment",
@@ -355,6 +363,7 @@ impl StatementKind {
     pub fn to_tag(&self) -> StatementTag {
         match self {
             StatementKind::Import | StatementKind::BodyImport(_) => StatementTag::Import,
+            StatementKind::MemberType { .. } => StatementTag::MemberType,
             StatementKind::Declare(_) => StatementTag::Declare,
             StatementKind::Function(_) => StatementTag::Function,
             StatementKind::Assign { .. } => StatementTag::Assign,

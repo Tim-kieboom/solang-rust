@@ -176,7 +176,7 @@ impl Lowerer<'_, '_> {
         let span = statement.span;
 
         let kind = match &statement.kind {
-            Syntax::Import | Syntax::BodyImport(_) => return None,
+            Syntax::MemberType { .. } | Syntax::Import | Syntax::BodyImport(_) => return None,
             Syntax::Expression { value, .. } => StatementKind::Expression(self.expression(*value)),
             Syntax::Declare(declare) => {
                 // the value is read before the names it declares exist: `x := x + 1` reads the old `x`

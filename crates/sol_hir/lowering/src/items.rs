@@ -100,7 +100,8 @@ impl Context<'_> {
                 None
             }
             // imports are in `File::imports`; the rest cannot stand in a package
-            StatementKind::Import
+            StatementKind::MemberType { .. }
+            | StatementKind::Import
             | StatementKind::BodyImport(_)
             | StatementKind::Expression { .. }
             | StatementKind::Assign { .. }

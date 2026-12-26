@@ -186,6 +186,12 @@ define_tagged_enum! {
         #[error("expected an item (a function, method, global, ...) at the top level of a file")]
         ExpectedItem,
 
+        #[error("a member type stands only in the block attached to its owner's declaration")]
+        MisplacedMemberType,
+
+        #[error("a member type has the type parameters of its owner and none of its own")]
+        GenericMemberType,
+
         #[error("visibility is not allowed on {0}")]
         VisibilityNotAllowed(Box<str>),
 
