@@ -21,6 +21,7 @@ impl Printer<'_> {
             ExpressionKind::Literal(literal) => self.literal(literal, expression.r#type),
             ExpressionKind::Local(local) => self.write(body.local(*local).name.as_str()),
             ExpressionKind::This => self.write("this"),
+            ExpressionKind::Constant(def) => self.name(*def),
             ExpressionKind::Unary {
                 operator, operand, ..
             } => {

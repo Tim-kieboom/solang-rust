@@ -490,6 +490,7 @@ impl<'a> Builder<'a> {
                 };
                 self.call(function, *receiver, arguments, place, r#type, span)?
             }
+            ExpressionKind::Constant(constant) => self.read_constant(*constant, place, span),
             ExpressionKind::Struct {
                 r#struct,
                 fields,
@@ -738,6 +739,7 @@ impl<'a> Builder<'a> {
         matches!(
             self.source.expression(id).kind,
             ExpressionKind::Call { .. }
+                | ExpressionKind::Constant(_)
                 | ExpressionKind::If { .. }
                 | ExpressionKind::Match { .. }
                 | ExpressionKind::Loop { .. }
@@ -765,7 +767,8 @@ impl<'a> Builder<'a> {
             ExpressionKind::Unit
             | ExpressionKind::Literal(_)
             | ExpressionKind::Local(_)
-            | ExpressionKind::This => false,
+            | ExpressionKind::This
+            | ExpressionKind::Constant(_) => false,
             ExpressionKind::Unary { operand, .. } | ExpressionKind::Dereference(operand) => {
                 self.may_write(*operand)
             }

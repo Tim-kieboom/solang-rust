@@ -219,6 +219,28 @@ impl Builder<'_> {
         Ok(())
     }
 
+    /// A use of a constant of a package: its body is run, which takes nothing.
+    pub(crate) fn read_constant(&mut self, constant: DefId, destination: Place, span: Span) {
+        let function = FunctionRef {
+            function: constant,
+            generics: Default::default(),
+            default: None,
+        };
+        // a constant is a literal, so it has a value to go on with
+        let next = self.body.alloc_block();
+        self.terminate(
+            TerminatorKind::Call {
+                function,
+                arguments: Arr::new(),
+                destination,
+                target: Some(next),
+                unwind: Unwind::Continue,
+            },
+            span,
+        );
+        self.block = next;
+    }
+
     /// Where each operand of a call is written: the receiver, then the parameters in their order. A default is
     /// written nowhere here, so it is marked as the call.
     fn argument_spans(

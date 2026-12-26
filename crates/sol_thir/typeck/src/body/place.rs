@@ -1,6 +1,7 @@
 //! Which expressions can be written to.
 
 use ast::Mutable;
+use collect::DefId;
 use thir::{ExpressionKind, Type, TypeId};
 use utils::span::Span;
 
@@ -78,11 +79,26 @@ where
 
     /// The left of an assignment.
     pub(super) fn assignable(&mut self, place: thir::ExpressionId, span: Span) {
+        if let Some(def) = self.constant_of(place) {
+            let name = self.checker.name_of(def);
+            let at = self.body.expression(place).span;
+            self.fault(TypeFaultKind::AssignToConst { name }, at);
+            return;
+        }
         self.make_mutable(place);
         if !self.is_mutable_place(place) {
             self.immutable(place);
         }
         self.assignable_field(place, span);
+    }
+
+    /// The constant that `place` is, or is a part of.
+    fn constant_of(&self, place: thir::ExpressionId) -> Option<DefId> {
+        match &self.body.expression(place).kind {
+            ExpressionKind::Constant(def) => Some(*def),
+            ExpressionKind::Field { target, .. } => self.constant_of(*target),
+            _ => None,
+        }
     }
 
     /// Another package may only assign a field that says so (GRAMMAR 2.6).

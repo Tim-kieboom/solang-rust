@@ -651,6 +651,14 @@ where
         if path.resolution == hir::Resolution::Error {
             return self.error_node(span);
         }
+        if let hir::Resolution::Definition(def) = path.resolution
+            && path.tail.is_empty()
+            && path.generics.is_empty()
+            && self.checker.is_global(def)
+        {
+            let r#type = self.checker.global_type(def);
+            return self.typed(ExpressionKind::Constant(def), span, r#type);
+        }
         if let Some(variant) = self.checker.variant_named(path) {
             return self.variant(variant, &[], span);
         }

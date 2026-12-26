@@ -15,16 +15,26 @@ pub use fault::{BuildFault, BuildFaultKind, BuildFaultTag};
 use collect::DefId;
 use faults::Faultable;
 use mir::Mir;
-use thir::{Item, Signature, Thir};
-use utils::collections::array::Arr;
+use thir::{Item, Signature, Thir, TypeId};
+use utils::{
+    collections::{array::Arr, shared_str::SharedStrFactory},
+    span::Span,
+};
+use vocab::Ident;
 
 /// Lowers the typed function bodies of a crate.
 pub fn lower_crate(thir: &Thir) -> (Mir, Vec<BuildFault>) {
     let mut faults = Vec::new();
     let mut mir = Mir::new(thir.krate(), thir.types().clone());
     for (def, source) in thir.bodies() {
-        let Some(Item::Function(signature)) = thir.item(def) else {
-            continue;
+        let constant;
+        let signature = match thir.item(def) {
+            Some(Item::Function(signature)) => signature,
+            Some(Item::Global(r#type)) => {
+                constant = constant_signature(*r#type);
+                &constant
+            }
+            _ => continue,
         };
         match body::lower(thir, &mut mir, signature, source) {
             Ok(Some(body)) => mir.insert_body(def, body),
@@ -46,6 +56,23 @@ pub fn lower_crate(thir: &Thir) -> (Mir, Vec<BuildFault>) {
         }
     }
     (mir, faults)
+}
+
+/// A constant as a function: it takes nothing and gives its value.
+fn constant_signature(r#type: TypeId) -> Signature {
+    let mut names = SharedStrFactory::default();
+    Signature {
+        name: Ident::new(&mut names, "const", Span::new_error()),
+        generics: Default::default(),
+        bounds: Arr::new(),
+        receiver: None,
+        this: None,
+        parameters: Arr::new(),
+        return_type: r#type,
+        safety: ast::Safety::Safe,
+        foreign: None,
+        borrowing: None,
+    }
 }
 
 /// A default as a function: that of a parameter takes the parameters before it, that of a field nothing.

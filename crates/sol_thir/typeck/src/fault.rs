@@ -111,6 +111,8 @@ define_tagged_enum! {
         StructPositionalArg { name: Box<str> },
         #[error("the field `{name}` cannot be assigned from this package")]
         AssignToPrivateField { name: Box<str> },
+        #[error("`{name}` is a constant, which cannot be assigned")]
+        AssignToConst { name: Box<str> },
         #[error("`..` comes last")]
         UpdateNotLast,
         #[error("a struct cannot be updated from a reference")]

@@ -205,8 +205,23 @@ where
         }
     }
 
-    /// The type of a constant: the written one, or that of its value.
     fn global(&mut self, def: DefId, global: &hir::Global) -> TypeId {
+        let (r#type, body) = self.typed_global(def, global);
+        let Some(body) = body else {
+            return r#type;
+        };
+        self.thir.insert_body(def, body);
+        if let Some(source) = self.body_of(global.value)
+            && !is_literal(source, source.value())
+        {
+            let what = "a constant whose value is not a literal";
+            self.unsupported::<()>(what, source.span());
+        }
+        r#type
+    }
+
+    /// The type of a constant, the written one or that of its value, and its typed value.
+    fn typed_global(&mut self, def: DefId, global: &hir::Global) -> (TypeId, Option<thir::Body>) {
         let written = global
             .r#type
             .as_ref()
@@ -216,7 +231,7 @@ where
                 self.lower_type(written, None)
             });
         let Some(source) = self.body_of(global.value) else {
-            return written.unwrap_or(TypeId::ERROR);
+            return (written.unwrap_or(TypeId::ERROR), None);
         };
         let context = Context {
             def,
@@ -228,8 +243,51 @@ where
             safety: Safety::Safe,
         };
         let (body, value) = self.check_body(source, context);
-        self.thir.insert_body(def, body);
-        written.unwrap_or(value)
+        (written.unwrap_or(value), Some(body))
+    }
+
+    pub(crate) fn is_global(&self, def: DefId) -> bool {
+        matches!(
+            self.item_of(def).map(|item| &item.kind),
+            Some(ItemKind::Global(_))
+        )
+    }
+
+    /// The type of the constant `def` where it is used, which may be before it is typed, and in another crate.
+    /// What is wrong with it is reported where it is declared.
+    pub(crate) fn global_type(&mut self, def: DefId) -> TypeId {
+        if let Some(&known) = self.global_types.get(&def) {
+            return known;
+        }
+        let Some(item) = self.item_of(def) else {
+            return TypeId::ERROR;
+        };
+        let ItemKind::Global(global) = &item.kind else {
+            return TypeId::ERROR;
+        };
+        let reported = self.faults.len();
+        let has_type = global
+            .r#type
+            .as_ref()
+            .is_some_and(|written| written.kind != hir::TypeKind::Infer);
+        // without a written type only a literal says it, so no constant has to be typed to type another
+        let r#type = if has_type
+            || self
+                .body_of(global.value)
+                .is_some_and(|body| is_literal(body, body.value()))
+        {
+            self.with_parameters(Vec::new(), |checker| {
+                let bounds = std::mem::take(&mut checker.bounds);
+                let (r#type, _) = checker.typed_global(def, global);
+                checker.bounds = bounds;
+                r#type
+            })
+        } else {
+            TypeId::ERROR
+        };
+        self.faults.truncate(reported);
+        self.global_types.insert(def, r#type);
+        r#type
     }
 
     pub(crate) fn signature(

@@ -105,6 +105,7 @@ pub fn check_crate<'a>(
         program,
         thir,
         signatures: HashMap::new(),
+        global_types: HashMap::new(),
         structures: HashMap::new(),
         enumerations: HashMap::new(),
         aliases: HashMap::new(),
@@ -136,6 +137,8 @@ where
     program: Program<'a>,
     /// what [`Checker::signature_of`] and [`Checker::structure_of`] worked out
     signatures: HashMap<DefId, Option<thir::Signature>>,
+    /// the types of the constants that are used
+    global_types: HashMap<DefId, TypeId>,
     structures: HashMap<DefId, Option<thir::Struct>>,
     enumerations: HashMap<DefId, Option<thir::Enum>>,
     /// what is built: the typed items and the table their types are in

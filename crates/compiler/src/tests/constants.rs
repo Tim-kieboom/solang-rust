@@ -1,10 +1,16 @@
-//! Associated constants (GRAMMAR 2.3 and 5.13), and the `MaxValue` and `MinValue` of `std.num`.
+//! Constants: those of a package (GRAMMAR 2.5 and 5.19), associated constants (2.3 and 5.13), and the
+//! `MaxValue` and `MinValue` of `std.num`.
 
 use faults::Faultable;
+use interpreter::Value;
 use typeck::TypeFaultTag;
 
-use super::{printing::prints, typeck_items::compiled};
-use crate::CompileFault;
+use super::{
+    interpreter::run_f,
+    printing::prints,
+    typeck_items::{compiled, compiled_for},
+};
+use crate::{CompileFault, Compiler, MemoryFileSystem, Mode, Target};
 
 #[track_caller]
 fn assert_type_fault(source: &str, expected: TypeFaultTag) {
@@ -86,5 +92,89 @@ fn a_trait_with_a_constant_has_no_objects() {
     assert_type_fault(
         "trait Named { const ID u8 => 1 }\nf(a &dyn Named) {}",
         TypeFaultTag::NotObjectSafe,
+    );
+}
+
+#[test]
+fn a_constant_of_a_package_has_its_value_where_it_is_used() {
+    prints(
+        "const LIMIT u8 := 10\nconst LOW := -5\nconst ON := !false\nconst MARK := 'x'\nconst HALF f64 := 0.5\nconst NAME &str := \"sol\"\npub const PLAIN := \"gol\"\nname() &'static str => NAME\ndouble(value u8) u8 => value + value\npub main() {\n    println(LIMIT)\n    println(LOW + 1)\n    println(ON)\n    println(MARK == 'x')\n    println(HALF < 1.0)\n    println(name())\n    println(PLAIN)\n    println(double(LIMIT))\n    println(LIMIT + LIMIT)\n}",
+        "10\n-4\ntrue\ntrue\ntrue\nsol\ngol\n20\n20\n",
+    );
+}
+
+#[test]
+fn a_constant_may_be_written_after_what_uses_it() {
+    prints("pub main() {\n    println(LAST)\n}\nconst LAST := 3", "3\n");
+}
+
+#[test]
+fn a_public_constant_is_used_by_another_package() {
+    let main = "import crate.limits.{MAX, NAME}\nf() &'static str => if MAX == 40 { NAME } else { \"\" }\n";
+    let limits = "pub const MAX := 40\npub const NAME &str := \"ab\"\n";
+    let target = Target::default();
+    let (compiler, krate) = compiled_for(
+        target,
+        &[
+            (super::root_file(main), main),
+            ("<crate>/src/limits/limits.sol", limits),
+        ],
+    );
+    assert!(compiler.faults().is_empty(), "{:?}", compiler.faults());
+    assert_eq!(run_f(&compiler, krate, target), Ok(Value::Str("ab".into())));
+}
+
+#[test]
+fn a_private_constant_stays_in_its_package() {
+    let main = "import crate.limits.{MAX}\nf() int => MAX\n";
+    let mut file_system = MemoryFileSystem::new();
+    file_system.file(super::root_file(main), main);
+    file_system.file("<crate>/src/limits/limits.sol", "const MAX := 40\n");
+    let mut compiler = Compiler::new(Mode::Normal);
+    compiler.load_standard().expect("std");
+    compiler
+        .compile_crate_with("app", "<crate>", &file_system)
+        .expect("compiles");
+    // the import and the use each say it
+    let names: Vec<_> = compiler
+        .faults()
+        .iter()
+        .map(|fault| match fault {
+            CompileFault::Resolve(fault) => fault.name(),
+            CompileFault::Lower(fault) => fault.name(),
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert!(!names.is_empty());
+    assert!(names.iter().all(|name| *name == "PrivateItem"), "{names:?}");
+}
+
+#[test]
+fn a_constant_has_its_type_where_it_is_used() {
+    assert_type_fault(
+        "const COUNT := 3\nf() bool => COUNT",
+        TypeFaultTag::MismatchedTypes,
+    );
+}
+
+#[test]
+fn a_constant_is_not_assigned() {
+    // GRAMMAR 5.19
+    assert_type_fault(
+        "const COUNT := 3\nf() { COUNT = 4 }",
+        TypeFaultTag::AssignToConst,
+    );
+    assert_type_fault(
+        "const COUNT := 3\nf() { COUNT += 1 }",
+        TypeFaultTag::AssignToConst,
+    );
+}
+
+#[test]
+fn a_constant_of_a_package_is_a_literal_for_now() {
+    // no constant evaluator yet (slice 4 step 2)
+    assert_type_fault(
+        "one() u8 => 1\nconst N u8 := one()",
+        TypeFaultTag::NotYetSupported,
     );
 }

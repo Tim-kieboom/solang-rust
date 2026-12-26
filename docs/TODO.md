@@ -229,6 +229,7 @@ Error[BorrowConflict] at src/main.sol:4:5 - 15:
     Raise each where it belongs or remove it. `struct V&['a, 'a]` compiles without `DuplicateLifetime`.
   - Still two faults for one mistake: a closure or a stacked `impl` with a
     fault inside a body can add `ExpectedItem`.
+  - An `import` of a private item gives `PrivateItem` twice at the same place (from resolve and from lowering).
 
 ### Slice 4: compile time
 

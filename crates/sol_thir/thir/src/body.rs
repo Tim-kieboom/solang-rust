@@ -134,6 +134,8 @@ pub enum ExpressionKind {
     Literal(Literal),
     Local(LocalId),
     This,
+    /// the value of a `const` of a package, which has a body of its own that takes nothing
+    Constant(DefId),
     Unary {
         operator: UnaryOperatorKind,
         operand: ExpressionId,

@@ -1639,6 +1639,17 @@ f(p &mut P) { p.x = 2 }
 pub struct P(pub mut(crate) x int)
 ```
 
+## AssignToConst
+A constant has one value: it cannot be assigned.
+```err
+const COUNT := 3
+f() { COUNT = 4 }
+```
+```ok
+const COUNT := 3
+f() { mut count := COUNT; count = 4 }
+```
+
 ## UpdateFromReference
 A struct cannot be updated from a reference.
 ```err
