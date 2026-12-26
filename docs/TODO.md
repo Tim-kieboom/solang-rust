@@ -231,9 +231,25 @@ Error[BorrowConflict] at src/main.sol:4:5 - 15:
     fault inside a body can add `ExpectedItem`.
 
 ### Slice 4: compile time
-- [ ] `const if/for/match`, `X.type`, `#[implicit]` in the parser
-- [ ] Const evaluation on the interpreter with fuel; reflection data; implicit traits (O154: `#[implicit(distinct)]`, `#![implicit(none)]`, `#[debug(..)]`, `ImplicitOutsideStd`,
-  `UnknownImplicitArgument`, `UnusedDebugAttribute`); template checking
+
+How it works is in the pipeline plan (the DECIDED points on templates, inference and `const` expansion); what the language says is
+GRAMMAR 2.5, 5.13, 5.14 and 5.29. One commit per step, each usable on its own. Today a `const` in a body works, a package constant
+cannot be used (`NotYetSupported`), and `[N]T` and `const if` do not parse.
+
+- [ ] **1. Package constants with a literal value:** typed, in the MIR and run, also from another package (`pub const`).
+- [ ] **2. Const evaluation on the interpreter:** a value that is an expression (operators, other constants, calls of `const`
+  functions). `ConstCycle`, `ConstFuelExhausted` (with `#![constFuel(n)]`), `ConstDepth`, `ConstPanic`, `ConstOverflow`,
+  `ConstDivideByZero`; a non-`const` or `extern` call in a `const` context is a fault (GRAMMAR names none: a design question).
+  Typeck asks the evaluator and the evaluator needs typed bodies, so the interpreter must not depend on typeck (pipeline plan).
+- [ ] **3. Constants in types:** `[N]T` and any constant expression as a length, in the parser and typeck.
+- [ ] **4. Associated constants:** of an impl, a trait and a method block, also as `T.MAX` of a type parameter. Check first how
+  far they are built. `ZeroLimit` for a `limit` that is a constant zero.
+- [ ] **5. `const if`, `const for`, `const match`, `const { }`:** in the parser; expanded by typeck, so a template is checked per
+  instance. `constPanic`, `ComputedTypeInSignature`, `InstantiationTooDeep` through such an expansion.
+- [ ] **6. `X.type` and reflection:** `TypeInfo`, `FieldInfo` and the others as compile-time values, computed types (`tupleOf`, ..),
+  `RuntimeTypeInfo`.
+- [ ] **7. Implicit traits (O154):** `#[implicit]` in the parser, `#[implicit(distinct)]`, `#![implicit(none)]`, `#[debug(..)]`,
+  `ImplicitOutsideStd`, `UnknownImplicitArgument`, `UnusedDebugAttribute`.
 
 ### Slice 5: LLVM
 - [ ] Backend from concrete MIR and the shared layout
