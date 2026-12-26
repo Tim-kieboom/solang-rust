@@ -4,6 +4,13 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### THIR to MIR
+- 2026-12-26 `7caf939` Literals of another crate's structs and their field defaults
+- 2026-12-26 `8d380fe` String patterns: a `switch` on a `&str` compares its bytes
+- 2026-12-26 `eb20843` Names bound inside an or-pattern, in `match` and `is`
+- Built in slice 1, moved here from TODO: the model and its printer, straight-line bodies, control flow, `match` on literals, structs, fields,
+  methods and defaults
+
 ### Fault names
 - 2026-12-26 `a603433` The fault names of O155 in typeck, layout and the parser, no longer hidden for `std`; `Debug.debug` and `Formatter&` (O158)
 - 2026-12-26 `d23201d` Design questions answered (O154 to O158): implicit traits, fault names, the rules as built, small rules, formatting

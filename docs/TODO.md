@@ -22,17 +22,11 @@ Each slice ends with a running program and tests. The parser grows when a slice 
   5. `NotYetSupported` for the rest, run by the `Compiler`, tried on `testSolang/compiler` (built: the `Compiler` runs typeck for every crate but `std`, default values are typed, and the tester writes `visualize/thir.solc`)
 
   Left of this item: `UntypedReceiver`, `UntypedGenerator` and `UntypedEmptyArray` (no case reaches them yet).
-- [ ] Lower THIR to MIR. Crates `crates/sol_mir/{mir,builder}`; MIR is generic-ready but slice 1 lowers only what typeck types, so every value is copied and nothing is dropped (moves and drop elaboration are slice 3). A body with an `Error` node is not lowered. One commit per step:
-  1. the model and its printer: locals (`_0` is the return value), places (a local, then fields and dereferences), operands, rvalues, basic blocks; terminators `goto`, `switch`, `call`, `assert`, `return`, `unreachable`, `drop`, `resume`. `call`, `assert` and `drop` have an unwind edge from the start (built: `mir::Mir` and `mir::visualize`)
-  2. straight-line bodies: literals, locals, `:=`, operators, assignment and compound assignment, calls, and the `assert`s for overflow and division by zero (GRAMMAR 5.15); run by the `Compiler`, printed by the tester to `visualize/mir.solc` (built: `builder::lower_crate`, kept in `CrateData`. A body with anything of a later step is left out without a fault; calls that omit a default wait for step 5, calls that never return for step 3. The checks are those of a debug build: release wrapping needs a profile)
-  3. control flow: `if`, loops, `break` with a value, `continue`, `return`, `never`, the short circuit of `&&` and `||` (built; what follows a jump is not lowered, so borrowck (slice 3) will not see it)
-  4. `match` on literals: ranges, or-patterns, bindings, guards (built: arms are tried in order. String patterns are left out until text can be compared, and so is a name bound inside an or-pattern)
-  5. structs: literals with defaults and `..base`, fields, methods with their `&this`, default values of parameters (built. A default is written out where it is left out; one that needs itself is left out of the MIR. Calls and literals of another crate's functions and structs are left out: typeck keeps only this crate's items in the THIR, which changes when `std` bodies are needed for `println`)
-
-  Left of this item: calls and literals of other crates, string patterns, names bound inside an or-pattern.
+- [ ] **THIR to MIR, what is left** (`crates/sol_mir/builder`; each comes with what first needs it): a guard on an or-pattern whose name is
+  moved, not copied; a field default of another crate's struct whose type names a type parameter. Typeck does not match a literal against a
+  field that is a reference (`.Said("hi")` on a `&str` payload, `NotYetSupported`).
 - [ ] **Layout, what is left** (`crates/sol_mir/layout`, each comes with what first needs it): enum tags and payloads, niches, `#[repr(..)]`, generic types. `#[repr("C")]` keeps the written order of fields; a primitive is aligned to its size, on 32-bit too, and LLVM has to agree (slice 5). For enums, when typeck types them (decided with the user): a tag the compiler chooses is the smallest that fits (none for one variant, `u8` up to 256 variants, `u16` up to 65536, else `u32`), and each variant's fields may use the padding after the tag. With `as T` of an integer the tag is the value, and `#[repr("u8")]` and so on set the size (GRAMMAR 5.31).
 - [ ] **The interpreter, what is left** (`crates/sol_mir/interpreter`; each comes with what first needs it). Every item below that is not typed is `NotYetSupported`:
-  - calls into another crate that leave out an argument with a default;
   - `extern "C"`: more host functions than `abs` and `write` (`write` takes the standard output only), calls of `unsafe` ones (with `unsafe` blocks; `write` in `std.io` should then be `unsafe`, GRAMMAR 5.21), `MissingBody` for a bodiless function outside a block;
   - C types (GRAMMAR 5.21, O149): `tryFrom` and `lossy`, `CVoid`, `PtrMut`, `CStr`, `CString`, variadics `..` (O150), `c""` literals (O151, 5.24); `Target` has no operating system, so `CChar`, `CLong` and `CWChar` are those of Linux on x86;
   - pointers and slices: making a `Ptr` of anything but `u8`, the pointer methods, `Ptr<u8>.(&[N]u8)`, the base cast of `distinct` types other than `str`, `len()` of arrays that are not slices;
@@ -63,8 +57,7 @@ Implicit impls (GRAMMAR 5.14) are slice 4, so a type here writes `impl PartialEq
 - [ ] **4. Monomorphization** (new crate `crates/sol_mir/mono`): from `main`, one concrete program with **one** type table for all crates, since
   an instance of a `std` generic may name a type of the user. Layout and the interpreter read only that. `InstantiationTooDeep` at 128
   (pipeline plan). This also covers calls into another crate that omit a default.
-  (Built. A default that is not written out in place is a body of its own, called as `name::default0`. Left open: no test calls into another
-  crate with a default omitted, the limit is fixed at 128 until `Sol.toml` is read, and a default whose type names a type parameter of a
+  (Built. A default that is not written out in place is a body of its own, called as `name::default0`. Left open: the limit is fixed at 128 until `Sol.toml` is read, and a default whose type names a type parameter of a
   generic function cannot be omitted.)
 - [ ] **5. Traits and impls:** trait items, `::impl`, the compact and stacked forms, default bodies, calls of methods of traits in scope.
   `MissingTraitMethod`, `OverlappingImpl`, `AmbiguousMethod`, `FieldMethodClash`, `OrphanMethod` for impls.
@@ -277,6 +270,8 @@ Error[BorrowConflict]: `xs` is changed while it is borrowed
 - GRAMMAR 2.7 names no fault for a positional argument of a variant with named fields; the compiler uses `StructPositionalArg`.
 - GRAMMAR 5.11 puts `NoValueVariant` and `ManyValueVariants` at the declaration of a type that is used with `?`; the compiler reports them
   at the `?`, which is where the use is seen.
+- GRAMMAR 5.6 does not say what `.A(x) | .B` is, where only some alternatives bind `x`, nor whether `mut x | x` may differ. Which fault?
+  Typeck accepts both today; the MIR builder leaves a body with the first out, and the first alternative's `mut` counts.
 - The AST printer writes a method of an `impl` block as `P::f(..)` inside the block, which does not parse again (found with
   `unsafe`, not caused by it).
 
