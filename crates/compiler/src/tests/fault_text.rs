@@ -154,12 +154,11 @@ Error[DuplicateItem] at <crate>/src/lib.sol:2:1 - 21:
   1.│ import crate.util.{Point}
   2.│ Point::get(&this) {}
     │ ^^^^^^^^^^^^^^^^^^^^
-    └───────────────────────────
-at <crate>/src/util/util.sol:2:1 - 21:
+    ├─ at <crate>/src/util/util.sol:2:1 - 21
   1.│ pub struct Point()
   2.│ Point::get(&this) {}
     │ -------------------- first defined here
-    └──────────────────────
+    └───────────────────────────
 ";
     assert_eq!(shown, [expected]);
 }

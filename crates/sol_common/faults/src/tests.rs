@@ -227,11 +227,10 @@ bad
    9.│ x
   10.│ second
      │ ^^^^^^
+     ├─ at src/a.sol:1:1 - 4
+   1.│ one
+     │ --- defined here
      └────────
-at src/a.sol:1:1 - 4:
-  1.│ one
-    │ --- defined here
-    └─────
 ";
     assert_eq!(shown, expected);
 }
@@ -250,6 +249,32 @@ fn without_a_preview_the_other_places_are_still_named() {
 Error[Bad] at src/main.sol:2:1 - 3:
 bad
 at src/main.sol:1:1 - 3: first here
+";
+    assert_eq!(shown, expected);
+}
+
+#[test]
+fn lines_that_are_left_out_between_two_places_are_marked() {
+    let mut files = SourceMap::new();
+    let id = files.insert_with_text("src/main.sol", b"a\nb\nc\nd\ne\nf\ng\nh\ni\n");
+
+    let shown = at(8, 0, 1, id)
+        .with_label(line_span(id, 1, 0, 1), "first here")
+        .to_display(&files, PREVIEW)
+        .to_string();
+
+    let expected = "\
+Error[Bad] at src/main.sol:8:1 - 2:
+bad
+  1.│ a
+    │ - first here
+  2.│ b
+    ┆
+  7.│ g
+  8.│ h
+    │ ^
+  9.│ i
+    └───
 ";
     assert_eq!(shown, expected);
 }
