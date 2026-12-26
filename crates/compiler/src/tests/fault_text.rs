@@ -76,6 +76,7 @@ Error[AssignToImmutable] at <crate>/src/lib.sol:3:5 - 6:
     │     ^
   4.│ }
     └────────────
+  = help: declare `x` as `mut`: `mut` (suggested)
 ";
     assert_eq!(shown, [expected]);
 }
@@ -114,6 +115,7 @@ Error[BoundNotMet] at <crate>/src/lib.sol:4:7 - 12:
   4.│ f() { shown(P(x: 1)) }
     │       ^^^^^
     └─────────────────────────
+  = help: implement `Show` for `P`: `P::impl Show {}` (suggested)
 ";
     assert_eq!(shown, [expected]);
 }
@@ -380,6 +382,7 @@ Error[UseAfterMove] at <crate>/src/lib.sol:3:10 - 11:
   4.│ }
     └─────────────
   = note: `s` is moved, not copied: `str` is not `AutoCopy`
+  = help: copy it there: `.copy` (suggested)
 ";
     assert_eq!(shown, [expected]);
 }

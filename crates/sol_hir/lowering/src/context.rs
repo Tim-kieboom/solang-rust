@@ -56,6 +56,11 @@ impl<'a> Context<'a> {
         self.faults.push(LowerFault::new_error(kind, span));
     }
 
+    /// Keeps a fault that says more than its kind.
+    pub(crate) fn report(&mut self, fault: LowerFault) {
+        self.faults.push(fault);
+    }
+
     pub(crate) fn warning(&mut self, kind: LowerFaultKind, span: Span) {
         self.faults.push(LowerFault::new_warning(kind, span));
     }

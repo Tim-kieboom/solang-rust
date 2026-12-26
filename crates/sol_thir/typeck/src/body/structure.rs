@@ -2,7 +2,7 @@
 
 use collect::DefId;
 use thir::{Argument, ExpressionKind, StructBase, Type, TypeId};
-use utils::{collections::array::Arr, span::Span};
+use utils::{collections::array::Arr, similar::closest, span::Span};
 use vocab::Ident;
 
 use super::{Asker, BodyChecker, Typed};
@@ -227,9 +227,16 @@ where
             if declared {
                 return self.not_yet("a field of this struct", span);
             }
-            let name = name.as_str().into();
+            let written = name.as_str();
+            let name = written.into();
             let on = self.type_name(base).into();
+            let fields = def.and_then(|def| self.checker.structure_of(def));
+            let others = fields
+                .iter()
+                .flat_map(|it| it.fields.iter().map(|field| field.name.as_str()));
+            let meant = closest(written, others).map(str::to_owned);
             self.fault(TypeFaultKind::UnknownItem { name, on }, marked);
+            self.offer_name(meant.as_deref(), marked);
             return self.error_node(span);
         };
         if let Some(declared) = self.checker.declared_struct(def) {

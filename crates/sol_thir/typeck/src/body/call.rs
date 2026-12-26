@@ -4,7 +4,7 @@ use ast::{ArrayKind, Mutable, Safety};
 use collect::DefId;
 use hir::{ItemKind, Resolution};
 use thir::{Argument, ExpressionKind, Type, TypeId};
-use utils::{collections::array::Arr, span::Span};
+use utils::{collections::array::Arr, similar::closest, span::Span};
 use vocab::{Ident, InternalType};
 
 use super::{Asker, BodyChecker, Typed};
@@ -210,10 +210,13 @@ where
             self.unsupported("a method of this type", span);
             return None;
         };
-        let name = name.as_str().into();
+        let written = name.as_str();
+        let name = written.into();
         let Some(method) = found else {
             let on = self.type_name(receiver).into();
+            let meant = closest(written, self.checker.method_names(receiver));
             self.fault(TypeFaultKind::UnknownItem { name, on }, at);
+            self.offer_name(meant, at);
             return None;
         };
         let visibility = self.checker.definition(method).map(|it| it.visibility());
@@ -691,7 +694,12 @@ where
                     },
                 };
                 let at = argument.name.as_ref().map_or(value_span, |name| name.span);
+                let meant = argument.name.as_ref().and_then(|name| {
+                    let others = parameters.iter().map(|it| it.name.as_str());
+                    closest(name.as_str(), others)
+                });
                 self.fault(kind, at);
+                self.offer_name(meant, at);
                 continue;
             };
             if std::mem::replace(&mut given[index], true) {

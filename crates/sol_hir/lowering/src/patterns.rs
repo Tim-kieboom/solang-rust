@@ -325,8 +325,7 @@ impl Lowerer<'_, '_> {
         match resolved {
             Ok(resolved) => self.resolved_path(resolved, span),
             Err(fault) => {
-                self.cx
-                    .fault(LowerFaultKind::Resolve(fault.kind), fault.span);
+                self.unresolved(fault);
                 hir::Path::error(span)
             }
         }
@@ -360,8 +359,7 @@ impl Lowerer<'_, '_> {
                 Resolution::Language(language_variant(text).expect("checked"))
             }
             None => {
-                self.cx
-                    .fault(LowerFaultKind::UnknownName { name: text.into() }, name.span);
+                self.unknown_name(text, name.span);
                 Resolution::Error
             }
         };

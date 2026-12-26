@@ -1,6 +1,7 @@
 pub mod collections;
 pub mod colors;
 pub mod ids;
+pub mod similar;
 pub mod span;
 pub mod visualize;
 

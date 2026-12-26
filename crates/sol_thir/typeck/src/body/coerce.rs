@@ -26,7 +26,11 @@ where
             return object;
         }
         let span = self.blamed(value, span);
+        let faults = self.checker.faults.len();
         self.coerce(variable, expected, asker, span);
+        if self.checker.faults.len() > faults {
+            self.offer_borrow(value, span);
+        }
         value
     }
 

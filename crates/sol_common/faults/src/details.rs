@@ -28,6 +28,40 @@ pub struct Fix {
     pub safety: FixSafety,
 }
 
+impl Fix {
+    /// A guess that puts `replacement` in place of what is at `span`.
+    pub fn suggested(
+        span: Span,
+        replacement: impl Into<Box<str>>,
+        message: impl Into<Box<str>>,
+    ) -> Self {
+        Self {
+            span,
+            replacement: replacement.into(),
+            message: message.into(),
+            safety: FixSafety::Suggested,
+        }
+    }
+
+    /// A guess that writes `text` before what is at `span`.
+    pub fn before(span: Span, text: impl Into<Box<str>>, message: impl Into<Box<str>>) -> Self {
+        let span = Span {
+            end: span.start,
+            ..span
+        };
+        Self::suggested(span, text, message)
+    }
+
+    /// A guess that writes `text` after what is at `span`.
+    pub fn after(span: Span, text: impl Into<Box<str>>, message: impl Into<Box<str>>) -> Self {
+        let span = Span {
+            start: span.end,
+            ..span
+        };
+        Self::suggested(span, text, message)
+    }
+}
+
 /// Most faults have none of this, and it then takes one pointer.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Details(Option<Box<Extra>>);

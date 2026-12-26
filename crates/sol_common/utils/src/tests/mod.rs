@@ -1,3 +1,4 @@
+mod similar;
 mod span;
 mod visualize;
 

@@ -58,7 +58,8 @@ pub(crate) fn display_notes(f: &mut Formatter<'_>, details: &Details) -> Result 
         writeln!(
             f,
             "  = help: {}: `{}` ({safety})",
-            fix.message, fix.replacement
+            fix.message,
+            fix.replacement.trim()
         )?;
     }
     Ok(())

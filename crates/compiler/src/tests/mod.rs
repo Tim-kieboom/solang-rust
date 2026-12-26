@@ -8,6 +8,7 @@ mod discover;
 mod drops;
 mod dynamic_arrays;
 mod enums;
+mod fault_fixes;
 mod fault_text;
 mod file_system;
 mod heap;

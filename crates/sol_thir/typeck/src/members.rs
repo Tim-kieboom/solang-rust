@@ -144,6 +144,28 @@ where
         Some(found.or_else(|| self.alias_method(receiver, name)))
     }
 
+    /// The names of the methods attached to `receiver`.
+    pub(crate) fn method_names(&self, receiver: TypeId) -> Vec<&'a str> {
+        let (owner, own) = match self.thir.types().get(receiver) {
+            Type::Named { def, .. } => {
+                let map = self.program.crates.get(def.krate());
+                let own = map.map(|map| map.members_of(*def)).unwrap_or_default();
+                (Owner::Definition(*def), own)
+            }
+            Type::Primitive(primitive) => (Owner::Primitive(*primitive), &[][..]),
+            _ => return Vec::new(),
+        };
+        let attached = self.program.attached.iter();
+        let attached = attached.flat_map(|attached| attached.members_of(&owner));
+        own.iter()
+            .copied()
+            .chain(attached)
+            .filter_map(|member| self.definition(member))
+            .filter(|definition| definition.kind() == DefKind::Method)
+            .map(|definition| &**definition.name())
+            .collect()
+    }
+
     /// A method written on a plain alias of `receiver` in the alias's own package: collect makes it a member
     /// of the alias, but the alias is the type it names (GRAMMAR 2.3).
     fn alias_method(&mut self, receiver: TypeId, name: &str) -> Option<DefId> {

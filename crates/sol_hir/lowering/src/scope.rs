@@ -4,11 +4,12 @@ use std::collections::{HashMap, HashSet};
 
 use ast::Mutable;
 use collect::DefId;
+use faults::{Faultable, Fix};
 use hir::{BodyBuilder, BodyId, CaptureSource, LabelId, LocalId, Resolution};
-use utils::{collections::shared_str::SharedStr, span::Span};
+use utils::{collections::shared_str::SharedStr, similar::closest, span::Span};
 use vocab::Ident;
 
-use crate::{LowerFaultKind, function::Lowerer};
+use crate::{LowerFault, LowerFaultKind, function::Lowerer};
 
 /// One body under construction: the function, or a closure inside it. Closures are lowered while their
 /// enclosing body waits, so the bodies form a stack.
@@ -191,6 +192,52 @@ impl Lowerer<'_, '_> {
             Some(scope) => scope.types.get(name).copied(),
             None => self.ambient.get(name)?.r#type,
         }
+    }
+
+    /// Reports a path the resolver could not follow, with the name that was likely meant by one that is not
+    /// there at all.
+    pub(crate) fn unresolved(&mut self, fault: resolve::ResolveFault) {
+        let meant = match &fault.kind {
+            resolve::ResolveFaultKind::UnknownName { name } => self.similar_name(name),
+            _ => None,
+        };
+        self.report_name(LowerFaultKind::Resolve(fault.kind), fault.span, meant);
+    }
+
+    /// `UnknownName` for `name`, with the one that was likely meant.
+    pub(crate) fn unknown_name(&mut self, name: &str, span: Span) {
+        let meant = self.similar_name(name);
+        let kind = LowerFaultKind::UnknownName { name: name.into() };
+        self.report_name(kind, span, meant);
+    }
+
+    fn report_name(&mut self, kind: LowerFaultKind, span: Span, meant: Option<String>) {
+        let mut fault = LowerFault::new_error(kind, span);
+        if let Some(meant) = meant {
+            let message = format!("did you mean `{meant}`?");
+            fault = fault.with_fix(Fix::suggested(span, meant, message));
+        }
+        self.cx.report(fault);
+    }
+
+    /// The name of the body, around it or of its package that is closest to `name`.
+    fn similar_name(&self, name: &str) -> Option<String> {
+        let scopes = self.stack.iter().flat_map(|state| state.scopes.iter());
+        let declared = scopes.flat_map(|scope| {
+            let locals = scope.locals.keys();
+            locals
+                .chain(scope.functions.keys())
+                .chain(scope.types.keys())
+        });
+        let package: Vec<_> = [collect::Namespace::Value, collect::Namespace::Type]
+            .into_iter()
+            .flat_map(|it| self.cx.map.names_in(self.viewer.package, it))
+            .collect();
+        let names = declared
+            .chain(self.ambient.keys())
+            .chain(&package)
+            .map(|name| &**name);
+        closest(name, names).map(str::to_owned)
     }
 
     /// What an item written here sees.

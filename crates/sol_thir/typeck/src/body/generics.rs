@@ -166,6 +166,7 @@ where
                     if let Some(written) = self.bound_span(call.function, at, r#trait) {
                         fault = fault.with_label(written, "required by this bound");
                     }
+                    let fault = self.offer_impl(fault, argument, r#trait);
                     self.checker.faults.push(fault);
                 }
             }

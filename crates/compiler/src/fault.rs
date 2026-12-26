@@ -158,6 +158,22 @@ impl CompileFault {
     }
 
     /// The message of the fault without its position.
+    /// What the fault says besides its message: labels, notes and fixes.
+    pub fn details(&self) -> &Details {
+        match self {
+            Self::Driver(fault) => &fault.details,
+            Self::Parse(fault) => &fault.details,
+            Self::Collect(fault) => &fault.details,
+            Self::Resolve(fault) => &fault.details,
+            Self::Lower(fault) => &fault.details,
+            Self::Type(fault) => &fault.details,
+            Self::Layout(fault) => &fault.details,
+            Self::Mono(fault) => &fault.details,
+            Self::Build(fault) => &fault.details,
+            Self::Move(fault) => &fault.details,
+        }
+    }
+
     pub fn message(&self) -> String {
         match self {
             Self::Driver(fault) => fault.kind.to_string(),

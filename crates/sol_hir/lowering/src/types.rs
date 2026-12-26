@@ -215,8 +215,7 @@ impl Lowerer<'_, '_> {
                 path
             }
             Err(fault) => {
-                self.cx
-                    .fault(LowerFaultKind::Resolve(fault.kind), fault.span);
+                self.unresolved(fault);
                 Path::error(span)
             }
         };
@@ -345,12 +344,7 @@ impl Lowerer<'_, '_> {
         match self.lookup(name, slot, span) {
             Some(resolution) => resolution,
             None => {
-                self.cx.fault(
-                    LowerFaultKind::UnknownName {
-                        name: (&**name).into(),
-                    },
-                    span,
-                );
+                self.unknown_name(name, span);
                 Resolution::Error
             }
         }

@@ -5,7 +5,7 @@
 
 use std::collections::{BTreeMap, btree_map::Entry};
 
-use faults::Faultable;
+use faults::{Faultable, Fix};
 use mir::{
     BlockId, Body, LocalId, Operand, Owner, Place, Projection, Rvalue, StatementKind, Step,
     TerminatorKind, Unwind,
@@ -438,7 +438,11 @@ impl Walk<'_> {
                 true => fault.with_primary("moved here, in an earlier turn of the loop"),
                 false => {
                     let label = format!("{shown} is moved here");
-                    fault.with_primary("used here").with_label(moved, label)
+                    let fault = fault.with_primary("used here").with_label(moved, label);
+                    match self.is_name_of(moved, used.local) {
+                        true => fault.with_fix(Fix::after(moved, ".copy", "copy it there")),
+                        false => fault,
+                    }
                 }
             };
         }
@@ -446,6 +450,15 @@ impl Walk<'_> {
             fault = fault.with_note(note);
         }
         self.report(fault);
+    }
+
+    /// Whether `span` is as long as the name of `local`: what was moved there is the name alone, which
+    /// something can be written after.
+    fn is_name_of(&self, span: Span, local: LocalId) -> bool {
+        self.body.local(local).name.as_ref().is_some_and(|name| {
+            span.start.line == span.end.line
+                && span.end.offset - span.start.offset == name.as_str().chars().count()
+        })
     }
 
     /// What the source calls `local`; temporaries have no name.

@@ -1,10 +1,11 @@
 //! What a fault of a body says besides its name: types as they are read, and what asked for a type.
 
 use collect::DefId;
-use faults::Faultable;
+use faults::{Faultable, Fix};
 use hir::ItemKind;
-use thir::{ExpressionKind, TypeId};
+use thir::{ExpressionKind, Type, TypeId};
 use utils::span::Span;
+use vocab::InternalType;
 
 use super::BodyChecker;
 use crate::{
@@ -93,6 +94,79 @@ where
         let fault = match at {
             Some(at) => fault.with_label(at, message),
             None => fault.with_note(message),
+        };
+        self.checker.faults.push(fault);
+    }
+
+    /// Offers an empty impl of `r#trait` beside the declaration of `r#type`, when this crate declares it.
+    pub(super) fn offer_impl(&self, fault: TypeFault, r#type: TypeId, r#trait: DefId) -> TypeFault {
+        let Type::Named { def, .. } = self.checker.thir.types().get(r#type) else {
+            return fault;
+        };
+        if def.krate() != self.checker.thir.krate() {
+            return fault;
+        }
+        let Some(declared) = self.checker.item_of(*def) else {
+            return fault;
+        };
+        if !matches!(declared.kind, ItemKind::Struct(_) | ItemKind::Enum(_)) {
+            return fault;
+        }
+        let (on, implemented) = (self.checker.name_of(*def), self.checker.name_of(r#trait));
+        let message = format!("implement `{implemented}` for `{on}`");
+        let text = format!("\n{on}::impl {implemented} {{}}");
+        fault.with_fix(Fix::after(declared.span, text, message))
+    }
+
+    /// Offers the name `meant` for what is at `span`, on the fault that was last reported.
+    pub(super) fn offer_name(&mut self, meant: Option<&str>, span: Span) {
+        let Some(meant) = meant else {
+            return;
+        };
+        if let Some(fault) = self.checker.faults.pop() {
+            let message = format!("did you mean `{meant}`?");
+            let fix = Fix::suggested(span, meant, message);
+            self.checker.faults.push(fault.with_fix(fix));
+        }
+    }
+
+    /// Offers to lend `value` when a reference to what it is was wanted: the fault of `value` is the last one.
+    pub(super) fn offer_borrow(&mut self, value: thir::ExpressionId, span: Span) {
+        // a `&` before anything else could take a part of it only
+        let kind = &self.body.expression(value).kind;
+        if !matches!(
+            kind,
+            ExpressionKind::Local(_) | ExpressionKind::Field { .. }
+        ) {
+            return;
+        }
+        let Some(fault) = self.checker.faults.pop() else {
+            return;
+        };
+        let borrow = match &fault.kind {
+            TypeFaultKind::MismatchedTypes { expected, found } => {
+                ["&", "&mut "].into_iter().find(|borrow| {
+                    let wanted = expected
+                        .strip_prefix('`')
+                        .and_then(|it| it.strip_prefix(borrow));
+                    let Some(wanted) = wanted.and_then(|it| it.strip_suffix('`')) else {
+                        return false;
+                    };
+                    // a number that has no type yet takes that of what is wanted
+                    match &**found {
+                        "an integer" => wanted
+                            .parse::<InternalType>()
+                            .is_ok_and(|_| wanted.starts_with('i') || wanted.starts_with('u')),
+                        "a float" => matches!(wanted, "f32" | "f64"),
+                        _ => *found == format!("`{wanted}`").into(),
+                    }
+                })
+            }
+            _ => None,
+        };
+        let fault = match borrow {
+            Some(borrow) => fault.with_fix(Fix::before(span, borrow, "lend it instead")),
+            None => fault,
         };
         self.checker.faults.push(fault);
     }
@@ -210,8 +284,11 @@ where
         let name = local.as_ref().map(|(name, _)| name.clone());
         let kind = TypeFaultKind::AssignToImmutable { name };
         let mut fault = TypeFault::new_error(kind, span);
-        if let Some((_, declared)) = local {
-            fault = fault.with_label(declared, "declared here without `mut`");
+        if let Some((name, declared)) = local {
+            let message = format!("declare `{name}` as `mut`");
+            fault = fault
+                .with_label(declared, "declared here without `mut`")
+                .with_fix(Fix::before(declared, "mut ", message));
         }
         self.checker.faults.push(fault);
     }
