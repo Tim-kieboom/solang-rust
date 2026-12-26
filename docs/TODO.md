@@ -196,6 +196,47 @@ neither is `it` in its `else`; `ZeroLimit` is seen for a `0` that is written the
   in the interpreter (it is `NotSupported` there)
 - [ ] `Debug` and `PartialEq` of `std` types that lack them (`str`, `char`, the floats, arrays): `assertEq` on one is `BoundNotMet` until then
 
+### Clearer faults (before slice 4)
+
+The goal: a fault says as much as Rust's. Steps 1 to 3 come before slice 4, so that its many new faults are written in the new form once;
+step 4 follows straight after, 5 to 7 can go alongside other work. One commit per step.
+
+What a fault should look like (the layout is an example, the content is what counts):
+
+```
+Error[MismatchedTypes]: expected `int`, found `bool`
+  at src/main.sol:8:15
+  8.│     scale(&p, true)
+    │               ^^^^ this is a `bool`
+  3.│ scale(p &Point, by int) int => p.x * by
+    │                 ------ the parameter `by` is an `int`
+
+Error[BorrowConflict]: `xs` is changed while it is borrowed
+  at src/main.sol:4:5
+  3.│     first := &xs[0]
+    │              ------ borrowed here
+  4.│     xs.push(2)
+    │     ^^^^^^^^^^ changed here
+  5.│     println(*first)
+    │              ----- the borrow is used later here
+```
+
+- [ ] **1. The fault model** (`crates/sol_common/faults`): next to its span and message a fault holds labelled other places (also in another
+  file), notes, and fixes marked safe or suggested (GRAMMAR 7.1). The renderer shows several places in one snippet, and the fault name in
+  the header. Snapshot tests of the whole text of a fault start here: tests that name the kind (AGENTS.md) stay, but do not see a vague message.
+- [ ] **2. The facts in the messages:** `MismatchedTypes` with the expected and the found type in sol syntax, and what asked for it (the
+  parameter, the declared type, the result); `BoundNotMet` with the type and where the bound is written; `UnknownItem` with the type that was
+  searched; `AssignToImmutable` with the name and its declaration. Then the other kinds that carry nothing, stage by stage.
+- [ ] **3. The smallest span:** `p.sclae()` marks `sclae`, `take(name)` marks `name`, a bound that is not met marks the name of the function.
+- [ ] **4. The story of a borrow:** `UseAfterMove` shows where the value moved and that its type is not `AutoCopy`; `BorrowConflict` and
+  `MoveWhileBorrowed` show where the borrow starts and where it is used later; `BorrowOutlivesValue` and `LifetimeMismatch` show the borrow,
+  the end of the value and the signature that asks for more. The borrow checker has to keep the span of each loan and of the use that keeps it alive.
+- [ ] **5. Fixes:** a similar name that is in scope, `mut`, `.copy`, `&`, the missing `impl`. The Rust spellings (O142, under "Later") use the same
+  data, and so do `sol fix` and `sol check --json`.
+- [ ] **6. The right number of faults:** separate mistakes all show, and one mistake gives one fault. Now the driver decides per crate: any
+  earlier error skips the move and borrow checks of every body, and a move fault skips every borrow check. It has to decide per body.
+- [ ] **7. `sol explain <name>`:** what the fault means, with an `ok` and an `err` example out of GRAMMAR.
+
 ### Slice 4: compile time
 - [ ] `const if/for/match`, `X.type`, `#[implicit]` in the parser
 - [ ] Const evaluation on the interpreter with fuel; reflection data; implicit traits (O154: `#[implicit(distinct)]`, `#![implicit(none)]`, `#[debug(..)]`, `ImplicitOutsideStd`,
