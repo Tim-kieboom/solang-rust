@@ -199,21 +199,29 @@ The goal: a fault says as much as Rust's. Steps 1 to 3 come before slice 4, so t
 What a fault should look like (the layout is an example, the content is what counts):
 
 ```
-Error[MismatchedTypes]: expected `int`, found `bool`
-  at src/main.sol:8:15
-  8.│     scale(&p, true)
-    │               ^^^^ this is a `bool`
+Error[MismatchedTypes] at src/main.sol:8:15 - 19:
+expected `int`, found `bool`
+  2.│ 
   3.│ scale(p &Point, by int) int => p.x * by
-    │                 ------ the parameter `by` is an `int`
+    │                 ------ the parameter `by` is `int`
+  4.│ 
+  7.│ main() {
+  8.│     scale(&p, true)
+    │               ^^^^ this is `bool`
+  9.│ }
+    └──────────────────────────────────────────
 
-Error[BorrowConflict]: `xs` is changed while it is borrowed
-  at src/main.sol:4:5
+Error[BorrowConflict] at src/main.sol:4:5 - 15:
+`xs` is changed while it is borrowed
+  2.│ main() {
   3.│     first := &xs[0]
     │              ------ borrowed here
   4.│     xs.push(2)
     │     ^^^^^^^^^^ changed here
   5.│     println(*first)
-    │              ----- the borrow is used later here
+    │             ------ the borrow is used later here
+  6.│ }
+    └────────────────────
 ```
 
 - [ ] **5. Fixes:** a similar name that is in scope, `mut`, `.copy`, `&`, the missing `impl`. The Rust spellings (O142, under "Later") use the same

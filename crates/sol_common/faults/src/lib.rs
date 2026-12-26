@@ -111,7 +111,7 @@ impl<'a, T: Display, F: Faultable<T>> Display for DisplayFault<'a, T, F> {
             display_backtrace(f, self.error.backtrace(), self.mode)?;
         }
 
-        display_header(f, self.error, self.mode)?;
+        display_header(f, self.files, self.error, self.mode)?;
         let details = self.error.details();
         render::display_places(f, self.files, self.error.span(), details, self.mode)?;
         render::display_notes(f, details)
@@ -147,8 +147,10 @@ fn display_backtrace(
     Ok(())
 }
 
+/// `Error[Name] at path:line:from - to:` and the message under it.
 fn display_header<T: Display>(
     f: &mut std::fmt::Formatter<'_>,
+    files: &SourceMap,
     error: &impl Faultable<T>,
     mode: DisplayErrorMode,
 ) -> std::fmt::Result {
@@ -165,7 +167,12 @@ fn display_header<T: Display>(
     let tag = error.mode().as_str();
     let name = error.name();
     let message = error.kind();
-    writeln!(f, "{tag_color}{tag}[{name}]:{msg_color} {message}{default}")
+    write!(f, "{tag_color}{tag}[{name}]")?;
+    match render::location(files, error.span()) {
+        Some(at) => writeln!(f, "{msg_color} at {at}:")?,
+        None => writeln!(f, ":{msg_color}")?,
+    }
+    writeln!(f, "{message}{default}")
 }
 
 fn severity_color(mode: &FaultMode) -> &'static str {

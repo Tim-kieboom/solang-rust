@@ -36,12 +36,13 @@ fn a_wrong_argument_shows_the_parameter_that_asked_for_the_type() {
     )]);
 
     let expected = "\
-Error[MismatchedTypes]: expected `int`, found `bool`
-  at <crate>/src/lib.sol:2:18
+Error[MismatchedTypes] at <crate>/src/lib.sol:2:18 - 22:
+expected `int`, found `bool`
   1.│ scale(by int) int => by
     │          --- the parameter `by` is `int`
   2.│ f() int => scale(true)
     │                  ^^^^ this is `bool`
+    └─────────────────────────
 ";
     assert_eq!(shown, [expected]);
 }
@@ -51,11 +52,12 @@ fn a_wrong_result_shows_the_return_type() {
     let shown = shown(&[("<crate>/src/lib.sol", "f() int => true\n")]);
 
     let expected = "\
-Error[MismatchedTypes]: expected `int`, found `bool`
-  at <crate>/src/lib.sol:1:12
+Error[MismatchedTypes] at <crate>/src/lib.sol:1:12 - 16:
+expected `int`, found `bool`
   1.│ f() int => true
     │     --- the result is `int`
     │            ^^^^ this is `bool`
+    └─────────────────
 ";
     assert_eq!(shown, [expected]);
 }
@@ -65,12 +67,15 @@ fn a_change_of_an_immutable_local_shows_its_declaration() {
     let shown = shown(&[("<crate>/src/lib.sol", "f() {\n    x := 1\n    x = 2\n}\n")]);
 
     let expected = "\
-Error[AssignToImmutable]: `x` is not `mut`, so it cannot be changed
-  at <crate>/src/lib.sol:3:5
+Error[AssignToImmutable] at <crate>/src/lib.sol:3:5 - 6:
+`x` is not `mut`, so it cannot be changed
+  1.│ f() {
   2.│     x := 1
     │     - declared here without `mut`
   3.│     x = 2
     │     ^
+  4.│ }
+    └────────────
 ";
     assert_eq!(shown, [expected]);
 }
@@ -83,10 +88,12 @@ fn an_unknown_field_names_the_type_that_was_searched() {
     )]);
 
     let expected = "\
-Error[UnknownItem]: `Point` has no `y`
-  at <crate>/src/lib.sol:2:21
+Error[UnknownItem] at <crate>/src/lib.sol:2:21 - 22:
+`Point` has no `y`
+  1.│ struct Point(x int)
   2.│ f(p Point) int => p.y
     │                     ^
+    └───────────────────────
 ";
     assert_eq!(shown, [expected]);
 }
@@ -99,12 +106,14 @@ fn an_unmet_bound_shows_the_type_and_where_the_bound_is_written() {
     )]);
 
     let expected = "\
-Error[BoundNotMet]: `P` does not implement `Show`
-  at <crate>/src/lib.sol:4:7
+Error[BoundNotMet] at <crate>/src/lib.sol:4:7 - 12:
+`P` does not implement `Show`
+  2.│ struct P(x int)
   3.│ shown<T: Show>(it T) {}
     │          ---- required by this bound
   4.│ f() { shown(P(x: 1)) }
     │       ^^^^^
+    └─────────────────────────
 ";
     assert_eq!(shown, [expected]);
 }
@@ -114,12 +123,14 @@ fn an_item_defined_twice_shows_both_places() {
     let shown = shown(&[("<crate>/src/lib.sol", "f() {}\ng() {}\nf() {}\n")]);
 
     let expected = "\
-Error[DuplicateItem]: the value `f` is defined twice in this package; both can be seen from one file
-  at <crate>/src/lib.sol:3:1
+Error[DuplicateItem] at <crate>/src/lib.sol:3:1 - 7:
+the value `f` is defined twice in this package; both can be seen from one file
   1.│ f() {}
     │ ------ first defined here
+  2.│ g() {}
   3.│ f() {}
     │ ^^^^^^
+    └────────
 ";
     assert_eq!(shown, [expected]);
 }
@@ -138,22 +149,29 @@ fn a_member_defined_twice_across_packages_shows_the_other_file() {
     ]);
 
     let expected = "\
-Error[DuplicateItem]: `get` is already a member of this type
-  at <crate>/src/lib.sol:2:1
+Error[DuplicateItem] at <crate>/src/lib.sol:2:1 - 21:
+`get` is already a member of this type
+  1.│ import crate.util.{Point}
   2.│ Point::get(&this) {}
     │ ^^^^^^^^^^^^^^^^^^^^
-  at <crate>/src/util/util.sol:2:1
+    └───────────────────────────
+at <crate>/src/util/util.sol:2:1 - 21:
+  1.│ pub struct Point()
   2.│ Point::get(&this) {}
     │ -------------------- first defined here
+    └──────────────────────
 ";
     assert_eq!(shown, [expected]);
 }
 
-/// The header of the only fault of `source`.
+/// `Error[Name]: message` of the only fault of `source`: its header without the place.
 fn header(source: &str) -> String {
     let shown = shown(&[("<crate>/src/lib.sol", source)]);
     assert_eq!(shown.len(), 1, "{shown:?}");
-    shown[0].lines().next().unwrap_or_default().to_owned()
+    let mut lines = shown[0].lines();
+    let first = lines.next().unwrap_or_default();
+    let name = first.split_once(" at ").map_or(first, |(name, _)| name);
+    format!("{name}: {}", lines.next().unwrap_or_default())
 }
 
 #[test]
@@ -202,10 +220,13 @@ fn a_result_type_that_is_not_written_is_not_pointed_at() {
     let shown = shown(&[("<crate>/src/lib.sol", "f() {\n    return 1\n}\n")]);
 
     let expected = "\
-Error[MismatchedTypes]: expected `none`, found an integer
-  at <crate>/src/lib.sol:2:12
+Error[MismatchedTypes] at <crate>/src/lib.sol:2:12 - 13:
+expected `none`, found an integer
+  1.│ f() {
   2.│     return 1
     │            ^ this is an integer
+  3.│ }
+    └──────────────
   = note: the result is `none`
 ";
     assert_eq!(shown, [expected]);
@@ -350,12 +371,15 @@ fn a_use_after_a_move_shows_where_it_moved_and_why_it_was_not_copied() {
     )]);
 
     let expected = "\
-Error[UseAfterMove]: `s` was moved and is used again
-  at <crate>/src/lib.sol:3:10
+Error[UseAfterMove] at <crate>/src/lib.sol:3:10 - 11:
+`s` was moved and is used again
+  1.│ f(s str) {
   2.│     take(s)
     │          - `s` is moved here
   3.│     take(s)
     │          ^ used here
+  4.│ }
+    └─────────────
   = note: `s` is moved, not copied: `str` is not `AutoCopy`
 ";
     assert_eq!(shown, [expected]);
@@ -369,10 +393,13 @@ fn a_move_in_a_loop_is_the_use_and_the_move() {
     )]);
 
     let expected = "\
-Error[UseAfterMove]: `s` was moved and is used again
-  at <crate>/src/lib.sol:3:14
+Error[UseAfterMove] at <crate>/src/lib.sol:3:14 - 15:
+`s` was moved and is used again
+  2.│     for {
   3.│         take(s)
     │              ^ moved here, in an earlier turn of the loop
+  4.│     }
+    └─────────────────
   = note: `s` is moved, not copied: `str` is not `AutoCopy`
 ";
     assert_eq!(shown, [expected]);
@@ -386,14 +413,17 @@ fn a_borrow_conflict_shows_the_borrow_and_its_later_use() {
     )]);
 
     let expected = "\
-Error[BorrowConflict]: `x` is at odds with a borrow that is still in use: a `&mut` is alone, and what is borrowed is not changed
-  at <crate>/src/lib.sol:4:5
+Error[BorrowConflict] at <crate>/src/lib.sol:4:5 - 6:
+`x` is at odds with a borrow that is still in use: a `&mut` is alone, and what is borrowed is not changed
+  2.│     mut x := 1
   3.│     r := &x
     │          -- borrowed here
   4.│     x = 2
     │     ^ changed here
   5.│     y := *r
     │          -- the borrow is used later here
+  6.│ }
+    └────────────────
 ";
     assert_eq!(shown, [expected]);
 }
@@ -406,14 +436,17 @@ fn a_move_of_what_is_borrowed_shows_the_borrow_and_its_later_use() {
     )]);
 
     let expected = "\
-Error[MoveWhileBorrowed]: `s` is moved while it is borrowed
-  at <crate>/src/lib.sol:3:10
+Error[MoveWhileBorrowed] at <crate>/src/lib.sol:3:10 - 11:
+`s` is moved while it is borrowed
+  1.│ f(s str) {
   2.│     r := &s
     │          -- borrowed here
   3.│     take(s)
     │          ^ moved here
   4.│     read(r)
     │          - the borrow is used later here
+  5.│ }
+    └─────────────
 ";
     assert_eq!(shown, [expected]);
 }
@@ -426,14 +459,17 @@ fn a_value_that_ends_while_borrowed_shows_the_borrow_and_the_end() {
     )]);
 
     let expected = "\
-Error[BorrowOutlivesValue]: `x` is referred to for longer than it lives
-  at <crate>/src/lib.sol:6:13
+Error[BorrowOutlivesValue] at <crate>/src/lib.sol:6:13 - 15:
+`x` is referred to for longer than it lives
+  5.│         x := 2
   6.│         r = &x
     │             ^^ borrowed here
   7.│     }
     │     - `x` ends here, while it is still borrowed
   8.│     y := *r
     │          -- the borrow is used later here
+  9.│ }
+    └────────────────
 ";
     assert_eq!(shown, [expected]);
 }
@@ -446,14 +482,16 @@ fn a_returned_borrow_of_a_local_shows_the_return_type_and_the_end() {
     )]);
 
     let expected = "\
-Error[BorrowOutlivesValue]: `x` is referred to for longer than it lives
-  at <crate>/src/lib.sol:3:12
+Error[BorrowOutlivesValue] at <crate>/src/lib.sol:3:12 - 14:
+`x` is referred to for longer than it lives
   1.│ f(a &int) &int {
     │           ---- the result is used after the function ends
+  2.│     x := 1
   3.│     return &x
     │            ^^ borrowed here
   4.│ }
     │ - `x` ends here, while it is still borrowed
+    └──────────────────
 ";
     assert_eq!(shown, [expected]);
 }
@@ -466,12 +504,13 @@ fn a_lifetime_that_does_not_fit_shows_both_sides_of_the_signature() {
     )]);
 
     let expected = "\
-Error[LifetimeMismatch]: the lifetimes do not fit: `b` is not said to live as long as is needed
-  at <crate>/src/lib.sol:1:47
+Error[LifetimeMismatch] at <crate>/src/lib.sol:1:47 - 48:
+the lifetimes do not fit: `b` is not said to live as long as is needed
   1.│ f(a &'a int, b &'b int, c &'b int) &'a int => b
     │              - what `b` borrows comes in here
     │                                    ------- the result has to live as long as this says
     │                                               ^ returned here
+    └─────────────────────────────────────────────────
 ";
     assert_eq!(shown, [expected]);
 }
@@ -484,15 +523,17 @@ fn a_borrow_left_behind_a_parameter_names_the_parameter() {
     )]);
 
     let expected = "\
-Error[BorrowOutlivesValue]: `x` is referred to for longer than it lives
-  at <crate>/src/lib.sol:3:12
+Error[BorrowOutlivesValue] at <crate>/src/lib.sol:3:12 - 14:
+`x` is referred to for longer than it lives
   1.│ f(out &mut &int) {
     │   --- what is behind `out` is used after the function ends
+  2.│     x := 1
   3.│     *out = &x
     │     ---- it leaves the function here
     │            ^^ borrowed here
   4.│ }
     │ - `x` ends here, while it is still borrowed
+    └────────────────────
 ";
     assert_eq!(shown, [expected]);
 }

@@ -1,6 +1,9 @@
 //! The text of a fault below its header: where it is, the source lines of its places, its notes and fixes.
 
-use std::fmt::{Formatter, Result};
+use std::{
+    collections::BTreeSet,
+    fmt::{Formatter, Result},
+};
 
 use utils::{
     colors,
@@ -61,32 +64,34 @@ pub(crate) fn display_notes(f: &mut Formatter<'_>, details: &Details) -> Result 
     Ok(())
 }
 
-/// `  at path:line:column`, lines and columns counted from 1; `false` when the span is in no file.
-fn display_location(f: &mut Formatter<'_>, files: &SourceMap, span: &Span) -> Option<Result> {
+/// `path:line:from - to`, lines and columns counted from 1, or `path` alone for a span that is nowhere in it;
+/// `None` when the span is in no file.
+pub(crate) fn location(files: &SourceMap, span: &Span) -> Option<String> {
     let path = files.get(span.path).ok()?;
     let path = path.as_os_str().to_string_lossy();
-    Some(if span.start.line == 0 {
-        write!(f, "  at {path}")
+    let Span { start, end, .. } = *span;
+    if start.line == 0 {
+        return Some(path.into_owned());
+    }
+    let (line, from, to) = (start.line, start.offset + 1, end.offset + 1);
+    Some(if start == end {
+        format!("{path}:{line}:{from}")
+    } else if line == end.line {
+        format!("{path}:{line}:{from} - {to}")
     } else {
-        write!(
-            f,
-            "  at {path}:{}:{}",
-            span.start.line,
-            span.start.offset + 1
-        )
+        format!("{path}:{line}:{from} - {}:{to}", end.line)
     })
 }
 
+/// The places besides the one of the fault, which the header names.
 fn display_locations(f: &mut Formatter<'_>, files: &SourceMap, marks: &[Mark]) -> Result {
-    for (index, mark) in marks.iter().enumerate() {
-        let Some(written) = display_location(f, files, &mark.span) else {
+    for mark in marks.iter().skip(1) {
+        let Some(at) = location(files, &mark.span) else {
             continue;
         };
-        written?;
-        // what is said at the span of the fault is already the message
         match mark.message {
-            Some(message) if index > 0 => writeln!(f, ": {message}")?,
-            _ => writeln!(f)?,
+            Some(message) => writeln!(f, "at {at}: {message}")?,
+            None => writeln!(f, "at {at}")?,
         }
     }
     Ok(())
@@ -105,43 +110,35 @@ fn display_previews(
             order.push(mark.span.path);
         }
     }
-    let width = marks
-        .iter()
-        .map(|mark| mark.span.end.line)
-        .max()
-        .map_or(1, digits)
-        + 2;
 
-    for file in order {
+    for (index, file) in order.into_iter().enumerate() {
         let mut here: Vec<Mark> = marks
             .iter()
             .filter(|mark| mark.span.path == file)
             .copied()
             .collect();
-        // the location named is the first mark of the file as it was given: the span of the fault in its own
-        let Some(written) = here
-            .first()
-            .and_then(|mark| display_location(f, files, &mark.span))
-        else {
-            continue;
-        };
-        written?;
-        writeln!(f)?;
+        // the header names the file of the fault; another is named by the first of its places as given
+        if index > 0 {
+            let Some(at) = here.first().and_then(|mark| location(files, &mark.span)) else {
+                continue;
+            };
+            writeln!(f, "at {at}:")?;
+        }
 
         let Some(source) = files.text(file) else {
             continue;
         };
         here.sort_by_key(|mark| (mark.span.start.line, mark.span.start.offset));
-        display_lines(f, source, &here, width, mode)?;
+        display_snippet(f, source, &here, mode)?;
     }
     Ok(())
 }
 
-fn display_lines(
+/// The marked lines with the line before and after each, and a line under it all.
+fn display_snippet(
     f: &mut Formatter<'_>,
     source: &str,
     marks: &[Mark],
-    width: usize,
     mode: DisplayErrorMode,
 ) -> Result {
     let (text_color, default) = if mode.contains(DisplayErrorMode::WITH_COLOR) {
@@ -150,26 +147,32 @@ fn display_lines(
         ("", "")
     };
     let lines: Vec<&str> = source.lines().collect();
+    let numbers: BTreeSet<usize> = marks
+        .iter()
+        .map(|mark| (mark.span.start.line, mark.span.end.line))
+        .filter(|&(start, end)| start != 0 && end != 0)
+        .flat_map(|(start, end)| (start - 1).max(1)..=(end + 1).min(lines.len()))
+        .collect();
+    let Some(&last) = numbers.last() else {
+        return Ok(());
+    };
+    let width = digits(last) + 2;
     let gutter = width + 1;
-    // marks of one line share the line above them
-    let mut shown = 0;
+    let mut longest = 0;
 
-    for mark in marks {
-        let Span { start, end, .. } = mark.span;
-        if start.line == 0 || end.line == 0 {
-            continue;
-        }
-        for number in start.line..=end.line {
-            let Some(line) = lines.get(number - 1) else {
-                break;
-            };
-            if number > shown {
-                writeln!(f, "{text_color}{number:>width$}.│ {line}{default}")?;
-                shown = number;
+    for number in numbers {
+        let Some(line) = lines.get(number - 1) else {
+            break;
+        };
+        longest = longest.max(line.chars().count());
+        writeln!(f, "{text_color}{number:>width$}.│ {line}{default}")?;
+        for mark in marks {
+            let Span { start, end, .. } = mark.span;
+            if number < start.line || number > end.line {
+                continue;
             }
-
-            // offsets are columns counted in characters from 0: the first line is marked from the start of the span,
-            // the last up to its end, and a line in between whole
+            // offsets are columns counted in characters from 0: the first line is marked from the start of the
+            // span, the last up to its end, and a line in between whole
             let from = if number == start.line {
                 start.offset
             } else {
@@ -197,7 +200,7 @@ fn display_lines(
             )?;
         }
     }
-    Ok(())
+    writeln!(f, "{text_color}{:gutter$}└──{:─<longest$}{default}", "", "")
 }
 
 /// What stands in front of an underline: a space for every character of `line` before `columns`, and a tab where

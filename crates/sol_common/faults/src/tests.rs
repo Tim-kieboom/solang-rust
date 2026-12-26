@@ -195,13 +195,15 @@ fn a_fault_shows_its_name_its_places_in_source_order_and_its_notes_and_fixes() {
         .to_string();
 
     let expected = "\
-Error[Bad]: bad
-  at src/main.sol:3:10
+Error[Bad] at src/main.sol:3:10 - 14:
+bad
   1.│ a := 1
     │ - `a` is an `int`
+  2.│ 
   3.│ b := a + true
     │      - used here
     │          ^^^^ this is a `bool`
+    └───────────────
   = note: `+` takes two numbers
   = help: add a number: `1` (suggested)
 ";
@@ -220,13 +222,16 @@ fn a_place_in_another_file_comes_after_the_primary_one_under_its_own_path() {
         .to_string();
 
     let expected = "\
-Error[Bad]: bad
-  at src/b.sol:10:1
+Error[Bad] at src/b.sol:10:1 - 7:
+bad
+   9.│ x
   10.│ second
      │ ^^^^^^
-  at src/a.sol:1:1
-   1.│ one
-     │ --- defined here
+     └────────
+at src/a.sol:1:1 - 4:
+  1.│ one
+    │ --- defined here
+    └─────
 ";
     assert_eq!(shown, expected);
 }
@@ -242,9 +247,9 @@ fn without_a_preview_the_other_places_are_still_named() {
         .to_string();
 
     let expected = "\
-Error[Bad]: bad
-  at src/main.sol:2:1
-  at src/main.sol:1:1: first here
+Error[Bad] at src/main.sol:2:1 - 3:
+bad
+at src/main.sol:1:1 - 3: first here
 ";
     assert_eq!(shown, expected);
 }
