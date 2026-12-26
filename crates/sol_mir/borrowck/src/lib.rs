@@ -8,15 +8,17 @@ mod fault;
 mod moves;
 
 use collect::DefId;
+use thir::TypeId;
+use utils::span::{Span, SpanLine};
 
 pub use fault::{MoveFault, MoveFaultKind, MoveFaultTag};
 
-/// The faults of every body of `mir`.
-pub fn check_crate(mir: &mir::Mir) -> Vec<MoveFault> {
+/// The faults of every body of `mir`; `type_name` is a type of it in sol syntax.
+pub fn check_crate(mir: &mir::Mir, type_name: &dyn Fn(TypeId) -> String) -> Vec<MoveFault> {
     mir.bodies()
         .map(|(_, body)| body)
         .chain(mir.default_values())
-        .flat_map(moves::check)
+        .flat_map(|body| moves::check(body, type_name))
         .collect()
 }
 
@@ -40,4 +42,13 @@ pub fn elaborate_drops(mir: &mut mir::Mir) {
     for body in mir.all_bodies_mut() {
         drops::elaborate(body, bool);
     }
+}
+
+/// The last character of `span`, which of a block is its `}`.
+fn closing(span: Span) -> Span {
+    let start = SpanLine {
+        offset: span.end.offset.saturating_sub(1),
+        ..span.end
+    };
+    Span { start, ..span }
 }

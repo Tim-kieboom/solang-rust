@@ -42,6 +42,7 @@ pub(crate) fn lower(
         return Ok(None);
     };
     let mut body = mir::Body::new(signature.return_type, source.expression(value).span);
+    body.set_result_written(source.result_written());
     let mut this = None;
     if let Some(taken) = &signature.this {
         let span = source.expression(value).span;

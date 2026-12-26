@@ -5,11 +5,12 @@
 
 use std::collections::{BTreeMap, btree_map::Entry};
 
-use faults::{FaultMode, Faultable};
+use faults::Faultable;
 use mir::{
     BlockId, Body, LocalId, Operand, Owner, Place, Projection, Rvalue, StatementKind, Step,
     TerminatorKind, Unwind,
 };
+use thir::TypeId;
 use utils::{
     collections::vec_map::VecMapIndex,
     span::{Span, SpanLine},
@@ -57,6 +58,8 @@ pub(crate) struct State {
     pub(crate) empty: Vec<Path>,
     /// holding nothing on every way here
     pub(crate) gone: Vec<Path>,
+    /// where each moved place was moved, for the fault of using it again
+    moved_at: Vec<(Path, Span)>,
 }
 
 impl State {
@@ -72,6 +75,7 @@ impl State {
             moved: Vec::new(),
             empty: unwritten.clone(),
             gone: unwritten,
+            moved_at: Vec::new(),
         }
     }
 
@@ -80,7 +84,9 @@ impl State {
         covers(&self.gone, path)
     }
 
-    fn take(&mut self, path: Path) {
+    fn take(&mut self, path: Path, span: Span) {
+        self.moved_at.retain(|(it, _)| *it != path);
+        self.moved_at.push((path.clone(), span));
         insert(&mut self.moved, path.clone());
         self.clear(path);
     }
@@ -95,6 +101,7 @@ impl State {
         self.moved.retain(|it| !path.holds(it));
         self.empty.retain(|it| !path.holds(it));
         self.gone.retain(|it| !path.holds(it));
+        self.moved_at.retain(|(it, _)| !path.holds(it));
     }
 
     /// Adds what another way here leaves, and says whether that changed anything.
@@ -102,6 +109,11 @@ impl State {
         let mut changed = false;
         for path in &other.moved {
             changed |= insert(&mut self.moved, path.clone());
+        }
+        for (path, span) in &other.moved_at {
+            if !self.moved_at.iter().any(|(it, _)| it == path) {
+                self.moved_at.push((path.clone(), *span));
+            }
         }
         for path in &other.empty {
             changed |= insert(&mut self.empty, path.clone());
@@ -140,6 +152,12 @@ struct Walk<'a> {
     state: State,
     /// empty while the fixed point is looked for
     faults: Option<Vec<MoveFault>>,
+    type_name: &'a dyn Fn(TypeId) -> String,
+}
+
+/// What a walk that reports nothing is given: it names no types.
+fn no_names(_: TypeId) -> String {
+    String::new()
 }
 
 /// Where a block goes on. A panic goes on with what was moved before the call wrote its result.
@@ -168,6 +186,7 @@ pub(crate) fn starts(body: &Body) -> BTreeMap<usize, (BlockId, State)> {
         body,
         state: State::default(),
         faults: None,
+        type_name: &no_names,
     };
     while let Some(block) = waiting.pop() {
         walk.state = starts[&block.index()].1.clone();
@@ -201,13 +220,15 @@ pub(crate) fn at_end(body: &Body, block: BlockId, state: State) -> State {
         body,
         state,
         faults: None,
+        type_name: &no_names,
     };
     walk.statements(block);
     walk.state
 }
 
-pub(crate) fn check(body: &Body) -> Vec<MoveFault> {
+pub(crate) fn check(body: &Body, type_name: &dyn Fn(TypeId) -> String) -> Vec<MoveFault> {
     let mut walk = Walk {
+        type_name,
         body,
         state: State::default(),
         faults: Some(Vec::new()),
@@ -351,7 +372,7 @@ impl Walk<'_> {
                         let name = self.name_of(place.local);
                         self.fault(MoveFaultKind::MoveOutOfDrop { name }, span)
                     }
-                    (path, false) => self.state.take(path),
+                    (path, false) => self.state.take(path, span),
                     (_, true) => {
                         let name = self.name_of(place.local);
                         self.fault(MoveFaultKind::MoveOutOfBorrow { name }, span)
@@ -372,7 +393,7 @@ impl Walk<'_> {
             // of what is behind a reference, only the reference itself is read here
             .any(|path| path.holds(&read) || (!through && read.holds(path)));
         if gone {
-            self.used_after_move(place.local, span);
+            self.used_after_move(&read, span);
         }
     }
 
@@ -389,14 +410,42 @@ impl Walk<'_> {
             .iter()
             .any(|path| *path != written && path.holds(&written))
         {
-            self.used_after_move(place.local, span);
+            self.used_after_move(&written, span);
         }
         self.state.fill(&written);
     }
 
-    fn used_after_move(&mut self, local: LocalId, span: Span) {
-        let name = self.name_of(local);
-        self.fault(MoveFaultKind::UseAfterMove { name }, span);
+    /// `UseAfterMove` of `used`, with where it was moved and why that did not copy it.
+    fn used_after_move(&mut self, used: &Path, span: Span) {
+        let name = self.name_of(used.local);
+        let shown = name.as_deref().map(|name| format!("`{name}`"));
+        let shown = shown.as_deref().unwrap_or("a value");
+        let moved = self
+            .state
+            .moved_at
+            .iter()
+            .find(|(path, _)| path.holds(used) || used.holds(path));
+        let note = moved.map(|(path, _)| match path.steps.is_empty() {
+            true => {
+                let r#type = (self.type_name)(self.body.local(path.local).r#type);
+                format!("{shown} is moved, not copied: `{type}` is not `AutoCopy`")
+            }
+            false => format!("the part of {shown} is moved, not copied, not being `AutoCopy`"),
+        });
+        let mut fault = MoveFault::new_error(MoveFaultKind::UseAfterMove { name }, span);
+        if let Some(&(_, moved)) = moved {
+            fault = match moved == span {
+                true => fault.with_primary("moved here, in an earlier turn of the loop"),
+                false => {
+                    let label = format!("{shown} is moved here");
+                    fault.with_primary("used here").with_label(moved, label)
+                }
+            };
+        }
+        if let Some(note) = note {
+            fault = fault.with_note(note);
+        }
+        self.report(fault);
     }
 
     /// What the source calls `local`; temporaries have no name.
@@ -406,15 +455,19 @@ impl Walk<'_> {
     }
 
     fn fault(&mut self, kind: MoveFaultKind, span: Span) {
+        self.report(MoveFault::new_error(kind, span));
+    }
+
+    fn report(&mut self, fault: MoveFault) {
         let Some(faults) = &mut self.faults else {
             return;
         };
         // one mistake can be read in steps: a pattern tests a value and then binds from it
         if !faults
             .iter()
-            .any(|fault| fault.kind == kind && overlap(fault.span, span))
+            .any(|other| other.kind == fault.kind && overlap(other.span, fault.span))
         {
-            faults.push(MoveFault::new_fault(kind, span, FaultMode::Error));
+            faults.push(fault);
         }
     }
 }

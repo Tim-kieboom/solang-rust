@@ -314,7 +314,12 @@ impl Compiler {
         // as with the builder, a body that has a fault already gets no second one; those of `std` always show
         let checked = self.error_count() == before || name == standard::STANDARD_NAME;
         if checked {
-            let moves = borrowck::check_crate(&mir);
+            let type_name = |r#type| {
+                let mut writer = utils::visualize::Writer::new();
+                thir::visualize::write_type(&mut writer, mir.types(), &self.crates, r#type);
+                writer.finish()
+            };
+            let moves = borrowck::check_crate(&mir, &type_name);
             self.faults
                 .extend(moves.into_iter().map(CompileFault::from));
         }

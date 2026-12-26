@@ -276,6 +276,8 @@ pub struct Body {
     parameters: Vec<LocalId>,
     /// the value of the body; `None` until it is finished
     value: Option<ExpressionId>,
+    /// where the result type is written, for a fault of what leaves the body
+    result_written: Option<Span>,
     /// the types of the body whose values are moved, not being `AutoCopy` where the body is
     moved: HashSet<TypeId>,
     /// those of the moved ones that may run something when they are dropped
@@ -287,6 +289,14 @@ pub struct Body {
 }
 
 impl Body {
+    pub fn set_result_written(&mut self, span: Option<Span>) {
+        self.result_written = span;
+    }
+
+    pub fn result_written(&self) -> Option<Span> {
+        self.result_written
+    }
+
     pub fn is_moved(&self, r#type: TypeId) -> bool {
         self.moved.contains(&r#type)
     }

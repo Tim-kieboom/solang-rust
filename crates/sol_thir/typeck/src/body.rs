@@ -153,6 +153,9 @@ where
                 let expected = checker.inference.known(expected);
                 let span = source.expression(source.value()).span;
                 let asker = checker.result_asker();
+                if let facts::Asker::Result(written) = asker {
+                    checker.body.set_result_written(written);
+                }
                 checker.coerce_value(value, variable, expected, asker, span)
             }
             None => value,

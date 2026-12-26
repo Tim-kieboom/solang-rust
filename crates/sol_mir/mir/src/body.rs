@@ -386,11 +386,21 @@ pub struct Body {
     parameters: Vec<LocalId>,
     /// the temporaries that hold the `&mut this` of a method while its arguments are evaluated
     two_phase: Vec<LocalId>,
+    /// where the result type is written
+    result_written: Option<Span>,
     /// where each argument of a call is written, by the block the call ends
     argument_spans: HashMap<BlockId, Vec<Span>>,
 }
 
 impl Body {
+    pub fn set_result_written(&mut self, span: Option<Span>) {
+        self.result_written = span;
+    }
+
+    pub fn result_written(&self) -> Option<Span> {
+        self.result_written
+    }
+
     pub fn set_argument_spans(&mut self, block: BlockId, spans: Vec<Span>) {
         self.argument_spans.insert(block, spans);
     }
@@ -469,6 +479,7 @@ impl Body {
             return_local,
             parameters: Vec::new(),
             two_phase: Vec::new(),
+            result_written: None,
             argument_spans: HashMap::new(),
         }
     }

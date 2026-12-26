@@ -341,3 +341,158 @@ fn a_fault_of_an_impl_marks_the_trait_or_the_member() {
         assert_eq!(marks(source), *expected, "{source}");
     }
 }
+
+#[test]
+fn a_use_after_a_move_shows_where_it_moved_and_why_it_was_not_copied() {
+    let shown = shown(&[(
+        "<crate>/src/lib.sol",
+        "f(s str) {\n    take(s)\n    take(s)\n}\ntake(s str) {}\n",
+    )]);
+
+    let expected = "\
+Error[UseAfterMove]: `s` was moved and is used again
+  at <crate>/src/lib.sol:3:10
+  2.│     take(s)
+    │          - `s` is moved here
+  3.│     take(s)
+    │          ^ used here
+  = note: `s` is moved, not copied: `str` is not `AutoCopy`
+";
+    assert_eq!(shown, [expected]);
+}
+
+#[test]
+fn a_move_in_a_loop_is_the_use_and_the_move() {
+    let shown = shown(&[(
+        "<crate>/src/lib.sol",
+        "f(s str) {\n    for {\n        take(s)\n    }\n}\ntake(s str) {}\n",
+    )]);
+
+    let expected = "\
+Error[UseAfterMove]: `s` was moved and is used again
+  at <crate>/src/lib.sol:3:14
+  3.│         take(s)
+    │              ^ moved here, in an earlier turn of the loop
+  = note: `s` is moved, not copied: `str` is not `AutoCopy`
+";
+    assert_eq!(shown, [expected]);
+}
+
+#[test]
+fn a_borrow_conflict_shows_the_borrow_and_its_later_use() {
+    let shown = shown(&[(
+        "<crate>/src/lib.sol",
+        "f() {\n    mut x := 1\n    r := &x\n    x = 2\n    y := *r\n}\n",
+    )]);
+
+    let expected = "\
+Error[BorrowConflict]: `x` is at odds with a borrow that is still in use: a `&mut` is alone, and what is borrowed is not changed
+  at <crate>/src/lib.sol:4:5
+  3.│     r := &x
+    │          -- borrowed here
+  4.│     x = 2
+    │     ^ changed here
+  5.│     y := *r
+    │          -- the borrow is used later here
+";
+    assert_eq!(shown, [expected]);
+}
+
+#[test]
+fn a_move_of_what_is_borrowed_shows_the_borrow_and_its_later_use() {
+    let shown = shown(&[(
+        "<crate>/src/lib.sol",
+        "f(s str) {\n    r := &s\n    take(s)\n    read(r)\n}\ntake(s str) {}\nread(s &str) {}\n",
+    )]);
+
+    let expected = "\
+Error[MoveWhileBorrowed]: `s` is moved while it is borrowed
+  at <crate>/src/lib.sol:3:10
+  2.│     r := &s
+    │          -- borrowed here
+  3.│     take(s)
+    │          ^ moved here
+  4.│     read(r)
+    │          - the borrow is used later here
+";
+    assert_eq!(shown, [expected]);
+}
+
+#[test]
+fn a_value_that_ends_while_borrowed_shows_the_borrow_and_the_end() {
+    let shown = shown(&[(
+        "<crate>/src/lib.sol",
+        "f() {\n    a := 1\n    mut r := &a\n    {\n        x := 2\n        r = &x\n    }\n    y := *r\n}\n",
+    )]);
+
+    let expected = "\
+Error[BorrowOutlivesValue]: `x` is referred to for longer than it lives
+  at <crate>/src/lib.sol:6:13
+  6.│         r = &x
+    │             ^^ borrowed here
+  7.│     }
+    │     - `x` ends here, while it is still borrowed
+  8.│     y := *r
+    │          -- the borrow is used later here
+";
+    assert_eq!(shown, [expected]);
+}
+
+#[test]
+fn a_returned_borrow_of_a_local_shows_the_return_type_and_the_end() {
+    let shown = shown(&[(
+        "<crate>/src/lib.sol",
+        "f(a &int) &int {\n    x := 1\n    return &x\n}\n",
+    )]);
+
+    let expected = "\
+Error[BorrowOutlivesValue]: `x` is referred to for longer than it lives
+  at <crate>/src/lib.sol:3:12
+  1.│ f(a &int) &int {
+    │           ---- the result is used after the function ends
+  3.│     return &x
+    │            ^^ borrowed here
+  4.│ }
+    │ - `x` ends here, while it is still borrowed
+";
+    assert_eq!(shown, [expected]);
+}
+
+#[test]
+fn a_lifetime_that_does_not_fit_shows_both_sides_of_the_signature() {
+    let shown = shown(&[(
+        "<crate>/src/lib.sol",
+        "f(a &'a int, b &'b int, c &'b int) &'a int => b\n",
+    )]);
+
+    let expected = "\
+Error[LifetimeMismatch]: the lifetimes do not fit: `b` is not said to live as long as is needed
+  at <crate>/src/lib.sol:1:47
+  1.│ f(a &'a int, b &'b int, c &'b int) &'a int => b
+    │              - what `b` borrows comes in here
+    │                                    ------- the result has to live as long as this says
+    │                                               ^ returned here
+";
+    assert_eq!(shown, [expected]);
+}
+
+#[test]
+fn a_borrow_left_behind_a_parameter_names_the_parameter() {
+    let shown = shown(&[(
+        "<crate>/src/lib.sol",
+        "f(out &mut &int) {\n    x := 1\n    *out = &x\n}\n",
+    )]);
+
+    let expected = "\
+Error[BorrowOutlivesValue]: `x` is referred to for longer than it lives
+  at <crate>/src/lib.sol:3:12
+  1.│ f(out &mut &int) {
+    │   --- what is behind `out` is used after the function ends
+  3.│     *out = &x
+    │     ---- it leaves the function here
+    │            ^^ borrowed here
+  4.│ }
+    │ - `x` ends here, while it is still borrowed
+";
+    assert_eq!(shown, [expected]);
+}

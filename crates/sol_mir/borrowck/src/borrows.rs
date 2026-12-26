@@ -7,11 +7,11 @@
 //! behind a `&mut`, can borrow from each argument. So a reference does not outlive what it refers to: not a
 //! local that ends, and what a parameter borrows goes only where the signature lets it.
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 
 use ast::{ArrayKind, Mutable};
 use collect::DefId;
-use faults::{FaultMode, Faultable};
+use faults::Faultable;
 use mir::{
     BlockId, Body, LocalId, Operand, Place, Projection, Rvalue, Statement, StatementKind,
     TerminatorKind, Unwind,
@@ -70,6 +70,8 @@ struct Loan {
     reserved_by: Option<usize>,
     /// set for what a parameter borrows of the caller's when the body starts
     origin: Option<(usize, Level)>,
+    /// where it is made: that of a parameter is its name
+    span: Span,
 }
 
 /// Whether a parameter's borrow is that of the reference it is, or of what is inside.
@@ -124,6 +126,8 @@ pub(crate) fn check<'a>(
         live: Live::new(),
         faults: Vec::new(),
         report: false,
+        at: (entry, 0),
+        filled: BTreeMap::new(),
     };
     let blocks: Vec<BlockId> = body.blocks().map(|(id, _)| id).collect();
     let live_in = walk.liveness(&blocks);
@@ -178,6 +182,10 @@ struct Walk<'a> {
     faults: Vec<MoveFault>,
     /// `false` while the fixed point is looked for
     report: bool,
+    /// the block and the statement that is being looked at, the count of them for the terminator
+    at: (BlockId, usize),
+    /// by loan: where it was last put into the result, or behind a reference
+    filled: BTreeMap<usize, Span>,
 }
 
 /// Whether a value of this type can hold a reference. A type parameter can, where `parameters` says so.
@@ -279,8 +287,10 @@ impl Walk<'_> {
                 }
                 _ => true,
             };
+            let span = self.body.local(*parameter).span;
             let mut origin = |level: Level, mutable: Mutable| {
                 self.loans.push(Loan {
+                    span,
                     path: Path {
                         local: referent,
                         parts: Vec::new(),
@@ -432,6 +442,7 @@ impl Walk<'_> {
         let live = self.live_before(id, live_in);
         let block = self.body.block(id);
         for (position, statement) in block.statements.iter().enumerate() {
+            self.at = (id, position);
             self.statement(
                 (id.index(), position),
                 statement,
@@ -443,6 +454,7 @@ impl Walk<'_> {
         let Some(terminator) = &block.terminator else {
             return Vec::new();
         };
+        self.at = (id, count);
         let (before, after) = (&live[count], &live[count + 1]);
         let span = terminator.span;
         let unwound = |unwind: Unwind, holds: &Holds| match unwind {
@@ -535,17 +547,193 @@ impl Walk<'_> {
 
     /// Faults when `local` ends while what borrows it is still used.
     fn ends(&mut self, local: usize, after: &Live, span: Span) {
-        let borrowed = self.holds.iter().any(|(holder, loans)| {
-            (after.contains(holder) || self.referents.contains_key(holder))
-                && loans.iter().any(|&loan| {
-                    let path = &self.loans[loan].path;
-                    path.local == local && !path.through_reference()
-                })
-        });
-        if borrowed {
-            let name = self.name_of(local);
-            self.fault(MoveFaultKind::BorrowOutlivesValue { name }, span);
+        if !self.report {
+            return;
         }
+        let borrowed = self.holds.iter().find_map(|(&holder, loans)| {
+            if !after.contains(&holder) && !self.referents.contains_key(&holder) {
+                return None;
+            }
+            let loan = loans.iter().find(|&&loan| {
+                let path = &self.loans[loan].path;
+                path.local == local && !path.through_reference()
+            })?;
+            Some((holder, *loan))
+        });
+        let Some((holder, loan)) = borrowed else {
+            return;
+        };
+        let sink = match self.referents.get(&holder) {
+            Some(&position) => Some(Sink::Argument(position)),
+            None => (holder == self.body.return_local().index()).then_some(Sink::Result),
+        };
+        let mut fault = self.outlived(loan, sink, span);
+        if sink.is_none()
+            && let Some(used) = self.next_use(holder, fault.span)
+        {
+            fault = fault.with_label(used, "the borrow is used later here");
+        }
+        self.report(fault);
+    }
+
+    /// `BorrowOutlivesValue` of `loan`, whose value ends at `end`, or with the body when it leaves it for
+    /// `sink`.
+    fn outlived(&self, loan: usize, sink: Option<Sink>, end: Span) -> MoveFault {
+        let Loan { path, span, .. } = &self.loans[loan];
+        let (local, borrowed) = (path.local, *span);
+        let name = self.name_of(local);
+        let ends = match &name {
+            Some(name) => format!("`{name}` ends here, while it is still borrowed"),
+            None => "the value ends here, while it is still borrowed".to_owned(),
+        };
+        let kind = MoveFaultKind::BorrowOutlivesValue { name };
+        let mut fault = MoveFault::new_error(kind, borrowed).with_primary("borrowed here");
+        let Some(sink) = sink else {
+            return fault.with_label(crate::closing(end), ends);
+        };
+        if let Some((asks, _)) = self.asked(sink) {
+            let kept = match sink {
+                Sink::Argument(position) => self.body.parameters().get(position),
+                Sink::Result | Sink::Static => None,
+            };
+            let kept = match kept.and_then(|&it| self.name_of(it.index())) {
+                Some(name) => format!("what is behind `{name}`"),
+                None => "the result".to_owned(),
+            };
+            fault = fault.with_label(asks, format!("{kept} is used after the function ends"));
+        }
+        let body = self.body.local(self.body.return_local()).span;
+        if body.start.line != body.end.line {
+            fault = fault.with_label(crate::closing(body), ends);
+        }
+        match self.filled.get(&loan) {
+            Some(&left) if !holds(left, borrowed) => {
+                fault.with_label(left, "it leaves the function here")
+            }
+            _ => fault,
+        }
+    }
+
+    /// Where the signature says how long what goes to `sink` has to live, and what it says there.
+    fn asked(&self, sink: Sink) -> Option<(Span, String)> {
+        match sink {
+            Sink::Result => {
+                let said = "the result has to live as long as this says".to_owned();
+                Some((self.body.result_written()?, said))
+            }
+            Sink::Argument(position) => {
+                let parameter = self.body.local(*self.body.parameters().get(position)?);
+                let name = parameter.name.as_ref()?.as_str();
+                let said = format!("what is put behind `{name}` has to live as long as it says");
+                Some((parameter.span, said))
+            }
+            Sink::Static => None,
+        }
+    }
+
+    /// `LifetimeMismatch` at `span`: the parameter at `position` does not let what it borrows go to `sink`.
+    fn mismatch(&self, position: usize, sink: Sink, span: Span) -> MoveFault {
+        let parameter = self.body.parameters().get(position);
+        let parameter = parameter.map(|&it| self.body.local(it));
+        let name: Option<Box<str>> = parameter
+            .and_then(|it| it.name.as_ref())
+            .map(|name| name.as_str().into());
+        let comes = parameter.zip(name.as_deref()).map(|(parameter, name)| {
+            let said = format!("what `{name}` borrows comes in here");
+            (parameter.span, said)
+        });
+        let kind = MoveFaultKind::LifetimeMismatch { name };
+        let mut fault = MoveFault::new_error(kind, span);
+        if let Some((from, said)) = comes {
+            fault = fault.with_label(from, said);
+        }
+        match self.asked(sink) {
+            Some((asks, said)) => fault.with_label(asks, said),
+            None => fault,
+        }
+    }
+
+    /// Where `holder` is used next after what is being looked at, on the way that gets there first; what it
+    /// is given anew does not count. A use at `fault` itself is no later one.
+    fn next_use(&self, holder: usize, fault: Span) -> Option<Span> {
+        let (block, from) = self.at;
+        let mut waiting = VecDeque::from([(block, from)]);
+        let mut seen = BTreeSet::new();
+        while let Some((id, from)) = waiting.pop_front() {
+            let block = self.body.block(id);
+            let mut killed = false;
+            for statement in block.statements.iter().skip(from) {
+                if reads(statement, holder) && statement.span != fault {
+                    return Some(statement.span);
+                }
+                if overwrites(statement, holder) {
+                    killed = true;
+                    break;
+                }
+            }
+            let Some(terminator) = block.terminator.as_ref().filter(|_| !killed) else {
+                continue;
+            };
+            let holds = |operand: &Operand| {
+                matches!(operand, Operand::Copy(place) | Operand::Move(place)
+                    if place.local.index() == holder)
+            };
+            let mut next = Vec::new();
+            match &terminator.kind {
+                TerminatorKind::Goto(target) => next.push(*target),
+                TerminatorKind::Switch {
+                    value,
+                    cases,
+                    otherwise,
+                    ..
+                } => {
+                    if holds(value) && terminator.span != fault {
+                        return Some(terminator.span);
+                    }
+                    next.extend(cases.iter().map(|case| case.target).chain([*otherwise]));
+                }
+                TerminatorKind::Call {
+                    arguments,
+                    destination,
+                    target,
+                    ..
+                } => {
+                    let used = arguments.iter().enumerate().find_map(|(position, it)| {
+                        let span = self.body.argument_span(id, position);
+                        let span = span.unwrap_or(terminator.span);
+                        (holds(it) && span != fault).then_some(span)
+                    });
+                    if used.is_some() {
+                        return used;
+                    }
+                    let anew = destination.projections.is_empty();
+                    if !(anew && destination.local.index() == holder) {
+                        next.extend(*target);
+                    }
+                }
+                TerminatorKind::Assert {
+                    condition, target, ..
+                } => {
+                    if holds(condition) && terminator.span != fault {
+                        return Some(terminator.span);
+                    }
+                    next.push(*target);
+                }
+                TerminatorKind::Drop { place, target, .. } => {
+                    if place.local.index() == holder {
+                        return Some(crate::closing(terminator.span));
+                    }
+                    next.push(*target);
+                }
+                TerminatorKind::Return | TerminatorKind::Resume | TerminatorKind::Unreachable => (),
+            }
+            for target in next {
+                if seen.insert(target.index()) {
+                    waiting.push_back((target, 0));
+                }
+            }
+        }
+        None
     }
 
     /// What the source calls the local at `local`; temporaries have no name.
@@ -569,19 +757,20 @@ impl Walk<'_> {
     fn leaves(&mut self, loans: &BTreeSet<usize>, sink: Sink, span: Span) {
         for &loan in loans {
             let Loan { path, origin, .. } = &self.loans[loan];
-            match *origin {
-                Some((position, _)) if sink == Sink::Argument(position) => (),
+            let fault = match *origin {
+                Some((position, _)) if sink == Sink::Argument(position) => continue,
                 Some(origin) if !self.may_reach(origin, sink) => {
-                    let name = self.name_of(path.local);
-                    self.fault(MoveFaultKind::LifetimeMismatch { name }, span);
+                    let at = self.filled.get(&loan).copied().unwrap_or(span);
+                    let said = match sink {
+                        Sink::Result => "returned here",
+                        _ => "put there here",
+                    };
+                    self.mismatch(origin.0, sink, at).with_primary(said)
                 }
-                Some(_) => (),
-                None if !path.through_reference() => {
-                    let name = self.name_of(path.local);
-                    self.fault(MoveFaultKind::BorrowOutlivesValue { name }, span);
-                }
-                None => (),
-            }
+                None if !path.through_reference() => self.outlived(loan, Some(sink), span),
+                Some(_) | None => continue,
+            };
+            self.report(fault);
         }
     }
 
@@ -641,6 +830,7 @@ impl Walk<'_> {
                 mutable,
                 reserved_by: two_phase.then(|| destination.local.index()),
                 origin: None,
+                span,
             });
             self.loans.len() - 1
         });
@@ -859,19 +1049,27 @@ impl Walk<'_> {
         };
         let loans = self.flowing(borrowing, arguments, Sink::Static);
         for loan in loans {
-            let Loan { path, origin, .. } = &self.loans[loan];
-            match *origin {
-                Some(origin) if !self.may_reach(origin, Sink::Static) => {
-                    let name = self.name_of(path.local);
-                    self.fault(MoveFaultKind::LifetimeMismatch { name }, span);
-                }
-                Some(_) => (),
+            let Loan {
+                path,
+                origin,
+                span: borrowed,
+                ..
+            } = &self.loans[loan];
+            let needs = "this needs it for the whole program";
+            let fault = match *origin {
+                Some(origin) if !self.may_reach(origin, Sink::Static) => self
+                    .mismatch(origin.0, Sink::Static, span)
+                    .with_primary(needs),
                 None if !path.through_reference() => {
                     let name = self.name_of(path.local);
-                    self.fault(MoveFaultKind::BorrowOutlivesValue { name }, span);
+                    let kind = MoveFaultKind::BorrowOutlivesValue { name };
+                    MoveFault::new_error(kind, *borrowed)
+                        .with_primary("borrowed here")
+                        .with_label(span, needs)
                 }
-                None => (),
-            }
+                Some(_) | None => continue,
+            };
+            self.report(fault);
         }
     }
 
@@ -912,6 +1110,9 @@ impl Walk<'_> {
         let path = Path::of(place);
         self.access(&path, Access::Write, &BTreeSet::new(), span);
         let local = path.local;
+        if local == self.body.return_local().index() || path.through_reference() {
+            self.filled.extend(loans.iter().map(|&loan| (loan, span)));
+        }
         if path.parts.is_empty() {
             // what was borrowed through the local is another thing from here on
             self.forget(local, true);
@@ -938,55 +1139,119 @@ impl Walk<'_> {
         if !self.report {
             return;
         }
-        let at_odds = self.holds.iter().any(|(holder, loans)| {
-            self.live.contains(holder)
-                && loans.difference(own).any(|&number| {
-                    let loan = &self.loans[number];
-                    if !loan.path.overlaps(path) {
-                        return false;
+        let at_odds = self.holds.iter().find_map(|(&holder, loans)| {
+            if !self.live.contains(&holder) {
+                return None;
+            }
+            let found = loans.difference(own).find(|&&number| {
+                let loan = &self.loans[number];
+                if !loan.path.overlaps(path) {
+                    return false;
+                }
+                let reserved = loan.reserved_by.is_some_and(|temporary| {
+                    self.holds
+                        .iter()
+                        .filter(|(other, held)| held.contains(&number) && self.live.contains(other))
+                        .all(|(&other, _)| other == temporary)
+                });
+                match access {
+                    Access::Read => loan.mutable.is_mut() && !reserved,
+                    Access::Write => {
+                        let behind = loan.path.parts.get(path.parts.len()..);
+                        !behind.is_some_and(|rest| rest.contains(&Part::Dereference))
                     }
-                    let reserved = loan.reserved_by.is_some_and(|temporary| {
-                        self.holds
-                            .iter()
-                            .filter(|(other, held)| {
-                                held.contains(&number) && self.live.contains(other)
-                            })
-                            .all(|(&other, _)| other == temporary)
-                    });
-                    match access {
-                        Access::Read => loan.mutable.is_mut() && !reserved,
-                        Access::Write => {
-                            let behind = loan.path.parts.get(path.parts.len()..);
-                            !behind.is_some_and(|rest| rest.contains(&Part::Dereference))
-                        }
-                        Access::Borrow | Access::Move => true,
-                    }
-                })
+                    Access::Borrow | Access::Move => true,
+                }
+            });
+            Some((holder, *found?))
         });
-        if !at_odds {
+        let Some((holder, number)) = at_odds else {
             return;
-        }
+        };
         let name = self.name_of(path.local);
         let kind = match access {
             Access::Move => MoveFaultKind::MoveWhileBorrowed { name },
             _ => MoveFaultKind::BorrowConflict { name },
         };
-        self.fault(kind, span);
+        let done = match access {
+            Access::Read => "used here",
+            Access::Write => "changed here",
+            Access::Borrow => "borrowed mutably here",
+            Access::Move => "moved here",
+        };
+        let fault = MoveFault::new_error(kind, span).with_primary(done);
+        let fault = self.story(fault, holder, number);
+        self.report(fault);
     }
 
-    fn fault(&mut self, kind: MoveFaultKind, span: Span) {
+    /// `fault` with where the borrow `number` starts and where `holder` uses it later.
+    fn story(&self, mut fault: MoveFault, holder: usize, number: usize) -> MoveFault {
+        let loan = &self.loans[number];
+        let borrowed = match (loan.origin, loan.mutable.is_mut()) {
+            (Some(_), _) => "borrowed by the caller, through this parameter",
+            _ if loan.span == fault.span => "borrowed here, in an earlier turn of the loop",
+            (None, true) => "borrowed mutably here",
+            (None, false) => "borrowed here",
+        };
+        fault = fault.with_label(loan.span, borrowed);
+        match self.next_use(holder, fault.span) {
+            Some(used) => fault.with_label(used, "the borrow is used later here"),
+            None => fault,
+        }
+    }
+
+    /// Keeps `fault`, unless there is one on its line: one mistake can be read in steps.
+    fn report(&mut self, fault: MoveFault) {
         if !self.report {
             return;
         }
-        // one mistake can be read in steps
+        let at = fault.span;
         if !self
             .faults
             .iter()
-            .any(|fault| fault.span.start.line == span.start.line && fault.span.path == span.path)
+            .any(|other| other.span.start.line == at.start.line && other.span.path == at.path)
         {
-            self.faults
-                .push(MoveFault::new_fault(kind, span, FaultMode::Error));
+            self.faults.push(fault);
         }
+    }
+}
+
+/// Whether `outer` is around `inner`, or is it.
+fn holds(outer: Span, inner: Span) -> bool {
+    let at = |line: utils::span::SpanLine| (line.line, line.offset);
+    outer.path == inner.path && at(outer.start) <= at(inner.start) && at(inner.end) <= at(outer.end)
+}
+
+/// Whether `statement` uses what `local` holds.
+fn reads(statement: &Statement, local: usize) -> bool {
+    let mut found = false;
+    match &statement.kind {
+        StatementKind::Assign { place, value } => {
+            for_each_operand(value, |it| {
+                found |= matches!(it, Operand::Copy(place) | Operand::Move(place)
+                    if place.local.index() == local);
+            });
+            if let Rvalue::Reference { place, .. } | Rvalue::Tag(place) = value {
+                found |= place.local.index() == local;
+            }
+            // writing into a part of it, or through it, needs it
+            found |= !place.projections.is_empty() && place.local.index() == local;
+        }
+        StatementKind::Forget(Operand::Copy(place) | Operand::Move(place)) => {
+            found = place.local.index() == local;
+        }
+        _ => (),
+    }
+    found
+}
+
+fn overwrites(statement: &Statement, local: usize) -> bool {
+    match &statement.kind {
+        StatementKind::Assign { place, .. } => {
+            place.projections.is_empty() && place.local.index() == local
+        }
+        StatementKind::StorageLive(it) | StatementKind::StorageDead(it) => it.index() == local,
+        StatementKind::Forget(_) => false,
     }
 }
 
