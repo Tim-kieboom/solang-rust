@@ -967,3 +967,21 @@ fn a_write_past_the_end_of_a_literal_is_out_of_bounds() {
         Err(RunError::OutOfBounds),
     );
 }
+
+#[test]
+fn what_cannot_be_typed_of_another_crates_alias_is_a_fault_where_it_is_named() {
+    // the declaration is on line 1 of `std`, the use on line 2 of the app
+    for app in ["\ng(x Odd) {}", "\ng() { x Odd := 1 }"] {
+        let (compiler, _) =
+            with_standard(Target::default(), "pub type Odd := Fn(int) int", "Odd", app);
+        let faults: Vec<_> = compiler
+            .faults()
+            .iter()
+            .map(|fault| match fault {
+                CompileFault::Type(fault) => (fault.kind().tag(), fault.span().start.line),
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(faults, [(TypeFaultTag::NotYetSupported, 2)], "{app}");
+    }
+}

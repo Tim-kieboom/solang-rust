@@ -312,8 +312,9 @@ where
         if alias.alias == AliasKind::Alias {
             self.aliases.insert(def, AliasState::Resolving);
         }
+        let reported = self.faults.len();
         let generic = !alias.generics.parameters.is_empty();
-        let target = if generic && alias.alias == AliasKind::Alias {
+        let mut target = if generic && alias.alias == AliasKind::Alias {
             self.unsupported_type("a generic type", item.span)
         } else if alias.view == ViewKind::View {
             self.unsupported_type("a view type", item.span)
@@ -325,6 +326,11 @@ where
             let scope = vec![(def, names_of(&alias.generics))];
             self.with_parameters(scope, |checker| checker.lower_type(&alias.r#type, None))
         };
+        // what cannot be typed of another crate's alias is said where this crate names it
+        if def.krate() != self.thir.krate() && self.faults.len() > reported {
+            self.faults.truncate(reported);
+            target = self.unsupported_type("a type of another crate like this one", asked_at);
+        }
         self.aliases.insert(def, AliasState::Done(target));
         target
     }
