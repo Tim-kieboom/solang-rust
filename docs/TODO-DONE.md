@@ -4,6 +4,9 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### Local items
+- 2026-12-26 `ed8d24d` Lowering: generic nested functions; types, traits and impls inside a body are left to a design question
+
 ### Code review 2
 - 2026-12-26 `ddd0ca7` The tests it lists as missing; `MIN / -1` stays `Overflow`, as GRAMMAR names it, so M4 is left to whoever builds a
   release profile: that check is kept there
