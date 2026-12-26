@@ -6,8 +6,9 @@ use crate::support::recover_statement;
 use ast::{
     AliasKind, EnumDeclaration, EnumVariant, GenericType, GenericTypeKind, Invariant,
     InvariantKind, Law, LifetimeParameter, PayloadItem, Spanned, StatementId, StatementKind,
-    StructDeclaration, StructField, TraitAssociatedType, TraitDeclaration, TraitMethod, TupleField,
-    TypeAliasDeclaration, TypeNode, TypeNodeKind, VariantKind, ViewKind, Visibility,
+    StatementTag, StructDeclaration, StructField, TraitAssociatedType, TraitDeclaration,
+    TraitMethod, TupleField, TypeAliasDeclaration, TypeModifier, TypeNode, TypeNodeKind,
+    VariantKind, ViewKind, Visibility,
 };
 use std::sync::Arc;
 
@@ -18,9 +19,9 @@ use utils::{
 };
 
 use crate::{
-    Abort, AbortResult, FaultKind, Place, Progress, Scope, StatementHost, expect_ident,
-    expect_symbol, expression, fault_at, fault_here, finish_statement, function_modifier,
-    generics_definition,
+    Abort, AbortResult, FaultCursor, FaultKind, Place, Progress, Scope, StatementHost,
+    expect_ident, expect_symbol, expression, fault_at, fault_here, finish_statement,
+    function_modifier, generics_definition,
     item::function::{
         associated_constant, at_associated_constant, function_safety, parameter, signature_rest,
         span_since,
@@ -158,6 +159,7 @@ fn struct_in<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
 ) -> AbortResult {
     let start = parser.cursor().span();
     let visibility = visibility(parser.cursor())?;
+    modifiers(parser.cursor(), StatementTag::Struct);
     let semantics = semantics_word(parser);
     parser.cursor().bump_keyword(Keyword::Struct);
     let name = expect_ident(parser.cursor())?;
@@ -236,6 +238,7 @@ fn enum_in<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
 ) -> AbortResult {
     let start = parser.cursor().span();
     let visibility = visibility(parser.cursor())?;
+    modifiers(parser.cursor(), StatementTag::Enum);
     let semantics = semantics_word(parser);
     parser.cursor().bump_keyword(Keyword::Enum);
     let name = expect_ident(parser.cursor())?;
@@ -486,6 +489,7 @@ fn type_in<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
 ) -> AbortResult {
     let start = parser.cursor().span();
     let visibility = visibility(parser.cursor())?;
+    modifiers(parser.cursor(), StatementTag::TypeAlias);
     parser.cursor().bump_keyword(Keyword::Type);
     let name = expect_ident(parser.cursor())?;
     let generics = own_generics(parser, member_of)?;
@@ -530,6 +534,7 @@ pub(crate) fn trait_declaration<'source, 'sinks, P: StatementHost<'source, 'sink
 ) -> AbortResult {
     let start = parser.cursor().span();
     let visibility = visibility(parser.cursor())?;
+    modifiers(parser.cursor(), StatementTag::Trait);
     parser.cursor().bump_keyword(Keyword::Trait);
     let name = expect_ident(parser.cursor())?;
     let receiver = TypeNodeKind::Custom(name.str.clone()).at(name.span);
@@ -750,4 +755,26 @@ fn law<'source, 'sinks, P: StatementHost<'source, 'sinks>>(parser: &mut P) -> Ab
         parameters: Arr::from_vec(parameters),
         body,
     })
+}
+
+/// The words of a function in front of a declaration, which takes none: each is a fault, and the declaration
+/// is read without it.
+pub(crate) fn modifiers(cursor: &mut FaultCursor, tag: StatementTag) {
+    loop {
+        let kind = match cursor.kind() {
+            TokenKind::Keyword(Keyword::Mut) => FaultKind::ModifierInvalidInStatement {
+                modifier: TypeModifier::Mut,
+                tag,
+            },
+            TokenKind::Keyword(Keyword::Const) => FaultKind::ModifierInvalidInStatement {
+                modifier: TypeModifier::Comptime,
+                tag,
+            },
+            TokenKind::Keyword(Keyword::Unsafe) => FaultKind::InvalidSymbolHere("unsafe".into()),
+            TokenKind::Keyword(Keyword::Async) => FaultKind::InvalidSymbolHere("async".into()),
+            _ => return,
+        };
+        let _ = fault_here(cursor, kind);
+        cursor.bump();
+    }
 }

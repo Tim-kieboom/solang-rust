@@ -4,13 +4,13 @@
 //! `import crate.a{this, f, package.{name}}` gives `crate.a` with items `this, f` and `crate.a.package` with item
 //! `name`.
 
-use ast::{Import, ImportItem, ImportRoot, ImportTarget, Visibility};
+use ast::{Import, ImportItem, ImportRoot, ImportTarget, StatementTag, Visibility};
 use tokenizer::token::{Ident, TokenKind, keyword::Keyword, symbol::Symbol};
 use utils::{collections::array::Arr, span::Span};
 
 use crate::{
     AbortResult, FaultKind, HasCursor, Progress, expect_ident, expected, fault_at, fault_here,
-    finish_statement, list, visibility,
+    finish_statement, item::declaration::modifiers, list, visibility,
 };
 
 const AS: TokenKind = TokenKind::Keyword(Keyword::As);
@@ -23,6 +23,7 @@ pub(crate) fn import<'source, 'sinks, P: HasCursor<'source, 'sinks>>(
     imports: &mut Vec<Import>,
 ) -> AbortResult {
     let visibility = visibility(parser.cursor())?;
+    modifiers(parser.cursor(), StatementTag::Import);
     let first_new = imports.len();
     parser.cursor().bump_keyword(Keyword::Import);
 

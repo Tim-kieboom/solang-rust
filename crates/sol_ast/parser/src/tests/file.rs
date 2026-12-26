@@ -1133,3 +1133,31 @@ fn a_method_head_may_start_at_a_root() {
         assert_eq!(ok(&code), code, "{source}");
     }
 }
+
+#[test]
+fn a_modifier_on_a_declaration_is_a_fault_and_the_declaration_still_parses() {
+    let declarations = [
+        "struct P(x int)",
+        "enum E (A, B)",
+        "trait T {}",
+        "type A := int",
+        "import std.fmt",
+        "extern \"C\" ( unsafe f() )",
+        "P::{}",
+    ];
+    for declaration in declarations {
+        for modifier in ["mut", "const", "unsafe", "async", "pub mut"] {
+            // never a panic, always a fault, and what follows is still read
+            let source = format!("{modifier} {declaration}\nnext() {{}}");
+            let parsed = parse(&source);
+            assert!(!parsed.faults.is_empty(), "{source}");
+            assert!(parsed.code.contains("next()"), "{source}\n{}", parsed.code);
+
+            parse(&format!("f() {{ {modifier} {declaration} }}"));
+        }
+    }
+
+    let parsed = parse("mut struct P(x int)");
+    assert_eq!(parsed.faults, [FaultTag::ModifierInvalidInStatement]);
+    assert_eq!(parsed.items, 1, "{}", parsed.code);
+}
