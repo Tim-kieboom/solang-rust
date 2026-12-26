@@ -140,7 +140,8 @@ impl DefMapBuilder {
             namespace: None,
             first,
         };
-        self.faults.push(CollectFault::new_error(kind, span));
+        let fault = CollectFault::new_error(kind, span).with_label(first, FIRST_DEFINED);
+        self.faults.push(fault);
     }
 
     /// The type `block` declares under `name`, see [`DefMap::local`].
@@ -362,6 +363,9 @@ fn package_names(folder: &Path) -> Vec<SharedStr> {
 
 const NAMESPACES: [Namespace; 2] = [Namespace::Type, Namespace::Value];
 
+/// What is said at the earlier of two definitions of one name.
+const FIRST_DEFINED: &str = "first defined here";
+
 fn duplicate_items(map: &DefMap) -> Vec<CollectFault> {
     let mut faults = vec![];
 
@@ -377,14 +381,13 @@ fn duplicate_items(map: &DefMap) -> Vec<CollectFault> {
                 let later = &map.definitions[id.index as usize];
                 // one package is one namespace: every file sees every item (no modifier is the package)
                 let first = &map.definitions[ids[0].index as usize];
-                faults.push(CollectFault::new_error(
-                    CollectFaultKind::DuplicateItem {
-                        name: later.name.to_string().into_boxed_str(),
-                        namespace: Some(namespace),
-                        first: first.span,
-                    },
-                    later.span,
-                ));
+                let kind = CollectFaultKind::DuplicateItem {
+                    name: later.name.to_string().into_boxed_str(),
+                    namespace: Some(namespace),
+                    first: first.span,
+                };
+                let fault = CollectFault::new_error(kind, later.span);
+                faults.push(fault.with_label(first.span, FIRST_DEFINED));
             }
         }
     }
@@ -411,14 +414,13 @@ fn duplicate_members(map: &DefMap) -> Vec<CollectFault> {
             let Some(first) = first_of.insert((is_field, &member.name), member) else {
                 continue;
             };
-            faults.push(CollectFault::new_error(
-                CollectFaultKind::DuplicateItem {
-                    name: member.name.to_string().into_boxed_str(),
-                    namespace: None,
-                    first: first.span,
-                },
-                member.span,
-            ));
+            let kind = CollectFaultKind::DuplicateItem {
+                name: member.name.to_string().into_boxed_str(),
+                namespace: None,
+                first: first.span,
+            };
+            let fault = CollectFault::new_error(kind, member.span);
+            faults.push(fault.with_label(first.span, FIRST_DEFINED));
             // the first one stays the one the later ones are compared with
             first_of.insert((is_field, &member.name), first);
         }

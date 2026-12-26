@@ -128,7 +128,8 @@ impl<'crates> Resolver<'crates> {
                             name: definition.name().to_string().into_boxed_str(),
                             first: Box::new(first.span()),
                         };
-                        faults.push(ResolveFault::new_error(kind, definition.span()).into());
+                        let fault = ResolveFault::new_error(kind, definition.span());
+                        faults.push(fault.with_label(first.span(), "first defined here").into());
                         continue;
                     }
                     if let Some((standard_map, standard_attached)) = standard {

@@ -26,7 +26,7 @@ impl Display for ClashingDeclaration {
 define_tagged_enum! {
     #[derive(Debug, Clone, Error)]
     pub enum CollectFaultKind => CollectFaultTag {
-        #[error("the {} `{name}` is defined twice{} (first at {first})", what(*namespace), scope(*namespace))]
+        #[error("the {} `{name}` is defined twice{}", what(*namespace), scope(*namespace))]
         DuplicateItem {
             name: Box<str>,
             /// `None` for a member (a field, a variant, a method, ..): it has no namespace, its owner is the scope.
