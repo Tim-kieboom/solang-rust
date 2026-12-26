@@ -5,7 +5,7 @@ use ast::CrateId;
 use faults::Faultable;
 use interpreter::{Program, RunError, Value};
 use lowering::LowerFaultTag;
-use mir::AssertKind::{DivideByZero, Overflow, ShiftOverflow};
+use mir::AssertKind::{DivideByZero, DivideOverflow, Overflow, ShiftOverflow};
 use thir::Item;
 use typeck::TypeFaultTag;
 
@@ -120,8 +120,8 @@ fn a_result_outside_the_type_panics() {
     panics("f() i8 => 100i8 * 2i8", Overflow);
     panics("f() i64 => 2i64 ** 63i64", Overflow);
     panics("f() i8 {\n    low := -128i8\n    -low\n}", Overflow);
-    panics("f() i8 => -128i8 / -1i8", Overflow);
-    panics("f() i8 => -128i8 % -1i8", Overflow);
+    panics("f() i8 => -128i8 / -1i8", DivideOverflow);
+    panics("f() i8 => -128i8 % -1i8", DivideOverflow);
     panics(
         "f() i128 {\n    low := -170141183460469231731687303715884105728i128\n    low - 1i128\n}",
         Overflow,
@@ -955,5 +955,16 @@ fn a_literal_of_another_crates_struct_takes_its_field_defaults() {
         "Cfg",
         "f() int {\n    c := Cfg(b: 1, ..)\n    c.a * 100 + c.b * 10 + c.c\n}",
         314,
+    );
+}
+
+#[test]
+fn a_write_past_the_end_of_a_literal_is_out_of_bounds() {
+    // the literals are stored one after the other: what follows one is not part of it
+    assert_run(
+        "import std.ffi.{CInt, CSize, CSSize}\nimport std.ptr.Ptr\n\
+         extern \"C\" (\n    write(fd CInt, buffer Ptr<u8>, length CSize) CSSize\n)\n\
+         f() int {\n    a := \"ab\"\n    b := \"cd\"\n    _ := write(1, Ptr<u8>.(a), CSize.(3))\n    0\n}",
+        Err(RunError::OutOfBounds),
     );
 }

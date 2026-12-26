@@ -73,7 +73,7 @@ fn a_signed_division_is_checked_for_zero_and_overflow() {
     }
     'bb2: {
         _6 = overflows(_3 / _2)
-        assert(!_6, Overflow) -> bb3
+        assert(!_6, DivideOverflow) -> bb3
     }
     'bb3: {
         _0 = _3 / _2

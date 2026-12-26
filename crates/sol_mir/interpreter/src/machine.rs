@@ -35,7 +35,7 @@ pub(crate) struct Machine<'a, 'o> {
     errors: &'o mut dyn Write,
     memory: Vec<u8>,
     /// the bytes of the string literals that were read, which no call takes with it
-    statics: Vec<u8>,
+    statics: Statics,
     heap: Heap,
     /// where in `statics` each literal is, so that one read in a loop is stored once
     literals: HashMap<Box<str>, u64>,
@@ -86,7 +86,7 @@ impl<'a, 'o> Machine<'a, 'o> {
             errors,
             memory: vec![0; NULL_BYTES as usize],
             heap: Heap::default(),
-            statics: Vec::new(),
+            statics: Statics::default(),
             literals: HashMap::new(),
             frames: Vec::new(),
             panicking: None,
@@ -608,11 +608,11 @@ impl<'a, 'o> Machine<'a, 'o> {
         if let Some(address) = self.literals.get(text) {
             return Ok(*address);
         }
-        if (self.statics.len() + text.len()) as u64 > MAX_MEMORY {
+        if (self.statics.bytes.len() + text.len()) as u64 > MAX_MEMORY {
             return Err(RunError::NotSupported("this much text"));
         }
-        let address = STATICS + self.statics.len() as u64;
-        self.statics.extend_from_slice(text.as_bytes());
+        let address = STATICS + self.statics.bytes.len() as u64;
+        self.statics.push(text);
         self.literals.insert(text.into(), address);
         Ok(address)
     }
@@ -847,10 +847,36 @@ impl<'a, 'o> Machine<'a, 'o> {
     }
 }
 
+/// The bytes of the string literals, one after the other.
+#[derive(Default)]
+pub(crate) struct Statics {
+    bytes: Vec<u8>,
+    /// where each literal ends, in order
+    ends: Vec<usize>,
+}
+
+impl Statics {
+    fn push(&mut self, text: &str) {
+        self.bytes.extend_from_slice(text.as_bytes());
+        self.ends.push(self.bytes.len());
+    }
+
+    /// The bytes of `range`, which stays inside the literal it starts in.
+    fn get(&self, range: std::ops::Range<usize>) -> Option<&[u8]> {
+        // nothing is read of an empty text, wherever it is
+        if range.is_empty() {
+            return Some(&[]);
+        }
+        let literal = self.ends.partition_point(|end| *end <= range.start);
+        let end = *self.ends.get(literal)?;
+        (range.end <= end).then(|| &self.bytes[range])
+    }
+}
+
 /// The `length` bytes at `address`, which is in the stack, among the literals or on the heap.
 pub(crate) fn bytes_at<'m>(
     stack: &'m [u8],
-    statics: &'m [u8],
+    statics: &'m Statics,
     heap: &'m Heap,
     address: u64,
     length: u64,
@@ -861,17 +887,18 @@ pub(crate) fn bytes_at<'m>(
     if address < NULL_BYTES && length > 0 {
         return Err(RunError::OutOfBounds);
     }
-    let (memory, start) = match address.checked_sub(STATICS) {
-        Some(start) => (statics, start),
-        None => (stack, address),
+    let range = |start: u64| {
+        let start = usize::try_from(start).ok()?;
+        Some(start..start.checked_add(usize::try_from(length).ok()?)?)
     };
-    let range = usize::try_from(start)
-        .ok()
-        .zip(usize::try_from(length).ok())
-        .and_then(|(start, length)| Some(start..start.checked_add(length)?));
+    if let Some(start) = address.checked_sub(STATICS) {
+        return range(start)
+            .and_then(|range| statics.get(range))
+            .ok_or(RunError::OutOfBounds);
+    }
     // nothing checks borrows yet, so a reference can outlive what it points at
-    range
-        .and_then(|range| memory.get(range))
+    range(address)
+        .and_then(|range| stack.get(range))
         .ok_or(RunError::NotSupported("a reference to memory that is gone"))
 }
 

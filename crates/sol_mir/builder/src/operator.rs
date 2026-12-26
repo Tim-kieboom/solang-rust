@@ -86,7 +86,7 @@ impl Builder<'_> {
                 }
                 // `MIN / -1`
                 if numeric == Numeric::Signed {
-                    self.check_overflow(operator, &left, &right, AssertKind::Overflow, span);
+                    self.check_overflow(operator, &left, &right, AssertKind::DivideOverflow, span);
                 }
             }
             Operator::ShiftLeft | Operator::ShiftRight => {

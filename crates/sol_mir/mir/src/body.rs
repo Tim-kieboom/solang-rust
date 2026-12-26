@@ -263,6 +263,8 @@ pub enum Unwind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AssertKind {
     Overflow,
+    /// `MIN / -1` and `MIN % -1`, which panic in every build
+    DivideOverflow,
     DivideByZero,
     ShiftOverflow,
 }

@@ -5,7 +5,11 @@ use std::io::Write;
 
 use vocab::InternalType;
 
-use crate::{RunError, Value, heap::Heap, machine::bytes_at};
+use crate::{
+    RunError, Value,
+    heap::Heap,
+    machine::{Statics, bytes_at},
+};
 
 /// What a parameter of a host function holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -19,7 +23,7 @@ pub(crate) enum Kind {
 /// What a host function reaches outside its arguments.
 pub(crate) struct World<'w> {
     pub(crate) stack: &'w [u8],
-    pub(crate) statics: &'w [u8],
+    pub(crate) statics: &'w Statics,
     pub(crate) heap: &'w mut Heap,
     /// where the standard output of the program goes
     pub(crate) output: &'w mut dyn Write,
