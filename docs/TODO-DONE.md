@@ -4,6 +4,10 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### Slice 4: compile time
+- 2026-12-27 `8d7c5d4` 1. Package constants with a literal value are typed, lowered and run, also from another package, and
+  assigning one is `AssignToConst`. A use runs the constant's body; a `Static` type with one address is not built.
+
 ### Clearer faults
 - 2026-12-26 `d22a08b` A fault about a function marks its signature, not its block. A method block of an unknown type
   gives one `UnresolvedType`, at the type name.

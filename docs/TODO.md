@@ -235,9 +235,8 @@ Error[BorrowConflict] at src/main.sol:4:5 - 15:
 
 How it works is in the pipeline plan (the DECIDED points on templates, inference and `const` expansion); what the language says is
 GRAMMAR 2.5, 5.13, 5.14 and 5.29. One commit per step, each usable on its own. Today a `const` in a body works, a package constant
-cannot be used (`NotYetSupported`), and `[N]T` and `const if` do not parse.
+only with a literal value, and `[N]T` and `const if` do not parse.
 
-- [ ] **1. Package constants with a literal value:** typed, in the MIR and run, also from another package (`pub const`).
 - [ ] **2. Const evaluation on the interpreter:** a value that is an expression (operators, other constants, calls of `const`
   functions). `ConstCycle`, `ConstFuelExhausted` (with `#![constFuel(n)]`), `ConstDepth`, `ConstPanic`, `ConstOverflow`,
   `ConstDivideByZero`; a non-`const` or `extern` call in a `const` context is a fault (GRAMMAR names none: a design question).
