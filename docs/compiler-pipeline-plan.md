@@ -231,7 +231,7 @@ Grill-me on resolve and the HIR, after the syntax session added path roots (GRAM
 - **Signature and bodies are separate.** `typeOf(def)` never forces a body. Default argument values, field defaults, `const`
   initializers, array lengths, enum discriminants and closures are bodies of their own. Their key is `BodyId { owner: DefId, index }`,
   allocated while lowering the owner (deterministic per owner); collect is unchanged. Nested items in a body get `(owner, index)` too.
-- **Nested function items** hoist per block, may not read enclosing locals (`LocalFromOuterFunction`, reported by resolve, hint:
+- **Items in a body** (functions, structs, enums, type declarations, imports; GRAMMAR 4.5) hoist per block; functions may not read enclosing locals (`LocalFromOuterFunction`, reported by resolve, hint:
   use a closure).
 - **Names.**
   - A local, parameter or `for`/`is` binding may not reuse the name of a visible function or constant of the package or of an

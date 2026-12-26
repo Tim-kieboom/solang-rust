@@ -171,10 +171,10 @@ A file may start with inner attributes `#![name]` / `#![name(args)]` that apply 
 An import path names folders, never files (`crate.net.{Tcp}` is the folder `src/net/`); files of one folder never import each other.
 **Visibility has three levels:** no modifier = **the package** (every file of the folder), `pub(crate)` = the whole crate, `pub` = everyone.
 There is no file level: how a package is split into files never changes what is visible, so splitting or merging files never needs a modifier changed.
-Two items with the same name in one package are a fault (`DuplicateItem`); there is no overloading. A helper that only one function needs can be a nested function (4.5).
+Two items with the same name in one package are a fault (`DuplicateItem`); there is no overloading. A helper or type that only one function needs can be declared in its body (4.5), and a type that belongs to another type can be its member (2.11).
 The same holds for **members**, per owner (O147): two fields, two variants or two trait items of one name are `DuplicateItem`, and so are two methods of one name on one type,
 also when they sit in different method blocks or files. A variant and a method of one name on one enum are `DuplicateItem` too (`E.A` could be either); a field and a method are `FieldMethodClash` (5.26).
-Imports are not items: an import without `pub`/`pub(crate)` binds its names in the importing file only (2.1).
+Imports are not items: an import without `pub`/`pub(crate)` binds its names in the importing file only (2.1), and one in a body only in its block (4.5).
 
 **Packages have no visibility.** Every package (folder) of a crate can be named from anywhere, also from other crates (`extern.lib.parser.detail`); only items carry visibility, so there is
 nothing like Rust's `pub mod` / `mod` to declare. What a user of a crate can reach is decided per item, and a facade is built with a widening re-export (2.1): the item stays `pub(crate)` in its
@@ -197,8 +197,8 @@ methods can touch the fields; making a package costs one folder. A part that nee
 numbersLex() { assertEq(tokens("1 2").len(), 3) }
 ```
 
-An item may appear at file level. **Functions may also be declared inside a function body**
-(they are ordinary statements there, see 4).
+An item may appear at file level. **Functions, structs, enums, type declarations and imports may also be declared inside a body** (4.5),
+and **structs, enums and type declarations inside the block of a type** (2.11).
 
 ### 2.1 import [core]
 
@@ -293,13 +293,15 @@ err  add(a int) int                                            // missing body
 ### 2.3 methods [core for `::name`, later for trait impl]
 
 ```
-type_head     = [ array_prefix ] path [ generics_def ] [ '&' '[' sep(LIFETIME, ',') ']' ]   // `Entry<T>`, `Pair&['a, 'b]`: the head is where the generics and lifetimes of the block are declared
+type_head     = [ array_prefix ] path [ generics_def [ '.' IDENT ] ] [ '&' '[' sep(LIFETIME, ',') ']' ]   // `Map<K, V>.Entry` heads a member type (2.11); `Entry<T>`, `Pair&['a, 'b]`: the head is where the generics and lifetimes of the block are declared
               | generics_def [ array_prefix ] IDENT         // generics in front, only when the type is a bare parameter or an array of one: `<T: Bound> T`, `<E: Serialize> [dyn]E`
 array_prefix  = '[' ( 'dyn' | '&' | '_' | INT | ε ) ']'     // `[dyn]Fault::..` adds methods to `[dyn]Fault` (Vec<Fault>), `[]T`, `[&]T`, `[3]T` likewise
 method        = [vis] [modifier] type_head '::' IDENT '(' [self_param ','] params ')' [type] [where_clause] body
 self_param    = [ 'mut' ] 'this' | '&' [LIFETIME] [ 'mut' ] 'this'     // `mut this` consumes and rebinds, `&'a this` names the lifetime
 method_block  = type_head '::' [where_clause] '{' (method_in_block terminator*)* '}'
 method_in_block = [vis] [modifier] IDENT '(' [self_param ','] params ')' [type] body
+method_block_body = '{' ((method_in_block | cast_in_block | trait_impl | member_type) terminator*)* '}'      // the block attached to a struct or enum (2.6, 2.7)
+member_type   = [attribute*] ( struct | enum | type_decl )                                    // only there, see 2.11
 cast_in_block = [vis] [modifier] 'This' '.' ( [generics_def] '(' IDENT type ')' | '[' IDENT type ']' ) body      // see 2.4
 trait_impl    = type_head '::' impl_def                                                      [later]
               | inside a method_block: impl_def                                              [later]
@@ -650,6 +652,36 @@ err  type Half := f64 limit 0.0..=0.5                   // LimitNeedsInteger
 err  type Bad := u8 limit 9..=1                         // EmptyLimit
 ```
 
+### 2.11 member types [later]
+
+A struct, enum or type declaration may stand in the block attached to a struct or enum. It is a **member** of that type, like its functions and variants, and is named through it.
+
+```
+ok   struct MyMap(values []This.Entry)::{
+         struct Entry(key str, value int)
+         first(&this) &This.Entry => &this.values[0]
+     }
+ok   e := MyMap.Entry(key: "a", value: 1)
+ok   struct Map<K, V>(entries [dyn]This.Entry)::{
+         pub struct Entry(key K, value V)::{ key(&this) &K => &this.key }      // the owner's `K` and `V`
+     }
+ok   show(e &Map<str, int>.Entry) { .. }
+ok   Map<K, V>.Entry::impl Report { .. }           // methods and impls elsewhere: the owner declares the generics
+err  first(e &Entry) { .. }                        // UnknownName: write `MyMap.Entry`
+err  MyMap::{ struct Entry(key str) }              // MisplacedMemberType: only in the block of the declaration
+err  Map<K, V>::{ enum State (A, B) }              // MisplacedMemberType
+err  struct Bag<T>(n int)::{ struct Slot<U>(a U) } // GenericMemberType
+err  enum Shape (Circle)::{ struct Circle(r int) } // DuplicateItem: a variant has this name
+```
+
+- **Always through the owner:** `This.Entry` in the owner (its fields and variants included), `MyMap.Entry` elsewhere, never a bare `Entry`, so a member type hides nothing. It is not imported by itself: import the owner.
+- **Only in the attached block** of the declaration, so that all member types of a type are seen where it is declared. **One level:** a member type may have methods and impls, not member types.
+- **Visibility** is that of a method: the package, or `pub(crate)` / `pub`.
+- **One namespace.** A member type with the name of another member (a variant, an associated constant, an associated type that an impl gives to the owner) is `DuplicateItem`.
+- **The owner's type parameters** are visible in it, with the bounds of the declaration, and are always part of it: `Map<str, int>.Entry` and `Map<str, bool>.Entry` are two types, also when `Entry` uses only `K`. It has no type parameters of its own (`GenericMemberType`): a type that needs them is declared next to the owner.
+- **Lifetimes are not inherited.** A member type that borrows is a view type with its own `&` (3.1).
+- **`This`** in a member struct or enum is the member itself; on the right of a member `type` it is the owner: `type Entries := [dyn]This.Entry`.
+
 ---
 
 ## 3. Types
@@ -658,6 +690,7 @@ err  type Bad := u8 limit 9..=1                         // EmptyLimit
 type        = primitive
             | 'type'                                   // a compile-time-only value that is a type (`FieldInfo.ty`, `const` parameters), 5.13
             | path [ generics_use ] [ '..' ]           // named type, `Ast.File`, `Std.Fs.Path`, `This`, `This.Output`, `List<int>`; a trailing `..` names the unsized pointee (3.3): `str..`
+            | path generics_use '.' IDENT [ view_use ]   // a member type of a generic type: `Map<str, int>.Entry` (2.11)
             | path [ generics_use ] view_use           // a type that borrows (3.1): `Lexer&`, `Iter<int>&`, `Lexer&'a`, `Pair&['a, 'b]`; a suffix `&` exists only in type position
             | '?' type                                 // option: `?T` is sugar for `Option<T>`, binds tighter than `&`: `?&T`
             | 'impl' bound ('+' bound)*                // opaque type, only in parameter and return position: `impl Iterator<Item = I>`
@@ -947,7 +980,8 @@ err  x [..]int := ...                     // unsized value
 ```
 block       = '{' stmt_list '}'
 stmt_list   = (stmt terminator | ';')* [ tail ]
-stmt        = declare | assign | function | item | expr | return | 'break' [LIFETIME] [expr] | 'continue' [LIFETIME]      // labels: 5.17
+stmt        = declare | assign | body_item | expr | return | 'break' [LIFETIME] [expr] | 'continue' [LIFETIME]      // labels: 5.17
+body_item   = [attribute*] ( import | function | struct | enum | type_decl | method_block | trait_impl )      // without `vis`, see 4.5
 tail        = expr                           // last expression, no terminator: the block's value
 ```
 
@@ -1054,17 +1088,39 @@ err  f() int { a := 1;; }                     // `;;`
 
 Any expression, including a call: `add(1, 2)`.
 
-### 4.5 nested functions [core]
+### 4.5 items in a body [core for functions, later for the rest]
 
-A function item may appear anywhere a statement may, exactly like Rust. Visibility (`pub`, `pub(crate)`)
-is **invalid** on a nested function or a local; the parser reports a fault and still parses the rest.
+A function, struct, enum, type declaration (also `distinct`) or import may appear anywhere a statement may, in the body of a function, method or closure.
+
+- **Scope.** The name is visible in the whole block it stands in, also above its declaration and in the bodies of the other items of that block, and nowhere else.
+  An import in a body binds its names there and not in the rest of the file; a trait it names is in scope there (5.26).
+- **No visibility.** `pub` and `pub(crate)` are **invalid** on an item or local in a body (`VisibilityNotAllowed`); the parser reports it and still parses the rest. The fields and methods of a local type take none either: all code that can name the type sees them.
+- **Nothing of the function around it** is visible in a function or type in a body: no locals or parameters (`LocalFromOuterFunction`; use a closure), no type parameters (`UnknownName`; declare its own) and not the outer `This`. An import is only names, so this does not concern it.
+- **Shadowing** is that of 4.1: an item in a body may not have the name of an item of the package, an import of the file or a prelude name, nor of a local or item in the same scope (`ShadowedName`). It may hide one of an enclosing block.
+- **Methods and impls** may stand in a body only for a type **declared in the same block** (`NonLocalImpl`), attached to its declaration or as `Count::{ .. }` and `Count::impl ..`. An impl for any other type would change the whole program from inside one function.
+  The short form `Count::add(..) { .. }` is for file level: in a body `Count::name(` is always the Rust spelling of a call (`RustSpelling`, 7.1), and before a body its hint is `Count::{ add(..) { .. } }`.
+- **Not in a body:** `trait` and `extern` blocks (`TopLevelKeywordInBody`).
+- A value of a local type may leave the body, though its name does not: through `impl Trait` or a trait object.
 
 ```
 ok   outer() int {
          inner(x int) int => x * 2
          inner(21)
      }
-err  outer() { pub inner() {} }      // visibility on a nested function
+ok   summary(lines [&]str) int {
+         import std.collections.Map
+         struct Count(words int = 0, chars int = 0)::{
+             add(&mut this, line &str) { this.chars += line.len() }
+         }
+         type Counts := [dyn]Count
+         Count::impl AutoCopy {}
+         ..
+     }
+err  outer() { pub inner() {} }                    // VisibilityNotAllowed
+err  outer<T>(x T) { struct Pair(a T, b T) }       // UnknownName: write `struct Pair<U>(a U, b U)`
+err  outer() { int::impl Report { .. } }           // NonLocalImpl
+err  outer() { struct Point(x int) }               // ShadowedName, when the package has a `Point`
+err  outer() { trait Local {} }                    // TopLevelKeywordInBody
 ```
 
 ---
@@ -2552,7 +2608,7 @@ Statements that begin with an identifier are the hard part. The parser **never b
    scan the type at token level (balanced brackets, no parsing) and look at the token after it. Only `:=` makes it a typed declare `a int := 1`;
    anything else is an expression, so `list[0] = 1`, `a & b` and `value?` are not declarations.
 3. **`IDENT ':='`**: declare.
-4. **`type '::' ...`** (a type followed by `::`): method definition or method block (2.3).
+4. **`type '::' ...`** (a type followed by `::`; generics that touch the name are scanned as in 5b): method definition or method block (2.3). In a body only a block or an impl: `::` followed by `{`, `where`, `impl` or `unsafe`; `::` and a name is `RustSpelling` (4.5, 7.1).
 5. **`IDENT '(' ... ')'`**: scan to the matching `)` (token level, balanced, no parsing). Look at the token after it:
    - `:=` : if the IDENT starts with a **lowercase** letter, a declare with a tuple type (`var (int, int) := ...`); if it starts with an **uppercase** letter
      it is a declare whose pattern starts with a type or variant name: `Run(result:, ..) := run()`. The parser accepts the full pattern grammar here, because it cannot tell
@@ -2613,6 +2669,9 @@ The rules are Rust's: a value has one owner, a borrow ends at its last use (not 
 | `UnknownTraitItem`, `TraitItemMismatch` | an impl with something the trait does not have, or declared unlike in the trait |
 | `MissingPatternField` | a pattern that leaves fields out without `..`; a field that is not there is `UnknownItem` |
 | `AssignToImmutable` | a change of what is not `mut` (4.2) |
+| `NonLocalImpl` | a method block or impl in a body for a type that is not declared in the same block (4.5) |
+| `GenericMemberType` | a member type with type parameters of its own (2.11) |
+| `MisplacedMemberType` | a member type outside the block attached to its owner's declaration, or inside another member type (2.11) |
 | `UnsafeCall` | a call of an `unsafe` function outside `unsafe` (5.12) |
 | `TypeCycle` | an alias that names itself (2.10) |
 
@@ -2932,10 +2991,12 @@ Early questions (all decided):
 - **O156** *Rules written down as built (4.2, 5.5, 5.16, 5.38, 5.45):* the borrow rules and faults are Rust's; an assignment evaluates its value before its place; omitted defaults are evaluated after the written arguments; a loop body may end in a value, which is dropped; which types are `AutoCopy` without an impl.
 - **O157** *Small rules:* an integer literal is never a float (5.24); an `if` without `else` may not end in a value, a `;` drops it (5.4; rejected: dropping it silently, as a loop body does); `#[operator("-")]` is prefix or binary by the parameters of the method (5.15); an integer `**` with a negative exponent and `MIN % -1` panic; writing through a `PtrMut` drops nothing (5.16); no default for an associated type (2.9); a method that names `This` beyond its receiver is not in a trait object (5.18); an alias of a type that borrows is a view and has its `&` (2.10).
 - **O158** *`Debug.debug` and `Formatter&` (5.1):* `Debug` has the method `debug`, `Display` has `fmt`, because both traits are always in scope and every type has `Debug` (O154): one name would make every `x.fmt(f)` ambiguous. `Formatter` holds a `&mut`, so it is a view and is written `f &mut Formatter&`, without an exception for `std`. Both methods return `Res<none, FmtError>`.
+- **O159** *Items in a body (4.5):* a function, struct, enum, type declaration and import may stand in a body, scoped to its block and without visibility; they see nothing of the function around them. Methods and impls only for a type of the same block (`NonLocalImpl`; Rust allows others and has a lint against them), and never in the short form `Count::add(..)`, which in a body would hide the Rust spelling `X::f()`. Rejected for now: `trait` in a body (rare, and it would need `int::impl LocalTrait`).
+- **O160** *Member types (2.11):* a struct, enum or type declaration in the block attached to a type is its member, `This.Entry` and `MyMap.Entry`. It has the owner's type parameters, unlike a type in a body, because `This` has them; it does not have the owner's lifetimes. Rejected: a bare `Entry` in the owner (functions of a type are named through it too), member types in a separate block or below another member type.
 
 **Open, to discuss later:**
 
-Decided: O1 to O158. The sample crate `testSolang` (a calculator: lexer, Pratt parser, evaluator; never compiled) exercises the core; what it raised is decided in O137 to O139.
+Decided: O1 to O160. The sample crate `testSolang` (a calculator: lexer, Pratt parser, evaluator; never compiled) exercises the core; what it raised is decided in O137 to O139.
 
 - Contracts, laws and property tests (C1 to C16) are a proposal in section 10, not yet decided.
 - Capabilities (K1 to K10: capability values, `holds` on types, grants for the five escape hatches, a sandboxed `build.sol`) are a proposal in section 11, not yet decided.
