@@ -4,6 +4,10 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### Member types
+- 2026-12-26 `e2873c1` O160: named through their owner, with its type parameters; `DuplicateItem`
+- 2026-12-26 `46ab575` O160: the parser; `MisplacedMemberType`, `GenericMemberType`
+
 ### Local items
 - 2026-12-26 `1f5bb2b` O159: an import inside a body (GRAMMAR 4.5)
 - 2026-12-26 `8289b0b` `7f5d121` `886f7a7` O159: struct, enum, type declarations, methods and impls inside a body;

@@ -13,7 +13,10 @@ Each slice ends with a running program and tests. The parser grows when a slice 
 
 ### Slice 1: fizzbuzz
 - [ ] **Lowering, what is left** (every package item and every function declared inside a body is lowered, see
-  `crates/sol_hir/lowering`): `invariant` and `law` (GRAMMAR 10, proposals: they report `NotYetLowered`).
+  `crates/sol_hir/lowering`): `invariant` and `law` (GRAMMAR 10, proposals: they report `NotYetLowered`). A type
+  cannot be named through its package (`util.Point` is `UnknownName`, `crate.util.Point` does not parse as a type), only
+  by an import; member types (`MyMap.Entry`) are the one dotted type name that is read. Typeck has no enums, so the
+  member types of an enum are lowered and no further.
 - [ ] **`std` stubs, what is left:** the prelude names types, traits and functions only, with placeholder bodies; container and text methods (`Map.insert`, `str.len`, ..) come when typeck needs them. `Dir`, `IoFault` (GRAMMAR 11), `Gen`, `Arbitrary` (GRAMMAR 12) and gol's `Sync<T>` and `Sol` are left out.
 - [ ] Typeck for non-generic code: builtin operators, literal defaults; `UntypedGenerator` and `UntypedEmptyArray` (GRAMMAR 5.7, nothing reports them yet). Crates `crates/sol_thir/{thir,typeck}`; `std` signatures are read on demand and its bodies are not checked; fizzbuzz uses a condition loop (`for i <= 100`) until traits exist. One commit per step:
   1. the type model, the type of each item, a minimal THIR and its printer (built: `typeck::check_crate`; structs, functions, methods, aliases and constants with a written type, everything else is `NotYetSupported`)
@@ -186,8 +189,6 @@ One commit per step. Steps 1 to 5 and 8 have their fault names in GRAMMAR; those
 neither is `it` in its `else`; `ZeroLimit` is seen for a `0` that is written there, not for a `const` that is zero (slice 4).
 
 ### Decided, not built yet
-- [ ] **O160, member types** (GRAMMAR 2.11): `This.Entry`, `MyMap.Entry` and `Map<str, int>.Entry` in type position; a new kind of
-  member in collect; typeck passes on the owner's type arguments. New faults `MisplacedMemberType` and `GenericMemberType`
 - [ ] O157: `#[operator("-")]` on `Neg.neg`; an alias of a type that borrows needs its `&`; an integer `**` with a negative exponent panics
   in the interpreter (it is `NotSupported` there)
 - [ ] `Debug` and `PartialEq` of `std` types that lack them (`str`, `char`, the floats, arrays): `assertEq` on one is `BoundNotMet` until then
@@ -274,6 +275,8 @@ Error[BorrowConflict]: `xs` is changed while it is borrowed
 - 3.1 says what `MutBorrowsView` is for a view with one lifetime. Is `&'a mut Pair&['a, 'b]` in a type with several a fault too? It is
   accepted.
 
+- The GRAMMAR 2.11 example `struct Entry(key K, value V)::{ key(&this) .. }` has a field and a method named `key`, which 2.3 and
+  5.26 call `FieldMethodClash`. The compiler faults it.
 - GRAMMAR 2.7 names no fault for a positional argument of a variant with named fields; the compiler uses `StructPositionalArg`.
 - GRAMMAR 5.11 puts `NoValueVariant` and `ManyValueVariants` at the declaration of a type that is used with `?`; the compiler reports them
   at the `?`, which is where the use is seen.
