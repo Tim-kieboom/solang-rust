@@ -74,7 +74,7 @@ impl Lowerer<'_, '_> {
             };
 
             let signature = &function.signature;
-            if !matches!(signature.kind, FunctionKind::Normal) || !signature.generics.is_empty() {
+            if !matches!(signature.kind, FunctionKind::Normal) {
                 continue;
             }
 

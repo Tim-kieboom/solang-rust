@@ -40,6 +40,8 @@ pub(crate) struct Lowerer<'c, 'a> {
     pub(crate) viewer: Viewer,
     pub(crate) owner: DefId,
     next_body: u32,
+    /// how many generic parameters the owner and the functions inside it declare so far
+    next_generic: u32,
     /// the generic parameters in scope, the innermost last
     pub(crate) generics: Vec<ScopedGeneric>,
     /// a method: `this` is its receiver
@@ -65,6 +67,7 @@ impl<'c, 'a> Lowerer<'c, 'a> {
             viewer,
             owner,
             next_body: 0,
+            next_generic: 0,
             generics,
             has_this: false,
             stack: Vec::new(),
@@ -193,12 +196,14 @@ impl<'c, 'a> Lowerer<'c, 'a> {
         let from_head = head.len();
         let all: Vec<ast::GenericType> = head.into_iter().chain(declared.iter().cloned()).collect();
 
-        for (index, parameter) in all.iter().enumerate() {
+        let first = self.next_generic;
+        for parameter in &all {
             self.generics.push(ScopedGeneric {
                 name: parameter.name.as_str().to_owned(),
                 owner: self.owner,
-                index: index as u32,
+                index: self.next_generic,
             });
+            self.next_generic += 1;
         }
 
         let parameters = all
@@ -218,6 +223,7 @@ impl<'c, 'a> Lowerer<'c, 'a> {
             lifetimes: lifetimes.clone(),
             parameters: Arr::from_vec(parameters),
             from_head,
+            first,
         }
     }
 

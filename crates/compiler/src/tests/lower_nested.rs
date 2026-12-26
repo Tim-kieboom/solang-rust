@@ -84,3 +84,43 @@ fn a_nested_function_shares_its_scope_with_the_locals() {
         &[LowerFaultTag::ShadowedName],
     );
 }
+
+#[test]
+fn a_nested_function_has_its_own_generics() {
+    assert_prints(
+        "outer() {\n    inner<T>(x T) T => x\n    inner(1)\n}",
+        &["inner<T>(x T) T => {"],
+    );
+}
+
+#[test]
+fn the_generics_of_a_nested_function_are_not_those_of_the_function_around_it() {
+    assert_prints(
+        "trait Mark {}\nouter<T>(a T) {\n    first<U: Mark>(x U) U => x\n    second<V>(y V) V => y\n}",
+        &[
+            "outer<T>(a T)",
+            "first<U: Mark>(x U) U => {",
+            "second<V>(y V) V => {",
+        ],
+    );
+}
+
+#[test]
+fn a_body_inside_a_generic_nested_function_sees_its_generics() {
+    assert_prints(
+        "outer<T>() {\n    inner<U>(x U) {\n        f := Fn{y U => y}\n        deeper<W>(a W) W => a\n    }\n}",
+        &["y U", "deeper<W>(a W) W => {"],
+    );
+}
+
+#[test]
+fn a_nested_function_does_not_see_the_generics_around_it() {
+    assert_faults(
+        "outer<T>() {\n    inner(x T) {}\n}",
+        &[LowerFaultTag::UnknownName],
+    );
+    assert_faults(
+        "outer() {\n    inner<T>(x T) {\n        deeper(y T) {}\n    }\n}",
+        &[LowerFaultTag::UnknownName],
+    );
+}

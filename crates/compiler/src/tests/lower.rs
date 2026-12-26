@@ -213,14 +213,6 @@ fn an_ensures_condition_reads_result_and_the_parameters() {
 }
 
 #[test]
-fn a_generic_nested_function_is_not_lowered_yet() {
-    assert_faults(
-        "f() {\n    inner<T>(x T) T => x\n}",
-        &[LowerFaultTag::NotYetLowered],
-    );
-}
-
-#[test]
 fn a_default_sees_only_the_parameters_before_it() {
     // GRAMMAR 5.38
     assert_faults("f(a int, b int = a) {}", &[]);

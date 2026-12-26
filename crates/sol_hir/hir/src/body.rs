@@ -238,6 +238,14 @@ impl Hir {
         self.nested.get(&id)
     }
 
+    /// The functions declared inside the bodies of `owner`.
+    pub fn nested_of(&self, owner: DefId) -> impl Iterator<Item = &Function> {
+        self.nested
+            .iter()
+            .filter(move |(id, _)| id.owner() == owner)
+            .map(|(_, function)| function)
+    }
+
     pub fn item(&self, def: DefId) -> Option<&Item> {
         self.items.get(&def)
     }

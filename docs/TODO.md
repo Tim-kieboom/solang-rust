@@ -12,7 +12,10 @@ and record the change as the next O-decision (O143 onwards).
 Each slice ends with a running program and tests. The parser grows when a slice needs new syntax, failing tests first.
 
 ### Slice 1: fizzbuzz
-- [ ] **Lowering, what is left** (every package item is lowered, see `crates/sol_hir/lowering`): types, traits and impls declared inside a body, and generic nested functions (both report `NotYetLowered`), `invariant` and `law` (GRAMMAR 10, proposals: they report `NotYetLowered`).
+- [ ] **Lowering, what is left** (every package item and every function declared inside a body is lowered, see
+  `crates/sol_hir/lowering`): `invariant` and `law` (GRAMMAR 10, proposals: they report `NotYetLowered`). Types, traits and
+  impls inside a body wait for the design question below. Typeck does not check a nested function yet (`NotYetSupported`), so
+  none of them runs.
 - [ ] **`std` stubs, what is left:** the prelude names types, traits and functions only, with placeholder bodies; container and text methods (`Map.insert`, `str.len`, ..) come when typeck needs them. `Dir`, `IoFault` (GRAMMAR 11), `Gen`, `Arbitrary` (GRAMMAR 12) and gol's `Sync<T>` and `Sol` are left out.
 - [ ] Typeck for non-generic code: builtin operators, literal defaults; `UntypedGenerator` and `UntypedEmptyArray` (GRAMMAR 5.7, nothing reports them yet). Crates `crates/sol_thir/{thir,typeck}`; `std` signatures are read on demand and its bodies are not checked; fizzbuzz uses a condition loop (`for i <= 100`) until traits exist. One commit per step:
   1. the type model, the type of each item, a minimal THIR and its printer (built: `typeck::check_crate`; structs, functions, methods, aliases and constants with a written type, everything else is `NotYetSupported`)
@@ -266,6 +269,9 @@ Error[BorrowConflict]: `xs` is changed while it is borrowed
 
 ## Design questions found while implementing
 
+- May a type, trait or impl be declared inside a body? GRAMMAR 4 lists `item` in `stmt`, while 2 ("Functions may also be
+  declared inside a function body") and 4.5 name functions only. The parser faults the others (`TopLevelKeywordInBody`), so
+  nothing below it handles them; allowing them needs collect to define them.
 - May an associated type leave a lifetime out, as in `type Item := &T` for `get(&this) This.Item => &this.value`? Rust says no. The
   compiler reads it as if the method wrote `&T`, so it borrows from `this`.
 - 3.1 says what `MutBorrowsView` is for a view with one lifetime. Is `&'a mut Pair&['a, 'b]` in a type with several a fault too? It is

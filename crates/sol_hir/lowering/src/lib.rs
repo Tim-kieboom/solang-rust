@@ -3,7 +3,8 @@
 //! every node that lowering made up carries the [`hir::Origin`] of the sugar.
 //!
 //! Every item of a package is lowered: its signature, and the bodies it holds (function bodies, defaults,
-//! discriminants, limits, contracts). Items declared inside a body are not lowered yet.
+//! discriminants, limits, contracts), and so are the functions declared inside a body (the only items the parser
+//! allows there).
 
 mod context;
 mod expressions;
