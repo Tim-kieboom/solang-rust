@@ -313,7 +313,7 @@ fn the_prelude_has_its_types() {
 #[test]
 fn the_prelude_has_its_traits() {
     assert_compiles_with_std(
-        "f<T: Clone + AutoCopy + Debug + Display + PartialEq + Eq + PartialOrd + Ord + Hash>(x T) {}\ne<E: Error>(e E) {}\ng<I: Iterator<Item = int> + IntoIterator + Len>(i I) {}",
+        "f<T: Clone + AutoCopy + Debug + Display + PartialEq + Eq + PartialOrd + Ord + Hash>(x T) {}\nh<E: Error>(e E) {}\ng<I: Iterator<Item = int> + IntoIterator + Len>(i I) {}",
     );
 }
 

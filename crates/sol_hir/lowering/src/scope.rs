@@ -120,7 +120,7 @@ impl Lowerer<'_, '_> {
         let scope = self.top().scopes.last_mut().expect("a scope");
         let repeated = scope.locals.insert(name.to_owned(), local).is_some()
             || scope.functions.contains_key(name);
-        self.check_repeated(repeated, name, span);
+        self.check_shadowing(repeated, name, span);
     }
 
     /// [`Lowerer::bind`] for a name that was checked where it is declared.
@@ -134,13 +134,19 @@ impl Lowerer<'_, '_> {
         let scope = self.top().scopes.last_mut().expect("a scope");
         let repeated = scope.functions.insert(name.to_owned(), id).is_some()
             || scope.locals.contains_key(name);
-        self.check_repeated(repeated, name, span);
+        self.check_shadowing(repeated, name, span);
     }
 
-    fn check_repeated(&mut self, repeated: bool, name: &str, span: Span) {
-        if repeated && name != "_" {
+    /// A new name may not be that of its own scope (`repeated`) or hide an item (GRAMMAR 4.1).
+    fn check_shadowing(&mut self, repeated: bool, name: &str, span: Span) {
+        if name == "_" {
+            return;
+        }
+
+        if repeated || self.cx.resolver.hides_item(&self.viewer, name, span) {
+            // a parameter is bound again for every default that sees it
             self.cx
-                .fault(LowerFaultKind::ShadowedName { name: name.into() }, span);
+                .fault_once(LowerFaultKind::ShadowedName { name: name.into() }, span);
         }
     }
 

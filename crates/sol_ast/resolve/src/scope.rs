@@ -10,7 +10,7 @@ use faults::Faultable;
 use std::collections::HashSet;
 
 use ast::{CrateId, Import, ImportRoot, ImportTarget, Visibility};
-use collect::{DefMap, ImportRecord, Namespace, PackageIndex, Viewer};
+use collect::{DefId, DefKind, DefMap, ImportRecord, Namespace, PackageIndex, Viewer};
 use utils::{collections::shared_str::SharedStr, span::Span};
 use vocab::Ident;
 
@@ -234,6 +234,46 @@ impl<'crates> Lookup<'crates> {
         }
 
         self.prelude(from, slot, name, span)
+    }
+
+    /// Whether a local called `name` would hide something: a function or constant of the package, an import, or
+    /// a type of the prelude (GRAMMAR 4.1). Prelude functions may be hidden. An import that is broken is
+    /// reported where imports are checked.
+    pub(crate) fn hides_item(&mut self, from: &Viewer, name: &str, span: Span) -> bool {
+        let Some(map) = self.crates.get(from.krate) else {
+            return false;
+        };
+
+        let imported = map
+            .imports_in(from.package)
+            .filter(|record| record.file() == from.file)
+            .any(|record| {
+                explicit_bindings(record.import())
+                    .iter()
+                    .any(|binding| &*binding.bound.str == name)
+            });
+        if imported {
+            return true;
+        }
+
+        let prelude_value = self.prelude(from, Slot::Value, name, span).ok().flatten();
+        if let Ok(Some(res @ Res::Definition(def))) = self.scope(from, Slot::Value, name, span)
+            && Some(res) != prelude_value
+            && self.is_function_or_constant(def)
+        {
+            return true;
+        }
+
+        matches!(self.prelude(from, Slot::Type, name, span), Ok(Some(_)))
+    }
+
+    fn is_function_or_constant(&self, def: DefId) -> bool {
+        self.crates.definition(def).is_some_and(|definition| {
+            matches!(
+                definition.kind(),
+                DefKind::Function | DefKind::Constant | DefKind::Global
+            )
+        })
     }
 
     /// The package `std.prelude`, if there is a `std` crate with one.

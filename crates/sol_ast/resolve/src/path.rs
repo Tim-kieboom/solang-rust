@@ -81,6 +81,11 @@ impl<'a> Resolver<'a> {
         Lookup::new(self.crates).scope(from, slot, name, span)
     }
 
+    /// Whether a local called `name` in the file of `from` would hide an item (GRAMMAR 4.1).
+    pub fn hides_item(&self, from: &Viewer, name: &str, span: Span) -> bool {
+        Lookup::new(self.crates).hides_item(from, name, span)
+    }
+
     /// What every import of `krate` resolved to, name by name and slot by slot, in the order of the imports. An
     /// import that binds no name is left out.
     pub fn import_resolutions(&self, krate: CrateId) -> Vec<ImportResolution> {

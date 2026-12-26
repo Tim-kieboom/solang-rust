@@ -235,3 +235,56 @@ fn a_parameter_is_at_fault_once_however_many_defaults_see_it() {
         &[LowerFaultTag::ShadowedName],
     );
 }
+
+/// The lowering faults of a program with `std` and a package `util` beside `main.sol`.
+fn faults_beside_util(source: &str) -> Vec<LowerFaultTag> {
+    let mut file_system = MemoryFileSystem::new();
+    file_system.file("<crate>/src/main.sol", source);
+    file_system.file("<crate>/src/util/util.sol", "pub helper() int => 1");
+    let mut compiler = Compiler::new(Mode::Normal);
+    compiler.load_standard().expect("std");
+    compiler
+        .compile_crate_with("app", "<crate>", &file_system)
+        .expect("compiles");
+    compiler
+        .faults()
+        .iter()
+        .filter_map(|fault| match fault {
+            CompileFault::Lower(fault) => Some(fault.kind().tag()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// GRAMMAR 4.1: a local may not reuse the name of a function or constant of the package, an import or a
+/// prelude type.
+#[test]
+fn a_local_does_not_hide_an_item() {
+    let hides = |source: &str| {
+        assert_eq!(
+            faults_beside_util(source),
+            [LowerFaultTag::ShadowedName],
+            "{source}"
+        );
+    };
+    hides("ty() int => 1\nf() { ty := 2 }");
+    hides("const LIMIT := 1\nf() { LIMIT := 2 }");
+    hides("ty() int => 1\nf(ty int) {}");
+    hides("ty() int => 1\nf(a int, ty int = 1) {}");
+    hides("import crate.util.helper\nf() { helper := 2 }");
+    hides("import crate.util.*\nf() { helper := 2 }");
+    hides("f() { str := 2 }");
+}
+
+#[test]
+fn a_local_may_share_a_name_with_what_it_does_not_hide() {
+    for source in [
+        // a prelude function, a method, a field, a type of the package and `_`
+        "f() { println := 2 }",
+        "struct P(count int)\nP::size(&this) int => this.count\nf() {\n    count := 1\n    size := 2\n}",
+        "struct shape(a int)\nf() { shape := 2 }",
+        "_() {}\nf() { _ := 2 }",
+    ] {
+        assert_eq!(faults_beside_util(source), [], "{source}");
+    }
+}
