@@ -5,6 +5,9 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 ## Implementation
 
 ### Clearer faults
+- 2026-12-26 `fd33606` 6. The right number of faults: the driver decides per item what is told. Still so: a body with any error
+  gets no move or borrow checks, and one that does not parse gets no later faults at all, so a second mistake there shows only
+  once the first is fixed.
 - 2026-12-26 `01e7441` 5. Fixes: a similar name, `mut`, `&`, `.copy`, an empty impl. Not covered: a similar name for a variant, an
   associated item, a member of a package or a method of a bound or an object; `.copy` for a field or in the middle of an
   expression, and for `MoveOutOfBorrow`; the impl for a bound asked of a `dyn` or a supertrait. `.copy` is offered
