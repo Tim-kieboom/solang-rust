@@ -67,7 +67,8 @@ pub fn hir_to_code(hir: &Hir, names: &dyn DefinitionNames) -> String {
         .collect();
     let mut items: Vec<_> = hir
         .items()
-        .filter(|item| !members.contains(&item.def))
+        // a function declared inside a body is printed there
+        .filter(|item| !members.contains(&item.def) && !item.def.is_nested())
         .collect();
     items.sort_by_key(|item| item.def);
 

@@ -40,8 +40,8 @@ pub(crate) struct Lowerer<'c, 'a> {
     pub(crate) viewer: Viewer,
     pub(crate) owner: DefId,
     next_body: u32,
-    /// how many generic parameters the owner and the functions inside it declare so far
-    next_generic: u32,
+    /// who declares the generic parameters that are lowered: the owner, or the function inside its body
+    generic_owner: DefId,
     /// the generic parameters in scope, the innermost last
     pub(crate) generics: Vec<ScopedGeneric>,
     /// a method: `this` is its receiver
@@ -67,7 +67,7 @@ impl<'c, 'a> Lowerer<'c, 'a> {
             viewer,
             owner,
             next_body: 0,
-            next_generic: 0,
+            generic_owner: owner,
             generics,
             has_this: false,
             stack: Vec::new(),
@@ -110,21 +110,32 @@ impl<'c, 'a> Lowerer<'c, 'a> {
         }
     }
 
-    /// A function that is not an item of a package: it is stored with the bodies of the owner around it.
+    /// A function that is not an item of a package. It is an item of its own all the same, under the id that
+    /// [`DefId::nested`] makes of its body, so that the later stages treat it like any function.
     pub(crate) fn lower_nested(
         &mut self,
         id: BodyId,
         signature: &InnerFunctionSignature,
         body: ast::BodyId,
+        span: Span,
     ) {
+        let def = DefId::nested(id.owner(), id.index());
+        let generic_owner = std::mem::replace(&mut self.generic_owner, def);
         let generics = std::mem::take(&mut self.generics);
         let has_this = std::mem::replace(&mut self.has_this, false);
         let barrier = std::mem::replace(&mut self.barrier, self.stack.len());
 
         let function = self.function(signature, Some((id, body)), Vec::new());
-        self.cx.hir.insert_nested(id, function);
+        self.cx.hir.insert_item(Item {
+            def,
+            span,
+            attributes: signature.attributes.clone(),
+            visibility: signature.visibility,
+            kind: ItemKind::Function(Box::new(function)),
+        });
 
         self.generics = generics;
+        self.generic_owner = generic_owner;
         self.has_this = has_this;
         self.barrier = barrier;
     }
@@ -196,14 +207,12 @@ impl<'c, 'a> Lowerer<'c, 'a> {
         let from_head = head.len();
         let all: Vec<ast::GenericType> = head.into_iter().chain(declared.iter().cloned()).collect();
 
-        let first = self.next_generic;
-        for parameter in &all {
+        for (index, parameter) in all.iter().enumerate() {
             self.generics.push(ScopedGeneric {
                 name: parameter.name.as_str().to_owned(),
-                owner: self.owner,
-                index: self.next_generic,
+                owner: self.generic_owner,
+                index: index as u32,
             });
-            self.next_generic += 1;
         }
 
         let parameters = all
@@ -223,7 +232,6 @@ impl<'c, 'a> Lowerer<'c, 'a> {
             lifetimes: lifetimes.clone(),
             parameters: Arr::from_vec(parameters),
             from_head,
-            first,
         }
     }
 

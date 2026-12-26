@@ -36,6 +36,7 @@ mod lower_printout;
 mod mir_lower;
 mod mir_print;
 mod mono;
+mod nested;
 mod trait_objects;
 mod traits;
 mod type_spans;

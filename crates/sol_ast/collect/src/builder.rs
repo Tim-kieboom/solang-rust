@@ -43,6 +43,7 @@ impl DefMapBuilder {
                 members: HashMap::new(),
                 aliases: HashMap::new(),
                 impl_targets: HashMap::new(),
+                nested: HashMap::new(),
             },
             path_counts: HashMap::new(),
             faults: vec![],
@@ -206,6 +207,7 @@ impl DefMapBuilder {
         let id = DefId {
             krate: self.map.krate,
             index: self.map.definitions.len() as u32,
+            body: None,
         };
         self.map.definitions.push(Definition {
             id,

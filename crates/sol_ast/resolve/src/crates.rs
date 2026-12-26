@@ -41,6 +41,10 @@ impl Crates {
         self.maps.iter()
     }
 
+    pub fn get_mut(&mut self, krate: CrateId) -> Option<&mut DefMap> {
+        self.maps.iter_mut().find(|map| map.krate() == krate)
+    }
+
     pub fn get(&self, krate: CrateId) -> Option<&DefMap> {
         self.maps.iter().find(|map| map.krate() == krate)
     }

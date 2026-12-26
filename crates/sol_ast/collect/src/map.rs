@@ -191,6 +191,8 @@ pub struct DefMap {
     pub(crate) members: HashMap<DefId, Vec<DefId>>,
     pub(crate) aliases: HashMap<DefId, AliasTarget>,
     pub(crate) impl_targets: HashMap<DefId, ImplTarget>,
+    /// the functions declared inside bodies, added once the bodies are read
+    pub(crate) nested: HashMap<DefId, Definition>,
 }
 
 impl Package {
@@ -276,7 +278,26 @@ impl DefMap {
         if id.krate != self.krate {
             return None;
         }
+        if id.body.is_some() {
+            return self.nested.get(&id);
+        }
         self.definitions.get(id.index as usize)
+    }
+
+    /// Says that `id`, a [`DefId::nested`], is a function called `name`. It sees what the definition around it
+    /// sees, is a member of nothing and is found by no name.
+    pub fn define_nested(&mut self, id: DefId, name: &str) {
+        let Some(owner) = self.definitions.get(id.index as usize) else {
+            return;
+        };
+        let definition = Definition {
+            id,
+            kind: DefKind::Function,
+            name: SharedStr::new(format!("{}.{name}", &*owner.name).as_str()),
+            parent: None,
+            ..owner.clone()
+        };
+        self.nested.insert(id, definition);
     }
 
     pub fn path(&self, id: DefId) -> Option<&DefPath> {

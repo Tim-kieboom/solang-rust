@@ -12,8 +12,8 @@ use utils::{
 use vocab::Ident;
 
 use crate::{
-    BodyId, Expression, ExpressionId, ExpressionKind, Function, Item, LabelId, LocalId, Origin,
-    Pattern, PatternId, PatternKind,
+    BodyId, Expression, ExpressionId, ExpressionKind, Function, Item, ItemKind, LabelId, LocalId,
+    Origin, Pattern, PatternId, PatternKind,
 };
 
 /// What the body is the body of.
@@ -203,8 +203,6 @@ pub struct Hir {
     krate: CrateId,
     items: HashMap<DefId, Item>,
     bodies: HashMap<BodyId, Body>,
-    /// the functions declared inside bodies, each by the id of its own body
-    nested: HashMap<BodyId, Function>,
 }
 
 impl Hir {
@@ -213,7 +211,6 @@ impl Hir {
             krate,
             items: HashMap::new(),
             bodies: HashMap::new(),
-            nested: HashMap::new(),
         }
     }
 
@@ -229,21 +226,12 @@ impl Hir {
         self.bodies.insert(body.id(), body);
     }
 
-    pub fn insert_nested(&mut self, id: BodyId, function: Function) {
-        self.nested.insert(id, function);
-    }
-
-    /// The function declared inside a body whose own body is `id`.
+    /// The function declared inside a body whose own body is `id`: the item [`DefId::nested`] names.
     pub fn nested(&self, id: BodyId) -> Option<&Function> {
-        self.nested.get(&id)
-    }
-
-    /// The functions declared inside the bodies of `owner`.
-    pub fn nested_of(&self, owner: DefId) -> impl Iterator<Item = &Function> {
-        self.nested
-            .iter()
-            .filter(move |(id, _)| id.owner() == owner)
-            .map(|(_, function)| function)
+        match &self.item(DefId::nested(id.owner(), id.index()))?.kind {
+            ItemKind::Function(function) => Some(function),
+            _ => None,
+        }
     }
 
     pub fn item(&self, def: DefId) -> Option<&Item> {

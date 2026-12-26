@@ -14,8 +14,7 @@ Each slice ends with a running program and tests. The parser grows when a slice 
 ### Slice 1: fizzbuzz
 - [ ] **Lowering, what is left** (every package item and every function declared inside a body is lowered, see
   `crates/sol_hir/lowering`): `invariant` and `law` (GRAMMAR 10, proposals: they report `NotYetLowered`). Types, impls
-  and imports inside a body are O159, under "Decided, not built yet". Typeck does not check a nested function yet (`NotYetSupported`), so
-  none of them runs.
+  and imports inside a body are O159, under "Decided, not built yet".
 - [ ] **`std` stubs, what is left:** the prelude names types, traits and functions only, with placeholder bodies; container and text methods (`Map.insert`, `str.len`, ..) come when typeck needs them. `Dir`, `IoFault` (GRAMMAR 11), `Gen`, `Arbitrary` (GRAMMAR 12) and gol's `Sync<T>` and `Sol` are left out.
 - [ ] Typeck for non-generic code: builtin operators, literal defaults; `UntypedGenerator` and `UntypedEmptyArray` (GRAMMAR 5.7, nothing reports them yet). Crates `crates/sol_thir/{thir,typeck}`; `std` signatures are read on demand and its bodies are not checked; fizzbuzz uses a condition loop (`for i <= 100`) until traits exist. One commit per step:
   1. the type model, the type of each item, a minimal THIR and its printer (built: `typeck::check_crate`; structs, functions, methods, aliases and constants with a written type, everything else is `NotYetSupported`)
@@ -189,7 +188,7 @@ neither is `it` in its `else`; `ZeroLimit` is seen for a `0` that is written the
 
 ### Decided, not built yet
 - [ ] **O159, items in a body** (GRAMMAR 4.5): `struct`, `enum`, `type`, `import`, and method blocks and impls for a type of the same block.
-  After typeck checks nested functions. The parser faults them now (`TopLevelKeywordInBody`, which stays for `trait` and `extern`); collect has
+  Nested functions are built, with their rules of 4.5 on names and `This`. The parser faults the other items now (`TopLevelKeywordInBody`, which stays for `trait` and `extern`); collect has
   to define them per body, resolve has to look them up per block. New fault `NonLocalImpl`
 - [ ] **O160, member types** (GRAMMAR 2.11), after O159: `This.Entry`, `MyMap.Entry` and `Map<str, int>.Entry` in type position; a new kind of
   member in collect; typeck passes on the owner's type arguments. New faults `MisplacedMemberType` and `GenericMemberType`

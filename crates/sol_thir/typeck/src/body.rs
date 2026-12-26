@@ -837,10 +837,8 @@ where
             hir::StatementKind::Expression(expression) => {
                 Some(Statement::Expression(self.expression(*expression).0))
             }
-            hir::StatementKind::Function(_) => {
-                self.unsupported("a nested function", statement.span);
-                None
-            }
+            // it is an item of its own, typed like the others
+            hir::StatementKind::Function(_) => None,
         }
     }
 

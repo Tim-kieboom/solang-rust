@@ -267,6 +267,19 @@ impl<'crates> Lookup<'crates> {
         matches!(self.prelude(from, Slot::Type, name, span), Ok(Some(_)))
     }
 
+    /// Whether an item declared inside a body may not be called `name` (GRAMMAR 4.5): it is an item of the
+    /// package, an import of the file or a name of the prelude, in either namespace.
+    pub(crate) fn hides_any_item(&mut self, from: &Viewer, name: &str, span: Span) -> bool {
+        let declared = self.crates.get(from.krate).is_some_and(|map| {
+            [Namespace::Type, Namespace::Value]
+                .into_iter()
+                .any(|namespace| !map.named(from.package, namespace, name).is_empty())
+        });
+        declared
+            || self.hides_item(from, name, span)
+            || matches!(self.prelude(from, Slot::Value, name, span), Ok(Some(_)))
+    }
+
     fn is_function_or_constant(&self, def: DefId) -> bool {
         self.crates.definition(def).is_some_and(|definition| {
             matches!(

@@ -416,7 +416,22 @@ impl Compiler {
         let (hir, faults) = lowering::lower_crate(syntax, &files, &self.crates, attached);
         self.faults
             .extend(faults.into_iter().map(CompileFault::from));
+        self.define_nested(krate, &hir);
         Ok(hir)
+    }
+
+    /// Collect does not read bodies, so the functions declared inside them are named once they are lowered.
+    fn define_nested(&mut self, krate: CrateId, hir: &hir::Hir) {
+        let Some(map) = self.crates.get_mut(krate) else {
+            return;
+        };
+        for item in hir.items() {
+            if let hir::ItemKind::Function(function) = &item.kind
+                && item.def.is_nested()
+            {
+                map.define_nested(item.def, function.name.as_str());
+            }
+        }
     }
 
     /// `Ptr` or `PtrMut` of `std`, by its `name`.

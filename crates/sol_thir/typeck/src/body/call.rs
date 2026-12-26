@@ -72,6 +72,10 @@ where
         };
         match (path.resolution, &*path.tail) {
             (Resolution::Language(_), _) => self.not_yet("a variant", span),
+            (Resolution::Nested(body), []) => {
+                let function = DefId::nested(body.owner(), body.index());
+                self.function_call(function, None, written, arguments, span)
+            }
             (Resolution::Definition(def), []) => {
                 self.definition_call(def, written, arguments, span)
             }

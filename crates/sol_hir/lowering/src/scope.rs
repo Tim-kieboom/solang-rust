@@ -137,7 +137,9 @@ impl Lowerer<'_, '_> {
         let scope = self.top().scopes.last_mut().expect("a scope");
         let repeated = scope.functions.insert(name.to_owned(), id).is_some()
             || scope.locals.contains_key(name);
-        self.check_shadowing(repeated, name, span);
+        // an item in a body hides more than a local does (GRAMMAR 4.5)
+        let taken = repeated || self.cx.resolver.hides_any_item(&self.viewer, name, span);
+        self.check_shadowing(taken, name, span);
     }
 
     /// A new name may not be that of its own scope (`repeated`) or hide an item (GRAMMAR 4.1).

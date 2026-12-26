@@ -42,9 +42,6 @@ pub struct Generics {
     /// how many of the leading `parameters` are declared by the type head (`Wrapper<T>::`), not after the
     /// name of the item
     pub from_head: usize,
-    /// the index of the first of `parameters` in [`Resolution::Generic`](crate::Resolution::Generic): 0 for an
-    /// item, and past the ones declared before for a function declared inside its body
-    pub first: u32,
 }
 
 #[derive(Debug, Clone)]
@@ -64,7 +61,6 @@ impl Generics {
             lifetimes: Arr::new(),
             parameters: Arr::new(),
             from_head: 0,
-            first: 0,
         }
     }
 }

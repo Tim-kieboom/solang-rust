@@ -61,6 +61,7 @@ fn an_id_of_another_crate_or_past_the_end_is_not_found() {
     let foreign = DefId {
         krate: another_crate(),
         index: id.index,
+        ..id
     };
     assert!(map.definition(foreign).is_none());
     assert!(map.path(foreign).is_none());

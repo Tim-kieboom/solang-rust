@@ -32,9 +32,24 @@ impl Display for Namespace {
 pub struct DefId {
     pub(crate) krate: CrateId,
     pub(crate) index: u32,
+    /// set for a function declared inside a body of the definition at `index`: the number of its body there
+    pub(crate) body: Option<u32>,
 }
 
 impl DefId {
+    /// The function declared inside a body of `owner` whose own body has the number `body`. Collect does not
+    /// read bodies, so [`DefMap::define_nested`](crate::DefMap::define_nested) says what it is called.
+    pub fn nested(owner: DefId, body: u32) -> DefId {
+        DefId {
+            body: Some(body),
+            ..owner
+        }
+    }
+
+    pub fn is_nested(&self) -> bool {
+        self.body.is_some()
+    }
+
     pub fn krate(&self) -> CrateId {
         self.krate
     }

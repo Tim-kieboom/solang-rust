@@ -86,6 +86,11 @@ impl<'a> Resolver<'a> {
         Lookup::new(self.crates).hides_item(from, name, span)
     }
 
+    /// Whether an item declared inside a body may not be called `name`, which would hide an item (GRAMMAR 4.5).
+    pub fn hides_any_item(&self, from: &Viewer, name: &str, span: Span) -> bool {
+        Lookup::new(self.crates).hides_any_item(from, name, span)
+    }
+
     /// What every import of `krate` resolved to, name by name and slot by slot, in the order of the imports. An
     /// import that binds no name is left out.
     pub fn import_resolutions(&self, krate: CrateId) -> Vec<ImportResolution> {

@@ -234,24 +234,19 @@ impl Visualizer<'_> {
 }
 
 impl Visualizer<'_> {
-    /// The name of a generic parameter, from the item that declares it or a function inside that item.
+    /// The name of a generic parameter, from the item that declares it.
     fn generic_name(&self, owner: DefId, index: u32) -> Option<String> {
-        let item = match &self.hir.item(owner)?.kind {
-            ItemKind::Function(function) => Some(&function.generics),
-            ItemKind::Struct(declaration) => Some(&declaration.generics),
-            ItemKind::Enum(declaration) => Some(&declaration.generics),
-            ItemKind::Trait(declaration) => Some(&declaration.generics),
-            ItemKind::Alias(alias) => Some(&alias.generics),
-            ItemKind::Implementation(implementation) => Some(&implementation.generics),
-            ItemKind::Global(_) | ItemKind::Error => None,
+        let generics = match &self.hir.item(owner)?.kind {
+            ItemKind::Function(function) => &function.generics,
+            ItemKind::Struct(declaration) => &declaration.generics,
+            ItemKind::Enum(declaration) => &declaration.generics,
+            ItemKind::Trait(declaration) => &declaration.generics,
+            ItemKind::Alias(alias) => &alias.generics,
+            ItemKind::Implementation(implementation) => &implementation.generics,
+            ItemKind::Global(_) | ItemKind::Error => return None,
         };
-        let nested = self.hir.nested_of(owner).map(|function| &function.generics);
-        item.into_iter().chain(nested).find_map(|generics| {
-            let parameter = generics
-                .parameters
-                .get(index.checked_sub(generics.first)? as usize)?;
-            Some(parameter.name.as_str().to_owned())
-        })
+        let parameter = generics.parameters.get(index as usize)?;
+        Some(parameter.name.as_str().to_owned())
     }
 }
 

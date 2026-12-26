@@ -252,7 +252,7 @@ impl Lowerer<'_, '_> {
             return hir::Path::error(span);
         };
 
-        if first.as_str() == "This" {
+        if first.as_str() == "This" && self.barrier == 0 {
             return Self::rooted_path(Resolution::ThisType, rest, span);
         }
         if let Ok(primitive) = first.as_str().parse::<vocab::InternalType>() {

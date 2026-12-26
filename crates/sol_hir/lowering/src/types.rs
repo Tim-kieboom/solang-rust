@@ -142,7 +142,8 @@ impl Lowerer<'_, '_> {
 
     /// `This` or a generic parameter in scope.
     pub(crate) fn local_type(&self, name: &str) -> Option<Resolution> {
-        if name == "This" {
+        // a function in a body does not see the `This` around it (GRAMMAR 4.5)
+        if name == "This" && self.barrier == 0 {
             return Some(Resolution::ThisType);
         }
         let generic = self

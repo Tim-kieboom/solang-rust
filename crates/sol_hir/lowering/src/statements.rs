@@ -136,7 +136,7 @@ impl Lowerer<'_, '_> {
             Syntax::Function(function) if hoisted.contains_key(&id) => {
                 let function = krate.functions().get(*function).ok()?;
                 let body = hoisted[&id];
-                self.lower_nested(body, &function.signature, function.body);
+                self.lower_nested(body, &function.signature, function.body, span);
                 StatementKind::Function(body)
             }
             Syntax::Function(_)
