@@ -675,6 +675,8 @@ where
         span: Span,
     ) -> Arr<Argument> {
         let mut given = vec![false; parameters.len()];
+        // an argument with a wrong name was meant for some parameter, which is then not missing as well
+        let mut misnamed = false;
         let mut matched = Vec::with_capacity(arguments.len());
         for (position, (argument, &(value, variable))) in arguments.iter().zip(values).enumerate() {
             let value_span = self.body.expression(value).span;
@@ -700,6 +702,7 @@ where
                 });
                 self.fault(kind, at);
                 self.offer_name(meant, at);
+                misnamed |= argument.name.is_some();
                 continue;
             };
             if std::mem::replace(&mut given[index], true) {
@@ -721,7 +724,7 @@ where
             });
         }
         for (parameter, given) in parameters.iter().zip(given) {
-            if !given && !parameter.has_default {
+            if !misnamed && !given && !parameter.has_default {
                 let name = parameter.name.as_str().into();
                 let at = self.named(span);
                 self.fault(TypeFaultKind::MissingArgument { name }, at);

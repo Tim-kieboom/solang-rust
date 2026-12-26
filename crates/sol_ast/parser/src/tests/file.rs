@@ -992,13 +992,10 @@ fn a_broken_statement_does_not_lose_the_function_or_the_next_item() {
 fn a_stray_closer_in_the_arguments_does_not_end_the_function() {
     let parsed = parse("main() {\n f(a, [b }\n}\nnext() {}");
 
+    // the `]` that is missing, and the `}` that is one too many
     assert_eq!(
         parsed.faults,
-        [
-            FaultTag::ExpectedExactToken,
-            FaultTag::ExpectedExactToken,
-            FaultTag::ExpectedItem
-        ]
+        [FaultTag::ExpectedExactToken, FaultTag::ExpectedItem]
     );
     assert_eq!(parsed.items, 2, "{}", parsed.code);
 }

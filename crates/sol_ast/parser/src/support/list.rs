@@ -120,8 +120,12 @@ where
         }
 
         if cursor.at_endfile() || is_close(cursor.kind()) {
-            // unclosed, or an enclosing closer: the list ends here and the caller recovers
-            return Err(expected(cursor, close.as_str()));
+            // unclosed, or an enclosing closer: the list ends here and the caller recovers. After a fault of
+            // the last item that is the same mistake
+            return Err(match item_failed {
+                true => Abort,
+                false => expected(cursor, close.as_str()),
+            });
         }
 
         match item(parser, state) {
@@ -135,25 +139,38 @@ where
             }
         }
 
-        after_separator = separator(parser.cursor(), close) || ends_list(state);
+        let found = separator(parser.cursor(), close);
+        item_failed |= found == Separator::Wrong;
+        after_separator = found == Separator::Comma || ends_list(state);
         progress.ensure(parser.cursor());
     }
 }
 
-/// After an item: eats the `,` and returns whether one was found. Two items without a comma (`f(1 2)`) are
-/// a fault, and the list skips to the next `,` or the closer.
-fn separator(cursor: &mut FaultCursor, close: Symbol) -> bool {
+/// What follows an item.
+#[derive(PartialEq, Eq)]
+enum Separator {
+    Comma,
+    /// the closer, or what ends the list without it
+    End,
+    /// something else, which is reported
+    Wrong,
+}
+
+/// After an item: eats the `,`. Two items without a comma (`f(1 2)`) are a fault, and the list skips to the
+/// next `,` or the closer.
+fn separator(cursor: &mut FaultCursor, close: Symbol) -> Separator {
     if cursor.eat_symbol(Symbol::Comma) {
-        return true;
+        return Separator::Comma;
     }
 
     if at_close(cursor, close) || cursor.at_endfile() || is_close(cursor.kind()) {
-        return false;
+        return Separator::End;
     }
 
     let _ = expected_one_of(cursor, close.as_str());
     recover_list(cursor, close);
-    cursor.eat_symbol(Symbol::Comma)
+    cursor.eat_symbol(Symbol::Comma);
+    Separator::Wrong
 }
 
 /// `close` is next. For `>` that includes the first half of a `>>` (nested generics).

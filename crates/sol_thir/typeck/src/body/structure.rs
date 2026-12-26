@@ -52,12 +52,15 @@ where
 
         let source = self.source;
         let mut base = None;
-        // a value without a name was meant for some field, which is then not reported as missing too
-        let mut positional = false;
+        // a value without a name, or with a wrong one, was meant for some field, which is then not reported
+        // as missing too
+        let mut unplaced = false;
         let mut matched = Vec::with_capacity(arguments.len());
         for (position, argument) in arguments.iter().enumerate() {
             if let Some(name) = &argument.name {
-                matched.extend(self.field_value(&mut literal, name, argument.value));
+                let field = self.field_value(&mut literal, name, argument.value);
+                unplaced |= field.is_none();
+                matched.extend(field);
                 continue;
             }
             // `..` and `..value` are read as ranges without a start
@@ -69,7 +72,7 @@ where
                 self.expression(argument.value);
                 let name = self.checker.name_of(literal.r#struct);
                 self.fault(TypeFaultKind::StructPositionalArg { name }, value.span);
-                positional = true;
+                unplaced = true;
                 continue;
             };
             if position + 1 != arguments.len() {
@@ -80,7 +83,7 @@ where
                 None => StructBase::Defaults,
             });
         }
-        if !positional {
+        if !unplaced {
             self.check_missing(&literal, base, span);
         }
 

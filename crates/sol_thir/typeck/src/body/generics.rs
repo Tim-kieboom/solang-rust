@@ -49,6 +49,11 @@ where
             let (expected, found) = (variables.len(), written.len());
             let at = self.named(span);
             self.fault(TypeFaultKind::TypeArgumentCount { expected, found }, at);
+            // nothing is then reported as undecided as well
+            for &variable in variables {
+                let error = self.inference.known(TypeId::ERROR);
+                self.coerce(error, variable, Asker::Nothing, span);
+            }
             return;
         }
         for (written, variable) in written.iter().zip(variables) {

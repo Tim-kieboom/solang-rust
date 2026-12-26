@@ -11,6 +11,7 @@ mod discover;
 mod fault;
 mod file_system;
 mod parse;
+mod per_body;
 mod standard;
 #[cfg(test)]
 mod tests;
@@ -294,7 +295,9 @@ impl Compiler {
 
         let before = self.error_count();
         let krate = self.ast_context.add_crate(Crate::new);
+        let first = self.faults.len();
         let parsed = self.parse_crate(krate, crate_folder, file_system);
+        let read = self.faults.len();
         let def_map = self.collect(&parsed, name)?;
         let attached = self.check_crate(def_map)?;
         let hir = self.lower(krate, &parsed, &attached)?;
@@ -302,45 +305,43 @@ impl Compiler {
         let readable = self.error_count() == before;
         let reported = self.error_count();
         let thir = self.type_check(krate, &hir, &attached);
+        // what a line that does not parse would have declared is not missed after it
+        let items = per_body::Items::of(&hir);
+        let later = self.faults.split_off(read);
+        let later = items.untouched(later, &self.faults[first..]);
+        self.faults.extend(later);
         if name != standard::STANDARD_NAME {
             self.check_main(krate, &thir, &parsed, readable);
         }
         let (mut mir, faults) = builder::lower_crate(&thir);
         // a body with a fault of an earlier stage may stop the builder too: that is no second fault
-        if self.error_count() == before && name != standard::STANDARD_NAME {
-            self.faults
-                .extend(faults.into_iter().map(CompileFault::from));
+        if name != standard::STANDARD_NAME {
+            let faults = faults.into_iter().map(CompileFault::from);
+            let faults = items.untouched(faults, &self.faults[first..]);
+            self.faults.extend(faults);
         }
-        // as with the builder, a body that has a fault already gets no second one; those of `std` always show
-        let checked = self.error_count() == before || name == standard::STANDARD_NAME;
-        if checked {
-            let type_name = |r#type| {
-                let mut writer = utils::visualize::Writer::new();
-                thir::visualize::write_type(&mut writer, mir.types(), &self.crates, r#type);
-                writer.finish()
-            };
-            let moves = borrowck::check_crate(&mir, &type_name);
-            self.faults
-                .extend(moves.into_iter().map(CompileFault::from));
-        }
+        // nor is what such a body does with its values; those of `std` always show
+        let type_name = |r#type| {
+            let mut writer = utils::visualize::Writer::new();
+            thir::visualize::write_type(&mut writer, mir.types(), &self.crates, r#type);
+            writer.finish()
+        };
+        let moves = borrowck::check_crate(&mir, &type_name);
+        self.add_checked(name, &items, first, moves);
         borrowck::elaborate_drops(&mut mir);
+        // the signatures of this crate, then of those that were compiled before it
+        let signature_of = |def| {
+            let others = self.data.values().map(CrateData::thir);
+            std::iter::once(&thir)
+                .chain(others)
+                .find_map(|thir| match thir.item(def) {
+                    Some(thir::Item::Function(signature)) => Some(signature),
+                    _ => None,
+                })
+        };
         // a value that was used after it was moved is no second fault
-        let moved = self.error_count() != before && name != standard::STANDARD_NAME;
-        if checked && !moved {
-            // the signatures of this crate, then of those that were compiled before it
-            let signature_of = |def| {
-                let others = self.data.values().map(CrateData::thir);
-                std::iter::once(&thir)
-                    .chain(others)
-                    .find_map(|thir| match thir.item(def) {
-                        Some(thir::Item::Function(signature)) => Some(signature),
-                        _ => None,
-                    })
-            };
-            let borrows = borrowck::check_borrows(&mir, &thir, &signature_of);
-            self.faults
-                .extend(borrows.into_iter().map(CompileFault::from));
-        }
+        let borrows = borrowck::check_borrows(&mir, &thir, &signature_of);
+        self.add_checked(name, &items, first, borrows);
         let layouts = self.lay_out(&thir, &mir);
         if name == standard::STANDARD_NAME {
             self.hide_what_is_not_built(reported);
@@ -365,6 +366,22 @@ impl Compiler {
             }
         }
         Ok(krate)
+    }
+
+    /// Keeps the faults of a check of the bodies of the crate called `name`, whose own start at `first`.
+    fn add_checked(
+        &mut self,
+        name: &str,
+        items: &per_body::Items,
+        first: usize,
+        faults: Vec<borrowck::MoveFault>,
+    ) {
+        let faults = faults.into_iter().map(CompileFault::from);
+        let faults = match name == standard::STANDARD_NAME {
+            true => faults.collect(),
+            false => items.untouched(faults, &self.faults[first..]),
+        };
+        self.faults.extend(faults);
     }
 
     /// Drops the `NotYetSupported` faults from `start` on: `std` is written ahead of the compiler, and what it

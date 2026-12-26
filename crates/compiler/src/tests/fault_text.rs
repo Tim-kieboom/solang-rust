@@ -283,15 +283,17 @@ fn a_fault_about_a_name_marks_the_name() {
         ),
         (
             "struct P(x int)\nf() { a := P(y: 1) }\n",
-            &["UnknownItem 2:14 y", "MissingArgument 2:12 P"],
+            &["UnknownItem 2:14 y"],
         ),
-        (
-            "g(a int) {}\nf() { g(b: 1) }\n",
-            &["UnknownArgument 2:9 b", "MissingArgument 2:7 g"],
-        ),
+        ("g(a int) {}\nf() { g(b: 1) }\n", &["UnknownArgument 2:9 b"]),
         (
             "g(a int) {}\nf() { g(a: 1, a: 2) }\n",
             &["DuplicateArgument 2:15 a"],
+        ),
+        ("g(a int) {}\nf() { g() }\n", &["MissingArgument 2:7 g"]),
+        (
+            "struct P(x int)\nf() { a := P() }\n",
+            &["MissingArgument 2:12 P"],
         ),
         ("unsafe g() {}\nf() { g() }\n", &["UnsafeCall 2:7 g"]),
         (
@@ -300,7 +302,7 @@ fn a_fault_about_a_name_marks_the_name() {
         ),
         (
             "g<T>() {}\nf() { g<int, int>() }\n",
-            &["TypeArgumentCount 2:7 g", "CannotInfer 2:7 g"],
+            &["TypeArgumentCount 2:7 g"],
         ),
     ];
     for (source, expected) in cases {
