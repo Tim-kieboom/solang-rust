@@ -52,10 +52,10 @@ fn a_wrong_result_shows_the_return_type() {
 
     let expected = "\
 Error[MismatchedTypes]: expected `int`, found `bool`
-  at <crate>/src/lib.sol:1:9
+  at <crate>/src/lib.sol:1:12
   1.│ f() int => true
     │     --- the result is `int`
-    │         ^^^^^^^ this is `bool`
+    │            ^^^^ this is `bool`
 ";
     assert_eq!(shown, [expected]);
 }
@@ -70,7 +70,7 @@ Error[AssignToImmutable]: `x` is not `mut`, so it cannot be changed
   2.│     x := 1
     │     - declared here without `mut`
   3.│     x = 2
-    │     ^^^^^
+    │     ^
 ";
     assert_eq!(shown, [expected]);
 }
@@ -84,9 +84,9 @@ fn an_unknown_field_names_the_type_that_was_searched() {
 
     let expected = "\
 Error[UnknownItem]: `Point` has no `y`
-  at <crate>/src/lib.sol:2:19
+  at <crate>/src/lib.sol:2:21
   2.│ f(p Point) int => p.y
-    │                   ^^^
+    │                     ^
 ";
     assert_eq!(shown, [expected]);
 }
@@ -104,7 +104,7 @@ Error[BoundNotMet]: `P` does not implement `Show`
   3.│ shown<T: Show>(it T) {}
     │          ---- required by this bound
   4.│ f() { shown(P(x: 1)) }
-    │       ^^^^^^^^^^^^^^
+    │       ^^^^^
 ";
     assert_eq!(shown, [expected]);
 }
@@ -209,4 +209,135 @@ Error[MismatchedTypes]: expected `none`, found an integer
   = note: the result is `none`
 ";
     assert_eq!(shown, [expected]);
+}
+
+/// `Name line:column text` for every fault of `source`: what the carets of its own span stand under.
+fn marks(source: &str) -> Vec<String> {
+    let mut file_system = MemoryFileSystem::new();
+    file_system.file("<crate>/src/lib.sol", source);
+    let mut compiler = Compiler::new(Mode::Normal);
+    compiler.load_standard().expect("std");
+    compiler
+        .compile_crate_with("app", "<crate>", &file_system)
+        .expect("compiles");
+
+    let lines: Vec<_> = source.lines().collect();
+    compiler
+        .faults()
+        .iter()
+        .map(|fault| {
+            let shown = fault.display(compiler.ast_context().sources(), DisplayErrorMode::NONE);
+            let name = shown
+                .split_once('[')
+                .and_then(|(_, rest)| rest.split_once(']'))
+                .map_or("", |(name, _)| name);
+            let span = fault.span();
+            let line = lines[span.start.line - 1];
+            let to = if span.start.line == span.end.line {
+                span.end.offset
+            } else {
+                line.len()
+            };
+            let text = &line[span.start.offset..to];
+            format!(
+                "{name} {}:{} {text}",
+                span.start.line,
+                span.start.offset + 1
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn a_fault_about_a_name_marks_the_name() {
+    let cases: &[(&str, &[&str])] = &[
+        (
+            "struct P(x int)\nP::scale(&this) {}\nf(p P) { p.sclae() }\n",
+            &["UnknownItem 3:12 sclae"],
+        ),
+        (
+            "struct P(x int)\nf(p P) int => p.y\n",
+            &["UnknownItem 2:17 y"],
+        ),
+        (
+            "struct P(x int)\nf() { a := P(y: 1) }\n",
+            &["UnknownItem 2:14 y", "MissingArgument 2:12 P"],
+        ),
+        (
+            "g(a int) {}\nf() { g(b: 1) }\n",
+            &["UnknownArgument 2:9 b", "MissingArgument 2:7 g"],
+        ),
+        (
+            "g(a int) {}\nf() { g(a: 1, a: 2) }\n",
+            &["DuplicateArgument 2:15 a"],
+        ),
+        ("unsafe g() {}\nf() { g() }\n", &["UnsafeCall 2:7 g"]),
+        (
+            "trait Show { show(&this) int }\nstruct P(x int)\nshown<T: Show>(it T) {}\nf() { shown(P(x: 1)) }\n",
+            &["BoundNotMet 4:7 shown"],
+        ),
+        (
+            "g<T>() {}\nf() { g<int, int>() }\n",
+            &["TypeArgumentCount 2:7 g", "CannotInfer 2:7 g"],
+        ),
+    ];
+    for (source, expected) in cases {
+        assert_eq!(marks(source), *expected, "{source}");
+    }
+}
+
+#[test]
+fn a_fault_about_a_value_marks_the_value() {
+    let cases: &[(&str, &[&str])] = &[
+        ("f() int => true\n", &["MismatchedTypes 1:12 true"]),
+        ("f() int {\n    true\n}\n", &["MismatchedTypes 2:5 true"]),
+        (
+            "f(c bool) int => if c { 1 } else { true }\n",
+            &["MismatchedTypes 1:36 true"],
+        ),
+        (
+            "f() {\n    x := 1\n    x = 2\n}\n",
+            &["AssignToImmutable 3:5 x"],
+        ),
+        (
+            "struct P(x int)\nP::bump(&mut this) {}\nf(p P) { p.bump() }\n",
+            &["AssignToImmutable 3:10 p"],
+        ),
+        (
+            "f(n int) int => match n {\n    1 => 1,\n}\n",
+            &["NonExhaustiveMatch 1:17 match n"],
+        ),
+        (
+            "take(s str) {}\nf(s str) {\n    take(s)\n    take(s)\n}\n",
+            &["UseAfterMove 4:10 s"],
+        ),
+        (
+            "f() {\n    mut x := 1\n    a := &x\n    x = 2\n    b := *a\n}\n",
+            &["BorrowConflict 4:5 x"],
+        ),
+    ];
+    for (source, expected) in cases {
+        assert_eq!(marks(source), *expected, "{source}");
+    }
+}
+
+#[test]
+fn a_fault_of_an_impl_marks_the_trait_or_the_member() {
+    let cases: &[(&str, &[&str])] = &[
+        (
+            "trait T { a(&this) int }\nstruct P(x int)\nP::impl T {}\n",
+            &["MissingTraitMethod 3:9 T"],
+        ),
+        (
+            "trait T {}\nstruct P(x int)\nP::impl T {}\nP::impl T {}\n",
+            &["OverlappingImpl 4:9 T"],
+        ),
+        (
+            "trait T {}\nstruct P(x int)\nP::impl T {\n    b(&this) {}\n}\n",
+            &["UnknownTraitItem 4:5 b"],
+        ),
+    ];
+    for (source, expected) in cases {
+        assert_eq!(marks(source), *expected, "{source}");
+    }
 }

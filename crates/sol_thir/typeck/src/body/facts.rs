@@ -39,6 +39,22 @@ impl<'a, F> BodyChecker<'_, 'a, F>
 where
     F: Fn(ast::CrateId) -> Option<&'a hir::Hir>,
 {
+    /// The name that the call at `span` is made by, or all of it for what is no call.
+    pub(super) fn named(&self, span: Span) -> Span {
+        let at = (span.path, span.start.line, span.start.offset);
+        self.callee_names.get(&at).copied().unwrap_or(span)
+    }
+
+    /// What of `value` is at fault when its type is: a block is what its last expression gives.
+    pub(super) fn blamed(&self, value: thir::ExpressionId, span: Span) -> Span {
+        match &self.body.expression(value).kind {
+            ExpressionKind::Block {
+                tail: Some(tail), ..
+            } => self.blamed(*tail, self.body.expression(*tail).span),
+            _ => span,
+        }
+    }
+
     /// `MismatchedTypes` of a `value` where `expected` is wanted by `asker`.
     pub(super) fn mismatched(
         &mut self,
@@ -187,8 +203,9 @@ where
         }
     }
 
-    /// `AssignToImmutable` of `place`, changed at `span`.
-    pub(super) fn immutable(&mut self, place: thir::ExpressionId, span: Span) {
+    /// `AssignToImmutable` of `place`, which is what is marked.
+    pub(super) fn immutable(&mut self, place: thir::ExpressionId) {
+        let span = self.body.expression(place).span;
         let local = self.local_of(place);
         let name = local.as_ref().map(|(name, _)| name.clone());
         let kind = TypeFaultKind::AssignToImmutable { name };

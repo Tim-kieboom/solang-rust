@@ -64,7 +64,7 @@ where
         let (otherwise, variable) = match otherwise {
             Some(otherwise) => {
                 let (otherwise, variable) = self.expression(otherwise);
-                let value_span = self.body.expression(otherwise).span;
+                let value_span = self.blamed(otherwise, self.body.expression(otherwise).span);
                 let joined = self.join(then_variable, variable, value_span);
                 (Some(otherwise), joined)
             }
@@ -102,7 +102,7 @@ where
         let (otherwise, result) = match otherwise {
             Some(otherwise) => {
                 let (otherwise, variable) = self.expression(otherwise.body);
-                let value_span = self.body.expression(otherwise).span;
+                let value_span = self.blamed(otherwise, self.body.expression(otherwise).span);
                 let result = match result {
                     Some(result) => self.join(result, variable, value_span),
                     None => variable,

@@ -65,6 +65,12 @@ where
             let receiver = self.variant(variant, &[], span);
             return self.method_on(receiver, &method.name, &method.generics, arguments, span);
         }
+        let named = path
+            .tail
+            .last()
+            .map_or_else(|| source.expression(callee).span, |last| last.name.span);
+        self.callee_names
+            .insert((span.path, span.start.line, span.start.offset), named);
         // those after the name; the parser reads none after a type head yet (`List<int>.make()`)
         let written = match &*path.tail {
             [] => &path.generics,
@@ -175,13 +181,14 @@ where
 
     /// The method `name` of `receiver`, after the fault when there is none to use.
     fn find_method(&mut self, receiver: TypeId, name: &Ident, span: Span) -> Option<DefId> {
+        let at = name.span;
         if let Type::Dyn { r#trait, .. } = self.checker.thir.types().get(receiver) {
             let r#trait = *r#trait;
             return self.object_method(r#trait, name, span);
         }
         if let Type::Parameter { index, .. } = self.checker.thir.types().get(receiver) {
             let index = *index;
-            return self.parameter_method(index, receiver, name, span);
+            return self.parameter_method(index, receiver, name);
         }
         let found = self.checker.method(receiver, name.as_str());
         if !matches!(found, Some(Some(_))) {
@@ -194,7 +201,7 @@ where
                 [method] => return Some(method),
                 _ => {
                     let name = name.as_str().into();
-                    self.fault(TypeFaultKind::AmbiguousMethod { name }, span);
+                    self.fault(TypeFaultKind::AmbiguousMethod { name }, at);
                     return None;
                 }
             }
@@ -206,63 +213,59 @@ where
         let name = name.as_str().into();
         let Some(method) = found else {
             let on = self.type_name(receiver).into();
-            self.fault(TypeFaultKind::UnknownItem { name, on }, span);
+            self.fault(TypeFaultKind::UnknownItem { name, on }, at);
             return None;
         };
         let visibility = self.checker.definition(method).map(|it| it.visibility());
         if let Some(visibility) = visibility
             && !self.checker.sees(self.def, method, visibility)
         {
-            self.fault(TypeFaultKind::PrivateItem { name }, span);
+            self.fault(TypeFaultKind::PrivateItem { name }, at);
         }
         Some(method)
     }
 
     /// The method `name` of an object of `r#trait`, which the trait or a supertrait has.
     fn object_method(&mut self, r#trait: DefId, name: &Ident, span: Span) -> Option<DefId> {
+        let at = name.span;
         let found = self.checker.trait_members(r#trait, name.as_str());
         let name: Box<str> = name.as_str().into();
         let method = match *found {
             [method] => method,
             [] => {
                 let on = self.checker.name_of(r#trait);
-                self.fault(TypeFaultKind::UnknownItem { name, on }, span);
+                self.fault(TypeFaultKind::UnknownItem { name, on }, at);
                 return None;
             }
             _ => {
-                self.fault(TypeFaultKind::AmbiguousMethod { name }, span);
+                self.fault(TypeFaultKind::AmbiguousMethod { name }, at);
                 return None;
             }
         };
         if !self.checker.in_object(method) {
-            self.fault(TypeFaultKind::NotCallableOnDyn { name }, span);
+            self.fault(TypeFaultKind::NotCallableOnDyn { name }, at);
             return None;
         }
         let signature = self.signature(method, span)?;
         if self.checker.names_this(&signature) {
-            self.fault(TypeFaultKind::NotCallableOnDyn { name }, span);
+            self.fault(TypeFaultKind::NotCallableOnDyn { name }, at);
             return None;
         }
         Some(method)
     }
 
     /// The method `name` of a type parameter, which only its bounds give.
-    fn parameter_method(
-        &mut self,
-        index: u32,
-        parameter: TypeId,
-        name: &Ident,
-        span: Span,
-    ) -> Option<DefId> {
+    fn parameter_method(&mut self, index: u32, parameter: TypeId, name: &Ident) -> Option<DefId> {
+        let at = name.span;
         let found = self.checker.bound_methods(index, name.as_str());
         let name = name.as_str().into();
         match *found {
             [method] => return Some(method),
             [] => {
                 let on = self.type_name(parameter).into();
-                self.fault(TypeFaultKind::UnknownItem { name, on }, span);
+                self.fault(TypeFaultKind::UnknownItem { name, on }, at);
             }
-            _ => self.fault(TypeFaultKind::AmbiguousMethod { name }, span),
+            _ => self.fault(TypeFaultKind::AmbiguousMethod { name }, at),
         }
         None
     }
@@ -395,6 +398,8 @@ where
         span: Span,
     ) -> Typed {
         let receiver = self.expression(receiver);
+        self.callee_names
+            .insert((span.path, span.start.line, span.start.offset), name.span);
         self.method_on(receiver, name, written, arguments, span)
     }
 
@@ -461,7 +466,7 @@ where
             Type::Reference { mutable, .. } => Some(*mutable),
             _ => None,
         };
-        let receiver = self.receiver_as(receiver, by_reference, base, span);
+        let receiver = self.receiver_as(receiver, by_reference, base);
         let call = Instance {
             function: method,
             signature: &signature,
@@ -493,7 +498,6 @@ where
         receiver: thir::ExpressionId,
         by_reference: Option<Mutable>,
         base: TypeId,
-        span: Span,
     ) -> thir::ExpressionId {
         let Some(mutable) = by_reference else {
             return receiver;
@@ -502,7 +506,7 @@ where
             self.make_mutable(receiver);
         }
         if mutable.is_mut() && !self.is_mutable_place(receiver) {
-            self.immutable(receiver, span);
+            self.immutable(receiver);
         }
         let span = self.body.expression(receiver).span;
         let kind = ExpressionKind::Reference {
@@ -530,7 +534,8 @@ where
         } = call;
         if signature.safety == Safety::Unsafe && self.safety == Safety::Safe {
             let name = signature.name.as_str().into();
-            self.fault(TypeFaultKind::UnsafeCall { name }, span);
+            let at = self.named(span);
+            self.fault(TypeFaultKind::UnsafeCall { name }, at);
         }
         let declared = match self.checker.item_of(function).map(|item| &item.kind) {
             Some(ItemKind::Function(declared)) => Some(declared),
@@ -685,12 +690,14 @@ where
                         takes: parameters.len(),
                     },
                 };
-                self.fault(kind, value_span);
+                let at = argument.name.as_ref().map_or(value_span, |name| name.span);
+                self.fault(kind, at);
                 continue;
             };
             if std::mem::replace(&mut given[index], true) {
                 let name = parameters[index].name.as_str().into();
-                self.fault(TypeFaultKind::DuplicateArgument { name }, value_span);
+                let at = argument.name.as_ref().map_or(value_span, |name| name.span);
+                self.fault(TypeFaultKind::DuplicateArgument { name }, at);
                 continue;
             }
             let parameter = &parameters[index];
@@ -708,7 +715,8 @@ where
         for (parameter, given) in parameters.iter().zip(given) {
             if !given && !parameter.has_default {
                 let name = parameter.name.as_str().into();
-                self.fault(TypeFaultKind::MissingArgument { name }, span);
+                let at = self.named(span);
+                self.fault(TypeFaultKind::MissingArgument { name }, at);
             }
         }
         Arr::from_vec(matched)

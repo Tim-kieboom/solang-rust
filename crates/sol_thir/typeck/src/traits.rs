@@ -599,6 +599,12 @@ where
         }
         let mut methods = Vec::new();
         for &(r#trait, declaration) in &traits {
+            // what is at fault with this trait is marked at its name in the impl
+            let span = implementation
+                .traits
+                .iter()
+                .find(|written| self.trait_of(written).is_some_and(|(it, _)| it == r#trait))
+                .map_or(span, |written| written.span);
             for supertrait in self.with_supertraits(&[r#trait]).into_iter().skip(1) {
                 if !self.satisfies(receiver, supertrait) {
                     let name = self.name_of(supertrait);
@@ -641,9 +647,18 @@ where
                     .any(|(_, it)| self.member_named(&it.methods, &name).is_some());
                 if !declared {
                     let name = name.into();
-                    self.report(TypeFaultKind::UnknownTraitItem { name }, span);
+                    let at = self.member_name_span(*member).unwrap_or(span);
+                    self.report(TypeFaultKind::UnknownTraitItem { name }, at);
                 }
             }
+        }
+    }
+
+    /// Where the name of the function `member` is written.
+    fn member_name_span(&self, member: DefId) -> Option<Span> {
+        match &self.item_of(member)?.kind {
+            ItemKind::Function(function) => Some(function.name.span),
+            _ => None,
         }
     }
 
@@ -672,7 +687,7 @@ where
                 Some(declared) => given.push((declared.def, r#type)),
                 None => {
                     let name = written.name.as_str().into();
-                    self.report(TypeFaultKind::UnknownTraitItem { name }, span);
+                    self.report(TypeFaultKind::UnknownTraitItem { name }, written.name.span);
                 }
             }
         }
@@ -746,7 +761,10 @@ where
                 continue;
             };
             match self.member_named(&implementation.members, &name) {
-                Some(member) => self.same_signature(method, member, receiver, &name, span),
+                Some(member) => {
+                    let at = self.member_name_span(member).unwrap_or(span);
+                    self.same_signature(method, member, receiver, &name, at);
+                }
                 None if self.has_body(method) => {
                     let takes_this = self
                         .signature_of(method)

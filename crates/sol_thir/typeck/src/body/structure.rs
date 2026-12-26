@@ -99,6 +99,7 @@ where
         name: &Ident,
         value: hir::ExpressionId,
     ) -> Option<Argument> {
+        let written = name;
         let (value, variable) = self.expression(value);
         let span = self.body.expression(value).span;
         let index = literal
@@ -109,15 +110,15 @@ where
         let Some(index) = index else {
             let name = name.as_str().into();
             let on = self.checker.name_of(literal.r#struct);
-            self.fault(TypeFaultKind::UnknownItem { name, on }, span);
+            self.fault(TypeFaultKind::UnknownItem { name, on }, written.span);
             return None;
         };
         if std::mem::replace(&mut literal.given[index], true) {
             let name = name.as_str().into();
-            self.fault(TypeFaultKind::DuplicateArgument { name }, span);
+            self.fault(TypeFaultKind::DuplicateArgument { name }, written.span);
             return None;
         }
-        self.visible_field(literal.declared, literal.r#struct, index, span);
+        self.visible_field(literal.declared, literal.r#struct, index, written.span);
         let r#type = literal.fields.fields[index].r#type;
         let expected = self.instantiate(r#type, &literal.parameters);
         let asker = Asker::Field {
@@ -163,7 +164,8 @@ where
                     }
                 }
                 Some(StructBase::Defaults) | None => {
-                    self.fault(TypeFaultKind::MissingArgument { name }, span);
+                    let at = self.named(span);
+                    self.fault(TypeFaultKind::MissingArgument { name }, at);
                 }
             }
         }
@@ -195,6 +197,7 @@ where
 
     /// `target.name`
     pub(super) fn field(&mut self, target: hir::ExpressionId, name: &Ident, span: Span) -> Typed {
+        let marked = name.span;
         let (target, variable) = self.expression(target);
         let (target, base) = self.dereferenced(target, variable);
         if base == TypeId::ERROR {
@@ -226,11 +229,11 @@ where
             }
             let name = name.as_str().into();
             let on = self.type_name(base).into();
-            self.fault(TypeFaultKind::UnknownItem { name, on }, span);
+            self.fault(TypeFaultKind::UnknownItem { name, on }, marked);
             return self.error_node(span);
         };
         if let Some(declared) = self.checker.declared_struct(def) {
-            self.visible_field(declared, def, index, span);
+            self.visible_field(declared, def, index, marked);
         }
         let kind = ExpressionKind::Field {
             target,

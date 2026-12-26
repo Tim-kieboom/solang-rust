@@ -23,7 +23,10 @@ use std::collections::{HashMap, HashSet};
 use collect::DefId;
 use faults::Faultable;
 use thir::{ExpressionKind, Local, OperatorResolution, Statement, StructBase, Type, TypeId};
-use utils::{collections::array::Arr, span::Span};
+use utils::{
+    collections::array::Arr,
+    span::{FileId, Span},
+};
 use vocab::{InternalType, Literal, NumberValue, StringKind};
 
 use crate::{
@@ -96,6 +99,8 @@ where
     casts: Vec<(Variable, thir::TypeId, Span)>,
     /// the calls of generic functions, whose type arguments are known at the end
     calls: Vec<generics::GenericCall>,
+    /// where the name of the callee is, by where the call starts
+    callee_names: HashMap<(FileId, usize, usize), Span>,
     /// the `a[i]`s that read so far, by the node of the element
     indexed: HashMap<thir::ExpressionId, index::Indexed>,
 }
@@ -133,6 +138,7 @@ where
             requirements: Vec::new(),
             casts: Vec::new(),
             calls: Vec::new(),
+            callee_names: HashMap::new(),
             indexed: HashMap::new(),
         };
         for (local, r#type) in source.parameters().iter().zip(context.parameters) {
@@ -341,6 +347,11 @@ where
         let ExpressionKind::Match { scrutinee, arms } = &expression.kind else {
             return;
         };
+        // the `match` and what it looks at, not the arms
+        let head = Span {
+            end: self.body.expression(*scrutinee).span.end,
+            ..expression.span
+        };
         let scrutinee = self.body.expression(*scrutinee).r#type;
         let values = exhaustive::Values {
             target: self.checker.target,
@@ -349,9 +360,8 @@ where
             enums: &enums,
         };
         if values.cover(scrutinee, arms) == Some(false) {
-            let span = expression.span;
             let r#type = self.type_name(scrutinee).into();
-            self.fault(TypeFaultKind::NonExhaustiveMatch { r#type }, span);
+            self.fault(TypeFaultKind::NonExhaustiveMatch { r#type }, head);
         }
     }
 

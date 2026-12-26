@@ -47,7 +47,8 @@ where
         }
         if written.len() != variables.len() {
             let (expected, found) = (variables.len(), written.len());
-            self.fault(TypeFaultKind::TypeArgumentCount { expected, found }, span);
+            let at = self.named(span);
+            self.fault(TypeFaultKind::TypeArgumentCount { expected, found }, at);
             return;
         }
         for (written, variable) in written.iter().zip(variables) {
@@ -115,7 +116,7 @@ where
     }
 
     pub(super) fn finish_generics(&mut self, call: GenericCall) {
-        let span = self.body.expression(call.expression).span;
+        let span = self.named(self.body.expression(call.expression).span);
         let arguments: Vec<_> = call
             .parameters
             .iter()
