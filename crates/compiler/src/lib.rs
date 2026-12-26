@@ -8,6 +8,7 @@
 //! root package and needs a `main` or a `lib` file.
 
 mod discover;
+mod explain;
 mod fault;
 mod file_system;
 mod parse;
@@ -26,6 +27,7 @@ use ::resolve::{Attached, Resolver};
 use ::typeck::{LanguageItems, Program, TypeFaultTag};
 use ast::{AstContext, Crate, CrateId, Visibility};
 pub use discover::{Mode, SourceFile};
+pub use explain::{Explanation, explain, explanations};
 pub use fault::{CompileFault, DriverFault, DriverFaultKind, DriverFaultTag, PathError};
 pub use file_system::{DiskFileSystem, Entry, EntryKind, FileSystem, MemoryFileSystem};
 pub use interpreter::{Leftover, RunError};

@@ -9,6 +9,7 @@ mod drops;
 mod dynamic_arrays;
 mod enums;
 mod fault_counts;
+mod fault_explain;
 mod fault_fixes;
 mod fault_text;
 mod file_system;
