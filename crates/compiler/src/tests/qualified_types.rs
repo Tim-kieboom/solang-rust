@@ -14,6 +14,7 @@ const UTIL: (&str, &str) = (
 pub struct Wrap<T>(pub value T)
 pub trait Twice { twice(&this) int }
 struct Hidden(x int)
+pub double(x int) int => x * 2
 ",
 );
 
@@ -70,4 +71,37 @@ fn a_qualified_name_that_is_no_type_is_a_fault() {
 #[test]
 fn a_type_of_another_crate_is_named_from_extern() {
     assert_eq!(lower_faults("f(file &extern.std.fs.File) {}"), []);
+}
+
+#[test]
+fn an_expression_starts_at_a_root() {
+    for main in [
+        "f() int => crate.util.double(21)",
+        "f() int => crate.this.own()\nown() int => 42",
+        "f() int => crate.util.Point(x: 42).x",
+        "f() int => crate.util.Point.Open(x: 42).x",
+        "f() int {\n    crate.util.double(1)\n    p := crate.util.Point(x: crate.util.double(21))\n    p.x\n}",
+        "f() int => extern.app.util.double(21)",
+    ] {
+        let (compiler, krate) =
+            compiled_for(Target::default(), &[("<crate>/src/lib.sol", main), UTIL]);
+
+        let messages: Vec<_> = compiler.faults().iter().map(|it| it.message()).collect();
+        assert!(messages.is_empty(), "{messages:?}\n{main}");
+        assert_eq!(
+            run_f(&compiler, krate, Target::default()),
+            Ok(Value::Int(42)),
+            "{main}"
+        );
+    }
+}
+
+#[test]
+fn a_rooted_expression_that_names_nothing_is_a_fault() {
+    for main in [
+        "f() { crate.util.missing() }",
+        "f() { x := crate.missing.Point(x: 1) }",
+    ] {
+        assert_eq!(lower_faults(main), [LowerFaultTag::Resolve], "{main}");
+    }
 }

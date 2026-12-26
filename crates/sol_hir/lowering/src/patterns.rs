@@ -252,6 +252,15 @@ impl Lowerer<'_, '_> {
             return hir::Path::error(span);
         };
 
+        let root = match first.as_str() {
+            "crate" => Some(resolve::PathRoot::Crate),
+            "crate.this" => Some(resolve::PathRoot::ThisPackage),
+            "extern" => Some(resolve::PathRoot::Extern),
+            _ => None,
+        };
+        if let Some(root) = root {
+            return self.looked_up_path(root, rest, span);
+        }
         if first.as_str() == "This" && self.barrier == 0 {
             if let Some((member, tail)) = rest.split_first()
                 && let Some(def) = self.this_member(member.as_str())
@@ -271,26 +280,28 @@ impl Lowerer<'_, '_> {
             return Self::rooted_path(resolution, rest, span);
         }
 
-        let segments: Vec<_> = names
-            .iter()
-            .map(|name| resolve::PathSegment {
-                name: name.str.clone(),
-                span: name.span,
-            })
-            .collect();
         // a type of a body is found in its block, its members as those of any type
         if let Some(def) = self.body_type(first.as_str()) {
-            let resolved = self
-                .cx
-                .resolver
-                .resolve_members(&self.viewer, def, &segments[1..]);
+            let resolved =
+                self.cx
+                    .resolver
+                    .resolve_members(&self.viewer, def, &path_segments(rest));
             return self.checked_path(resolved, span);
         }
+        self.looked_up_path(resolve::PathRoot::Name, names, span)
+    }
 
+    /// `names` as a path from `root`, which the resolver follows.
+    fn looked_up_path(
+        &mut self,
+        root: resolve::PathRoot,
+        names: &[Ident],
+        span: Span,
+    ) -> hir::Path {
         let raw = resolve::RawPath {
-            root: resolve::PathRoot::Name,
+            root,
             span,
-            segments,
+            segments: path_segments(names),
         };
         let resolved = self
             .cx
@@ -401,4 +412,14 @@ fn language_variant(name: &str) -> Option<hir::LanguageItem> {
         "old" => Some(hir::LanguageItem::ContractOld),
         _ => None,
     }
+}
+
+fn path_segments(names: &[Ident]) -> Vec<resolve::PathSegment> {
+    names
+        .iter()
+        .map(|name| resolve::PathSegment {
+            name: name.str.clone(),
+            span: name.span,
+        })
+        .collect()
 }
