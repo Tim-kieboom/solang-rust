@@ -313,7 +313,7 @@ unwinding() {
     println(seatOf(3))
 }
 
-pub main() {
+pub main(a int) {
     fizzBuzz(15)
     
     gen1 := gen(1)
@@ -401,9 +401,9 @@ pub main() {
     println(all[1])
 
     println("auto copy: ")
-    size := Size(width: 3, height: 4)
-    twin := copyOf(size)
-    println(size.width * twin.height)
+    mySize := Size(width: 3, height: 4)
+    twin := copyOf(mySize)
+    println(mySize.width * twin.height)
     println(copyOf(7))
 
     println("moves: ")

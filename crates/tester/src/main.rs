@@ -15,7 +15,7 @@ static TEST_PROJECTS_PATH: LazyLock<PathBuf> =
     LazyLock::new(|| PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../testSolang")));
 
 /// The package of `testSolang/` to compile when none is named on the command line.
-const DEFAULT_PACKAGE: &str = "sol";
+const DEFAULT_PACKAGE: &str = "compiler";
 
 const ERROR_MODE: DisplayErrorMode = DisplayErrorMode::NONE
     // .add(DisplayErrorMode::WITH_BACKTRACE)
