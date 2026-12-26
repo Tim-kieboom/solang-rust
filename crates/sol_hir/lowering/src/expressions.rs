@@ -454,7 +454,13 @@ impl Lowerer<'_, '_> {
             None => self.names_path(names, span),
         };
         path.generics = self.types(generics);
-        self.emit(ExpressionKind::Path(path), span)
+        // the callee is its names, not the call: a fault of what is called marks them
+        let named = match names {
+            [first, .., last] => first.span.combine(last.span),
+            [only] => only.span,
+            [] => span,
+        };
+        self.emit(ExpressionKind::Path(path), named)
     }
 
     /// `f(args)` where `f` is a prelude item the compiler names.
