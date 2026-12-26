@@ -43,6 +43,7 @@ impl Builder<'_> {
     ) -> Lowered<()> {
         let tested = self.tested(value, &[])?;
         let mut fail = None;
+        self.declare_alternatives(pattern)?;
         self.test(pattern, &tested, &mut fail)?;
         self.bind(pattern, &tested, Binding::All)?;
         let bool = self.mir.intern(Type::Primitive(InternalType::Bool));

@@ -1,10 +1,15 @@
 //! `match`, and the tests `is` and `?` make: the arms are tried in order, each one testing its pattern, binding its names and then
 //! testing its guard. A value that no arm takes is unreachable: typeck checked that there is none.
 
+use std::collections::BTreeSet;
+
 use ast::{BinaryOperatorKind, Mutable, RangeKind};
 use mir::{BlockId, Operand, Owner, Place, Projection, Rvalue, SwitchCase, TerminatorKind};
 use thir::{Arm, ExpressionId, ExpressionKind, PatternId, PatternKind, Type, TypeId};
-use utils::{collections::array::Arr, span::Span};
+use utils::{
+    collections::{array::Arr, vec_map::VecMapIndex},
+    span::Span,
+};
 use vocab::{Ident, InternalType, Literal};
 
 use crate::body::{Builder, Lowered, Stop};
@@ -18,6 +23,8 @@ pub(crate) enum Binding {
     Guard,
     /// once the guard holds: those that move
     Moved,
+    /// each of them, into the locals that [`Builder::declare_alternatives`] made
+    Declared,
 }
 
 /// The value the patterns of a `match` test, behind the references it is matched through.
@@ -52,9 +59,14 @@ impl Builder<'_> {
         for arm in arms {
             // where the arm is left for the next one; `None` while nothing can make it do so
             let mut fail = None;
-            self.test(arm.pattern, &tested, &mut fail)?;
-            // the names and the guard of the arm have a scope, which a guard that fails leaves too
+            // the names and the guard of the arm have a scope, which a test or guard that fails leaves too
             self.scopes.push(Vec::new());
+            let shared = self.declare_alternatives(arm.pattern)?;
+            // the alternative that is taken binds for good, before the guard says whether the arm is
+            if arm.guard.is_some() && shared.iter().any(|local| self.moves(*local)) {
+                return Err(Stop::Unsupported);
+            }
+            self.test(arm.pattern, &tested, &mut fail)?;
             let result = self.arm(arm, &tested, destination.clone(), &mut fail);
             let locals = self.scopes.pop().unwrap_or_default();
             if result.is_ok() {
@@ -64,7 +76,7 @@ impl Builder<'_> {
             match fail {
                 Some(next) => {
                     self.block = next;
-                    if arm.guard.is_some() {
+                    if arm.guard.is_some() || !shared.is_empty() {
                         self.end_storage(&locals, span);
                     }
                 }
@@ -186,8 +198,12 @@ impl Builder<'_> {
         fail: &mut Option<BlockId>,
         span: Span,
     ) -> Lowered<()> {
-        // names would have to be bound to one local whichever pattern takes the value
-        if patterns.iter().any(|pattern| self.binds(*pattern)) {
+        // a name that only some alternatives bind would have no value after the others
+        let names = patterns.first().map(|first| self.bound_names(*first));
+        if patterns
+            .iter()
+            .any(|pattern| Some(self.bound_names(*pattern)) != names)
+        {
             return Err(Stop::Unsupported);
         }
         let literals: Option<Vec<_>> = patterns
@@ -208,6 +224,7 @@ impl Builder<'_> {
         for pattern in others {
             let mut next = None;
             self.test(*pattern, tested, &mut next)?;
+            self.bind(*pattern, tested, Binding::Declared)?;
             self.terminate(TerminatorKind::Goto(taken), span);
             // a pattern that takes everything leaves the rest of them untried
             let Some(next) = next else {
@@ -217,20 +234,66 @@ impl Builder<'_> {
             self.block = next;
         }
         self.test(*last, tested, fail)?;
+        self.bind(*last, tested, Binding::Declared)?;
         self.terminate(TerminatorKind::Goto(taken), span);
         self.block = taken;
         Ok(())
     }
 
-    fn binds(&self, id: PatternId) -> bool {
+    /// The locals that `id` binds, in the order of their declarations.
+    fn bound_names(&self, id: PatternId) -> BTreeSet<usize> {
+        let mut names = BTreeSet::new();
+        self.visit_bindings(id, false, &mut |local, _| {
+            names.insert(local.index());
+        });
+        names
+    }
+
+    /// Calls `visit` for every name that `id` binds, and says whether it is below an or-pattern.
+    fn visit_bindings(
+        &self,
+        id: PatternId,
+        in_or: bool,
+        visit: &mut impl FnMut(thir::LocalId, bool),
+    ) {
         match &self.source.pattern(id).kind {
-            PatternKind::Binding { .. } => true,
-            PatternKind::Or(patterns) => patterns.iter().any(|pattern| self.binds(*pattern)),
-            PatternKind::Variant { fields, .. } => {
-                fields.iter().any(|(_, field)| self.binds(*field))
+            PatternKind::Binding { local, sub } => {
+                visit(*local, in_or);
+                if let Some(sub) = sub {
+                    self.visit_bindings(*sub, in_or, visit);
+                }
             }
-            _ => false,
+            // every alternative binds the same names
+            PatternKind::Or(patterns) => {
+                if let Some(first) = patterns.iter().next() {
+                    self.visit_bindings(*first, true, visit);
+                }
+            }
+            PatternKind::Variant { fields, .. } => {
+                for (_, field) in fields.iter() {
+                    self.visit_bindings(*field, in_or, visit);
+                }
+            }
+            _ => {}
         }
+    }
+
+    /// Declares the names that an or-pattern inside `id` binds: each alternative writes them.
+    pub(crate) fn declare_alternatives(&mut self, id: PatternId) -> Lowered<Vec<thir::LocalId>> {
+        let mut shared = Vec::new();
+        self.visit_bindings(id, false, &mut |local, in_or| {
+            if in_or {
+                shared.push(local);
+            }
+        });
+        for &local in &shared {
+            self.declare(local)?;
+        }
+        Ok(shared)
+    }
+
+    fn moves(&self, local: thir::LocalId) -> bool {
+        self.source.is_moved(self.source.local(local).r#type)
     }
 
     fn test_literals(
@@ -368,6 +431,10 @@ impl Builder<'_> {
         };
         let moves = matches!(value, Rvalue::Use(Operand::Move(_)));
         match which {
+            Binding::Declared => {
+                let place = self.local_place(*local)?;
+                self.assign(place, value, pattern.span);
+            }
             Binding::Guard if moves => self.view(*local, pattern.r#type, tested, pattern.span),
             Binding::Moved if !moves => (),
             _ => {

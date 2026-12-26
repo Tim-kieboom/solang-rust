@@ -38,7 +38,14 @@ where
                     self.fault(TypeFaultKind::MutBindingInRefMode, span);
                 }
                 let variable = self.bound(tested);
-                let local = self.declare(*local, variable);
+                // the alternatives of an or-pattern share a name, and so its type
+                let local = match self.locals.get(local) {
+                    Some(&(declared, first)) => {
+                        self.coerce(variable, first, span);
+                        declared
+                    }
+                    None => self.declare(*local, variable),
+                };
                 let sub = sub.map(|sub| self.pattern(sub, tested));
                 PatternKind::Binding { local, sub }
             }

@@ -309,3 +309,13 @@ fn a_guard_that_writes_something_else_may_guard_an_owned_value() {
         &[7, 1, 1],
     );
 }
+
+#[test]
+fn a_value_moved_by_an_or_pattern_is_dropped_once() {
+    drops(
+        "enum Pick (A(Noisy), B(Noisy), C)\n\
+         f(p Pick) {\n    match p {\n        .A(n) | .B(n) => take(n),\n        .C => {},\n    }\n    println(0)\n}\n\
+         pub main() {\n    f(Pick.A(make(1)))\n    f(Pick.B(make(2)))\n    f(Pick.C)\n}",
+        &[1, 0, 2, 0, 0],
+    );
+}

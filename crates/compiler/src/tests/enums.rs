@@ -297,3 +297,48 @@ f() int => match g(true) {
         Value::Int(17),
     );
 }
+
+const PAIR: &str = "enum Side (Left(int), Right(int), Neither)\n";
+
+#[test]
+fn a_name_of_an_or_pattern_is_bound_by_whichever_alternative_matches() {
+    returns(
+        &format!(
+            "{PAIR}g(s Side) int => match s {{\n    .Left(x) | .Right(x) => x,\n    .Neither => 0,\n}}\n\
+             f() int => g(Side.Left(1)) * 100 + g(Side.Right(2)) * 10 + g(Side.Neither)"
+        ),
+        Value::Int(120),
+    );
+}
+
+#[test]
+fn a_guard_sees_the_name_of_an_or_pattern() {
+    returns(
+        &format!(
+            "{PAIR}g(s Side) int => match s {{\n    .Left(x) | .Right(x) if x > 1 => x,\n    _ => 9,\n}}\n\
+             f() int => g(Side.Left(1)) * 100 + g(Side.Right(2)) * 10 + g(Side.Left(3))"
+        ),
+        Value::Int(923),
+    );
+}
+
+#[test]
+fn an_or_pattern_binds_its_name_in_is_and_below_a_variant() {
+    returns(
+        &format!(
+            "{PAIR}enum Wrap (One(Side), None_)\n\
+             g(s Side) int => if s is .Left(x) | .Right(x) {{ x }} else {{ 0 }}\n\
+             h(w Wrap) int => match w {{\n    .One(.Left(x) | .Right(x)) => x,\n    _ => 0,\n}}\n\
+             f() int => g(Side.Right(4)) * 10 + h(Wrap.One(Side.Right(5)))"
+        ),
+        Value::Int(45),
+    );
+}
+
+#[test]
+fn the_alternatives_of_an_or_pattern_give_a_name_one_type() {
+    assert_faults(
+        "enum E (A(int), B(u8))\nf(e E) int => match e {\n    .A(x) | .B(x) => 0,\n}",
+        &[TypeFaultTag::MismatchedTypes],
+    );
+}
