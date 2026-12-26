@@ -140,8 +140,7 @@ The five steps are built (TODO-DONE.md), and since slice 3 step 4 an array is fr
 
 ### Slice 3: ownership
 
-One commit per step. Steps 1 to 5 and 8 have their fault names in GRAMMAR; those of 6 and 7 were given while implementing (see the design
-questions).
+One commit per step. Steps 1 to 5 and 8 have their fault names in GRAMMAR; those of 6 and 7 are in GRAMMAR 5.45 (O156).
 
 - [ ] **1. `AutoCopy`:** which types are copied. Nothing changes behaviour yet.
   (Built: typeck knows it for the primitives, `&T`, the C types, and tuples, `?T` and `Res` of such parts; `std` says it for `Ptr<T>` and
@@ -192,9 +191,15 @@ questions).
 `for <head> limit N { } else { }` is built for `for cond` and `for { }` (TODO-DONE.md). Left: a loop over items is not typed yet, so
 neither is `it` in its `else`; `ZeroLimit` is seen for a `0` that is written there, not for a `const` that is zero (slice 4).
 
+### Decided, not built yet
+- [ ] O157: `#[operator("-")]` on `Neg.neg`; an alias of a type that borrows needs its `&`; an integer `**` with a negative exponent panics
+  in the interpreter (it is `NotSupported` there)
+- [ ] `Debug` and `PartialEq` of `std` types that lack them (`str`, `char`, the floats, arrays): `assertEq` on one is `BoundNotMet` until then
+
 ### Slice 4: compile time
 - [ ] `const if/for/match`, `X.type`, `#[implicit]` in the parser
-- [ ] Const evaluation on the interpreter with fuel; reflection data; implicit traits; template checking
+- [ ] Const evaluation on the interpreter with fuel; reflection data; implicit traits (O154: `#[implicit(distinct)]`, `#![implicit(none)]`, `#[debug(..)]`, `ImplicitOutsideStd`,
+  `UnknownImplicitArgument`, `UnusedDebugAttribute`); template checking
 
 ### Slice 5: LLVM
 - [ ] Backend from concrete MIR and the shared layout
@@ -215,9 +220,10 @@ neither is `it` in its `else`; `ZeroLimit` is seen for a `0` that is written the
 
 ## Parked, and until when
 
-- [ ] **Contracts (GRAMMAR 10), capabilities (11), strictness levels (12):** decide after slice 3 runs; the borrow checker
-  will change what is cheap to check. Prune them when deciding (the simplicity score).
-- [ ] **gol (GOL.md):** start after slice 3 runs; gol lowers onto sol, so the borrow checker's lessons change its lowering first.
+- [ ] **Contracts (GRAMMAR 10) and strictness levels (12):** decide at v0, once `testSolang/sol` compiles and its tests pass; contracts need
+  the const evaluator of slice 4. Prune them when deciding (the simplicity score).
+- [ ] **Capabilities (GRAMMAR 11):** decide before `std` gets files or the network, whose APIs they change.
+- [ ] **gol (GOL.md):** start at v0, so that it lowers onto a sol that has stopped moving.
 - [ ] **gol: generics across the boundary** (GOL.md 11): whether a generic gol function can be called from sol, and how a sol
   generic instantiated with a `shared` type is laid out. Decide when gol starts.
 - [ ] **gol: the collector, `Sync<T>` locking, `gol explain`** (GOL.md 11): when gol starts.
@@ -226,58 +232,16 @@ neither is `it` in its `else`; `ZeroLimit` is seen for a `0` that is written the
 
 ## Design questions found while implementing
 
-- GRAMMAR 5.16 says `a = b` drops the old value of `a`. Through a `PtrMut<T>` the memory may hold nothing yet, as in `push`, so the
-  compiler drops nothing there (writing through a `&mut` does drop). Is that the rule? Should `ptr.write` and `*ptr = value` differ?
-
-- Borrow conflicts (decided by the language's author while implementing, to be written into GRAMMAR): the rules are Rust's (a borrow
-  ends at its last use, two-phase borrows); `BorrowConflict` is a use that is at odds with a live borrow, and a write to what is
-  borrowed; `MoveWhileBorrowed` is a move of it. `UseAfterMove` is named only in passing (5.25).
-- Lifetime faults (decided by the language's author while implementing, to be written into GRAMMAR; 5.31 only says "a borrow error"):
-  `BorrowOutlivesValue` is a reference that is kept longer than what it refers to (a returned reference to a local, a local that ends
-  while it is referred to, a local where `'static` is asked); `LifetimeMismatch` is a relation between lifetimes that does not hold
-  (returning, or putting behind a `&mut`, what the signature does not say lives long enough; `T: 'a`).
 - May an associated type leave a lifetime out, as in `type Item := &T` for `get(&this) This.Item => &this.value`? Rust says no. The
   compiler reads it as if the method wrote `&T`, so it borrows from `this`.
-- GRAMMAR does not say which types are `AutoCopy` without saying so. The compiler takes Rust's answer: the primitives, `&T`, the C types,
-  and tuples, `?T` and `Res` of `AutoCopy` parts (`Ptr<T>` by 5.31). Arrays `[N]T` are not typed yet. No fault name either for
-  `impl AutoCopy` on a type with a part that is not one; it is `NotYetSupported`.
-- GRAMMAR 4 gives an associated type in a trait an optional default (`[ ':=' type ]`), 5.18 and O59 say it may not have one
-  (`AssocTypeDefault`). The compiler parses it and reports `AssocTypeDefault`.
-- GRAMMAR names no fault for an impl without an associated type of its trait, or with one the trait does not have; both are
-  `NotYetSupported` for now.
-
-- GRAMMAR names no fault for a type that does not implement a bound of the type parameter it takes the place of, or a supertrait that an
-  impl's type does not implement; both are `NotYetSupported` for now.
-
-- GRAMMAR 5.18 and PRELUDE write `fmt(&this, f &mut Formatter)`, but `Formatter` holds a `&mut dyn Sink`, so by 3.1 it is a view and is
-  written `Formatter&`. Until decided, `Formatter` may be written without its `&`.
-- Does a type alias of a reference need the `&` (`type Text& := &str`)? 3.1 says an alias declares lifetimes, but only structs and enums
-  are said to be views. Until decided an alias may leave a lifetime out.
 - 3.1 says what `MutBorrowsView` is for a view with one lifetime. Is `&'a mut Pair&['a, 'b]` in a type with several a fault too? It is
   accepted.
 
-- GRAMMAR 5.18 does not say whether a method that names `This` beyond its receiver (`eq(&this, other &This)`, `self(&this) &This`) is in a
-  trait object. Calling one through `dyn` is `NotYetSupported`. No fault name either for a type without the impl that is made an object, or
-  for a `where This:` bound other than `Sized`.
-
-- GRAMMAR 5.18 names the fault for impls that can overlap `OverlappingImpls`, 5.26 names it `OverlappingImpl`. The compiler uses `OverlappingImpl`.
-- GRAMMAR 5.15 (O143) binds an operator by its token, but prefix `-` (`Neg`) and binary `-` (`Sub`) have the same one. Which text binds
-  `Neg`? Until it is decided `Neg::neg` is not bound and `-point` is `NotYetSupported`.
-- No fault name for `.Variant` where no enum is expected (`x := .None`); the compiler reports `NotYetSupported`.
-- No fault name for a variant pattern with a field the variant does not have, or one that leaves fields out without `..`; the compiler
-  reports `NotYetSupported`. The same for a type argument of an enum that nothing decides (`x := None`).
 - GRAMMAR 2.7 names no fault for a positional argument of a variant with named fields; the compiler uses `StructPositionalArg`.
 - GRAMMAR 5.11 puts `NoValueVariant` and `ManyValueVariants` at the declaration of a type that is used with `?`; the compiler reports them
   at the `?`, which is where the use is seen.
-- GRAMMAR names no fault for a method in a trait impl that the trait does not have, or one declared unlike the trait's; both are
-  `NotYetSupported` for now.
-
-- GRAMMAR 5.12 names no fault for calling an `unsafe` function outside `unsafe`; typeck reports `NotYetSupported` (proposal:
-  `UnsafeCall`).
 - The AST printer writes a method of an `impl` block as `P::f(..)` inside the block, which does not parse again (found with
   `unsafe`, not caused by it).
-
-- GRAMMAR names no fault for a wrong number of type arguments, a type argument that cannot be inferred, or a bound that is not met.
 
 Add them here as they come up; each one leaves as an O-decision in GRAMMAR.md (and moves to TODO-DONE.md).
 
@@ -291,46 +255,33 @@ Add them here as they come up; each one leaves as an O-decision in GRAMMAR.md (a
 - A folder `src/tests` and the folder `tests/` next to `src/` both become the package `[tests]` (collect `package_names`), so a lookup returns whichever package came first. Is `src/tests` legal, or is a `tests` child of the root a `DuplicatePackage` fault? (review, collect Minor)
 - The pipeline plan (Resolve and HIR, point 2) says "the AST has no expression ids, so there is no side table", and merges resolve and lowering into one pass because of it. But `ast::Crate` has `ExpressionId`, `StatementId` and `BodyId` arenas, which side tables need. Keep the merge, or keep resolve a separate stage that writes `ExpressionId -> Res`? (review AR8)
 - gol is inside the sol parser (a `Language` flag, gol nodes in the shared AST). Does gol desugar into sol's AST, or into HIR, at one boundary? Decide before gol is built, or every stage grows `if language == Gol`. (review AR9)
-- GRAMMAR names no fault for the most common type errors: a value of the wrong type (`x int := "a"`, a wrong argument or return type), a condition that is not `bool`, and a call with too many positional arguments. It has `MismatchedOperands` and `MissingArgument` only. Typeck needs the names before it can report them (proposal: `MismatchedTypes`, `UnexpectedArgument`).
-- GRAMMAR names no fault for these either, so typeck reports `NotYetSupported`: an argument name that is no parameter, a parameter or field given twice, a `&mut this` method on a value that is not `mut`, an associated function called on a value and a method called on its type (`Point.read(p)`: is that allowed?).
+- GRAMMAR names no fault for these, so typeck reports `NotYetSupported`: an associated function called on a value and a method called on its type (`Point.read(p)`: is that allowed?).
 - GRAMMAR 5.7 and 5.38 do not name the fault for a struct literal without `..` that leaves a field out, also one with a default. Typeck reports `MissingArgument`, reading "a struct is built like a call".
 - GRAMMAR 7.1 names `UnknownName` / `UnknownItem` for a name that does not resolve. Typeck reports `UnknownItem` for an unknown field or method, and `PrivateItem` (resolve's name) for one it may not see.
 - A method written on a plain alias in the alias's own package (`type A := Data`, `A::m`) is collected as a member of `A`, so a second `m` on `Data` is not reported as `DuplicateItem`. Typeck finds it; collect or resolve should attach it to `Data`.
-- **A loop body may end in a value, which is dropped** (decided with the user: `testSolang/sol/src/lexer/lexer.sol` writes `for .. { this.bump() }` with `bump` returning a `char`). Built; GRAMMAR 5.5 should say so.
-- GRAMMAR 5.4 says an `if` without `else` is `none`: may its block end in a value that is then dropped (`if c { 1 }`)? Typeck wants `none` and reports the wrong-type case above. The same for `break value` in a `for cond` loop.
-- GRAMMAR names no fault for a type that names itself (`type A := B`, `type B := A`). Typeck reports `NotYetSupported` until it has a name (proposal: `TypeCycle`).
-- GRAMMAR names no fault for assigning to a local that is not `mut` (`x := 1` then `x = 2`). Typeck reports `NotYetSupported` until it has a name (proposal: `AssignToImmutable`). The same goes for `&mut` of a place that is not `mut`.
-- GRAMMAR 5.24 says a literal "takes the type the context expects", and a float literal "the expected float type". May an integer literal be a float (`x f64 := 1`)? Typeck reports `NotYetSupported`.
-- The parser reports an out-of-range literal as `IntegerOutOfRange`; GRAMMAR 5.24 names it `LiteralOutOfRange` (typeck uses that name). One of the two has to change.
-- **An omitted default is evaluated after the written arguments, the omitted ones in declaration order** (decided with the user); struct field defaults under `..` follow the listed fields the same way. Built in MIR; GRAMMAR 5.38 and 5.7 should say so.
-- **A struct that holds itself by value (`struct A(next A)`) is `InfiniteSize`** (decided with the user); GRAMMAR should name the fault.
-- GRAMMAR names no fault for a type larger than the target can address (`[1000000000000]u8` on 32-bit). Layout reports `NotYetSupported` until then (proposal: `TypeTooLarge`).
 - GRAMMAR 3.3 makes `&O` short for `&O..` when `O` is declared `distinct []U`. Is a `distinct` of such a type (`type Name := distinct str`) one too? Layout reports a reference to any `distinct` of a `distinct` as `Unsupported` for now.
 - The pipeline plan writes the host function as `write(fd i32, buffer Ptr<u8>, length uint) int`. GRAMMAR 5.21 makes `uint` and `int` there `NotCType`, so step 6 declares it `write(fd CInt, buffer Ptr<u8>, length CSize) CSSize`, which needs casts to and from C types first.
 - GRAMMAR 5.21 lists `CLong.(c)` as lossless only into `i64`/`u64` and wider, though "on every target" would also let it into `int` (no target has a `long` wider than a pointer). Typeck follows the table: `LossyCast`.
 - GRAMMAR 5.21 says nothing about casts from one C type to another (`CLong.(cInt)`) or between a C type and a float. Typeck reports `NotYetSupported`.
 - GRAMMAR 5.21 does not say whether a reference (`&i32`, `&mut Point`) may be in a foreign signature. Typeck reports `NotYetSupported` for it, and `NotFfiSafe` for text and arrays that own memory.
-- GRAMMAR 5.15 and 5.33 do not say what an integer `**` with a negative exponent is (`2 ** -1`): a panic, a compile fault when constant, or no operator for a signed exponent? The interpreter does not run it (`NotSupported`), and the MIR checks it as an overflow.
 - **Methods of the numbers:** `docs/PRELUDE.md` 4 names them without signatures. Built: `abs(this)` of the signed integers and floats
   (none for the unsigned ones), `min(this, other)` and `max(this, other)`; for floats the one that is not `NaN` wins.
 - **`int.MAX` and `int.MIN`** (GRAMMAR 5.33) depend on the target. An associated constant is a literal so far and `std` has no literal for
   them, so `int` has no `MaxValue` or `MinValue`. It needs the constant evaluator, or a way for `std` to ask the width of `int`.
 - **`MaxValue` and `MinValue`** are not in `docs/PRELUDE.md`; they are in the prelude, so `u8.MAX` needs no import.
 - **Layout** (decided with the user): fields may be reordered, a compiler-chosen enum tag is the smallest that fits, and a primitive is aligned to its size. GRAMMAR 5.31 leaves layout unspecified, so it needs no change unless it wants to promise the tag size.
-- **Assignment order** (decided with the user): `place = value` and `place op= value` evaluate the value first, then the place, then write once, so `*bump(&mut y) += y` reads `y` before `bump` runs. Built in MIR; GRAMMAR 4.2 and 5.30 should say so.
-- GRAMMAR 5.15 names only `MIN / -1` as a panic. Does `MIN % -1` panic too? The MIR checks it.
 - What does `return` inside a parameter default mean, and may a default read `this` (GRAMMAR 5.38 says "parameters declared before it")? Neither is built.
 - **Printing a reference.** PRELUDE.md 4 has `println` take a `&str` with no `impl` for it, and GRAMMAR's `type_head` cannot write one
   (`str::impl` only). Built: the compiler gives `&T` the `Display` of `T`, and only that trait. Should it be a rule of the grammar?
 - **`println()` alone** (PRELUDE.md 4) needs a default for a parameter typed `impl Display`: `value impl Display = ""` leaves the type
-  parameter to be decided by the default, which GRAMMAR 5.38 does not say. Not built; `panic.sol` declares `todo` this way.
+  parameter to be decided by the default, which GRAMMAR 5.38 does not say. Not built, so the default and each call without it are `NotYetSupported`; `panic.sol` declares `todo` this way.
 - **A user's sink.** `Formatter&(sink &mut dyn Sink)` has a private field and no constructor outside `std`, so how does a user format into a
   sink of their own?
-- **Formatter and sinks (decided with the user, not yet in GRAMMAR or PRELUDE.md).** One formatting path for strings, files and the console:
+- **Formatter and sinks (decided with the user; the signatures are in GRAMMAR, O158, the rest is not yet).** One formatting path for strings, files and the console:
   - `pub type FmtError := distinct none` only means "stop"; anyone may construct it. The sink keeps its own real error.
-  - `pub trait Sink { write(&mut this, text &str) Res<none, FmtError> }`, `pub struct Formatter&(sink &mut dyn Sink)` (one concrete type), `Display` and `Debug` have `fmt(&this, f &mut Formatter) Res<none, FmtError>`.
+  - `pub trait Sink { write(&mut this, text &str) Res<none, FmtError> }`, `pub struct Formatter&(sink &mut dyn Sink)` (one concrete type), `Display` has `fmt(&this, f &mut Formatter&) Res<none, FmtError>`, `Debug` has `debug` (O158).
   - `toString()` returns `str` and panics when a `fmt` fails. `println` and `eprintln` return nothing and drop errors.
   - File writes are buffered; `close(this) Res<none, IoError>` flushes and reports. Dropping a written file without `close` does nothing: the write can be lost, and the docs say so.
   - Width and alignment: the value is rendered into a temporary string, then padded.
-  - **To change to match:** GRAMMAR 5.13 and 5.14 write `fmt(..) none` (the reflection `Debug` and the override example), PRELUDE.md 1 and 2 give `Formatter.write` and `fmt` as returning `none`, and the `Display` impls of `testSolang` omit the return type.
+  - **To change to match:** the `Display` impls of `testSolang` omit the return type and write `Formatter` without its `&` (O158).
   - **Open:** how a `distinct none` value is written (`FmtError.()`, the default cast, is assumed).

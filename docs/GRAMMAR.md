@@ -578,7 +578,7 @@ err  Perm::impl BitFlags {}                                  // ManualBitFlags: 
 ```
 trait   = [vis] ['unsafe'] 'trait' IDENT [generics_def] [ '&' '[' sep(lifetime_param, ',') ']' ] [ ':' bound ('+' bound)* ] [where_clause] '{' (trait_item terminator*)* '}'
 method_sig_or_default = [modifier] IDENT [generics_def] '(' [self_param ','] params ')' [type] [where_clause] [ body ]     // no body = required method, a body = default method
-trait_item = method_sig_or_default | assoc_const | 'type' IDENT [ ':' bound ('+' bound)* ] [ ':=' type ]      // associated type, optional default
+trait_item = method_sig_or_default | assoc_const | 'type' IDENT [ ':' bound ('+' bound)* ]      // associated type; no default (`AssocTypeDefault`, 5.18)
                                                                                           // used as `This.Output` inside the trait and its impls
 ```
 
@@ -606,6 +606,8 @@ ok   type Id := uint
 ok   pub type Meters := distinct f64
 ok   #[noBaseCast] pub type Handle := distinct u64      // `u64.(handle)` is a fault: the representation is hidden
 ok   type MolRes<T = none> := Res<T, MolFault>            // package-level, the default
+ok   type Text& := &str                               // an alias of a type that borrows is a view (3.1)
+err  type A := B                      // TypeCycle, with `type B := A`
 err  type Id uint                    // needs `:=`
 err  type := uint                    // missing name
 ```
@@ -629,8 +631,9 @@ type Level     := distinct u8 limit 1..=5      // its own type
 - **In: only `tryFrom`.** `Percent.tryFrom(x) ?Percent` is the one way to make a value, for constants too (it is a `const` function: `const FULL Percent := Percent.tryFrom(100).Some{it}.else{ constPanic("FULL") }`).
   There is no cast into a limited type and no literal conversion: `p Percent := 50` is a type mismatch.
 - **Out: the base cast.** `u8.(p)` is free, as for `distinct` types, and `#[noBaseCast]` turns it off.
-- **Operations.** No arithmetic or bit operators (`LimitOperator`): compute on the base and come back with `tryFrom`. A limited type has `==`, `<` and the other comparisons with itself, the implicit traits of 5.14
-  (it serializes as the base value; deserializing checks the range), and `match` on it uses base-value patterns whose exhaustiveness counts only the values in the range.
+- **Operations.** No arithmetic or bit operators (`LimitOperator`): compute on the base and come back with `tryFrom`. A limited type has `==`, `<` and the other comparisons with itself, and `Clone`, `Debug`, `Hash`, `Eq`, `Ord`, `Serialize` and `Deserialize` from the prelude, as its base type has
+  (it serializes as the base value; deserializing checks the range). It is a prelude type, so nobody writes these impls on it; a `distinct` limited type is a type of its own and follows 5.14 (`Level::impl(Serialize, Deserialize) {}`).
+  Also, `match` on it uses base-value patterns whose exhaustiveness counts only the values in the range.
 - **Layout and niches.** The layout of `T`; the values outside the range are niches, so `?NonZeroU8` is one byte and an enum can keep its tag in the unused values.
   Making a limited value from raw bits (`transmute`, `Ptr`) outside the range is undefined behavior (5.31).
 
@@ -1026,6 +1029,9 @@ err  1 = 2                       // not a place
 
 Compound assignment is kept as written in the AST (no desugaring in the parser).
 
+**Order.** `place = value` and `place op= value` evaluate the value first, then the place (once), then write: `*bump(&mut y) += y` reads `y` before `bump` runs.
+**`mut`.** Assigning to a place that is not `mut`, taking `&mut` of it, or calling a `&mut this` method on it is `AssignToImmutable`.
+
 ### 4.3 return and tail expressions [core]
 
 ```
@@ -1109,7 +1115,8 @@ literal     = INT | FLOAT | CHAR | STRING | BYTES | 'true' | 'false' | FSTRING |
 
 **Format specs.** Inside an f-string `{expr:spec}` the spec is `[[fill]align][sign]['#']['0'][width]['.' precision][type]`, like Rust: `align` is `<` `^` `>`, `sign` is `+`, `width` and `precision` are digits or a nested `{expr}` (`{x:>{w}.{p}}`),
 and `type` is empty (`Display`), `?` (`Debug`), `#?` (pretty `Debug`), `x` `X` `o` `b` (`LowerHex` `UpperHex` `Octal` `Binary`), or `e` `E` (`LowerExp` `UpperExp`). A spec the type does not support is `UnsupportedFormat`.
-The parsed spec reaches the trait as `f.spec()`, a `FormatSpec(fill char, align Align, sign bool, alternate bool, zeroPad bool, width ?uint, precision ?uint)`; `f.pad(text &str)` and `f.padNumber(text &str)` apply width, fill, align and precision for implementors.
+`Display` has the method `fmt(&this, f &mut Formatter&) Res<none, FmtError>` and `Debug` has `debug` with the same signature: both traits are always in scope, so one name would make every `x.fmt(f)` an `AmbiguousMethod`.
+`FmtError` only means "stop"; the sink that `f` writes into keeps its own error. The parsed spec reaches the trait as `f.spec()`, a `FormatSpec(fill char, align Align, sign bool, alternate bool, zeroPad bool, width ?uint, precision ?uint)`; `f.pad(text &str)` and `f.padNumber(text &str)` apply width, fill, align and precision for implementors.
 
 **Variants with a `none` payload.** A variant whose payload type is `none` is written without the payload, in construction and in patterns: `Ok` is `Ok(())`, `.Done` is `.Done(())`, and the pattern `Ok` matches `Ok(_)`.
 `Res<none, E>` therefore reads `Ok` / `Err(e)`. The long form `Ok(())` stays legal (it is the general rule with the value `()`), like `f(name:)` next to `f(name: name)`. The parser needs nothing new (`IDENT [ call ]` already allows no call);
@@ -1206,7 +1213,8 @@ if          = 'if' cond block [ 'else' ( if | block ) ]
 cond        = expr            // variant access blocks not allowed here unless parenthesised
 ```
 
-`if` is an expression: `x := if a { 1 } else { 2 }`. Without `else` the value is `none`.
+`if` is an expression: `x := if a { 1 } else { 2 }`. Without `else` the value is `none`, so the block may not end in another value (`MismatchedTypes`): a `;` drops it (4.3), `if done { this.bump(); }`.
+The condition is a `bool` (`MismatchedTypes`); nothing else is true or false.
 
 In a `cond` (`if`, `for`, `match`) a `{` never continues the expression: `.IDENT {` / `->IDENT {` is not a variant access block (5.8);
 the `{` is always the block of the `if`/`for`/`match`. So `if this.done { return }` reads the field `done`. A variant access in a condition is written in parentheses.
@@ -1220,6 +1228,7 @@ ok   for this.running { step() }
 ok   if p == Point(x: 0, y: 0) { reset() }       // a struct literal is not braces, nothing to disambiguate
 ok   if (opt.Some{it > 0}.else{ false }) { go() }  // variant access in a condition needs parentheses
 err  if opt.Some{it > 0}.else{ false } { go() }    // `{it > 0}` is the block of the `if`, then `.else` has nothing to continue
+err  if done { this.bump() }      // MismatchedTypes when `bump` returns a value: write `this.bump();`
 err  if { }                       // missing condition
 err  if true a := 1               // missing block
 ```
@@ -1234,6 +1243,7 @@ for_head    = expr                                    // while
 ```
 
 A `for` with no head is the endless loop (Rust's `loop`); with an expression it runs while the expression is true; with `in` it runs over an iterator.
+The body may end in a value, which is dropped: `for .. { this.bump() }` needs no `;` (unlike an `if`, a loop body never is the value of the loop).
 
 **Limited loops.** `for <head> limit N { body } else { overrun }` runs the body at most `N` times; the `else` block says what happens when the loop wanted more.
 - **`else` is required.** A `limit` without `else` is `LimitWithoutElse`, so every limited loop states its overrun. An `else` without `limit` is `ElseWithoutLimit`:
@@ -1672,7 +1682,7 @@ ok   x := u8.()                                   // 0: the default value, safe
 ok   buf := unsafe { zeroed<Buffer>() }           // zero-initialised
 ok   unsafe readRaw(p Ptr<u8>) u8 => p.read()     // unsafe function modifier (2.2); `Ptr` is the unchecked pointer of 5.31
 ok   v := unsafe { readRaw(ptr) }
-err  buf := zeroed<Buffer>()                      // calling an `unsafe` function outside `unsafe`
+err  buf := zeroed<Buffer>()                      // UnsafeCall: an `unsafe` function is called in `unsafe`
 ```
 
 ### 5.13 compile-time code and reflection [later]
@@ -1693,7 +1703,7 @@ type_info   = type_path '.' 'type'                                              
 - **`const for` inside a `match`** generates one arm per iteration (`arm_item`, 5.6), so a `match` can list the variants of an enum without writing them.
 - **`constPanic(msg) never`** is a prelude function that stops compilation with `msg` at the use site (fault `ConstPanic`, 5.29); it is the way a derivable trait rejects a type it cannot handle.
   A call to it is always evaluated by the compiler, in the instance where it is kept: inside a `const if` / `const match` branch it fires only for the types that reach that branch. It needs no statement form.
-- **Limits.** Compile-time code cannot do IO or call non-`const` functions, must terminate (a step limit gives `ConstStepLimit`) and can only produce function bodies and values: it cannot declare items or textually rewrite code.
+- **Limits.** Compile-time code cannot do IO or call non-`const` functions, must terminate (a step limit gives `ConstFuelExhausted`, 5.29) and can only produce function bodies and values: it cannot declare items or textually rewrite code.
   The no-shadowing rule (4.1) applies to its bindings. It can however **compute types** (next bullet); a computed type is an anonymous value, not a declared item.
 - **Computing types.** A value of type `type` is an ordinary compile-time value, and `const` code may build new ones with prelude `const` functions: `tupleOf([..]type) type`, `namedTupleOf([..](str, type)) type`,
   `optionOf(type) type` (`?T`), `arrayOf(type, uint) type` (`[N]T`), `sliceOf(type) type` (`[]T`), `refOf(type) type` (`&T`) and `T.type.ty()` back from a `TypeInfo`. Computed types are **structural**: the same inputs give the same type,
@@ -1723,7 +1733,7 @@ type_info   = type_path '.' 'type'                                              
 ok   const MAX := 10                               // modifier (rule 1)
 ok   const if This.type.isEnum() { a() } else { b() }
 ok   const for field in This.type.fields() { f.write(field.name) }
-ok   fmt(&this, f &mut Formatter) none => const match This.type {
+ok   debug(&this, f &mut Formatter&) Res<none, FmtError> => const match This.type {
          .Struct(info) => { const for field in info.fields { f.write(field.name) } },
          _ => constPanic(f"cannot derive Debug for {This.type.name()}"),
      }
@@ -1738,49 +1748,76 @@ err  const for f in xs { type_info := T.type }      // duplicate/shadowed bindin
 
 ### 5.14 implicit traits [later]
 
-Some traits are added to a type **without writing anything**. A trait marked `#[implicit]` is implemented for every type declaration (struct, enum, `distinct` type) in the crate, unless the type
-excludes it or one of its children cannot have it. The prelude marks `Clone`, `Debug`, `Hash`, `PartialEq`, `Eq`, `PartialOrd`, `Ord`, `Serialize` and `Deserialize`; user traits may carry the attribute too.
-The list is therefore data in the prelude, not compiler knowledge. `AutoCopy` is deliberately **not** implicit, because it changes move semantics.
+Some traits are added to a type **without writing anything**. A trait marked `#[implicit]` is implemented for every type declaration (struct, enum, `distinct` type) of every crate, unless the type
+excludes it or one of its children cannot have it. The attribute may name the kinds of type it covers: a trait marked `#[implicit(distinct)]` is implicit for `distinct` types only.
+
+| implicit for | traits |
+|---|---|
+| every type declaration | `Clone`, `Debug`, `Hash`, `PartialEq`, `Eq` |
+| `distinct` types only | `PartialOrd`, `Ord` |
+
+The list is data in the prelude, not compiler knowledge. Everything else is written on the type, usually as an empty impl whose body is generated (5.13): `Person::impl(PartialOrd, Ord, Serialize) {}`. Deliberately **not** implicit:
+`AutoCopy`, because it changes move semantics; `PartialOrd` and `Ord` of structs and enums, because the generated order is the declaration order, so swapping two fields would silently change every sort;
+`Serialize` and `Deserialize`, because they write out private fields and build values around the type's constructors.
 
 ```
-pub trait Debug { fmt(&this, f &mut Formatter) none => const match This.type { .. } }     // prelude: `#[implicit]` on the trait
+implicit  = '#[' 'implicit' [ '(' sep(kind, ',') ')' ] ']'                                // on a trait, `std` only; without a list: every kind
+kind      = 'struct' | 'enum' | 'distinct'
 exclude   = '#[' 'no' '(' sep(path, ',') ')' ']'                                          // on a type declaration
 skip      = '#[' 'skip' '(' sep(path, ',') ')' ']'                                        // on a field or a variant payload type
-switch    = '#![' 'implicit' '(' ( 'pub' | 'crate' | 'this' | 'none' ) ')' ']'            // crate level, in the root file
+debug     = '#[' 'debug' '(' expr ')' ']'                                                 // on a type declaration, a field, a variant or a variant payload type
+switch    = '#![' 'implicit' '(' 'none' ')' ']'                                           // crate level, in the root file
 ```
 
 1. **What is generated.** An implicit impl is exactly the empty `impl Trait{}` of 5.13: the trait's default bodies are generated per type with reflection. A trait whose required methods have no
-   default body cannot be `#[implicit]` (`ImplicitNeedsDefaults`).
-2. **Children decide.** The impl exists only if **every** field and payload type has the trait (primitives, `str`, `[..]T`, `Box`, `&T` and so on according to the library). A type with a child that lacks the trait
-   silently does **not** get the implicit impl, with no fault: this is why `f64` has `PartialEq` and `PartialOrd` but not `Eq` or `Ord`, and why a struct holding an `&mut T` is not `Clone`.
+   default body cannot be `#[implicit]` (`ImplicitNeedsDefaults`). The attribute is **for `std` only** (`ImplicitOutsideStd`, like `OperatorOutsideStd`, 5.15): a trait of another crate may have
+   reflection default bodies, but each type asks for it with `Point::impl Loggable {}`, so no crate generates code over the private fields of a type that did not agree to it.
+   An argument that is not a kind is `UnknownImplicitArgument`, also in the crate switch (rule 7).
+2. **Children decide.** The impl exists only if **every** field and payload type, or the base type of a `distinct` type, has the trait (primitives, `str`, `[..]T`, `Box`, `&T` and so on according to the library). A type with a child that lacks the trait
+   silently does **not** get the implicit impl, with no fault: this is why a struct with an `f64` has `PartialEq` but not `Eq` or `Hash`, why a `distinct Person` has `<` only if `Person` has it, and why a struct holding an `&mut T` is not `Clone`.
    Generic types get the impl conditioned on their arguments (`Wrapper<T>` is `Clone` iff `T` is). Recursive types are checked coinductively (a type is not its own excluded child).
-3. **Excluding.** `#[no(Serialize, Deserialize)]` on a type removes those traits from it. Because of rule 2 the exclusion spreads to every type that contains it. Excluding a trait the type does not get anyway is fine.
+   A fault about a missing trait names the whole chain to the cause: "`App` has no `Debug`: `App.session`, `Session.token`, `Token` has `#[no(Debug)]`".
+3. **Excluding.** `#[no(Clone, Debug)]` on a type removes those traits from it. Because of rule 2 the exclusion spreads to every type that contains it. Excluding a trait the type does not get anyway is fine.
 4. **Overriding.** Any explicit `impl Trait{..}` or `impl(Trait, ..) {}` replaces the implicit one **for the types it names**: `Point::impl Debug{..}` replaces it for `Point`, `Wrapper<int>::impl Clone{..}` for `Wrapper<int>` only, while `Wrapper<str>` keeps its implicit `Clone`. An implicit impl is a fallback for the types no named impl of that trait matches. A **blanket** explicit impl (`<T: Display> T::impl Clone{..}`) never suppresses an implicit impl and loses to it (5.26). The explicit empty `impl Debug{}` is **strict**: if a child lacks `Debug` it is a fault
-   (`CannotDerive`), unlike the silent implicit form.
-5. **Dependent traits.** `Eq` is implicit for a type only if `PartialEq` is also implicit there (not hand-written); likewise `Ord` needs `PartialOrd`, and `Hash` needs `Eq`. Overriding one of them therefore suppresses
-   the traits that depend on it, so a hand-written `PartialEq` can never disagree with a derived `Hash` or `Eq`. Write the dependents yourself too.
+   (`CannotDerive`), unlike the silent implicit form. On a generic type the bounds are **written, never inferred**, as for an impl with a body: `Pair<T>::impl PartialOrd {}` is `CannotDerive`, because `T` is not known to have `PartialOrd`;
+   write `Pair<T: PartialOrd>::impl PartialOrd {}`. The bounds of a head hold for every trait of a stacked form, so traits that need different bounds are separate impls.
+5. **Dependent traits.** `Eq` is implicit for a type only if `PartialEq` is also implicit there (not hand-written); likewise `Hash` needs `Eq`, and `Ord` needs `PartialOrd` and `Eq`. Overriding one of them therefore suppresses
+   the implicit traits that depend on it, so a hand-written `PartialEq` never gets an implicit `Hash` or `Eq` that disagrees with it. Write the dependents yourself too. An explicit impl is trusted, as in Rust: a hand-written
+   `PartialOrd` next to a generated `PartialEq` (or the other way round) is accepted, and that the two agree is up to the author.
 6. **Skipping a field.** `#[skip(Debug, Serialize)]` on a field (or a variant payload type) leaves that field out of the listed traits' generated bodies **and** takes it out of the child rule 2 for them:
    a skipped field need not have the trait. What "left out" means is decided by the trait's default body through reflection (`field.attrs.skips(Trait)`); the prelude traits do this:
    `Debug`, `Serialize`, `PartialEq`, `PartialOrd`, `Ord`, `Hash` ignore the field; `Clone` and `Deserialize` fill it with `Type.()` (the default value), so the field's type must have a default
    (otherwise `CannotDerive`). `#[skip(..)]` also applies to an explicit `impl Trait{}`. Skipping a trait the type does not get anyway is fine; naming something that is not a trait is `UnknownTrait`.
-7. **Crate-level switch.** `#![implicit(..)]` in the crate root file chooses how far implicit impls reach: `pub` (default) = every type, as above; `crate` = only types and code inside this crate can use them, so a `pub` type does not
-   export its implicit impls and a new private field cannot change the public API; `this` = the same limit per package (the implicit impl has package visibility); `none` = nothing is implicit,
-   every trait is written (`impl(Debug, Clone) {}`). The traits stay `#[implicit]`; only the reach changes. An explicit impl is always as visible as the type.
+7. **Crate-level switch.** `#![implicit(none)]` in the crate root file turns implicit impls off for the types of that crate: every trait is written (`impl(Debug, Clone) {}`). There is no form that limits who can use an implicit impl:
+   an impl, implicit or not, is always as visible as its type. A library that wants to keep a trait when its fields change writes the strict impl (rule 4), which faults in the library itself.
 8. **Where and when.** An implicit impl has the visibility of the type, includes private fields, and is only generated when something uses it (monomorphisation), so unused ones cost nothing.
    It belongs to the package of the type, so the duplicate-name and orphan rules do not apply to it.
+9. **Replacing debug text.** `#[debug(expr)]` gives the text that the generated `Debug` (implicit or an empty `impl Debug{}`) writes, as `#[display(..)]` does for `Display`. On a field or a payload type it replaces the value and keeps the name, and `it` is that field;
+   on a type or a variant it replaces the whole text, and `it` is the value. What it replaces need not have `Debug` (rule 2). It hides a secret where it is declared, so every type that contains it stays printable. It affects `Debug` only.
+   Where it would do nothing it is `UnusedDebugAttribute`: the type has a hand-written `Debug` or `#[no(Debug)]`, or the same field has `#[skip(Debug)]`.
 
 ```
-ok   pub struct Point(x int, y int)                      // Clone, Debug, Hash, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize all implicit
-ok   #[no(Serialize, Deserialize)] pub struct Secret(key str)
-ok   pub struct Session(id int, secret Secret)           // no Serialize/Deserialize: its child `Secret` excludes them (rule 3), not a fault
-ok   pub struct Reading(value f64)                       // PartialEq, PartialOrd; no Eq, Ord, Hash (`f64` lacks Eq)
+ok   pub struct Point(x int, y int)                      // Clone, Debug, Hash, PartialEq, Eq all implicit; no `<`, no Serialize
+ok   Point::impl(PartialOrd, Ord, Serialize, Deserialize) {}      // asked for; generated: `<` compares x, then y
+ok   pub type UserId := distinct u64                     // also PartialOrd and Ord: a `distinct` type whose base has them
+ok   #[no(Clone)] pub struct Lease(id int)
+ok   pub struct Session(id int, lease Lease)             // no Clone: its child `Lease` excludes it (rule 3), not a fault
+ok   pub struct Reading(value f64)                       // PartialEq; no Eq, Hash (`f64` lacks Eq)
 ok   pub struct Account(id int, #[skip(Debug, Serialize)] token str, #[skip(Clone, Deserialize)] cache Cache)     // `token` never printed or saved; `cache` is `Cache.()` in clones and loaded values
-ok   #![implicit(crate)]                                 // in the crate root: implicit impls are not exported
-ok   Point::impl Debug { fmt(&this, f &mut Formatter) none { f.write("point") } }      // overrides the implicit Debug
-ok   Point::impl PartialEq { eq(&this, o &This) bool => this.x == o.x }                // no implicit Eq/Ord/Hash for Point from now on (rule 5)
+ok   pub struct ApiKey(#[debug("***")] key str)          // prints `ApiKey(key: ***)`, also inside other types
+ok   struct Photo(#[debug(f"{it.len()} bytes")] data [dyn]u8)
+ok   #![implicit(none)]                                  // in the crate root: no implicit impls for the types of this crate
+ok   Point::impl Debug debug(&this, f &mut Formatter&) Res<none, FmtError> => f.write("point")      // overrides the implicit Debug
+ok   Point::impl PartialEq { eq(&this, o &This) bool => this.x == o.x }                // no implicit Eq/Hash for Point from now on (rule 5)
+ok   Pair<T: PartialOrd>::impl PartialOrd {}             // the bound is written
+err  Pair<T>::impl PartialOrd {}                         // CannotDerive: `T` is not known to be `PartialOrd`
+err  a := Point(x: 1, y: 2) < Point(x: 2, y: 1)          // without the impl above: a struct has no implicit PartialOrd
 err  Reading::impl Eq {}                                 // CannotDerive: the child `f64` is not `Eq`
 err  struct B(#[skip(Clone)] handle Handle)               // CannotDerive: skipping Clone needs `Handle.()`, `Handle` has no default
 err  #[no(NoSuchTrait)] struct A()                       // `no(..)` must name a trait (UnknownTrait)
+err  #[implicit] pub trait Loggable { }                  // ImplicitOutsideStd: only `std` marks a trait implicit
+err  #![implicit(crate)]                                 // UnknownImplicitArgument: the switch is `none` only
+err  #[no(Debug)] struct Pin(#[debug("***")] code int)   // UnusedDebugAttribute: `Pin` has no generated Debug
 ```
 
 ---
@@ -1806,7 +1843,7 @@ Which method an operator calls is written in the prelude itself, with `#[operato
 - **Binding an operator to its method (O143).** The prelude marks each operator's method with `#[operator("<")]`, so the table above lives in sol source next to the code that runs:
 
   ```
-  #[implicit]
+  #[implicit(distinct)]
   pub trait PartialOrd<Right = This> {
       partialCmp(&this, other &Right) ?Ordering
       #[inline] #[operator("<")]
@@ -1817,17 +1854,17 @@ Which method an operator calls is written in the prelude itself, with `#[operato
 
   The attribute is **for `std` only** (`OperatorOutsideStd`, like `LangItemOutsideStd`): users overload an operator by implementing its trait, never by binding a method,
   so `T: PartialOrd` always means `a < b` works and calls `lt`. It goes on a **trait method** only (`OperatorNotOnTraitMethod`), its argument is one token of the table above,
-  written as a string (`UnknownOperator`), and one operator has one method (`DuplicateOperator`). Compound assignment binds the same way (`#[operator("+=")]` on `addAssign`);
+  written as a string (`UnknownOperator`), and one operator has one method (`DuplicateOperator`). `-` is two operators with one token: on a method with only a receiver it is the prefix one (`neg`), with a parameter the binary one (`sub`). Compound assignment binds the same way (`#[operator("+=")]` on `addAssign`);
   the fallback to `a = a + b` (O54) stays a compiler rule. A missing binding is reported lazily, when typeck first meets the operator (`MissingLangItem`), so a reduced prelude for
   diagnostics tests may leave operators out. `&&`, `||` and the overflow operators of section 12 have no trait and no binding.
 
 - **Operands.** On primitives both operands must have the same type: `int + i64` is `MismatchedOperands`, there is no implicit widening. Operands may be `&` of the primitive (O47). An integer literal takes its type from the context and defaults to `int`, a float literal to `f64`.
 - **Numeric casts.** `T.(x)` between numeric primitives is the lossless widening cast only (`i64.(n)` from `i32`, `f64.(n)` from `f32`/`i32`); a narrowing or float-to-int `T.(x)` is `LossyCast`.
   `T.tryFrom(x) ?T` is the checked conversion (O44 spelling); `T.lossy(x) T` is the explicit lossy one: integers keep the low bits, float to int saturates and `NaN` becomes `0`, int to float rounds to nearest.
-- **Overflow.** `+ - *` and prefix `-` panic on overflow in debug builds and wrap in release builds, like `debugAssert`. `/` and `%` by zero and `MIN / -1` always panic. A shift by the bit width or more panics in debug builds.
+- **Overflow.** `+ - *` and prefix `-` panic on overflow in debug builds and wrap in release builds, like `debugAssert`. `/` and `%` by zero, `MIN / -1`, `MIN % -1` and an integer `**` with a negative exponent always panic (`ConstPanic` in a constant). A shift by the bit width or more panics in debug builds.
   Integers have `checkedAdd(r) ?T`, `wrappingAdd(r) T`, `saturatingAdd(r) T`, `overflowingAdd(r) (T, bool)` and the same for `sub`, `mul`, `neg`, `shl`, `shr`, `pow`.
 - **User types.** An operator impl is an ordinary trait impl: `Vec2::impl Add { type Output := Vec2; add(this, rhs Vec2) Vec2 => Vec2(x: this.x + rhs.x, y: this.y + rhs.y) }`. Several rhs types are several impls (`impl Add<f64>`).
-  `Eq`/`Ord`/`Hash` and the others of 5.14 are unchanged. No operator can be invented: only the tokens of the table exist.
+  Which of the comparison traits a type gets without writing them is 5.14. No operator can be invented: only the tokens of the table exist.
 - **Deref.** `Deref`/`DerefMut` give `*x` and let fields and methods auto-deref through the type (O47), so newtypes and smart pointers (`*T`, `Rc`, `Arc`) work. They never coerce an argument: a `&Wrapper` is not accepted where `&Inner` is expected, write `&*w`.
 - **Reborrow coercion for built-in pointers.** Where the expected type is known, a reference to a **built-in** pointer or owner converts to a reference to what it points at.
   No user code runs: every step is a pointer operation that loses nothing, so the "no hidden user code" rule above still holds (`Rc`, `Arc` and user `Deref` types keep `&*w`).
@@ -1886,12 +1923,13 @@ err  tryValue?                              // TryRes in a function returning Re
 ### 5.16 destruction [later]
 
 - **`Drop`.** `trait Drop { drop(&mut this) none }`, never implicit and never derived. It runs exactly once when a value goes out of scope still owned. It cannot be called as a method (`ExplicitDrop`).
+  `AutoCopy` without an impl are the primitives, `&T`, `Ptr<T>`, `PtrMut<T>`, the C types, and tuples, `?T` and `Res` whose parts are; a declared type says `impl AutoCopy {}`, and every part of it has to be `AutoCopy` too (`CannotDerive`).
   A type is `Drop` **or** `AutoCopy` (`DropAutoCopy`), and a value of a `Drop` type cannot be taken apart by a move pattern (`MoveOutOfDrop`); matching by reference is fine.
 - **Order.**
   1. Locals and parameters drop in **reverse declaration order** when their scope ends, on every exit: the end of the block, `return`, `break`, `continue`, `?` and a panic (panics unwind). A panic inside `drop` while unwinding aborts the process.
   2. A temporary drops at the end of the statement that created it; a value bound with `_ := expr` is not bound and drops at once.
   3. After a type's own `drop`, its fields drop in **declaration order**; the elements of an array drop in index order; a variant drops its payload.
-  4. Assignment `a = b` drops the old value of `a` after `b` is evaluated.
+  4. Assignment `a = b` drops the old value of `a` after `b` is evaluated, also through a `&mut`. Writing through a `PtrMut<T>` (`p.write(v)`) drops nothing: the memory may hold no value yet.
   5. A value that has been moved is not dropped by the place it came from. The checker tracks moves, including conditional ones (the implementation keeps flags; not visible in the language).
 - **Library.** The prelude has `drop(value T)` (takes the value and ends its life early), `forget(value T)` (leaks it without running `drop`, safe), and `onExit(f Fn() none)` which returns a guard that runs `f` when it drops.
   There is **no `defer` statement**: a guard bound to a name is the same thing and its position in the drop order is visible (`cleanup := onExit(Fn{=> file.flush() })`); `onExit(..)` as a bare statement drops at once and is `UnusedGuard`.
@@ -1934,14 +1972,14 @@ err  Point(a, b) := p                                      // PositionalStructPa
 - **`Sized`.** `Sized` is a prelude marker trait for types whose size is known: everything except the unsized types `str..`, `[..]T` and `dyn Trait` (3.3), which exist only behind a pointer. It is automatic and never written in an impl.
   Every **type parameter** is `Sized` unless it says `T: ?Sized` (the one maybe-bound), so `describe<T: ?Sized>(x &T)` accepts `&str..` and `&dyn Shape`. In a **trait**, `This` is `?Sized` by default (the implementor may be unsized); in a struct, enum or `impl` for a concrete type it is sized.
   A method that moves or returns `This` by value, or takes a `this` by value, needs `where This: Sized` (`UnsizedByValue`); the compiler states the missing bound, it does not infer it.
-- **Object safety.** A method is **in** a trait object unless it is out. It is out when it says `where This: Sized`, or when it has no receiver or has type parameters (these imply the same exclusion and need no attribute). An excluded method stays callable on a concrete type, and calling it through `dyn` is `NotCallableOnDyn`.
+- **Object safety.** A method is **in** a trait object unless it is out. It is out when it says `where This: Sized`, or when it has no receiver or has type parameters (these imply the same exclusion and need no attribute), or when it names `This` beyond its receiver (`eq(&this, other &This)`): the object no longer knows that type. An excluded method stays callable on a concrete type, and calling it through `dyn` is `NotCallableOnDyn`.
   A trait is `NotObjectSafe` only when an object could not exist at all: it has an associated constant, or an associated type that the `dyn` spelling does not fix (`dyn Iterator` needs `Item = T`, `UnspecifiedAssocType`).
 - **Pointers.** A trait object is unsized (`dyn Shape`, like `str..`, 3.3) and lives behind a pointer: `&dyn Shape`, `&mut dyn Shape`, `*dyn Shape` (owned heap), `Rc<dyn Shape>`, `Arc<dyn Shape>`. Extra bounds join with `+`: `Arc<dyn Shape + Send>`.
-- **Coercion.** A pointer to a concrete type becomes a pointer to a trait object only where the expected type names it: an argument, a field initialiser, a `return` or a declaration with a type (`s &dyn Shape := &circle`). It is never inferred from use (consistent with O45: no hidden conversions).
+- **Coercion.** A pointer to a concrete type becomes a pointer to a trait object only where the expected type names it: an argument, a field initialiser, a `return` or a declaration with a type (`s &dyn Shape := &circle`). It is never inferred from use (consistent with O45: no hidden conversions). A type without the impl is `BoundNotMet`.
   Upcasting to a supertrait (`&dyn Sub` to `&dyn Super`) is allowed the same way. Marker supertraits can be dropped (`dyn Shape + Send` to `dyn Shape`).
 - **Methods.** A call through a trait object is dynamic dispatch. `.copy` on a `*dyn T` needs `T` to offer a method that returns a fresh `*dyn T` (the library has none, a trait writes it); there is no automatic clone of objects.
 - **Variance.** `&'a T` is covariant in `'a` and `T`; `&'a mut T` is covariant in `'a` and invariant in `T`; `Fn(A) R` is contravariant in `A`; everything else follows from its fields. Variance is inferred; there is **no declaration syntax** and an unused type parameter is invariant (O54).
-- **Defaults.** A generic parameter may default (`<R = This>`, 3.1); an associated type may not (`AssocTypeDefault`). There are no negative bounds and no specialization: two impls that can overlap are `OverlappingImpls`.
+- **Defaults.** A generic parameter may default (`<R = This>`, 3.1); an associated type may not (`AssocTypeDefault`). There are no negative bounds and no specialization: two impls that can overlap are `OverlappingImpl` (5.26).
 
 ### 5.19 program entry and statics [later]
 
@@ -2184,7 +2222,7 @@ err  [first, ..rest] := &items                   // RefutableBinding: a slice ma
 
 ### 5.24 literals and strings [later]
 
-- **Suffixes.** A numeric literal may end in a type name: `1u8`, `2.5f32`, `1_000_i64`. Without a suffix an integer literal takes the type the context expects, else `int`; a float literal takes the expected float type, else `f64`.
+- **Suffixes.** A numeric literal may end in a type name: `1u8`, `2.5f32`, `1_000_i64`. Without a suffix an integer literal takes the type the context expects, else `int`; a float literal takes the expected float type, else `f64`. An integer literal is never a float: `x f64 := 1` is `MismatchedTypes`, write `1.0`.
   `x := 1` is `int`, `x u8 := 1` is `u8`, and `1.5` is never an integer (`FloatToInt`). In hex the digits win: `0x1f32` is the number `0x1f32`; write `0x1f_f32` for the suffix.
   A value outside the type's range is `LiteralOutOfRange` (`300u8`, `-1u32`); `-128i8` is fine (the sign is part of the literal, 1.1). A suffix that is not a numeric type is `BadSuffix`.
 - **Floats.** `1e9` is a float; `1.` and `.5` are not literals (`.5` would be a variant access); `1_000.5` is. `NaN` and the infinities are the constants `f64.NAN`, `f64.INF` (PRELUDE.md).
@@ -2293,6 +2331,7 @@ err  first(p Ptr<int>) &'a int => unsafe { p.asRef() }      // SingleUseLifetime
 ```
 - **`std.mem.transmute<A, B>(a A) B`** reinterprets the bits; it is `unsafe`, and `A` and `B` must have the same size (`SizeMismatch`, checked at compile time for concrete types). `sizeOf<T>()`, `alignOf<T>()` and `offsetOf<T>(field)` are `const` functions.
 - **Layout** is unspecified for a type unless marked: `#[repr("C")]` (declaration order, C padding), `#[repr(align(n))]`, `#[repr(packed)]` (no padding; taking `&` of a packed field is `UnalignedReference`), `#[repr("u8")]` and so on on an enum without an integer `as` type (the size of the compiler-chosen tag; with `as T` the tag is the value, 2.7). Enums are always tagged: there is no untagged union in the language, use `transmute` or `Ptr.cast` and `unsafe`.
+- **Size.** A type that holds itself by value has no size (`InfiniteSize`: `struct A(next A)`, also through other types); a type that is larger than the target can address is `TypeTooLarge`.
 - No inline assembly in the first edition. Atomics and fences are `std.sync.{Atomic, fence}` (5.20).
 - Undefined behavior is: reading uninitialized or invalid values (`bool` other than 0 or 1, `char` outside the scalar range), a data race, an aliasing `&mut`, out-of-bounds or dangling access through a pointer. Safe code cannot cause it.
 
@@ -2369,6 +2408,7 @@ All `break 'name value` and the tail must have one type (`never` fits anywhere);
 
 A parameter `name Type = expr` (2.2) is optional.
 - The default is evaluated **at each call that omits it**, in the scope where the function is **defined** (it can use items and other parameters declared **before** it, never the caller's locals), so `grow(v [dyn]int, extra [dyn]int = [dyn]int.())` gets a fresh array each time. It must have the parameter's type.
+  The written arguments are evaluated first, in the order they are written, then the omitted defaults in declaration order; the fields that `..` fills in a struct literal (5.7) follow the listed ones the same way.
 - **Passing.** Omitted from the right as usual (`greet(name)`), or skipped by naming later ones: `connect(host, port: 80, timeout: 5.sec())`. After the first named argument all later arguments are named (5.2). A skipped parameter that has no default is `MissingArgument`.
 - **Traits and impls.** A trait method may give defaults; an impl may not repeat or change them (`DefaultInImpl`), callers through `dyn Trait` see the trait's. The generic parameter can appear in a default: `make<T>(x T = T.()) ..`.
 - **As a value.** A function with defaults used as a value (`list.map(grow)`) has the type with **all** parameters; defaults are not part of a function's type (`MissingArgument` when called through the value). Struct literals (`Type(a: 1, ..)`, 5.7) take defaults from the field declaration defaults (2.6), not from this rule.
@@ -2491,7 +2531,7 @@ Only what the sol code uses is wrapped, so a large crate costs little. A Rust it
 - **Generics.** A generic Rust function or type is instantiated by the bridge **for each set of type arguments sol uses**, so `Vec<u8>` or `HashMap<String, u32>` work. Type arguments must be Rust types or primitives in the first version; a sol type as a type argument (`Vec<MySolStruct>`) needs a Rust mirror type and is `SolTypeInRustGeneric` until that exists.
 - **Traits.** Rust traits appear as sol traits; calling their methods on Rust types goes through the shim. A **sol type implementing a Rust trait** (an `Iterator`, `std::io::Read`, a callback trait) is done by a generated Rust adapter that holds a sol vtable; sol closures passed as `impl Fn(..)` use the same adapter. Both arrive after plain calls work.
 - **Panics.** Every shim call is wrapped in `catch_unwind`: a Rust panic becomes a sol panic with the same message and the location of the sol call (5.30). A sol panic inside a sol closure called from Rust is caught in the adapter and resumed on the sol side; unwinding never crosses the boundary.
-- **Not available.** Rust macros (`println!`, `vec!`), proc-macro derives on sol types (sol's implicit traits replace them, 5.14), `Pin`, `async fn` and futures (two runtimes would have to cooperate), and `const fn` in sol `const` code (5.29: the shim is not available at compile time).
+- **Not available.** Rust macros (`println!`, `vec!`), proc-macro derives on sol types (sol's implicit traits and empty impls replace them, 5.14), `Pin`, `async fn` and futures (two runtimes would have to cooperate), and `const fn` in sol `const` code (5.29: the shim is not available at compile time).
 - **Faults:** `UnmappedRustItem`, `RustNameClash`, `SolTypeInRustGeneric`, `RustBuildFailed` (cargo or rustdoc failed; their output is shown), `RustToolchainMissing`.
 
 ```
@@ -2547,6 +2587,35 @@ ok   { a := 1 }                            // rule 7: block
 ok   if x { y := 1 }                      // a `{` after a condition is its block
 ```
 
+### 5.45 moves, borrows and lifetimes: the faults [later]
+
+The rules are Rust's: a value has one owner, a borrow ends at its last use (not at the end of its scope), and `x.push(x.len())` works (two-phase borrows).
+
+| fault | when |
+|---|---|
+| `UseAfterMove` | a value is used after it was moved, on any path |
+| `MoveOutOfBorrow`, `MoveOutOfDrop` | a move out of something borrowed, or out of a part of a `Drop` type (5.16) |
+| `BorrowConflict` | a use at odds with a live borrow, or a write to what is borrowed |
+| `MoveWhileBorrowed` | a move of what is borrowed |
+| `BorrowOutlivesValue` | a reference is kept longer than what it refers to: a returned reference to a local, a local where `'static` is asked |
+| `LifetimeMismatch` | a relation between lifetimes that the signature does not state: returning, or storing behind a `&mut`, what may not live long enough; `T: 'a` |
+
+### 5.46 type faults that belong to no one section [core]
+
+| fault | when |
+|---|---|
+| `MismatchedTypes` | a value of another type than the place, parameter, result or branch wants; a condition that is not `bool` |
+| `CannotInfer` | a type or type argument that nothing decides (`x := None`): write it |
+| `TypeArgumentCount` | too many or too few type arguments |
+| `BoundNotMet` | a type that does not implement a bound of the parameter it stands for, a supertrait of a trait it implements, or the trait of the object it should become |
+| `UnexpectedArgument`, `UnknownArgument`, `DuplicateArgument` | more positional arguments than parameters; a name that is no parameter; a parameter or field given twice. A missing one is `MissingArgument` |
+| `MissingTraitMethod`, `MissingTraitItem` | an impl without a required method or constant; without an associated type |
+| `UnknownTraitItem`, `TraitItemMismatch` | an impl with something the trait does not have, or declared unlike in the trait |
+| `MissingPatternField` | a pattern that leaves fields out without `..`; a field that is not there is `UnknownItem` |
+| `AssignToImmutable` | a change of what is not `mut` (4.2) |
+| `UnsafeCall` | a call of an `unsafe` function outside `unsafe` (5.12) |
+| `TypeCycle` | an alias that names itself (2.10) |
+
 ---
 
 ## 7. Error recovery contract
@@ -2601,7 +2670,7 @@ Recognised by shape (parser):
 | `<'a>` in generics | lifetimes after `&` (3.1), `LifetimeInGenerics` | safe in a function (delete it), suggested in a type |
 | `&[T]`, `[T; N]`, `()`, `!` as types | `[&]T`, `[N]T`, `none`, `never` | safe |
 | `name!(..)` | sol has no macros: `println!` → `println`, `assert_eq!` → `assertEq`, `format!("{}", x)` → `f"{x}"`, `vec![..]` → `[dyn]T.[..]` | suggested |
-| `#[derive(..)]` | nothing: implicit traits (5.14) | suggested (deletes it) |
+| `#[derive(..)]` | nothing for the implicit traits (5.14), an empty impl for the others: `Point::impl(PartialOrd, Serialize) {}` | suggested |
 | `;` at the end of a line | nothing (`MisplacedSemicolon`, 1.2) | safe |
 
 Recognised at lookup (only when the name does not resolve):
@@ -2709,7 +2778,7 @@ Early questions (all decided):
 
 - **O41** (`const error` replaced by O122) *Compile-time code:* `const` on a function keeps meaning compile time (as in Rust); `const if` / `const for` / `const match` / `const error(..)` are compile-time statements usable in any body, `X.type` is a postfix keyword member giving the compile-time `TypeInfo` (`This.type`), `type` is also a compile-time type spelling, and `impl Trait{}` derives through default bodies that use reflection. There are no macros (5.13).
 
-- **O42** *Implicit traits:* a trait marked `#[implicit]` is implemented for every type that does not exclude it with `#[no(..)]` and whose children all have it; explicit impls override, the explicit empty `impl Trait{}` is strict, `Eq`/`Ord`/`Hash` follow `PartialEq`/`PartialOrd`/`Eq` (5.14). The prelude marks `Clone Debug Hash PartialEq Eq PartialOrd Ord Serialize Deserialize`; `AutoCopy` is not implicit. `#[skip(Trait)]` on a field leaves it out of that trait (and out of the child rule); the crate attribute `#![implicit(pub|crate|this|none)]` limits how far implicit impls reach (default `pub`).
+- **O42** *Implicit traits:* a trait marked `#[implicit]` is implemented for every type that does not exclude it with `#[no(..)]` and whose children all have it; explicit impls override, the explicit empty `impl Trait{}` is strict, `Eq`/`Ord`/`Hash` follow `PartialEq`/`PartialOrd`/`Eq` (5.14). Which traits those are, who may mark one and the crate switch are O154. `#[skip(Trait)]` on a field leaves it out of that trait (and out of the child rule).
 
 - **O43** (spelled `This(..)` since O117) A struct literal may consist of `..` alone (`This{..}`), found while writing the miniLang project (5.7).
 
@@ -2727,7 +2796,7 @@ Early questions (all decided):
 
 - **O50** `todo()` / `todo(msg)` (PRELUDE.md 3) is a prelude function of type `never`: it panics in debug builds and is the compile fault `TodoInRelease` in release builds. Serialization and `ParseError` are drafted in PRELUDE.md 6.
 
-- **O51** *Serialization* is data-format agnostic like serde: `Serialize` / `Deserialize` implicit traits, `Serializer` / `Deserializer` with a visitor model, generated by `const` reflection (SERDE.md). It needs `const` code that can compute types, which 5.13 allows (`tupleOf`, `optionOf`, ..).
+- **O51** *Serialization* is data-format agnostic like serde: `Serialize` / `Deserialize` traits (explicit since O154), `Serializer` / `Deserializer` with a visitor model, generated by `const` reflection (SERDE.md). It needs `const` code that can compute types, which 5.13 allows (`tupleOf`, `optionOf`, ..).
 
 - **O53** *`Ok(())`:* a variant with a `none` payload is written bare, `Ok`, `.Done`, and matched bare; `Ok(())` remains legal (5.1).
 - **O52** *Serde gaps:* generics may be written in front of a head that has no named type (`<E: Serialize> [dyn]E::impl ..`, `<T: ..> T::impl ..` for blanket impls, 2.3); `type` values are valid generic arguments (5.13); unused type parameters are allowed, unused lifetimes are not (3.1); reflection gets `fieldNames`, `variantNames`, `attrs.skips` and `construct` (5.13).
@@ -2858,10 +2927,15 @@ Early questions (all decided):
 - **O151** *C string literals (5.24):* `c"text"` (and `cr"..."`) is a `CStr` over `'static` data with a NUL added; a NUL inside is `NulInCString`; it shares storage with the `"text"` literal, whose `len()` does not count the NUL placed after it.
 - **O152** *Anchored pointer references (3.1, 5.31):* no lifetime appears only in a result, `unsafe` functions included (no unbounded lifetimes). A reference from a `Ptr` / `PtrMut` takes its lifetime from an anchor argument: `asRefIn(anchor)`, `sliceIn(len, anchor)`, `asMutIn(&mut anchor)`, `sliceMutIn(len, &mut anchor)`; memory that lives forever is `asStatic()` / `sliceStatic(len)` by name. Replaces `asRef()` / `asMut()`. Rejected: Rust's unbounded lifetime chosen by the caller, which lets a reference outlive its owner without a fault.
 - **O153** *Limited loops (5.5):* `for <head> limit N { } else { }`; `else` is required (`LimitWithoutElse`) and needs a `limit` (`ElseWithoutLimit`, not Python's for-else); `N` is a `uint` evaluated once, rounds count when they start (`continue` included), `limit 0` is allowed (warning `ZeroLimit` when constant); after `N` rounds the loop looks ahead once and runs `else` only if another round would start, binding the fetched item as `it` for `for x in it`; `break`/`continue` in `else` act on the enclosing loop (warning `ContinueInLimitElse`); only the headless loop gives a value (`break value`, the `else` block), a `break value` in a loop with a head is `BreakValueWithHead`. Rejected: a limit that panics or stops silently, and `else` running after exactly `N` rounds.
+- **O154** *Fewer implicit traits, `std` only (5.14, amends O42 and O51):* implicit for every type are `Clone Debug Hash PartialEq Eq`; `PartialOrd Ord` only for `distinct` types whose base has them (`#[implicit(distinct)]`), because a struct or enum would get its declaration order; `Serialize Deserialize` are explicit. `#[implicit]` is for `std` (`ImplicitOutsideStd`): other crates' traits are asked for per type. The crate switch is `#![implicit(none)]` only; an impl is always as visible as its type. An explicit empty impl on a generic type writes its bounds. `#[debug(expr)]` replaces the text of a field, variant or type in the generated `Debug`. A hand-written `PartialOrd` or `PartialEq` next to a generated other one is trusted, as in Rust. Rejected: visibility-limited implicit impls (every trait lookup would depend on who asks), inferred bounds on empty impls and on generic functions (a hidden part of the public API), and printing `<no Debug>` for a type with `#[no(Debug)]`.
+- **O155** *Fault names (5.45, 5.46):* the names for the errors the grammar described without one, found while implementing: `MismatchedTypes`, `CannotInfer`, `TypeArgumentCount`, `BoundNotMet`, `UnexpectedArgument`, `UnknownArgument`, `DuplicateArgument`, `MissingTraitItem`, `UnknownTraitItem`, `TraitItemMismatch`, `MissingPatternField`, `AssignToImmutable`, `UnsafeCall`, `TypeCycle`, `InfiniteSize`, `TypeTooLarge`, and `CannotDerive` for an `AutoCopy` type with a part that is not. Of the pairs that clashed `LiteralOutOfRange`, `OverlappingImpl` and `ConstFuelExhausted` stay.
+- **O156** *Rules written down as built (4.2, 5.5, 5.16, 5.38, 5.45):* the borrow rules and faults are Rust's; an assignment evaluates its value before its place; omitted defaults are evaluated after the written arguments; a loop body may end in a value, which is dropped; which types are `AutoCopy` without an impl.
+- **O157** *Small rules:* an integer literal is never a float (5.24); an `if` without `else` may not end in a value, a `;` drops it (5.4; rejected: dropping it silently, as a loop body does); `#[operator("-")]` is prefix or binary by the parameters of the method (5.15); an integer `**` with a negative exponent and `MIN % -1` panic; writing through a `PtrMut` drops nothing (5.16); no default for an associated type (2.9); a method that names `This` beyond its receiver is not in a trait object (5.18); an alias of a type that borrows is a view and has its `&` (2.10).
+- **O158** *`Debug.debug` and `Formatter&` (5.1):* `Debug` has the method `debug`, `Display` has `fmt`, because both traits are always in scope and every type has `Debug` (O154): one name would make every `x.fmt(f)` ambiguous. `Formatter` holds a `&mut`, so it is a view and is written `f &mut Formatter&`, without an exception for `std`. Both methods return `Res<none, FmtError>`.
 
 **Open, to discuss later:**
 
-Decided: O1 to O153. The sample crate `testSolang` (a calculator: lexer, Pratt parser, evaluator; never compiled) exercises the core; what it raised is decided in O137 to O139.
+Decided: O1 to O158. The sample crate `testSolang` (a calculator: lexer, Pratt parser, evaluator; never compiled) exercises the core; what it raised is decided in O137 to O139.
 
 - Contracts, laws and property tests (C1 to C16) are a proposal in section 10, not yet decided.
 - Capabilities (K1 to K10: capability values, `holds` on types, grants for the five escape hatches, a sandboxed `build.sol`) are a proposal in section 11, not yet decided.
@@ -2983,7 +3057,7 @@ ok   SortedVec<T>::pub items(&this) &[]T => &this.items
 ### 10.5 Trait contracts and laws
 
 ```
-trait_item  = method_sig_or_default | assoc_const | 'type' IDENT [ ':' bound ('+' bound)* ] [ ':=' type ] | law     // 2.9 plus `law`
+trait_item  = method_sig_or_default | assoc_const | 'type' IDENT [ ':' bound ('+' bound)* ] | law     // 2.9 plus `law`
 law         = 'law' IDENT '(' params ')' block                // contextual inside a trait
 ```
 

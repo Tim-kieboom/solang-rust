@@ -22,26 +22,27 @@ Method names follow camelCase (O15). Nothing here is implemented.
 | `VecMap<I, T>` | map keyed by an index type (`VecMapIndex`), dense, ordered by index | D |
 | `BTreeMap<K, V>`, `BTreeSet<T>` | sorted by `K: Ord` | D |
 | `Range<T>`, `RangeInclusive<T>` | values of `a..b`, `a..=b` | G (5.9) |
-| `Formatter` | sink handed to `Display`/`Debug`; `write(&mut this, text &str) none` | D |
+| `Formatter&` | what `Display` and `Debug` write into; holds a `&mut dyn Sink`; `write(&mut this, text &str) Res<none, FmtError>` | D |
 | `TypeInfo`, `FieldInfo`, `VariantInfo`, `AttrInfo` | compile-time only reflection values | G (5.13) |
 | `Tag<E>` | the tag of the enum `E` (a variant without its payload): `Tag<E>.(&e)`, `Tag<E>.VARIANTS`, `tag.name()`, `Tag<E>.tryFrom(v)` | G (2.7) |
 | `Flags<E>` | the bit set of a `#[bitflags]` enum: `\|`, `&`, `^`, `!`, `has`, `insert`, `iter`, `NONE`, `ALL`, `truncate`, `tryFrom` | G (2.8) |
-| `T limit range` | limited types (`type Percent := u8 limit 0..=100`), conceptually `Limit<T, range>`; `tryFrom` in, base cast out | G (2.10) |
+| `T limit range` | limited types (`type Percent := u8 limit 0..=100`), conceptually `Limit<T, range>`; `tryFrom` in, base cast out; the prelude gives them the comparisons, `Hash`, `Serialize` and `Deserialize` of their base | G (2.10) |
 
 ## 2. Traits
 
-Implicit traits (5.14) are `#[implicit]` in the prelude: **`Clone` `Debug` `Hash` `PartialEq` `Eq` `PartialOrd` `Ord` `Serialize` `Deserialize`**.
+Implicit traits (5.14) are `#[implicit]` in the prelude: **`Clone` `Debug` `Hash` `PartialEq` `Eq`**, and for `distinct` types only (`#[implicit(distinct)]`) **`PartialOrd` `Ord`**. Only `std` may use the attribute.
 `.copy` (O13, 5.6) is the surface of `Clone` and `AutoCopy`; there is no `.clone()` method.
 
 | trait | members | notes |
 |---|---|---|
 | `Clone` | `copy`-able: `cloneInto`-free, `.copy` only | implicit |
 | `AutoCopy` | marker: `.copy` is a bit copy, moves become copies | explicit, never implicit (5.14) |
-| `Debug` | `fmt(&this, f &mut Formatter) none` | implicit; `{x:?}` |
-| `Display` | `fmt(&this, f &mut Formatter) none`; provides `toString(&this) str` | explicit; `#[display(f"..")]` derives it (reflection, `it` = the value); an `as &str` enum is `Display` (2.7) |
+| `Debug` | `debug(&this, f &mut Formatter&) Res<none, FmtError>` | implicit; `{x:?}`; `#[debug("***")]` replaces the text of a field, variant or type (5.14) |
+| `Display` | `fmt(&this, f &mut Formatter&) Res<none, FmtError>`; provides `toString(&this) str`, which panics when `fmt` fails | explicit; `#[display(f"..")]` derives it (reflection, `it` = the value); an `as &str` enum is `Display` (2.7) |
 | `Error` | `Display + Debug`; `Variant(#[from] T)` attribute gives `From<T>` | D; explicit |
-| `PartialEq` `Eq` `PartialOrd` `Ord` `Hash` | as Rust | implicit, dependents rule (5.14) |
-| `Serialize` `Deserialize` | serde-like; `serialize<S: Serializer>(&this, s S) Res<S.Ok, S.Error>` | implicit, `#[skip]`/`#[no]` (5.14) |
+| `PartialEq` `Eq` `Hash` | as Rust | implicit, dependents rule (5.14) |
+| `PartialOrd` `Ord` | as Rust | implicit for `distinct` types whose base has them; explicit for structs and enums: `impl(PartialOrd, Ord) {}` (5.14) |
+| `Serialize` `Deserialize` | serde-like; `serialize<S: Serializer>(&this, s S) Res<S.Ok, S.Error>` | explicit: `impl(Serialize, Deserialize) {}`, with `#[skip]` (5.14) |
 | `Default` | `This.()` is the default cast (2.4); `Default` is the trait that provides it | D |
 | `From<T>` `Into<T>` `TryFrom<T>` | `Into` is blanket over `From`; `.into()` | D |
 | `Iterator` | `type Item`, `next(&mut this) ?This.Item`, plus the adaptors below | D |
@@ -115,7 +116,7 @@ Only what the miniLang and comptime projects use today; every container follows 
 ### 6.1 `Serialize` / `Deserialize`
 
 The data-format-agnostic framework (the sol counterpart of serde: data model, `Serializer`, `Deserializer`, `Visitor`, reflection-generated impls) is specified in **`SERDE.md`**. The prelude only exports
-`Serialize` and `Deserialize` (both `#[implicit]`, 5.14) and the error traits `SerError` and `DeError`; the rest lives in the package `std.serde`.
+`Serialize` and `Deserialize` (both explicit, 5.14) and the error traits `SerError` and `DeError`; the rest lives in the package `std.serde`.
 
 ### 6.2 `ParseError`
 
