@@ -5,6 +5,8 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 ## Implementation
 
 ### Clearer faults
+- 2026-12-26 `d22a08b` A fault about a function marks its signature, not its block. A method block of an unknown type
+  gives one `UnresolvedType`, at the type name.
 - 2026-12-26 `277e53a` A method of an unknown type gives `UnresolvedType` only, not `UnknownName` as well.
 - 2026-12-26 `c957fe0` 7. `explain <name>`, run as `cargo run -- explain <name>` since there is no `sol` binary yet. A name
   has a meaning, and a wrong and a right example when some source can show it. The `RustSpelling` tables of GRAMMAR 7.1
