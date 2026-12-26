@@ -5,6 +5,7 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 ## Implementation
 
 ### Qualified type names
+- 2026-12-26 `cae6ebe` `8c32ba4` Expressions start at `crate`, `crate.this` and `extern` too (GRAMMAR 5.43)
 - 2026-12-26 `8bbe4f8` `ccf7fb4` A type is named through its package: `util.Point`, `crate.util.Point`, `extern.a.Point`
 
 ### Member types
