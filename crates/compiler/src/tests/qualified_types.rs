@@ -66,3 +66,8 @@ fn a_qualified_name_that_is_no_type_is_a_fault() {
         assert_eq!(lower_faults(main), [LowerFaultTag::Resolve], "{main}");
     }
 }
+
+#[test]
+fn a_type_of_another_crate_is_named_from_extern() {
+    assert_eq!(lower_faults("f(file &extern.std.fs.File) {}"), []);
+}
