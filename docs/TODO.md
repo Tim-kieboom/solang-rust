@@ -227,7 +227,7 @@ Error[BorrowConflict] at src/main.sol:4:5 - 15:
 - [ ] **Found while writing the explanations** (`crates/compiler/src/explain.md`):
   - Declared by the parser and reported by nothing: the names in `NOT_RAISED` of `compiler/src/tests/fault_explain.rs`.
     Raise each where it belongs or remove it. `struct V&['a, 'a]` compiles without `DuplicateLifetime`.
-  - Still two faults for one mistake: `UnresolvedType` comes with `UnknownName`; a closure or a stacked `impl` with a
+  - Still two faults for one mistake: a closure or a stacked `impl` with a
     fault inside a body can add `ExpectedItem`.
 
 ### Slice 4: compile time
