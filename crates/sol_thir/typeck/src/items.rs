@@ -5,7 +5,7 @@ use collect::DefId;
 use faults::Faultable;
 use hir::{FunctionKind, Item, ItemKind};
 use thir::{Type, TypeId};
-use utils::collections::shared_str::SharedStrFactory;
+use utils::collections::shared_str::{SharedStr, SharedStrFactory};
 use utils::{collections::array::Arr, span::Span};
 use vocab::Ident;
 use vocab::InternalType;
@@ -408,7 +408,7 @@ where
                 unnamed.push(bounds);
                 self.thir.intern(Type::Parameter {
                     index,
-                    name: "impl".into(),
+                    name: SharedStr::new("impl"),
                 })
             }
             hir::TypeKind::Ref { mutable, inner, .. } if opaque(inner) => {

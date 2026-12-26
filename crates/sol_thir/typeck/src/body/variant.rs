@@ -98,7 +98,7 @@ where
         };
         let named = VariantName {
             enumeration,
-            name: dot.name.as_str().to_string(),
+            name: dot.name.str.clone(),
         };
         let expected = Some(dot.variable);
         let (kind, _) = self.made(named, dot.arguments, &dot.values, expected, dot.span);
@@ -127,9 +127,9 @@ where
             .variants
             .iter()
             .enumerate()
-            .find(|(_, variant)| variant.name.as_str() == named.name)
+            .find(|(_, variant)| variant.name.str == named.name)
         else {
-            let name = named.name.as_str().into();
+            let name = (&*named.name).into();
             self.fault(TypeFaultKind::UnknownItem { name }, span);
             return failed(self);
         };
@@ -222,7 +222,7 @@ where
                 .zip(path.tail.last())
                 .map(|((enumeration, _), name)| VariantName {
                     enumeration,
-                    name: name.name.as_str().to_string(),
+                    name: name.name.str.clone(),
                 })
         } else {
             self.checker.variant_named(path)
@@ -246,9 +246,9 @@ where
             .variants
             .iter()
             .enumerate()
-            .find(|(_, variant)| variant.name.as_str() == named.name)
+            .find(|(_, variant)| variant.name.str == named.name)
         else {
-            let name = named.name.as_str().into();
+            let name = (&*named.name).into();
             self.fault(TypeFaultKind::UnknownItem { name }, span);
             self.skip_fields(fields);
             return PatternKind::Error;

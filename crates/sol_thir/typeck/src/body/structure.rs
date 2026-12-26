@@ -177,7 +177,7 @@ where
             .iter()
             .zip(0..)
             .map(|(name, index)| {
-                let name = name.as_str().into();
+                let name = name.str.clone();
                 self.checker.thir.intern(Type::Parameter { index, name })
             })
             .collect();

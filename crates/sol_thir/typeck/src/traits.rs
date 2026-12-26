@@ -792,7 +792,7 @@ where
             .zip(0..)
             .skip(before)
             .map(|(name, index)| {
-                let name = name.as_str().into();
+                let name = name.str.clone();
                 self.thir.intern(Type::Parameter { index, name })
             })
             .collect();

@@ -2,7 +2,7 @@
 
 use ast::{ArrayKind, Mutable};
 use collect::DefId;
-use utils::collections::array::Arr;
+use utils::collections::{array::Arr, shared_str::SharedStr};
 use vocab::InternalType;
 
 use crate::TypeId;
@@ -19,7 +19,7 @@ pub enum Type {
     /// a type parameter of the item around it, numbered in the order they are declared
     Parameter {
         index: u32,
-        name: Box<str>,
+        name: SharedStr,
     },
     Reference {
         mutable: Mutable,

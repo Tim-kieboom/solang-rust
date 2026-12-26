@@ -192,7 +192,7 @@ where
                 let Some(name) = name else {
                     return self.unsupported_type("this type parameter", path.span);
                 };
-                let name = name.as_str().into();
+                let name = name.str.clone();
                 let index = index + before as u32;
                 self.thir.intern(Type::Parameter { index, name })
             }

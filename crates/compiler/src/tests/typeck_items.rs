@@ -5,7 +5,10 @@ use ast::CrateId;
 use faults::Faultable;
 use thir::{Item, Thir, Type};
 use typeck::{TypeFault, TypeFaultTag};
-use utils::{collections::array::Arr, visualize::Writer};
+use utils::{
+    collections::{array::Arr, shared_str::SharedStr},
+    visualize::Writer,
+};
 use vocab::InternalType;
 
 use crate::{CompileFault, Compiler, MemoryFileSystem, Mode, Target};
@@ -266,7 +269,7 @@ fn type_parameters_and_arguments_are_printed() {
         .expect("`Pair`");
     let parameter = thir.intern(Type::Parameter {
         index: 0,
-        name: "T".into(),
+        name: SharedStr::new("T"),
     });
     let int = thir.intern(Type::Primitive(InternalType::Int));
     let pair = thir.intern(Type::Named {

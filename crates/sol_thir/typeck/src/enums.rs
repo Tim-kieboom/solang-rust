@@ -4,7 +4,10 @@ use collect::DefId;
 use hir::{ItemKind, LanguageItem, Resolution, VariantShape};
 use thir::{Exit, TypeId};
 use utils::{
-    collections::{array::Arr, shared_str::SharedStrFactory},
+    collections::{
+        array::Arr,
+        shared_str::{SharedStr, SharedStrFactory},
+    },
     span::Span,
 };
 use vocab::Ident;
@@ -14,7 +17,7 @@ use crate::{Checker, traits::names_of};
 /// A variant as a path names it.
 pub(crate) struct VariantName {
     pub(crate) enumeration: DefId,
-    pub(crate) name: String,
+    pub(crate) name: SharedStr,
 }
 
 impl<'a, F> Checker<'a, F>
@@ -114,7 +117,7 @@ where
         let language = |def: Option<DefId>, name: &str| {
             Some(VariantName {
                 enumeration: def?,
-                name: name.to_string(),
+                name: SharedStr::new(name),
             })
         };
         match (path.resolution, &*path.tail) {
@@ -125,9 +128,10 @@ where
                 LanguageItem::ResultErr => language(self.language.result, "Err"),
                 _ => None,
             },
-            (Resolution::Definition(def), [variant]) if self.is_enum(def) => {
-                language(Some(def), variant.name.as_str())
-            }
+            (Resolution::Definition(def), [variant]) if self.is_enum(def) => Some(VariantName {
+                enumeration: def,
+                name: variant.name.str.clone(),
+            }),
             (Resolution::Definition(def), []) => self.variant_of(def),
             _ => None,
         }
@@ -139,7 +143,7 @@ where
         let enumeration = definition.parent().filter(|parent| self.is_enum(*parent))?;
         Some(VariantName {
             enumeration,
-            name: definition.name().to_string(),
+            name: definition.name().clone(),
         })
     }
 

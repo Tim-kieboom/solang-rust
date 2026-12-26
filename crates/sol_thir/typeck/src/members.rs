@@ -71,7 +71,7 @@ where
                 let name = Ident::new(&mut SharedStrFactory::default(), "This", span);
                 let this = Type::Parameter {
                     index,
-                    name: "This".into(),
+                    name: name.str.clone(),
                 };
                 Some(Member {
                     receiver: self.thir.intern(this),
