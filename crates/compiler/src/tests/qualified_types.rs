@@ -6,7 +6,7 @@ use lowering::LowerFaultTag;
 
 use super::interpreter::run_f;
 use super::typeck_items::compiled_for;
-use crate::{CompileFault, Target};
+use crate::{CompileFault, Compiler, MemoryFileSystem, Mode, Target};
 
 const UTIL: (&str, &str) = (
     "<crate>/src/util/util.sol",
@@ -103,5 +103,53 @@ fn a_rooted_expression_that_names_nothing_is_a_fault() {
         "f() { x := crate.missing.Point(x: 1) }",
     ] {
         assert_eq!(lower_faults(main), [LowerFaultTag::Resolve], "{main}");
+    }
+}
+
+#[test]
+fn a_method_head_names_its_type_through_a_package() {
+    for main in [
+        "import crate.util\nutil.Point::twice(&this) int => this.x * 2\nf() int => util.Point(x: 21).twice()",
+        "crate.util.Point::twice(&this) int => this.x * 2\nf() int => crate.util.Point(x: 21).twice()",
+        "crate.util.Point::{ twice(&this) int => this.x * 2 }\nf() int => crate.util.Point(x: 21).twice()",
+        "crate.util.Point.Open::twice(&this) int => this.x * 2\nf() int => crate.util.Point.Open(x: 21).twice()",
+        "crate.util.Wrap<T>::get(&this) &T => &this.value\nf() int => *crate.util.Wrap(value: 42).get()",
+        "struct Own(x int)\ncrate.this.Own::get(&this) int => this.x\nf() int => Own(x: 42).get()",
+        "import crate.util.{Twice}\ncrate.util.Point::impl Twice { twice(&this) int => this.x * 2 }\nf() int => crate.util.Point(x: 21).twice()",
+    ] {
+        let (compiler, krate) =
+            compiled_for(Target::default(), &[("<crate>/src/lib.sol", main), UTIL]);
+
+        let messages: Vec<_> = compiler.faults().iter().map(|it| it.message()).collect();
+        assert!(messages.is_empty(), "{messages:?}\n{main}");
+        assert_eq!(
+            run_f(&compiler, krate, Target::default()),
+            Ok(Value::Int(42)),
+            "{main}"
+        );
+    }
+}
+
+#[test]
+fn a_method_head_that_names_no_type_is_a_fault() {
+    for main in [
+        "crate.util.Missing::get(&this) {}",
+        "crate.util.Point.Missing::get(&this) {}",
+    ] {
+        // the fault is one of resolve, which `compiled_for` does not let through
+        let mut file_system = MemoryFileSystem::new();
+        file_system.file("<crate>/src/lib.sol", main);
+        file_system.file(UTIL.0, UTIL.1);
+        let mut compiler = Compiler::new(Mode::Normal);
+        compiler.load_standard().expect("std");
+        compiler
+            .compile_crate_with("app", "<crate>", &file_system)
+            .expect("compiles");
+
+        let unresolved = compiler
+            .faults()
+            .iter()
+            .any(|fault| matches!(fault, CompileFault::Resolve(_)));
+        assert!(unresolved, "{main}");
     }
 }

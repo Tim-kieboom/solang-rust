@@ -25,7 +25,7 @@ use faults::Faultable;
 use utils::collections::shared_str::SharedStr;
 use vocab::InternalType;
 
-use crate::{Res, ResolveFault, ResolveFaultKind, Resolver, Slot};
+use crate::{RawPath, Res, ResolveFault, ResolveFaultKind, Resolver, Slot};
 
 /// The name of the crate that may extend any type.
 const STANDARD_CRATE: &str = "std";
@@ -285,12 +285,18 @@ impl<'crates> Resolver<'crates> {
             package: home.package,
             file: home.file,
         };
-        let found = self
-            .lookup_name(&viewer, Slot::Type, name, definition.span())?
-            .and_then(|res| match res {
-                Res::Definition(id) => self.crates.definition(id).map(|found| (id, found)),
-                _ => None,
-            });
+        let res = if name.contains('.') {
+            // `util.Point`, `crate.a.Point`: what is left over after the walk names no type
+            let path = RawPath::dotted(name, definition.span());
+            let resolved = self.resolve_path(&viewer, &path, Namespace::Type)?;
+            resolved.tail.is_empty().then_some(resolved.res)
+        } else {
+            self.lookup_name(&viewer, Slot::Type, name, definition.span())?
+        };
+        let found = res.and_then(|res| match res {
+            Res::Definition(id) => self.crates.definition(id).map(|found| (id, found)),
+            _ => None,
+        });
 
         let unresolved = || {
             let kind = ResolveFaultKind::UnresolvedType {

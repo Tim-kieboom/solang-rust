@@ -4,7 +4,7 @@ use hir::{
     AssociatedTypeBinding, FunctionTraitKind, NamedTypeField, Path, Resolution, TailSegment, Type,
     TypeKind,
 };
-use resolve::{PathRoot, PathSegment, RawPath, Res, Slot};
+use resolve::{PathRoot, RawPath, Res, Slot};
 use utils::{
     collections::{array::Arr, shared_str::SharedStr},
     span::Span,
@@ -183,13 +183,8 @@ impl Lowerer<'_, '_> {
         generics: &Arr<Type>,
         span: Span,
     ) -> Option<Path> {
-        let (root, rest) = if let Some(rest) = name.strip_prefix("crate.this.") {
-            (PathRoot::ThisPackage, rest)
-        } else if let Some(rest) = name.strip_prefix("crate.") {
-            (PathRoot::Crate, rest)
-        } else if let Some(rest) = name.strip_prefix("extern.") {
-            (PathRoot::Extern, rest)
-        } else {
+        let raw = RawPath::dotted(name, span);
+        if raw.root == PathRoot::Name {
             let (head, _) = name.split_once('.')?;
             let head = SharedStr::new(head);
             let package = self
@@ -199,14 +194,8 @@ impl Lowerer<'_, '_> {
             if !matches!(package, Ok(Some(_))) {
                 return None;
             }
-            (PathRoot::Name, &**name)
-        };
+        }
 
-        let raw = RawPath {
-            root,
-            span,
-            segments: segments(rest, span),
-        };
         let resolved = self
             .cx
             .resolver
@@ -273,7 +262,7 @@ impl Lowerer<'_, '_> {
                 _ => return None,
             },
         };
-        let segments = segments(rest, span);
+        let segments = RawPath::dotted(rest, span).segments;
         match self
             .cx
             .resolver
@@ -391,15 +380,4 @@ impl Lowerer<'_, '_> {
             }
         }
     }
-}
-
-/// The segments of the dotted `names`, which the parser keeps as one string.
-fn segments(names: &str, span: Span) -> Vec<PathSegment> {
-    names
-        .split('.')
-        .map(|name| PathSegment {
-            name: SharedStr::new(name),
-            span,
-        })
-        .collect()
 }

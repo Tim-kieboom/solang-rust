@@ -44,6 +44,34 @@ pub struct ResolvedPath {
     pub tail: Vec<PathSegment>,
 }
 
+impl RawPath {
+    /// The path a dotted name of a type is, which the parser keeps as one string: `crate.a.T`, `extern.a.T`,
+    /// or `util.T` starting at a name in scope.
+    pub fn dotted(name: &str, span: Span) -> Self {
+        let roots = [
+            ("crate.this.", PathRoot::ThisPackage),
+            ("crate.", PathRoot::Crate),
+            ("extern.", PathRoot::Extern),
+        ];
+        let (root, rest) = roots
+            .into_iter()
+            .find_map(|(prefix, root)| Some((root, name.strip_prefix(prefix)?)))
+            .unwrap_or((PathRoot::Name, name));
+        let segments = rest
+            .split('.')
+            .map(|name| PathSegment {
+                name: SharedStr::new(name),
+                span,
+            })
+            .collect();
+        Self {
+            root,
+            span,
+            segments,
+        }
+    }
+}
+
 /// Looks names up in the [`DefMap`]s of the crates.
 #[derive(Debug, Clone)]
 pub struct Resolver<'a> {
