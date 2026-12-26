@@ -1,6 +1,6 @@
 //! Attributes (GRAMMAR 5.11): `#[name]` and `#[name(args)]` before items, fields, variants and more.
 #![allow(unused)]
-#![implicit(crate)]
+#![implicit(none)]
 
 // on items
 #[inline] inlined() int => 1
@@ -18,7 +18,7 @@ pub struct Tagged(
     backtrace Backtrace,
     #[skip(Debug, Serialize)] token str,
 )
-#[no(Serialize, Deserialize)] pub struct Secret(key str)
+#[no(Clone, Debug)] pub struct Secret(key str)
 
 // on enum variants
 enum Tagged3 (

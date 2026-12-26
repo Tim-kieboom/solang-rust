@@ -18,7 +18,8 @@ pub trait PartialEq<Right = This> {
 }
 
 /// `<`, `<=`, `>` and `>=` (GRAMMAR 5.15): `partialCmp` gives `None` for values that cannot be compared (`NaN`).
-#[implicit]
+/// Implicit for `distinct` types only: a struct or enum would get its declaration order (GRAMMAR 5.14).
+#[implicit(distinct)]
 pub trait PartialOrd<Right = This>: PartialEq<Right> {
     partialCmp(&this, other &Right) ?Ordering
 
@@ -38,7 +39,7 @@ pub trait PartialOrd<Right = This>: PartialEq<Right> {
 #[implicit]
 pub trait Eq: PartialEq {}
 
-#[implicit]
+#[implicit(distinct)]
 pub trait Ord: Eq + PartialOrd {}
 
 type HashNumber := u64

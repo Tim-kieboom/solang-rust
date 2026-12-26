@@ -26,7 +26,7 @@ assignments() none {
 // file src/simple/attributes.sol
 #![doc(" Attributes (GRAMMAR 5.11): `#[name]` and `#[name(args)]` before items, fields, variants and more.")]
 #![allow(unused)]
-#![implicit(crate)]
+#![implicit(none)]
 #[if(test)]
 import crate.NAME
 #[inline]
@@ -46,7 +46,7 @@ pub struct Tagged(
     #[skip(Debug, Serialize)]
     token str,
 )
-#[no(Serialize, Deserialize)]
+#[no(Clone, Debug)]
 pub struct Secret(
     key str,
 )
