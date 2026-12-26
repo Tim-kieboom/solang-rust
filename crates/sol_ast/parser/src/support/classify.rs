@@ -37,7 +37,14 @@ pub(crate) fn statement_start(cursor: &mut FaultCursor) -> StatementStart {
         return StatementStart::Expression;
     };
 
-    if let TokenKind::Keyword(keyword) = cursor.nth(i).kind {
+    // `crate.a.T::name` is a method head, not an expression (rule 4)
+    let rooted = matches!(
+        cursor.nth(i).kind,
+        TokenKind::Keyword(Keyword::Crate | Keyword::Extern)
+    ) && is_symbol(cursor, i + 1, Symbol::Dot);
+    if let TokenKind::Keyword(keyword) = cursor.nth(i).kind
+        && !rooted
+    {
         // `extern "C"` is a block; `extern.name` is a path, the start of an expression
         if keyword == Keyword::Extern && matches!(cursor.nth(i + 1).kind, TokenKind::Literal(_)) {
             return StatementStart::Keyword(keyword);

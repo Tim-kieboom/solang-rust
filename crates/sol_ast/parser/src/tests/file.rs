@@ -1124,3 +1124,15 @@ fn a_path_may_start_at_a_root() {
         assert_fault(source, FaultTag::ExpectedExactToken);
     }
 }
+
+#[test]
+fn a_method_head_may_start_at_a_root() {
+    for source in [
+        "crate.a.Point::make() Point {}",
+        "crate.this.Point::{ make() {} }",
+        "extern.a.Point::impl Show {}",
+    ] {
+        let code = ok(source);
+        assert_eq!(ok(&code), code, "{source}");
+    }
+}
