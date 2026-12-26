@@ -5,6 +5,9 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 ## Implementation
 
 ### Local items
+- 2026-12-26 `1f5bb2b` O159: an import inside a body (GRAMMAR 4.5)
+- 2026-12-26 `8289b0b` `7f5d121` `886f7a7` O159: struct, enum, type declarations, methods and impls inside a body;
+  `NonLocalImpl`
 - 2026-12-26 `4dda4e9` Typeck to interpreter: nested functions run, generic ones too (GRAMMAR 4.5)
 - 2026-12-26 `ed8d24d` Lowering: generic nested functions; types, traits and impls inside a body are left to a design question
 
