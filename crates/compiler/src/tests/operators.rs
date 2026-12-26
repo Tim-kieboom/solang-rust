@@ -2,6 +2,7 @@
 
 use faults::Faultable;
 use interpreter::Value;
+use typeck::TypeFaultTag;
 
 use super::interpreter::returns;
 use crate::{CompileFault, Compiler, MemoryFileSystem, Mode};
@@ -80,7 +81,7 @@ fn max_and_min_run() {
 }
 
 /// The tags of the type faults of a crate, which is called `name` and compiled with `std` unless it is it.
-fn faults(name: &str, source: &str) -> Vec<String> {
+fn faults(name: &str, source: &str) -> Vec<TypeFaultTag> {
     let mut file_system = MemoryFileSystem::new();
     file_system.file("<crate>/src/main.sol", source);
     let mut compiler = Compiler::new(Mode::Normal);
@@ -94,8 +95,8 @@ fn faults(name: &str, source: &str) -> Vec<String> {
         .faults()
         .iter()
         .map(|fault| match fault {
-            CompileFault::Type(fault) => format!("{:?}", fault.kind().tag()),
-            other => format!("{other:?}"),
+            CompileFault::Type(fault) => fault.kind().tag(),
+            other => panic!("{other:?}\n{source}"),
         })
         .collect()
 }
@@ -104,7 +105,7 @@ fn faults(name: &str, source: &str) -> Vec<String> {
 fn a_type_without_the_impl_has_no_operator() {
     assert_eq!(
         faults("app", &point("f(a Point, b Point) bool => a == b")),
-        ["NotYetSupported"]
+        [TypeFaultTag::NotYetSupported]
     );
 }
 
@@ -115,7 +116,7 @@ fn only_std_binds_an_operator() {
             "app",
             "trait Same {\n    #[operator(\"==\")]\n    same(&this, other &This) bool\n}"
         ),
-        ["OperatorOutsideStd"]
+        [TypeFaultTag::OperatorOutsideStd]
     );
 }
 
@@ -123,21 +124,21 @@ fn only_std_binds_an_operator() {
 fn a_binding_is_one_operator_on_one_trait_method() {
     assert_eq!(
         faults("std", "#[operator(\"+\")]\npub f() {}"),
-        ["OperatorNotOnTraitMethod"]
+        [TypeFaultTag::OperatorNotOnTraitMethod]
     );
     assert_eq!(
         faults(
             "std",
             "pub trait A {\n    #[operator(\"<>\")]\n    a(&this)\n}"
         ),
-        ["UnknownOperator"]
+        [TypeFaultTag::UnknownOperator]
     );
     assert_eq!(
         faults(
             "std",
             "pub trait A {\n    #[operator(\"+\")]\n    a(&this)\n    #[operator(\"+\")]\n    b(&this)\n}"
         ),
-        ["DuplicateOperator"]
+        [TypeFaultTag::DuplicateOperator]
     );
 }
 

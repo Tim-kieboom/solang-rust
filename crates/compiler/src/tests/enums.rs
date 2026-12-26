@@ -3,12 +3,14 @@
 
 use faults::Faultable;
 use interpreter::Value;
+use typeck::TypeFaultTag;
+use vocab::PointerWidth;
 
-use super::{interpreter::returns, typeck_items::typed_bodies};
+use super::{interpreter::returns, layout as layouts, typeck_items::typed_bodies};
 use crate::{CompileFault, Compiler, MemoryFileSystem, Mode};
 
 /// The tags of every fault of `source`.
-fn faults(source: &str) -> Vec<String> {
+fn faults(source: &str) -> Vec<TypeFaultTag> {
     let mut file_system = MemoryFileSystem::new();
     file_system.file("<crate>/src/main.sol", source);
     let mut compiler = Compiler::new(Mode::Normal);
@@ -20,15 +22,14 @@ fn faults(source: &str) -> Vec<String> {
         .faults()
         .iter()
         .map(|fault| match fault {
-            CompileFault::Type(fault) => format!("{:?}", fault.kind().tag()),
-            CompileFault::Layout(fault) => format!("{:?}", fault.kind().tag()),
-            other => format!("{other:?}"),
+            CompileFault::Type(fault) => fault.kind().tag(),
+            other => panic!("{other:?}\n{source}"),
         })
         .collect()
 }
 
 #[track_caller]
-fn assert_faults(source: &str, expected: &[&str]) {
+fn assert_faults(source: &str, expected: &[TypeFaultTag]) {
     let (text, _) = typed_bodies(source);
     assert_eq!(faults(source), expected, "{source}\n{text}");
 }
@@ -139,28 +140,34 @@ fn question_returns_early_with_the_exit_of_the_function() {
 fn a_match_names_every_variant() {
     assert_faults(
         &shape("g(s Shape) int => match s {\n    .Empty => 0,\n    .Circle(_) => 1,\n}"),
-        &["NonExhaustiveMatch"],
+        &[TypeFaultTag::NonExhaustiveMatch],
     );
     assert_faults(
         "enum E (A(bool), B)\ng(e E) int => match e {\n    .A(true) => 0,\n    .B => 1,\n}",
-        &["NonExhaustiveMatch"],
+        &[TypeFaultTag::NonExhaustiveMatch],
     );
 }
 
 #[test]
 fn what_is_wrong_with_a_variant_is_a_fault() {
-    assert_faults(&shape("g() { s := Shape.Square }"), &["UnknownItem"]);
+    assert_faults(
+        &shape("g() { s := Shape.Square }"),
+        &[TypeFaultTag::UnknownItem],
+    );
     assert_faults(
         &shape("g() { s := Shape.Rect(w: 1) }"),
-        &["MissingArgument"],
+        &[TypeFaultTag::MissingArgument],
     );
     assert_faults(
         &shape("g(s Shape) { if s is .Rect(a, b) {} }"),
-        &["PositionalNamedField", "PositionalNamedField"],
+        &[
+            TypeFaultTag::PositionalNamedField,
+            TypeFaultTag::PositionalNamedField,
+        ],
     );
     assert_faults(
         &shape("g(s Shape) { if s is not .Circle(r) {} }"),
-        &["BindingInNegatedPattern"],
+        &[TypeFaultTag::BindingInNegatedPattern],
     );
 }
 
@@ -168,19 +175,21 @@ fn what_is_wrong_with_a_variant_is_a_fault() {
 fn question_needs_an_exit_that_the_function_has_too() {
     assert_faults(
         "enum E (A, B)\ng(e E) ?int {\n    e?\n    None\n}",
-        &["NotTryType"],
+        &[TypeFaultTag::NotTryType],
     );
-    assert_faults("g(m ?int) int => m?", &["QuestionMismatch"]);
-    assert_faults("g(m ?int) Res<int, bool> => Ok(m?)", &["QuestionMismatch"]);
+    assert_faults("g(m ?int) int => m?", &[TypeFaultTag::QuestionMismatch]);
+    assert_faults(
+        "g(m ?int) Res<int, bool> => Ok(m?)",
+        &[TypeFaultTag::QuestionMismatch],
+    );
 }
 
 #[test]
 fn an_enum_that_holds_itself_by_value_has_no_size() {
+    let source = "enum List (End, More(int, List))\nmake() List => List.End\npub main() {\n    x := make()\n}";
     assert_eq!(
-        faults(
-            "enum List (End, More(int, List))\nmake() List => List.End\npub main() {\n    x := make()\n}"
-        ),
-        ["InfiniteSize"]
+        layouts::faults(PointerWidth::Bits64, source),
+        [::layout::LayoutFaultTag::InfiniteSize]
     );
 }
 
@@ -251,20 +260,26 @@ fn a_variant_pattern_names_the_fields_of_the_variant() {
     };
     assert_faults(&rect("w: _, h: _"), &[]);
     assert_faults(&rect("w: _, .."), &[]);
-    assert_faults(&rect("w: _"), &["MissingPatternField"]);
-    assert_faults(&rect("w: _, h: _, depth: _"), &["UnknownItem"]);
+    assert_faults(&rect("w: _"), &[TypeFaultTag::MissingPatternField]);
+    assert_faults(&rect("w: _, h: _, depth: _"), &[TypeFaultTag::UnknownItem]);
     assert_faults(
         &shape("g(s Shape) int => match s { .Circle(_, _) => 1, _ => 0 }"),
-        &["UnexpectedArgument"],
+        &[TypeFaultTag::UnexpectedArgument],
     );
 }
 
 #[test]
 fn a_dot_variant_needs_an_enum_that_is_expected() {
-    assert_faults("g() { x := .None }", &["CannotInfer"]);
-    assert_faults("g() { x int := .None }", &["MismatchedTypes"]);
-    assert_faults(&shape("g() { s Shape := .Square }"), &["UnknownItem"]);
-    assert_faults(&shape("g() { s Shape := .Circle() }"), &["MissingArgument"]);
+    assert_faults("g() { x := .None }", &[TypeFaultTag::CannotInfer]);
+    assert_faults("g() { x int := .None }", &[TypeFaultTag::MismatchedTypes]);
+    assert_faults(
+        &shape("g() { s Shape := .Square }"),
+        &[TypeFaultTag::UnknownItem],
+    );
+    assert_faults(
+        &shape("g() { s Shape := .Circle() }"),
+        &[TypeFaultTag::MissingArgument],
+    );
 }
 
 #[test]

@@ -12,7 +12,7 @@ use super::{
 use crate::{CompileFault, Compiler, MemoryFileSystem, Mode};
 
 /// The tags of every fault of `source`, of whichever stage.
-fn faults(source: &str) -> Vec<String> {
+fn faults(source: &str) -> Vec<TypeFaultTag> {
     let mut file_system = MemoryFileSystem::new();
     file_system.file("<crate>/src/main.sol", source);
     let mut compiler = Compiler::new(Mode::Normal);
@@ -24,15 +24,14 @@ fn faults(source: &str) -> Vec<String> {
         .faults()
         .iter()
         .map(|fault| match fault {
-            CompileFault::Type(fault) => format!("{:?}", fault.kind().tag()),
-            CompileFault::Resolve(fault) => format!("{:?}", fault.kind().tag()),
-            other => format!("{other:?}"),
+            CompileFault::Type(fault) => fault.kind().tag(),
+            other => panic!("{other:?}\n{source}"),
         })
         .collect()
 }
 
 #[track_caller]
-fn assert_faults(source: &str, expected: &[&str]) {
+fn assert_faults(source: &str, expected: &[TypeFaultTag]) {
     let (text, _) = typed_bodies(source);
     assert_eq!(faults(source), expected, "{source}\n{text}");
 }
@@ -112,19 +111,25 @@ fn a_method_of_the_type_comes_before_one_of_a_trait() {
 
 #[test]
 fn a_required_method_is_in_every_impl() {
-    assert_faults(&with_point("Point::impl Sum {}"), &["MissingTraitMethod"]);
-    assert_faults(&with_point("Point::impl(Sum) {}"), &["MissingTraitMethod"]);
+    assert_faults(
+        &with_point("Point::impl Sum {}"),
+        &[TypeFaultTag::MissingTraitMethod],
+    );
+    assert_faults(
+        &with_point("Point::impl(Sum) {}"),
+        &[TypeFaultTag::MissingTraitMethod],
+    );
 }
 
 #[test]
 fn a_type_implements_a_trait_once() {
     assert_faults(
         &with_point("Point::impl Sum sum(&this) int => 1\nPoint::impl Sum sum(&this) int => 2"),
-        &["OverlappingImpl"],
+        &[TypeFaultTag::OverlappingImpl],
     );
     assert_faults(
         "struct Wrap<T>(value T)\ntrait Count {}\nWrap<T>::impl Count {}\nWrap<u8>::impl Count {}",
-        &["OverlappingImpl"],
+        &[TypeFaultTag::OverlappingImpl],
     );
     assert_faults(
         "struct Wrap<T>(value T)\ntrait Count {}\nWrap<u8>::impl Count {}\nWrap<bool>::impl Count {}",
@@ -138,7 +143,7 @@ fn two_traits_with_one_method_name_are_ambiguous() {
     assert_faults(source, &[]);
     assert_faults(
         &format!("{source}f() int => A(v: 0).id()"),
-        &["AmbiguousMethod"],
+        &[TypeFaultTag::AmbiguousMethod],
     );
 }
 
@@ -146,17 +151,17 @@ fn two_traits_with_one_method_name_are_ambiguous() {
 fn a_field_and_a_method_cannot_share_a_name() {
     assert_faults(
         "struct A(v int)\nA::v(&this) int => 1",
-        &["FieldMethodClash"],
+        &[TypeFaultTag::FieldMethodClash],
     );
     assert_faults(
         "struct A(v int)\ntrait V {\n    v(&this) int => 1\n}\nA::impl V {}",
-        &["FieldMethodClash"],
+        &[TypeFaultTag::FieldMethodClash],
     );
 }
 
 #[test]
 fn an_impl_of_a_trait_and_a_type_of_others_is_an_orphan() {
-    assert_faults("int::impl Clone {}", &["OrphanMethod"]);
+    assert_faults("int::impl Clone {}", &[TypeFaultTag::OrphanMethod]);
     // the trait or the type is of this crate
     assert_faults("trait Mine {}\nint::impl Mine {}", &[]);
     assert_faults("struct A()\nA::impl Clone {}", &[]);
@@ -166,13 +171,16 @@ fn an_impl_of_a_trait_and_a_type_of_others_is_an_orphan() {
 fn a_method_that_is_not_of_the_trait_or_not_as_declared_is_reported() {
     assert_faults(
         &with_point("Point::impl Sum {\n    sum(&this) int => 1\n    other(&this) int => 2\n}"),
-        &["UnknownTraitItem"],
+        &[TypeFaultTag::UnknownTraitItem],
     );
     assert_faults(
         &with_point("Point::impl Sum sum(&this) bool => true"),
-        &["TraitItemMismatch"],
+        &[TypeFaultTag::TraitItemMismatch],
     );
-    assert_faults("struct A()\ntrait T {}\nA::impl A {}", &["NotYetSupported"]);
+    assert_faults(
+        "struct A()\ntrait T {}\nA::impl A {}",
+        &[TypeFaultTag::NotYetSupported],
+    );
 }
 
 #[test]

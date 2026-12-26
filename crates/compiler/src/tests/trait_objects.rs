@@ -2,6 +2,7 @@
 
 use faults::Faultable;
 use interpreter::Value;
+use typeck::TypeFaultTag;
 
 use super::interpreter::returns;
 use crate::{CompileFault, Compiler, MemoryFileSystem, Mode};
@@ -147,7 +148,7 @@ fn a_method_out_of_the_object_stays_on_the_type() {
 }
 
 /// The tags of the type faults of a program.
-fn faults(source: &str) -> Vec<String> {
+fn faults(source: &str) -> Vec<TypeFaultTag> {
     let mut file_system = MemoryFileSystem::new();
     file_system.file("<crate>/src/main.sol", source);
     let mut compiler = Compiler::new(Mode::Normal);
@@ -159,8 +160,8 @@ fn faults(source: &str) -> Vec<String> {
         .faults()
         .iter()
         .map(|fault| match fault {
-            CompileFault::Type(fault) => format!("{:?}", fault.kind().tag()),
-            other => format!("{other:?}"),
+            CompileFault::Type(fault) => fault.kind().tag(),
+            other => panic!("{other:?}\n{source}"),
         })
         .collect()
 }
@@ -173,7 +174,11 @@ fn a_method_out_of_the_object_is_not_called_through_it() {
         "out() int => 1",
     ] {
         let source = format!("trait Keep {{\n    {method}\n}}\ng(keep &dyn Keep) {{ keep.out() }}");
-        assert_eq!(faults(&source), ["NotCallableOnDyn"], "{method}");
+        assert_eq!(
+            faults(&source),
+            [TypeFaultTag::NotCallableOnDyn],
+            "{method}"
+        );
     }
 }
 
@@ -181,7 +186,7 @@ fn a_method_out_of_the_object_is_not_called_through_it() {
 fn an_object_has_to_fix_the_associated_types() {
     assert_eq!(
         faults("trait Source {\n    type Item\n}\nf(source &dyn Source) {}"),
-        ["UnspecifiedAssocType"]
+        [TypeFaultTag::UnspecifiedAssocType]
     );
 }
 
@@ -195,13 +200,13 @@ fn this_by_value_needs_to_be_sized() {
         "find(&this) ?This",
     ] {
         let source = format!("trait Keep {{\n    {method}\n}}");
-        assert_eq!(faults(&source), ["UnsizedByValue"], "{method}");
+        assert_eq!(faults(&source), [TypeFaultTag::UnsizedByValue], "{method}");
         let source = format!("trait Keep {{\n    {method} where This: Sized\n}}");
-        assert_eq!(faults(&source), Vec::<String>::new(), "{method}");
+        assert_eq!(faults(&source), Vec::<TypeFaultTag>::new(), "{method}");
     }
     assert_eq!(
         faults("trait Keep {\n    put(&this, other &This) &This\n}"),
-        Vec::<String>::new()
+        Vec::<TypeFaultTag>::new()
     );
 }
 
@@ -210,11 +215,11 @@ fn a_method_that_names_this_is_not_in_the_object() {
     let keep = "trait Keep {\n    same(&this, other &This) bool\n    id(&this) int\n}\n";
     assert_eq!(
         faults(&format!("{keep}f(a &dyn Keep) bool => a.same(a)")),
-        ["NotCallableOnDyn"]
+        [TypeFaultTag::NotCallableOnDyn]
     );
     assert_eq!(
         faults(&format!("{keep}f(a &dyn Keep) int => a.id()")),
-        Vec::<String>::new()
+        Vec::<TypeFaultTag>::new()
     );
 }
 
@@ -222,7 +227,7 @@ fn a_method_that_names_this_is_not_in_the_object() {
 fn an_object_lives_behind_a_pointer() {
     assert_eq!(
         faults("trait Shape {}\nf(shape dyn Shape) {}"),
-        ["UnsizedValue"]
+        [TypeFaultTag::UnsizedValue]
     );
 }
 
@@ -230,6 +235,6 @@ fn an_object_lives_behind_a_pointer() {
 fn only_a_type_with_the_impl_becomes_an_object() {
     assert_eq!(
         faults("trait Shape {}\nstruct One(n int)\ng(shape &dyn Shape) {}\nf() { g(&One(n: 1)) }"),
-        ["BoundNotMet"]
+        [TypeFaultTag::BoundNotMet]
     );
 }

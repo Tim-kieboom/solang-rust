@@ -220,7 +220,7 @@ fn a_struct_that_is_used_often_is_laid_out_once() {
 }
 
 /// The layout faults of `source` compiled for pointers of `pointer_width`.
-fn faults(pointer_width: PointerWidth, source: &str) -> Vec<LayoutFaultTag> {
+pub(super) fn faults(pointer_width: PointerWidth, source: &str) -> Vec<LayoutFaultTag> {
     let target = Target {
         pointer_width,
         ..Target::default()

@@ -3,12 +3,13 @@
 
 use faults::Faultable;
 use interpreter::Value;
+use typeck::TypeFaultTag;
 
 use super::{interpreter::returns, typeck_items::typed_bodies};
 use crate::{CompileFault, Compiler, MemoryFileSystem, Mode};
 
 /// The tags of every fault of `source`.
-fn faults(source: &str) -> Vec<String> {
+fn faults(source: &str) -> Vec<TypeFaultTag> {
     let mut file_system = MemoryFileSystem::new();
     file_system.file("<crate>/src/main.sol", source);
     let mut compiler = Compiler::new(Mode::Normal);
@@ -20,14 +21,14 @@ fn faults(source: &str) -> Vec<String> {
         .faults()
         .iter()
         .map(|fault| match fault {
-            CompileFault::Type(fault) => format!("{:?}", fault.kind().tag()),
-            other => format!("{other:?}"),
+            CompileFault::Type(fault) => fault.kind().tag(),
+            other => panic!("{other:?}\n{source}"),
         })
         .collect()
 }
 
 #[track_caller]
-fn assert_faults(source: &str, expected: &[&str]) {
+fn assert_faults(source: &str, expected: &[TypeFaultTag]) {
     let (text, _) = typed_bodies(source);
     assert_eq!(faults(source), expected, "{source}\n{text}");
 }
@@ -99,7 +100,7 @@ fn an_associated_type_of_a_supertrait_is_there_too() {
 fn an_associated_type_has_no_default() {
     assert_faults(
         "trait Get {\n    type Item := int\n}",
-        &["AssocTypeDefault"],
+        &[TypeFaultTag::AssocTypeDefault],
     );
 }
 
@@ -108,11 +109,11 @@ fn an_impl_gives_each_associated_type_of_its_trait_and_no_other() {
     let head = "trait Get {\n    type Item\n}\nstruct Number(value int)\n";
     assert_faults(
         &format!("{head}Number::impl Get {{}}"),
-        &["MissingTraitItem"],
+        &[TypeFaultTag::MissingTraitItem],
     );
     assert_faults(
         &format!("{head}Number::impl Get {{\n    type Item := int\n    type Other := int\n}}"),
-        &["UnknownTraitItem"],
+        &[TypeFaultTag::UnknownTraitItem],
     );
 }
 
@@ -120,16 +121,22 @@ fn an_impl_gives_each_associated_type_of_its_trait_and_no_other() {
 fn an_associated_type_is_the_type_the_impl_gives_and_no_other() {
     assert_faults(
         &getters("f() bool => Number(value: 1).get()"),
-        &["MismatchedTypes"],
+        &[TypeFaultTag::MismatchedTypes],
     );
     assert_faults(
         &getters("g<T: Get>(x &T) int => x.get()"),
-        &["MismatchedTypes"],
+        &[TypeFaultTag::MismatchedTypes],
     );
 }
 
 #[test]
 fn a_type_that_no_trait_declares_is_unknown() {
-    assert_faults("trait Get {\n    get(&this) This.Item\n}", &["UnknownItem"]);
-    assert_faults(&getters("g<T: Get>(x &T) T.Other {}"), &["UnknownItem"]);
+    assert_faults(
+        "trait Get {\n    get(&this) This.Item\n}",
+        &[TypeFaultTag::UnknownItem],
+    );
+    assert_faults(
+        &getters("g<T: Get>(x &T) T.Other {}"),
+        &[TypeFaultTag::UnknownItem],
+    );
 }

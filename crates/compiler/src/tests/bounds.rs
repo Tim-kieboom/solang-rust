@@ -3,12 +3,13 @@
 
 use faults::Faultable;
 use interpreter::Value;
+use typeck::TypeFaultTag;
 
 use super::{interpreter::returns, typeck_items::typed_bodies};
 use crate::{CompileFault, Compiler, MemoryFileSystem, Mode};
 
 /// The tags of every type fault of `source`.
-fn faults(source: &str) -> Vec<String> {
+fn faults(source: &str) -> Vec<TypeFaultTag> {
     let mut file_system = MemoryFileSystem::new();
     file_system.file("<crate>/src/main.sol", source);
     let mut compiler = Compiler::new(Mode::Normal);
@@ -20,14 +21,14 @@ fn faults(source: &str) -> Vec<String> {
         .faults()
         .iter()
         .map(|fault| match fault {
-            CompileFault::Type(fault) => format!("{:?}", fault.kind().tag()),
-            other => format!("{other:?}"),
+            CompileFault::Type(fault) => fault.kind().tag(),
+            other => panic!("{other:?}\n{source}"),
         })
         .collect()
 }
 
 #[track_caller]
-fn assert_faults(source: &str, expected: &[&str]) {
+fn assert_faults(source: &str, expected: &[TypeFaultTag]) {
     let (text, _) = typed_bodies(source);
     assert_eq!(faults(source), expected, "{source}\n{text}");
 }
@@ -98,10 +99,13 @@ fn a_supertrait_gives_its_methods_too() {
 
 #[test]
 fn only_the_methods_of_the_bounds_are_there() {
-    assert_faults(&shapes("g<T>(x &T) int => x.area()"), &["UnknownItem"]);
+    assert_faults(
+        &shapes("g<T>(x &T) int => x.area()"),
+        &[TypeFaultTag::UnknownItem],
+    );
     assert_faults(
         &shapes("g<T: Area>(x &T) int => x.volume()"),
-        &["UnknownItem"],
+        &[TypeFaultTag::UnknownItem],
     );
 }
 
@@ -109,13 +113,13 @@ fn only_the_methods_of_the_bounds_are_there() {
 fn two_bounds_with_one_method_are_ambiguous() {
     assert_faults(
         &shapes("trait Land {\n    area(&this) int\n}\ng<T: Area + Land>(x &T) int => x.area()"),
-        &["AmbiguousMethod"],
+        &[TypeFaultTag::AmbiguousMethod],
     );
 }
 
 #[test]
 fn a_type_without_the_trait_cannot_take_the_place_of_a_bounded_parameter() {
-    let bare = |rest: &str| assert_faults(&shapes(rest), &["BoundNotMet"]);
+    let bare = |rest: &str| assert_faults(&shapes(rest), &[TypeFaultTag::BoundNotMet]);
     bare("g<T: Area>(x T) {}\nf() { g(Bare(v: 1)) }");
     bare("g(x impl Area) {}\nf() { g(1) }");
     bare("g<T: Area>(x T) {}\nh<U>(x U) { g(x) }");
