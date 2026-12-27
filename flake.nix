@@ -1,5 +1,5 @@
 {
-  description = "Rust + LLVM 18 dev shell";
+  description = "Rust + LLVM 23 dev shell";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
 
@@ -8,7 +8,7 @@
     let
       system = "x86_64-linux";
       pkgs = nixpkgs.legacyPackages.${system};
-      llvm = pkgs.llvmPackages_18;
+      llvm = pkgs.llvmPackages_23;
     in
     {
       devShells.${system}.default = pkgs.mkShell {
@@ -28,7 +28,7 @@
         ];
 
         # tells llvm-sys where llvm-config is
-        LLVM_SYS_180_PREFIX = "${llvm.llvm.dev}";
+        LLVM_SYS_231_PREFIX = "${llvm.llvm.dev}";
       };
     };
 }
