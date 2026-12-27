@@ -1,5 +1,7 @@
 //! The body of one function: an LLVM block for each block of the MIR that can be reached without a panic.
 
+mod parts;
+
 use std::collections::{HashMap, HashSet};
 
 use inkwell::basic_block::BasicBlock;
@@ -8,7 +10,7 @@ use inkwell::types::{BasicMetadataTypeEnum, IntType};
 use inkwell::values::{BasicMetadataValueEnum, FunctionValue, IntValue, PointerValue};
 use mir::{
     AssertKind, BlockId, Body, Constant, ConstantKind, FunctionRef, LocalId, Operand, Place,
-    Projection, Rvalue, StatementKind, TerminatorKind,
+    Rvalue, StatementKind, TerminatorKind,
 };
 use thir::{Shape, Shapes, Type, TypeId};
 use vocab::{InternalType, Literal, NumberValue, StringKind};
@@ -201,40 +203,6 @@ impl<'c> Writer<'_, 'c, '_> {
         Ok(moved)
     }
 
-    /// Where `place` is, and its type.
-    fn place(&mut self, place: &Place) -> Result<(PointerValue<'c>, TypeId), CodegenError> {
-        let mut address = *self
-            .locals
-            .get(&place.local)
-            .ok_or(CodegenError::NotSupported("a local that is not there"))?;
-        let mut r#type = self.body.local(place.local).r#type;
-        for projection in &place.projections {
-            let Projection::Dereference = projection else {
-                return Err(CodegenError::NotSupported("a value with parts"));
-            };
-            if self.layout(r#type)?.size != 8 {
-                return Err(CodegenError::NotSupported("dereferencing a slice"));
-            }
-            let inner = match self.type_of(r#type) {
-                Type::Reference { inner, .. } | Type::Pointer(inner) => *inner,
-                _ => self
-                    .unit
-                    .program
-                    .program
-                    .pointee(r#type)
-                    .ok_or(CodegenError::NotSupported("dereferencing this value"))?,
-            };
-            let pointer = self.unit.pointer();
-            address = self
-                .unit
-                .builder
-                .build_load(pointer, address, "")?
-                .into_pointer_value();
-            r#type = inner;
-        }
-        Ok((address, r#type))
-    }
-
     fn operand_type(&mut self, operand: &Operand) -> Result<TypeId, CodegenError> {
         match operand {
             Operand::Copy(place) | Operand::Move(place) => Ok(self.place(place)?.1),
@@ -360,24 +328,7 @@ impl<'c> Writer<'_, 'c, '_> {
                 let from = self.address(operand)?;
                 return self.copy(into, from, size);
             }
-            Rvalue::Reference { place, .. } => {
-                if size == 8 {
-                    let (address, _) = self.place(place)?;
-                    self.unit.builder.build_store(into, address)?;
-                    return Ok(());
-                }
-                // a wide reference borrowed again, as in `&*text`, is the reference itself
-                if let Some((Projection::Dereference, pointer)) = place.projections.split_last() {
-                    let (from, pointer) = self.place(&Place {
-                        local: place.local,
-                        projections: pointer.to_vec(),
-                    })?;
-                    if self.layout(pointer)?.size == size {
-                        return self.copy(into, from, size);
-                    }
-                }
-                return Err(CodegenError::NotSupported("a reference to a slice"));
-            }
+            Rvalue::Reference { place, .. } => return self.reference(into, place, size),
             Rvalue::SizeOf(of) => {
                 let size = self.layout(*of)?.size;
                 self.unit.context.i64_type().const_int(size, false)
@@ -431,9 +382,13 @@ impl<'c> Writer<'_, 'c, '_> {
                 self.unit.byte(bit)?
             }
             Rvalue::Unsize { .. } => return Err(CodegenError::NotSupported("a trait object")),
-            Rvalue::Aggregate { .. } | Rvalue::Variant { .. } | Rvalue::Tag(_) => {
-                return Err(CodegenError::NotSupported("a value with parts"));
+            Rvalue::Aggregate { fields, .. } => {
+                return self.assemble(into, r#type, None, fields);
             }
+            Rvalue::Variant {
+                variant, fields, ..
+            } => return self.assemble(into, r#type, Some(*variant), fields),
+            Rvalue::Tag(place) => return self.tag(into, place),
         };
         self.unit.builder.build_store(into, result)?;
         Ok(())
@@ -508,6 +463,12 @@ impl<'c> Writer<'_, 'c, '_> {
                 let target = self.target(*target)?;
                 self.unit.builder.build_unconditional_branch(target)?;
             }
+            TerminatorKind::Switch {
+                value,
+                r#type,
+                cases,
+                otherwise,
+            } if self.is_text(*r#type) => self.switch_text(value, cases, *otherwise)?,
             TerminatorKind::Switch {
                 value,
                 r#type,

@@ -132,8 +132,128 @@ fn a_failed_check_ends_the_process() {
 }
 
 #[test]
+fn structs_are_made_read_and_written() {
+    both_write(
+        "struct Point(x int, y int)
+struct Line(from Point, to Point, visible bool)
+Point::{
+    sum(&this) int => this.x + this.y
+    shift(&mut this, by int) {
+        this.x += by
+    }
+}
+swapped(point Point) Point => Point(x: point.y, y: point.x)
+pub main() {
+    mut point := Point(x: 1, y: 2)
+    point = Point(x: point.y, y: point.x)
+    show(i64.(point.x * 10 + point.y))
+    point.shift(5)
+    show(i64.(point.sum()))
+    mut line := Line(from: point, to: swapped(Point(x: 8, y: 7)), visible: true)
+    line.to.x += 100
+    show(i64.(line.from.x))
+    show(i64.(line.to.x))
+    show(i64.(line.to.y))
+    show(if line.visible { 1i64 } else { 0i64 })
+}",
+        "21\n8\n7\n107\n8\n1\n",
+    );
+}
+
+#[test]
+fn references_reach_the_value_they_borrow() {
+    both_write(
+        "struct Pair(small u8, big u64)
+bump(value &mut u64) {
+    *value += 1u64
+}
+big(pair &Pair) &u64 => &pair.big
+pub main() {
+    mut pair := Pair(small: 3, big: 40u64)
+    bump(&mut pair.big)
+    borrowed := &pair
+    show(i64.lossy(*big(borrowed)))
+    show(i64.(borrowed.small))
+}",
+        "41\n3\n",
+    );
+}
+
+#[test]
+fn enums_are_made_and_matched() {
+    both_write(
+        "enum Shape (Empty, Circle(int), Rect(w int, h int))
+area(shape &Shape) int => match shape {
+    .Empty => 0,
+    .Circle(r) => *r * *r * 3,
+    .Rect(w:, h:) => *w * *h,
+}
+enum Inner (A(bool), B)
+enum Outer (One(Inner), Two)
+code(outer Outer) int => match outer {
+    .One(.A(true)) => 1,
+    .One(.A(false)) => 2,
+    .One(.B) => 3,
+    .Two => 4,
+}
+struct Held(shape Shape, mark u8)
+pub main() {
+    show(i64.(area(&Shape.Empty)))
+    show(i64.(area(&Shape.Circle(2))))
+    held := Held(shape: Shape.Rect(w: 2, h: 3), mark: 9u8)
+    show(i64.(area(&held.shape)))
+    show(i64.(held.mark))
+    show(i64.(code(Outer.One(Inner.A(false))) * 10 + code(Outer.Two)))
+    mut shape := Shape.Circle(1)
+    shape = Shape.Rect(w: 4, h: 5)
+    show(i64.(area(&shape)))
+}",
+        "0\n12\n6\n9\n24\n20\n",
+    );
+}
+
+#[test]
+fn options_and_the_question_mark_run() {
+    both_write(
+        "half(n int) ?int => if n % 2 == 0 { .Some(n / 2) } else { .None }
+quarter(n int) ?int => half(half(n)?)
+or(value ?int, other int) int => match value {
+    .Some(it) => it,
+    .None => other,
+}
+pub main() {
+    show(i64.(or(quarter(12), -1)))
+    show(i64.(or(quarter(6), -1)))
+}",
+        "3\n-1\n",
+    );
+}
+
+#[test]
+fn text_is_passed_measured_and_matched() {
+    both_write(
+        "code(name &str) int => match name {
+    \"\" => 0,
+    \"ab\" => 1,
+    \"abc\" => 2,
+    _ => 3,
+}
+pub main() {
+    name := \"abc\"
+    show(i64.lossy(name.len()))
+    show(i64.(code(name)))
+    show(i64.(code(\"\") + code(\"ab\") * 10 + code(\"abd\") * 100))
+    put(&*name, name.len())
+    put(\"\\n\", 1)
+    show(i64.(unsafe { Ptr<u8>.(name).add(1uint).read() }))
+}",
+        "3\n2\n310\nabc\n98\n",
+    );
+}
+
+#[test]
 fn what_is_not_built_is_an_error() {
-    let source = "struct Point(x int)\npub main() {\n    point := Point(x: 1)\n}";
+    let source = "pub main() {\n    println(1)\n}";
     let (compiler, krate) = compiled(source);
     let directory = directory();
     let result = compiler.emit_main(krate, &directory.join("program.o"));
