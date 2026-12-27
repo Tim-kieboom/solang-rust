@@ -5,6 +5,10 @@ edition.workspace = true
 license.workspace = true
 authors.workspace = true
 
+[features]
+# `Compiler::emit_main` and the tests that build executables: needs LLVM (the dev shell of the flake)
+llvm = ["dep:llvm", "llvm/backend"]
+
 [dependencies]
 faults = { path = "../sol_common/faults" }
 thiserror = { workspace = true }
@@ -25,4 +29,4 @@ vocab = { path = "../sol_common/vocab" }
 layout = { path = "../sol_mir/layout" }
 mono = { path = "../sol_mir/mono" }
 interpreter = { path = "../sol_mir/interpreter" }
-llvm = { path = "../sol_mir/llvm" }
+llvm = { path = "../sol_mir/llvm", optional = true }

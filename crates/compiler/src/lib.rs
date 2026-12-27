@@ -199,6 +199,7 @@ impl Compiler {
     }
 
     /// Writes the object file of the program that runs `main` of `krate`. `None` as for [`Compiler::run_main`].
+    #[cfg(feature = "llvm")]
     pub fn emit_main(
         &self,
         krate: CrateId,

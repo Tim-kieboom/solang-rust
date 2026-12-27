@@ -3,6 +3,10 @@
 //! Every local is memory of the size and alignment of its layout, as in the interpreter, so a value has the same
 //! bytes in both. A function of sol takes where its result goes and where each argument is; the arguments are
 //! its own copies. A failed check ends the process, without running any drop.
+//!
+//! All of it is behind the `backend` feature, so that the workspace builds without LLVM.
+
+#![cfg(feature = "backend")]
 
 mod function;
 mod operator;

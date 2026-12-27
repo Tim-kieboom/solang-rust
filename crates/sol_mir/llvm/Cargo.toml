@@ -5,8 +5,12 @@ edition.workspace = true
 license.workspace = true
 authors.workspace = true
 
+[features]
+# the backend itself, which needs LLVM to build (the dev shell of the flake); without it the crate is empty
+backend = ["dep:inkwell"]
+
 [dependencies]
-inkwell = { version = "0.11.0", default-features = false, features = ["llvm23-1", "target-x86"] }
+inkwell = { version = "0.11.0", default-features = false, features = ["llvm23-1", "target-x86"], optional = true }
 thiserror = { workspace = true }
 mono = { path = "../mono" }
 mir = { path = "../mir" }

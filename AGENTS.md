@@ -46,11 +46,13 @@ build nothing on a guess, and carry on with something else.
 
 ## Commands
 
-Run inside the dev shell (`nix develop`, or direnv with `.envrc`); it provides cargo, clippy, rustfmt and LLVM 23.
+The dev shell (`nix develop`, or direnv with `.envrc`) provides cargo, clippy, rustfmt and LLVM 23. Only the LLVM backend needs
+it: it is behind the `llvm` feature of `compiler`, and everything else builds without it.
 
 ```bash
 cargo build
 cargo test --workspace                         # every crate (plain `cargo test` runs only the tester, which has no tests)
+cargo test --workspace --features compiler/llvm  # also the backend and the tests that build executables (dev shell)
 cargo test -p parser                         # one crate: parser, collect, resolve, compiler, tokenizer, utils
 cargo run                                    # the tester over testSolang/; printouts in testSolang/<package>/output/
 cargo run -- explain UseAfterMove            # what a fault means, with a wrong and a right example
@@ -72,7 +74,8 @@ UPDATE_SNAPSHOTS=1 cargo test -p compiler    # accept changed snapshots, then re
   fault kind); add or update the snapshot afterwards, and only after reading its diff. No coverage targets.
 - **When an item is done, move it from `docs/TODO.md` to `docs/TODO-DONE.md`** (newest first, with the date and the commit). Do not tick it in place.
 - **One stage per commit.** Messages start with the area, lower case, as in the recent history: `resolve: ..`, `collect: ..`, `parser: ..`, `compiler: ..`, `tester: ..`.
-- Before a commit: `cargo test --workspace`, `cargo clippy --workspace --all-targets` and `cargo fmt` pass.
+- Before a commit: `cargo test --workspace`, `cargo clippy --workspace --all-targets` and `cargo fmt` pass; after a change that the
+  backend sees, also the first two with `--features compiler/llvm`.
 - Rust style: `docs/Guideline PROMPT CODE.md` (narrowest visibility, borrow over clone, small functions, early returns).
 
 ## Conventions in this codebase
