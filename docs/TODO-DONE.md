@@ -5,6 +5,8 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 ## Implementation
 
 ### Slice 4: compile time
+- 2026-12-27 `6aca194` O161 and 2.4, first part: declared casts, the casts of a `distinct` type and who may write the
+  one from the base, plain `todo()`. The rest is in TODO.md.
 - 2026-12-27 `b19c6cb` 7, implicit traits: membership, attributes and faults, and generated `PartialEq` and `Debug` for
   structs. The rest is step 7b in TODO.md.
 - 2026-12-27 `6172f42` 6b, what needs no tuples or array literals: `get`, `field.ty`, `This.(variant)` and
