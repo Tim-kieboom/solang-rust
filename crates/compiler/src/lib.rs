@@ -210,6 +210,7 @@ impl Compiler {
             program: &concrete.program,
             layouts: &concrete.layouts,
             target: self.target,
+            show_result: false,
         };
         Some(llvm::compile(program, object))
     }

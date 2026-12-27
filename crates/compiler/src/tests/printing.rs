@@ -4,6 +4,7 @@
 use faults::Faultable;
 use interpreter::{Leftover, RunError};
 
+use super::differential::run_main;
 use crate::{CompileFault, Compiler, DriverFaultTag, MemoryFileSystem, Mode};
 
 pub(super) fn compiled(source: &str) -> (Compiler, ast::CrateId) {
@@ -27,9 +28,7 @@ pub(super) fn streams(source: &str) -> (String, String) {
         compiler.faults()
     );
     let (mut output, mut errors) = (Vec::new(), Vec::new());
-    let result = compiler
-        .run_main(krate, &mut output, &mut errors)
-        .expect("a `main`");
+    let result = run_main(&compiler, krate, &mut output, &mut errors).expect("a `main`");
     assert_eq!(result, Ok(Leftover::default()), "{source}");
     (
         String::from_utf8_lossy(&output).into_owned(),
@@ -47,8 +46,7 @@ pub(super) fn left_over(source: &str) -> Leftover {
         compiler.faults()
     );
     let (mut output, mut errors) = (Vec::new(), Vec::new());
-    compiler
-        .run_main(krate, &mut output, &mut errors)
+    run_main(&compiler, krate, &mut output, &mut errors)
         .expect("a `main`")
         .expect("a run that ends")
 }
@@ -201,7 +199,7 @@ fn an_err_of_main_is_printed_to_the_error_stream_and_fails_the_run() {
     let (compiler, krate) = compiled(source);
     assert!(compiler.faults().is_empty(), "{:?}", compiler.faults());
     let (mut output, mut errors) = (Vec::new(), Vec::new());
-    let result = compiler.run_main(krate, &mut output, &mut errors);
+    let result = run_main(&compiler, krate, &mut output, &mut errors);
     assert_eq!(result, Some(Err(RunError::MainFailed)));
     assert_eq!(String::from_utf8_lossy(&output), "1\n2\n");
     assert_eq!(String::from_utf8_lossy(&errors), "it failed\n");

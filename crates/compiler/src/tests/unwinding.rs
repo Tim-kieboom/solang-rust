@@ -4,6 +4,7 @@
 use interpreter::RunError;
 use mir::AssertKind;
 
+use super::differential::run_main;
 use super::typeck_items::compiled;
 
 /// `Noisy` says when it is dropped.
@@ -21,9 +22,7 @@ fn unwinds(body: &str, error: RunError, drops: &[i64], errors: &str) {
         compiler.faults()
     );
     let (mut output, mut written) = (Vec::new(), Vec::new());
-    let result = compiler
-        .run_main(krate, &mut output, &mut written)
-        .expect("a `main`");
+    let result = run_main(&compiler, krate, &mut output, &mut written).expect("a `main`");
     let drops: String = drops.iter().map(|line| format!("{line}\n")).collect();
     assert_eq!(
         (

@@ -8,6 +8,7 @@ mod compile;
 mod const_eval;
 mod const_statements;
 mod constants;
+mod differential;
 mod discover;
 mod drops;
 mod dynamic_arrays;

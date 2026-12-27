@@ -16,6 +16,7 @@ mod operator;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::Path;
 
+use ast::ArrayKind;
 use collect::DefId;
 use inkwell::basic_block::BasicBlock;
 use inkwell::builder::{Builder, BuilderError};
@@ -27,7 +28,8 @@ use inkwell::values::{BasicMetadataValueEnum, FunctionValue, GlobalValue, Pointe
 use inkwell::{AddressSpace, IntPredicate, OptimizationLevel};
 use layout::CrateLayouts;
 use mir::FunctionRef;
-use vocab::{PointerWidth, Target};
+use thir::{Shape, Shapes, Type, TypeId};
+use vocab::{InternalType, PointerWidth, Target};
 
 /// What is compiled: a monomorphized program.
 #[derive(Debug, Clone, Copy)]
@@ -36,6 +38,9 @@ pub struct Program<'a> {
     /// the layouts of its types
     pub layouts: &'a CrateLayouts,
     pub target: Target,
+    /// whether C's `main` writes the bytes of what the entry returns to standard output, or those of the text
+    /// it returns; for tests, which run functions that are not `main`
+    pub show_result: bool,
 }
 
 /// The status of a process that ends for a panic.
@@ -171,10 +176,14 @@ impl<'c> Unit<'c, '_> {
             Some(report) => Some(self.function(report)?),
             None => None,
         };
-        let returned = program
+        let returned_type = program
             .body(program.entry())
             .map(|body| body.local(body.return_local()).r#type)
-            .and_then(|r#type| self.program.layouts.of(r#type))
+            .ok_or(CodegenError::NotSupported("a `main` without a body"))?;
+        let returned = self
+            .program
+            .layouts
+            .of(returned_type)
             .ok_or(CodegenError::NotSupported("a `main` without a layout"))?;
         let (size, align) = (returned.size, returned.align);
 
@@ -195,6 +204,9 @@ impl<'c> Unit<'c, '_> {
         }
         let panicked = self.context.append_basic_block(main, "panicked");
         self.call_from_main(entry, &[result.into()], panicked)?;
+        if self.program.show_result {
+            self.show_result(result, returned_type, u64::from(size))?;
+        }
         let status = match report {
             Some(report) => {
                 // whether the result was an `Err`, a `bool`
@@ -212,6 +224,66 @@ impl<'c> Unit<'c, '_> {
         self.builder.position_at_end(panicked);
         let status = i32.const_int(PANIC_STATUS, false);
         self.builder.build_return(Some(&status))?;
+        Ok(())
+    }
+
+    /// Whether `r#type` is `&str`: a reference to a `distinct []u8`.
+    fn is_text(&self, r#type: TypeId) -> bool {
+        let program = self.program.program;
+        let Type::Reference { inner, .. } = program.types().get(r#type) else {
+            return false;
+        };
+        let Type::Named { def, arguments } = program.types().get(*inner) else {
+            return false;
+        };
+        let arguments: Box<[_]> = arguments.iter().copied().collect();
+        let Some(Shape::Distinct(held)) = program.shape_of(*def, &arguments) else {
+            return false;
+        };
+        let Type::Array {
+            kind: ArrayKind::NoLen,
+            element,
+        } = program.types().get(held)
+        else {
+            return false;
+        };
+        matches!(
+            program.types().get(*element),
+            Type::Primitive(InternalType::U8)
+        )
+    }
+
+    /// Writes what the entry returned, at `result`, of the type `r#type` and `size` bytes.
+    fn show_result(
+        &mut self,
+        result: PointerValue<'c>,
+        r#type: TypeId,
+        size: u64,
+    ) -> Result<(), CodegenError> {
+        let (i32, i64) = (self.context.i32_type(), self.context.i64_type());
+        let (from, length) = match self.is_text(r#type) {
+            // the address and then the length
+            true => {
+                let pointer = self.pointer();
+                let from = self.builder.build_load(pointer, result, "")?;
+                let eight = i64.const_int(8, false);
+                // SAFETY: a reference to a text is 16 bytes
+                let second = unsafe {
+                    self.builder
+                        .build_gep(self.context.i8_type(), result, &[eight], "")?
+                };
+                let length = self.builder.build_load(i64, second, "")?;
+                (from.into_pointer_value(), length.into_int_value())
+            }
+            false => (result, i64.const_int(size, false)),
+        };
+        let write = self.external(
+            "write",
+            &[i32.into(), self.pointer().into(), i64.into()],
+            Some(i64),
+        )?;
+        let arguments = [i32.const_int(1, false).into(), from.into(), length.into()];
+        self.builder.build_call(write, &arguments, "")?;
         Ok(())
     }
 

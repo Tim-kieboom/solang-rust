@@ -1,13 +1,9 @@
 //! The LLVM backend (slice 5): a program runs as an executable and writes what the interpreter writes.
 
-use std::os::unix::process::ExitStatusExt;
-use std::path::PathBuf;
-use std::process::Command;
-use std::sync::atomic::{AtomicUsize, Ordering};
-
 use interpreter::RunError;
 use vocab::{PointerWidth, Target};
 
+use super::differential::native::{Run, build_and_run, directory};
 use super::printing::compiled;
 use crate::{Compiler, MemoryFileSystem, Mode};
 
@@ -38,66 +34,25 @@ show(value i64) {
 
 ";
 
-/// A directory of its own for each executable.
-fn directory() -> PathBuf {
-    static NEXT: AtomicUsize = AtomicUsize::new(0);
-    let number = NEXT.fetch_add(1, Ordering::Relaxed);
-    let name = format!("sol-llvm-{}-{number}", std::process::id());
-    let directory = std::env::temp_dir().join(name);
-    std::fs::create_dir_all(&directory).expect("a temporary directory");
-    directory
-}
-
-/// What a run writes to standard output and to the error stream, and the status it ends with.
-#[derive(Debug, PartialEq, Eq)]
-struct Run {
-    output: String,
-    errors: String,
-    status: Option<i32>,
-}
-
-impl Run {
-    fn new(output: &[u8], errors: &[u8], status: Option<i32>) -> Self {
-        Self {
-            output: String::from_utf8_lossy(output).into_owned(),
-            errors: String::from_utf8_lossy(errors).into_owned(),
-            status,
-        }
-    }
-}
-
 /// Builds the executable of `source` and runs it.
 #[track_caller]
 fn native(source: &str) -> Run {
-    let directory = directory();
     let (compiler, krate) = compiled(source);
     assert!(
         compiler.faults().is_empty(),
         "{:?}\n{source}",
         compiler.faults()
     );
-    let object = directory.join("program.o");
-    let executable = directory.join("program");
-    compiler
-        .emit_main(krate, &object)
-        .expect("a `main`")
-        .expect("an object file");
-    let linked = Command::new("cc")
-        .arg(&object)
-        .arg("-o")
-        .arg(&executable)
-        .arg("-lm")
-        .status()
-        .expect("`cc` runs");
-    assert!(linked.success(), "linking failed\n{source}");
-    let run = Command::new(&executable)
-        .output()
-        .expect("the executable runs");
-    let _ = std::fs::remove_dir_all(&directory);
-    // a process that a signal ends has the status a shell gives it, 134 for `abort`
-    let status = run.status.code();
-    let status = status.or_else(|| run.status.signal().map(|signal| 128 + signal));
-    Run::new(&run.stdout, &run.stderr, status)
+    let concrete = compiler
+        .crate_data(krate)
+        .and_then(|data| data.concrete.as_ref())
+        .expect("a `main`");
+    build_and_run(llvm::Program {
+        program: &concrete.program,
+        layouts: &concrete.layouts,
+        target: compiler.target,
+        show_result: false,
+    })
 }
 
 /// What the interpreter does with `source`, as a process would show it.

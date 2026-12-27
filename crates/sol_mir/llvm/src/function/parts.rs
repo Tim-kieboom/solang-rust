@@ -5,7 +5,7 @@ use inkwell::IntPredicate;
 use inkwell::values::PointerValue;
 use mir::{Operand, Place, Projection, SwitchCase};
 use thir::{Shape, Shapes, Type, TypeId};
-use vocab::{InternalType, Literal};
+use vocab::Literal;
 
 use super::Writer;
 use crate::CodegenError;
@@ -211,22 +211,9 @@ impl<'c> Writer<'_, 'c, '_> {
         }
     }
 
-    /// Whether `r#type` is `&str`: a reference to a `distinct []u8`.
+    /// Whether `r#type` is `&str`.
     pub(super) fn is_text(&self, r#type: TypeId) -> bool {
-        let Type::Reference { inner, .. } = self.type_of(r#type) else {
-            return false;
-        };
-        let Some(Shape::Distinct(held)) = self.shape(*inner) else {
-            return false;
-        };
-        let Type::Array {
-            kind: ArrayKind::NoLen,
-            element,
-        } = self.type_of(held)
-        else {
-            return false;
-        };
-        matches!(self.type_of(*element), Type::Primitive(InternalType::U8))
+        self.unit.is_text(r#type)
     }
 
     /// A `match` on the `&str` `value`: the cases are tried in order, the length before the bytes.

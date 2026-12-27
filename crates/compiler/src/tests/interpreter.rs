@@ -9,6 +9,7 @@ use mir::AssertKind::{DivideByZero, Overflow, ShiftOverflow};
 use thir::Item;
 use typeck::TypeFaultTag;
 
+use super::differential::run_main;
 use super::typeck_items::compiled_for;
 use crate::{CompileFault, Compiler, DriverFaultTag, MemoryFileSystem, Mode, PointerWidth, Target};
 
@@ -72,8 +73,24 @@ pub(super) fn run_f(
         target,
         step_limit: interpreter::STEP_LIMIT,
     };
-    interpreter::run(program, &mut std::io::sink(), &mut std::io::sink())
-        .map(|finished| finished.value)
+    let (mut output, mut errors) = (Vec::new(), Vec::new());
+    let result = interpreter::run(program, &mut output, &mut errors).map(|finished| finished.value);
+    #[cfg(feature = "llvm")]
+    {
+        let program = llvm::Program {
+            program: program.program,
+            layouts: program.layouts,
+            target,
+            show_result: true,
+        };
+        // the executable writes what `f` returns after what the program wrote itself
+        if let Ok(value) = &result {
+            output.extend(super::differential::native::bytes(value, &program));
+        }
+        let ended = result.as_ref().map(|_| ()).map_err(Clone::clone);
+        super::differential::native::same(program, ended, &output, &errors);
+    }
+    result
 }
 
 #[track_caller]
@@ -592,9 +609,7 @@ fn prints(source: &str, expected: &str) {
             compiler.faults()
         );
         let mut output = Vec::new();
-        let result = compiler
-            .run_main(krate, &mut output, &mut Vec::new())
-            .expect("a `main`");
+        let result = run_main(&compiler, krate, &mut output, &mut Vec::new()).expect("a `main`");
         assert_eq!(result, Ok(Default::default()), "{width:?}\n{source}");
         assert_eq!(
             String::from_utf8_lossy(&output),
