@@ -254,8 +254,7 @@ and an array length may be any `const` expression, and `const if` does not parse
   is typed again for every level of values that need each other.
 - What step 5b left: a template is checked when `main` reaches it, so a library or a program with other faults does not
   check it; a template that is run at compile time (by a constant, an array length or a `const` statement) is
-  `NotYetSupported`; an instance borrows by the signature of the template; `T.CONST` in an instance is still the
-  constant of the parameter; `ComputedTypeInSignature` comes with computed types (6b); each new level of instances types
+  `NotYetSupported`; an instance borrows by the signature of the template; `ComputedTypeInSignature` comes with computed types (6b); each new level of instances types
   and builds the crate again.
 - [ ] **6b. The rest of reflection:** type values (`field.ty`, `type` as a type) and computed types (`tupleOf`, ..; these need
   tuples and array literals), `get(value, field)`, `construct`, `This.(variant)`, `attrs`, payloads and values of variants,
