@@ -198,6 +198,21 @@ impl Compiler {
         Some(interpreter::run(program, output, errors).map(|finished| finished.leftover))
     }
 
+    /// Writes the object file of the program that runs `main` of `krate`. `None` as for [`Compiler::run_main`].
+    pub fn emit_main(
+        &self,
+        krate: CrateId,
+        object: &std::path::Path,
+    ) -> Option<Result<(), llvm::CodegenError>> {
+        let concrete = self.data.get(krate)?.concrete.as_ref()?;
+        let program = llvm::Program {
+            program: &concrete.program,
+            layouts: &concrete.layouts,
+            target: self.target,
+        };
+        Some(llvm::compile(program, object))
+    }
+
     /// The `main` of the root package of `krate`.
     fn main_of(&self, krate: CrateId) -> Option<collect::DefId> {
         let map = self.crates.get(krate)?;

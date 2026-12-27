@@ -83,4 +83,5 @@ pub(crate) fn root_file(source: &str) -> &'static str {
         false => "<crate>/src/lib.sol",
     }
 }
+mod llvm;
 mod strings;

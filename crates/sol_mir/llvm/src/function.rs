@@ -1,0 +1,645 @@
+//! The body of one function: an LLVM block for each block of the MIR that can be reached without a panic.
+
+use std::collections::{HashMap, HashSet};
+
+use inkwell::basic_block::BasicBlock;
+use inkwell::builder::Builder;
+use inkwell::types::{BasicMetadataTypeEnum, IntType};
+use inkwell::values::{BasicMetadataValueEnum, FunctionValue, IntValue, PointerValue};
+use mir::{
+    AssertKind, BlockId, Body, Constant, ConstantKind, FunctionRef, LocalId, Operand, Place,
+    Projection, Rvalue, StatementKind, TerminatorKind,
+};
+use thir::{Shape, Shapes, Type, TypeId};
+use vocab::{InternalType, Literal, NumberValue, StringKind};
+
+use crate::operator::{Number, number};
+use crate::{CodegenError, Unit};
+
+/// Writes the body of `function`, which is declared already.
+pub(crate) fn define(unit: &mut Unit<'_, '_>, function: &FunctionRef) -> Result<(), CodegenError> {
+    let program = unit.program.program;
+    let (Some(body), Some(&value)) = (program.body(function), unit.functions.get(function)) else {
+        return Err(CodegenError::NotSupported("a function without a body"));
+    };
+    let start = unit.context.append_basic_block(value, "locals");
+    let allocas = unit.context.create_builder();
+    allocas.position_at_end(start);
+    let mut writer = Writer {
+        unit,
+        body,
+        function: value,
+        allocas,
+        locals: HashMap::new(),
+        blocks: HashMap::new(),
+    };
+    writer.locals()?;
+    writer.blocks()?;
+    // the locals are all made by now, those of the calls too
+    let first = body.blocks().next();
+    let first = first.and_then(|(id, _)| writer.blocks.get(&id));
+    let Some(&first) = first else {
+        return Err(CodegenError::NotSupported("a body without blocks"));
+    };
+    writer.allocas.build_unconditional_branch(first)?;
+    Ok(())
+}
+
+struct Writer<'u, 'c, 'p> {
+    unit: &'u mut Unit<'c, 'p>,
+    body: &'p Body,
+    function: FunctionValue<'c>,
+    /// writes into the first block, which runs once: an `alloca` in a loop would grow the stack
+    allocas: Builder<'c>,
+    locals: HashMap<LocalId, PointerValue<'c>>,
+    blocks: HashMap<BlockId, BasicBlock<'c>>,
+}
+
+impl<'c> Writer<'_, 'c, '_> {
+    /// Memory for `size` bytes.
+    fn memory(&mut self, size: u64, align: u64) -> Result<PointerValue<'c>, CodegenError> {
+        let size =
+            u32::try_from(size).map_err(|_| CodegenError::NotSupported("a value this large"))?;
+        let r#type = self.unit.context.i8_type().array_type(size);
+        let memory = self.allocas.build_alloca(r#type, "")?;
+        if let Some(instruction) = memory.as_instruction() {
+            instruction
+                .set_alignment(u32::try_from(align).unwrap_or(1))
+                .map_err(|error| CodegenError::Llvm(error.to_string()))?;
+        }
+        Ok(memory)
+    }
+
+    fn memory_of(&mut self, r#type: TypeId) -> Result<PointerValue<'c>, CodegenError> {
+        let layout = self.layout(r#type)?;
+        self.memory(layout.size, layout.align)
+    }
+
+    /// The return value and the parameters are where the caller says; the other locals are made here.
+    fn locals(&mut self) -> Result<(), CodegenError> {
+        let body = self.body;
+        let given = std::iter::once(body.return_local()).chain(body.parameters().iter().copied());
+        for (local, argument) in given.zip(self.function.get_param_iter()) {
+            self.locals.insert(local, argument.into_pointer_value());
+        }
+        for (id, local) in body.locals() {
+            if !self.locals.contains_key(&id) {
+                let memory = self.memory_of(local.r#type)?;
+                self.locals.insert(id, memory);
+            }
+        }
+        Ok(())
+    }
+
+    fn blocks(&mut self) -> Result<(), CodegenError> {
+        let body = self.body;
+        let mut reached = HashSet::new();
+        let mut pending: Vec<_> = body.blocks().next().map(|(id, _)| id).into_iter().collect();
+        let mut order = Vec::new();
+        while let Some(id) = pending.pop() {
+            if !reached.insert(id) {
+                continue;
+            }
+            order.push(id);
+            let block = self.unit.context.append_basic_block(self.function, "");
+            self.blocks.insert(id, block);
+            let terminator = body.block(id).terminator.as_ref();
+            match terminator.map(|it| &it.kind) {
+                Some(TerminatorKind::Goto(target))
+                | Some(TerminatorKind::Assert { target, .. })
+                | Some(TerminatorKind::Drop { target, .. }) => pending.push(*target),
+                Some(TerminatorKind::Call { target, .. }) => pending.extend(*target),
+                Some(TerminatorKind::Switch {
+                    cases, otherwise, ..
+                }) => {
+                    pending.extend(cases.iter().map(|case| case.target));
+                    pending.push(*otherwise);
+                }
+                _ => {}
+            }
+        }
+        for id in order {
+            let block = self.target(id)?;
+            self.unit.builder.position_at_end(block);
+            for statement in &body.block(id).statements {
+                // the storage of every local is there for the whole call
+                if let StatementKind::Assign { place, value } = &statement.kind {
+                    let (address, r#type) = self.place(place)?;
+                    self.assign(address, r#type, value)?;
+                }
+            }
+            let Some(terminator) = &body.block(id).terminator else {
+                return Err(CodegenError::NotSupported("a block without an end"));
+            };
+            self.terminator(&terminator.kind)?;
+        }
+        Ok(())
+    }
+
+    fn target(&self, block: BlockId) -> Result<BasicBlock<'c>, CodegenError> {
+        self.blocks
+            .get(&block)
+            .copied()
+            .ok_or(CodegenError::NotSupported("a jump to nowhere"))
+    }
+
+    fn layout(&self, r#type: TypeId) -> Result<&layout::Layout, CodegenError> {
+        self.unit
+            .program
+            .layouts
+            .of(r#type)
+            .ok_or(CodegenError::NotSupported("a type without a layout"))
+    }
+
+    fn type_of(&self, r#type: TypeId) -> &Type {
+        self.unit.program.program.types().get(r#type)
+    }
+
+    /// What a value without parts is; a `distinct` one is what it holds.
+    fn kind(&self, r#type: TypeId) -> Result<InternalType, CodegenError> {
+        let parts = CodegenError::NotSupported("a value with parts");
+        match self.type_of(r#type) {
+            Type::Primitive(primitive) => Ok(self.unit.program.target.fixed_width(*primitive)),
+            Type::Named { def, arguments } => {
+                let arguments: Box<[_]> = arguments.iter().copied().collect();
+                match self.unit.program.program.shape_of(*def, &arguments) {
+                    Some(Shape::Distinct(inner)) => self.kind(inner),
+                    _ => Err(parts),
+                }
+            }
+            _ => Err(parts),
+        }
+    }
+
+    /// The integer type with the bytes of `r#type`.
+    fn integer(&self, r#type: TypeId) -> Result<IntType<'c>, CodegenError> {
+        let context = self.unit.context;
+        Ok(match self.layout(r#type)?.size {
+            1 => context.i8_type(),
+            2 => context.i16_type(),
+            4 => context.i32_type(),
+            8 => context.i64_type(),
+            16 => context.i128_type(),
+            _ => return Err(CodegenError::NotSupported("a number of this size")),
+        })
+    }
+
+    /// `bytes` after `address`.
+    fn offset(
+        &mut self,
+        address: PointerValue<'c>,
+        bytes: u64,
+    ) -> Result<PointerValue<'c>, CodegenError> {
+        let context = self.unit.context;
+        let bytes = context.i64_type().const_int(bytes, false);
+        // SAFETY: within the value that `address` is the start of, by its layout
+        let moved = unsafe {
+            self.unit
+                .builder
+                .build_gep(context.i8_type(), address, &[bytes], "")?
+        };
+        Ok(moved)
+    }
+
+    /// Where `place` is, and its type.
+    fn place(&mut self, place: &Place) -> Result<(PointerValue<'c>, TypeId), CodegenError> {
+        let mut address = *self
+            .locals
+            .get(&place.local)
+            .ok_or(CodegenError::NotSupported("a local that is not there"))?;
+        let mut r#type = self.body.local(place.local).r#type;
+        for projection in &place.projections {
+            let Projection::Dereference = projection else {
+                return Err(CodegenError::NotSupported("a value with parts"));
+            };
+            if self.layout(r#type)?.size != 8 {
+                return Err(CodegenError::NotSupported("dereferencing a slice"));
+            }
+            let inner = match self.type_of(r#type) {
+                Type::Reference { inner, .. } | Type::Pointer(inner) => *inner,
+                _ => self
+                    .unit
+                    .program
+                    .program
+                    .pointee(r#type)
+                    .ok_or(CodegenError::NotSupported("dereferencing this value"))?,
+            };
+            let pointer = self.unit.pointer();
+            address = self
+                .unit
+                .builder
+                .build_load(pointer, address, "")?
+                .into_pointer_value();
+            r#type = inner;
+        }
+        Ok((address, r#type))
+    }
+
+    fn operand_type(&mut self, operand: &Operand) -> Result<TypeId, CodegenError> {
+        match operand {
+            Operand::Copy(place) | Operand::Move(place) => Ok(self.place(place)?.1),
+            Operand::Constant(constant) => Ok(constant.r#type),
+        }
+    }
+
+    /// Where the bytes of `operand` are.
+    fn address(&mut self, operand: &Operand) -> Result<PointerValue<'c>, CodegenError> {
+        match operand {
+            Operand::Copy(place) | Operand::Move(place) => Ok(self.place(place)?.0),
+            Operand::Constant(constant) => {
+                let memory = self.memory_of(constant.r#type)?;
+                self.constant(constant, memory)?;
+                Ok(memory)
+            }
+        }
+    }
+
+    /// Writes the bytes of `constant` at `into`.
+    fn constant(
+        &mut self,
+        constant: &Constant,
+        into: PointerValue<'c>,
+    ) -> Result<(), CodegenError> {
+        match &constant.kind {
+            ConstantKind::Unit => Ok(()),
+            ConstantKind::Literal(Literal::String(literal))
+                if literal.kind == StringKind::Plain =>
+            {
+                // the address and then the length
+                let text = self.unit.text(&literal.str)?;
+                self.unit.builder.build_store(into, text)?;
+                let length = self.unit.context.i64_type();
+                let length = length.const_int(literal.str.len() as u64, false);
+                let second = self.offset(into, 8)?;
+                self.unit.builder.build_store(second, length)?;
+                Ok(())
+            }
+            ConstantKind::Literal(literal) => {
+                let value = self.literal(literal, constant.r#type)?;
+                self.unit.builder.build_store(into, value)?;
+                Ok(())
+            }
+        }
+    }
+
+    /// The bits of a number, a `bool` or a `char`.
+    fn literal(&mut self, literal: &Literal, r#type: TypeId) -> Result<IntValue<'c>, CodegenError> {
+        let kind = self.kind(r#type)?;
+        let value = match literal {
+            Literal::Bool(value) => NumberValue::Uint(u128::from(*value)),
+            Literal::Char(value) => NumberValue::Uint(u128::from(u32::from(*value))),
+            Literal::Int(value) => NumberValue::Int(i128::from(*value)),
+            Literal::Uint(value) => NumberValue::Uint(*value),
+            Literal::Float(value) => NumberValue::Float(*value),
+            Literal::Suffixed(suffixed) => suffixed.value,
+            Literal::String(_) | Literal::Bytes(_) => {
+                return Err(CodegenError::NotSupported("this text"));
+            }
+        };
+        let float = |value: f64| match kind {
+            InternalType::F32 => u128::from((value as f32).to_bits()),
+            _ => u128::from(value.to_bits()),
+        };
+        let bits = match value {
+            NumberValue::Float(value) => float(value),
+            NumberValue::Int(value) if number(kind) == Number::Float => float(value as f64),
+            NumberValue::Uint(value) if number(kind) == Number::Float => float(value as f64),
+            NumberValue::Int(value) => value as u128,
+            NumberValue::Uint(value) => value,
+        };
+        let integer = self.integer(r#type)?;
+        Ok(integer.const_int_arbitrary_precision(&[bits as u64, (bits >> 64) as u64]))
+    }
+
+    /// The value of an operand without parts.
+    fn value(&mut self, operand: &Operand) -> Result<IntValue<'c>, CodegenError> {
+        if let Operand::Constant(constant) = operand
+            && let ConstantKind::Literal(literal) = &constant.kind
+        {
+            return self.literal(literal, constant.r#type);
+        }
+        let r#type = self.operand_type(operand)?;
+        let integer = self.integer(r#type)?;
+        let address = self.address(operand)?;
+        Ok(self
+            .unit
+            .builder
+            .build_load(integer, address, "")?
+            .into_int_value())
+    }
+
+    fn number(&mut self, operand: &Operand) -> Result<Number, CodegenError> {
+        let r#type = self.operand_type(operand)?;
+        Ok(number(self.kind(r#type)?))
+    }
+
+    /// Copies `size` bytes, which may overlap.
+    fn copy(
+        &mut self,
+        into: PointerValue<'c>,
+        from: PointerValue<'c>,
+        size: u64,
+    ) -> Result<(), CodegenError> {
+        if size > 0 {
+            let size = self.unit.context.i64_type().const_int(size, false);
+            self.unit.builder.build_memmove(into, 1, from, 1, size)?;
+        }
+        Ok(())
+    }
+
+    /// `into = value`, where `into` is of the type `r#type`.
+    fn assign(
+        &mut self,
+        into: PointerValue<'c>,
+        r#type: TypeId,
+        value: &Rvalue,
+    ) -> Result<(), CodegenError> {
+        let size = self.layout(r#type)?.size;
+        let result = match value {
+            Rvalue::Use(operand) | Rvalue::Anchored { value: operand, .. } => {
+                let from = self.address(operand)?;
+                return self.copy(into, from, size);
+            }
+            Rvalue::Reference { place, .. } => {
+                if size == 8 {
+                    let (address, _) = self.place(place)?;
+                    self.unit.builder.build_store(into, address)?;
+                    return Ok(());
+                }
+                // a wide reference borrowed again, as in `&*text`, is the reference itself
+                if let Some((Projection::Dereference, pointer)) = place.projections.split_last() {
+                    let (from, pointer) = self.place(&Place {
+                        local: place.local,
+                        projections: pointer.to_vec(),
+                    })?;
+                    if self.layout(pointer)?.size == size {
+                        return self.copy(into, from, size);
+                    }
+                }
+                return Err(CodegenError::NotSupported("a reference to a slice"));
+            }
+            Rvalue::SizeOf(of) => {
+                let size = self.layout(*of)?.size;
+                self.unit.context.i64_type().const_int(size, false)
+            }
+            // the length is the second word, after the address
+            Rvalue::Length(slice) => {
+                let from = self.address(slice)?;
+                let from = self.offset(from, 8)?;
+                return self.copy(into, from, size);
+            }
+            Rvalue::Cast { operand, .. } => return self.cast(into, r#type, operand),
+            Rvalue::Unary { operator, operand } => {
+                let number = self.number(operand)?;
+                let value = self.value(operand)?;
+                self.unit.unary(*operator, value, number)?
+            }
+            Rvalue::Binary {
+                operator,
+                left,
+                right,
+            }
+            | Rvalue::Overflows {
+                operator,
+                left,
+                right,
+            } => {
+                let number = self.number(left)?;
+                let amount = self.number(right)?;
+                let (first, second) = (self.value(left)?, self.value(right)?);
+                match value {
+                    Rvalue::Binary { .. } => {
+                        self.unit.binary(*operator, first, second, number, amount)?
+                    }
+                    _ => {
+                        let bit = self
+                            .unit
+                            .overflows(*operator, first, second, number, amount)?;
+                        self.unit.byte(bit)?
+                    }
+                }
+            }
+            Rvalue::NegationOverflows(operand) => {
+                let value = self.value(operand)?;
+                let smallest = self.unit.smallest(value.get_type())?;
+                let bit = self.unit.builder.build_int_compare(
+                    inkwell::IntPredicate::EQ,
+                    value,
+                    smallest,
+                    "",
+                )?;
+                self.unit.byte(bit)?
+            }
+            Rvalue::Unsize { .. } => return Err(CodegenError::NotSupported("a trait object")),
+            Rvalue::Aggregate { .. } | Rvalue::Variant { .. } | Rvalue::Tag(_) => {
+                return Err(CodegenError::NotSupported("a value with parts"));
+            }
+        };
+        self.unit.builder.build_store(into, result)?;
+        Ok(())
+    }
+
+    fn cast(
+        &mut self,
+        into: PointerValue<'c>,
+        r#type: TypeId,
+        operand: &Operand,
+    ) -> Result<(), CodegenError> {
+        let from = self.operand_type(operand)?;
+        let references = matches!(self.type_of(r#type), Type::Reference { .. })
+            || matches!(self.type_of(from), Type::Reference { .. });
+        let numbers = self.kind(r#type).and_then(|to| Ok((self.kind(from)?, to)));
+        let Ok((source, target)) = numbers else {
+            // into or out of a `distinct` type, or the pointer of a text: the first bytes are the same
+            let size = self.layout(r#type)?.size;
+            let from = self.address(operand)?;
+            return self.copy(into, from, size);
+        };
+        if references {
+            let size = self.layout(r#type)?.size;
+            let from = self.address(operand)?;
+            return self.copy(into, from, size);
+        }
+        let (source, target) = (number(source), number(target));
+        let value = self.value(operand)?;
+        let wanted = self.integer(r#type)?;
+        let context = self.unit.context;
+        let float = match wanted.get_bit_width() {
+            32 => context.f32_type(),
+            _ => context.f64_type(),
+        };
+        let result = match (source, target) {
+            (Number::Float, Number::Float) => {
+                let value = self.unit.float_of(value)?;
+                let cast = self.unit.builder.build_float_cast(value, float, "")?;
+                self.unit.bits_of(cast)?
+            }
+            (Number::Signed, Number::Float) => {
+                let cast = self
+                    .unit
+                    .builder
+                    .build_signed_int_to_float(value, float, "")?;
+                self.unit.bits_of(cast)?
+            }
+            (_, Number::Float) => {
+                let cast = self
+                    .unit
+                    .builder
+                    .build_unsigned_int_to_float(value, float, "")?;
+                self.unit.bits_of(cast)?
+            }
+            (Number::Float, _) => {
+                return Err(CodegenError::NotSupported("a float cast to an integer"));
+            }
+            _ => self.unit.builder.build_int_cast_sign_flag(
+                value,
+                wanted,
+                source == Number::Signed,
+                "",
+            )?,
+        };
+        self.unit.builder.build_store(into, result)?;
+        Ok(())
+    }
+
+    fn terminator(&mut self, terminator: &TerminatorKind) -> Result<(), CodegenError> {
+        match terminator {
+            TerminatorKind::Goto(target) => {
+                let target = self.target(*target)?;
+                self.unit.builder.build_unconditional_branch(target)?;
+            }
+            TerminatorKind::Switch {
+                value,
+                r#type,
+                cases,
+                otherwise,
+            } => {
+                let value = self.value(value)?;
+                let mut targets = Vec::new();
+                for case in cases.iter() {
+                    let case_value = self.literal(&case.value, *r#type)?;
+                    targets.push((case_value, self.target(case.target)?));
+                }
+                let otherwise = self.target(*otherwise)?;
+                self.unit.builder.build_switch(value, otherwise, &targets)?;
+            }
+            TerminatorKind::Call {
+                function,
+                arguments,
+                destination,
+                target,
+                ..
+            } => {
+                self.call(function, arguments, destination)?;
+                match target {
+                    Some(target) => {
+                        let target = self.target(*target)?;
+                        self.unit.builder.build_unconditional_branch(target)?;
+                    }
+                    None => {
+                        self.unit.builder.build_unreachable()?;
+                    }
+                }
+            }
+            TerminatorKind::Assert {
+                condition,
+                expected,
+                kind,
+                target,
+                ..
+            } => {
+                let value = self.value(condition)?;
+                let wanted = value.get_type().const_int(u64::from(*expected), false);
+                let holds = self.unit.builder.build_int_compare(
+                    inkwell::IntPredicate::EQ,
+                    value,
+                    wanted,
+                    "",
+                )?;
+                let target = self.target(*target)?;
+                let failed = self.unit.context.append_basic_block(self.function, "");
+                self.unit
+                    .builder
+                    .build_conditional_branch(holds, target, failed)?;
+                self.unit.builder.position_at_end(failed);
+                self.unit.abort(match kind {
+                    AssertKind::Overflow => "panic: arithmetic overflow\n",
+                    AssertKind::DivideByZero => "panic: division by zero\n",
+                    AssertKind::ShiftOverflow => "panic: shift overflow\n",
+                })?;
+            }
+            TerminatorKind::Return => {
+                self.unit.builder.build_return(None)?;
+            }
+            // only the cleanup of a panic resumes, and nothing gets there
+            TerminatorKind::Resume | TerminatorKind::Unreachable => {
+                self.unit.builder.build_unreachable()?;
+            }
+            // monomorphization made each of them a call
+            TerminatorKind::Drop { .. } => {
+                return Err(CodegenError::NotSupported("a drop that is not a call"));
+            }
+        }
+        Ok(())
+    }
+
+    fn call(
+        &mut self,
+        function: &FunctionRef,
+        arguments: &[Operand],
+        destination: &Place,
+    ) -> Result<(), CodegenError> {
+        let program = self.unit.program.program;
+        if program.is_virtual(function) {
+            return Err(CodegenError::NotSupported("a trait object"));
+        }
+        let (into, result) = self.place(destination)?;
+        let size = self.layout(result)?.size;
+        if let Some(foreign) = program.foreign(function.function) {
+            // what `panic` of `std` ends in
+            if &*foreign.symbol == "solPanic" {
+                return self.unit.abort("");
+            }
+            let mut types: Vec<BasicMetadataTypeEnum> = Vec::new();
+            let mut values: Vec<BasicMetadataValueEnum> = Vec::new();
+            for argument in arguments {
+                let r#type = self.operand_type(argument)?;
+                if program.pointee(r#type).is_some() {
+                    let pointer = self.unit.pointer();
+                    let address = self.address(argument)?;
+                    let value = self.unit.builder.build_load(pointer, address, "")?;
+                    types.push(pointer.into());
+                    values.push(value.into());
+                } else {
+                    let value = self.value(argument)?;
+                    types.push(value.get_type().into());
+                    values.push(value.into());
+                }
+            }
+            let wanted = match size {
+                0 => None,
+                _ => Some(self.integer(result)?),
+            };
+            let external = self.unit.external(&foreign.symbol, &types, wanted)?;
+            let call = self.unit.builder.build_call(external, &values, "")?;
+            if let Some(value) = call.try_as_basic_value().basic() {
+                self.unit.builder.build_store(into, value)?;
+            }
+            return Ok(());
+        }
+        let callee = self.unit.function(function)?;
+        // the callee writes its result and its parameters, so each gets memory of its own
+        let returned = self.memory_of(result)?;
+        let mut values: Vec<BasicMetadataValueEnum> = vec![returned.into()];
+        for argument in arguments {
+            let r#type = self.operand_type(argument)?;
+            let size = self.layout(r#type)?.size;
+            let copy = self.memory_of(r#type)?;
+            let from = self.address(argument)?;
+            self.copy(copy, from, size)?;
+            values.push(copy.into());
+        }
+        self.unit.builder.build_call(callee, &values, "")?;
+        self.copy(into, returned, size)
+    }
+}

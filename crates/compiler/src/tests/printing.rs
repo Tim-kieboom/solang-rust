@@ -6,7 +6,7 @@ use interpreter::{Leftover, RunError};
 
 use crate::{CompileFault, Compiler, DriverFaultTag, MemoryFileSystem, Mode};
 
-fn compiled(source: &str) -> (Compiler, ast::CrateId) {
+pub(super) fn compiled(source: &str) -> (Compiler, ast::CrateId) {
     let mut file_system = MemoryFileSystem::new();
     file_system.file(super::root_file(source), source);
     let mut compiler = Compiler::new(Mode::Normal);
@@ -19,7 +19,7 @@ fn compiled(source: &str) -> (Compiler, ast::CrateId) {
 
 /// What `main` of `source` writes to standard output and to the error stream.
 #[track_caller]
-fn streams(source: &str) -> (String, String) {
+pub(super) fn streams(source: &str) -> (String, String) {
     let (compiler, krate) = compiled(source);
     assert!(
         compiler.faults().is_empty(),

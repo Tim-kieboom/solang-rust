@@ -25,3 +25,4 @@ vocab = { path = "../sol_common/vocab" }
 layout = { path = "../sol_mir/layout" }
 mono = { path = "../sol_mir/mono" }
 interpreter = { path = "../sol_mir/interpreter" }
+llvm = { path = "../sol_mir/llvm" }

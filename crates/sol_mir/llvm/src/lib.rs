@@ -1,0 +1,204 @@
+//! The LLVM backend: an object file from concrete MIR and the shared layouts (pipeline plan, slice 5).
+//!
+//! Every local is memory of the size and alignment of its layout, as in the interpreter, so a value has the same
+//! bytes in both. A function of sol takes where its result goes and where each argument is; the arguments are
+//! its own copies. A failed check ends the process, without running any drop.
+
+mod function;
+mod operator;
+
+use std::collections::{HashMap, VecDeque};
+use std::path::Path;
+
+use inkwell::builder::{Builder, BuilderError};
+use inkwell::context::Context;
+use inkwell::module::{Linkage, Module};
+use inkwell::targets::{CodeModel, FileType, InitializationConfig, RelocMode, TargetMachine};
+use inkwell::types::{BasicMetadataTypeEnum, IntType};
+use inkwell::values::{FunctionValue, PointerValue};
+use inkwell::{AddressSpace, OptimizationLevel};
+use layout::CrateLayouts;
+use mir::FunctionRef;
+use vocab::{PointerWidth, Target};
+
+/// What is compiled: a monomorphized program.
+#[derive(Debug, Clone, Copy)]
+pub struct Program<'a> {
+    pub program: &'a mono::Program,
+    /// the layouts of its types
+    pub layouts: &'a CrateLayouts,
+    pub target: Target,
+}
+
+/// The status of a process that ends for a panic.
+const PANIC_STATUS: u64 = 101;
+
+/// Why there is no object file.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum CodegenError {
+    /// something the backend cannot compile yet
+    #[error("the LLVM backend cannot compile {0} yet")]
+    NotSupported(&'static str),
+    #[error("LLVM: {0}")]
+    Llvm(String),
+}
+
+impl From<BuilderError> for CodegenError {
+    fn from(error: BuilderError) -> Self {
+        Self::Llvm(error.to_string())
+    }
+}
+
+/// Writes the object file of the program whose entry is run by C's `main`.
+pub fn compile(program: Program<'_>, object: &Path) -> Result<(), CodegenError> {
+    if program.target.pointer_width != PointerWidth::Bits64 {
+        return Err(CodegenError::NotSupported("for a 32-bit target"));
+    }
+    inkwell::targets::Target::initialize_x86(&InitializationConfig::default());
+    let triple = TargetMachine::get_default_triple();
+    let machine = inkwell::targets::Target::from_triple(&triple)
+        .map_err(|error| CodegenError::Llvm(error.to_string()))?
+        .create_target_machine(
+            &triple,
+            "generic",
+            "",
+            OptimizationLevel::None,
+            RelocMode::PIC,
+            CodeModel::Default,
+        )
+        .ok_or(CodegenError::NotSupported("for this machine"))?;
+
+    let context = Context::create();
+    let module = context.create_module("sol");
+    module.set_triple(&triple);
+    module.set_data_layout(&machine.get_target_data().get_data_layout());
+    let mut unit = Unit {
+        context: &context,
+        module,
+        builder: context.create_builder(),
+        program,
+        functions: HashMap::new(),
+        pending: VecDeque::new(),
+    };
+    unit.entry()?;
+    while let Some(function) = unit.pending.pop_front() {
+        function::define(&mut unit, &function)?;
+    }
+    unit.module
+        .verify()
+        .map_err(|error| CodegenError::Llvm(error.to_string()))?;
+    machine
+        .write_to_file(&unit.module, FileType::Object, object)
+        .map_err(|error| CodegenError::Llvm(error.to_string()))
+}
+
+/// The module that is being written.
+struct Unit<'c, 'p> {
+    context: &'c Context,
+    module: Module<'c>,
+    builder: Builder<'c>,
+    program: Program<'p>,
+    functions: HashMap<FunctionRef, FunctionValue<'c>>,
+    /// what is declared and has no body yet
+    pending: VecDeque<FunctionRef>,
+}
+
+impl<'c> Unit<'c, '_> {
+    /// The function of `function`, whose body is written later when this is the first use.
+    fn function(&mut self, function: &FunctionRef) -> Result<FunctionValue<'c>, CodegenError> {
+        if let Some(value) = self.functions.get(function) {
+            return Ok(*value);
+        }
+        let body = self
+            .program
+            .program
+            .body(function)
+            .ok_or(CodegenError::NotSupported("a function without a body"))?;
+        let parameters = vec![self.pointer().into(); body.parameters().len() + 1];
+        let r#type = self.context.void_type().fn_type(&parameters, false);
+        let name = format!("sol.{}", self.functions.len());
+        let value = self
+            .module
+            .add_function(&name, r#type, Some(Linkage::Internal));
+        self.functions.insert(function.clone(), value);
+        self.pending.push_back(function.clone());
+        Ok(value)
+    }
+
+    /// C's `main`, which runs the entry of the program.
+    fn entry(&mut self) -> Result<(), CodegenError> {
+        let program = self.program.program;
+        if program.report().is_some() {
+            return Err(CodegenError::NotSupported("a `main` that returns a `Res`"));
+        }
+        let entry = self.function(program.entry())?;
+        let i32 = self.context.i32_type();
+        let main = self
+            .module
+            .add_function("main", i32.fn_type(&[], false), None);
+        let block = self.context.append_basic_block(main, "entry");
+        self.builder.position_at_end(block);
+        // `main` of sol returns nothing
+        let result = self
+            .builder
+            .build_alloca(self.context.i8_type(), "result")?;
+        self.builder.build_call(entry, &[result.into()], "")?;
+        self.builder.build_return(Some(&i32.const_zero()))?;
+        Ok(())
+    }
+
+    /// A function of C, declared the first time it is used.
+    fn external(
+        &mut self,
+        symbol: &str,
+        parameters: &[BasicMetadataTypeEnum<'c>],
+        result: Option<IntType<'c>>,
+    ) -> Result<FunctionValue<'c>, CodegenError> {
+        let r#type = match result {
+            Some(result) => inkwell::types::BasicType::fn_type(&result, parameters, false),
+            None => self.context.void_type().fn_type(parameters, false),
+        };
+        match self.module.get_function(symbol) {
+            Some(declared) if declared.get_type() == r#type => Ok(declared),
+            Some(_) => Err(CodegenError::NotSupported(
+                "a symbol that is declared with two signatures",
+            )),
+            None => Ok(self.module.add_function(symbol, r#type, None)),
+        }
+    }
+
+    /// Ends the process for a panic, after writing `message` to the error stream.
+    fn abort(&mut self, message: &str) -> Result<(), CodegenError> {
+        let (i32, i64) = (self.context.i32_type(), self.context.i64_type());
+        if !message.is_empty() {
+            let write = self.external(
+                "write",
+                &[i32.into(), self.pointer().into(), i64.into()],
+                Some(i64),
+            )?;
+            let text = self.text(message)?;
+            let length = i64.const_int(message.len() as u64, false);
+            let arguments = [i32.const_int(2, false).into(), text.into(), length.into()];
+            self.builder.build_call(write, &arguments, "")?;
+        }
+        let exit = self.external("exit", &[i32.into()], None)?;
+        let status = i32.const_int(PANIC_STATUS, false);
+        self.builder.build_call(exit, &[status.into()], "")?;
+        self.builder.build_unreachable()?;
+        Ok(())
+    }
+
+    /// Where the bytes of `text` are, as a constant of the program.
+    fn text(&mut self, text: &str) -> Result<PointerValue<'c>, CodegenError> {
+        let bytes = self.context.const_string(text.as_bytes(), false);
+        let global = self.module.add_global(bytes.get_type(), None, "text");
+        global.set_initializer(&bytes);
+        global.set_constant(true);
+        global.set_linkage(Linkage::Private);
+        Ok(global.as_pointer_value())
+    }
+
+    fn pointer(&self) -> inkwell::types::PointerType<'c> {
+        self.context.ptr_type(AddressSpace::default())
+    }
+}

@@ -1,0 +1,17 @@
+[package]
+name = "llvm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+inkwell = { version = "0.11.0", default-features = false, features = ["llvm18-1", "target-x86"] }
+thiserror = { workspace = true }
+mono = { path = "../mono" }
+mir = { path = "../mir" }
+layout = { path = "../layout" }
+thir = { path = "../../sol_thir/thir" }
+ast = { path = "../../sol_ast/ast" }
+collect = { path = "../../sol_ast/collect" }
+vocab = { path = "../../sol_common/vocab" }
