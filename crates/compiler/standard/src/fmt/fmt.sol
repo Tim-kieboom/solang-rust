@@ -10,7 +10,10 @@ pub trait Sink {
 
 /// A string is a sink that does not fail.
 StringBuilder::impl Sink {
-    write(&mut this, text &str) Res<none, FmtError> => todo()
+    write(&mut this, text &str) Res<none, FmtError> {
+        this.pushStr(text)
+        return Ok(())
+    }
 }
 
 /// What `Display` and `Debug` write into, whatever the sink is.
@@ -52,6 +55,11 @@ pub trait Display {
     fmt(&this, f &mut Formatter&) Res<none, FmtError>
 
     /// Panics when `fmt` fails: a string does not.
-    toString(&this) str => todo()
+    toString(&this) str => {
+        mut builder := StringBuilder.()
+        mut formatter := Formatter(sink: &mut builder)
+        this.fmt(formatter).Err{panic}
+        str.(builder)
+    }
 }
 

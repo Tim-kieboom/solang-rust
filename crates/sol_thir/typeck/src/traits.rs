@@ -513,7 +513,12 @@ where
     }
 
     /// Whether `concrete` is an instance of `pattern`, whose parameters stand for any one type each.
-    fn matches(&self, pattern: TypeId, concrete: TypeId, bound: &mut Vec<(u32, TypeId)>) -> bool {
+    pub(crate) fn matches(
+        &self,
+        pattern: TypeId,
+        concrete: TypeId,
+        bound: &mut Vec<(u32, TypeId)>,
+    ) -> bool {
         if pattern == TypeId::ERROR {
             return false;
         }

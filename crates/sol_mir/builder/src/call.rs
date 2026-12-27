@@ -193,7 +193,13 @@ impl Builder<'_> {
                     self.default_value(function.function, position, &parameters)?
                 }
                 None => {
-                    let r#type = signature.parameters[position].r#type;
+                    let mut r#type = signature.parameters[position].r#type;
+                    // a literal default of a parameter whose type is one of the type parameters
+                    if let Type::Parameter { index, .. } = self.thir.types().get(r#type)
+                        && let Some(&argument) = function.generics.get(*index as usize)
+                    {
+                        r#type = argument;
+                    }
                     self.default_call(&function, position, r#type, &parameters, span)?
                 }
             };

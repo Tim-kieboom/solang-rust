@@ -323,6 +323,7 @@ impl Visualizer<'_> {
         if alias.alias == AliasKind::Distinct {
             self.write("distinct ");
         }
+        write_visibility(self, alias.base_visibility);
         self.ty(&alias.r#type);
         if let Some(limit) = alias.limit {
             self.write(" limit ");

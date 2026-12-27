@@ -317,6 +317,7 @@ impl Context<'_> {
             generics,
             view: declaration.view,
             alias: declaration.alias,
+            base_visibility: declaration.base_visibility,
             r#type,
             limit,
         }));

@@ -54,7 +54,7 @@ fn all_names() -> BTreeSet<String> {
 }
 
 /// The names of the faults of an example. `// file: name` starts a file of `src`; without one it is `lib.sol`.
-fn names_of(example: &str) -> Vec<String> {
+pub(super) fn names_of(example: &str) -> Vec<String> {
     let mut file_system = MemoryFileSystem::new();
     let mut files = vec![("lib.sol", String::new())];
     for line in example.lines() {

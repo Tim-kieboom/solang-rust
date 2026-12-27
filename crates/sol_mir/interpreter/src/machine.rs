@@ -730,6 +730,12 @@ impl<'a, 'o> Machine<'a, 'o> {
                 bytes.truncate(self.word() as usize);
                 return Ok(bytes);
             }
+            // into or out of a `distinct` type that is no number: the bytes are the same
+            Rvalue::Cast { operand, .. }
+                if self.kind(r#type).is_err() || self.operand_kind(operand).is_err() =>
+            {
+                return self.operand(operand);
+            }
             Rvalue::Cast { operand, .. } => {
                 let value = self.value(operand)?;
                 widen(value, self.kind(r#type)?)

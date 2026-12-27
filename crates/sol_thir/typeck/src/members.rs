@@ -144,6 +144,33 @@ where
         Some(found.or_else(|| self.alias_method(receiver, name)))
     }
 
+    /// The casts written for `receiver` that take `takes` values.
+    pub(crate) fn casts(&self, receiver: TypeId, takes: usize) -> Vec<DefId> {
+        let (owner, own) = match self.thir.types().get(receiver) {
+            Type::Named { def, .. } => {
+                let map = self.program.crates.get(def.krate());
+                let own = map.map(|map| map.members_of(*def)).unwrap_or_default();
+                (Owner::Definition(*def), own)
+            }
+            Type::Primitive(primitive) => (Owner::Primitive(*primitive), &[][..]),
+            _ => return Vec::new(),
+        };
+        let attached = self.program.attached.iter();
+        let attached = attached.flat_map(|attached| attached.members_of(&owner));
+        own.iter()
+            .copied()
+            .chain(attached)
+            .filter(|&member| {
+                self.definition(member)
+                    .is_some_and(|definition| definition.kind() == DefKind::Cast)
+                    && matches!(
+                        self.item_of(member).map(|item| &item.kind),
+                        Some(ItemKind::Function(it)) if it.parameters.len() == takes
+                    )
+            })
+            .collect()
+    }
+
     /// The names of the methods attached to `receiver`.
     pub(crate) fn method_names(&self, receiver: TypeId) -> Vec<&'a str> {
         let (owner, own) = match self.thir.types().get(receiver) {

@@ -334,6 +334,43 @@ where
         self.finish_call(call, None, (arguments, &values), span)
     }
 
+    /// `T.(value)` or `T.()` as the call of the cast `function` that is written for `target`.
+    pub(super) fn cast_call(
+        &mut self,
+        function: DefId,
+        target: TypeId,
+        value: Option<(hir::ExpressionId, Typed)>,
+        span: Span,
+    ) -> Typed {
+        let arguments: Vec<_> = value
+            .map(|(value, _)| hir::Argument { name: None, value })
+            .into_iter()
+            .collect();
+        let values: Vec<_> = value.map(|(_, typed)| typed).into_iter().collect();
+        let Some(signature) = self.signature(function, span) else {
+            return self.error_node(span);
+        };
+        let visibility = self.checker.definition(function).map(|it| it.visibility());
+        if let Some(visibility) = visibility
+            && !self.checker.sees(self.def, function, visibility)
+        {
+            let name = self.type_name(target).into();
+            self.fault(TypeFaultKind::PrivateItem { name }, span);
+        }
+        let parameters = self.type_variables(signature.generics.len());
+        if let Some(declared) = signature.receiver
+            && !parameters.is_empty()
+        {
+            self.head(target, declared, &parameters, span);
+        }
+        let call = Instance {
+            function,
+            signature: &signature,
+            parameters,
+        };
+        self.finish_call(call, None, (&arguments, &values), span)
+    }
+
     /// `[dyn]T.()` as the call of `function` of `std` that gives it, for the `element` type `T`.
     pub(super) fn empty_dyn_array(
         &mut self,
@@ -567,6 +604,7 @@ where
         if let Some(builtin) = self.builtin(function, signature) {
             return self.builtin_call(builtin, receiver, &arguments, &types, result, span);
         }
+        self.defaults_decide(declared.map(|it| &**it), signature, &parameters, &arguments);
         let omitted = parameters
             .iter()
             .enumerate()
@@ -582,6 +620,35 @@ where
         let typed = self.node(kind, span, result);
         self.generic_call(typed.0, function, types, signature.bounds.to_vec(), omitted);
         typed
+    }
+
+    /// Gives a type parameter that is the type of a parameter that was left out the type of its default.
+    fn defaults_decide(
+        &mut self,
+        declared: Option<&hir::Function>,
+        signature: &thir::Signature,
+        parameters: &[Parameter],
+        arguments: &[thir::Argument],
+    ) {
+        let Some(declared) = declared else {
+            return;
+        };
+        for (index, written) in signature.parameters.iter().enumerate() {
+            let given = arguments.iter().any(|argument| argument.index == index);
+            let generic = matches!(
+                self.checker.thir.types().get(written.r#type),
+                Type::Parameter { .. }
+            );
+            let default = declared.parameters.get(index).and_then(|it| it.default);
+            if given || !generic {
+                continue;
+            }
+            if let Some(found) = default.and_then(|default| self.checker.literal_default(default)) {
+                let found = self.inference.known(found);
+                let span = written.name.span;
+                self.coerce(found, parameters[index].r#type, Asker::Nothing, span);
+            }
+        }
     }
 
     /// Which of the functions that are built into the compiler `function` is: `sizeOf`, and `read`, `write`,

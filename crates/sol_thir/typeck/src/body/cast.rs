@@ -2,6 +2,7 @@
 //! the bytes of a `&str` (2.10 and 5.31).
 
 use ast::{ArrayKind, Mutable};
+use collect::DefId;
 use thir::{ExpressionKind, Reflected, Type, TypeId};
 use utils::span::Span;
 use vocab::{InternalType, Literal, Numeric};
@@ -22,7 +23,7 @@ where
         value: hir::ExpressionId,
         span: Span,
     ) -> Typed {
-        let target = self.written_type(written);
+        let target = self.cast_target(written, 1, span);
         // `This.(variant)`: the variant that reflection gives
         if let Some(Reflected::Variant(of, position)) = self.reflected(value)
             && of == target
@@ -32,7 +33,20 @@ where
         if let Some(result) = self.text_cast_result(target) {
             return self.text_cast(value, result, span);
         }
+        let casts = self.checker.casts(target, 1);
+        if let Some(base) = self.checker.base_of(target, span) {
+            return self.distinct_cast(target, base, &casts, value, span);
+        }
+        if !casts.is_empty() {
+            let typed = self.expression(value);
+            return self.written_cast(target, &casts, (value, typed), span);
+        }
         let typed = self.expression(value);
+        // before the value is read through its reference: `<&Base>.(&value)` keeps it
+        if self.gives_base(typed.1, target, span) {
+            let result = self.inference.known(target);
+            return self.node(ExpressionKind::Cast(typed.0), span, result);
+        }
         let (operand, variable) = self.operand(typed);
         if target == TypeId::ERROR {
             return self.error_node(span);
@@ -54,7 +68,10 @@ where
 
     /// `T.()`, which only `[dyn]T` has so far.
     pub(super) fn default_value(&mut self, written: &hir::Type, span: Span) -> Typed {
-        let target = self.written_type(written);
+        let target = self.cast_target(written, 0, span);
+        if let [cast, ..] = *self.checker.casts(target, 0) {
+            return self.cast_call(cast, target, None, span);
+        }
         let element = match self.checker.thir.types().get(target) {
             Type::Named { def, arguments } if Some(*def) == self.checker.language.dyn_array => {
                 arguments.first().copied()
@@ -65,6 +82,118 @@ where
             (Some(element), Some(empty)) => self.empty_dyn_array(empty, element, span),
             _ => self.not_yet("a default value", span),
         }
+    }
+
+    /// The type a cast is written for. A generic type that is only named has casts that say its arguments.
+    fn cast_target(&mut self, written: &hir::Type, takes: usize, span: Span) -> TypeId {
+        if let hir::TypeKind::Path(path) = &written.kind
+            && let hir::Resolution::Definition(def) = path.resolution
+            && path.tail.is_empty()
+            && path.generics.is_empty()
+        {
+            let named = self.checker.named(def, span);
+            if !self.checker.casts(named, takes).is_empty() {
+                return named;
+            }
+        }
+        self.written_type(written)
+    }
+
+    /// `D.(value)` of a `distinct` type: the built-in cast of its base, or one that is written.
+    fn distinct_cast(
+        &mut self,
+        target: TypeId,
+        base: TypeId,
+        casts: &[DefId],
+        value: hir::ExpressionId,
+        span: Span,
+    ) -> Typed {
+        let typed = self.expression(value);
+        if !casts.is_empty() {
+            let found = self.inference.decide(typed.1, &mut self.checker.thir);
+            if found != base {
+                return self.written_cast(target, casts, (value, typed), span);
+            }
+        }
+        self.may_cast_into(target, span);
+        let (operand, variable) = self.operand(typed);
+        let expected = self.inference.known(base);
+        self.coerce(variable, expected, Asker::Nothing, span);
+        let result = self.inference.known(target);
+        self.node(ExpressionKind::Cast(operand), span, result)
+    }
+
+    /// The one of `casts` that takes what `value` is.
+    fn written_cast(
+        &mut self,
+        target: TypeId,
+        casts: &[DefId],
+        value: (hir::ExpressionId, Typed),
+        span: Span,
+    ) -> Typed {
+        if let [cast] = *casts {
+            return self.cast_call(cast, target, Some(value), span);
+        }
+        let found = self.inference.decide(value.1.1, &mut self.checker.thir);
+        let fitting = casts.iter().copied().find(|&cast| {
+            self.checker.signature_of(cast).is_some_and(|signature| {
+                matches!(&*signature.parameters, [one]
+                    if self.checker.matches(one.r#type, found, &mut Vec::new()))
+            })
+        });
+        match fitting {
+            Some(cast) => self.cast_call(cast, target, Some(value), span),
+            None => self.not_yet("this cast", span),
+        }
+    }
+
+    /// Reports a cast from the base where the type does not let it be written.
+    fn may_cast_into(&mut self, target: TypeId, span: Span) {
+        let Type::Named { def, .. } = *self.checker.thir.types().get(target) else {
+            return;
+        };
+        let Some(hir::ItemKind::Alias(alias)) = self.checker.item_of(def).map(|item| &item.kind)
+        else {
+            return;
+        };
+        let visibility = alias.base_visibility;
+        if !self.checker.sees(self.def, def, visibility) {
+            let name = self.type_name(target).into();
+            self.fault(TypeFaultKind::PrivateItem { name }, span);
+        }
+    }
+
+    /// Whether a cast of a value of `from` to `target` is the one a `distinct` type has to its base, by value or
+    /// from a shared reference.
+    fn gives_base(&mut self, from: Variable, target: TypeId, span: Span) -> bool {
+        let Some(from) = self.inference.known_type(from) else {
+            return false;
+        };
+        let shared = |types: &thir::TypeTable, r#type| match types.get(r#type) {
+            Type::Reference {
+                mutable: Mutable::Immut,
+                inner,
+            } => Some(*inner),
+            _ => None,
+        };
+        let types = self.checker.thir.types();
+        let (from, target) = match (shared(types, from), shared(types, target)) {
+            (Some(from), Some(target)) => (from, target),
+            _ => (from, target),
+        };
+        !self.hides_base(from) && self.checker.base_of(from, span) == Some(target)
+    }
+
+    /// `#[noBaseCast]`: the type does not give its representation (GRAMMAR 2.10).
+    fn hides_base(&self, r#type: TypeId) -> bool {
+        let Type::Named { def, .. } = self.checker.thir.types().get(r#type) else {
+            return false;
+        };
+        self.checker.item_of(*def).is_some_and(|item| {
+            item.attributes
+                .iter()
+                .any(|attribute| &*attribute.name == "noBaseCast")
+        })
     }
 
     /// What a cast to `target` gives when it is one of a `&str`: `Ptr<u8>.(text)` a pointer, and `[..]u8.(text)`,

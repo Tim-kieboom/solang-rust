@@ -4,16 +4,19 @@ import crate.iter.Len
 
 /// Owned UTF-8 text (GRAMMAR 3.3).
 pub type str := distinct []u8
-
-// `str` is `distinct`, so it has no builtin `len()` of its own (GRAMMAR 2.4)
 str::{
-    /// The length in bytes.
-    pub len(&this) uint => [..]u8.(this).len()
-}
-
-str::impl Len {
-    len(&this) uint => [..]u8.(this).len()
+    pub This.(value StringBuilder) => This.([]u8.([dyn]u8.(value)))
+    
+    // `str` is `distinct`, so it has no builtin `len()` of its own (GRAMMAR 2.4)
+    impl const Len len(&this) uint => [..]u8.(this).len()
 }
 
 /// Text being built; `.build()` gives a `str`.
 pub type StringBuilder := distinct [dyn]u8
+StringBuilder::{
+    pub This.() => This.([dyn]u8.())
+    
+    impl const Len len(&this) uint => <&[dyn]u8>.(this).len()
+    pub push(&mut this, ch char) => todo("utf8 push")
+    pub pushStr(&mut this, string &str) => for ch in string { this.push(ch) }
+}

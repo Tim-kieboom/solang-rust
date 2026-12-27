@@ -154,6 +154,8 @@ pub struct TypeAliasDeclaration {
     pub view: ViewKind,
     /// `distinct`: its own type, not an alias.
     pub alias: AliasKind,
+    /// `distinct pub f64`: who may cast a value of the base into the type
+    pub base_visibility: Visibility,
     pub ty: TypeNode,
     /// `limit 0..=100`: a range expression with literal or constant bounds.
     pub limit: Option<ExpressionId>,

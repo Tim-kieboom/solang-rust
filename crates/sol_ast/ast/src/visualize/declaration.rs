@@ -295,6 +295,7 @@ impl Visualize<Visualizer<'_>> for TypeAliasDeclaration {
         if self.alias.is_distinct() {
             v.write("distinct ");
         }
+        visibility(v, self.base_visibility);
 
         v.ty(&self.ty);
         if let Some(limit) = self.limit {

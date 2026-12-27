@@ -7,6 +7,9 @@ define_tagged_enum! {
     pub enum TypeFaultKind => TypeFaultTag {
         #[error("`{what}` is not supported by the type checker yet")]
         NotYetSupported { what: Box<str> },
+        /// a written cast from the base of a `distinct` type, which is built in
+        #[error("`{name}` already casts its base: give what checks the value a name")]
+        DuplicateItem { name: Box<str> },
         #[error("only `std` marks a trait implicit: ask for it on each type")]
         ImplicitOutsideStd,
         #[error("`implicit` does not take `{name}`")]

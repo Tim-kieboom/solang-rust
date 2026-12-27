@@ -488,7 +488,7 @@ fn type_in<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     member_of: Option<&Owner>,
 ) -> AbortResult {
     let start = parser.cursor().span();
-    let visibility = visibility(parser.cursor())?;
+    let declared = visibility(parser.cursor())?;
     modifiers(parser.cursor(), StatementTag::TypeAlias);
     parser.cursor().bump_keyword(Keyword::Type);
     let name = expect_ident(parser.cursor())?;
@@ -500,6 +500,8 @@ fn type_in<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     } else {
         AliasKind::Alias
     };
+    let base_at = parser.cursor().span();
+    let base_visibility = visibility(parser.cursor())?;
     let aliased = ty(parser)?;
     let limit = if parser.cursor().eat(&TokenKind::Keyword(Keyword::Limit)) {
         Some(expression(parser)?)
@@ -507,15 +509,26 @@ fn type_in<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
         None
     };
 
+    // only a `distinct` type without a limit has a cast from its base to say who may write it (GRAMMAR 2.10)
+    if base_visibility != Visibility::Private && (!alias.is_distinct() || limit.is_some()) {
+        let what = "a type without a cast from its base".into();
+        let _ = fault_at(
+            parser.cursor(),
+            FaultKind::VisibilityNotAllowed(what),
+            base_at,
+        );
+    }
+
     finish_statement(parser.cursor())?;
     let declaration = TypeAliasDeclaration {
         attributes: Arr::new(),
-        visibility,
+        visibility: declared,
         name,
         lifetimes: Arr::from_vec(lifetimes),
         generics: Arr::from_vec(generics),
         view,
         alias,
+        base_visibility,
         ty: aliased,
         limit,
     };

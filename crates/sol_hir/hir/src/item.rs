@@ -216,6 +216,8 @@ pub struct Alias {
     pub generics: Generics,
     pub view: ViewKind,
     pub alias: AliasKind,
+    /// who may cast a value of the base into a `distinct` type
+    pub base_visibility: Visibility,
     pub r#type: Type,
     /// `limit 0..=100`
     pub limit: Option<BodyId>,

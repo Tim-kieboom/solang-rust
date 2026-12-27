@@ -1,5 +1,6 @@
 //! The type of each item of the crate that is checked.
 
+use ast::Mutable;
 use ast::{AliasKind, ArrayKind, Constness, Safety, Semantics, ThisType};
 use collect::DefId;
 use faults::Faultable;
@@ -10,6 +11,7 @@ use utils::collections::shared_str::{SharedStr, SharedStrFactory};
 use utils::{collections::array::Arr, span::Span};
 use vocab::Ident;
 use vocab::InternalType;
+use vocab::{Literal, StringKind};
 
 use crate::{
     Checker, STANDARD_CRATE, TypeFault, TypeFaultKind,
@@ -251,9 +253,12 @@ where
             };
             // `message impl Display = ""`: only the default could say what the type is
             let expected = if matches!(self.thir.types().get(expected), Type::Parameter { .. }) {
-                let what = "a default for a parameter whose type is a type parameter";
-                self.unsupported::<()>(what, source.span());
-                None
+                let literal = default.and_then(|default| self.literal_default(default));
+                if literal.is_none() {
+                    let what = "a default for a parameter whose type is a type parameter";
+                    self.unsupported::<()>(what, source.span());
+                }
+                literal
             } else {
                 Some(expected)
             };
@@ -276,6 +281,50 @@ where
             let (body, _) = self.check_body(source, context);
             self.thir.insert_default(def, position, body);
         }
+    }
+
+    /// The type of a default that is a literal of one type whatever is expected: it decides the type of a
+    /// parameter like `message impl Display = ""`.
+    /// The base of a `distinct` type, which it is cast from and to; a limited type has no such cast in.
+    pub(crate) fn base_of(&mut self, r#type: TypeId, span: Span) -> Option<TypeId> {
+        let Type::Named { def, arguments } = self.thir.types().get(r#type) else {
+            return None;
+        };
+        let (def, arguments) = (*def, arguments.to_vec());
+        // the types of C and the pointers have casts of their own (GRAMMAR 5.21 and 5.31)
+        let own = [self.language.ptr, self.language.ptr_mut].contains(&Some(def))
+            || self.language.c_types.contains_key(&def);
+        if own {
+            return None;
+        }
+        match self.item_of(def).map(|item| &item.kind) {
+            Some(ItemKind::Alias(alias))
+                if alias.alias == AliasKind::Distinct
+                    && alias.generics.parameters.len() == arguments.len() => {}
+            _ => return None,
+        }
+        let base = self.alias_target(def, span);
+        Some(self.substitute(base, &arguments))
+    }
+
+    pub(crate) fn literal_default(&mut self, default: hir::BodyId) -> Option<TypeId> {
+        let body = self.body_of(default)?;
+        let hir::ExpressionKind::Literal(literal) = &body.expression(body.value()).kind else {
+            return None;
+        };
+        let primitive = match literal {
+            Literal::String(string) if string.kind == StringKind::Plain => {
+                let inner = self.thir.intern(Type::named(self.language.str?));
+                return Some(self.thir.intern(Type::Reference {
+                    mutable: Mutable::Immut,
+                    inner,
+                }));
+            }
+            Literal::Bool(_) => InternalType::Bool,
+            Literal::Char(_) => InternalType::Char,
+            _ => return None,
+        };
+        Some(self.thir.intern(Type::Primitive(primitive)))
     }
 
     fn global(&mut self, def: DefId, global: &hir::Global) -> TypeId {
@@ -571,7 +620,8 @@ where
         let generics = self.type_parameters(&function.generics, span)?;
 
         let (receiver, this) = match (&function.kind, &member) {
-            (FunctionKind::Cast { .. }, _) => return self.unsupported("a cast function", span),
+            (FunctionKind::Cast { .. }, Some(member)) => (Some(member.receiver), None),
+            (FunctionKind::Cast { r#type }, None) => (Some(self.lower_head(r#type, None)), None),
             // what the method is written in says what it is of
             (FunctionKind::Method { this, .. }, Some(member)) => (
                 Some(member.receiver),
@@ -609,7 +659,18 @@ where
                 ),
             })
             .collect::<Vec<_>>();
-        let return_type = self.lower_type(&function.return_type, receiver);
+        // a cast gives what it is a cast of, and that of the base is built in
+        let return_type = match (&function.kind, receiver) {
+            (FunctionKind::Cast { .. }, Some(receiver)) => {
+                let base = self.base_of(receiver, span);
+                if base.is_some_and(|base| matches!(&*parameters, [one] if one.r#type == base)) {
+                    let name = self.type_name(receiver).into();
+                    self.report(TypeFaultKind::DuplicateItem { name }, span);
+                }
+                receiver
+            }
+            _ => self.lower_type(&function.return_type, receiver),
+        };
         if function.foreign.is_some() {
             for (written, parameter) in function.parameters.iter().zip(&parameters) {
                 self.c_compatible(parameter.r#type, written.r#type.span);

@@ -535,3 +535,13 @@ fn the_two_ways_to_write_a_slice_reference_are_one_type() {
         ],
     );
 }
+
+// `message impl Display = ""`: left out, the default says what the type is
+#[test]
+fn a_literal_default_decides_the_type_of_its_parameter() {
+    super::printing::prints(
+        "show(message impl Display = \"none\") => println(message)\npub main() {\n    show()\n    show(5)\n}",
+        "none\n5\n",
+    );
+    super::const_statements::gives("f() => todo()", &[]);
+}
