@@ -5,6 +5,8 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 ## Implementation
 
 ### Slice 4: compile time
+- 2026-12-27 `58b91b4` 5. `const if`, `const for`, `const match`, `const { }` and `constPanic`, expanded by typeck.
+  Templates over a type parameter are step 5b in TODO.md.
 - 2026-12-27 `a9c6676` 4. Associated constants are any `const` expression and are checked when compiled, `int.MAX`
   and `int.MIN` exist, and a constant `limit` of zero is `ZeroLimit`. What is left of it is in TODO.md.
 - 2026-12-27 `8995547` 3. An array length is any `const` expression of type `uint`: a constant, arithmetic, a call of a
