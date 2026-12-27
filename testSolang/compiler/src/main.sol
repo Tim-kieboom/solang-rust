@@ -313,9 +313,10 @@ unwinding() {
     println(seatOf(3))
 }
 
-pub main(a int) {
+pub main() {
+    println(1.toString())
     fizzBuzz(15)
-    
+
     gen1 := gen(1)
     gen2 := gen<u8>(1)
     println("\ngen: ")
