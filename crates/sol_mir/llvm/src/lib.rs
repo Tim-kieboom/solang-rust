@@ -2,7 +2,8 @@
 //!
 //! Every local is memory of the size and alignment of its layout, as in the interpreter, so a value has the same
 //! bytes in both. A function of sol takes where its result goes and where each argument is; the arguments are
-//! its own copies. A failed check ends the process, without running any drop.
+//! its own copies. It returns whether it is left for a panic: the caller then goes to its cleanup, which drops
+//! what is live, and returns the same, up to `main` (GRAMMAR 5.30). A panic while that goes on aborts.
 //!
 //! All of it is behind the `backend` feature, so that the workspace builds without LLVM.
 
@@ -16,13 +17,14 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::Path;
 
 use collect::DefId;
+use inkwell::basic_block::BasicBlock;
 use inkwell::builder::{Builder, BuilderError};
 use inkwell::context::Context;
 use inkwell::module::{Linkage, Module};
 use inkwell::targets::{CodeModel, FileType, InitializationConfig, RelocMode, TargetMachine};
 use inkwell::types::{BasicMetadataTypeEnum, IntType};
-use inkwell::values::{FunctionValue, GlobalValue, PointerValue};
-use inkwell::{AddressSpace, OptimizationLevel};
+use inkwell::values::{BasicMetadataValueEnum, FunctionValue, GlobalValue, PointerValue};
+use inkwell::{AddressSpace, IntPredicate, OptimizationLevel};
 use layout::CrateLayouts;
 use mir::FunctionRef;
 use vocab::{PointerWidth, Target};
@@ -88,6 +90,7 @@ pub fn compile(program: Program<'_>, object: &Path) -> Result<(), CodegenError> 
         slots: slots(program.program),
         tables: BTreeMap::new(),
         called: HashSet::new(),
+        start_panic: None,
     };
     unit.entry()?;
     loop {
@@ -133,6 +136,8 @@ struct Unit<'c, 'p> {
     tables: BTreeMap<usize, GlobalValue<'c>>,
     /// the methods that are called through an object
     called: HashSet<DefId>,
+    /// the function that every panic starts with, made when the first one is compiled
+    start_panic: Option<FunctionValue<'c>>,
 }
 
 impl<'c> Unit<'c, '_> {
@@ -147,7 +152,7 @@ impl<'c> Unit<'c, '_> {
             .body(function)
             .ok_or(CodegenError::NotSupported("a function without a body"))?;
         let parameters = vec![self.pointer().into(); body.parameters().len() + 1];
-        let r#type = self.context.void_type().fn_type(&parameters, false);
+        let r#type = self.context.bool_type().fn_type(&parameters, false);
         let name = format!("sol.{}", self.functions.len());
         let value = self
             .module
@@ -188,14 +193,15 @@ impl<'c> Unit<'c, '_> {
                 .set_alignment(u32::try_from(align).unwrap_or(1))
                 .map_err(|error| CodegenError::Llvm(error.to_string()))?;
         }
-        self.builder.build_call(entry, &[result.into()], "")?;
+        let panicked = self.context.append_basic_block(main, "panicked");
+        self.call_from_main(entry, &[result.into()], panicked)?;
         let status = match report {
             Some(report) => {
                 // whether the result was an `Err`, a `bool`
                 let i8 = self.context.i8_type();
                 let failed = self.builder.build_alloca(i8, "failed")?;
                 let arguments = [failed.into(), result.into()];
-                self.builder.build_call(report, &arguments, "")?;
+                self.call_from_main(report, &arguments, panicked)?;
                 let failed = self.builder.build_load(i8, failed, "")?;
                 self.builder
                     .build_int_z_extend(failed.into_int_value(), i32, "")?
@@ -203,6 +209,31 @@ impl<'c> Unit<'c, '_> {
             None => i32.const_zero(),
         };
         self.builder.build_return(Some(&status))?;
+        self.builder.position_at_end(panicked);
+        let status = i32.const_int(PANIC_STATUS, false);
+        self.builder.build_return(Some(&status))?;
+        Ok(())
+    }
+
+    /// Calls a function of sol in C's `main`, which goes to `panicked` when it is left for a panic.
+    fn call_from_main(
+        &mut self,
+        function: FunctionValue<'c>,
+        arguments: &[BasicMetadataValueEnum<'c>],
+        panicked: BasicBlock<'c>,
+    ) -> Result<(), CodegenError> {
+        let left = self.builder.build_call(function, arguments, "")?;
+        let left = left
+            .try_as_basic_value()
+            .basic()
+            .ok_or(CodegenError::NotSupported("a call without a result"))?;
+        let main = panicked
+            .get_parent()
+            .ok_or(CodegenError::NotSupported("a block without a function"))?;
+        let next = self.context.append_basic_block(main, "");
+        self.builder
+            .build_conditional_branch(left.into_int_value(), panicked, next)?;
+        self.builder.position_at_end(next);
         Ok(())
     }
 
@@ -226,8 +257,8 @@ impl<'c> Unit<'c, '_> {
         }
     }
 
-    /// Ends the process for a panic, after writing `message` to the error stream. The caller ends the block.
-    fn abort(&mut self, message: &str) -> Result<(), CodegenError> {
+    /// Starts a panic, after writing `message` to the error stream. The caller leaves the function.
+    fn panic(&mut self, message: &str) -> Result<(), CodegenError> {
         let (i32, i64) = (self.context.i32_type(), self.context.i64_type());
         if !message.is_empty() {
             let write = self.external(
@@ -240,10 +271,45 @@ impl<'c> Unit<'c, '_> {
             let arguments = [i32.const_int(2, false).into(), text.into(), length.into()];
             self.builder.build_call(write, &arguments, "")?;
         }
-        let exit = self.external("exit", &[i32.into()], None)?;
-        let status = i32.const_int(PANIC_STATUS, false);
-        self.builder.build_call(exit, &[status.into()], "")?;
+        let start = self.start_panic()?;
+        self.builder.build_call(start, &[], "")?;
         Ok(())
+    }
+
+    /// Notes that the program is panicking, and aborts when it was already: a `drop` that ran because of a
+    /// panic panicked.
+    fn start_panic(&mut self) -> Result<FunctionValue<'c>, CodegenError> {
+        if let Some(function) = self.start_panic {
+            return Ok(function);
+        }
+        let i8 = self.context.i8_type();
+        let panicking = self.module.add_global(i8, None, "sol.panicking");
+        panicking.set_initializer(&i8.const_zero());
+        panicking.set_linkage(Linkage::Internal);
+        let r#type = self.context.void_type().fn_type(&[], false);
+        let function = self
+            .module
+            .add_function("sol.panic", r#type, Some(Linkage::Internal));
+        let abort = self.external("abort", &[], None)?;
+
+        let builder = self.context.create_builder();
+        let entry = self.context.append_basic_block(function, "entry");
+        let twice = self.context.append_basic_block(function, "twice");
+        let first = self.context.append_basic_block(function, "first");
+        builder.position_at_end(entry);
+        let already = builder
+            .build_load(i8, panicking.as_pointer_value(), "")?
+            .into_int_value();
+        let already = builder.build_int_compare(IntPredicate::NE, already, i8.const_zero(), "")?;
+        builder.build_conditional_branch(already, twice, first)?;
+        builder.position_at_end(twice);
+        builder.build_call(abort, &[], "")?;
+        builder.build_unreachable()?;
+        builder.position_at_end(first);
+        builder.build_store(panicking.as_pointer_value(), i8.const_int(1, false))?;
+        builder.build_return(None)?;
+        self.start_panic = Some(function);
+        Ok(function)
     }
 
     /// Where the bytes of `text` are, as a constant of the program.

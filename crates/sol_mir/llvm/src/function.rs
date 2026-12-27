@@ -1,4 +1,4 @@
-//! The body of one function: an LLVM block for each block of the MIR that can be reached without a panic.
+//! The body of one function: an LLVM block for each block of the MIR that can be reached, also by a panic.
 
 mod objects;
 mod parts;
@@ -8,10 +8,12 @@ use std::collections::{HashMap, HashSet};
 use inkwell::basic_block::BasicBlock;
 use inkwell::builder::Builder;
 use inkwell::types::{BasicMetadataTypeEnum, IntType};
-use inkwell::values::{BasicMetadataValueEnum, FunctionValue, IntValue, PointerValue};
+use inkwell::values::{
+    BasicMetadataValueEnum, CallSiteValue, FunctionValue, IntValue, PointerValue,
+};
 use mir::{
     AssertKind, BlockId, Body, Constant, ConstantKind, FunctionRef, LocalId, Operand, Place,
-    Rvalue, StatementKind, TerminatorKind,
+    Rvalue, StatementKind, TerminatorKind, Unwind,
 };
 use thir::{Shape, Shapes, Type, TypeId};
 use vocab::{InternalType, Literal, NumberValue, StringKind};
@@ -107,6 +109,19 @@ impl<'c> Writer<'_, 'c, '_> {
             let block = self.unit.context.append_basic_block(self.function, "");
             self.blocks.insert(id, block);
             let terminator = body.block(id).terminator.as_ref();
+            if let Some(
+                TerminatorKind::Assert {
+                    unwind: Unwind::Cleanup(cleanup),
+                    ..
+                }
+                | TerminatorKind::Call {
+                    unwind: Unwind::Cleanup(cleanup),
+                    ..
+                },
+            ) = terminator.map(|it| &it.kind)
+            {
+                pending.push(*cleanup);
+            }
             match terminator.map(|it| &it.kind) {
                 Some(TerminatorKind::Goto(target))
                 | Some(TerminatorKind::Assert { target, .. })
@@ -495,9 +510,15 @@ impl<'c> Writer<'_, 'c, '_> {
                 arguments,
                 destination,
                 target,
-                ..
+                unwind,
             } => {
-                self.call(function, arguments, destination)?;
+                // what `panic` of `std` ends in
+                let foreign = self.unit.program.program.foreign(function.function);
+                if foreign.is_some_and(|foreign| &*foreign.symbol == "solPanic") {
+                    self.unit.panic("")?;
+                    return self.unwind(*unwind);
+                }
+                self.call(function, arguments, destination, *unwind)?;
                 match target {
                     Some(target) => {
                         let target = self.target(*target)?;
@@ -513,7 +534,7 @@ impl<'c> Writer<'_, 'c, '_> {
                 expected,
                 kind,
                 target,
-                ..
+                unwind,
             } => {
                 let value = self.value(condition)?;
                 let wanted = value.get_type().const_int(u64::from(*expected), false);
@@ -529,18 +550,17 @@ impl<'c> Writer<'_, 'c, '_> {
                     .builder
                     .build_conditional_branch(holds, target, failed)?;
                 self.unit.builder.position_at_end(failed);
-                self.unit.abort(match kind {
+                self.unit.panic(match kind {
                     AssertKind::Overflow => "panic: arithmetic overflow\n",
                     AssertKind::DivideByZero => "panic: division by zero\n",
                     AssertKind::ShiftOverflow => "panic: shift overflow\n",
                 })?;
-                self.unit.builder.build_unreachable()?;
+                self.unwind(*unwind)?;
             }
-            TerminatorKind::Return => {
-                self.unit.builder.build_return(None)?;
-            }
-            // only the cleanup of a panic resumes, and nothing gets there
-            TerminatorKind::Resume | TerminatorKind::Unreachable => {
+            TerminatorKind::Return => self.leave(false)?,
+            // the end of the cleanup of a panic
+            TerminatorKind::Resume => self.leave(true)?,
+            TerminatorKind::Unreachable => {
                 self.unit.builder.build_unreachable()?;
             }
             // monomorphization made each of them a call
@@ -551,23 +571,57 @@ impl<'c> Writer<'_, 'c, '_> {
         Ok(())
     }
 
+    /// Returns from the function, which says whether that is for a panic.
+    fn leave(&mut self, panicking: bool) -> Result<(), CodegenError> {
+        let bool = self.unit.context.bool_type();
+        let panicking = bool.const_int(u64::from(panicking), false);
+        self.unit.builder.build_return(Some(&panicking))?;
+        Ok(())
+    }
+
+    /// Goes where a panic goes from here.
+    fn unwind(&mut self, unwind: Unwind) -> Result<(), CodegenError> {
+        match unwind {
+            Unwind::Continue => self.leave(true),
+            Unwind::Cleanup(block) => {
+                let block = self.target(block)?;
+                self.unit.builder.build_unconditional_branch(block)?;
+                Ok(())
+            }
+        }
+    }
+
+    /// Goes to `unwind` when the function of sol that was called is left for a panic, and goes on otherwise.
+    fn check(&mut self, call: CallSiteValue<'c>, unwind: Unwind) -> Result<(), CodegenError> {
+        let left = call
+            .try_as_basic_value()
+            .basic()
+            .ok_or(CodegenError::NotSupported("a call without a result"))?;
+        let panicked = self.unit.context.append_basic_block(self.function, "");
+        let returned = self.unit.context.append_basic_block(self.function, "");
+        self.unit
+            .builder
+            .build_conditional_branch(left.into_int_value(), panicked, returned)?;
+        self.unit.builder.position_at_end(panicked);
+        self.unwind(unwind)?;
+        self.unit.builder.position_at_end(returned);
+        Ok(())
+    }
+
     fn call(
         &mut self,
         function: &FunctionRef,
         arguments: &[Operand],
         destination: &Place,
+        unwind: Unwind,
     ) -> Result<(), CodegenError> {
         let program = self.unit.program.program;
         let (into, result) = self.place(destination)?;
         if program.is_virtual(function) {
-            return self.virtual_call(function, arguments, into, result);
+            return self.virtual_call(function, arguments, into, result, unwind);
         }
         let size = self.layout(result)?.size;
         if let Some(foreign) = program.foreign(function.function) {
-            // what `panic` of `std` ends in; the call never returns, so its block ends as one
-            if &*foreign.symbol == "solPanic" {
-                return self.unit.abort("");
-            }
             let mut types: Vec<BasicMetadataTypeEnum> = Vec::new();
             let mut values: Vec<BasicMetadataValueEnum> = Vec::new();
             for argument in arguments {
@@ -602,7 +656,8 @@ impl<'c> Writer<'_, 'c, '_> {
         for argument in arguments {
             values.push(self.argument(argument)?.into());
         }
-        self.unit.builder.build_call(callee, &values, "")?;
+        let call = self.unit.builder.build_call(callee, &values, "")?;
+        self.check(call, unwind)?;
         self.copy(into, returned, size)
     }
 

@@ -1,7 +1,7 @@
 //! Trait objects: making one, and calling a method through its table.
 
 use inkwell::values::{BasicMetadataValueEnum, PointerValue};
-use mir::{FunctionRef, Operand};
+use mir::{FunctionRef, Operand, Unwind};
 use thir::{Type, TypeId};
 
 use super::Writer;
@@ -42,6 +42,7 @@ impl<'c> Writer<'_, 'c, '_> {
         arguments: &[Operand],
         into: PointerValue<'c>,
         result: TypeId,
+        unwind: Unwind,
     ) -> Result<(), CodegenError> {
         let Some((object, others)) = arguments.split_first() else {
             return Err(CodegenError::NotSupported("a method of no object"));
@@ -64,13 +65,14 @@ impl<'c> Writer<'_, 'c, '_> {
         let entry = self.offset(table.into_pointer_value(), u64::from(slot) * 8)?;
         let method = self.unit.builder.build_load(pointer, entry, "")?;
         let parameters = vec![pointer.into(); values.len()];
-        let signature = self.unit.context.void_type().fn_type(&parameters, false);
-        self.unit.builder.build_indirect_call(
+        let signature = self.unit.context.bool_type().fn_type(&parameters, false);
+        let call = self.unit.builder.build_indirect_call(
             signature,
             method.into_pointer_value(),
             &values,
             "",
         )?;
+        self.check(call, unwind)?;
         let size = self.layout(result)?.size;
         self.copy(into, returned, size)
     }

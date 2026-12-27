@@ -1,5 +1,6 @@
 //! The LLVM backend (slice 5): a program runs as an executable and writes what the interpreter writes.
 
+use std::os::unix::process::ExitStatusExt;
 use std::path::PathBuf;
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -93,7 +94,10 @@ fn native(source: &str) -> Run {
         .output()
         .expect("the executable runs");
     let _ = std::fs::remove_dir_all(&directory);
-    Run::new(&run.stdout, &run.stderr, run.status.code())
+    // a process that a signal ends has the status a shell gives it, 134 for `abort`
+    let status = run.status.code();
+    let status = status.or_else(|| run.status.signal().map(|signal| 128 + signal));
+    Run::new(&run.stdout, &run.stderr, status)
 }
 
 /// What the interpreter does with `source`, as a process would show it.
@@ -603,5 +607,136 @@ fn what_is_not_built_is_an_error() {
     assert!(
         matches!(result, Some(Err(llvm::CodegenError::NotSupported(_)))),
         "{result:?}"
+    );
+}
+
+/// `Noisy` says when it is dropped.
+const NOISY: &str = "struct Noisy(id int)\nNoisy::impl Drop drop(&mut this) { println(this.id) }\nmake(id int) Noisy => Noisy(id: id)\ntake(value Noisy) {}\nboom(x u8) u8 => x + 1\n";
+
+/// `Bomb` panics when it is dropped.
+const BOMB: &str =
+    "struct Bomb(inside Noisy)\nBomb::impl Drop drop(&mut this) { _ := boom(255u8) }\n";
+
+/// `Fuse` says when it is dropped, and the one numbered 2 then panics.
+const FUSE: &str = "struct Fuse(id int)\nFuse::impl Drop drop(&mut this) {\n    println(this.id)\n    if this.id == 2 {\n        _ := boom(255u8)\n    }\n}\n";
+
+const OVERFLOWED: &str = "panic: arithmetic overflow\n";
+
+/// The executable drops in the order of the interpreter on its way out of a failed check, which says more
+/// than the interpreter does.
+#[track_caller]
+fn both_unwind(body: &str, drops: &[i64], errors: &str, status: i32) {
+    let source = format!("{NOISY}{body}");
+    let drops: String = drops.iter().map(|line| format!("{line}\n")).collect();
+    let (compiler, krate) = compiled(&source);
+    assert!(
+        compiler.faults().is_empty(),
+        "{:?}\n{source}",
+        compiler.faults()
+    );
+    let mut output = Vec::new();
+    let _ = compiler.run_main(krate, &mut output, &mut Vec::new());
+    assert_eq!(
+        String::from_utf8_lossy(&output),
+        drops,
+        "interpreted\n{source}"
+    );
+    let expected = Run::new(drops.as_bytes(), errors.as_bytes(), Some(status));
+    assert_eq!(native(&source), expected, "compiled\n{source}");
+}
+
+#[test]
+fn a_failed_check_drops_the_locals_of_every_call() {
+    both_unwind(
+        "f(p Noisy) {\n    c := make(3)\n    boom(255u8)\n    println(0)\n}\npub main() {\n    a := make(1)\n    b := make(2)\n    f(make(4))\n    println(0)\n}",
+        &[3, 4, 2, 1],
+        OVERFLOWED,
+        101,
+    );
+}
+
+#[test]
+fn what_is_not_declared_or_is_moved_is_not_dropped_twice() {
+    both_unwind(
+        "pub main() {\n    a := make(1)\n    boom(255u8)\n    b := make(2)\n}",
+        &[1],
+        OVERFLOWED,
+        101,
+    );
+    for flag in ["true", "false"] {
+        both_unwind(
+            &format!(
+                "f(c bool) {{\n    a := make(1)\n    if c {{\n        take(a)\n    }}\n    _ := boom(255u8)\n}}\npub main() {{\n    f({flag})\n}}"
+            ),
+            &[1],
+            OVERFLOWED,
+            101,
+        );
+    }
+}
+
+#[test]
+fn a_panic_of_std_and_an_index_past_the_end_drop_what_is_live() {
+    both_unwind(
+        "pub main() {\n    a := make(1)\n    panic(\"broken\")\n}",
+        &[1],
+        "broken\n",
+        101,
+    );
+    both_unwind(
+        "pub main() {\n    mut all := [dyn]Noisy.()\n    all.push(make(1))\n    all.push(make(2))\n    x := all[5].id\n}",
+        &[1, 2],
+        "index out of range\n",
+        101,
+    );
+}
+
+#[test]
+fn a_panic_leaves_a_call_through_an_object() {
+    both_unwind(
+        "trait Shape {\n    area(&this) int\n}\nstruct Bad(n u8)\nBad::impl Shape area(&this) int => int.(boom(this.n))\ndraw(shape &dyn Shape) int {\n    held := make(2)\n    shape.area()\n}\npub main() {\n    a := make(1)\n    println(draw(&Bad(n: 255u8)))\n}",
+        &[2, 1],
+        OVERFLOWED,
+        101,
+    );
+}
+
+#[test]
+fn a_panic_in_a_drop_drops_the_rest() {
+    both_unwind(
+        &format!(
+            "{BOMB}pub main() {{\n    a := make(1)\n    bomb := Bomb(inside: make(2))\n    println(0)\n}}"
+        ),
+        &[0, 2, 1],
+        OVERFLOWED,
+        101,
+    );
+    both_unwind(
+        &format!(
+            "{FUSE}struct Three(first Fuse, second Fuse, third Fuse)\npub main() {{\n    a := make(9)\n    three := Three(first: Fuse(id: 1), second: Fuse(id: 2), third: Fuse(id: 3))\n}}"
+        ),
+        &[1, 2, 3, 9],
+        OVERFLOWED,
+        101,
+    );
+    both_unwind(
+        &format!(
+            "{FUSE}pub main() {{\n    a := make(9)\n    mut all := [dyn]Fuse.()\n    all.push(Fuse(id: 1))\n    all.push(Fuse(id: 2))\n    all.push(Fuse(id: 3))\n}}"
+        ),
+        &[1, 2, 3, 9],
+        OVERFLOWED,
+        101,
+    );
+}
+
+#[test]
+fn a_panic_in_a_drop_while_unwinding_aborts() {
+    both_unwind(
+        &format!(
+            "{BOMB}pub main() {{\n    a := make(1)\n    bomb := Bomb(inside: make(2))\n    panic(\"first\")\n}}"
+        ),
+        &[],
+        &format!("first\n{OVERFLOWED}"),
+        134,
     );
 }
