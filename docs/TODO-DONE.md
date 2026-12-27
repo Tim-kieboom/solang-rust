@@ -5,6 +5,8 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 ## Implementation
 
 ### Slice 4: compile time
+- 2026-12-27 `6172f42` 6b, what needs no tuples or array literals: `get`, `field.ty`, `This.(variant)` and
+  `const match` on a type. The rest is step 6c in TODO.md.
 - 2026-12-27 `d500eb0` 5b. Templates: a function whose `const` statements go by a type parameter or `This` is
   checked per instance.
 - 2026-12-27 `b0b28f1` 6, first part: `X.type` on a known type, `name`, `isEnum`, `fields`, `variants` and
