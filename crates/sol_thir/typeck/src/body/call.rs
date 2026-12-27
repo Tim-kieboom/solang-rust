@@ -142,6 +142,12 @@ where
         if receiver == TypeId::ERROR {
             return self.unchecked_call(arguments, span);
         }
+        if name.as_str() == "lossy"
+            && let [value] = arguments
+            && self.is_integer(receiver)
+        {
+            return self.lossy_cast(receiver, value.value, span);
+        }
         match self.find_method(receiver, name, span) {
             Some(method) if self.checker.is_constant(method) => {
                 self.unsupported("calling a constant", span);
@@ -150,6 +156,25 @@ where
             Some(method) => self.function_call(method, Some(receiver), written, arguments, span),
             None => self.unchecked_call(arguments, span),
         }
+    }
+
+    /// `T.lossy(x)` between integers: the low bits are kept (GRAMMAR 5.15).
+    fn lossy_cast(&mut self, target: TypeId, value: hir::ExpressionId, span: Span) -> Typed {
+        let typed = self.expression(value);
+        let found = self.inference.decide(typed.1, &mut self.checker.thir);
+        if found != TypeId::ERROR && !self.is_integer(found) {
+            return self.not_yet("this cast", span);
+        }
+        let (operand, _) = self.operand(typed);
+        let result = self.inference.known(target);
+        self.node(ExpressionKind::Cast(operand), span, result)
+    }
+
+    fn is_integer(&self, r#type: TypeId) -> bool {
+        matches!(
+            self.checker.thir.types().get(r#type),
+            Type::Primitive(primitive) if crate::infer::is_integer(*primitive)
+        )
     }
 
     /// `Type.NAME`, an associated constant (GRAMMAR 5.13): it is read by running the function that gives it.
@@ -371,13 +396,20 @@ where
         self.finish_call(call, None, (&arguments, &values), span)
     }
 
-    /// `[dyn]T.()` as the call of `function` of `std` that gives it, for the `element` type `T`.
-    pub(super) fn empty_dyn_array(
+    /// A built-in of an array as the call of `function` of `std` for the `element` type `T`: `[dyn]T.()` and
+    /// `[]T.(list)`.
+    pub(super) fn array_call(
         &mut self,
         function: DefId,
         element: TypeId,
+        value: Option<(hir::ExpressionId, Typed)>,
         span: Span,
     ) -> Typed {
+        let arguments: Vec<_> = value
+            .map(|(value, _)| hir::Argument { name: None, value })
+            .into_iter()
+            .collect();
+        let values: Vec<_> = value.map(|(_, typed)| typed).into_iter().collect();
         let Some(signature) = self.signature(function, span) else {
             return self.error_node(span);
         };
@@ -387,7 +419,7 @@ where
             signature: &signature,
             parameters: vec![element],
         };
-        self.finish_call(call, None, (&[], &[]), span)
+        self.finish_call(call, None, (&arguments, &values), span)
     }
 
     /// Unifies the type a function is written on with the one it is called on.

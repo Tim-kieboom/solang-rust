@@ -49,6 +49,8 @@ pub struct LanguageItems {
     /// the struct that `[dyn]T` names, and the function that makes an empty one, `[dyn]T.()`
     pub dyn_array: Option<DefId>,
     pub empty_dyn_array: Option<DefId>,
+    /// what `[]T.(list)` calls
+    pub fixed_array: Option<DefId>,
     /// `Option`, which `?T` is
     pub option: Option<DefId>,
     /// `Res`

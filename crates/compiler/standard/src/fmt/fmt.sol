@@ -1,5 +1,7 @@
 // std.fmt (docs/PRELUDE.md 8): formatting into any `Sink`. A stub: `FormatSpec` and `Align` come when a mock needs them.
 
+import crate.panic.panic
+
 /// A formatting write failed and the `fmt` has to stop. It carries nothing: the sink keeps what went wrong.
 pub type FmtError := distinct none
 
@@ -58,7 +60,10 @@ pub trait Display {
     toString(&this) str => {
         mut builder := StringBuilder.()
         mut formatter := Formatter(sink: &mut builder)
-        this.fmt(formatter).Err{panic}
+        match this.fmt(&mut formatter) {
+            .Ok(_) => (),
+            .Err(_) => panic("a `Display` returned an error"),
+        }
         str.(builder)
     }
 }

@@ -4,7 +4,7 @@
 
 use std::collections::HashSet;
 
-use ast::Mutable;
+use ast::{ArrayKind, Mutable};
 use mir::{
     BlockId, Body, Constant, ConstantKind, FunctionRef, Local, MovedPart, MovedWhen, Operand,
     Owner, Place, Projection, Rvalue, Statement, StatementKind, Step, SwitchCase, Terminator,
@@ -203,7 +203,26 @@ impl Builder<'_> {
             at.switch(flag, bool, Literal::Bool(false), gone, there);
             at.block = there;
         }
-        if parts.is_empty() {
+        if parts.is_empty()
+            && self.drop_method(r#type).is_none()
+            && let Some(element) = self.fixed_element(at.index, r#type)
+            && let Some(holder) = self.fixed_array
+        {
+            // what it holds has the same bytes, and drops as the struct of `std` does
+            let arguments: Box<[TypeId]> = Box::new([element]);
+            self.nominal(holder, arguments.clone(), Some(at.index));
+            let held = self.program.types.intern(Type::Named {
+                def: holder,
+                arguments: Arr::from_vec(arguments.into_vec()),
+            });
+            let whole = at.local(held);
+            let value = Rvalue::Cast {
+                operand: Operand::Move(place),
+                r#type: held,
+            };
+            at.assign(whole.clone(), value);
+            self.drop_value(at, whole, held, &[]);
+        } else if parts.is_empty() {
             let reference = self.program.types.intern(Type::Reference {
                 mutable: Mutable::Mut,
                 inner: r#type,
@@ -342,6 +361,20 @@ impl Builder<'_> {
         at.unwind = outer;
     }
 
+    /// The element of the `[]T` that `r#type` is, or is `distinct` over.
+    fn fixed_element(&mut self, index: usize, r#type: TypeId) -> Option<TypeId> {
+        match *self.program.types.get(r#type) {
+            Type::Array {
+                kind: ArrayKind::NoLen,
+                element,
+            } => Some(element),
+            _ => match self.parts_of(index, r#type) {
+                Parts::Distinct(inner) => self.fixed_element(index, inner),
+                _ => None,
+            },
+        }
+    }
+
     fn glue_of(&self, r#type: TypeId) -> Option<FunctionRef> {
         // without `Drop` in `std` nothing needs dropping, so none is asked for
         self.drop_trait.map(|drop_trait| FunctionRef {
@@ -408,7 +441,7 @@ impl Builder<'_> {
         if !seen.insert(r#type) {
             return false;
         }
-        if self.drop_method(r#type).is_some() {
+        if self.drop_method(r#type).is_some() || self.fixed_element(index, r#type).is_some() {
             return true;
         }
         let parts: Vec<_> = match self.parts_of(index, r#type) {

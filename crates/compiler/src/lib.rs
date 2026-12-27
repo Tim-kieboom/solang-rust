@@ -238,6 +238,7 @@ impl Compiler {
             self.report_of(krate),
             self.pointer_types(),
             self.drop_trait(),
+            self.fixed_array_struct(),
         ) {
             Ok(program) => Some(program),
             Err(fault) => {
@@ -604,6 +605,16 @@ impl Compiler {
             .copied()
     }
 
+    /// `FixedArray` of `std`, which holds what a `[]T` does.
+    pub(crate) fn fixed_array_struct(&self) -> Option<collect::DefId> {
+        let standard = self.crates.by_name(standard::STANDARD_NAME)?;
+        let package = standard.package_by_names(&["collections"])?;
+        standard
+            .named(package, Namespace::Type, "FixedArray")
+            .first()
+            .copied()
+    }
+
     /// `Ptr` and `PtrMut` of `std`: the types that are addresses.
     pub(crate) fn pointer_types(&self) -> Vec<collect::DefId> {
         ["Ptr", "PtrMut"]
@@ -643,6 +654,7 @@ impl Compiler {
         let forget = function("mem", "forget");
         let const_panic = function("panic", "constPanic");
         let empty_dyn_array = function("collections", "emptyDynArray");
+        let fixed_array = function("collections", "fixedArray");
         let named_type = |folder: &str, name: &str| {
             let standard = standard?;
             let package = standard.package_by_names(&[folder])?;
@@ -687,6 +699,7 @@ impl Compiler {
             size_of,
             dyn_array,
             empty_dyn_array,
+            fixed_array,
             option,
             result,
             main: self.main_of(krate),

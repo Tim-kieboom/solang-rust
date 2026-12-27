@@ -1,7 +1,7 @@
 //! `T.(x)`: the lossless casts between numbers (GRAMMAR 5.15 and 5.21), and the two that give the pointer and
 //! the bytes of a `&str` (2.10 and 5.31).
 
-use ast::{ArrayKind, Mutable};
+use ast::{ArrayKind, Mutable, Safety};
 use collect::DefId;
 use thir::{ExpressionKind, Reflected, Type, TypeId};
 use utils::span::Span;
@@ -32,6 +32,9 @@ where
         }
         if let Some(result) = self.text_cast_result(target) {
             return self.text_cast(value, result, span);
+        }
+        if let Some(element) = self.fixed_element(target) {
+            return self.fixed_array(target, element, value, span);
         }
         let casts = self.checker.casts(target, 1);
         if let Some(base) = self.checker.base_of(target, span) {
@@ -66,6 +69,46 @@ where
         self.node(ExpressionKind::Cast(operand), span, result)
     }
 
+    /// The element of a `[]T`.
+    fn fixed_element(&self, target: TypeId) -> Option<TypeId> {
+        match *self.checker.thir.types().get(target) {
+            Type::Array {
+                kind: ArrayKind::NoLen,
+                element,
+            } => Some(element),
+            _ => None,
+        }
+    }
+
+    /// `[]T.(value)`: a growable array gives its memory to a fixed one (GRAMMAR 5.15). `std` also makes one
+    /// out of the struct that holds its parts.
+    fn fixed_array(
+        &mut self,
+        target: TypeId,
+        element: TypeId,
+        value: hir::ExpressionId,
+        span: Span,
+    ) -> Typed {
+        let typed = self.expression(value);
+        let found = self.inference.decide(typed.1, &mut self.checker.thir);
+        let dyn_array = self.checker.language.dyn_array;
+        let listed = match self.checker.thir.types().get(found) {
+            Type::Named { def, .. } => Some(*def) == dyn_array,
+            _ => false,
+        };
+        match self.checker.language.fixed_array {
+            Some(function) if listed => {
+                self.array_call(function, element, Some((value, typed)), span)
+            }
+            _ if self.in_standard() => {
+                let (operand, _) = self.operand(typed);
+                let result = self.inference.known(target);
+                self.node(ExpressionKind::Cast(operand), span, result)
+            }
+            _ => self.not_yet("this cast", span),
+        }
+    }
+
     /// `T.()`, which only `[dyn]T` has so far.
     pub(super) fn default_value(&mut self, written: &hir::Type, span: Span) -> Typed {
         let target = self.cast_target(written, 0, span);
@@ -79,7 +122,7 @@ where
             _ => None,
         };
         match (element, self.checker.language.empty_dyn_array) {
-            (Some(element), Some(empty)) => self.empty_dyn_array(empty, element, span),
+            (Some(element), Some(empty)) => self.array_call(empty, element, None, span),
             _ => self.not_yet("a default value", span),
         }
     }
@@ -164,21 +207,23 @@ where
     }
 
     /// Whether a cast of a value of `from` to `target` is the one a `distinct` type has to its base, by value or
-    /// from a shared reference.
+    /// from a reference. Writing through a `&mut` can break what the type promises, so that one takes `unsafe`.
     fn gives_base(&mut self, from: Variable, target: TypeId, span: Span) -> bool {
         let Some(from) = self.inference.known_type(from) else {
             return false;
         };
-        let shared = |types: &thir::TypeTable, r#type| match types.get(r#type) {
-            Type::Reference {
-                mutable: Mutable::Immut,
-                inner,
-            } => Some(*inner),
+        let reference = |types: &thir::TypeTable, r#type| match types.get(r#type) {
+            Type::Reference { mutable, inner } => Some((*mutable, *inner)),
             _ => None,
         };
         let types = self.checker.thir.types();
-        let (from, target) = match (shared(types, from), shared(types, target)) {
-            (Some(from), Some(target)) => (from, target),
+        let may_write = self.safety == Safety::Unsafe;
+        let (from, target) = match (reference(types, from), reference(types, target)) {
+            (Some((shared, from)), Some((to, target)))
+                if shared == to && (to == Mutable::Immut || may_write) =>
+            {
+                (from, target)
+            }
             _ => (from, target),
         };
         !self.hides_base(from) && self.checker.base_of(from, span) == Some(target)
@@ -323,6 +368,13 @@ where
         }
         // and the address back out of one
         if self.in_standard() && self.is_address_cast(from, to) {
+            return;
+        }
+        // every `char` is a `u32`
+        let types = self.checker.thir.types();
+        if matches!(types.get(from), Type::Primitive(InternalType::Char))
+            && matches!(types.get(to), Type::Primitive(InternalType::U32))
+        {
             return;
         }
         let (Some(source), Some(target)) = (self.numeric(from), self.numeric(to)) else {

@@ -36,6 +36,14 @@ where
         if matches!(self.thir.types().get(r#type), Type::Named { .. }) && self.has_drop(r#type) {
             return true;
         }
+        // a `[]T` owns its memory, whatever is in it
+        if let Type::Array {
+            kind: ArrayKind::NoLen,
+            ..
+        } = self.thir.types().get(r#type)
+        {
+            return true;
+        }
         let parts = match self.thir.types().get(r#type) {
             Type::Parameter { .. } | Type::Associated { .. } => return true,
             Type::Tuple(parts) => parts.iter().copied().collect(),

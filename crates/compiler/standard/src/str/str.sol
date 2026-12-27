@@ -1,6 +1,7 @@
 // std.str (docs/PRELUDE.md 8): text. A stub: the text helpers come when a mock needs them.
 
 import crate.iter.Len
+import crate.ptr.Ptr
 
 /// Owned UTF-8 text (GRAMMAR 3.3).
 pub type str := distinct []u8
@@ -17,6 +18,35 @@ StringBuilder::{
     pub This.() => This.([dyn]u8.())
     
     impl const Len len(&this) uint => <&[dyn]u8>.(this).len()
-    pub push(&mut this, ch char) => todo("utf8 push")
-    pub pushStr(&mut this, string &str) => for ch in string { this.push(ch) }
+    pub push(&mut this, ch char) {
+        code := u32.(ch)
+        mut bytes := unsafe { <&mut [dyn]u8>.(this) }
+        if code < 0x80 {
+            bytes.push(u8.lossy(code))
+        } else if code < 0x800 {
+            bytes.push(u8.lossy(0xC0 + code / 0x40))
+            bytes.push(u8.lossy(0x80 + code % 0x40))
+        } else if code < 0x10000 {
+            bytes.push(u8.lossy(0xE0 + code / 0x1000))
+            bytes.push(u8.lossy(0x80 + code / 0x40 % 0x40))
+            bytes.push(u8.lossy(0x80 + code % 0x40))
+        } else {
+            bytes.push(u8.lossy(0xF0 + code / 0x40000))
+            bytes.push(u8.lossy(0x80 + code / 0x1000 % 0x40))
+            bytes.push(u8.lossy(0x80 + code / 0x40 % 0x40))
+            bytes.push(u8.lossy(0x80 + code % 0x40))
+        }
+    }
+
+    /// The bytes of UTF-8 text are UTF-8 as they are.
+    pub pushStr(&mut this, string &str) {
+        source := Ptr<u8>.(string)
+        length := <&[..]u8>.(string).len()
+        mut bytes := unsafe { <&mut [dyn]u8>.(this) }
+        mut index := 0uint
+        for index < length {
+            bytes.push(unsafe { source.add(index).read() })
+            index += 1
+        }
+    }
 }

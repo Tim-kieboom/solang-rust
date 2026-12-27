@@ -160,7 +160,8 @@ pub struct Report {
 }
 
 /// The program that runs `entry`, a function without parameters of types. `crates` says where the definitions
-/// are, `pointers` are `Ptr` and `PtrMut` of `std`, and `drop_trait` is its `Drop`.
+/// are, `pointers` are `Ptr` and `PtrMut` of `std`, `drop_trait` is its `Drop`, and `fixed_array` the struct
+/// that holds what a `[]T` does.
 pub fn monomorphize(
     sources: &[Source<'_>],
     crates: &Crates,
@@ -168,11 +169,13 @@ pub fn monomorphize(
     report: Option<Report>,
     pointers: Vec<DefId>,
     drop_trait: Option<DefId>,
+    fixed_array: Option<DefId>,
 ) -> Result<Program, MonoFault> {
     let mut builder = Builder {
         sources,
         crates,
         drop_trait,
+        fixed_array,
         program: Program {
             missing: Vec::new(),
             entry: entry.clone(),
@@ -223,6 +226,7 @@ struct Builder<'a> {
     sources: &'a [Source<'a>],
     crates: &'a Crates,
     drop_trait: Option<DefId>,
+    fixed_array: Option<DefId>,
     program: Program,
     instances: Vec<Instance>,
     functions: HashSet<FunctionRef>,

@@ -790,9 +790,25 @@ impl<'a, 'o> Machine<'a, 'o> {
                     return self.load(pointer);
                 }
             }
+            // `&owned` of a `[]T` or of text refers to the elements: the reference is what the owner holds
+            let owner = self.slot(place)?;
+            if self.owns_elements(owner.r#type) && self.layout(owner.r#type)?.size == size * 2 {
+                return self.load(owner);
+            }
             return Err(RunError::NotSupported("a reference to a slice"));
         }
         Ok(encode_word(self.slot(place)?.address, size))
+    }
+
+    /// Whether `r#type` is `[]T` or `distinct` over one.
+    fn owns_elements(&self, r#type: TypeId) -> bool {
+        match self.program.program.types().get(r#type) {
+            Type::Array { kind, .. } => *kind == ArrayKind::NoLen,
+            _ => matches!(
+                self.shape(r#type),
+                Some(Shape::Distinct(inner)) if self.owns_elements(inner)
+            ),
+        }
     }
 
     /// The `dyn Trait` that the reference type `r#type` points at.

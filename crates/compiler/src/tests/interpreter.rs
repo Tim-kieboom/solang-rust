@@ -60,6 +60,7 @@ pub(super) fn run_f(
         None,
         compiler.pointer_types(),
         compiler.drop_trait(),
+        compiler.fixed_array_struct(),
     )
     .expect("monomorphized");
     let (layouts, faults) =

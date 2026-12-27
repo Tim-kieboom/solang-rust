@@ -345,6 +345,7 @@ impl Compiler {
             None,
             self.pointer_types(),
             self.drop_trait(),
+            self.fixed_array_struct(),
         )
         .map_err(|fault| Stopped::Fault(fault.into()))?;
         let (layouts, faults) =

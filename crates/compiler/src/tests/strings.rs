@@ -1,0 +1,58 @@
+//! Owned text and the fixed-length array it is made of (GRAMMAR 3.3): `prints` also sees that nothing leaks.
+
+use super::fault_explain::names_of;
+use super::printing::prints;
+
+#[test]
+fn a_growable_array_becomes_a_fixed_one() {
+    prints(
+        "pub main() {\n    mut list := [dyn]u8.()\n    list.push(1)\n    list.push(2)\n    owned := []u8.(list)\n    empty := []u8.([dyn]u8.())\n    println(1)\n}",
+        "1\n",
+    );
+}
+
+#[test]
+fn a_fixed_array_drops_its_elements() {
+    prints(
+        "struct Loud(n int)\nLoud::impl Drop {\n    drop(&mut this) { println(this.n) }\n}\npub main() {\n    mut list := [dyn]Loud.()\n    list.push(Loud(n: 1))\n    list.push(Loud(n: 2))\n    owned := []Loud.(list)\n    println(0)\n}",
+        "0\n1\n2\n",
+    );
+}
+
+#[test]
+fn text_is_built_and_borrowed() {
+    prints(
+        "show(text &str) { println(text) }\npub main() {\n    mut builder := StringBuilder.()\n    builder.pushStr(\"a long enough text to grow \")\n    builder.pushStr(\"twice\")\n    owned := str.(builder)\n    show(&owned)\n    println(owned.len())\n}",
+        "a long enough text to grow twice\n32\n",
+    );
+}
+
+#[test]
+fn a_character_is_pushed_as_utf8() {
+    prints(
+        "pub main() {\n    mut builder := StringBuilder.()\n    builder.push('a')\n    builder.push('é')\n    builder.push('€')\n    builder.push('😀')\n    println(builder.len())\n    owned := str.(builder)\n    println(&owned)\n}",
+        "10\naé€😀\n",
+    );
+}
+
+#[test]
+fn a_value_with_a_display_becomes_text() {
+    prints(
+        "struct P(x int)\nP::impl Display {\n    fmt(&this, f &mut Formatter&) Res<none, FmtError> {\n        f.write(\"P \")?\n        f.write(\"one\")\n    }\n}\npub main() {\n    text := P(x: 1).toString()\n    println(&text)\n}",
+        "P one\n",
+    );
+}
+
+#[test]
+fn a_character_is_a_u32_and_an_integer_is_cut_lossily() {
+    prints(
+        "pub main() {\n    println(u32.('a'))\n    println(u8.lossy(300u32))\n    println(u8.lossy(-1))\n}",
+        "97\n44\n255\n",
+    );
+}
+
+#[test]
+fn the_base_behind_a_mutable_reference_takes_unsafe() {
+    let source = "type B := distinct [dyn]u8\nf(b &mut B) { <&mut [dyn]u8>.(b).push(1) }";
+    assert_eq!(names_of(source), ["NotYetSupported"]);
+}
