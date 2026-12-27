@@ -53,6 +53,7 @@ where
         let key = ConstKey {
             body: self.source.id(),
             expression,
+            instance: self.checker.instance.clone(),
             substitutions: substitutions.into_iter().map(|(_, value)| value).collect(),
         };
         let context = Context {
@@ -303,7 +304,13 @@ where
         span: Span,
     ) -> Typed {
         let count = |checker: &mut Self, r#type| checker.members(r#type).len();
-        let values: Vec<Reflected> = match self.reflected(list) {
+        let listed = self.reflected(list);
+        if let Some(on) = listed
+            && let Some(said) = self.template(on, span)
+        {
+            return said;
+        }
+        let values: Vec<Reflected> = match listed {
             Some(Reflected::Fields(r#type)) => (0..count(self, r#type))
                 .map(|index| Reflected::Field(r#type, index))
                 .collect(),
@@ -393,7 +400,7 @@ where
         let source = self.source;
         match &source.expression(expression).kind {
             hir::ExpressionKind::TypeInfo(written) => {
-                let r#type = self.checker.lower_type(written, self.receiver);
+                let r#type = self.lowered(written);
                 Some(Reflected::Type(r#type))
             }
             hir::ExpressionKind::Path(path) if path.tail.is_empty() => {
@@ -416,7 +423,10 @@ where
                 let Some(Reflected::Type(r#type)) = self.reflected(*receiver) else {
                     return None;
                 };
+                let open = self.checker.mentions_parameter(r#type);
                 match (name.as_str(), self.shape(r#type)) {
+                    ("fields", _) if open => Some(Reflected::Fields(r#type)),
+                    ("variants", _) if open => Some(Reflected::Variants(r#type)),
                     ("fields", Shape::Struct) => Some(Reflected::Fields(r#type)),
                     ("variants", Shape::Enum) => Some(Reflected::Variants(r#type)),
                     _ => None,
@@ -478,8 +488,8 @@ where
             return Some(self.error_node(span));
         }
         self.checker.mentions_parameter(r#type).then(|| {
-            let what = "reflection on a type that depends on a type parameter";
-            self.not_yet(what, span)
+            self.checker.per_instance = true;
+            self.error_node(span)
         })
     }
 

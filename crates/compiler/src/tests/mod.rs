@@ -30,6 +30,7 @@ mod reflection;
 mod resolve;
 mod snapshot;
 mod standard;
+mod templates;
 mod temporary;
 
 pub(crate) use temporary::TemporaryCrate;

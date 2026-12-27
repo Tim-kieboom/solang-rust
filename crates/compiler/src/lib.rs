@@ -54,6 +54,9 @@ pub struct Compiler {
     data: VecMap<CrateId, CrateData>,
 }
 
+/// A template and the types of its crate it is wanted for.
+type Wanted = (collect::DefId, Box<[thir::TypeId]>);
+
 /// A monomorphized program and the layouts of its types.
 #[derive(Debug)]
 struct Concrete {
@@ -217,8 +220,8 @@ impl Compiler {
         })
     }
 
-    /// The program that `main` of `krate` reaches, with the layouts of its types. `None` without a `main`.
-    fn monomorphize(&mut self, krate: CrateId) -> Option<Concrete> {
+    /// What `main` of `krate` reaches among the bodies that are typed.
+    fn reached_program(&mut self, krate: CrateId) -> Option<mono::Program> {
         let main = self.main_of(krate)?;
         let sources = self
             .data
@@ -228,7 +231,7 @@ impl Compiler {
                 thir: data.thir(),
             })
             .collect::<Vec<_>>();
-        let program = match mono::monomorphize(
+        match mono::monomorphize(
             &sources,
             &self.crates,
             mir::FunctionRef::plain(main),
@@ -236,9 +239,93 @@ impl Compiler {
             self.pointer_types(),
             self.drop_trait(),
         ) {
-            Ok(program) => program,
+            Ok(program) => Some(program),
             Err(fault) => {
                 self.faults.push(fault.into());
+                None
+            }
+        }
+    }
+
+    /// Types the instances of templates that `program` reaches and has no body for, and builds the MIR of
+    /// their crates again. `false` when one of them has a fault.
+    fn type_instances(&mut self, program: &mono::Program) -> bool {
+        let mut crates: Vec<_> = program
+            .missing()
+            .iter()
+            .map(|missing| missing.function.krate())
+            .collect();
+        crates.sort();
+        crates.dedup();
+        for krate in crates {
+            let Some(mut data) = self.data.remove(krate) else {
+                return false;
+            };
+            let typed = self.type_instances_of(krate, &mut data, program);
+            self.data.insert(krate, data);
+            if !typed {
+                return false;
+            }
+        }
+        true
+    }
+
+    fn type_instances_of(
+        &mut self,
+        krate: CrateId,
+        data: &mut CrateData,
+        program: &mono::Program,
+    ) -> bool {
+        let first = self.faults.len();
+        let errors = self.error_count();
+        let mut thir = data.thir.clone();
+        let wanted: Vec<_> = program
+            .missing()
+            .iter()
+            .filter(|missing| missing.function.krate() == krate)
+            .map(|missing| {
+                let generics = missing
+                    .generics
+                    .iter()
+                    .map(|generic| thir.import(program.types(), *generic))
+                    .collect::<Box<[_]>>();
+                (missing, generics)
+            })
+            .collect();
+        // one that is typed and still missed would be asked for without end
+        let again = wanted.iter().any(|(missing, generics)| {
+            thir.instances()
+                .iter()
+                .any(|it| it.def == missing.function && it.arguments == *generics)
+        });
+        if again {
+            return false;
+        }
+        let thir = self.type_check_instances(krate, data, thir, &wanted);
+        if self.error_count() != errors {
+            return false;
+        }
+        let name = self
+            .crates
+            .get(krate)
+            .map(|map| map.crate_name().to_string());
+        let name = name.unwrap_or_default();
+        let items = per_body::Items::of(&data.hir);
+        let mir = self.build_mir(&name, &thir, &items, first);
+        data.layouts = self.lay_out(&thir, &mir);
+        data.mir = mir;
+        data.thir = thir;
+        self.error_count() == errors
+    }
+
+    /// The program that `main` of `krate` reaches, with the layouts of its types. `None` without a `main`.
+    fn monomorphize(&mut self, krate: CrateId) -> Option<Concrete> {
+        let program = loop {
+            let program = self.reached_program(krate)?;
+            if program.missing().is_empty() {
+                break program;
+            }
+            if !self.type_instances(&program) {
                 return None;
             }
         };
@@ -323,35 +410,7 @@ impl Compiler {
         if name != standard::STANDARD_NAME {
             self.check_main(krate, &thir, &parsed, readable);
         }
-        let (mut mir, faults) = builder::lower_crate(&thir);
-        // a body with a fault of an earlier stage may stop the builder too: that is no second fault
-        if name != standard::STANDARD_NAME {
-            let faults = faults.into_iter().map(CompileFault::from);
-            let faults = items.untouched(faults, &self.faults[first..]);
-            self.faults.extend(faults);
-        }
-        // nor is what such a body does with its values; those of `std` always show
-        let type_name = |r#type| {
-            let mut writer = utils::visualize::Writer::new();
-            thir::visualize::write_type(&mut writer, mir.types(), &self.crates, r#type);
-            writer.finish()
-        };
-        let moves = borrowck::check_crate(&mir, &type_name);
-        self.add_checked(name, &items, first, moves);
-        borrowck::elaborate_drops(&mut mir);
-        // the signatures of this crate, then of those that were compiled before it
-        let signature_of = |def| {
-            let others = self.data.values().map(CrateData::thir);
-            std::iter::once(&thir)
-                .chain(others)
-                .find_map(|thir| match thir.item(def) {
-                    Some(thir::Item::Function(signature)) => Some(signature),
-                    _ => None,
-                })
-        };
-        // a value that was used after it was moved is no second fault
-        let borrows = borrowck::check_borrows(&mir, &thir, &signature_of);
-        self.add_checked(name, &items, first, borrows);
+        let mir = self.build_mir(name, &thir, &items, first);
         let layouts = self.lay_out(&thir, &mir);
         if name == standard::STANDARD_NAME {
             self.hide_what_is_not_built(reported);
@@ -390,6 +449,46 @@ impl Compiler {
             }
         }
         Ok(krate)
+    }
+
+    /// The MIR of `thir`, checked for moves and borrows, with its drops written out.
+    fn build_mir(
+        &mut self,
+        name: &str,
+        thir: &thir::Thir,
+        items: &per_body::Items,
+        first: usize,
+    ) -> mir::Mir {
+        let (mut mir, faults) = builder::lower_crate(thir);
+        // a body with a fault of an earlier stage may stop the builder too: that is no second fault
+        if name != standard::STANDARD_NAME {
+            let faults = faults.into_iter().map(CompileFault::from);
+            let faults = items.untouched(faults, &self.faults[first..]);
+            self.faults.extend(faults);
+        }
+        // nor is what such a body does with its values; those of `std` always show
+        let type_name = |r#type| {
+            let mut writer = utils::visualize::Writer::new();
+            thir::visualize::write_type(&mut writer, mir.types(), &self.crates, r#type);
+            writer.finish()
+        };
+        let moves = borrowck::check_crate(&mir, &type_name);
+        self.add_checked(name, items, first, moves);
+        borrowck::elaborate_drops(&mut mir);
+        // the signatures of this crate, then of those that were compiled before it
+        let signature_of = |def| {
+            let others = self.data.values().map(CrateData::thir);
+            std::iter::once(thir)
+                .chain(others)
+                .find_map(|thir| match thir.item(def) {
+                    Some(thir::Item::Function(signature)) => Some(signature),
+                    _ => None,
+                })
+        };
+        // a value that was used after it was moved is no second fault
+        let borrows = borrowck::check_borrows(&mir, thir, &signature_of);
+        self.add_checked(name, items, first, borrows);
+        mir
     }
 
     /// Keeps the faults of a check of the bodies of the crate called `name`, whose own start at `first`.
@@ -514,7 +613,14 @@ impl Compiler {
     }
 
     /// Types a lowered crate. `std` and the crate itself are all it can see so far.
-    fn type_check(&mut self, krate: CrateId, hir: &hir::Hir, attached: &Attached) -> thir::Thir {
+    /// Types the items of `krate`, or with `instances` adds instances of its templates to a THIR of it.
+    fn type_check(
+        &mut self,
+        krate: CrateId,
+        hir: &hir::Hir,
+        attached: &Attached,
+        instances: Option<(thir::Thir, &[Wanted])>,
+    ) -> thir::Thir {
         let standard = self.crates.by_name(standard::STANDARD_NAME);
         let str = standard.and_then(|standard| {
             let package = standard.package_by_names(&["str"])?;
@@ -572,36 +678,44 @@ impl Compiler {
                 .chain([attached])
                 .collect(),
         };
-        let (thir, faults) = typeck::check_crate(
-            krate,
-            self.target,
-            LanguageItems {
-                str,
-                ptr,
-                ptr_mut,
-                size_of,
-                dyn_array,
-                empty_dyn_array,
-                option,
-                result,
-                main: self.main_of(krate),
-                auto_copy,
-                drop,
-                forget,
-                display,
-                const_panic,
-                c_types,
-            },
-            program,
-            |asked| {
-                if asked == krate {
-                    Some(hir)
-                } else {
-                    self.data.get(asked).map(CrateData::hir)
-                }
-            },
-            &self.values,
-        );
+        let language = LanguageItems {
+            str,
+            ptr,
+            ptr_mut,
+            size_of,
+            dyn_array,
+            empty_dyn_array,
+            option,
+            result,
+            main: self.main_of(krate),
+            auto_copy,
+            drop,
+            forget,
+            display,
+            const_panic,
+            c_types,
+        };
+        let hir_of = |asked| {
+            if asked == krate {
+                Some(hir)
+            } else {
+                self.data.get(asked).map(CrateData::hir)
+            }
+        };
+        let (thir, faults) = match instances {
+            None => {
+                typeck::check_crate(krate, self.target, language, program, hir_of, &self.values)
+            }
+            Some((thir, wanted)) => typeck::check_instances(
+                thir,
+                self.target,
+                language,
+                program,
+                hir_of,
+                &self.values,
+                wanted,
+            ),
+        };
         self.faults
             .extend(faults.into_iter().map(CompileFault::from));
         thir

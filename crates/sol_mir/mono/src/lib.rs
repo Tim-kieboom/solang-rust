@@ -50,6 +50,7 @@ pub struct VTable {
 /// A program without type parameters.
 #[derive(Debug, Clone)]
 pub struct Program {
+    missing: Vec<Missing>,
     entry: FunctionRef,
     /// what takes the result of an entry that returns a `Res`
     report: Option<FunctionRef>,
@@ -67,6 +68,12 @@ pub struct Program {
 
 impl Program {
     /// The function the program was made from.
+    /// The instances of templates that the program reaches and that are not typed yet: a program with any of
+    /// them cannot run.
+    pub fn missing(&self) -> &[Missing] {
+        &self.missing
+    }
+
     pub fn entry(&self) -> &FunctionRef {
         &self.entry
     }
@@ -131,6 +138,18 @@ impl Shapes for Program {
     }
 }
 
+/// A template with type arguments that no body was typed for.
+#[derive(Debug, Clone)]
+pub struct Missing {
+    pub function: DefId,
+    /// types of the program's table
+    pub generics: Box<[TypeId]>,
+    /// where it is first used
+    pub span: Span,
+    /// `size<u8>`
+    pub name: String,
+}
+
 /// What prints the `Err` of a `main`: `function<E>`, where `error` is the `E` that the `main` of `krate`
 /// returns.
 #[derive(Debug, Clone, Copy)]
@@ -155,6 +174,7 @@ pub fn monomorphize(
         crates,
         drop_trait,
         program: Program {
+            missing: Vec::new(),
             entry: entry.clone(),
             report: None,
             types: TypeTable::new(),
@@ -315,6 +335,14 @@ impl<'a> Builder<'a> {
             Some(position) => source.mir.default_value(function.function, position),
             None => source.mir.body(function.function),
         };
+        let is_template = function.default.is_none() && source.thir.is_template(function.function);
+        let body = match is_template {
+            true => match self.instance(source, &function, index) {
+                Some(body) => Some(body),
+                None => return,
+            },
+            false => body,
+        };
         let mut body = match body.cloned() {
             Some(mut body) => {
                 let table = source.mir.types();
@@ -347,6 +375,36 @@ impl<'a> Builder<'a> {
         }
         self.drops(&mut body, index);
         self.program.bodies.insert(function, body);
+    }
+
+    /// The body of a template that was typed for the type arguments of `function`. When there is none, that
+    /// is noted.
+    fn instance(
+        &mut self,
+        source: Source<'a>,
+        function: &FunctionRef,
+        index: usize,
+    ) -> Option<&'a Body> {
+        for (def, arguments, body) in source.mir.instances() {
+            if def != function.function || arguments.len() != function.generics.len() {
+                continue;
+            }
+            let table = source.mir.types();
+            let arguments: Vec<_> = arguments
+                .iter()
+                .map(|argument| self.translate(table, *argument, &[], Some(index)))
+                .collect();
+            if arguments[..] == function.generics[..] {
+                return Some(body);
+            }
+        }
+        self.program.missing.push(Missing {
+            function: function.function,
+            generics: function.generics.clone(),
+            span: self.instances[index].span,
+            name: self.name(function),
+        });
+        None
     }
 
     /// The body of a method of a trait for a reference, which no impl is written for: it calls the method on what

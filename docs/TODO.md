@@ -248,19 +248,21 @@ and an array length may be any `const` expression, and `const if` does not parse
 - What step 4 left: a constant that depends on `This` (a default of a trait, one of a generic impl) is not checked when
   it is compiled, only when it runs; `ZeroLimit` is for a name of a constant, not for `N - N` or `T.N`; a method block
   takes no constants (see the design questions); `int.MAX` and `int.MIN` of `std` are worked out at every use.
-- [ ] **5b. Templates:** a function whose `const if`, `const for` or `const match` goes by a type parameter or `This` is
-  checked per instance (pipeline plan, "Comptime versus generic checking"), with `ComputedTypeInSignature` and
-  `InstantiationTooDeep`. Today it is `NotYetSupported`. Best with or after step 6, which gives `X.type` to go by.
 - What step 5 left: a `const for` goes over a range only, of at most 1024 rounds, and there is no `const for` in the
   arms of a `match`; a `const match` has no guard and matches numbers, `bool`, `char` and text only; a `const { }` takes
   its type from what is in it, not from what is expected of it (`x u8 := const { 5 }` is `MismatchedTypes`); a crate
   is typed again for every level of values that need each other.
+- What step 5b left: a template is checked when `main` reaches it, so a library or a program with other faults does not
+  check it; a template that is run at compile time (by a constant, an array length or a `const` statement) is
+  `NotYetSupported`; an instance borrows by the signature of the template; `T.CONST` in an instance is still the
+  constant of the parameter; `ComputedTypeInSignature` comes with computed types (6b); each new level of instances types
+  and builds the crate again.
 - [ ] **6b. The rest of reflection:** type values (`field.ty`, `type` as a type) and computed types (`tupleOf`, ..; these need
   tuples and array literals), `get(value, field)`, `construct`, `This.(variant)`, `attrs`, payloads and values of variants,
   `fieldNames`/`variantNames`, `const match` on a `TypeInfo`, `const for` in the arms of a `match`, `List<int>.type`, and
   `RuntimeTypeInfo` handles so that an info can be passed to a `const` function (pipeline plan).
 - What step 6 left: typeck resolves `.type`, `name()`, `isEnum()`, `fields()`, `variants()` and `.name` itself, on a type
-  that is known where it is written; on a type parameter it is `NotYetSupported` (step 5b). `==` on `&str` is not built,
+  that is known where it is written or, in a template, in its instance. `==` on `&str` is not built,
   so a `const if` cannot pick a field by name yet.
 - [ ] **7. Implicit traits (O154):** `#[implicit]` in the parser, `#[implicit(distinct)]`, `#![implicit(none)]`, `#[debug(..)]`,
   `ImplicitOutsideStd`, `UnknownImplicitArgument`, `UnusedDebugAttribute`.

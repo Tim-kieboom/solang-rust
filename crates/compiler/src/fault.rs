@@ -129,6 +129,13 @@ pub enum CompileFault {
 }
 
 impl CompileFault {
+    /// Marks where the template whose instance has this type fault is used.
+    pub(crate) fn used_at(&mut self, span: Span, note: &str) {
+        if let Self::Type(fault) = self {
+            *fault = fault.clone().with_label(span, note);
+        }
+    }
+
     pub fn mode(&self) -> FaultMode {
         match self {
             Self::Driver(fault) => fault.mode,

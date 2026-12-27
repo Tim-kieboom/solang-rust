@@ -88,14 +88,6 @@ fn what_is_known_only_when_it_runs_is_not_a_compile_time_value() {
 }
 
 #[test]
-fn a_const_statement_on_a_type_parameter_is_not_built() {
-    gives(
-        "import std.mem.sizeOf\nf<T>() { const if sizeOf<T>() > 4 {} }",
-        &["NotYetSupported"],
-    );
-}
-
-#[test]
 fn const_panic_stops_the_compilation_where_it_is_kept() {
     gives("f() { constPanic(\"no\") }", &["ConstPanic"]);
     gives("f() { const if false { constPanic(\"no\") } }", &[]);

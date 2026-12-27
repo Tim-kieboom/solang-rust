@@ -148,11 +148,91 @@ where
             expected: Some(signature.return_type),
             safety: signature.safety,
         };
+        let reported = self.faults.len();
+        let outer = std::mem::take(&mut self.per_instance);
         let (body, _) = self.check_body(source, context);
+        if std::mem::replace(&mut self.per_instance, outer) {
+            // what is wrong with it shows in its instances
+            self.faults.truncate(reported);
+            self.thir.insert_template(def);
+            return;
+        }
         if self.is_const_function(def) || self.is_constant(def) {
             self.check_const_calls(&body);
         }
         self.thir.insert_body(def, body);
+    }
+
+    /// The body of the template `def` with `arguments` as its type parameters.
+    pub(crate) fn instance_body(&mut self, def: DefId, arguments: &[TypeId]) {
+        let Some(item) = self.item_of(def) else {
+            return;
+        };
+        let ItemKind::Function(function) = &item.kind else {
+            return;
+        };
+        // what is wrong with the signature was said when the crate was typed
+        let reported = self.faults.len();
+        let Some(signature) = self.signature_of(def) else {
+            return;
+        };
+        self.faults.truncate(reported);
+        let Some(source) = function.body.and_then(|body| self.body_of(body)) else {
+            return;
+        };
+        let parameters = signature
+            .parameters
+            .iter()
+            .map(|parameter| self.substitute(parameter.r#type, arguments))
+            .collect();
+        let receiver = signature
+            .receiver
+            .map(|receiver| self.substitute(receiver, arguments));
+        let this = signature.this.clone().map(|mut this| {
+            this.r#type = self.substitute(this.r#type, arguments);
+            this
+        });
+        let return_type = self.substitute(signature.return_type, arguments);
+        let typed_this = this.clone();
+        let context = Context {
+            def,
+            receiver,
+            this,
+            parameters,
+            lifetimes: self.body_lifetimes(def),
+            expected: Some(return_type),
+            safety: signature.safety,
+        };
+        let scope = self.scope_of(def, &function.generics);
+        self.instance = arguments.to_vec();
+        let (body, _) = self.with_parameters(scope, |checker| checker.check_body(source, context));
+        self.instance = Vec::new();
+        if self.is_const_function(def) || self.is_constant(def) {
+            self.check_const_calls(&body);
+        }
+        let parameters = signature
+            .parameters
+            .iter()
+            .map(|parameter| thir::Parameter {
+                r#type: self.substitute(parameter.r#type, arguments),
+                ..parameter.clone()
+            })
+            .collect::<Vec<_>>();
+        let signature = thir::Signature {
+            generics: Default::default(),
+            bounds: Arr::new(),
+            receiver,
+            this: typed_this,
+            parameters: Arr::from_vec(parameters),
+            return_type,
+            ..signature
+        };
+        self.thir.insert_instance(thir::Instance {
+            def,
+            arguments: arguments.into(),
+            signature,
+            body,
+        });
     }
 
     /// The default values of the parameters of a function or the fields of a struct, each with the type of
@@ -293,6 +373,7 @@ where
             let key = ConstKey {
                 body: length,
                 expression: source.value(),
+                instance: self.instance.clone(),
                 substitutions: Vec::new(),
             };
             let context = Context {
@@ -314,6 +395,7 @@ where
         let key = ConstKey {
             body: length,
             expression: source.value(),
+            instance: self.instance.clone(),
             substitutions: Vec::new(),
         };
         match self.values.get(&key) {
@@ -337,12 +419,14 @@ where
         // none while it is typed, so that what needs it again ends here
         self.typed_queries.insert(key.clone(), None);
         let reported = self.faults.len();
+        let outer = std::mem::take(&mut self.per_instance);
         let (body, r#type) =
             self.check_expression(source, key.expression, context, Some(constants));
         self.check_const_calls(&body);
-        if self.depends_on_parameter(&body) {
-            let what = "a `const` statement that depends on a type parameter";
-            self.unsupported::<()>(what, source.expression(key.expression).span);
+        let dependent = self.per_instance || self.depends_on_parameter(&body);
+        self.per_instance = outer || dependent;
+        if dependent {
+            return None;
         }
         // what names nothing was said by the stage before this one
         let unknown = body
@@ -360,6 +444,12 @@ where
 
     fn depends_on_parameter(&self, body: &thir::Body) -> bool {
         body.expressions().any(|expression| {
+            // `sizeOf<T>()` holds its type and has another of its own
+            if let ExpressionKind::SizeOf(of) = expression.kind
+                && self.mentions_parameter(of)
+            {
+                return true;
+            }
             let generics = match &expression.kind {
                 ExpressionKind::Call { generics, .. } => Some(generics),
                 _ => None,

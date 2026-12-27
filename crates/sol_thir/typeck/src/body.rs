@@ -195,10 +195,21 @@ impl<'a, F> BodyChecker<'_, 'a, F>
 where
     F: Fn(ast::CrateId) -> Option<&'a hir::Hir>,
 {
+    /// The type `written` stands for here: in an instance of a template its type parameters are what the
+    /// instance is for.
+    fn lowered(&mut self, written: &hir::Type) -> TypeId {
+        let r#type = self.checker.lower_type(written, self.receiver);
+        if self.checker.instance.is_empty() {
+            return r#type;
+        }
+        let instance = self.checker.instance.clone();
+        self.checker.substitute(r#type, &instance)
+    }
+
     /// The type written in the body, which introduces no lifetime.
     fn written_type(&mut self, written: &hir::Type) -> TypeId {
         self.checker.undeclared_in_body(written, &self.lifetimes);
-        self.checker.lower_type(written, self.receiver)
+        self.lowered(written)
     }
 
     /// Records which of the types of the body are moved, and what dropping them takes. A `&mut` is lent again
@@ -854,7 +865,7 @@ where
             Some(ConstLocal::Written(value, written)) => {
                 let typed = self.expression(value);
                 if let Some(written) = written {
-                    let r#type = self.checker.lower_type(&written, self.receiver);
+                    let r#type = self.lowered(&written);
                     let expected = self.inference.known(r#type);
                     self.coerce(typed.1, expected, Asker::Nothing, span);
                 }

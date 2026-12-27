@@ -46,6 +46,19 @@ pub fn lower_crate(thir: &Thir) -> (Mir, Vec<BuildFault>) {
             }
         }
     }
+    for instance in thir.instances() {
+        match body::lower(thir, &mut mir, &instance.signature, &instance.body) {
+            Ok(Some(body)) => {
+                mir.insert_instance(instance.def, instance.arguments.clone(), body);
+            }
+            Ok(None) => (),
+            Err(span) => {
+                let what = "this function body".into();
+                let kind = BuildFaultKind::NotYetSupported { what };
+                faults.push(BuildFault::new_error(kind, span));
+            }
+        }
+    }
     // what cannot be lowered of a default is reported where a call writes it out
     for (def, position, source) in thir.defaults() {
         let Some(of_default) = default_signature(thir, def, position) else {

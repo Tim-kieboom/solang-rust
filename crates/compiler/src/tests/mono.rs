@@ -6,7 +6,7 @@ use mono::MonoFaultTag;
 
 use crate::{CompileFault, Compiler, MemoryFileSystem, Mode};
 
-fn faults(source: &str) -> Vec<String> {
+pub(super) fn faults(source: &str) -> Vec<String> {
     let mut file_system = MemoryFileSystem::new();
     file_system.file(super::root_file(source), source);
     let mut compiler = Compiler::new(Mode::Normal);

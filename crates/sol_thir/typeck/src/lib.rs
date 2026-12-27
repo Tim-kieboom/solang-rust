@@ -105,27 +105,7 @@ pub fn check_crate<'a>(
     // the order of the faults must not depend on a hash map
     checked.sort_by_key(|item| item.def);
 
-    let mut checker = Checker {
-        hir_of,
-        target,
-        language,
-        program,
-        thir,
-        signatures: HashMap::new(),
-        global_types: HashMap::new(),
-        values,
-        typed_queries: HashMap::new(),
-        typing: Vec::new(),
-        cycles: Vec::new(),
-        structures: HashMap::new(),
-        enumerations: HashMap::new(),
-        aliases: HashMap::new(),
-        scope: Vec::new(),
-        bounds: Arr::new(),
-        normalizing: 0,
-        operators: None,
-        faults: Vec::new(),
-    };
+    let mut checker = Checker::new(hir_of, target, language, program, thir, values);
     for item in checked {
         if let Some(typed) = checker.item_type(item) {
             checker.thir.insert(item.def, typed);
@@ -135,6 +115,25 @@ pub fn check_crate<'a>(
     checker.lifetime_syntax(hir);
     checker.operator_bindings();
     checker.main_result();
+    checker.record_foreign_shapes();
+    (checker.thir, checker.faults)
+}
+
+/// Checks the instances of templates of the crate whose THIR `thir` is, each for its type arguments, which
+/// are types of that THIR, and adds them to it.
+pub fn check_instances<'a>(
+    thir: Thir,
+    target: Target,
+    language: LanguageItems,
+    program: Program<'a>,
+    hir_of: impl Fn(CrateId) -> Option<&'a Hir>,
+    values: &'a ConstValues,
+    wanted: &[(DefId, Box<[TypeId]>)],
+) -> (Thir, Vec<TypeFault>) {
+    let mut checker = Checker::new(hir_of, target, language, program, thir, values);
+    for (def, arguments) in wanted {
+        checker.instance_body(*def, arguments);
+    }
     checker.record_foreign_shapes();
     (checker.thir, checker.faults)
 }
@@ -171,6 +170,10 @@ where
     normalizing: usize,
     /// the method each operator calls, read from `std` when one is first asked for
     operators: Option<HashMap<String, DefId>>,
+    /// the type arguments of the instance of a template whose body is typed; empty for any other body
+    instance: Vec<TypeId>,
+    /// set by what can only be typed for each instance: the body that is typed is that of a template
+    per_instance: bool,
     faults: Vec<TypeFault>,
 }
 
@@ -178,6 +181,39 @@ impl<'a, F> Checker<'a, F>
 where
     F: Fn(CrateId) -> Option<&'a Hir>,
 {
+    fn new(
+        hir_of: F,
+        target: Target,
+        language: LanguageItems,
+        program: Program<'a>,
+        thir: Thir,
+        values: &'a ConstValues,
+    ) -> Self {
+        Self {
+            hir_of,
+            target,
+            language,
+            program,
+            thir,
+            signatures: HashMap::new(),
+            global_types: HashMap::new(),
+            values,
+            typed_queries: HashMap::new(),
+            typing: Vec::new(),
+            cycles: Vec::new(),
+            structures: HashMap::new(),
+            enumerations: HashMap::new(),
+            aliases: HashMap::new(),
+            scope: Vec::new(),
+            bounds: Arr::new(),
+            normalizing: 0,
+            operators: None,
+            instance: Vec::new(),
+            per_instance: false,
+            faults: Vec::new(),
+        }
+    }
+
     /// The HIR of a definition of any crate.
     fn item_of(&self, def: DefId) -> Option<&'a Item> {
         (self.hir_of)(def.krate())?.item(def)

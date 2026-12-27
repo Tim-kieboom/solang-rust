@@ -18,6 +18,8 @@ pub struct Mir {
     krate: CrateId,
     types: TypeTable,
     bodies: BTreeMap<DefId, Body>,
+    /// the bodies of the instances of templates, with the type arguments of each
+    instances: Vec<(DefId, Box<[TypeId]>, Body)>,
     /// the default values as bodies of their own, by the function and the position of the parameter, for a
     /// call that cannot have them written out in place
     defaults: BTreeMap<(DefId, usize), Body>,
@@ -30,6 +32,7 @@ impl Mir {
             krate,
             types,
             bodies: BTreeMap::new(),
+            instances: Vec::new(),
             defaults: BTreeMap::new(),
         }
     }
@@ -45,6 +48,16 @@ impl Mir {
     /// The id of `r#type`, also for a type that only the MIR needs.
     pub fn intern(&mut self, r#type: Type) -> TypeId {
         self.types.intern(r#type)
+    }
+
+    pub fn insert_instance(&mut self, def: DefId, arguments: Box<[TypeId]>, body: Body) {
+        self.instances.push((def, arguments, body));
+    }
+
+    pub fn instances(&self) -> impl Iterator<Item = (DefId, &[TypeId], &Body)> {
+        self.instances
+            .iter()
+            .map(|(def, arguments, body)| (*def, &**arguments, body))
     }
 
     pub fn insert_body(&mut self, def: DefId, body: Body) {
@@ -64,12 +77,19 @@ impl Mir {
     }
 
     pub fn bodies(&self) -> impl Iterator<Item = (DefId, &Body)> {
-        self.bodies.iter().map(|(def, body)| (*def, body))
+        let instances = self.instances.iter().map(|(def, _, body)| (*def, body));
+        self.bodies
+            .iter()
+            .map(|(def, body)| (*def, body))
+            .chain(instances)
     }
 
     /// Every body, those of the default values too.
     pub fn all_bodies_mut(&mut self) -> impl Iterator<Item = &mut Body> {
-        self.bodies.values_mut().chain(self.defaults.values_mut())
+        self.bodies
+            .values_mut()
+            .chain(self.instances.iter_mut().map(|(_, _, body)| body))
+            .chain(self.defaults.values_mut())
     }
 
     /// The default values that have bodies of their own.

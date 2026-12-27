@@ -24,7 +24,7 @@ use vocab::{InternalType, Literal, LiteralString, NumberValue, SuffixedNumber};
 
 pub use fault::{ConstFault, ConstFaultKind, ConstFaultTag};
 
-use crate::{CompileFault, Compiler, ParsedCrate};
+use crate::{CompileFault, Compiler, CrateData, ParsedCrate};
 
 /// The steps a constant may take when its file says nothing (GRAMMAR 5.29).
 const FUEL: u64 = 10_000_000;
@@ -55,7 +55,7 @@ impl Compiler {
         let mut said = Vec::new();
         loop {
             let before = self.faults.len();
-            let thir = self.type_check(krate, hir, attached);
+            let thir = self.type_check(krate, hir, attached, None);
             let pending: Vec<_> = thir
                 .queries()
                 .map(|(key, _)| key.clone())
@@ -82,6 +82,63 @@ impl Compiler {
             }
             self.values
                 .extend(pending.into_iter().map(|key| (key, None)));
+        }
+    }
+
+    /// Adds the instances `wanted` of templates of `krate` to `thir`, each fault with where the instance is
+    /// used. What they ask to have worked out is, as for the crate itself.
+    pub(crate) fn type_check_instances(
+        &mut self,
+        krate: CrateId,
+        data: &CrateData,
+        base: Thir,
+        wanted: &[(&mono::Missing, Box<[TypeId]>)],
+    ) -> Thir {
+        let mut said = Vec::new();
+        loop {
+            let before = self.faults.len();
+            let asked = base.queries().count();
+            let mut thir = base.clone();
+            for (missing, generics) in wanted {
+                let from = self.faults.len();
+                let one = [(missing.function, generics.clone())];
+                thir = self.type_check(krate, &data.hir, &data.attached, Some((thir, &one)));
+                let note = format!("`{}` is used here", missing.name);
+                for fault in &mut self.faults[from..] {
+                    fault.used_at(missing.span, &note);
+                }
+            }
+            let pending: Vec<_> = thir
+                .queries()
+                .skip(asked)
+                .map(|(key, _)| key.clone())
+                .filter(|key| !self.values.contains_key(key))
+                .collect();
+            if pending.is_empty() {
+                self.faults.append(&mut said);
+                // every copy of a template has the mistakes of what is written
+                let mut seen = HashSet::new();
+                let new = self.faults.split_off(before);
+                self.faults.extend(new.into_iter().filter(|fault| {
+                    seen.insert(format!("{:?} {}", fault.span(), fault.message()))
+                }));
+                return thir;
+            }
+            let of_pass = self.faults.split_off(before);
+            if self.evaluate_queries(&thir, &data.parsed, &data.hir, &mut said) == 0 {
+                // the crate was typed without these: none can be worked out
+                let faulty = of_pass.iter().any(|fault| fault.mode() == FaultMode::Error);
+                if !faulty
+                    && said.is_empty()
+                    && let Some(span) = pending.first().and_then(|key| span_of(&data.hir, key))
+                {
+                    let chain = "a compile-time value is needed to work it out".into();
+                    let kind = ConstFaultKind::ConstCycle { chain };
+                    said.push(ConstFault::new_error(kind, span).into());
+                }
+                self.values
+                    .extend(pending.into_iter().map(|key| (key, None)));
+            }
         }
     }
 

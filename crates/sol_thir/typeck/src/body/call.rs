@@ -163,7 +163,7 @@ where
                     ..path.clone()
                 };
                 let written = hir::Type::new(hir::TypeKind::Path(head), span);
-                self.checker.lower_type(&written, self.receiver)
+                self.lowered(&written)
             }
             _ => return self.not_yet("the use of an item", span),
         };

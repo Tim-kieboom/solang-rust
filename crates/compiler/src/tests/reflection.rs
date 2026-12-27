@@ -57,11 +57,3 @@ fn what_reflection_does_not_give_is_said() {
     );
     gives("f() { Nope.type.name() }", &["UnknownName"]);
 }
-
-#[test]
-fn a_type_parameter_is_not_reflected_yet() {
-    gives(
-        "f<T>() { T.type.name() }\ng() { f<int>() }",
-        &["NotYetSupported"],
-    );
-}

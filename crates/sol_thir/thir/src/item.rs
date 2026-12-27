@@ -1,7 +1,7 @@
 //! The type of each item, and the [`Thir`] of a crate.
 
 use hir::{BodyId, ExpressionId};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use ast::{AliasKind, CrateId, Mutable, Safety};
 use collect::DefId;
@@ -16,6 +16,8 @@ use crate::{Body, Type, TypeId, TypeTable};
 pub struct ConstKey {
     pub body: BodyId,
     pub expression: ExpressionId,
+    /// the type arguments of the instance of a template that asks
+    pub instance: Vec<TypeId>,
     /// the values of the `const for` variables around it, in the order they are declared
     pub substitutions: Vec<ConstValue>,
 }
@@ -190,6 +192,15 @@ pub struct Alias {
     pub r#type: TypeId,
 }
 
+/// A template with type arguments: what it takes and gives with them, and its body.
+#[derive(Debug, Clone)]
+pub struct Instance {
+    pub def: DefId,
+    pub arguments: Box<[TypeId]>,
+    pub signature: Signature,
+    pub body: Body,
+}
+
 /// The typed items of one crate, in definition order, and what the types of other crates it names hold.
 #[derive(Debug, Clone)]
 pub struct Thir {
@@ -201,6 +212,10 @@ pub struct Thir {
     foreign: BTreeMap<DefId, Item>,
     /// the typed body of a function or the initializer of a constant, by the item
     bodies: BTreeMap<DefId, Body>,
+    /// the functions that are checked for each set of type arguments they are used with
+    templates: BTreeSet<DefId>,
+    /// the typed bodies of those, with the type arguments of each
+    instances: Vec<Instance>,
     /// the typed expressions whose values are asked for at compile time and not known yet
     queries: Vec<(ConstKey, Body)>,
     /// the limits of loops that are constants, and where each is written
@@ -219,6 +234,8 @@ impl Thir {
             items: BTreeMap::new(),
             foreign: BTreeMap::new(),
             bodies: BTreeMap::new(),
+            templates: BTreeSet::new(),
+            instances: Vec::new(),
             queries: Vec::new(),
             limits: Vec::new(),
             defaults: BTreeMap::new(),
@@ -287,6 +304,60 @@ impl Thir {
 
     pub fn insert_implementation(&mut self, implementation: Implementation) {
         self.implementations.push(implementation);
+    }
+
+    pub fn insert_template(&mut self, def: DefId) {
+        self.templates.insert(def);
+    }
+
+    /// Whether `def` has no body of its own, only one for each instance.
+    pub fn is_template(&self, def: DefId) -> bool {
+        self.templates.contains(&def)
+    }
+
+    pub fn insert_instance(&mut self, instance: Instance) {
+        self.instances.push(instance);
+    }
+
+    pub fn instances(&self) -> &[Instance] {
+        &self.instances
+    }
+
+    /// The id in this crate of the type that is `r#type` in `table`.
+    pub fn import(&mut self, table: &TypeTable, r#type: TypeId) -> TypeId {
+        let mut part = |part: TypeId| self.import(table, part);
+        let imported = match table.get(r#type) {
+            Type::Named { def, arguments } => Type::Named {
+                def: *def,
+                arguments: Arr::from_vec(arguments.iter().map(|it| part(*it)).collect()),
+            },
+            Type::Reference { mutable, inner } => Type::Reference {
+                mutable: *mutable,
+                inner: part(*inner),
+            },
+            Type::Pointer(inner) => Type::Pointer(part(*inner)),
+            Type::Tuple(items) => {
+                Type::Tuple(Arr::from_vec(items.iter().map(|it| part(*it)).collect()))
+            }
+            Type::Array { kind, element } => Type::Array {
+                kind: *kind,
+                element: part(*element),
+            },
+            Type::Dyn {
+                r#trait,
+                associated,
+            } => Type::Dyn {
+                r#trait: *r#trait,
+                associated: Arr::from_vec(
+                    associated
+                        .iter()
+                        .map(|&(def, r#type)| (def, part(r#type)))
+                        .collect(),
+                ),
+            },
+            other => other.clone(),
+        };
+        self.types.intern(imported)
     }
 
     pub fn insert_query(&mut self, key: ConstKey, body: Body) {
