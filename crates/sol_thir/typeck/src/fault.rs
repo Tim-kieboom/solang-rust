@@ -123,6 +123,8 @@ define_tagged_enum! {
         PrivateFieldUpdate { name: Box<str> },
         #[error("the `match` does not cover every value of `{type}`")]
         NonExhaustiveMatch { r#type: Box<str> },
+        #[error("what `.type` gives exists only when compiling: it cannot be kept or passed at run time")]
+        RuntimeTypeInfo,
         #[error("a binding through a reference cannot be `mut`")]
         MutBindingInRefMode,
         #[error("a lifetime is left out that nothing decides")]

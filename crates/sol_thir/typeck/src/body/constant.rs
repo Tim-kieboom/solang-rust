@@ -2,12 +2,12 @@
 //! body of its own and worked out by the driver; the statement is then expanded with it: the branch or arm
 //! that is taken, the copies of a loop, the value of a block.
 
-use thir::{ConstKey, ConstValue, ExpressionKind, Statement, Type, TypeId};
+use thir::{ConstKey, ConstValue, ExpressionKind, Reflected, Statement, Type, TypeId};
 use utils::{
     collections::{array::Arr, shared_str::SharedStrFactory},
     span::Span,
 };
-use vocab::{InternalType, Literal, LiteralString, NumberValue, SuffixedNumber};
+use vocab::{Ident, InternalType, Literal, LiteralString, NumberValue, SuffixedNumber};
 
 use super::{Asker, BodyChecker, Context, Typed};
 use crate::{TypeFaultKind, infer::Variable};
@@ -22,6 +22,10 @@ pub(crate) enum ConstLocal {
     Value(ConstValue, TypeId),
     /// a `const` local: what is written as its value, with its written type
     Written(hir::ExpressionId, Option<hir::Type>),
+}
+
+pub(super) fn of_reflected(reflected: Reflected) -> ConstLocal {
+    ConstLocal::Value(ConstValue::Reflected(reflected), TypeId::ERROR)
 }
 
 /// What is known of an expression that was asked for.
@@ -87,6 +91,7 @@ where
             ConstValue::Int(value) => number(NumberValue::Int(*value)),
             ConstValue::Uint(value) => number(NumberValue::Uint(*value)),
             ConstValue::Float(bits) => number(NumberValue::Float(f64::from_bits(*bits))),
+            ConstValue::Reflected(_) => return self.runtime_type_info(span),
             ConstValue::Str(text) => {
                 let text = SharedStrFactory::default().get_shared_str(text);
                 Some(Literal::String(LiteralString::new(text)))
@@ -225,6 +230,11 @@ where
         r#type: TypeId,
         span: Span,
     ) -> Option<Statement> {
+        if matches!(value, ConstValue::Reflected(_)) {
+            self.constants
+                .insert(local, ConstLocal::Value(value.clone(), r#type));
+            return None;
+        }
         let (initializer, _) = self.constant_value(value, r#type, span);
         let variable = self.inference.known(r#type);
         let declared = self.declare(local, variable);
@@ -277,13 +287,58 @@ where
         let Some(values) = values else {
             return self.not_yet("a `const for` of more than 1024 rounds", span);
         };
+        let values = values
+            .into_iter()
+            .map(|value| (value, one.r#type))
+            .collect();
+        self.unroll(local, values, body, span)
+    }
+
+    /// `const for` over the fields or the variants that reflection gives.
+    pub(super) fn const_for_each(
+        &mut self,
+        local: Option<hir::LocalId>,
+        list: hir::ExpressionId,
+        body: hir::ExpressionId,
+        span: Span,
+    ) -> Typed {
+        let count = |checker: &mut Self, r#type| checker.members(r#type).len();
+        let values: Vec<Reflected> = match self.reflected(list) {
+            Some(Reflected::Fields(r#type)) => (0..count(self, r#type))
+                .map(|index| Reflected::Field(r#type, index))
+                .collect(),
+            Some(Reflected::Variants(r#type)) => (0..count(self, r#type))
+                .map(|index| Reflected::Variant(r#type, index))
+                .collect(),
+            Some(Reflected::Type(TypeId::ERROR)) => return self.error_node(span),
+            _ => {
+                self.expression(list);
+                let what = "a `const for` over anything but a range, fields or variants";
+                return self.not_yet(what, span);
+            }
+        };
+        let values = values
+            .into_iter()
+            .map(|value| (ConstValue::Reflected(value), TypeId::ERROR))
+            .collect();
+        self.unroll(local, values, body, span)
+    }
+
+    /// One copy of `body` for each value, which `local` has in it.
+    fn unroll(
+        &mut self,
+        local: Option<hir::LocalId>,
+        values: Vec<(ConstValue, TypeId)>,
+        body: hir::ExpressionId,
+        span: Span,
+    ) -> Typed {
         let reported = self.checker.faults.len();
         let around = self.unrolling.replace(self.loops.len());
         let (locals, constants) = (self.locals.clone(), self.constants.clone());
         let mut statements = Vec::new();
-        for value in values {
+        for (value, r#type) in values {
             let copy: Vec<_> = local
-                .and_then(|local| self.bind_constant(local, &value, one.r#type, span))
+                .and_then(|local| self.bind_constant(local, &value, r#type, span))
                 .into_iter()
                 .collect();
             let (body, variable) = self.expression(body);
@@ -325,6 +380,172 @@ where
         }
     }
 
+    pub(super) fn is_reflected(&self, local: hir::LocalId) -> bool {
+        matches!(
+            self.constants.get(&local),
+            Some(ConstLocal::Value(ConstValue::Reflected(_), _))
+        )
+    }
+
+    /// What `expression` gives when it is reflection; `None` when it is anything else. Says nothing, so
+    /// that it can be asked of any expression.
+    pub(super) fn reflected(&mut self, expression: hir::ExpressionId) -> Option<Reflected> {
+        let source = self.source;
+        match &source.expression(expression).kind {
+            hir::ExpressionKind::TypeInfo(written) => {
+                let r#type = self.checker.lower_type(written, self.receiver);
+                Some(Reflected::Type(r#type))
+            }
+            hir::ExpressionKind::Path(path) if path.tail.is_empty() => {
+                let hir::Resolution::Local(local) = path.resolution else {
+                    return None;
+                };
+                match self.constants.get(&local) {
+                    Some(ConstLocal::Value(ConstValue::Reflected(reflected), _)) => {
+                        Some(*reflected)
+                    }
+                    _ => None,
+                }
+            }
+            hir::ExpressionKind::MethodCall {
+                receiver,
+                name,
+                arguments,
+                ..
+            } if arguments.is_empty() => {
+                let Some(Reflected::Type(r#type)) = self.reflected(*receiver) else {
+                    return None;
+                };
+                match (name.as_str(), self.shape(r#type)) {
+                    ("fields", Shape::Struct) => Some(Reflected::Fields(r#type)),
+                    ("variants", Shape::Enum) => Some(Reflected::Variants(r#type)),
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    }
+
+    pub(super) fn runtime_type_info(&mut self, span: Span) -> Typed {
+        self.fault(TypeFaultKind::RuntimeTypeInfo, span);
+        self.error_node(span)
+    }
+
+    fn shape(&mut self, r#type: TypeId) -> Shape {
+        let Type::Named { def, .. } = *self.checker.thir.types().get(r#type) else {
+            return Shape::Other;
+        };
+        if self.checker.structure_of(def).is_some() {
+            Shape::Struct
+        } else if self.checker.enum_of(def).is_some() {
+            Shape::Enum
+        } else {
+            Shape::Other
+        }
+    }
+
+    /// The names of the fields of a struct, or of the variants of an enum.
+    fn members(&mut self, r#type: TypeId) -> Vec<String> {
+        let Type::Named { def, .. } = *self.checker.thir.types().get(r#type) else {
+            return Vec::new();
+        };
+        if let Some(r#struct) = self.checker.structure_of(def) {
+            let names = r#struct
+                .fields
+                .iter()
+                .map(|field| field.name.as_str().into());
+            return names.collect();
+        }
+        self.checker.enum_of(def).map_or_else(Vec::new, |r#enum| {
+            let names = r#enum
+                .variants
+                .iter()
+                .map(|variant| variant.name.as_str().into());
+            names.collect()
+        })
+    }
+
+    /// Reflection reads a type that is known here; one with a parameter in it needs a check per instance.
+    fn template(&mut self, reflected: Reflected, span: Span) -> Option<Typed> {
+        let r#type = match reflected {
+            Reflected::Type(r#type)
+            | Reflected::Fields(r#type)
+            | Reflected::Variants(r#type)
+            | Reflected::Field(r#type, _)
+            | Reflected::Variant(r#type, _) => r#type,
+        };
+        if r#type == TypeId::ERROR {
+            return Some(self.error_node(span));
+        }
+        self.checker.mentions_parameter(r#type).then(|| {
+            let what = "reflection on a type that depends on a type parameter";
+            self.not_yet(what, span)
+        })
+    }
+
+    /// `info.name()`, and what else reflection has.
+    pub(super) fn reflect_method(
+        &mut self,
+        on: Reflected,
+        name: &Ident,
+        arguments: &[hir::Argument],
+        call: hir::ExpressionId,
+        span: Span,
+    ) -> Typed {
+        if let Some(said) = self.template(on, span) {
+            return said;
+        }
+        if let (Reflected::Type(r#type), true) = (on, arguments.is_empty()) {
+            match name.as_str() {
+                "name" => {
+                    let text = self.type_name(r#type);
+                    return self.text(&text, span);
+                }
+                "isEnum" => {
+                    let is_enum = matches!(self.shape(r#type), Shape::Enum);
+                    return self.literal(&Literal::Bool(is_enum), span);
+                }
+                _ if self.reflected(call).is_some() => return self.runtime_type_info(span),
+                _ => (),
+            }
+        }
+        self.no_such_reflection(on, name)
+    }
+
+    /// `field.name` and `variant.name`.
+    pub(super) fn reflect_field(&mut self, on: Reflected, name: &Ident, span: Span) -> Typed {
+        if let Some(said) = self.template(on, span) {
+            return said;
+        }
+        if let Reflected::Field(r#type, index) | Reflected::Variant(r#type, index) = on
+            && name.as_str() == "name"
+            && let Some(text) = self.members(r#type).get(index)
+        {
+            return self.text(&text.clone(), span);
+        }
+        self.no_such_reflection(on, name)
+    }
+
+    fn text(&mut self, text: &str, span: Span) -> Typed {
+        let str = SharedStrFactory::default().get_shared_str(text);
+        self.literal(&Literal::String(LiteralString::new(str)), span)
+    }
+
+    fn no_such_reflection(&mut self, on: Reflected, name: &Ident) -> Typed {
+        let on = match on {
+            Reflected::Type(_) => "TypeInfo",
+            Reflected::Fields(_) | Reflected::Variants(_) => "[..]",
+            Reflected::Field(..) => "FieldInfo",
+            Reflected::Variant(..) => "VariantInfo",
+        };
+        let kind = TypeFaultKind::UnknownItem {
+            name: name.as_str().into(),
+            on: on.into(),
+        };
+        self.fault(kind, name.span);
+        self.error_node(name.span)
+    }
+
     /// Whether the call `callee(..)` is one of `constPanic` that the compiler makes: every one in a body that
     /// only runs when the program does (GRAMMAR 5.13).
     pub(super) fn is_kept_panic(&self, callee: hir::ExpressionId) -> bool {
@@ -340,6 +561,13 @@ where
             self.query(call, None);
         }
     }
+}
+
+/// What reflection can list of a type.
+enum Shape {
+    Struct,
+    Enum,
+    Other,
 }
 
 /// The values from `from` to `to`; `None` when there are too many.

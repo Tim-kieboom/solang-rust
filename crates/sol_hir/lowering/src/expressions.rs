@@ -230,6 +230,7 @@ impl Lowerer<'_, '_> {
                     DesugarKind::Copy,
                 )
             }
+            Syntax::TypeInfo(path) => self.lower_type_info(*path, span),
             Syntax::Cast { ty, value } => {
                 let r#type = self.lower_type(ty);
                 let value = value.map(|value| self.expression(value));
@@ -620,58 +621,85 @@ impl Lowerer<'_, '_> {
         self.emit(ExpressionKind::Const(inner), span)
     }
 
-    /// `const for name in start..end`, the only one that is built: what else is unrolled needs values that
-    /// cannot be made yet.
+    /// `X.type`: `X` is a path, read as a type.
+    fn lower_type_info(&mut self, path: ast::ExpressionId, span: Span) -> ExpressionId {
+        let Some(names) = self.flatten(path) else {
+            let what = "`.type` of this".into();
+            self.cx.fault(LowerFaultKind::NotYetLowered { what }, span);
+            return self.emit(ExpressionKind::Error, span);
+        };
+        let of = names
+            .iter()
+            .skip(1)
+            .fold(names[0].span, |all, name| all.combine(name.span));
+        let primitive = match &*names {
+            [name] => name.as_str().parse::<InternalType>().ok(),
+            _ => None,
+        };
+        let path = match primitive {
+            Some(primitive) => Path::new(Resolution::Primitive(primitive), of),
+            None => {
+                let joined: Vec<_> = names.iter().map(|name| name.as_str()).collect();
+                let joined = SharedStr::new(&joined.join("."));
+                self.type_path(&joined, Arr::new(), of)
+            }
+        };
+        let r#type = hir::Type {
+            kind: hir::TypeKind::Path(path),
+            span: of,
+        };
+        self.emit(ExpressionKind::TypeInfo(r#type), span)
+    }
+
+    /// `const for name in start..end` or over a list that reflection gives. What else is unrolled needs
+    /// values that cannot be made yet.
     fn lower_const_for(&mut self, node: &ast::For, span: Span) -> ExpressionId {
         let krate = self.cx.krate;
-        let range = match &node.kind {
+        let head = match &node.kind {
             ForKind::Foreach {
                 index: None,
                 element,
                 collection,
-            } if node.label.is_none() && node.limit.is_none() => krate
-                .expressions()
-                .get(*collection)
-                .ok()
-                .and_then(|collection| match &collection.kind {
-                    Syntax::Range {
-                        start: Some(start),
-                        end: Some(end),
-                        kind,
-                    } => Some((element, *start, *end, *kind)),
-                    _ => None,
-                }),
+            } if node.label.is_none() && node.limit.is_none() => Some((element, *collection)),
             _ => None,
         };
-        let name = match range {
-            Some((element, ..)) => match &element.kind {
-                ast::DeclareKind::Variable(name) => Some(Some(name)),
-                ast::DeclareKind::Discard => Some(None),
-                _ => None,
-            },
-            None => None,
-        };
-        let (Some((_, start, end, kind)), Some(name)) = (range, name) else {
-            let what = "a `const for` over anything but a range".into();
+        let name = head.and_then(|(element, _)| match &element.kind {
+            ast::DeclareKind::Variable(name) => Some(Some(name)),
+            ast::DeclareKind::Discard => Some(None),
+            _ => None,
+        });
+        let (Some((_, collection)), Some(name)) = (head, name) else {
+            let what = "a `const for` of this form".into();
             self.cx.fault(LowerFaultKind::NotYetLowered { what }, span);
             return self.emit(ExpressionKind::Error, span);
         };
-        let start = self.expression(start);
-        let end = self.expression(end);
+        let range = match krate.expressions().get(collection).map(|it| &it.kind) {
+            Ok(Syntax::Range {
+                start: Some(start),
+                end: Some(end),
+                kind,
+            }) => Some((*start, *end, *kind)),
+            _ => None,
+        };
+        let over = match range {
+            Some((start, end, kind)) => Ok((self.expression(start), self.expression(end), kind)),
+            None => Err(self.expression(collection)),
+        };
         let (local, body) = self.scoped(|lowerer| {
             let local = name.map(|name| lowerer.declare(name, ast::Mutable::Immut));
             (local, lowerer.body_block(node.body))
         });
-        self.emit(
-            ExpressionKind::ConstFor {
+        let kind = match over {
+            Ok((start, end, kind)) => ExpressionKind::ConstFor {
                 local,
                 start,
                 end,
                 kind,
                 body,
             },
-            span,
-        )
+            Err(list) => ExpressionKind::ConstForEach { local, list, body },
+        };
+        self.emit(kind, span)
     }
 
     /// Where `break` or `continue` goes. `Some(None)` is the innermost loop, `Some(Some(label))` a labelled one,

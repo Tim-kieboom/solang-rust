@@ -295,6 +295,21 @@ impl Visualizer<'_> {
                 self.write("sol ");
                 self.braced(*body);
             }
+            ExpressionKind::TypeInfo(r#type) => {
+                self.cast_type(r#type);
+                self.write(".type");
+            }
+            ExpressionKind::ConstForEach { local, list, body } => {
+                self.write("const for ");
+                match local {
+                    Some(local) => self.write_local(*local),
+                    None => self.write("_"),
+                }
+                self.write(" in ");
+                self.expression(*list);
+                self.write(" ");
+                self.braced(*body);
+            }
             ExpressionKind::ConstFor {
                 local,
                 start,

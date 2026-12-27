@@ -144,6 +144,8 @@ pub enum ExpressionKind {
     /// `const if`, `const for`, `const match` or `const { .. }` (GRAMMAR 5.13), of what stands after the
     /// `const`
     Const(ExpressionId),
+    /// `X.type`, on the path `X`
+    TypeInfo(ExpressionId),
     /// `value.await` (GRAMMAR 5.22)
     Await(ExpressionId),
     /// `task { .. }` and `task.blocking { .. }`: a structured scope (GRAMMAR 5.22)

@@ -84,6 +84,14 @@ pub enum ExpressionKind {
     },
     /// the one loop: `for { }`. `while` and `for .. in` are written with it, a `break` and a `match`.
     /// `const for name in start..end`: the body once per value, each copy with `local` as that value
+    /// `X.type`
+    TypeInfo(Type),
+    /// `const for` over a list that reflection gives
+    ConstForEach {
+        local: Option<LocalId>,
+        list: ExpressionId,
+        body: ExpressionId,
+    },
     ConstFor {
         /// `None` for `_`
         local: Option<LocalId>,

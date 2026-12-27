@@ -3,7 +3,7 @@
 use super::{printing::prints, typeck_items::compiled};
 
 #[track_caller]
-fn gives(source: &str, expected: &[&str]) {
+pub(super) fn gives(source: &str, expected: &[&str]) {
     let (compiler, _) = compiled(source);
     let names: Vec<_> = compiler.faults().iter().map(|fault| fault.name()).collect();
     assert_eq!(names, expected, "{source}");

@@ -31,6 +31,22 @@ pub enum ConstValue {
     /// the bits of an `f64`
     Float(u64),
     Str(Box<str>),
+    Reflected(Reflected),
+}
+
+/// What reflection gives (GRAMMAR 5.13): it exists only when compiling.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Reflected {
+    /// the `TypeInfo` of a type
+    Type(TypeId),
+    /// the fields of a struct
+    Fields(TypeId),
+    /// the variants of an enum
+    Variants(TypeId),
+    /// the field at this position of a struct
+    Field(TypeId, usize),
+    /// the variant at this position of an enum
+    Variant(TypeId, usize),
 }
 
 #[derive(Debug, Clone, PartialEq)]

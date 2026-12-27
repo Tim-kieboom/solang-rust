@@ -255,8 +255,13 @@ and an array length may be any `const` expression, and `const if` does not parse
   arms of a `match`; a `const match` has no guard and matches numbers, `bool`, `char` and text only; a `const { }` takes
   its type from what is in it, not from what is expected of it (`x u8 := const { 5 }` is `MismatchedTypes`); a crate
   is typed again for every level of values that need each other.
-- [ ] **6. `X.type` and reflection:** `TypeInfo`, `FieldInfo` and the others as compile-time values, computed types (`tupleOf`, ..),
-  `RuntimeTypeInfo`.
+- [ ] **6b. The rest of reflection:** type values (`field.ty`, `type` as a type) and computed types (`tupleOf`, ..; these need
+  tuples and array literals), `get(value, field)`, `construct`, `This.(variant)`, `attrs`, payloads and values of variants,
+  `fieldNames`/`variantNames`, `const match` on a `TypeInfo`, `const for` in the arms of a `match`, `List<int>.type`, and
+  `RuntimeTypeInfo` handles so that an info can be passed to a `const` function (pipeline plan).
+- What step 6 left: typeck resolves `.type`, `name()`, `isEnum()`, `fields()`, `variants()` and `.name` itself, on a type
+  that is known where it is written; on a type parameter it is `NotYetSupported` (step 5b). `==` on `&str` is not built,
+  so a `const if` cannot pick a field by name yet.
 - [ ] **7. Implicit traits (O154):** `#[implicit]` in the parser, `#[implicit(distinct)]`, `#![implicit(none)]`, `#[debug(..)]`,
   `ImplicitOutsideStd`, `UnknownImplicitArgument`, `UnusedDebugAttribute`.
 
@@ -291,6 +296,10 @@ and an array length may be any `const` expression, and `const if` does not parse
 
 ## Design questions found while implementing
 
+- 5.13 writes both `info.fields` / `info.variants` (in the `debug` example) and `fields()` / `variants()` (in the library
+  API). Only the calls are built.
+- 5.13 does not say what `name()` of a generic instance or of a type of another package is (`List<int>` or `List`,
+  qualified or not). Today it is the name as a fault would write it.
 - 5.13 says a call of `constPanic` is always evaluated by the compiler where it is kept. In a `const` function, is
   `if n > 0 { n } else { constPanic("..") }` a run-time branch? The compiler makes such a call only when it runs the
   function; in a function that is not `const`, every one that no `const` statement drops is `ConstPanic`.

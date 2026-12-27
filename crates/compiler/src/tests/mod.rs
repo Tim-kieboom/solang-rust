@@ -26,6 +26,7 @@ mod parse;
 mod pointers;
 mod primitives;
 mod printing;
+mod reflection;
 mod resolve;
 mod snapshot;
 mod standard;

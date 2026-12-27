@@ -549,6 +549,10 @@ where
                 self.call(*callee, arguments, span)
             }
             Source::Const(inner) => self.comptime(*inner, span),
+            Source::TypeInfo(_) => self.runtime_type_info(span),
+            Source::ConstForEach { local, list, body } => {
+                self.const_for_each(*local, *list, *body, span)
+            }
             Source::ConstFor {
                 local,
                 start,
@@ -561,8 +565,14 @@ where
                 name,
                 generics,
                 arguments,
-            } => self.method_call(*receiver, name, generics, arguments, span),
-            Source::Field { target, name } => self.field(*target, name, span),
+            } => match self.reflected(*receiver) {
+                Some(on) => self.reflect_method(on, name, arguments, id, span),
+                None => self.method_call(*receiver, name, generics, arguments, span),
+            },
+            Source::Field { target, name } => match self.reflected(*target) {
+                Some(on) => self.reflect_field(on, name, span),
+                None => self.field(*target, name, span),
+            },
             Source::Index { target, index } => self.index(*target, *index, span),
             Source::If {
                 condition,
@@ -720,7 +730,9 @@ where
                 Some(&(declared, variable)) => {
                     self.node(ExpressionKind::Local(declared), span, variable)
                 }
-                None if self.querying => self.compile_time_local(local, span),
+                None if self.querying || self.is_reflected(local) => {
+                    self.compile_time_local(local, span)
+                }
                 // declared by a pattern that was not typed, and reported there
                 None => self.error_node(span),
             },
@@ -970,6 +982,12 @@ where
         if let hir::PatternKind::Binding { local, .. } = source.pattern(pattern).kind
             && source.local(local).constant
         {
+            // what reflection gives is no local of the body
+            if let Some(reflected) = self.reflected(initializer) {
+                self.constants
+                    .insert(local, constant::of_reflected(reflected));
+                return None;
+            }
             let constant = ConstLocal::Written(initializer, written.cloned());
             self.constants.insert(local, constant);
         }

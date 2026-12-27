@@ -463,6 +463,21 @@ trait T {}
 f() {}
 ```
 
+## RuntimeTypeInfo
+What `X.type` gives, and the fields and variants it lists, exist only when compiling.
+```err
+struct Point(x int)
+f() {
+    info := Point.type
+}
+```
+```ok
+struct Point(x int)
+f() {
+    name := Point.type.name()
+}
+```
+
 ## RustSpelling
 Something is written as in Rust: the fault gives the sol spelling.
 ```err

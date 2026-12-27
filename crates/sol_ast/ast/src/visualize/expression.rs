@@ -199,6 +199,10 @@ impl Visualize<Visualizer<'_>> for Expression {
                 v.write("Fn");
                 v.closure_block(weak, params.as_deref(), *body);
             }
+            ExpressionKind::TypeInfo(path) => {
+                v.operand(*path);
+                v.write(".type");
+            }
             ExpressionKind::Copy(value) => {
                 v.operand(*value);
                 v.write(".copy");

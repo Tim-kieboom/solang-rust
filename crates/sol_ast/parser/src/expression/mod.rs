@@ -284,7 +284,7 @@ pub(crate) fn postfix<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
                 let is_member = matches!(
                     follows,
                     TokenKind::Ident(_)
-                        | TokenKind::Keyword(Keyword::Copy)
+                        | TokenKind::Keyword(Keyword::Copy | Keyword::Type)
                         | TokenKind::Literal(Literal::Uint(_) | Literal::Float(_))
                 );
                 if !is_member {
@@ -606,6 +606,10 @@ fn member<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
         TokenKind::Keyword(Keyword::Copy) => {
             let span = base_span.combine(token.span);
             return Ok(parser.alloc_expression(Spanned::new(ExpressionKind::Copy(base), span)));
+        }
+        TokenKind::Keyword(Keyword::Type) => {
+            let span = base_span.combine(token.span);
+            return Ok(parser.alloc_expression(Spanned::new(ExpressionKind::TypeInfo(base), span)));
         }
         TokenKind::Ident(name) => name,
         // `t.0`: the field of a tuple, named by its position

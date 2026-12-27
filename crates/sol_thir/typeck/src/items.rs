@@ -372,7 +372,7 @@ where
         })
     }
 
-    fn mentions_parameter(&self, r#type: TypeId) -> bool {
+    pub(crate) fn mentions_parameter(&self, r#type: TypeId) -> bool {
         match self.thir.types().get(r#type) {
             Type::Parameter { .. } | Type::Associated { .. } => true,
             Type::Reference { inner, .. } | Type::Pointer(inner) => self.mentions_parameter(*inner),
