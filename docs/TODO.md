@@ -281,9 +281,9 @@ Backend in `crates/sol_mir/llvm`, from the concrete MIR and the shared layout. O
 program runs as an executable and writes what the interpreter writes. What a step does not build is a fault, as in the
 interpreter.
 
-- [ ] **2. Values with parts:** structs, enums, references, `&str` and slices, at the offsets of the layout.
-- [ ] **3. Traits:** trait objects and their tables; `println` through `Display` runs.
-- [ ] **4. Heap:** `realloc` and `free`, `[dyn]T`, `[]T`, owned `str`, drops.
+- [ ] **3. Traits:** trait objects and their tables; `println` through `Display` runs, and with it `panic` of `std` and a
+  `main` that returns a `Res`.
+- [ ] **4. Heap:** `realloc` and `free`, `[dyn]T`, `[]T`, owned `str`, drops, and references to and into slices.
 - [ ] **5. Unwinding:** a panic drops what is live, as in the interpreter.
 - [ ] **6. Differential tests:** every run test of slices 1 to 4 runs on both, with the same output; the tester builds an
   executable.
