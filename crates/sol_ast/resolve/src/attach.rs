@@ -139,7 +139,9 @@ impl<'crates> Resolver<'crates> {
                             &attachment.owner,
                         );
                         if shadowed.iter().any(|standard_method| {
-                            standard_method.kind() == definition.kind()
+                            (standard_method.kind() == definition.kind()
+                                || standard_method.kind() == DefKind::ImplMethod
+                                    && definition.kind() == DefKind::Method)
                                 && standard_method.name() == definition.name()
                         }) {
                             let kind = ResolveFaultKind::ShadowsStandardMethod {
@@ -185,7 +187,28 @@ impl<'crates> Resolver<'crates> {
             .chain(attached.members_of(owner))
             .filter_map(|id| standard.definition(id))
             .filter(|member| matches!(member.kind(), DefKind::Method | DefKind::Cast))
+            .chain(self.implemented_for(standard, owner))
             .collect()
+    }
+
+    /// The methods the impls of `std` write for `owner`: what a trait of `std` gives a type.
+    fn implemented_for<'map>(
+        &self,
+        standard: &'map DefMap,
+        owner: &Owner,
+    ) -> impl Iterator<Item = &'map Definition> {
+        standard
+            .definitions()
+            .iter()
+            .filter(|definition| definition.kind() == DefKind::Impl)
+            .filter(|definition| {
+                standard.impl_target(definition.id()).is_some_and(|target| {
+                    self.owner_of(standard, definition, target.receiver())
+                        .is_ok_and(|receiver| receiver.owner == *owner)
+                })
+            })
+            .flat_map(|definition| standard.members_of(definition.id()))
+            .filter_map(|&id| standard.definition(id))
     }
 
     fn attach_one(

@@ -445,3 +445,32 @@ fn a_prelude_name_is_the_re_export_of_a_std_package() {
         }
     }
 }
+
+// a method `std` gives a type through a trait is one of its methods too: yours is used instead
+#[test]
+fn a_method_with_the_name_of_one_of_a_std_impl_shadows_it() {
+    let names = |source: &str| {
+        let mut file_system = MemoryFileSystem::new();
+        file_system.file(super::root_file(source), source);
+        let mut compiler = Compiler::new(Mode::Normal);
+        compiler.load_standard().expect("std");
+        compiler
+            .compile_crate_with("app", "<crate>", &file_system)
+            .expect("compiled");
+        compiler
+            .faults()
+            .iter()
+            .map(CompileFault::name)
+            .map(|name| name.to_string())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        names("int::eq(&this) bool => true"),
+        ["ShadowsStandardMethod"]
+    );
+    assert_eq!(
+        names("str::len(&this) uint => 0"),
+        ["ShadowsStandardMethod"]
+    );
+    assert_eq!(names("int::other(&this) bool => true"), [""; 0]);
+}
