@@ -52,6 +52,9 @@ impl Context<'_> {
             file: source.file.id,
         };
 
+        self.hir
+            .add_inner_attributes(source.file.attributes.iter().cloned());
+
         for id in source.file.items.iter() {
             self.lower_item(viewer, *id);
         }

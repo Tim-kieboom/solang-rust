@@ -497,6 +497,59 @@ f() {
 }
 ```
 
+## ImplicitOutsideStd
+
+`#[implicit]` is for `std`: a trait of another crate is asked for on each type.
+
+```err
+#[implicit] trait Loggable {}
+```
+
+```ok
+trait Loggable {}
+struct Point(x int)
+Point::impl Loggable {}
+```
+
+## UnknownImplicitArgument
+
+`#[implicit(..)]` takes `struct`, `enum` and `distinct`, and the crate switch `#![implicit(..)]` only `none`.
+
+```err
+#![implicit(crate)]
+struct A()
+```
+
+```ok
+#![implicit(none)]
+struct A()
+```
+
+## UnknownTrait
+
+`#[no(..)]` and `#[skip(..)]` name traits.
+
+```err
+#[no(NoSuchTrait)] struct A()
+```
+
+```ok
+#[no(Clone)] struct A()
+```
+
+## UnusedDebugAttribute
+
+`#[debug(..)]` replaces text of the generated `Debug`, and there is none here: the type excludes it, has its
+own, or the same field is skipped.
+
+```err
+#[no(Debug)] struct Pin(#[debug("***")] code int)
+```
+
+```ok
+#[no(Debug)] struct Pin(code int)
+```
+
 ## RustSpelling
 Something is written as in Rust: the fault gives the sol spelling.
 ```err

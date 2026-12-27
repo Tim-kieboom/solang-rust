@@ -223,6 +223,8 @@ pub struct Hir {
     bodies: HashMap<BodyId, Body>,
     /// the items declared inside bodies
     local: HashSet<DefId>,
+    /// the `#![..]` of its files
+    inner: Vec<ast::Attribute>,
 }
 
 impl Hir {
@@ -232,6 +234,7 @@ impl Hir {
             items: HashMap::new(),
             bodies: HashMap::new(),
             local: HashSet::new(),
+            inner: Vec::new(),
         }
     }
 
@@ -250,6 +253,14 @@ impl Hir {
 
     pub fn is_local(&self, def: DefId) -> bool {
         def.is_nested() || self.local.contains(&def)
+    }
+
+    pub fn add_inner_attributes(&mut self, attributes: impl IntoIterator<Item = ast::Attribute>) {
+        self.inner.extend(attributes);
+    }
+
+    pub fn inner_attributes(&self) -> &[ast::Attribute] {
+        &self.inner
     }
 
     pub fn insert_body(&mut self, body: Body) {

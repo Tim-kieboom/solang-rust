@@ -263,8 +263,13 @@ and an array length may be any `const` expression, and `const if` does not parse
 - What step 6b left: `field.ty` stands for a type as a type argument of a call, not inside another type (`[]field.ty`) or in
   a declaration; `const match` on a type has no guard and binds the whole info; `get` wants a reference and a field of
   what it refers to.
-- [ ] **7. Implicit traits (O154):** `#[implicit]` in the parser, `#[implicit(distinct)]`, `#![implicit(none)]`, `#[debug(..)]`,
-  `ImplicitOutsideStd`, `UnknownImplicitArgument`, `UnusedDebugAttribute`.
+- [ ] **7b. What implicit traits still lack (5.14):** generated bodies for enums (needs variant payloads in reflection, 6c) and
+  for `distinct` types (`PartialEq`, `Debug`, `PartialOrd`, `Ord`: needs the base value), so today only a struct has `==` and
+  `Debug`; the text of `#[debug(expr)]` and `#[skip(..)]` in generated bodies (needs `attrs` in reflection; a type that has
+  them has no implicit impl of that trait); `#[default]` and `Type.()` for skipped fields; `Clone` of `?T` and `Res` payloads
+  that are not written fields; `Debug` of `str`, `char` and the floats; `ImplicitNeedsDefaults`; the chain to the cause in the
+  fault of a missing trait; `#![implicit(none)]` in the root file only (today any file); a blanket impl loses to the implicit
+  one (5.26).
 
 ### Slice 5: LLVM
 - [ ] Backend from concrete MIR and the shared layout
@@ -297,6 +302,11 @@ and an array length may be any `const` expression, and `const if` does not parse
 
 ## Design questions found while implementing
 
+- `This.type.name()` of a generic type has the type arguments, so the generated `Debug` writes `Wrapper<int>(value: 1)`.
+  Should a derived `Debug` write the bare name (`Wrapper(..)`), and if so which part of `TypeInfo` gives it?
+- 5.14 rule 5: `Hash` needs `Eq`, but `trait Hash` has no supertrait, so the compiler knows this dependency of `Hash` by
+  name. Should it be written in `std` (`trait Hash: Eq`), which would also ask a written `Hash` impl for `Eq`?
+- 5.13 reads `for field in info.fields` in an example and says `fields()` in the library API; only `fields()` is built.
 - `get` of 5.13 is listed as a prelude function, but a prelude name cannot be reused (4.1), so no function could be called
   `get`. Today it is reflection's only where nothing else is called `get` and it has two arguments.
 - 5.13 writes both `info.fields` / `info.variants` (in the `debug` example) and `fields()` / `variants()` (in the library

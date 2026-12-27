@@ -28,7 +28,24 @@ pub struct Formatter&(sink &mut dyn Sink)::{
 #[implicit]
 pub trait Debug {
     /// Not `fmt`: `x.fmt(f)` is always the one of `Display`.
-    debug(&this, f &mut Formatter&) Res<none, FmtError>
+    debug(&this, f &mut Formatter&) Res<none, FmtError> {
+        const match This.type {
+            .Struct(info) => {
+                f.write(This.type.name())?
+                f.write("(")?
+                mut first := true
+                const for field in info.fields() {
+                    if !first { f.write(", ")? }
+                    first = false
+                    f.write(field.name)?
+                    f.write(": ")?
+                    get(this, field).debug(f)?
+                }
+                return f.write(")")
+            }
+            _ => constPanic("only a struct has a generated `debug`: write it")
+        }
+    }
 }
 
 pub trait Display {

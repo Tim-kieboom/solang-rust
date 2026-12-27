@@ -7,6 +7,14 @@ define_tagged_enum! {
     pub enum TypeFaultKind => TypeFaultTag {
         #[error("`{what}` is not supported by the type checker yet")]
         NotYetSupported { what: Box<str> },
+        #[error("only `std` marks a trait implicit: ask for it on each type")]
+        ImplicitOutsideStd,
+        #[error("`implicit` does not take `{name}`")]
+        UnknownImplicitArgument { name: Box<str> },
+        #[error("there is no trait `{name}`")]
+        UnknownTrait { name: Box<str> },
+        #[error("this changes nothing: there is no generated `Debug` here")]
+        UnusedDebugAttribute,
         /// `expected` and `found` are written as they are read: `` `int` ``, or "an integer".
         #[error("expected {expected}, found {found}")]
         MismatchedTypes { expected: Box<str>, found: Box<str> },

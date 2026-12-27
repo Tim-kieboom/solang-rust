@@ -9,6 +9,7 @@ mod checks;
 mod drops;
 mod enums;
 mod fault;
+mod implicit;
 mod infer;
 mod items;
 mod lifetimes;
@@ -60,6 +61,11 @@ pub struct LanguageItems {
     pub forget: Option<DefId>,
     /// `Display`, which a reference has when what it refers to does
     pub display: Option<DefId>,
+    /// the implicit traits whose dependents or attributes are more than data (GRAMMAR 5.14)
+    pub clone: Option<DefId>,
+    pub debug: Option<DefId>,
+    pub eq: Option<DefId>,
+    pub hash: Option<DefId>,
     /// `constPanic`, whose call the compiler makes (GRAMMAR 5.13)
     pub const_panic: Option<DefId>,
     /// the `main` of the root package of the crate that is checked
@@ -115,6 +121,7 @@ pub fn check_crate<'a>(
     checker.lifetime_syntax(hir);
     checker.operator_bindings();
     checker.main_result();
+    checker.implicit_attributes(hir);
     checker.record_foreign_shapes();
     (checker.thir, checker.faults)
 }
@@ -174,6 +181,8 @@ where
     instance: Vec<TypeId>,
     /// set by what can only be typed for each instance: the body that is typed is that of a template
     per_instance: bool,
+    /// the traits that types are taken to have while their children are looked at
+    assumed: Vec<(TypeId, DefId)>,
     faults: Vec<TypeFault>,
 }
 
@@ -210,6 +219,7 @@ where
             operators: None,
             instance: Vec::new(),
             per_instance: false,
+            assumed: Vec::new(),
             faults: Vec::new(),
         }
     }

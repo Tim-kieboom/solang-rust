@@ -161,7 +161,10 @@ fn a_field_and_a_method_cannot_share_a_name() {
 
 #[test]
 fn an_impl_of_a_trait_and_a_type_of_others_is_an_orphan() {
-    assert_faults("int::impl Clone {}", &[TypeFaultTag::OrphanMethod]);
+    assert_faults(
+        "int::impl Clone {}",
+        &[TypeFaultTag::OrphanMethod, TypeFaultTag::OverlappingImpl],
+    );
     // the trait or the type is of this crate
     assert_faults("trait Mine {}\nint::impl Mine {}", &[]);
     assert_faults("struct A()\nA::impl Clone {}", &[]);

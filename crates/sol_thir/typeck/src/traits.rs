@@ -104,7 +104,7 @@ where
     }
 
     /// Every impl of every crate, in definition order.
-    fn implementations(&self) -> Vec<(DefId, &'a hir::Implementation)> {
+    pub(crate) fn implementations(&self) -> Vec<(DefId, &'a hir::Implementation)> {
         let mut found: Vec<_> = self
             .program
             .crates
@@ -121,7 +121,11 @@ where
     }
 
     /// The type an impl is for. Its faults are those of its methods, which report them.
-    fn implemented_type(&mut self, def: DefId, implementation: &hir::Implementation) -> TypeId {
+    pub(crate) fn implemented_type(
+        &mut self,
+        def: DefId,
+        implementation: &hir::Implementation,
+    ) -> TypeId {
         let reported = self.faults.len();
         let scope = vec![(def, names_of(&implementation.generics))];
         let receiver = self.with_parameters(scope, |checker| {
@@ -146,7 +150,7 @@ where
     }
 
     /// Whether the name of the trait means the trait where `from` is written.
-    fn in_scope(&self, from: DefId, at: Span, r#trait: DefId) -> bool {
+    pub(crate) fn in_scope(&self, from: DefId, at: Span, r#trait: DefId) -> bool {
         let (Some(from), Some(found)) = (self.definition(from), self.definition(r#trait)) else {
             return false;
         };
@@ -435,6 +439,20 @@ where
                     .any(|written| self.trait_of(written).is_some_and(|(it, _)| it == r#trait))
                     && self.applies(def, implementation, r#type)
             })
+            || self.implicitly(r#type, r#trait)
+    }
+
+    /// Whether an impl of `r#trait` names `r#type`.
+    pub(crate) fn has_written_impl(&mut self, r#type: TypeId, r#trait: DefId) -> bool {
+        self.implementations()
+            .into_iter()
+            .any(|(def, implementation)| {
+                implementation
+                    .traits
+                    .iter()
+                    .any(|written| self.trait_of(written).is_some_and(|(it, _)| it == r#trait))
+                    && self.applies(def, implementation, r#type)
+            })
     }
 
     /// Whether the impl is for `r#type`.
@@ -476,6 +494,20 @@ where
                     });
                 found.extend(method.map(|method| (r#trait, method)));
             }
+        }
+        // the implicit traits are always in scope (GRAMMAR 5.26)
+        for r#trait in self.implicit_traits() {
+            if found.iter().any(|(it, _)| *it == r#trait) || !self.implicitly(receiver, r#trait) {
+                continue;
+            }
+            let Some(ItemKind::Trait(declaration)) = self.item_of(r#trait).map(|item| &item.kind)
+            else {
+                continue;
+            };
+            let method = self
+                .member_named(&declaration.methods, name)
+                .filter(|&method| self.has_body(method));
+            found.extend(method.map(|method| (r#trait, method)));
         }
         found.into_iter().map(|(_, method)| method).collect()
     }
@@ -618,6 +650,7 @@ where
                     .and_then(|it| self.member_named(&implementation.members, it.name()));
                 methods.extend(written.map(|written| (method, written)));
             }
+            self.parts_derive(implementation, receiver, r#trait, span);
             if Some(r#trait) == self.language.auto_copy {
                 self.parts_copy(implementation, receiver, span);
                 if self.has_drop(receiver) {

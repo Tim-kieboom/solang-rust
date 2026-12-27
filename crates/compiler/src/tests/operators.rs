@@ -104,7 +104,10 @@ fn faults(name: &str, source: &str) -> Vec<TypeFaultTag> {
 #[test]
 fn a_type_without_the_impl_has_no_operator() {
     assert_eq!(
-        faults("app", &point("f(a Point, b Point) bool => a == b")),
+        faults(
+            "app",
+            &point("#[no(PartialEq)] struct Lock()\nf(a Lock, b Lock) bool => a == b")
+        ),
         [TypeFaultTag::NotYetSupported]
     );
 }

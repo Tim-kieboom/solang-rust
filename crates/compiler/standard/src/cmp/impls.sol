@@ -170,3 +170,21 @@ char::{
             if *this < *other { .Some(.Less) } else if *this == *other { .Some(.Equal) } else if *this > *other { .Some(.Greater) } else { .None }
     }
 }
+
+// what has no parts, or compares whole
+int::impl(Clone, Eq, Hash) {}
+i8::impl(Clone, Eq, Hash) {}
+i16::impl(Clone, Eq, Hash) {}
+i32::impl(Clone, Eq, Hash) {}
+i64::impl(Clone, Eq, Hash) {}
+i128::impl(Clone, Eq, Hash) {}
+uint::impl(Clone, Eq, Hash) {}
+u8::impl(Clone, Eq, Hash) {}
+u16::impl(Clone, Eq, Hash) {}
+u32::impl(Clone, Eq, Hash) {}
+u64::impl(Clone, Eq, Hash) {}
+u128::impl(Clone, Eq, Hash) {}
+bool::impl(Clone, Eq, Hash) {}
+char::impl(Clone, Eq, Hash) {}
+f32::impl Clone {}
+f64::impl Clone {}

@@ -11,7 +11,17 @@ pub enum Ordering(
 #[implicit]
 pub trait PartialEq<Right = This> {
     #[operator("==")]
-    eq(&this, other &Right) bool
+    eq(&this, other &Right) bool {
+        const match This.type {
+            .Struct(info) => {
+                const for field in info.fields() {
+                    if get(this, field) != get(other, field) { return false }
+                }
+                return true
+            }
+            _ => constPanic("only a struct has a generated `eq`: write it")
+        }
+    }
 
     #[inline] #[operator("!=")]
     ne(&this, other &Right) bool => !this.eq(other)
