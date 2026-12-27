@@ -4,6 +4,10 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### Slice 5: LLVM
+- 2026-12-27 `afc9ff5` Step 1: the backend crate, numbers, operators with their checks, jumps, calls, `extern "C"` and
+  string literals; executables are compared with the interpreter.
+
 ### Slice 4: compile time
 - 2026-12-27 `c93937e` Owned text at run time: `[]T.(list)` and its drop, `&owned`, `StringBuilder.push` and `pushStr`,
   `str.(builder)`, `toString`. The rest is in TODO.md.
