@@ -248,8 +248,13 @@ and an array length may be any `const` expression, and `const if` does not parse
 - What step 4 left: a constant that depends on `This` (a default of a trait, one of a generic impl) is not checked when
   it is compiled, only when it runs; `ZeroLimit` is for a name of a constant, not for `N - N` or `T.N`; a method block
   takes no constants (see the design questions); `int.MAX` and `int.MIN` of `std` are worked out at every use.
-- [ ] **5. `const if`, `const for`, `const match`, `const { }`:** in the parser; expanded by typeck, so a template is checked per
-  instance. `constPanic`, `ComputedTypeInSignature`, `InstantiationTooDeep` through such an expansion.
+- [ ] **5b. Templates:** a function whose `const if`, `const for` or `const match` goes by a type parameter or `This` is
+  checked per instance (pipeline plan, "Comptime versus generic checking"), with `ComputedTypeInSignature` and
+  `InstantiationTooDeep`. Today it is `NotYetSupported`. Best with or after step 6, which gives `X.type` to go by.
+- What step 5 left: a `const for` goes over a range only, of at most 1024 rounds, and there is no `const for` in the
+  arms of a `match`; a `const match` has no guard and matches numbers, `bool`, `char` and text only; a `const { }` takes
+  its type from what is in it, not from what is expected of it (`x u8 := const { 5 }` is `MismatchedTypes`); a crate
+  is typed again for every level of values that need each other.
 - [ ] **6. `X.type` and reflection:** `TypeInfo`, `FieldInfo` and the others as compile-time values, computed types (`tupleOf`, ..),
   `RuntimeTypeInfo`.
 - [ ] **7. Implicit traits (O154):** `#[implicit]` in the parser, `#[implicit(distinct)]`, `#![implicit(none)]`, `#[debug(..)]`,
@@ -286,6 +291,9 @@ and an array length may be any `const` expression, and `const if` does not parse
 
 ## Design questions found while implementing
 
+- 5.13 says a call of `constPanic` is always evaluated by the compiler where it is kept. In a `const` function, is
+  `if n > 0 { n } else { constPanic("..") }` a run-time branch? The compiler makes such a call only when it runs the
+  function; in a function that is not `const`, every one that no `const` statement drops is `ConstPanic`.
 - May a method block declare an associated constant (`S::{ const N u8 => 3 }`)? `method_block` in GRAMMAR 2.3 lists no
   `assoc_const`, which stands in a trait or an impl. The parser does not take one.
 - GRAMMAR's `array_type` is `'[' INT ']' type`, and only a const generic is shown as a name there (`[N]u8`). May a

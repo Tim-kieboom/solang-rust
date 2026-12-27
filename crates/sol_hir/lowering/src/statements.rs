@@ -192,9 +192,9 @@ impl Lowerer<'_, '_> {
                 let pattern = self.declare_pattern(&declare.pattern, span);
                 if declare.pattern.modifier == ast::TypeModifier::Comptime
                     && let ast::DeclareKind::Variable(name) = &declare.pattern.kind
-                    && self.is_literal_zero(declare.right)
                 {
-                    self.mark_zero_constant(&name.str);
+                    let zero = self.is_literal_zero(declare.right);
+                    self.mark_constant(&name.str, zero);
                 }
                 StatementKind::Let {
                     pattern,

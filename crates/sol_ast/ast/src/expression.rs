@@ -141,6 +141,9 @@ pub enum ExpressionKind {
     SolBlock(BodyId),
     /// `unsafe { .. }` (GRAMMAR 5.12)
     Unsafe(BodyId),
+    /// `const if`, `const for`, `const match` or `const { .. }` (GRAMMAR 5.13), of what stands after the
+    /// `const`
+    Const(ExpressionId),
     /// `value.await` (GRAMMAR 5.22)
     Await(ExpressionId),
     /// `task { .. }` and `task.blocking { .. }`: a structured scope (GRAMMAR 5.22)

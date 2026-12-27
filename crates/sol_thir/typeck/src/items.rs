@@ -4,8 +4,8 @@ use ast::{ArrayKind, Constness, Safety, Semantics, ThisType};
 use collect::DefId;
 use faults::Faultable;
 use hir::{FunctionKind, Item, ItemKind};
-use std::collections::HashSet;
-use thir::{ExpressionKind, OperatorResolution, Type, TypeId};
+use std::collections::{HashMap, HashSet};
+use thir::{ConstKey, ConstValue, ExpressionKind, OperatorResolution, Type, TypeId};
 use utils::collections::shared_str::{SharedStr, SharedStrFactory};
 use utils::{collections::array::Arr, span::Span};
 use vocab::Ident;
@@ -13,7 +13,7 @@ use vocab::InternalType;
 
 use crate::{
     Checker, STANDARD_CRATE, TypeFault, TypeFaultKind,
-    body::Context,
+    body::{ConstLocal, Context},
     traits::{Container, names_of},
 };
 
@@ -285,50 +285,109 @@ where
         r#type
     }
 
-    /// The value of the length written as the body `length`, when it has been worked out. The body is typed
-    /// the first time, as `const` code that gives a `uint`.
+    /// The value of the length written as the body `length`, when it has been worked out.
     pub(crate) fn array_length(&mut self, length: hir::BodyId) -> Option<u64> {
-        if length.owner().krate() == self.thir.krate() && !self.typed_lengths.contains_key(&length)
+        if length.owner().krate() == self.thir.krate()
+            && let Some(source) = self.body_of(length)
         {
-            // false while it is typed, so that a type in it that needs it again ends here
-            self.typed_lengths.insert(length, false);
-            let typed = self.type_length(length);
-            self.typed_lengths.insert(length, typed);
+            let key = ConstKey {
+                body: length,
+                expression: source.value(),
+                substitutions: Vec::new(),
+            };
+            let context = Context {
+                def: length.owner(),
+                receiver: None,
+                this: None,
+                parameters: Vec::new(),
+                lifetimes: Vec::new(),
+                expected: Some(self.thir.intern(Type::Primitive(InternalType::Uint))),
+                safety: Safety::Safe,
+            };
+            self.with_parameters(Vec::new(), |checker| {
+                let bounds = std::mem::take(&mut checker.bounds);
+                checker.type_query(source, key, context, &HashMap::new());
+                checker.bounds = bounds;
+            });
         }
-        self.lengths.get(&length).copied().flatten()
+        let source = self.body_of(length)?;
+        let key = ConstKey {
+            body: length,
+            expression: source.value(),
+            substitutions: Vec::new(),
+        };
+        match self.values.get(&key) {
+            Some(Some(ConstValue::Uint(value))) => u64::try_from(*value).ok(),
+            _ => None,
+        }
     }
 
-    /// Whether the length could be typed, so that it can be worked out.
-    fn type_length(&mut self, length: hir::BodyId) -> bool {
-        let Some(source) = self.body_of(length) else {
-            return false;
-        };
+    /// Types the expression of `key` as `const` code of its own, the first time, and puts it in the THIR when
+    /// its value is not known. Gives its type; `None` when it has a fault.
+    pub(crate) fn type_query(
+        &mut self,
+        source: &'a hir::Body,
+        key: ConstKey,
+        context: Context<'a>,
+        constants: &HashMap<hir::LocalId, ConstLocal>,
+    ) -> Option<TypeId> {
+        if let Some(r#type) = self.typed_queries.get(&key) {
+            return *r#type;
+        }
+        // none while it is typed, so that what needs it again ends here
+        self.typed_queries.insert(key.clone(), None);
         let reported = self.faults.len();
-        let context = Context {
-            def: length.owner(),
-            receiver: None,
-            this: None,
-            parameters: Vec::new(),
-            lifetimes: Vec::new(),
-            expected: Some(self.thir.intern(Type::Primitive(InternalType::Uint))),
-            safety: Safety::Safe,
-        };
-        let body = self.with_parameters(Vec::new(), |checker| {
-            let bounds = std::mem::take(&mut checker.bounds);
-            let (body, _) = checker.check_body(source, context);
-            checker.check_const_calls(&body);
-            checker.bounds = bounds;
-            body
-        });
+        let (body, r#type) =
+            self.check_expression(source, key.expression, context, Some(constants));
+        self.check_const_calls(&body);
+        if self.depends_on_parameter(&body) {
+            let what = "a `const` statement that depends on a type parameter";
+            self.unsupported::<()>(what, source.expression(key.expression).span);
+        }
         // what names nothing was said by the stage before this one
         let unknown = body
             .expressions()
             .any(|expression| expression.r#type == TypeId::ERROR);
         if unknown || self.faults.len() > reported {
-            return false;
+            return None;
         }
-        self.thir.insert_length(length, body);
-        true
+        self.typed_queries.insert(key.clone(), Some(r#type));
+        if !self.values.contains_key(&key) {
+            self.thir.insert_query(key, body);
+        }
+        Some(r#type)
+    }
+
+    fn depends_on_parameter(&self, body: &thir::Body) -> bool {
+        body.expressions().any(|expression| {
+            let generics = match &expression.kind {
+                ExpressionKind::Call { generics, .. } => Some(generics),
+                _ => None,
+            };
+            generics
+                .into_iter()
+                .flat_map(|generics| generics.iter())
+                .chain([&expression.r#type])
+                .any(|r#type| self.mentions_parameter(*r#type))
+        })
+    }
+
+    fn mentions_parameter(&self, r#type: TypeId) -> bool {
+        match self.thir.types().get(r#type) {
+            Type::Parameter { .. } | Type::Associated { .. } => true,
+            Type::Reference { inner, .. } | Type::Pointer(inner) => self.mentions_parameter(*inner),
+            Type::Array { element, .. } => self.mentions_parameter(*element),
+            Type::Named { arguments, .. } | Type::Tuple(arguments) => {
+                arguments.iter().any(|it| self.mentions_parameter(*it))
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether the compiler works out what the body of `def` gives, so that what it does is done when
+    /// compiling.
+    pub(crate) fn is_evaluated(&self, def: DefId) -> bool {
+        self.is_global(def) || self.is_constant(def) || self.is_const_function(def)
     }
 
     /// `ConstCycle` for the constants whose types need each other, once for each circle of them.

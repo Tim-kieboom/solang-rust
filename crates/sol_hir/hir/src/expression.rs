@@ -83,6 +83,15 @@ pub enum ExpressionKind {
         otherwise: Option<ExpressionId>,
     },
     /// the one loop: `for { }`. `while` and `for .. in` are written with it, a `break` and a `match`.
+    /// `const for name in start..end`: the body once per value, each copy with `local` as that value
+    ConstFor {
+        /// `None` for `_`
+        local: Option<LocalId>,
+        start: ExpressionId,
+        end: ExpressionId,
+        kind: RangeKind,
+        body: ExpressionId,
+    },
     Loop {
         label: Option<LabelId>,
         body: ExpressionId,

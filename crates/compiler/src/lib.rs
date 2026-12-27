@@ -48,8 +48,8 @@ pub struct Compiler {
     faults: Vec<CompileFault>,
     factory: SharedStrFactory,
     crates: Crates,
-    /// the lengths of array types that are written as expressions, of every compiled crate
-    lengths: typeck::ArrayLengths,
+    /// the values that were worked out for the type checker, of every compiled crate
+    values: typeck::ConstValues,
     /// What the stages made of each compiled crate, `std` included.
     data: VecMap<CrateId, CrateData>,
 }
@@ -118,7 +118,7 @@ impl Compiler {
             ast_context: AstContext::new(),
             factory: SharedStrFactory::new(),
             crates: Crates::new(),
-            lengths: Default::default(),
+            values: Default::default(),
             data: VecMap::new(),
         }
     }
@@ -311,7 +311,7 @@ impl Compiler {
         // a `main` that a fault kept from being read is not missed as well
         let readable = self.error_count() == before;
         let reported = self.error_count();
-        let thir = self.type_check_with_lengths(krate, &parsed, &hir, &attached);
+        let thir = self.type_check_and_expand(krate, &parsed, &hir, &attached);
         // what a line that does not parse would have declared is not missed after it
         let items = per_body::Items::of(&hir);
         let later = self.faults.split_off(read);
@@ -400,7 +400,12 @@ impl Compiler {
         first: usize,
         faults: Vec<borrowck::MoveFault>,
     ) {
-        let faults = faults.into_iter().map(CompileFault::from);
+        // the copies of a `const for` repeat what is written, and a mistake in it is one
+        let mut said = std::collections::HashSet::new();
+        let faults = faults
+            .into_iter()
+            .map(CompileFault::from)
+            .filter(|fault| said.insert(format!("{:?} {}", fault.span(), fault.message())));
         let faults = match name == standard::STANDARD_NAME {
             true => faults.collect(),
             false => items.untouched(faults, &self.faults[first..]),
@@ -530,6 +535,7 @@ impl Compiler {
         };
         let size_of = function("mem", "sizeOf");
         let forget = function("mem", "forget");
+        let const_panic = function("panic", "constPanic");
         let empty_dyn_array = function("collections", "emptyDynArray");
         let named_type = |folder: &str, name: &str| {
             let standard = standard?;
@@ -583,6 +589,7 @@ impl Compiler {
                 drop,
                 forget,
                 display,
+                const_panic,
                 c_types,
             },
             program,
@@ -593,7 +600,7 @@ impl Compiler {
                     self.data.get(asked).map(CrateData::hir)
                 }
             },
-            &self.lengths,
+            &self.values,
         );
         self.faults
             .extend(faults.into_iter().map(CompileFault::from));

@@ -1,6 +1,6 @@
 //! The type of each item, and the [`Thir`] of a crate.
 
-use hir::BodyId;
+use hir::{BodyId, ExpressionId};
 use std::collections::BTreeMap;
 
 use ast::{AliasKind, CrateId, Mutable, Safety};
@@ -9,6 +9,29 @@ use utils::{collections::array::Arr, span::Span};
 use vocab::Ident;
 
 use crate::{Body, Type, TypeId, TypeTable};
+
+/// An expression whose value is asked for at compile time: an array length, or what a `const` statement
+/// goes by.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ConstKey {
+    pub body: BodyId,
+    pub expression: ExpressionId,
+    /// the values of the `const for` variables around it, in the order they are declared
+    pub substitutions: Vec<ConstValue>,
+}
+
+/// A value that was worked out at compile time.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum ConstValue {
+    None,
+    Bool(bool),
+    Char(char),
+    Int(i128),
+    Uint(u128),
+    /// the bits of an `f64`
+    Float(u64),
+    Str(Box<str>),
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Item {
@@ -162,8 +185,8 @@ pub struct Thir {
     foreign: BTreeMap<DefId, Item>,
     /// the typed body of a function or the initializer of a constant, by the item
     bodies: BTreeMap<DefId, Body>,
-    /// the typed lengths of array types that are written as expressions
-    lengths: Vec<(BodyId, Body)>,
+    /// the typed expressions whose values are asked for at compile time and not known yet
+    queries: Vec<(ConstKey, Body)>,
     /// the limits of loops that are constants, and where each is written
     limits: Vec<(DefId, Span)>,
     /// the typed default values, by the function or struct and the position of the parameter or field
@@ -180,7 +203,7 @@ impl Thir {
             items: BTreeMap::new(),
             foreign: BTreeMap::new(),
             bodies: BTreeMap::new(),
-            lengths: Vec::new(),
+            queries: Vec::new(),
             limits: Vec::new(),
             defaults: BTreeMap::new(),
             implementations: Vec::new(),
@@ -250,12 +273,12 @@ impl Thir {
         self.implementations.push(implementation);
     }
 
-    pub fn insert_length(&mut self, length: BodyId, body: Body) {
-        self.lengths.push((length, body));
+    pub fn insert_query(&mut self, key: ConstKey, body: Body) {
+        self.queries.push((key, body));
     }
 
-    pub fn lengths(&self) -> impl Iterator<Item = (BodyId, &Body)> {
-        self.lengths.iter().map(|(length, body)| (*length, body))
+    pub fn queries(&self) -> impl Iterator<Item = (&ConstKey, &Body)> {
+        self.queries.iter().map(|(key, body)| (key, body))
     }
 
     pub fn insert_limit(&mut self, constant: DefId, span: Span) {

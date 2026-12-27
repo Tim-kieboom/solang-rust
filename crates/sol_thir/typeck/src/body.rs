@@ -4,6 +4,7 @@
 mod call;
 mod cast;
 mod coerce;
+mod constant;
 mod exhaustive;
 mod facts;
 mod flow;
@@ -15,6 +16,7 @@ mod place;
 mod structure;
 mod variant;
 
+pub(crate) use constant::ConstLocal;
 use facts::Asker;
 
 use ast::Safety;
@@ -82,6 +84,14 @@ where
     /// [`Safety::Unsafe`] where an `unsafe` function may be called
     safety: Safety,
     locals: HashMap<hir::LocalId, (thir::LocalId, Variable)>,
+    /// the locals whose values are known when compiling
+    constants: HashMap<hir::LocalId, ConstLocal>,
+    /// whether the body is one of an expression whose value is asked for
+    querying: bool,
+    /// inside a `const for`: how many loops are around it
+    unrolling: Option<usize>,
+    /// the locals of the copies of a `const for` that have gone out of scope
+    unrolled: Vec<(thir::LocalId, Variable)>,
     /// the variable of every node, to write its type once the body is checked
     expression_types: Vec<(thir::ExpressionId, Variable)>,
     pattern_types: Vec<(thir::PatternId, Variable)>,
@@ -115,6 +125,18 @@ where
         source: &'a hir::Body,
         context: Context<'a>,
     ) -> (thir::Body, TypeId) {
+        self.check_expression(source, source.value(), context, None)
+    }
+
+    /// Types `root`, a node of `source`, as a body. With `constants` it is one whose value is asked for,
+    /// which knows those locals and no others.
+    pub(crate) fn check_expression(
+        &mut self,
+        source: &'a hir::Body,
+        root: hir::ExpressionId,
+        context: Context<'a>,
+        constants: Option<&HashMap<hir::LocalId, ConstLocal>>,
+    ) -> (thir::Body, TypeId) {
         let inference = Inference::new(self.language.c_types.keys().copied());
         let mut checker = BodyChecker {
             checker: self,
@@ -128,6 +150,10 @@ where
             lifetimes: context.lifetimes,
             safety: context.safety,
             locals: HashMap::new(),
+            querying: constants.is_some(),
+            constants: constants.cloned().unwrap_or_default(),
+            unrolling: None,
+            unrolled: Vec::new(),
             expression_types: Vec::new(),
             pattern_types: Vec::new(),
             loops: Vec::new(),
@@ -147,11 +173,11 @@ where
             checker.body.add_parameter(declared);
         }
 
-        let (value, variable) = checker.expression(source.value());
+        let (value, variable) = checker.expression(root);
         let value = match context.expected {
             Some(expected) => {
                 let expected = checker.inference.known(expected);
-                let span = source.expression(source.value()).span;
+                let span = source.expression(root).span;
                 let asker = checker.result_asker();
                 if let facts::Asker::Result(written) = asker {
                     checker.body.set_result_written(written);
@@ -260,7 +286,7 @@ where
             let r#type = self.inference.finish(*variable, &mut self.checker.thir);
             self.body.set_expression_type(*expression, r#type);
         }
-        for (local, variable) in self.locals.values() {
+        for (local, variable) in self.locals.values().chain(&self.unrolled) {
             let r#type = self.inference.finish(*variable, &mut self.checker.thir);
             self.body.set_local_type(*local, r#type);
         }
@@ -516,7 +542,20 @@ where
                 typed
             }
             Source::Error => self.error_node(span),
-            Source::Call { callee, arguments } => self.call(*callee, arguments, span),
+            Source::Call { callee, arguments } => {
+                if self.is_kept_panic(*callee) {
+                    self.make_panic(id);
+                }
+                self.call(*callee, arguments, span)
+            }
+            Source::Const(inner) => self.comptime(*inner, span),
+            Source::ConstFor {
+                local,
+                start,
+                end,
+                kind,
+                body,
+            } => self.const_for(*local, (*start, *end), *kind, *body, span),
             Source::MethodCall {
                 receiver,
                 name,
@@ -579,7 +618,6 @@ where
                 typed
             }
             Source::SolBlock(_) => self.not_yet("a `sol` block", span),
-            Source::Const(_) => self.not_yet("`const` code", span),
         }
     }
 
@@ -682,6 +720,7 @@ where
                 Some(&(declared, variable)) => {
                     self.node(ExpressionKind::Local(declared), span, variable)
                 }
+                None if self.querying => self.compile_time_local(local, span),
                 // declared by a pattern that was not typed, and reported there
                 None => self.error_node(span),
             },
@@ -794,6 +833,23 @@ where
             resolution: OperatorResolution::Builtin,
         };
         self.typed(kind, span, none)
+    }
+
+    /// A local read by an expression that is worked out when compiling.
+    fn compile_time_local(&mut self, local: hir::LocalId, span: Span) -> Typed {
+        match self.constants.get(&local).cloned() {
+            Some(ConstLocal::Value(value, r#type)) => self.constant_value(&value, r#type, span),
+            Some(ConstLocal::Written(value, written)) => {
+                let typed = self.expression(value);
+                if let Some(written) = written {
+                    let r#type = self.checker.lower_type(&written, self.receiver);
+                    let expected = self.inference.known(r#type);
+                    self.coerce(typed.1, expected, Asker::Nothing, span);
+                }
+                typed
+            }
+            None => self.not_yet("a value that is not known when it is compiled", span),
+        }
     }
 
     /// Remembers the limit of the loop `looped` when it is a constant of a package or of a type, whose value
@@ -910,6 +966,13 @@ where
         written: Option<&hir::Type>,
         initializer: hir::ExpressionId,
     ) -> Option<Statement> {
+        let source = self.source;
+        if let hir::PatternKind::Binding { local, .. } = source.pattern(pattern).kind
+            && source.local(local).constant
+        {
+            let constant = ConstLocal::Written(initializer, written.cloned());
+            self.constants.insert(local, constant);
+        }
         let (mut initializer, mut variable) = self.expression(initializer);
         if let Some(written) = written
             && written.kind != hir::TypeKind::Infer

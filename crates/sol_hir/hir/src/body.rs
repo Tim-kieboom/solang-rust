@@ -33,6 +33,8 @@ pub enum BodyKind {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Local {
+    /// declared with `const`, so its value is known when it is compiled
+    pub constant: bool,
     pub name: Ident,
     pub mutable: Mutable,
     pub span: Span,
@@ -168,6 +170,10 @@ impl BodyBuilder {
         }
     }
 
+    pub fn set_constant(&mut self, local: LocalId) {
+        self.locals.force_get_mut(local).constant = true;
+    }
+
     pub fn pattern(&mut self, kind: PatternKind, span: Span) -> PatternId {
         self.patterns.alloc(Pattern::new(kind, span))
     }
@@ -175,6 +181,7 @@ impl BodyBuilder {
     pub fn local(&mut self, name: Ident, mutable: Mutable) -> LocalId {
         let span = name.span;
         self.locals.alloc(Local {
+            constant: false,
             name,
             mutable,
             span,

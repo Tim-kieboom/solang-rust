@@ -1,4 +1,4 @@
-use ast::{IsKind, SpawnKind, TaskKind, VariantMode};
+use ast::{IsKind, RangeKind, SpawnKind, TaskKind, VariantMode};
 
 use crate::{
     Argument, Block, CaptureMode, CaptureSource, Closure, ClosureKind, ExpressionId,
@@ -295,13 +295,35 @@ impl Visualizer<'_> {
                 self.write("sol ");
                 self.braced(*body);
             }
+            ExpressionKind::ConstFor {
+                local,
+                start,
+                end,
+                kind,
+                body,
+            } => {
+                self.write("const for ");
+                match local {
+                    Some(local) => self.write_local(*local),
+                    None => self.write("_"),
+                }
+                self.write(" in ");
+                self.expression(*start);
+                self.write(match kind {
+                    RangeKind::Inclusive => "..=",
+                    _ => "..",
+                });
+                self.expression(*end);
+                self.write(" ");
+                self.expression(*body);
+            }
             ExpressionKind::Unsafe(body) => {
                 self.write("unsafe ");
                 self.braced(*body);
             }
-            ExpressionKind::Const(body) => {
+            ExpressionKind::Const(inner) => {
                 self.write("const ");
-                self.braced(*body);
+                self.expression(*inner);
             }
             ExpressionKind::Error => self.write("<error>"),
         }

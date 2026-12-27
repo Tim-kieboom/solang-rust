@@ -5,6 +5,7 @@ mod borrows;
 mod bounds;
 mod compile;
 mod const_eval;
+mod const_statements;
 mod constants;
 mod discover;
 mod drops;

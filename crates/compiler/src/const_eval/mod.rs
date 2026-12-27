@@ -17,6 +17,7 @@ use mir::{
     AssertKind, Constant, ConstantKind, FunctionRef, Operand, Place, Rvalue, Statement,
     StatementKind, Terminator, TerminatorKind,
 };
+use thir::{ConstKey, ConstValue};
 use thir::{Item, Thir, Type, TypeId};
 use utils::{collections::shared_str::SharedStrFactory, span::Span};
 use vocab::{InternalType, Literal, LiteralString, NumberValue, SuffixedNumber};
@@ -42,9 +43,9 @@ struct Evaluated {
 }
 
 impl Compiler {
-    /// Types `krate`. The lengths of its array types that are expressions are worked out on the way, which
-    /// needs the crate typed: it is typed again with the numbers, until none is left.
-    pub(crate) fn type_check_with_lengths(
+    /// Types `krate`. What it asks to have worked out, the length of an array type or what a `const`
+    /// statement goes by, needs the crate typed: it is typed again with the values, until nothing is left.
+    pub(crate) fn type_check_and_expand(
         &mut self,
         krate: CrateId,
         parsed: &ParsedCrate,
@@ -56,16 +57,16 @@ impl Compiler {
             let before = self.faults.len();
             let thir = self.type_check(krate, hir, attached);
             let pending: Vec<_> = thir
-                .lengths()
-                .map(|(length, _)| length)
-                .filter(|length| !self.lengths.contains_key(length))
+                .queries()
+                .map(|(key, _)| key.clone())
+                .filter(|key| !self.values.contains_key(key))
                 .collect();
             if pending.is_empty() {
                 self.faults.append(&mut said);
                 return thir;
             }
             let of_pass = self.faults.split_off(before);
-            let worked_out = self.evaluate_lengths(&thir, parsed, hir, &mut said);
+            let worked_out = self.evaluate_queries(&thir, parsed, hir, &mut said);
             if worked_out > 0 {
                 continue;
             }
@@ -73,21 +74,21 @@ impl Compiler {
             let faulty = of_pass.iter().any(|fault| fault.mode() == FaultMode::Error);
             if !faulty
                 && said.is_empty()
-                && let Some(body) = pending.first().and_then(|length| hir.body(*length))
+                && let Some(span) = pending.first().and_then(|key| span_of(hir, key))
             {
-                let chain = "an array length is needed to work it out".into();
+                let chain = "a compile-time value is needed to work it out".into();
                 let kind = ConstFaultKind::ConstCycle { chain };
-                said.push(ConstFault::new_error(kind, body.span()).into());
+                said.push(ConstFault::new_error(kind, span).into());
             }
-            self.lengths
-                .extend(pending.into_iter().map(|length| (length, None)));
+            self.values
+                .extend(pending.into_iter().map(|key| (key, None)));
         }
     }
 
-    /// Works out the lengths of `thir` that are not known and can be. Gives how many that was. One that fails
+    /// Works out what `thir` asks for that is not known and can be. Gives how many that was. One that fails
     /// in a pass where others were worked out is tried again, since it may need one of those; what fails in a
     /// pass where none was is said, and has no number.
-    fn evaluate_lengths(
+    fn evaluate_queries(
         &mut self,
         thir: &Thir,
         parsed: &ParsedCrate,
@@ -96,17 +97,17 @@ impl Compiler {
     ) -> usize {
         let (mut mir, _) = builder::lower_crate(thir);
         let mut entries = Vec::new();
-        for (position, (length, source)) in thir.lengths().enumerate() {
-            if self.lengths.contains_key(&length) {
+        for (position, (key, source)) in thir.queries().enumerate() {
+            if self.values.contains_key(key) {
                 continue;
             }
-            let Some(body) = builder::lower_length(thir, &mut mir, source) else {
+            let Some(body) = builder::lower_query(thir, &mut mir, source) else {
                 continue;
             };
             // bodies of its own, at positions no default value has
             let position = usize::MAX - position;
-            mir.insert_default(length.owner(), position, body);
-            entries.push((length, position));
+            mir.insert_default(key.body.owner(), position, body);
+            entries.push((key.clone(), position));
         }
         borrowck::elaborate_drops(&mut mir);
 
@@ -114,41 +115,42 @@ impl Compiler {
         constants.extend(constants_in(thir, hir));
         let mut worked_out = 0;
         let mut failed = Vec::new();
-        for (length, position) in entries {
-            let Some(source) = hir.body(length) else {
+        for (key, position) in entries {
+            let Some(span) = span_of(hir, &key) else {
                 continue;
             };
+            let owner = key.body.owner();
             let evaluated = Evaluated {
-                def: length.owner(),
-                name: "[..]".into(),
-                value: source.span(),
+                def: owner,
+                name: self.definition_name(owner),
+                value: span,
                 r#type: TypeId::ERROR,
-                fuel: fuel_of(parsed, source.span()),
+                fuel: fuel_of(parsed, span),
             };
             let entry = FunctionRef {
-                function: length.owner(),
+                function: owner,
                 generics: Default::default(),
                 default: Some(position),
             };
             let current = mono::Source { mir: &mir, thir };
             match self.evaluate(Some(current), entry, &evaluated, &constants) {
-                Ok(Some(Value::Uint(value))) => {
-                    self.lengths.insert(length, u64::try_from(value).ok());
+                Ok(Some(value)) => {
+                    self.values.insert(key, Some(const_value(value)));
                     worked_out += 1;
                 }
-                Ok(_) => (),
-                Err(Stopped::Fault(fault)) => failed.push((length, Some(fault))),
+                Ok(None) => (),
+                Err(Stopped::Fault(fault)) => failed.push((key, Some(fault))),
                 // a function it calls has no body yet: it may have one the next time
                 Err(Stopped::Run(error, _)) if matches!(error.error, RunError::NoBody(_)) => {}
                 // only constants can be in a circle, which is said for them
                 Err(Stopped::Run(error, _)) if error.error == RunError::ConstCycle => {
-                    failed.push((length, None));
+                    failed.push((key, None));
                 }
                 Err(Stopped::Run(error, message)) => {
                     let uses = HashMap::new();
                     let fault = self.failed(&evaluated, &constants, &uses, error, message);
                     // without a fault when another constant or an earlier fault says it
-                    failed.push((length, fault.map(|(fault, _)| fault)));
+                    failed.push((key, fault.map(|(fault, _)| fault)));
                 }
             }
         }
@@ -156,8 +158,8 @@ impl Compiler {
             return worked_out;
         }
         let settled = failed.len();
-        for (length, fault) in failed {
-            self.lengths.insert(length, None);
+        for (key, fault) in failed {
+            self.values.insert(key, None);
             faults.extend(fault);
         }
         settled
@@ -470,6 +472,23 @@ fn gives_zero(body: &mir::Body) -> bool {
             matches!(number.value, NumberValue::Int(0) | NumberValue::Uint(0))
         }
         _ => false,
+    }
+}
+
+/// Where the expression of `key` is written.
+fn span_of(hir: &hir::Hir, key: &ConstKey) -> Option<Span> {
+    Some(hir.body(key.body)?.expression(key.expression).span)
+}
+
+fn const_value(value: Value) -> ConstValue {
+    match value {
+        Value::None => ConstValue::None,
+        Value::Bool(value) => ConstValue::Bool(value),
+        Value::Char(value) => ConstValue::Char(value),
+        Value::Int(value) => ConstValue::Int(value),
+        Value::Uint(value) => ConstValue::Uint(value),
+        Value::Float(value) => ConstValue::Float(value.to_bits()),
+        Value::Str(text) => ConstValue::Str(text),
     }
 }
 

@@ -139,11 +139,17 @@ impl Lowerer<'_, '_> {
         local
     }
 
-    /// Remembers that the local `name`, declared last, is a `const` of zero.
-    pub(crate) fn mark_zero_constant(&mut self, name: &SharedStr) {
+    /// Marks the local `name`, declared last, as a `const`, and whether its value is written as zero.
+    pub(crate) fn mark_constant(&mut self, name: &SharedStr, zero: bool) {
         let state = self.top();
         let local = state.scopes.last().and_then(|scope| scope.locals.get(name));
-        state.zero_constants.extend(local.copied());
+        let Some(local) = local.copied() else {
+            return;
+        };
+        state.builder.set_constant(local);
+        if zero {
+            state.zero_constants.push(local);
+        }
     }
 
     pub(crate) fn is_zero_constant(&mut self, local: LocalId) -> bool {

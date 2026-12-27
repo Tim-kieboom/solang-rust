@@ -87,6 +87,7 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
                 let literal = Literal::Bool(keyword == Keyword::True);
                 Ok(self.alloc_kind(ExpressionKind::Literal(literal), span))
             }
+            Keyword::Const => self.nested(|parser| parser.const_statement(span)),
             Keyword::This => {
                 let name = Ident::new(self.cursor.factory_mut(), "this", span);
                 self.cursor.bump();
@@ -115,6 +116,19 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
             }),
             _ => Err(expected(&mut self.cursor, "an expression")),
         }
+    }
+
+    /// `const` and the `if`, `for`, `match` or block it is worked out at compile time (GRAMMAR 5.13).
+    fn const_statement(&mut self, span: utils::span::Span) -> AbortResult<ExpressionId> {
+        self.cursor.bump();
+        let inner = match *self.cursor.kind() {
+            TokenKind::Keyword(keyword @ (Keyword::If | Keyword::For | Keyword::Match)) => {
+                self.keyword_primary(keyword)?
+            }
+            TokenKind::Symbol(Symbol::CurlyOpen) => self.primary_expression()?,
+            _ => return Err(expected(&mut self.cursor, "`if`, `for`, `match` or `{`")),
+        };
+        Ok(self.alloc_kind(ExpressionKind::Const(inner), self.span_from(span)))
     }
 
     /// The `crate`, `crate.this` or `extern` that starts a path (GRAMMAR 5.43): the first name of it, the rest

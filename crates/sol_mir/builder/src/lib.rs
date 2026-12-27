@@ -58,9 +58,9 @@ pub fn lower_crate(thir: &Thir) -> (Mir, Vec<BuildFault>) {
     (mir, faults)
 }
 
-/// The body of the length of an array type, which takes nothing as a constant does. `None` when it cannot be
+/// The body of an expression whose value is asked for, which takes nothing as a constant does. `None` when it cannot be
 /// built: something it calls may not be typed yet.
-pub fn lower_length(thir: &Thir, mir: &mut Mir, source: &thir::Body) -> Option<mir::Body> {
+pub fn lower_query(thir: &Thir, mir: &mut Mir, source: &thir::Body) -> Option<mir::Body> {
     let r#type = source.expression(source.value()?).r#type;
     body::lower(thir, mir, &constant_signature(r#type), source)
         .ok()

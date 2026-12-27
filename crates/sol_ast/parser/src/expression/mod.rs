@@ -43,6 +43,7 @@ pub(crate) fn starts_expression(kind: &TokenKind) -> bool {
             Keyword::True
                 | Keyword::False
                 | Keyword::This
+                | Keyword::Const
                 | Keyword::If
                 | Keyword::For
                 | Keyword::Match

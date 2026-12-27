@@ -132,6 +132,7 @@ impl Lowerer<'_, '_> {
                 self.top().targets.pop();
                 block
             }
+            Syntax::Const(inner) => self.lower_const(*inner, span),
             Syntax::Return(value) => {
                 let value = value.map(|value| self.expression(value));
                 self.emit(ExpressionKind::Return(value), span)
@@ -602,6 +603,72 @@ impl Lowerer<'_, '_> {
             ExpressionKind::Match {
                 scrutinee,
                 arms: Arr::from_vec(arms),
+            },
+            span,
+        )
+    }
+
+    /// The `if`, `match`, `for` or block after a `const` (GRAMMAR 5.13).
+    fn lower_const(&mut self, inner: ast::ExpressionId, span: Span) -> ExpressionId {
+        let krate = self.cx.krate;
+        if let Ok(node) = krate.expressions().get(inner)
+            && let Syntax::For(looping) = &node.kind
+        {
+            return self.lower_const_for(looping, span);
+        }
+        let inner = self.expression(inner);
+        self.emit(ExpressionKind::Const(inner), span)
+    }
+
+    /// `const for name in start..end`, the only one that is built: what else is unrolled needs values that
+    /// cannot be made yet.
+    fn lower_const_for(&mut self, node: &ast::For, span: Span) -> ExpressionId {
+        let krate = self.cx.krate;
+        let range = match &node.kind {
+            ForKind::Foreach {
+                index: None,
+                element,
+                collection,
+            } if node.label.is_none() && node.limit.is_none() => krate
+                .expressions()
+                .get(*collection)
+                .ok()
+                .and_then(|collection| match &collection.kind {
+                    Syntax::Range {
+                        start: Some(start),
+                        end: Some(end),
+                        kind,
+                    } => Some((element, *start, *end, *kind)),
+                    _ => None,
+                }),
+            _ => None,
+        };
+        let name = match range {
+            Some((element, ..)) => match &element.kind {
+                ast::DeclareKind::Variable(name) => Some(Some(name)),
+                ast::DeclareKind::Discard => Some(None),
+                _ => None,
+            },
+            None => None,
+        };
+        let (Some((_, start, end, kind)), Some(name)) = (range, name) else {
+            let what = "a `const for` over anything but a range".into();
+            self.cx.fault(LowerFaultKind::NotYetLowered { what }, span);
+            return self.emit(ExpressionKind::Error, span);
+        };
+        let start = self.expression(start);
+        let end = self.expression(end);
+        let (local, body) = self.scoped(|lowerer| {
+            let local = name.map(|name| lowerer.declare(name, ast::Mutable::Immut));
+            (local, lowerer.body_block(node.body))
+        });
+        self.emit(
+            ExpressionKind::ConstFor {
+                local,
+                start,
+                end,
+                kind,
+                body,
             },
             span,
         )

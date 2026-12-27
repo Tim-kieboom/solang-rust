@@ -105,6 +105,10 @@ impl Visualize<Visualizer<'_>> for Expression {
                 v.write("sol ");
                 v.body(*body);
             }
+            ExpressionKind::Const(inner) => {
+                v.write("const ");
+                v.expression(*inner);
+            }
             ExpressionKind::Unsafe(body) => {
                 v.write("unsafe ");
                 v.body(*body);

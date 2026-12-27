@@ -32,7 +32,7 @@ where
         self.inference.known(TypeId::ERROR)
     }
 
-    fn known_primitive(&mut self, primitive: InternalType) -> Variable {
+    pub(super) fn known_primitive(&mut self, primitive: InternalType) -> Variable {
         let r#type = self.primitive(primitive);
         self.inference.known(r#type)
     }
@@ -159,6 +159,9 @@ where
         let Some(target) = self.target(label) else {
             return self.not_yet("`break` out of a block", span);
         };
+        if self.unrolling == Some(self.loops.len()) {
+            return self.not_yet("`break` or `continue` in a `const for`", span);
+        }
         let (value, variable, value_span) = match value {
             Some((value, variable)) => (Some(value), variable, self.body.expression(value).span),
             None => (None, self.known_primitive(InternalType::None), span),
@@ -181,6 +184,9 @@ where
         let Some(target) = self.target(label) else {
             return self.not_yet("`continue` out of a block", span);
         };
+        if self.unrolling == Some(self.loops.len()) {
+            return self.not_yet("`break` or `continue` in a `const for`", span);
+        }
         let target = self.loops[target].id;
         let never = self.never();
         self.typed(ExpressionKind::Continue { target }, span, never)
