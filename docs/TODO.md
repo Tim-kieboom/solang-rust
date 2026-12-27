@@ -276,13 +276,9 @@ and an array length may be any `const` expression, and `const if` does not parse
   fault of a missing trait; `#![implicit(none)]` in the root file only (today any file); a blanket impl loses to the implicit
   one (5.26).
 
-### Slice 5: LLVM
-Backend in `crates/sol_mir/llvm`, from the concrete MIR and the shared layout. One commit per step, each test-first: a
-program runs as an executable and writes what the interpreter writes. What a step does not build is a fault, as in the
-interpreter.
-
-- [ ] **6. Differential tests:** every run test of slices 1 to 4 runs on both, with the same output; the tester builds an
-  executable.
+- What slice 5 left in the LLVM backend: 64-bit x86 only; no location in a panic message and no `panic = "abort"`; a
+  float cast to an integer, a dereference of a slice and a reference to one are not compiled; what a test leaves
+  allocated is only checked on the interpreter.
 
 ### Later
 - [ ] Closures and captures, iterators

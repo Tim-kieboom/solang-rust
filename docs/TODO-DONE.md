@@ -5,6 +5,8 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 ## Implementation
 
 ### Slice 5: LLVM
+- 2026-12-27 `92cdd07`, `7f9f856` Step 6: every test that runs a program also builds and runs its executable, which writes the
+  same and ends the same way; the tester builds `output/<package>` with `--features llvm`.
 - 2026-12-27 `182e41e` Step 5: a panic drops what is live, in the order of the interpreter, and `main` ends with status 101; a
   panic in a `drop` while that goes on aborts (status 134). A function of sol returns whether it is left for a panic; there
   are no LLVM landing pads. Not built: the location in the message, and `panic = "abort"`.

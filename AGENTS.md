@@ -26,9 +26,9 @@ This repository is the sol compiler, written in Rust (edition 2024).
 | `crates/sol_mir/mono` | monomorphization: from `main`, one concrete program with one type table for all crates, with a function `Drop<T>` for what each drop runs, which the layouts and the interpreter read and the tester prints to `visualize/mirMono.solc`; `InstantiationTooDeep` (its tests are in `crates/compiler`) |
 | `crates/sol_mir/layout` | the size, alignment and field offsets of a type on a `Target`; so far no enums; the `Compiler` runs it for every crate, reports `InfiniteSize`, keeps the `CrateLayouts` in `CrateData`, and it prints them with `layout::visualize` (its tests are in `src/tests.rs`, those of structs, `distinct` types and the printout in `crates/compiler`) |
 | `crates/sol_mir/interpreter` | runs the MIR on byte-addressed memory; so far numbers, `bool`, `char`, operators with their checks, jumps, calls (also into other crates and to host functions), structs, references and string literals, and writes to a sink through the host's `write`, and unwinds a panic; a finished run says what heap memory is left (its tests are in `crates/compiler`) |
-| `crates/sol_mir/llvm` | the LLVM backend (inkwell, LLVM 23): an object file from the concrete MIR, linked with `cc`; so far what steps 1 to 5 of slice 5 in `docs/TODO-DONE.md` say, for 64-bit x86 (its tests are in `crates/compiler`, and build and run executables) |
+| `crates/sol_mir/llvm` | the LLVM backend (inkwell, LLVM 23): an object file from the concrete MIR, linked with `cc`; so far what slice 5 in `docs/TODO-DONE.md` says, for 64-bit x86 (its tests are in `crates/compiler`, where with the feature every run test also runs the executable) |
 | `crates/compiler` | the `Compiler` driver (`compile_crate` runs parse, collect and the import and member checks for every crate, `std` included, and keeps each crate's results in `CrateData`; finds `.sol` and `.gol` files, `MixedPackage`), `CompileFault`, `FileSystem`, the prelude loader, what `explain` says about each fault (`explain.md`); snapshot tests |
-| `crates/tester` | the default binary: runs the compiler over `testSolang/` and writes printouts to `testSolang/<package>/output/visualize/*.solc`, plus `output/faults.log` when there are faults, and otherwise runs `main` |
+| `crates/tester` | the default binary: runs the compiler over `testSolang/` and writes printouts to `testSolang/<package>/output/visualize/*.solc`, plus `output/faults.log` when there are faults, and otherwise runs `main`; with its `llvm` feature it also builds `output/<package>`, the executable |
 | `crates/sol_common/utils` | collections, spans, ids, colours and the shared printer (`utils::visualize`) |
 | `crates/sol_common/faults` | the fault machinery: `Faultable`, `FaultMode`, `DisplayErrorMode`, `Details` (labelled places, notes, fixes) and the renderer, `Backtrace` (the only crate with a `backtrace` dependency) |
 | `testSolang/` | sample sol crates (`sol` is the calc sample, `tally`; `compiler` is a scratch package agents may edit to try the compiler) and a gol one (`gol`): the finish line, not test fixtures to edit |
@@ -47,7 +47,7 @@ build nothing on a guess, and carry on with something else.
 ## Commands
 
 The dev shell (`nix develop`, or direnv with `.envrc`) provides cargo, clippy, rustfmt and LLVM 23. Only the LLVM backend needs
-it: it is behind the `llvm` feature of `compiler`, and everything else builds without it.
+it: it is behind the `llvm` feature of `compiler` and of `tester`, and everything else builds without it.
 
 ```bash
 cargo build
@@ -55,6 +55,7 @@ cargo test --workspace                         # every crate (plain `cargo test`
 cargo test --workspace --features compiler/llvm  # also the backend and the tests that build executables (dev shell)
 cargo test -p parser                         # one crate: parser, collect, resolve, compiler, tokenizer, utils
 cargo run                                    # the tester over testSolang/; printouts in testSolang/<package>/output/
+cargo run --features llvm                    # the same, and an executable of the package (dev shell)
 cargo run -- explain UseAfterMove            # what a fault means, with a wrong and a right example
 cargo clippy --workspace --all-targets
 cargo fmt
