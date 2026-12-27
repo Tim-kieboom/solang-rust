@@ -5,6 +5,8 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 ## Implementation
 
 ### Slice 5: LLVM
+- 2026-12-27 `f25fa7f` Step 4: the heap: `[dyn]T`, `[]T`, owned `str`, drops and references to owned slices run.
+  Executables were checked once for leaks with AddressSanitizer; the tests do not.
 - 2026-12-27 `a5b65ca` Step 3: trait objects and their tables, `println` and `eprintln` through `Display`, `panic` of
   `std`, and a `main` that returns a `Res`, which ends with status 1 for an `Err`.
 - 2026-12-27 `6240278` Step 2: values with parts at the offsets of the layout: structs, enums and `match` on them,
