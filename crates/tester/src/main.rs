@@ -1,6 +1,8 @@
 // `Fault` carries a span, a kind and a debug backtrace: boxing it would touch every `?` of the parser, and the error path is cold.
 #![allow(clippy::result_large_err)]
 mod error;
+#[cfg(feature = "llvm")]
+mod executable;
 mod explain;
 mod visualize;
 
@@ -42,7 +44,8 @@ fn main() -> ExitCode {
     }
 }
 
-/// Compiles the package, writes its printouts and, when there is no fault, runs its `main`.
+/// Compiles the package, writes its printouts and, when there is no fault, runs its `main`. With the `llvm`
+/// feature it first builds its executable.
 fn run(input: &mut Input) -> CompileResult<ExitCode> {
     let Input { compiler, package } = input;
 
@@ -92,6 +95,12 @@ fn run(input: &mut Input) -> CompileResult<ExitCode> {
 
     if compiler.error_count() > 0 {
         return Ok(ExitCode::SUCCESS);
+    }
+    #[cfg(feature = "llvm")]
+    if let Err(error) = executable::build(compiler, root, &output.join(package.as_str())) {
+        eprintln!("no executable: {error}");
+        run_main(compiler, root);
+        return Ok(ExitCode::FAILURE);
     }
     Ok(run_main(compiler, root))
 }

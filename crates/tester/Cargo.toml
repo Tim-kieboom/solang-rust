@@ -5,6 +5,10 @@ edition.workspace = true
 license.workspace = true
 authors.workspace = true
 
+[features]
+# also build an executable of the package; needs LLVM (the dev shell of the flake)
+llvm = ["compiler/llvm"]
+
 [dependencies]
 mir = { path = "../sol_mir/mir" }
 layout = { path = "../sol_mir/layout" }
