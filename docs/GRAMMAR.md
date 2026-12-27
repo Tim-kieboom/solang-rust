@@ -594,21 +594,37 @@ ok   trait Convert<T> where T: Copy { into(this) T }
 ### 2.10 type declaration [core]
 
 ```
-type_decl = [vis] 'type' IDENT [generics_def] [ view_def ] ':=' [ 'distinct' ] type [ 'limit' limit_range ]
+type_decl = [vis] 'type' IDENT [generics_def] [ view_def ] ':=' [ 'distinct' [vis] ] type [ 'limit' limit_range ]    // the `vis` after `distinct`: who may make one from its base
 limit_range = [ lit_or_const ] ( '..' | '..=' ) [ lit_or_const ]    // literals and constants only, as in range patterns (5.6)
 ```
 
 Without `distinct` it is a plain alias (same type, interchangeable). With `distinct` it is its own type (no implicit conversion; use a cast).
-A `distinct` type has the cast to its base type by default: `f64.(meters)`, `[]u8.(text)` (this moves the value, as any by-value conversion). On **shared references** the same cast is free and
+
+**In: the cast from the base.** `T.(base)` makes a value of a `distinct` type and moves the base value into it: `Meters.(2.5)`, `StringBuilder.([dyn]u8.())`. It is built in and runs no code.
+
+- **Who may write it** is said before the base type, as for a struct field: nothing is the declaring package, `pub(crate)` the crate, `pub` everyone; elsewhere it is `PrivateItem`.
+  So a type with an invariant is safe as declared: only `std.str` can write `str.(bytes)`. Code outside goes through what the type offers (a `pub` cast from another type, `tryFrom`, a named function).
+- **It cannot be replaced.** A written cast from the base type itself (`Meters::This.(v f64)`) is `DuplicateItem`: a constructor that checks has a name or is `tryFrom`. Casts from other types are written as usual (2.4) and end in `This.(base)`.
+- **No default.** `T.()` exists only when the type writes it (`This.() => This.(..)`), because the default of the base may break the invariant.
+- **By value only.** There is no cast from `&base` to `&T`.
+- A `distinct` type in a body has no visibility there (4.5): all code that can name it may write the cast. The C types (5.21) have their own casts, and a limited type only `tryFrom` (below).
+
+**Out: the cast to the base.** A `distinct` type has the cast to its base type by default: `f64.(meters)`, `[]u8.(text)` (this moves the value, as any by-value conversion). On **shared references** the same cast is free and
 keeps the layout: `[..]u8.(&text)` turns a `&str` into a `&[..]u8` with no copy. The cast on a **`&mut`** (`&mut str` to `&mut [..]u8`) needs `unsafe`, because writing through it can break the invariant of the distinct type
 (valid UTF-8 for `str`). `#[noBaseCast]` on the declaration turns the base cast off (in both directions of use: value and reference) for a type that wants to hide its representation.
 
 ```
 ok   type Id := uint
-ok   pub type Meters := distinct f64
+ok   pub type Meters := distinct pub f64              // `Meters.(2.5)` from anywhere
+ok   pub type Email := distinct str                    // `Email.(text)` only in this package
+ok   Email::{ pub tryFrom(text str) ?This => if text.contains('@') { Some(This.(text)) } else { None } }
+ok   Text::{ pub This.() => This.([dyn]u8.()) }        // `type Text := distinct [dyn]u8`: its default
 ok   #[noBaseCast] pub type Handle := distinct u64      // `u64.(handle)` is a fault: the representation is hidden
 ok   type MolRes<T = none> := Res<T, MolFault>            // package-level, the default
 ok   type Text& := &str                               // an alias of a type that borrows is a view (3.1)
+err  email := Email.("x".copy)         // PrivateItem, in another package
+err  Meters::This.(v f64) => ..       // DuplicateItem: the cast from the base is built in
+err  type Id := pub uint              // VisibilityNotAllowed: a plain alias has no cast of its own
 err  type A := B                      // TypeCycle, with `type B := A`
 err  type Id uint                    // needs `:=`
 err  type := uint                    // missing name
@@ -631,7 +647,7 @@ type Level     := distinct u8 limit 1..=5      // its own type
 - **Base and bounds.** `T` is an integer type or `char`, or an alias of one (`LimitNeedsInteger` otherwise, so no floats: `NaN` is in no range). The bounds are literals or constants of `T`; a missing bound is the end of `T`.
   An empty range is `EmptyLimit`, a bound outside `T` is `LiteralOutOfRange`.
 - **In: only `tryFrom`.** `Percent.tryFrom(x) ?Percent` is the one way to make a value, for constants too (it is a `const` function: `const FULL Percent := Percent.tryFrom(100).Some{it}.else{ constPanic("FULL") }`).
-  There is no cast into a limited type and no literal conversion: `p Percent := 50` is a type mismatch.
+  There is no cast into a limited type and no literal conversion: `p Percent := 50` is a type mismatch. This holds for a `distinct` one too, so its base takes no visibility (`distinct pub u8 limit 1..=5` is `VisibilityNotAllowed`).
 - **Out: the base cast.** `u8.(p)` is free, as for `distinct` types, and `#[noBaseCast]` turns it off.
 - **Operations.** No arithmetic or bit operators (`LimitOperator`): compute on the base and come back with `tryFrom`. A limited type has `==`, `<` and the other comparisons with itself, and `Clone`, `Debug`, `Hash`, `Eq`, `Ord`, `Serialize` and `Deserialize` from the prelude, as its base type has
   (it serializes as the base value; deserializing checks the range). It is a prelude type, so nobody writes these impls on it; a `distinct` limited type is a type of its own and follows 5.14 (`Level::impl(Serialize, Deserialize) {}`).
@@ -933,6 +949,8 @@ that references and shared pointers point at: `[]u8..` is `[..]u8`, and for `str
 pub type str           := distinct []u8      // default string: owned, fixed length (Rust's Box<str>)
 pub type StringBuilder := distinct [dyn]u8   // growable, only for building text
 ```
+
+The bases have no `pub`, so only `std.str` makes either one from bytes (2.10); `StringBuilder.()` is an empty one and `str.(builder)` the same as `builder.build()`.
 
 | sol | Rust |
 |---|---|
@@ -1917,6 +1935,7 @@ Which method an operator calls is written in the prelude itself, with `#[operato
 - **Operands.** On primitives both operands must have the same type: `int + i64` is `MismatchedOperands`, there is no implicit widening. Operands may be `&` of the primitive (O47). An integer literal takes its type from the context and defaults to `int`, a float literal to `f64`.
 - **Numeric casts.** `T.(x)` between numeric primitives is the lossless widening cast only (`i64.(n)` from `i32`, `f64.(n)` from `f32`/`i32`); a narrowing or float-to-int `T.(x)` is `LossyCast`.
   `T.tryFrom(x) ?T` is the checked conversion (O44 spelling); `T.lossy(x) T` is the explicit lossy one: integers keep the low bits, float to int saturates and `NaN` becomes `0`, int to float rounds to nearest.
+- **Growable to fixed.** `[]T.(list)` turns a `[dyn]T` into a `[]T` (Rust's `into_boxed_slice`): it takes the list by value, gives unused capacity back, which may move the elements to a smaller allocation, and copies no element by user code.
 - **Overflow.** `+ - *` and prefix `-` panic on overflow in debug builds and wrap in release builds, like `debugAssert`. `/` and `%` by zero, `MIN / -1`, `MIN % -1` and an integer `**` with a negative exponent always panic (`ConstPanic` in a constant). A shift by the bit width or more panics in debug builds.
   Integers have `checkedAdd(r) ?T`, `wrappingAdd(r) T`, `saturatingAdd(r) T`, `overflowingAdd(r) (T, bool)` and the same for `sub`, `mul`, `neg`, `shl`, `shr`, `pow`.
 - **User types.** An operator impl is an ordinary trait impl: `Vec2::impl Add { type Output := Vec2; add(this, rhs Vec2) Vec2 => Vec2(x: this.x + rhs.x, y: this.y + rhs.y) }`. Several rhs types are several impls (`impl Add<f64>`).
@@ -2993,10 +3012,11 @@ Early questions (all decided):
 - **O158** *`Debug.debug` and `Formatter&` (5.1):* `Debug` has the method `debug`, `Display` has `fmt`, because both traits are always in scope and every type has `Debug` (O154): one name would make every `x.fmt(f)` ambiguous. `Formatter` holds a `&mut`, so it is a view and is written `f &mut Formatter&`, without an exception for `std`. Both methods return `Res<none, FmtError>`.
 - **O159** *Items in a body (4.5):* a function, struct, enum, type declaration and import may stand in a body, scoped to its block and without visibility; they see nothing of the function around them. Methods and impls only for a type of the same block (`NonLocalImpl`; Rust allows others and has a lint against them), and never in the short form `Count::add(..)`, which in a body would hide the Rust spelling `X::f()`. Rejected for now: `trait` in a body (rare, and it would need `int::impl LocalTrait`).
 - **O160** *Member types (2.11):* a struct, enum or type declaration in the block attached to a type is its member, `This.Entry` and `MyMap.Entry`. It has the owner's type parameters, unlike a type in a body, because `This` has them; it does not have the owner's lifetimes. Rejected: a bare `Entry` in the owner (functions of a type are named through it too), member types in a separate block or below another member type.
+- **O161** *Into a `distinct` type (2.10, 3.3, 5.15):* `T.(base)` is a built-in cast whose visibility stands before the base, `distinct pub u32`, and is the package without one, as for a struct field, so an invariant is safe unless the author opens it. It cannot be redefined, there is no automatic `T.()`, and a limited type keeps `tryFrom` only. `[]T.(list)` makes a `[]T` from a `[dyn]T`. Rejected: open to everyone with an attribute to close it (a forgotten attribute would let any crate make an invalid `str`).
 
 **Open, to discuss later:**
 
-Decided: O1 to O160. The sample crate `testSolang` (a calculator: lexer, Pratt parser, evaluator; never compiled) exercises the core; what it raised is decided in O137 to O139.
+Decided: O1 to O161. The sample crate `testSolang` (a calculator: lexer, Pratt parser, evaluator; never compiled) exercises the core; what it raised is decided in O137 to O139.
 
 - Contracts, laws and property tests (C1 to C16) are a proposal in section 10, not yet decided.
 - Capabilities (K1 to K10: capability values, `holds` on types, grants for the five escape hatches, a sandboxed `build.sol`) are a proposal in section 11, not yet decided.

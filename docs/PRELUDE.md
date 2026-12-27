@@ -11,7 +11,7 @@ Method names follow camelCase (O15). Nothing here is implemented.
 |---|---|---|
 | `none`, `never`, `bool`, `char`, `u8..u128`, `i8..i128`, `uint`, `int`, `f32`, `f64` | primitives | G (1) |
 | `str` | `distinct []u8`, owned UTF-8 text; `str..` is its unsized pointee, `&str` = `&str..` | G (3.3) |
-| `StringBuilder` | `distinct [dyn]u8`; `.build()` gives `str` | G (3.3) |
+| `StringBuilder` | `distinct [dyn]u8`; `StringBuilder.()` is empty; `.build()` or `str.(builder)` gives `str` | G (3.3) |
 | `?T` / `Option<T>` | `enum Option<T>(Some(T), #[pass] None)` | G (3, 5.15) |
 | `Res<T, E>` | `enum Res<T, E>(Ok(T), #[pass] Err(E))`; `#[pass]` makes the variant an early exit of postfix `?` (5.15) | G (5.15) |
 | `[]T`, `[dyn]T`, `[N]T`, `[&]T`, `[..]T` | boxed, growable, fixed, borrowed, unsized arrays | G (3.3) |

@@ -191,6 +191,11 @@ One commit per step. Steps 1 to 5 and 8 have their fault names in GRAMMAR; those
 neither is `it` in its `else`.
 
 ### Decided, not built yet
+- [ ] What is left of O161 (GRAMMAR 2.10, 5.15): casts of generic `distinct` types; array casts (`This.[array T]`);
+  `pub This.()` for `FmtError` in `std`; `AccountId` of `testSolang/tally` needs `distinct pub u32` (the user's file).
+- [ ] What is left of owned text and `[]T` (GRAMMAR 3.3, 5.15): `len()`, indexing and `&[..]T` of a `[]T`; `.copy` on a
+  `&str`; f-strings; `pad`; a loop over the characters of a `&str`; variant blocks (`.Err{panic}`, so `toString` uses a
+  `match`); `T.lossy(x)` of floats.
 - [ ] O157: `#[operator("-")]` on `Neg.neg`; an alias of a type that borrows needs its `&`; an integer `**` with a negative exponent panics
   in the interpreter (it is `NotSupported` there)
 - [ ] `Debug` and `PartialEq` of `std` types that lack them (`str`, `char`, the floats, arrays): `assertEq` on one is `BoundNotMet` until then
@@ -272,8 +277,16 @@ and an array length may be any `const` expression, and `const if` does not parse
   one (5.26).
 
 ### Slice 5: LLVM
-- [ ] Backend from concrete MIR and the shared layout
-- [ ] Differential tests: every slice 1 to 4 program runs on the interpreter and as an executable with the same output
+Backend in `crates/sol_mir/llvm`, from the concrete MIR and the shared layout. One commit per step, each test-first: a
+program runs as an executable and writes what the interpreter writes. What a step does not build is a fault, as in the
+interpreter.
+
+- [ ] **2. Values with parts:** structs, enums, references, `&str` and slices, at the offsets of the layout.
+- [ ] **3. Traits:** trait objects and their tables; `println` through `Display` runs.
+- [ ] **4. Heap:** `realloc` and `free`, `[dyn]T`, `[]T`, owned `str`, drops.
+- [ ] **5. Unwinding:** a panic drops what is live, as in the interpreter.
+- [ ] **6. Differential tests:** every run test of slices 1 to 4 runs on both, with the same output; the tester builds an
+  executable.
 
 ### Later
 - [ ] Closures and captures, iterators
@@ -302,6 +315,9 @@ and an array length may be any `const` expression, and `const if` does not parse
 
 ## Design questions found while implementing
 
+- `#[noBaseCast]` (2.10) turns the cast out off everywhere, so also the declaring package cannot read the base of its own type. Should it
+  stay available there, as the cast in is (O161)?
+- O161 has no cast from `&base` to `&T`, so how does `std.str` make a `&str` of checked bytes, or of a `StringBuilder`, without a copy?
 - `get` of 5.13 is listed as a prelude function, but a prelude name cannot be reused (4.1), so no function could be called
   `get`. Today it is reflection's only where nothing else is called `get` and it has two arguments.
 - 5.13 does not say whether `name()` of a type of another package, or of a generic instance, is qualified (its type arguments are
@@ -386,4 +402,6 @@ Add them here as they come up; each one leaves as an O-decision in GRAMMAR.md (a
   - File writes are buffered; `close(this) Res<none, IoError>` flushes and reports. Dropping a written file without `close` does nothing: the write can be lost, and the docs say so.
   - Width and alignment: the value is rendered into a temporary string, then padded.
   - **To change to match:** the `Display` impls of `testSolang` omit the return type and write `Formatter` without its `&` (O158).
-  - **Open:** how a `distinct none` value is written (`FmtError.()`, the default cast, is assumed).
+  - A `FmtError` is written `FmtError.()`, a default cast that `std.fmt` declares (O161).
+- The `&mut` base cast of a `distinct` type needs `unsafe` (GRAMMAR 2.10), and no fault is named for one outside it:
+  `UnsafeCall` is about calls. Today it is `NotYetSupported`.

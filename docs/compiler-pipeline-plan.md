@@ -180,6 +180,7 @@ HIR is only read up to typeck; lowering reads THIR alone.
   - **`distinct` base cast.** A `distinct` type gets the cast to its base type by default (`[]u8.(str)`), switched off by
     `#[noBaseCast]` (GRAMMAR 2.10, O107). On references it is shared-only and zero-cost (`&str` to `&[..]u8`); `&mut distinct` to
     `&mut base` needs `unsafe`, so safe code cannot write invalid UTF-8 into a `str`.
+    The cast in, `T.(base)`, is by value and has the visibility written before the base (`distinct pub u32`), else the package (O161).
   - **`Len` trait.** `trait Len { len(&this) uint; isEmpty(&this) bool => this.len() == 0; isNotEmpty(&this) bool => this.len() != 0 }`.
     In GRAMMAR 2.4 (O100) and `PRELUDE.md`. The array `impl Len` blocks (one line each, bodies call
     the builtin `len`) come with traits in slice 2.
