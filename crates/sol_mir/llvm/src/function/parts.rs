@@ -122,7 +122,23 @@ impl<'c> Writer<'_, 'c, '_> {
                 return self.copy(into, from, size);
             }
         }
+        // `&owned` of a `[]T` or of text refers to the elements: the reference is what the owner holds
+        let (owner, r#type) = self.place(place)?;
+        if self.owns_elements(r#type) && self.layout(r#type)?.size == size {
+            return self.copy(into, owner, size);
+        }
         Err(CodegenError::NotSupported("a reference to a slice"))
+    }
+
+    /// Whether `r#type` is `[]T` or `distinct` over one.
+    fn owns_elements(&self, r#type: TypeId) -> bool {
+        match self.type_of(r#type) {
+            Type::Array { kind, .. } => *kind == ArrayKind::NoLen,
+            _ => matches!(
+                self.shape(r#type),
+                Some(Shape::Distinct(inner)) if self.owns_elements(inner)
+            ),
+        }
     }
 
     /// A struct or a variant of an enum, of the type `r#type`: `parts` are what goes where. It is made

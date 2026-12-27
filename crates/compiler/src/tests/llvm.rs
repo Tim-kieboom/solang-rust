@@ -5,8 +5,10 @@ use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use interpreter::RunError;
+use vocab::{PointerWidth, Target};
 
 use super::printing::compiled;
+use crate::{Compiler, MemoryFileSystem, Mode};
 
 /// `write` of C, and a number written with it, one digit per call: `println` needs trait objects.
 const PRELUDE: &str = "import std.ffi.{Ptr, CInt, CSize, CSSize}
@@ -426,9 +428,175 @@ fn the_result_of_main_is_reported() {
 }
 
 #[test]
+fn memory_of_the_heap_is_written_and_read() {
+    both_end(
+        "import std.mem.{malloc, realloc, free}
+import std.ffi.CSize
+pub main() {
+    unsafe {
+        words := malloc(CSize.(2 * sizeOf<u32>())).cast<u32>()
+        words.write(3)
+        words.add(1).write(40)
+        more := realloc(words.cast<u8>(), CSize.(64)).cast<u32>()
+        more.add(15).write(100)
+        println(more.read() + more.add(1).read() + more.add(15).read())
+        free(more.cast<u8>())
+    }
+}",
+        "143\n",
+        "",
+        0,
+    );
+}
+
+#[test]
+fn a_growable_array_grows_is_indexed_and_lent() {
+    both_end(
+        "struct Point(x int, y int)
+fill(xs &mut [dyn]int) {
+    mut i := 0
+    for i < 20 {
+        xs.push(i * i)
+        i += 1
+    }
+}
+total(xs &[dyn]int) int {
+    mut sum := 0
+    mut i := 0uint
+    for i < xs.len() {
+        sum += xs[i]
+        i += 1
+    }
+    sum
+}
+pub main() {
+    mut xs := [dyn]int.()
+    fill(&mut xs)
+    println(total(&xs))
+    xs[0] += 7
+    println(xs[0] + xs[19])
+    mut points := [dyn]Point.()
+    points.push(Point(x: 1, y: 2))
+    points[0].y = 7
+    if points.pop() is Some(point) {
+        println(point.x * 10 + point.y)
+    }
+    mut rows := [dyn][dyn]int.()
+    rows.push([dyn]int.())
+    rows[0].push(5)
+    println(rows[0][0])
+    println(points.pop() is None)
+}",
+        "2470\n368\n17\n5\ntrue\n",
+        "",
+        0,
+    );
+}
+
+#[test]
+fn what_is_dropped_is_dropped_in_the_order_of_the_interpreter() {
+    both_end(
+        "struct Loud(n int)
+Loud::impl Drop {
+    drop(&mut this) { println(this.n) }
+}
+struct Duo(left Loud, right Loud)
+enum Slot (Full(Loud), Empty)
+make(n int) Loud => Loud(n: n)
+take(value Loud) {}
+maybe(flag bool) {
+    value := make(1)
+    if flag {
+        take(value)
+    }
+    println(10)
+}
+pub main() {
+    maybe(true)
+    maybe(false)
+    mut kept := make(2)
+    kept = make(3)
+    duo := Duo(left: make(4), right: make(5))
+    slot := Slot.Full(make(6))
+    empty := Slot.Empty
+    mut list := [dyn]Loud.()
+    list.push(make(7))
+    list.push(make(8))
+    fixed := []Loud.(list)
+    mut rows := [dyn][dyn]Loud.()
+    mut row := [dyn]Loud.()
+    row.push(make(9))
+    rows.push(row)
+    println(0)
+}",
+        "1\n10\n10\n1\n2\n0\n9\n7\n8\n6\n4\n5\n3\n",
+        "",
+        0,
+    );
+}
+
+#[test]
+fn owned_text_is_built_borrowed_and_matched() {
+    both_end(
+        "struct P(x int)
+P::impl Display {
+    fmt(&this, f &mut Formatter&) Res<none, FmtError> {
+        f.write(\"P \")?
+        this.x.fmt(f)
+    }
+}
+show(text &str) { println(text) }
+pub main() {
+    mut builder := StringBuilder.()
+    builder.pushStr(\"a long enough text to grow \")
+    builder.push('é')
+    builder.push('😀')
+    owned := str.(builder)
+    show(&owned)
+    println(owned.len())
+    text := P(x: 4).toString()
+    println(&text)
+    println(match &text {
+        \"P 4\" => 1,
+        _ => 0,
+    })
+    empty := []u8.([dyn]u8.())
+}",
+        "a long enough text to grow é😀\n33\nP 4\n1\n",
+        "",
+        0,
+    );
+}
+
+#[test]
+fn an_index_past_the_end_panics() {
+    both_end(
+        "pub main() {
+    mut xs := [dyn]int.()
+    xs.push(1)
+    println(xs[0])
+    println(xs[1])
+}",
+        "1\n",
+        "index out of range\n",
+        101,
+    );
+}
+
+#[test]
 fn what_is_not_built_is_an_error() {
-    let source = "pub main() {\n    text := 5.toString()\n    println(&text)\n}";
-    let (compiler, krate) = compiled(source);
+    let source = "pub main() {}";
+    let mut file_system = MemoryFileSystem::new();
+    file_system.file(super::root_file(source), source);
+    let target = Target {
+        pointer_width: PointerWidth::Bits32,
+        ..Target::default()
+    };
+    let mut compiler = Compiler::new(Mode::Normal).with_target(target);
+    compiler.load_standard().expect("std");
+    let krate = compiler
+        .compile_crate_with("app", "<crate>", &file_system)
+        .expect("compiled");
     let directory = directory();
     let result = compiler.emit_main(krate, &directory.join("program.o"));
     let _ = std::fs::remove_dir_all(&directory);
