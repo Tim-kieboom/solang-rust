@@ -2,7 +2,7 @@
 //! the bytes of a `&str` (2.10 and 5.31).
 
 use ast::{ArrayKind, Mutable};
-use thir::{ExpressionKind, Type, TypeId};
+use thir::{ExpressionKind, Reflected, Type, TypeId};
 use utils::span::Span;
 use vocab::{InternalType, Literal, Numeric};
 
@@ -23,6 +23,12 @@ where
         span: Span,
     ) -> Typed {
         let target = self.written_type(written);
+        // `This.(variant)`: the variant that reflection gives
+        if let Some(Reflected::Variant(of, position)) = self.reflected(value)
+            && of == target
+        {
+            return self.reflected_variant(of, position, span);
+        }
         if let Some(result) = self.text_cast_result(target) {
             return self.text_cast(value, result, span);
         }

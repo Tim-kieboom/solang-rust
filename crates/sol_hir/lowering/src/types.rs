@@ -135,6 +135,24 @@ impl Lowerer<'_, '_> {
         {
             return path;
         }
+        // `field.ty`: a type that a compile-time value holds
+        if let Some((head, "ty")) = name.split_once('.') {
+            let head = vocab::Ident {
+                span,
+                str: SharedStr::new(head),
+            };
+            if let Some(resolution @ Resolution::Local(_)) = self.variable_or_this(&head) {
+                let mut path = Path::new(resolution, span);
+                path.tail = Arr::from_vec(vec![TailSegment {
+                    name: vocab::Ident {
+                        span,
+                        str: SharedStr::new("ty"),
+                    },
+                    generics,
+                }]);
+                return path;
+            }
+        }
         // `This` on the right of a member `type` is the owner
         if &**name == "This"
             && let Some(owner) = self.aliased_owner()

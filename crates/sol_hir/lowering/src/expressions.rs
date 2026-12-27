@@ -345,7 +345,7 @@ impl Lowerer<'_, '_> {
         self.emit(ExpressionKind::Path(path), span)
     }
 
-    fn variable_or_this(&mut self, ident: &Ident) -> Option<Resolution> {
+    pub(crate) fn variable_or_this(&mut self, ident: &Ident) -> Option<Resolution> {
         if ident.as_str() == "this" && self.has_this {
             return Some(Resolution::ThisValue);
         }
@@ -423,7 +423,10 @@ impl Lowerer<'_, '_> {
         };
 
         if let Some(names) = path_names {
-            let path = self.called_path(&names, span);
+            let path = match self.is_reflected_get(&names, args) {
+                true => Path::new(Resolution::Language(LanguageItem::Get), span),
+                false => self.called_path(&names, span),
+            };
             // `ORIGIN.doubled()` calls a method of the value of a constant
             if self.starts_with_constant(&path) {
                 let receiver = self.parts_of_constant(path, &names, names.len() - 1, span);
@@ -501,6 +504,15 @@ impl Lowerer<'_, '_> {
 
     /// The function a call names: a variable that holds a closure, or an item.
     /// What the names of a call are: a variable that holds a closure, or an item.
+    /// Whether `names(args)` is `get(value, field)` of reflection: nothing else is called `get` here.
+    fn is_reflected_get(&mut self, names: &[Ident], args: &[ast::Argument]) -> bool {
+        matches!(names, [name] if name.as_str() == "get"
+            && args.len() == 2
+            && self.variable_or_this(name).is_none()
+            && self.body_type("get").is_none()
+            && self.lookup(&name.str, resolve::Slot::Value, name.span).is_none())
+    }
+
     fn called_path(&mut self, names: &[Ident], call: Span) -> Path {
         let variable = match names {
             [only] => self.variable_or_this(only),

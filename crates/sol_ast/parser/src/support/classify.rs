@@ -452,6 +452,10 @@ fn scan_angle(cursor: &mut FaultCursor, open: usize, bounds: bool) -> Option<usi
             after_length = after;
             continue;
         }
+        // the dot of a path, `a.B` or `field.ty`: it touches a name on both sides
+        if is_symbol(cursor, i, Symbol::Dot) && is_path_dot(cursor, i) {
+            continue;
+        }
         match &cursor.nth(i).kind {
             TokenKind::Symbol(Symbol::Lesser) => depth += 1,
             TokenKind::Symbol(Symbol::Greater) => {
@@ -492,6 +496,12 @@ fn scan_angle(cursor: &mut FaultCursor, open: usize, bounds: bool) -> Option<usi
     }
 
     None
+}
+
+fn is_path_dot(cursor: &mut FaultCursor, i: usize) -> bool {
+    matches!(cursor.nth(i + 1).kind, TokenKind::Ident(_))
+        && touches_previous(cursor, i)
+        && cursor.touches_nth(i, i + 1)
 }
 
 /// The token after the `[..]` at `i`, when it is the prefix of an array type: it stands where a type may

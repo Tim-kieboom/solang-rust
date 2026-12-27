@@ -256,13 +256,13 @@ and an array length may be any `const` expression, and `const if` does not parse
   check it; a template that is run at compile time (by a constant, an array length or a `const` statement) is
   `NotYetSupported`; an instance borrows by the signature of the template; `ComputedTypeInSignature` comes with computed types (6b); each new level of instances types
   and builds the crate again.
-- [ ] **6b. The rest of reflection:** type values (`field.ty`, `type` as a type) and computed types (`tupleOf`, ..; these need
-  tuples and array literals), `get(value, field)`, `construct`, `This.(variant)`, `attrs`, payloads and values of variants,
-  `fieldNames`/`variantNames`, `const match` on a `TypeInfo`, `const for` in the arms of a `match`, `List<int>.type`, and
-  `RuntimeTypeInfo` handles so that an info can be passed to a `const` function (pipeline plan).
-- What step 6 left: typeck resolves `.type`, `name()`, `isEnum()`, `fields()`, `variants()` and `.name` itself, on a type
-  that is known where it is written or, in a template, in its instance. `==` on `&str` is not built,
-  so a `const if` cannot pick a field by name yet.
+- [ ] **6c. What reflection still lacks:** computed types (`tupleOf`, `namedTupleOf`, `optionOf`, `arrayOf`, `sliceOf`, `refOf`)
+  and a `const` binding used as a type, `construct`, `fieldNames`/`variantNames` (tuples and array literals come first);
+  `attrs`, payloads and values of variants; `const for` in the arms of a `match`; `List<int>.type`; `ComputedTypeInSignature`;
+  handles, so that an info can be passed to a `const` function (pipeline plan).
+- What step 6b left: `field.ty` stands for a type as a type argument of a call, not inside another type (`[]field.ty`) or in
+  a declaration; `const match` on a type has no guard and binds the whole info; `get` wants a reference and a field of
+  what it refers to.
 - [ ] **7. Implicit traits (O154):** `#[implicit]` in the parser, `#[implicit(distinct)]`, `#![implicit(none)]`, `#[debug(..)]`,
   `ImplicitOutsideStd`, `UnknownImplicitArgument`, `UnusedDebugAttribute`.
 
@@ -297,6 +297,8 @@ and an array length may be any `const` expression, and `const if` does not parse
 
 ## Design questions found while implementing
 
+- `get` of 5.13 is listed as a prelude function, but a prelude name cannot be reused (4.1), so no function could be called
+  `get`. Today it is reflection's only where nothing else is called `get` and it has two arguments.
 - 5.13 writes both `info.fields` / `info.variants` (in the `debug` example) and `fields()` / `variants()` (in the library
   API). Only the calls are built.
 - 5.13 does not say what `name()` of a generic instance or of a type of another package is (`List<int>` or `List`,

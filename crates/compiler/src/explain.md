@@ -478,6 +478,25 @@ f() {
 }
 ```
 
+## NotATypeValue
+Only a compile-time value that is a type, such as `field.ty`, stands where a type is written.
+```err
+g<T>() {}
+f() {
+    x := 1
+    g<x.ty>()
+}
+```
+```ok
+struct Point(x int)
+g<T>() {}
+f() {
+    const for field in Point.type.fields() {
+        g<field.ty>()
+    }
+}
+```
+
 ## RustSpelling
 Something is written as in Rust: the fault gives the sol spelling.
 ```err

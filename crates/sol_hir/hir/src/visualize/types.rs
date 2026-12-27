@@ -273,6 +273,7 @@ fn language_item_name(item: LanguageItem) -> &'static str {
         LanguageItem::IteratorNext => "Iterator.next",
         LanguageItem::IteratorEnumerate => "Iterator.enumerate",
         LanguageItem::CopyCopy => "Copy.copy",
+        LanguageItem::Get => "get",
         LanguageItem::Range => "Range",
         LanguageItem::RangeInclusive => "RangeInclusive",
         LanguageItem::TryBranch => "Try.branch",

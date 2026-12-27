@@ -51,6 +51,8 @@ pub enum LanguageItem {
     IteratorNext,
     /// `Iterator.enumerate`, for `for i, el in xs`
     IteratorEnumerate,
+    /// `get(value, field)`, the field that reflection gives, where nothing else is called `get`
+    Get,
     /// `Copy.copy`, for `x.copy`
     CopyCopy,
     /// the range types, for `a..b` when typeck wants the struct

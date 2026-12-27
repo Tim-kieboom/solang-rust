@@ -10,7 +10,7 @@ use utils::{
 use vocab::{Ident, InternalType, Literal, LiteralString, NumberValue, SuffixedNumber};
 
 use super::{Asker, BodyChecker, Context, Typed};
-use crate::{TypeFaultKind, infer::Variable};
+use crate::{TypeFaultKind, enums::VariantName, infer::Variable};
 
 /// The most rounds a `const for` is unrolled to.
 const ROUNDS: u128 = 1024;
@@ -181,6 +181,12 @@ where
         arms: &[hir::Arm],
         span: Span,
     ) -> Typed {
+        if let Some(on @ Reflected::Type(of)) = self.reflected(scrutinee) {
+            if let Some(said) = self.template(on, span) {
+                return said;
+            }
+            return self.type_match(of, arms, span);
+        }
         let Some(Answer { value, r#type }) = self.query(scrutinee, None) else {
             return self.error_node(span);
         };
@@ -220,6 +226,195 @@ where
         let r#type = self.type_name(r#type).into();
         self.fault(TypeFaultKind::NonExhaustiveMatch { r#type }, span);
         self.error_node(span)
+    }
+
+    /// `const match X.type`: the arms are the kinds of a `TypeInfo`, `.Struct(info)`, `.Enum(info)`,
+    /// `.Distinct(info)` and `.Primitive(name)`.
+    fn type_match(&mut self, of: TypeId, arms: &[hir::Arm], span: Span) -> Typed {
+        let kind = match self.shape(of) {
+            Shape::Struct => Some("Struct"),
+            Shape::Enum => Some("Enum"),
+            Shape::Other => match self.checker.thir.types().get(of) {
+                Type::Primitive(_) => Some("Primitive"),
+                Type::Named { def, .. } if self.checker.is_distinct(*def) => Some("Distinct"),
+                _ => None,
+            },
+        };
+        let source = self.source;
+        for arm in arms {
+            if arm.guard.is_some() {
+                return self.not_yet("a guard in a `const match`", span);
+            }
+            let pattern = source.pattern(arm.pattern);
+            let binding = match &pattern.kind {
+                hir::PatternKind::Wild => None,
+                hir::PatternKind::Path {
+                    path,
+                    inferred: true,
+                    fields,
+                } => {
+                    let Some(name) = path.tail.last() else {
+                        return self.not_yet("this pattern in a `const match`", span);
+                    };
+                    let written = name.name.as_str();
+                    if !["Struct", "Enum", "Distinct", "Primitive"].contains(&written) {
+                        let kind = TypeFaultKind::UnknownItem {
+                            name: written.into(),
+                            on: "TypeInfo".into(),
+                        };
+                        self.fault(kind, pattern.span);
+                        return self.error_node(span);
+                    }
+                    if Some(written) != kind {
+                        continue;
+                    }
+                    match fields.as_ref().map(|fields| &*fields.fields) {
+                        None | Some([]) => None,
+                        Some([field]) => match &source.pattern(field.pattern).kind {
+                            hir::PatternKind::Wild => None,
+                            hir::PatternKind::Binding {
+                                local, sub: None, ..
+                            } => Some(*local),
+                            _ => return self.not_yet("this pattern in a `const match`", span),
+                        },
+                        _ => return self.not_yet("this pattern in a `const match`", span),
+                    }
+                }
+                _ => return self.not_yet("this pattern in a `const match`", span),
+            };
+            let around = self.constants.clone();
+            let mut statements = Vec::new();
+            match binding {
+                Some(local) if kind == Some("Primitive") => {
+                    let name = self.type_name(of);
+                    let (initializer, variable) = self.text(&name, span);
+                    let declared = self.declare(local, variable);
+                    statements.push(Statement::Let {
+                        local: Some(declared),
+                        initializer,
+                    });
+                }
+                Some(local) => {
+                    self.constants
+                        .insert(local, of_reflected(Reflected::Type(of)));
+                }
+                None => (),
+            }
+            let (body, variable) = self.expression(arm.body);
+            self.constants = around;
+            let kind = ExpressionKind::Block {
+                statements: Arr::from_vec(statements),
+                tail: Some(body),
+            };
+            return self.node(kind, span, variable);
+        }
+        let r#type = "TypeInfo".into();
+        self.fault(TypeFaultKind::NonExhaustiveMatch { r#type }, span);
+        self.error_node(span)
+    }
+
+    fn field_type(&mut self, r#type: TypeId, position: usize) -> TypeId {
+        let Type::Named { def, arguments } = self.checker.thir.types().get(r#type) else {
+            return TypeId::ERROR;
+        };
+        let (def, arguments): (_, Vec<_>) = (*def, arguments.iter().copied().collect());
+        let Some(field) = self
+            .checker
+            .structure_of(def)
+            .and_then(|it| it.fields.get(position).map(|field| field.r#type))
+        else {
+            return TypeId::ERROR;
+        };
+        self.checker.substitute(field, &arguments)
+    }
+
+    /// `field.ty` where a type is written; `None` for any other type.
+    pub(super) fn type_value(&mut self, written: &hir::Type) -> Option<TypeId> {
+        let hir::TypeKind::Path(path) = &written.kind else {
+            return None;
+        };
+        let hir::Resolution::Local(local) = path.resolution else {
+            return None;
+        };
+        if let [member] = &*path.tail
+            && member.name.as_str() == "ty"
+            && let Some(ConstLocal::Value(ConstValue::Reflected(Reflected::Field(of, position)), _)) =
+                self.constants.get(&local)
+        {
+            return Some(self.field_type(*of, *position));
+        }
+        let name = self.source.local(local).name.as_str().into();
+        self.fault(TypeFaultKind::NotATypeValue { name }, written.span);
+        Some(TypeId::ERROR)
+    }
+
+    /// `get(value, field)`, the field of `value` that `field` reflects; `None` for any other call.
+    pub(super) fn reflected_get(
+        &mut self,
+        callee: hir::ExpressionId,
+        arguments: &[hir::Argument],
+        span: Span,
+    ) -> Option<Typed> {
+        let hir::ExpressionKind::Path(path) = &self.source.expression(callee).kind else {
+            return None;
+        };
+        let get = path.resolution == hir::Resolution::Language(hir::LanguageItem::Get);
+        let [value, field] = arguments else {
+            return None;
+        };
+        if !get || value.name.is_some() || field.name.is_some() {
+            return None;
+        }
+        let at = self.source.expression(value.value).span;
+        let (value, variable) = self.expression(value.value);
+        let Some(on @ Reflected::Field(of, position)) = self.reflected(field.value) else {
+            let written = self.source.expression(field.value).span;
+            self.expression(field.value);
+            return Some(self.not_a_field(written));
+        };
+        if let Some(said) = self.template(on, span) {
+            return Some(said);
+        }
+        let reference = self.checker.thir.intern(Type::Reference {
+            mutable: ast::Mutable::Immut,
+            inner: of,
+        });
+        let expected = self.inference.known(reference);
+        let value = self.coerce_value(value, variable, expected, Asker::Nothing, at);
+        let (target, _) = self.dereferenced(value, expected);
+        let name = self.members(of).get(position)?.clone();
+        let name = SharedStrFactory::default().get_shared_str(&name);
+        let kind = ExpressionKind::Field {
+            target,
+            index: position,
+            name: Ident { str: name, span },
+        };
+        let r#type = self.field_type(of, position);
+        Some(self.typed(kind, span, r#type))
+    }
+
+    fn not_a_field(&mut self, span: Span) -> Typed {
+        let kind = TypeFaultKind::MismatchedTypes {
+            expected: "FieldInfo".into(),
+            found: "a value".into(),
+        };
+        self.fault(kind, span);
+        self.error_node(span)
+    }
+
+    /// `This.(variant)`: the variant without a payload that reflection gives.
+    pub(super) fn reflected_variant(&mut self, of: TypeId, position: usize, span: Span) -> Typed {
+        let Type::Named { def, .. } = *self.checker.thir.types().get(of) else {
+            return self.error_node(span);
+        };
+        let Some(name) = self.members(of).get(position).cloned() else {
+            return self.error_node(span);
+        };
+        let named = VariantName {
+            enumeration: def,
+            name: SharedStrFactory::default().get_shared_str(&name),
+        };
+        self.variant(named, &[], span)
     }
 
     /// Declares `local` as a local of the body that holds `value`, which the compile-time expressions after
@@ -414,6 +609,12 @@ where
                     _ => None,
                 }
             }
+            hir::ExpressionKind::Field { target, name } if name.as_str() == "ty" => {
+                let Some(Reflected::Field(r#type, position)) = self.reflected(*target) else {
+                    return None;
+                };
+                Some(Reflected::Type(self.field_type(r#type, position)))
+            }
             hir::ExpressionKind::MethodCall {
                 receiver,
                 name,
@@ -532,6 +733,9 @@ where
             && let Some(text) = self.members(r#type).get(index)
         {
             return self.text(&text.clone(), span);
+        }
+        if matches!(on, Reflected::Field(..)) && name.as_str() == "ty" {
+            return self.runtime_type_info(span);
         }
         self.no_such_reflection(on, name)
     }

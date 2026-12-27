@@ -198,6 +198,9 @@ where
     /// The type `written` stands for here: in an instance of a template its type parameters are what the
     /// instance is for.
     fn lowered(&mut self, written: &hir::Type) -> TypeId {
+        if let Some(r#type) = self.type_value(written) {
+            return r#type;
+        }
         let r#type = self.checker.lower_type(written, self.receiver);
         if self.checker.instance.is_empty() {
             return r#type;
@@ -557,7 +560,10 @@ where
                 if self.is_kept_panic(*callee) {
                     self.make_panic(id);
                 }
-                self.call(*callee, arguments, span)
+                match self.reflected_get(*callee, arguments, span) {
+                    Some(read) => read,
+                    None => self.call(*callee, arguments, span),
+                }
             }
             Source::Const(inner) => self.comptime(*inner, span),
             Source::TypeInfo(_) => self.runtime_type_info(span),

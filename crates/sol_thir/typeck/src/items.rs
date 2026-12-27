@@ -1,6 +1,6 @@
 //! The type of each item of the crate that is checked.
 
-use ast::{ArrayKind, Constness, Safety, Semantics, ThisType};
+use ast::{AliasKind, ArrayKind, Constness, Safety, Semantics, ThisType};
 use collect::DefId;
 use faults::Faultable;
 use hir::{FunctionKind, Item, ItemKind};
@@ -313,6 +313,13 @@ where
         };
         let (body, value) = self.check_body(source, context);
         (written.unwrap_or(value), Some(body))
+    }
+
+    pub(crate) fn is_distinct(&self, def: DefId) -> bool {
+        matches!(
+            self.item_of(def).map(|item| &item.kind),
+            Some(ItemKind::Alias(alias)) if alias.alias == AliasKind::Distinct
+        )
     }
 
     pub(crate) fn is_global(&self, def: DefId) -> bool {

@@ -125,6 +125,8 @@ define_tagged_enum! {
         NonExhaustiveMatch { r#type: Box<str> },
         #[error("what `.type` gives exists only when compiling: it cannot be kept or passed at run time")]
         RuntimeTypeInfo,
+        #[error("`{name}` is not a type that is known when compiling")]
+        NotATypeValue { name: Box<str> },
         #[error("a binding through a reference cannot be `mut`")]
         MutBindingInRefMode,
         #[error("a lifetime is left out that nothing decides")]

@@ -329,6 +329,15 @@ fn generic_arguments_need_a_call_or_a_literal_after_them() {
 }
 
 #[test]
+fn a_path_may_be_a_type_argument_of_a_call() {
+    let code =
+        ok("f() { g<field.ty>()\n x := p.q<a.B, info.inner>(1)\n c := f(a < b.c, d.e > (g)) }");
+    assert!(code.contains("g<field.ty>()"), "{code}");
+    assert!(code.contains("p.q<a.B, info.inner>(1)"), "{code}");
+    assert!(code.contains("f(a < b.c, d.e > g)"), "{code}");
+}
+
+#[test]
 fn casts_work_on_generic_types() {
     let code = ok("f() { a := List<int>.(x)\n b := Map<str, int>.()\n }");
     assert!(code.contains("a := List<int>.(x)"), "{code}");
