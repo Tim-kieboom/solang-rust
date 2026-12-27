@@ -1,5 +1,6 @@
 //! The body of one function: an LLVM block for each block of the MIR that can be reached without a panic.
 
+mod objects;
 mod parts;
 
 use std::collections::{HashMap, HashSet};
@@ -381,7 +382,12 @@ impl<'c> Writer<'_, 'c, '_> {
                 )?;
                 self.unit.byte(bit)?
             }
-            Rvalue::Unsize { .. } => return Err(CodegenError::NotSupported("a trait object")),
+            Rvalue::Unsize {
+                operand,
+                from,
+                r#type: object,
+                ..
+            } => return self.unsize(into, operand, *from, *object),
             Rvalue::Aggregate { fields, .. } => {
                 return self.assemble(into, r#type, None, fields);
             }
@@ -528,6 +534,7 @@ impl<'c> Writer<'_, 'c, '_> {
                     AssertKind::DivideByZero => "panic: division by zero\n",
                     AssertKind::ShiftOverflow => "panic: shift overflow\n",
                 })?;
+                self.unit.builder.build_unreachable()?;
             }
             TerminatorKind::Return => {
                 self.unit.builder.build_return(None)?;
@@ -551,13 +558,13 @@ impl<'c> Writer<'_, 'c, '_> {
         destination: &Place,
     ) -> Result<(), CodegenError> {
         let program = self.unit.program.program;
-        if program.is_virtual(function) {
-            return Err(CodegenError::NotSupported("a trait object"));
-        }
         let (into, result) = self.place(destination)?;
+        if program.is_virtual(function) {
+            return self.virtual_call(function, arguments, into, result);
+        }
         let size = self.layout(result)?.size;
         if let Some(foreign) = program.foreign(function.function) {
-            // what `panic` of `std` ends in
+            // what `panic` of `std` ends in; the call never returns, so its block ends as one
             if &*foreign.symbol == "solPanic" {
                 return self.unit.abort("");
             }
@@ -593,14 +600,19 @@ impl<'c> Writer<'_, 'c, '_> {
         let returned = self.memory_of(result)?;
         let mut values: Vec<BasicMetadataValueEnum> = vec![returned.into()];
         for argument in arguments {
-            let r#type = self.operand_type(argument)?;
-            let size = self.layout(r#type)?.size;
-            let copy = self.memory_of(r#type)?;
-            let from = self.address(argument)?;
-            self.copy(copy, from, size)?;
-            values.push(copy.into());
+            values.push(self.argument(argument)?.into());
         }
         self.unit.builder.build_call(callee, &values, "")?;
         self.copy(into, returned, size)
+    }
+
+    /// A copy of `argument` for the function that is called, which may write its parameters.
+    fn argument(&mut self, argument: &Operand) -> Result<PointerValue<'c>, CodegenError> {
+        let r#type = self.operand_type(argument)?;
+        let size = self.layout(r#type)?.size;
+        let copy = self.memory_of(r#type)?;
+        let from = self.address(argument)?;
+        self.copy(copy, from, size)?;
+        Ok(copy)
     }
 }

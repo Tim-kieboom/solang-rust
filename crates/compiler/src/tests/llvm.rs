@@ -1,10 +1,12 @@
 //! The LLVM backend (slice 5): a program runs as an executable and writes what the interpreter writes.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use super::printing::{compiled, streams};
+use interpreter::RunError;
+
+use super::printing::compiled;
 
 /// `write` of C, and a number written with it, one digit per call: `println` needs trait objects.
 const PRELUDE: &str = "import std.ffi.{Ptr, CInt, CSize, CSSize}
@@ -43,9 +45,28 @@ fn directory() -> PathBuf {
     directory
 }
 
-/// Builds the executable of `source` and runs it: what it writes and the status it ends with.
+/// What a run writes to standard output and to the error stream, and the status it ends with.
+#[derive(Debug, PartialEq, Eq)]
+struct Run {
+    output: String,
+    errors: String,
+    status: Option<i32>,
+}
+
+impl Run {
+    fn new(output: &[u8], errors: &[u8], status: Option<i32>) -> Self {
+        Self {
+            output: String::from_utf8_lossy(output).into_owned(),
+            errors: String::from_utf8_lossy(errors).into_owned(),
+            status,
+        }
+    }
+}
+
+/// Builds the executable of `source` and runs it.
 #[track_caller]
-fn native(source: &str, directory: &Path) -> (String, Option<i32>) {
+fn native(source: &str) -> Run {
+    let directory = directory();
     let (compiler, krate) = compiled(source);
     assert!(
         compiler.faults().is_empty(),
@@ -69,21 +90,44 @@ fn native(source: &str, directory: &Path) -> (String, Option<i32>) {
     let run = Command::new(&executable)
         .output()
         .expect("the executable runs");
-    (
-        String::from_utf8_lossy(&run.stdout).into_owned(),
-        run.status.code(),
-    )
+    let _ = std::fs::remove_dir_all(&directory);
+    Run::new(&run.stdout, &run.stderr, run.status.code())
+}
+
+/// What the interpreter does with `source`, as a process would show it.
+#[track_caller]
+fn interpreted(source: &str) -> Run {
+    let (compiler, krate) = compiled(source);
+    assert!(
+        compiler.faults().is_empty(),
+        "{:?}\n{source}",
+        compiler.faults()
+    );
+    let (mut output, mut errors) = (Vec::new(), Vec::new());
+    let result = compiler
+        .run_main(krate, &mut output, &mut errors)
+        .expect("a `main`");
+    let status = match result {
+        Ok(_) => 0,
+        Err(RunError::MainFailed) => 1,
+        Err(RunError::Panicked) => 101,
+        Err(error) => panic!("{error:?}\n{source}"),
+    };
+    Run::new(&output, &errors, Some(status))
+}
+
+/// The executable and the interpreter both do what is expected.
+#[track_caller]
+fn both_end(source: &str, output: &str, errors: &str, status: i32) {
+    let expected = Run::new(output.as_bytes(), errors.as_bytes(), Some(status));
+    assert_eq!(interpreted(source), expected, "interpreted\n{source}");
+    assert_eq!(native(source), expected, "compiled\n{source}");
 }
 
 /// The executable writes `expected`, and so does the interpreter.
 #[track_caller]
 fn both_write(program: &str, expected: &str) {
-    let source = format!("{PRELUDE}{program}");
-    assert_eq!(streams(&source).0, expected, "interpreted\n{source}");
-    let directory = directory();
-    let ran = native(&source, &directory);
-    let _ = std::fs::remove_dir_all(&directory);
-    assert_eq!(ran, (expected.to_string(), Some(0)), "compiled\n{source}");
+    both_end(&format!("{PRELUDE}{program}"), expected, "", 0);
 }
 
 #[test]
@@ -124,10 +168,8 @@ fn a_failed_check_ends_the_process() {
     ] {
         let source =
             format!("{PRELUDE}pub main() {{\n    put(\"a\", 1)\n    {body}\n    put(\"b\", 1)\n}}");
-        let directory = directory();
-        let ran = native(&source, &directory);
-        let _ = std::fs::remove_dir_all(&directory);
-        assert_eq!(ran, ("a".to_string(), Some(101)), "{source}");
+        let ran = native(&source);
+        assert_eq!((&*ran.output, ran.status), ("a", Some(101)), "{source}");
     }
 }
 
@@ -252,8 +294,140 @@ pub main() {
 }
 
 #[test]
+fn println_writes_what_has_a_display() {
+    both_end(
+        "pub main() {
+    print(\"a\")
+    println(\"héllo\")
+    println(0)
+    println(-1203)
+    println(-9223372036854775807i64 - 1i64)
+    println(340282366920938463463374607431768211455u128)
+    println(true)
+    text := \"borrowed\"
+    println(&text)
+    eprintln(7)
+}",
+        "ahéllo\n0\n-1203\n-9223372036854775808\n340282366920938463463374607431768211455\ntrue\nborrowed\n",
+        "7\n",
+        0,
+    );
+}
+
+#[test]
+fn a_type_of_the_program_is_printed_through_its_display() {
+    both_end(
+        "import std.fmt.{Display, Formatter, FmtError}
+struct Point(x int, y int)
+Point::impl Display {
+    fmt(&this, f &mut Formatter&) Res<none, FmtError> {
+        f.write(\"(\")?
+        this.x.fmt(f)?
+        f.write(\", \")?
+        this.y.fmt(f)?
+        f.write(\")\")
+    }
+}
+pub main() {
+    println(Point(x: 1, y: -2))
+}",
+        "(1, -2)\n",
+        "",
+        0,
+    );
+}
+
+#[test]
+fn a_call_through_an_object_runs_the_method_of_the_value() {
+    both_end(
+        "trait Shape {
+    area(&this) int
+    name(&this) int => 7
+}
+struct Square(side int)
+Square::impl Shape area(&this) int => this.side * this.side
+struct Line(length int)
+Line::impl Shape {
+    area(&this) int => 0
+    name(&this) int => this.length
+}
+struct Held&(shape &dyn Shape, mark int)
+draw(shape &dyn Shape) int => shape.area() * 100 + shape.name()
+same(square &Square) &dyn Shape => square
+pub main() {
+    square := Square(side: 3)
+    println(draw(&square))
+    println(draw(&Line(length: 5)))
+    println(same(&square).area())
+    held := Held(shape: &square, mark: 1)
+    println(held.shape.name() + held.mark)
+}",
+        "907\n5\n9\n8\n",
+        "",
+        0,
+    );
+}
+
+#[test]
+fn an_object_changes_its_value_and_keeps_its_table_when_upcast() {
+    both_end(
+        "trait Named {
+    id(&this) int
+}
+trait Animal: Named {
+    bump(&mut this)
+}
+struct Dog(tag int)
+Dog::impl Named id(&this) int => this.tag
+Dog::impl Animal bump(&mut this) {
+    this.tag += 1
+}
+twice(animal &mut dyn Animal) {
+    animal.bump()
+    animal.bump()
+}
+id(named &dyn Named) int => named.id()
+up(animal &dyn Animal) int => id(animal)
+pub main() {
+    mut dog := Dog(tag: 3)
+    twice(&mut dog)
+    println(up(&dog))
+}",
+        "5\n",
+        "",
+        0,
+    );
+}
+
+#[test]
+fn a_panic_of_std_writes_its_message() {
+    both_end(
+        "import std.panic.panic\npub main() {\n    println(\"a\")\n    panic(\"boom\")\n}",
+        "a\n",
+        "boom\n",
+        101,
+    );
+}
+
+#[test]
+fn the_result_of_main_is_reported() {
+    both_end(
+        "pub main() Res<none, int> {\n    println(\"a\")\n    return .Ok\n}",
+        "a\n",
+        "",
+        0,
+    );
+    both_end(
+        "pub main() Res<none, int> {\n    println(\"a\")\n    return .Err(3)\n}",
+        "a\n",
+        "3\n",
+        1,
+    );
+}
+
+#[test]
 fn what_is_not_built_is_an_error() {
-    let source = "pub main() {\n    println(1)\n}";
+    let source = "pub main() {\n    text := 5.toString()\n    println(&text)\n}";
     let (compiler, krate) = compiled(source);
     let directory = directory();
     let result = compiler.emit_main(krate, &directory.join("program.o"));

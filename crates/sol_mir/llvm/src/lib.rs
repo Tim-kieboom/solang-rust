@@ -9,17 +9,19 @@
 #![cfg(feature = "backend")]
 
 mod function;
+mod objects;
 mod operator;
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::Path;
 
+use collect::DefId;
 use inkwell::builder::{Builder, BuilderError};
 use inkwell::context::Context;
 use inkwell::module::{Linkage, Module};
 use inkwell::targets::{CodeModel, FileType, InitializationConfig, RelocMode, TargetMachine};
 use inkwell::types::{BasicMetadataTypeEnum, IntType};
-use inkwell::values::{FunctionValue, PointerValue};
+use inkwell::values::{FunctionValue, GlobalValue, PointerValue};
 use inkwell::{AddressSpace, OptimizationLevel};
 use layout::CrateLayouts;
 use mir::FunctionRef;
@@ -83,17 +85,37 @@ pub fn compile(program: Program<'_>, object: &Path) -> Result<(), CodegenError> 
         program,
         functions: HashMap::new(),
         pending: VecDeque::new(),
+        slots: slots(program.program),
+        tables: BTreeMap::new(),
+        called: HashSet::new(),
     };
     unit.entry()?;
-    while let Some(function) = unit.pending.pop_front() {
-        function::define(&mut unit, &function)?;
+    loop {
+        while let Some(function) = unit.pending.pop_front() {
+            function::define(&mut unit, &function)?;
+        }
+        if !unit.fill_tables()? {
+            break;
+        }
     }
+    unit.write_tables()?;
     unit.module
         .verify()
         .map_err(|error| CodegenError::Llvm(error.to_string()))?;
     machine
         .write_to_file(&unit.module, FileType::Object, object)
         .map_err(|error| CodegenError::Llvm(error.to_string()))
+}
+
+/// Every method that a table of `program` has, each once.
+fn slots(program: &mono::Program) -> Vec<DefId> {
+    let mut slots = Vec::new();
+    for (method, _) in program.vtables().iter().flat_map(|table| &table.methods) {
+        if !slots.contains(method) {
+            slots.push(*method);
+        }
+    }
+    slots
 }
 
 /// The module that is being written.
@@ -105,6 +127,12 @@ struct Unit<'c, 'p> {
     functions: HashMap<FunctionRef, FunctionValue<'c>>,
     /// what is declared and has no body yet
     pending: VecDeque<FunctionRef>,
+    /// the methods in the order of the slots of a table
+    slots: Vec<DefId>,
+    /// the tables that an object is made with, by their number in the program
+    tables: BTreeMap<usize, GlobalValue<'c>>,
+    /// the methods that are called through an object
+    called: HashSet<DefId>,
 }
 
 impl<'c> Unit<'c, '_> {
@@ -129,25 +157,52 @@ impl<'c> Unit<'c, '_> {
         Ok(value)
     }
 
-    /// C's `main`, which runs the entry of the program.
+    /// C's `main`, which runs the entry of the program. It ends with status 1 when that returns an `Err`,
+    /// which is printed by then.
     fn entry(&mut self) -> Result<(), CodegenError> {
         let program = self.program.program;
-        if program.report().is_some() {
-            return Err(CodegenError::NotSupported("a `main` that returns a `Res`"));
-        }
         let entry = self.function(program.entry())?;
+        let report = match program.report() {
+            Some(report) => Some(self.function(report)?),
+            None => None,
+        };
+        let returned = program
+            .body(program.entry())
+            .map(|body| body.local(body.return_local()).r#type)
+            .and_then(|r#type| self.program.layouts.of(r#type))
+            .ok_or(CodegenError::NotSupported("a `main` without a layout"))?;
+        let (size, align) = (returned.size, returned.align);
+
         let i32 = self.context.i32_type();
         let main = self
             .module
             .add_function("main", i32.fn_type(&[], false), None);
         let block = self.context.append_basic_block(main, "entry");
         self.builder.position_at_end(block);
-        // `main` of sol returns nothing
-        let result = self
-            .builder
-            .build_alloca(self.context.i8_type(), "result")?;
+        let size =
+            u32::try_from(size).map_err(|_| CodegenError::NotSupported("a value this large"))?;
+        let bytes = self.context.i8_type().array_type(size);
+        let result = self.builder.build_alloca(bytes, "result")?;
+        if let Some(instruction) = result.as_instruction() {
+            instruction
+                .set_alignment(u32::try_from(align).unwrap_or(1))
+                .map_err(|error| CodegenError::Llvm(error.to_string()))?;
+        }
         self.builder.build_call(entry, &[result.into()], "")?;
-        self.builder.build_return(Some(&i32.const_zero()))?;
+        let status = match report {
+            Some(report) => {
+                // whether the result was an `Err`, a `bool`
+                let i8 = self.context.i8_type();
+                let failed = self.builder.build_alloca(i8, "failed")?;
+                let arguments = [failed.into(), result.into()];
+                self.builder.build_call(report, &arguments, "")?;
+                let failed = self.builder.build_load(i8, failed, "")?;
+                self.builder
+                    .build_int_z_extend(failed.into_int_value(), i32, "")?
+            }
+            None => i32.const_zero(),
+        };
+        self.builder.build_return(Some(&status))?;
         Ok(())
     }
 
@@ -171,7 +226,7 @@ impl<'c> Unit<'c, '_> {
         }
     }
 
-    /// Ends the process for a panic, after writing `message` to the error stream.
+    /// Ends the process for a panic, after writing `message` to the error stream. The caller ends the block.
     fn abort(&mut self, message: &str) -> Result<(), CodegenError> {
         let (i32, i64) = (self.context.i32_type(), self.context.i64_type());
         if !message.is_empty() {
@@ -188,7 +243,6 @@ impl<'c> Unit<'c, '_> {
         let exit = self.external("exit", &[i32.into()], None)?;
         let status = i32.const_int(PANIC_STATUS, false);
         self.builder.build_call(exit, &[status.into()], "")?;
-        self.builder.build_unreachable()?;
         Ok(())
     }
 
