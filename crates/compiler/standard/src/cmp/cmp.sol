@@ -55,7 +55,7 @@ pub trait Ord: Eq + PartialOrd {}
 type HashNumber := u64
 
 #[implicit]
-pub trait Hash {}
+pub trait Hash: Eq {}
 
 #[inline]
 pub max<T: PartialOrd>(a T, b T) T => if a > b {a} else {b}

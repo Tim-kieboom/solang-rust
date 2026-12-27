@@ -134,3 +134,8 @@ fn a_type_with_a_debug_attribute_has_no_implicit_debug_yet() {
         &["BoundNotMet"],
     );
 }
+
+#[test]
+fn hash_is_a_trait_of_what_is_eq() {
+    gives("#[no(Eq)] struct A()\nA::impl Hash {}", &["BoundNotMet"]);
+}

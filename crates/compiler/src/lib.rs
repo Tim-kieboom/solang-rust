@@ -658,8 +658,6 @@ impl Compiler {
         let auto_copy = named_type("marker", "AutoCopy");
         let clone = named_type("marker", "Clone");
         let debug = named_type("fmt", "Debug");
-        let eq = named_type("cmp", "Eq");
-        let hash = named_type("cmp", "Hash");
         let drop = named_type("ops", "Drop");
         let c_types = standard
             .and_then(|standard| {
@@ -695,8 +693,6 @@ impl Compiler {
             auto_copy,
             clone,
             debug,
-            eq,
-            hash,
             drop,
             forget,
             display,

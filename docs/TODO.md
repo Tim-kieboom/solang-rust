@@ -302,17 +302,10 @@ and an array length may be any `const` expression, and `const if` does not parse
 
 ## Design questions found while implementing
 
-- `This.type.name()` of a generic type has the type arguments, so the generated `Debug` writes `Wrapper<int>(value: 1)`.
-  Should a derived `Debug` write the bare name (`Wrapper(..)`), and if so which part of `TypeInfo` gives it?
-- 5.14 rule 5: `Hash` needs `Eq`, but `trait Hash` has no supertrait, so the compiler knows this dependency of `Hash` by
-  name. Should it be written in `std` (`trait Hash: Eq`), which would also ask a written `Hash` impl for `Eq`?
-- 5.13 reads `for field in info.fields` in an example and says `fields()` in the library API; only `fields()` is built.
 - `get` of 5.13 is listed as a prelude function, but a prelude name cannot be reused (4.1), so no function could be called
   `get`. Today it is reflection's only where nothing else is called `get` and it has two arguments.
-- 5.13 writes both `info.fields` / `info.variants` (in the `debug` example) and `fields()` / `variants()` (in the library
-  API). Only the calls are built.
-- 5.13 does not say what `name()` of a generic instance or of a type of another package is (`List<int>` or `List`,
-  qualified or not). Today it is the name as a fault would write it.
+- 5.13 does not say whether `name()` of a type of another package, or of a generic instance, is qualified (its type arguments are
+  in it, also in the generated `Debug`). Today it is the name as a fault would write it.
 - 5.13 says a call of `constPanic` is always evaluated by the compiler where it is kept. In a `const` function, is
   `if n > 0 { n } else { constPanic("..") }` a run-time branch? The compiler makes such a call only when it runs the
   function; in a function that is not `const`, every one that no `const` statement drops is `ConstPanic`.

@@ -61,11 +61,9 @@ pub struct LanguageItems {
     pub forget: Option<DefId>,
     /// `Display`, which a reference has when what it refers to does
     pub display: Option<DefId>,
-    /// the implicit traits whose dependents or attributes are more than data (GRAMMAR 5.14)
+    /// the implicit traits whose attributes or structural types are more than data (GRAMMAR 5.14)
     pub clone: Option<DefId>,
     pub debug: Option<DefId>,
-    pub eq: Option<DefId>,
-    pub hash: Option<DefId>,
     /// `constPanic`, whose call the compiler makes (GRAMMAR 5.13)
     pub const_panic: Option<DefId>,
     /// the `main` of the root package of the crate that is checked

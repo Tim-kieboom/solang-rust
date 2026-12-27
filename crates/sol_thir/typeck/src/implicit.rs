@@ -146,13 +146,10 @@ where
             }
         }
         // a dependent is implicit only next to what it depends on: a written one may not agree
-        let mut needed: Vec<DefId> = self.with_supertraits(&[r#trait]);
-        if Some(r#trait) == self.language.hash {
-            needed.extend(self.language.eq);
-        }
-        needed.retain(|&it| it != r#trait);
-        if needed
+        if self
+            .with_supertraits(&[r#trait])
             .into_iter()
+            .skip(1)
             .any(|it| self.has_written_impl(r#type, it) || !self.implicitly(r#type, it))
         {
             return false;
