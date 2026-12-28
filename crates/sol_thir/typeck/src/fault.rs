@@ -79,6 +79,8 @@ define_tagged_enum! {
         PositionalNamedField,
         #[error("`{type}` has no `#[pass]` variant, so `?` does not work on it")]
         NotTryType { r#type: Box<str> },
+        #[error("only `std` marks an item for the compiler")]
+        LangItemOutsideStd,
         #[error("only `std` binds an operator")]
         OperatorOutsideStd,
         #[error("an operator is bound to a method of a trait")]

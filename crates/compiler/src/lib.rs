@@ -12,6 +12,7 @@ mod discover;
 mod explain;
 mod fault;
 mod file_system;
+mod lang;
 mod parse;
 mod per_body;
 mod standard;
@@ -21,6 +22,7 @@ mod tests;
 use faults::{FaultMode, Faultable};
 use std::path::Path;
 
+use crate::lang::{Lang, LangItems};
 use ::collect::{DefMap, Namespace, SourceUnit, collect_crate};
 pub use ::resolve::Crates;
 pub use ::resolve::visualize::imports_to_code;
@@ -38,7 +40,7 @@ pub use llvm::Optimization;
 pub use parse::{ParsedCrate, ParsedFile};
 use resolve::{ResolveFault, ResolveFaultKind};
 use utils::collections::{shared_str::SharedStrFactory, vec_map::VecMap};
-use vocab::{CType, InternalType};
+use vocab::InternalType;
 pub use vocab::{Endianness, PointerWidth, Target};
 
 pub struct Compiler {
@@ -54,6 +56,8 @@ pub struct Compiler {
     values: typeck::ConstValues,
     /// What the stages made of each compiled crate, `std` included.
     data: VecMap<CrateId, CrateData>,
+    /// what `std` marks for the compiler
+    lang: LangItems,
 }
 
 /// A template and the types of its crate it is wanted for.
@@ -125,6 +129,7 @@ impl Compiler {
             crates: Crates::new(),
             values: Default::default(),
             data: VecMap::new(),
+            lang: LangItems::default(),
         }
     }
 
@@ -257,11 +262,7 @@ impl Compiler {
     /// What reports the result of the `main` of `krate`, when that returns a `Res`.
     fn report_of(&self, krate: CrateId) -> Option<mono::Report> {
         let error = self.data.get(krate)?.thir().main_error()?;
-        let standard = self.crates.by_name(standard::STANDARD_NAME)?;
-        let package = standard.package_by_names(&["io"])?;
-        let function = *standard
-            .named(package, Namespace::Value, "reportMain")
-            .first()?;
+        let function = self.lang.get(Lang::ReportMain)?;
         Some(mono::Report {
             function,
             krate,
@@ -445,6 +446,9 @@ impl Compiler {
         let def_map = self.collect(&parsed, name)?;
         let attached = self.check_crate(def_map)?;
         let hir = self.lower(krate, &parsed, &attached)?;
+        if name == standard::STANDARD_NAME {
+            self.lang = LangItems::of(&hir);
+        }
         // a `main` that a fault kept from being read is not missed as well
         let readable = self.error_count() == before;
         let reported = self.error_count();
@@ -634,41 +638,21 @@ impl Compiler {
         }
     }
 
-    /// `Ptr` or `PtrMut` of `std`, by its `name`.
-    pub(crate) fn pointer_type(&self, name: &str) -> Option<collect::DefId> {
-        let standard = self.crates.by_name(standard::STANDARD_NAME)?;
-        let package = standard.package_by_names(&["ptr"])?;
-        standard
-            .named(package, Namespace::Type, name)
-            .first()
-            .copied()
-    }
-
     /// `Drop` of `std`.
     pub(crate) fn drop_trait(&self) -> Option<collect::DefId> {
-        let standard = self.crates.by_name(standard::STANDARD_NAME)?;
-        let package = standard.package_by_names(&["ops"])?;
-        standard
-            .named(package, Namespace::Type, "Drop")
-            .first()
-            .copied()
+        self.lang.get(Lang::Drop)
     }
 
     /// `FixedArray` of `std`, which holds what a `[]T` does.
     pub(crate) fn fixed_array_struct(&self) -> Option<collect::DefId> {
-        let standard = self.crates.by_name(standard::STANDARD_NAME)?;
-        let package = standard.package_by_names(&["collections"])?;
-        standard
-            .named(package, Namespace::Type, "FixedArray")
-            .first()
-            .copied()
+        self.lang.get(Lang::FixedArrayStruct)
     }
 
     /// `Ptr` and `PtrMut` of `std`: the types that are addresses.
     pub(crate) fn pointer_types(&self) -> Vec<collect::DefId> {
-        ["Ptr", "PtrMut"]
+        [Lang::Ptr, Lang::PtrMut]
             .into_iter()
-            .filter_map(|name| self.pointer_type(name))
+            .filter_map(|lang| self.lang.get(lang))
             .collect()
     }
 
@@ -681,65 +665,17 @@ impl Compiler {
         attached: &Attached,
         instances: Option<(thir::Thir, &[Wanted])>,
     ) -> thir::Thir {
-        let standard = self.crates.by_name(standard::STANDARD_NAME);
-        let str = standard.and_then(|standard| {
-            let package = standard.package_by_names(&["str"])?;
-            standard
-                .named(package, Namespace::Type, "str")
-                .first()
-                .copied()
-        });
-        let ptr = self.pointer_type("Ptr");
-        let ptr_mut = self.pointer_type("PtrMut");
-        let function = |folder: &str, name: &str| {
-            let standard = standard?;
-            let package = standard.package_by_names(&[folder])?;
-            standard
-                .named(package, Namespace::Value, name)
-                .first()
-                .copied()
-        };
-        let size_of = function("mem", "sizeOf");
-        let forget = function("mem", "forget");
-        let const_panic = function("panic", "constPanic");
-        let format_function = |name| function("fmt", name);
+        let lang = |kind| self.lang.get(kind);
         let format = (|| {
             Some(FormatItems {
-                start: format_function("formatStart")?,
-                text: format_function("formatText")?,
-                display: format_function("formatDisplay")?,
-                debug: format_function("formatDebug")?,
-                done: format_function("formatDone")?,
+                start: lang(Lang::FormatStart)?,
+                text: lang(Lang::FormatText)?,
+                display: lang(Lang::FormatDisplay)?,
+                debug: lang(Lang::FormatDebug)?,
+                done: lang(Lang::FormatDone)?,
             })
         })();
-        let empty_dyn_array = function("collections", "emptyDynArray");
-        let fixed_array = function("collections", "fixedArray");
-        let named_type = |folder: &str, name: &str| {
-            let standard = standard?;
-            let package = standard.package_by_names(&[folder])?;
-            standard
-                .named(package, Namespace::Type, name)
-                .first()
-                .copied()
-        };
-        let dyn_array = named_type("collections", "DynArray");
-        let option = named_type("option", "Option");
-        let result = named_type("error", "Res");
-        let display = named_type("fmt", "Display");
-        let auto_copy = named_type("marker", "AutoCopy");
-        let clone = named_type("marker", "Clone");
-        let debug = named_type("fmt", "Debug");
-        let drop = named_type("ops", "Drop");
-        let c_types = standard
-            .and_then(|standard| {
-                let package = standard.package_by_names(&["ffi"])?;
-                let found = CType::ALL.into_iter().filter_map(|c_type| {
-                    let defined = standard.named(package, Namespace::Type, c_type.name());
-                    Some((*defined.first()?, c_type))
-                });
-                Some(found.collect())
-            })
-            .unwrap_or_default();
+        let standard = self.crates.by_name(standard::STANDARD_NAME);
         let standard = standard.map(DefMap::krate);
         let standard_data = standard.and_then(|standard| self.data.get(standard));
 
@@ -752,25 +688,26 @@ impl Compiler {
                 .collect(),
         };
         let language = LanguageItems {
-            str,
-            ptr,
-            ptr_mut,
-            size_of,
-            dyn_array,
-            empty_dyn_array,
-            fixed_array,
-            option,
-            result,
+            str: lang(Lang::Str),
+            ptr: lang(Lang::Ptr),
+            ptr_mut: lang(Lang::PtrMut),
+            size_of: lang(Lang::SizeOf),
+            dyn_array: lang(Lang::DynArray),
+            empty_dyn_array: lang(Lang::EmptyDynArray),
+            fixed_array: lang(Lang::FixedArray),
+            option: lang(Lang::Option),
+            result: lang(Lang::Result),
+            sized: lang(Lang::Sized),
             main: self.main_of(krate),
-            auto_copy,
-            clone,
-            debug,
-            drop,
-            forget,
-            display,
-            const_panic,
+            auto_copy: lang(Lang::AutoCopy),
+            clone: lang(Lang::Clone),
+            debug: lang(Lang::Debug),
+            drop: lang(Lang::Drop),
+            forget: lang(Lang::Forget),
+            display: lang(Lang::Display),
+            const_panic: lang(Lang::ConstPanic),
             format,
-            c_types,
+            c_types: self.lang.c_types().collect(),
         };
         let hir_of = |asked| {
             if asked == krate {

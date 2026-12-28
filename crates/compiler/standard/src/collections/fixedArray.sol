@@ -8,9 +8,11 @@ import (
 )
 
 /// What a `[]T` holds, whose `Drop` is the one of the array: the compiler names it where one is dropped.
+#[lang(FixedArray)]
 pub struct FixedArray<T>(data PtrMut<T>, length uint)
 
 /// `[]T.(list)` (GRAMMAR 5.15): the memory is cut to the elements, which are not copied one by one.
+#[lang(fixedArray)]
 pub fixedArray<T>(list [dyn]T) []T {
     length := list.length
     mut data := PtrMut<T>.(0uint)

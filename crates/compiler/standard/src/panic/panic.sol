@@ -17,6 +17,7 @@ pub const panic(message impl Display) never {
 pub const unreachable() never => panic("unreachable")
 
 /// Stops compilation with `message` (GRAMMAR 5.13, the fault `ConstPanic`).
+#[lang(constPanic)]
 pub const constPanic(message impl Display) never => panic(message)
 
 /// Marks unfinished code: panics when it is reached. A release build with a call left in it is the fault

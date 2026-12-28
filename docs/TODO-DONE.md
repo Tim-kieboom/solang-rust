@@ -4,6 +4,10 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### Lang items
+- 2026-12-28 `std` marks what the compiler needs with `#[lang(..)]`, so none of it is found by folder or name, and another crate
+  that writes it is `LangItemOutsideStd`. What is left is in TODO.md.
+
 ### f-strings
 - 2026-12-28 `f"text {value}"` and `{value:?}` build an owned `str`, with calls into `std.fmt` that lowering writes. What is
   left is in TODO.md.

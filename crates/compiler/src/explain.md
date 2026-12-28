@@ -1556,6 +1556,16 @@ g(a ?int) ?int {
 }
 ```
 
+## LangItemOutsideStd
+Only `std` marks an item for the compiler with `#[lang(..)]`.
+```err
+#[lang(Option)]
+enum Maybe (Yes, No)
+```
+```ok
+enum Maybe (Yes, No)
+```
+
 ## OperatorOutsideStd
 Only `std` binds an operator.
 ```err

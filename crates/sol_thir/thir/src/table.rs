@@ -1,6 +1,7 @@
 //! Every type of a crate once: equal types have equal ids, so comparing and hashing a type is comparing a
 //! number. A type holds the ids of the types inside it, so an id is read through its table.
 
+use collect::DefId;
 use utils::{
     collections::bimap::BiMap,
     ids::{IdAlloc, IdGenerator},
@@ -18,6 +19,8 @@ impl_sol_ids!(
 pub struct TypeTable {
     types: BiMap<TypeId, Type>,
     ids: IdGenerator<TypeId>,
+    /// the struct of `std` that is written `[dyn]T`
+    dyn_array: Option<DefId>,
 }
 
 impl TypeTable {
@@ -27,7 +30,16 @@ impl TypeTable {
         Self {
             types,
             ids: IdGenerator::new(),
+            dyn_array: None,
         }
+    }
+
+    pub fn dyn_array(&self) -> Option<DefId> {
+        self.dyn_array
+    }
+
+    pub fn set_dyn_array(&mut self, def: Option<DefId>) {
+        self.dyn_array = def;
     }
 
     /// The id of `r#type`, a new one the first time it is asked for.

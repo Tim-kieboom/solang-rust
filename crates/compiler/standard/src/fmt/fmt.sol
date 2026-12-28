@@ -33,12 +33,15 @@ pub struct Formatter&(sink &mut dyn Sink)::{
     pub pad(&mut this, text &str) Res<none, FmtError> => todo()
 }
 
-// What an f-string is built with. The compiler calls these, by name.
+// What an f-string is built with. The compiler calls these, which `#[lang(..)]` marks.
 
+#[lang(formatStart)]
 pub(crate) formatStart() StringBuilder => StringBuilder.()
 
+#[lang(formatText)]
 pub(crate) formatText(out &mut StringBuilder, text &str) => out.pushStr(text)
 
+#[lang(formatDisplay)]
 pub(crate) formatDisplay<T: Display + ?Sized>(out &mut StringBuilder, value &T) {
     mut formatter := Formatter.make(out)
     match value.fmt(&mut formatter) {
@@ -47,6 +50,7 @@ pub(crate) formatDisplay<T: Display + ?Sized>(out &mut StringBuilder, value &T) 
     }
 }
 
+#[lang(formatDebug)]
 pub(crate) formatDebug<T: Debug + ?Sized>(out &mut StringBuilder, value &T) {
     mut formatter := Formatter.make(out)
     match value.debug(&mut formatter) {
@@ -55,8 +59,10 @@ pub(crate) formatDebug<T: Debug + ?Sized>(out &mut StringBuilder, value &T) {
     }
 }
 
+#[lang(formatDone)]
 pub(crate) formatDone(out StringBuilder) str => str.(out)
 
+#[lang(Debug)]
 #[implicit]
 pub trait Debug {
     /// Not `fmt`: `x.fmt(f)` is always the one of `Display`.
@@ -80,6 +86,7 @@ pub trait Debug {
     }
 }
 
+#[lang(Display)]
 pub trait Display {
     fmt(&this, f &mut Formatter&) Res<none, FmtError>
 

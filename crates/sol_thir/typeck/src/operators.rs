@@ -50,6 +50,33 @@ where
         bound
     }
 
+    /// Only `std` says which items the compiler needs.
+    pub(crate) fn lang_markers(&mut self) {
+        let krate = self.thir.krate();
+        let standard = self
+            .program
+            .crates
+            .get(krate)
+            .is_some_and(|map| &**map.crate_name() == STANDARD_CRATE);
+        let Some(hir) = (self.hir_of)(krate) else {
+            return;
+        };
+        if standard {
+            return;
+        }
+        let mut items: Vec<_> = hir.items().collect();
+        items.sort_by_key(|item| item.def);
+        for item in items {
+            if item
+                .attributes
+                .iter()
+                .any(|attribute| &*attribute.name == "lang")
+            {
+                self.report(TypeFaultKind::LangItemOutsideStd, item.span);
+            }
+        }
+    }
+
     /// The faults of the `#[operator]`s of the crate that is checked.
     pub(crate) fn operator_bindings(&mut self) {
         let krate = self.thir.krate();

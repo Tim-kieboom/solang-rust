@@ -171,6 +171,7 @@ pub trait Not {
 
 /// Runs when a value that is still owned goes out of scope (GRAMMAR 5.16). It is not called as a method, and a
 /// type that has it is not `AutoCopy`.
+#[lang(Drop)]
 pub trait Drop {
     drop(&mut this)
 }

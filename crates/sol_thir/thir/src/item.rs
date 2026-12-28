@@ -249,6 +249,11 @@ impl Thir {
     }
 
     /// The types that the ids in the items stand for.
+    /// Says which struct is written `[dyn]T`.
+    pub fn set_dyn_array(&mut self, def: Option<DefId>) {
+        self.types.set_dyn_array(def);
+    }
+
     pub fn types(&self) -> &TypeTable {
         &self.types
     }

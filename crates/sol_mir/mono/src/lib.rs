@@ -171,6 +171,12 @@ pub fn monomorphize(
     drop_trait: Option<DefId>,
     fixed_array: Option<DefId>,
 ) -> Result<Program, MonoFault> {
+    let mut types = TypeTable::new();
+    types.set_dyn_array(
+        sources
+            .iter()
+            .find_map(|source| source.thir.types().dyn_array()),
+    );
     let mut builder = Builder {
         sources,
         crates,
@@ -180,7 +186,7 @@ pub fn monomorphize(
             missing: Vec::new(),
             entry: entry.clone(),
             report: None,
-            types: TypeTable::new(),
+            types,
             bodies: BTreeMap::new(),
             shapes: BTreeMap::new(),
             foreign: BTreeMap::new(),

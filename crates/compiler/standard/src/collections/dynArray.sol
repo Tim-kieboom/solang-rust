@@ -8,9 +8,11 @@ import (
 )
 
 /// `[dyn]T` (GRAMMAR 3.3): the compiler names this struct where the array is written.
+#[lang(DynArray)]
 pub struct DynArray<T>(data PtrMut<T>, capacity uint, length uint)
 
 /// `[dyn]T.()`.
+#[lang(emptyDynArray)]
 pub emptyDynArray<T>() DynArray<T> => DynArray<T>(data: PtrMut<T>.(0uint), capacity: 0, length: 0)
 
 DynArray<T>::{

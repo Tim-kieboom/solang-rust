@@ -45,7 +45,7 @@ pub struct FormatItems {
     pub done: DefId,
 }
 
-/// The definitions of `std` that typeck needs by name.
+/// The definitions of `std` that typeck needs, which `std` marks with `#[lang(..)]`.
 #[derive(Debug, Clone, Default)]
 pub struct LanguageItems {
     /// the type of a string literal is a reference to it
@@ -65,6 +65,8 @@ pub struct LanguageItems {
     pub option: Option<DefId>,
     /// `Res`
     pub result: Option<DefId>,
+    /// `Sized`, the bound every type parameter has
+    pub sized: Option<DefId>,
     /// `AutoCopy`: what has it is copied where the rest is moved
     pub auto_copy: Option<DefId>,
     /// `Drop`: what has it runs code when it goes away
@@ -132,6 +134,7 @@ pub fn check_crate<'a>(
     checker.report_cycles();
     checker.lifetime_syntax(hir);
     checker.operator_bindings();
+    checker.lang_markers();
     checker.main_result();
     checker.implicit_attributes(hir);
     checker.record_foreign_shapes();
@@ -210,6 +213,8 @@ where
         thir: Thir,
         values: &'a ConstValues,
     ) -> Self {
+        let mut thir = thir;
+        thir.set_dyn_array(language.dyn_array);
         Self {
             hir_of,
             target,

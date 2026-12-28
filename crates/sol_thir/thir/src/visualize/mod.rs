@@ -227,7 +227,7 @@ impl Printer<'_> {
 pub fn write_type(writer: &mut Writer, types: &TypeTable, crates: &Crates, id: TypeId) {
     match types.get(id) {
         Type::Primitive(primitive) => writer.write(primitive.as_str()),
-        Type::Named { def, arguments } if is_dyn_array(crates, *def) => {
+        Type::Named { def, arguments } if types.dyn_array() == Some(*def) => {
             write_array_kind(writer, ArrayKind::Dynamic);
             for argument in arguments.iter() {
                 write_type(writer, types, crates, *argument);
@@ -295,15 +295,6 @@ pub fn write_type(writer: &mut Writer, types: &TypeTable, crates: &Crates, id: T
         }
         Type::Error => writer.write("<error>"),
     }
-}
-
-/// Whether `def` is the struct of `std` that is written `[dyn]T`.
-fn is_dyn_array(crates: &Crates, def: DefId) -> bool {
-    let standard = crates.by_name("std").map(|standard| standard.krate());
-    standard == Some(def.krate())
-        && crates
-            .definition(def)
-            .is_some_and(|definition| &**definition.name() == "DynArray")
 }
 
 /// What the definition `def` is called.

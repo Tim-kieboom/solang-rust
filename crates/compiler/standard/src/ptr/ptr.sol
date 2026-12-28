@@ -2,7 +2,9 @@
 // `read`, `write`, `from`, `asRefIn`, `asMutIn` and `asStatic` are built into the compiler, so their bodies are placeholders; the
 // rest is sol.
 
+#[lang(Ptr)]
 pub type Ptr<T> := distinct uint
+#[lang(PtrMut)]
 pub type PtrMut<T> := distinct uint
 
 Ptr<T>::{

@@ -81,7 +81,7 @@ fn max_and_min_run() {
 }
 
 /// The tags of the type faults of a crate, which is called `name` and compiled with `std` unless it is it.
-fn faults(name: &str, source: &str) -> Vec<TypeFaultTag> {
+pub(super) fn faults(name: &str, source: &str) -> Vec<TypeFaultTag> {
     let mut file_system = MemoryFileSystem::new();
     file_system.file(super::root_file(source), source);
     let mut compiler = Compiler::new(Mode::Normal);

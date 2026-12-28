@@ -33,6 +33,7 @@ pub eprintln(value impl Display) {
 }
 
 /// The end of a `main` that returns a `Res` (GRAMMAR 5.19): an `Err` is printed, and `true` says so.
+#[lang(reportMain)]
 pub reportMain<E: Display>(result Res<none, E>) bool => match result {
     .Ok(..) => false,
     .Err(error) => {

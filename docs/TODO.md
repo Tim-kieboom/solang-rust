@@ -308,6 +308,11 @@ and an array length may be any `const` expression, and `const if` does not parse
 - [ ] Rust-spelling faults and fixes (O142): the two tables, `sol fix`, `sol fix --suggested`, `sol check --json`
 - [ ] `Sol.toml` driven multi-crate builds
 
+### Lang items: what is left
+
+- [ ] `MissingLangItem(kind)`, raised when lowering or typeck first asks for an item that is not marked (pipeline plan, O143). With
+  the embedded `std` none can be missing, which a test checks; it is needed once `std` can be swapped (`SOL_PRELUDE_PATH`).
+
 ## Finish line for v0
 
 - [ ] `testSolang/sol` (the calc sample) compiles and its tests pass
@@ -431,3 +436,6 @@ Add them here as they come up; each one leaves as an O-decision in GRAMMAR.md (a
   `format_args!`, `[later]`), but not what value that is. What is its type, and can a signature name it? It borrows the values in its
   `{}`, so may it be stored or returned? Does everything that takes `impl Display` accept it, or only particular functions? A
   suggestion, not a decision: an unnamed value that is `Display` and borrows what it shows.
+- **Two items with one `#[lang(..)]` kind, or a kind the compiler does not know.** Operators have `DuplicateOperator` and
+  `UnknownOperator`; no fault is named for a lang item. Today the first counts and an unknown one is ignored; a test keeps `std`
+  free of both.

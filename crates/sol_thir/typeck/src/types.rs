@@ -271,11 +271,7 @@ where
         let Resolution::Definition(def) = path.resolution else {
             return false;
         };
-        self.item_of(def)
-            .is_some_and(|item| matches!(&item.kind, ItemKind::Trait(_)))
-            && self
-                .definition(def)
-                .is_some_and(|definition| &**definition.name() == "Sized")
+        self.language.sized == Some(def)
     }
 
     /// The type a definition names.

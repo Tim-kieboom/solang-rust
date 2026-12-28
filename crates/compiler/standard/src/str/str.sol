@@ -4,6 +4,7 @@ import crate.iter.Len
 import crate.ptr.Ptr
 
 /// Owned UTF-8 text (GRAMMAR 3.3).
+#[lang(str)]
 pub type str := distinct []u8
 str::{
     pub This.(value StringBuilder) => This.([]u8.([dyn]u8.(value)))

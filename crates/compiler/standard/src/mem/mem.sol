@@ -13,6 +13,7 @@ extern "C" (
 )
 
 /// The bytes a value of `T` takes (GRAMMAR 5.31). Built into the compiler.
+#[lang(sizeOf)]
 pub sizeOf<T>() uint => todo()
 
 /// Puts a value on the heap (GRAMMAR 5.32).
@@ -22,4 +23,5 @@ pub new<T>(value T) *T => todo()
 pub drop<T>(value T) {}
 
 /// Takes `value` and leaks it: its `Drop` never runs. Built into the compiler.
+#[lang(forget)]
 pub forget<T>(value T) {}

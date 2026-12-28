@@ -755,10 +755,7 @@ where
         let traits = written
             .iter()
             .filter_map(|bound| self.trait_of(bound).map(|(def, _)| def))
-            .filter(|def| {
-                self.definition(*def)
-                    .is_none_or(|definition| &**definition.name() != "Sized")
-            })
+            .filter(|def| self.language.sized != Some(*def))
             .collect();
         thir::Bounds {
             traits: Arr::from_vec(traits),
