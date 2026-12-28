@@ -354,6 +354,11 @@ impl Inference {
         table: &TypeTable,
     ) -> Result<(), Conflict> {
         if r#type == TypeId::ERROR {
+            // the parts go with the error too, so that nothing asks what was to decide them
+            for part in parts {
+                let error = self.known(TypeId::ERROR);
+                self.unify(part, error, table)?;
+            }
             return Ok(());
         }
         let Some((other, types)) = Shape::of(table.get(r#type)) else {

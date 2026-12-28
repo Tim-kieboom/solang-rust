@@ -143,3 +143,16 @@ fn a_parameter_is_sized_unless_it_says_otherwise() {
 fn a_bound_is_not_typed_yet() {
     assert_not_yet("f<T: Into<u8>>(x T) {}");
 }
+
+#[test]
+fn a_mistake_in_a_borrowed_argument_is_one_fault() {
+    super::enums::assert_faults(
+        "g<T: Display>(v &T) none => ()\nf(a int) { g(&(a + true)) }",
+        &[typeck::TypeFaultTag::MismatchedOperands],
+    );
+    // also when the mistake is where the value was made
+    super::enums::assert_faults(
+        "g<T: Display>(v &T) none => ()\nf(a int) {\n    x := a + true\n    g(&x)\n}",
+        &[typeck::TypeFaultTag::MismatchedOperands],
+    );
+}
