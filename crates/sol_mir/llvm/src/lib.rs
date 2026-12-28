@@ -16,6 +16,7 @@ mod names;
 mod objects;
 mod operator;
 mod passing;
+mod storage;
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::Path;
@@ -25,6 +26,7 @@ use collect::DefId;
 use inkwell::basic_block::BasicBlock;
 use inkwell::builder::{Builder, BuilderError};
 use inkwell::context::Context;
+use inkwell::intrinsics::Intrinsic;
 use inkwell::module::{Linkage, Module};
 use inkwell::passes::PassBuilderOptions;
 use inkwell::targets::{CodeModel, FileType, InitializationConfig, RelocMode, TargetMachine};
@@ -446,6 +448,19 @@ impl<'c> Unit<'c, '_> {
                 Ok(function)
             }
         }
+    }
+
+    /// Says that `memory`, an `alloca`, is in use from here on, without a value, or not any more.
+    fn mark(&self, memory: PointerValue<'c>, begins: bool) -> Result<(), CodegenError> {
+        let name = match begins {
+            true => "llvm.lifetime.start",
+            false => "llvm.lifetime.end",
+        };
+        let marker = Intrinsic::find(name)
+            .and_then(|it| it.get_declaration(&self.module, &[self.pointer().into()]))
+            .ok_or(CodegenError::NotSupported("this version of LLVM"))?;
+        self.builder.build_call(marker, &[memory.into()], "")?;
+        Ok(())
     }
 
     /// Starts a panic, after writing `message` to the error stream. The caller leaves the function.

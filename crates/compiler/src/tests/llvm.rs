@@ -935,3 +935,26 @@ fn values_of_sixteen_bytes_are_copied_where_they_are() {
         0,
     );
 }
+
+#[test]
+fn llvm_knows_when_memory_is_in_use() {
+    let code = code_of(
+        "struct Three(a int, b int, c int)\nmake(a int) Three => Three(a: a, b: 2, c: 3)\npub main() {\n    {\n        first := make(1)\n        println(first.a)\n    }\n    {\n        second := make(2)\n        println(second.b)\n    }\n}",
+        Optimization::None,
+    );
+    for memory in ["%first", "%second", "%result", "%made"] {
+        for marker in ["start", "end"] {
+            let call = format!("call void @llvm.lifetime.{marker}.p0(ptr {memory})");
+            assert!(code.contains(&call), "{call}\n{code}");
+        }
+    }
+}
+
+#[test]
+fn a_name_that_may_not_have_begun_is_not_marked() {
+    let source = "maybe(n int) ?int => if n > 0 { Some(n) } else { None }\npub main() {\n    mut n := 3\n    for n > -2 {\n        if maybe(n) is Some(found) && found > 1 { println(found) } else { println(0) }\n        n -= 1\n    }\n}";
+    let code = code_of(source, Optimization::None);
+    assert!(code.contains("%found = alloca"), "{code}");
+    assert!(!code.contains(".p0(ptr %found)"), "{code}");
+    both_end(source, "3\n2\n0\n0\n0\n", "", 0);
+}

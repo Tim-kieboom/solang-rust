@@ -161,7 +161,7 @@ impl<'c> Writer<'_, 'c, '_> {
             .iter()
             .copied()
             .collect();
-        let made = self.memory_of(r#type, "made")?;
+        let made = self.temporary(r#type, "made")?;
         if let Some(variant) = variant
             && tag > 0
         {

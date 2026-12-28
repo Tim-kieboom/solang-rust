@@ -21,7 +21,7 @@ use vocab::{InternalType, Literal, NumberValue, StringKind};
 
 use crate::operator::{Number, number};
 use crate::passing::{Passed, Signature};
-use crate::{CodegenError, Unit};
+use crate::{CodegenError, Unit, storage};
 
 /// Writes the body of `function`, which is declared already.
 pub(crate) fn define(unit: &mut Unit<'_, '_>, function: &FunctionRef) -> Result<(), CodegenError> {
@@ -40,6 +40,8 @@ pub(crate) fn define(unit: &mut Unit<'_, '_>, function: &FunctionRef) -> Result<
         function: value,
         allocas,
         locals: HashMap::new(),
+        marked: storage::marked(body),
+        temporaries: Vec::new(),
         blocks: HashMap::new(),
     };
     writer.locals(&signature.parameters)?;
@@ -72,6 +74,10 @@ struct Writer<'u, 'c, 'p> {
     allocas: Builder<'c>,
     locals: HashMap<LocalId, PointerValue<'c>>,
     blocks: HashMap<BlockId, BasicBlock<'c>>,
+    /// the locals that LLVM is told the storage of
+    marked: HashSet<LocalId>,
+    /// the memory that the statement being written made for itself
+    temporaries: Vec<PointerValue<'c>>,
 }
 
 impl<'c> Writer<'_, 'c, '_> {
@@ -97,6 +103,35 @@ impl<'c> Writer<'_, 'c, '_> {
     fn memory_of(&mut self, r#type: TypeId, name: &str) -> Result<PointerValue<'c>, CodegenError> {
         let layout = self.layout(r#type)?;
         self.memory(layout.size, layout.align, name)
+    }
+
+    /// Memory for a value that only the statement being written needs.
+    fn temporary(&mut self, r#type: TypeId, name: &str) -> Result<PointerValue<'c>, CodegenError> {
+        let memory = self.memory_of(r#type, name)?;
+        if self.layout(r#type)?.size > 0 {
+            self.unit.mark(memory, true)?;
+            self.temporaries.push(memory);
+        }
+        Ok(memory)
+    }
+
+    /// The statement is done with its memory.
+    fn end_temporaries(&mut self) -> Result<(), CodegenError> {
+        for memory in std::mem::take(&mut self.temporaries) {
+            self.unit.mark(memory, false)?;
+        }
+        Ok(())
+    }
+
+    /// Tells LLVM that the storage of `local` begins or ends, when that is known for each of its uses.
+    fn storage(&mut self, local: LocalId, begins: bool) -> Result<(), CodegenError> {
+        let size = self.layout(self.body.local(local).r#type)?.size;
+        match self.locals.get(&local) {
+            Some(&memory) if size > 0 && self.marked.contains(&local) => {
+                self.unit.mark(memory, begins)
+            }
+            _ => Ok(()),
+        }
     }
 
     /// What stays in memory is where the caller says; the other locals are made here, and the parameters that
@@ -195,16 +230,23 @@ impl<'c> Writer<'_, 'c, '_> {
             let block = self.target(id)?;
             self.unit.builder.position_at_end(block);
             for statement in &body.block(id).statements {
-                // the storage of every local is there for the whole call
-                if let StatementKind::Assign { place, value } = &statement.kind {
-                    let (address, r#type) = self.place(place)?;
-                    self.assign(address, r#type, value)?;
+                match &statement.kind {
+                    StatementKind::Assign { place, value } => {
+                        let (address, r#type) = self.place(place)?;
+                        self.assign(address, r#type, value)?;
+                        self.end_temporaries()?;
+                    }
+                    StatementKind::StorageLive(local) => self.storage(*local, true)?,
+                    StatementKind::StorageDead(local) => self.storage(*local, false)?,
+                    StatementKind::Forget(_) => {}
                 }
             }
             let Some(terminator) = &body.block(id).terminator else {
                 return Err(CodegenError::NotSupported("a block without an end"));
             };
             self.terminator(&terminator.kind)?;
+            // those of a jump on a text, which are in use to the end
+            self.temporaries.clear();
         }
         Ok(())
     }
@@ -282,7 +324,7 @@ impl<'c> Writer<'_, 'c, '_> {
         match operand {
             Operand::Copy(place) | Operand::Move(place) => Ok(self.place(place)?.0),
             Operand::Constant(constant) => {
-                let memory = self.memory_of(constant.r#type, "constant")?;
+                let memory = self.temporary(constant.r#type, "constant")?;
                 self.constant(constant, memory)?;
                 Ok(memory)
             }
@@ -598,6 +640,7 @@ impl<'c> Writer<'_, 'c, '_> {
                     return self.unwind(*unwind);
                 }
                 self.call(function, arguments, destination, *unwind)?;
+                self.end_temporaries()?;
                 match target {
                     Some(target) => {
                         let target = self.target(*target)?;
@@ -760,7 +803,7 @@ impl<'c> Writer<'_, 'c, '_> {
         Ok(match signature.result {
             Passed::Direct(_) => (Vec::new(), None),
             Passed::Memory => {
-                let memory = self.memory_of(result, "result")?;
+                let memory = self.temporary(result, "result")?;
                 (vec![memory.into()], Some(memory))
             }
         })
@@ -793,7 +836,7 @@ impl<'c> Writer<'_, 'c, '_> {
             return self.unit.given(from, passed);
         }
         let r#type = self.operand_type(argument)?;
-        let copy = self.memory_of(r#type, "argument")?;
+        let copy = self.temporary(r#type, "argument")?;
         self.copy(copy, from, r#type)?;
         self.unit.given(copy, passed)
     }
