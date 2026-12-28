@@ -293,6 +293,16 @@ and an array length may be any `const` expression, and `const if` does not parse
 - [ ] `testSolang/sol` (the calc sample) compiles and its tests pass
 - [ ] `testSolang/tally` compiles without sections 10 to 12 (or with them, if they are accepted by then)
 
+## After v0: the compiler in sol
+
+The compiler is to be written again in sol, so it has to run on Windows too.
+
+- [ ] A Windows target for the LLVM backend: an operating system in `Target` (the sizes of `CLong`, `CWChar` and `CChar`),
+  `write` of the Windows C runtime (32-bit lengths) for panic messages and `std`, linking (MinGW, which also cross-compiles
+  from Linux), and the Unix-only exit status in the tests.
+- [ ] What a compiler needs from `std` and the FFI: reading and writing files (Capabilities below is decided first) and calls
+  of LLVM through its C interface.
+
 ## Parked, and until when
 
 - [ ] **Contracts (GRAMMAR 10) and strictness levels (12):** decide at v0, once `testSolang/sol` compiles and its tests pass; contracts need
