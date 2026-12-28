@@ -33,6 +33,30 @@ pub struct Formatter&(sink &mut dyn Sink)::{
     pub pad(&mut this, text &str) Res<none, FmtError> => todo()
 }
 
+// What an f-string is built with. The compiler calls these, by name.
+
+pub(crate) formatStart() StringBuilder => StringBuilder.()
+
+pub(crate) formatText(out &mut StringBuilder, text &str) => out.pushStr(text)
+
+pub(crate) formatDisplay<T: Display + ?Sized>(out &mut StringBuilder, value &T) {
+    mut formatter := Formatter.make(out)
+    match value.fmt(&mut formatter) {
+        .Ok(_) => (),
+        .Err(_) => panic("a `Display` returned an error"),
+    }
+}
+
+pub(crate) formatDebug<T: Debug + ?Sized>(out &mut StringBuilder, value &T) {
+    mut formatter := Formatter.make(out)
+    match value.debug(&mut formatter) {
+        .Ok(_) => (),
+        .Err(_) => panic("a `Debug` returned an error"),
+    }
+}
+
+pub(crate) formatDone(out StringBuilder) str => str.(out)
+
 #[implicit]
 pub trait Debug {
     /// Not `fmt`: `x.fmt(f)` is always the one of `Display`.

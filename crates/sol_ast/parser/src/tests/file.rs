@@ -1170,3 +1170,21 @@ fn a_modifier_on_a_declaration_is_a_fault_and_the_declaration_still_parses() {
     assert_eq!(parsed.faults, [FaultTag::ModifierInvalidInStatement]);
     assert_eq!(parsed.items, 1, "{}", parsed.code);
 }
+
+#[test]
+fn an_f_string_prints_back() {
+    let code = ok("f() {\n    x := f\"a {{b}} {c.d(1)} {e:?} {g:>4} {\"h\"}\\n\"\n}");
+
+    assert!(
+        code.contains("f\"a {{b}} {c.d(1)} {e:?} {g:>4} {\"h\"}\\n\""),
+        "{code}"
+    );
+}
+
+#[test]
+fn a_hole_of_an_f_string_is_one_expression() {
+    for source in ["f\"{}\"", "f\"{a b}\"", "f\"a } b\""] {
+        let parsed = parse(&format!("f() {{\n    x := {source}\n}}"));
+        assert!(!parsed.faults.is_empty(), "{source}: {}", parsed.code);
+    }
+}

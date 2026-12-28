@@ -2,17 +2,17 @@
 
 use ast::{
     Asyncness, Capture, DeclarePattern, ExpressionId, ExpressionKind, FieldValue, For, ForKind,
-    GenericTypeKind, If, IfBranch, Lifetime, Limit, SpawnKind, TaskKind, TypeNode, TypeNodeKind,
-    VariablePattern,
+    FormatPiece, GenericTypeKind, If, IfBranch, Lifetime, Limit, SpawnKind, TaskKind, TypeNode,
+    TypeNodeKind, VariablePattern,
 };
 use tokenizer::token::{
-    DocKind, Ident, Literal, NumberValue, SuffixedNumber, TokenKind, keyword::Keyword,
+    DocKind, Ident, Literal, NumberValue, StringKind, SuffixedNumber, TokenKind, keyword::Keyword,
     symbol::Symbol,
 };
-use utils::collections::array::Arr;
+use utils::{collections::array::Arr, span::Span};
 
 use super::fits_suffix;
-use crate::file::FileParser;
+use crate::file::{FileParser, Parts};
 use crate::skip_type;
 use crate::ty::generic_arguments_type_only;
 use crate::{
@@ -38,6 +38,12 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
                 {
                     let kind = FaultKind::LiteralOutOfRange;
                     return Err(self.cursor.faults_mut().error(kind, start));
+                }
+
+                if let Literal::String(string) = &literal
+                    && string.kind == StringKind::Format
+                {
+                    return self.format_string(string.str.len(), start);
                 }
 
                 Ok(self.alloc_kind(ExpressionKind::Literal(literal), start))
@@ -617,6 +623,55 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
     /// `()`, `(expression)`, a tuple `(a, b)` / `(a,)` or a named tuple `(id: 1, name:)`, at the `(`.
     /// The items are a bracket list: a newline before the `)` needs a trailing comma and a bad item is
     /// skipped on its own.
+    /// The `f".."` at `span`, whose body is `length` bytes: each `{..}` is read as an expression of its own.
+    fn format_string(&mut self, length: usize, span: Span) -> AbortResult<ExpressionId> {
+        let pieces = self.cursor.format_pieces(span, length);
+        let mut parts = Vec::with_capacity(pieces.len());
+        for piece in pieces {
+            let part = match piece {
+                tokenizer::FormatPiece::Text(text) => {
+                    let text = self.cursor.factory_mut().get_shared_str(&text);
+                    FormatPiece::Text(text)
+                }
+                tokenizer::FormatPiece::Hole(hole) => FormatPiece::Value {
+                    value: self.hole(&hole)?,
+                    spec: hole.spec.map(Into::into),
+                },
+                tokenizer::FormatPiece::Stray(at) => {
+                    let kind = FaultKind::ExpectedExactToken {
+                        expected: "}}".into(),
+                        found: "}".into(),
+                    };
+                    return Err(fault_at(&mut self.cursor, kind, at));
+                }
+            };
+            parts.push(part);
+        }
+        let kind = ExpressionKind::Format(Arr::from_vec(parts));
+        Ok(self.alloc_kind(kind, span))
+    }
+
+    /// The expression in a `{..}`, read by a parser of its own that shares the arenas.
+    fn hole(&mut self, hole: &tokenizer::Hole) -> AbortResult<ExpressionId> {
+        let language = self.language();
+        let mut inner = FileParser::new(
+            self.cursor.hole(hole),
+            self.depth,
+            language,
+            Parts {
+                expressions: self.expressions,
+                statements: self.statements,
+                functions: self.functions,
+                bodies: self.bodies,
+            },
+        );
+        let value = expression(&mut inner)?;
+        if inner.cursor.kind() != &TokenKind::EndFile {
+            return Err(expected(&mut inner.cursor, "}"));
+        }
+        Ok(value)
+    }
+
     fn parenthesized(&mut self) -> AbortResult<ExpressionId> {
         let start = self.cursor.span();
         if self.cursor.nth(1).kind == TokenKind::Symbol(Symbol::RoundClose) {

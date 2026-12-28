@@ -1,3 +1,4 @@
+pub(crate) mod format;
 mod number;
 mod string_char;
 mod symbol;
@@ -54,6 +55,28 @@ impl<'src> Lexer<'src> {
             source,
             file,
         }
+    }
+
+    /// A lexer of `source` from `offset`, which is at `position`; the file was checked by [`Lexer::new`]'s.
+    pub(crate) fn at(source: &'src [u8], file: FileId, offset: usize, position: SpanLine) -> Self {
+        Self {
+            span_line: position,
+            current: 0 as char,
+            offset,
+            reported_until: source.len(),
+            in_text: false,
+            checked_utf8: true,
+            source,
+            file,
+        }
+    }
+
+    pub(crate) fn source(&self) -> &'src [u8] {
+        self.source
+    }
+
+    pub(crate) fn file(&self) -> FileId {
+        self.file
     }
 
     pub(crate) fn save_snapshot(&self) -> LexerSnapshot {

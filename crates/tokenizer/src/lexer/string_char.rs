@@ -28,12 +28,12 @@ pub(super) struct StringStart {
 /// What an escape sequence produced.
 /// What an escaped string may hold: text, or bytes (`b".."`: any `\xHH`, ASCII only).
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum StringMode {
+pub(super) enum StringMode {
     Text,
     Bytes,
 }
 
-enum Escape {
+pub(super) enum Escape {
     Char(char),
     Byte(u8),
     /// `\` + newline: the line break and the leading whitespace of the next line are dropped.
@@ -378,7 +378,7 @@ impl<'src> Lexer<'src> {
     }
 
     /// After a `\`. `\xHH` above `\x7F` is only a byte in a byte string (`StringMode::Bytes`).
-    fn parse_escape(
+    pub(super) fn parse_escape(
         &mut self,
         mode: StringMode,
         faults: &mut Vec<impl From<TokenFault>>,
@@ -497,7 +497,7 @@ impl<'src> Lexer<'src> {
     }
 }
 
-fn push_char(out: &mut Vec<u8>, ch: char) {
+pub(super) fn push_char(out: &mut Vec<u8>, ch: char) {
     let mut buffer = [0_u8; 4];
     out.extend_from_slice(ch.encode_utf8(&mut buffer).as_bytes());
 }

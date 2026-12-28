@@ -281,5 +281,11 @@ fn language_item_name(item: LanguageItem) -> &'static str {
         LanguageItem::ControlFlowContinue => "ControlFlow.Continue",
         LanguageItem::ControlFlowBreak => "ControlFlow.Break",
         LanguageItem::ContractOld => "old",
+        LanguageItem::FormatStart => "formatStart",
+        LanguageItem::FormatText => "formatText",
+        LanguageItem::FormatDisplay => "formatDisplay",
+        LanguageItem::FormatDebug => "formatDebug",
+        LanguageItem::FormatDone => "formatDone",
+        LanguageItem::FormatSpec => "formatSpec",
     }
 }

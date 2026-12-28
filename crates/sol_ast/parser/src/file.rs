@@ -88,7 +88,33 @@ pub struct FileParser<'source, 'sinks> {
     pub(crate) bodies: &'sinks mut IdArena<BodyId, Body>,
 }
 
+/// The arenas a parser fills.
+pub(crate) struct Parts<'sinks> {
+    pub(crate) expressions: &'sinks mut IdArena<ExpressionId, Expression>,
+    pub(crate) statements: &'sinks mut IdArena<StatementId, Statement>,
+    pub(crate) functions: &'sinks mut IdArena<FunctionId, Function>,
+    pub(crate) bodies: &'sinks mut IdArena<BodyId, Body>,
+}
+
 impl<'source, 'sinks> FileParser<'source, 'sinks> {
+    pub(crate) fn new(
+        cursor: FaultCursor<'source, 'sinks>,
+        depth: Depth,
+        language: Language,
+        parts: Parts<'sinks>,
+    ) -> Self {
+        Self {
+            cursor,
+            depth,
+            language,
+            place: Place::Body,
+            expressions: parts.expressions,
+            statements: parts.statements,
+            functions: parts.functions,
+            bodies: parts.bodies,
+        }
+    }
+
     /// The span from `start` to the end of the last consumed token.
     pub(crate) fn span_from(&self, start: Span) -> Span {
         match self.cursor.prev_span() {

@@ -25,7 +25,7 @@ use ::collect::{DefMap, Namespace, SourceUnit, collect_crate};
 pub use ::resolve::Crates;
 pub use ::resolve::visualize::imports_to_code;
 use ::resolve::{Attached, Resolver};
-use ::typeck::{LanguageItems, Program, TypeFaultTag};
+use ::typeck::{FormatItems, LanguageItems, Program, TypeFaultTag};
 use ast::{AstContext, Crate, CrateId, Visibility};
 pub use const_eval::{ConstFault, ConstFaultKind, ConstFaultTag};
 pub use discover::{Mode, SourceFile};
@@ -702,6 +702,16 @@ impl Compiler {
         let size_of = function("mem", "sizeOf");
         let forget = function("mem", "forget");
         let const_panic = function("panic", "constPanic");
+        let format_function = |name| function("fmt", name);
+        let format = (|| {
+            Some(FormatItems {
+                start: format_function("formatStart")?,
+                text: format_function("formatText")?,
+                display: format_function("formatDisplay")?,
+                debug: format_function("formatDebug")?,
+                done: format_function("formatDone")?,
+            })
+        })();
         let empty_dyn_array = function("collections", "emptyDynArray");
         let fixed_array = function("collections", "fixedArray");
         let named_type = |folder: &str, name: &str| {
@@ -759,6 +769,7 @@ impl Compiler {
             forget,
             display,
             const_panic,
+            format,
             c_types,
         };
         let hir_of = |asked| {

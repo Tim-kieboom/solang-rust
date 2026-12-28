@@ -6,6 +6,7 @@ use utils::{
 use crate::{
     buffer::TokenBuffer,
     error::TokenFault,
+    lexer::format::{FormatPiece, Hole},
     token::{Doc, Token, TokenKind, keyword::Keyword, symbol::Symbol},
 };
 
@@ -33,6 +34,17 @@ impl<'src, 'a, F: From<TokenFault>> Cursor<'src, 'a, F> {
         Self {
             buf: TokenBuffer::new(source, file, factory, faults),
         }
+    }
+
+    /// A cursor over the `{..}` of an f-string of this file.
+    pub fn hole(&mut self, hole: &Hole) -> Cursor<'src, '_, F> {
+        Cursor {
+            buf: self.buf.hole(hole),
+        }
+    }
+
+    pub fn format_pieces(&mut self, span: Span, length: usize) -> Vec<FormatPiece> {
+        self.buf.format_pieces(span, length)
     }
 
     // current token

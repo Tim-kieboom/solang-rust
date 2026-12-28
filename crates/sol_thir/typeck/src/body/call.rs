@@ -2,7 +2,7 @@
 
 use ast::{ArrayKind, Mutable, Safety};
 use collect::DefId;
-use hir::{ItemKind, Resolution};
+use hir::{ItemKind, LanguageItem, Resolution};
 use thir::{Argument, ExpressionKind, Type, TypeId};
 use utils::{collections::array::Arr, similar::closest, span::Span};
 use vocab::{Ident, InternalType};
@@ -41,6 +41,19 @@ impl<'a, F> BodyChecker<'_, 'a, F>
 where
     F: Fn(ast::CrateId) -> Option<&'a hir::Hir>,
 {
+    /// The function of `std` that lowering names by `item`.
+    fn format_function(&self, item: LanguageItem) -> Option<DefId> {
+        let format = self.checker.language.format?;
+        match item {
+            LanguageItem::FormatStart => Some(format.start),
+            LanguageItem::FormatText => Some(format.text),
+            LanguageItem::FormatDisplay => Some(format.display),
+            LanguageItem::FormatDebug => Some(format.debug),
+            LanguageItem::FormatDone => Some(format.done),
+            _ => None,
+        }
+    }
+
     pub(super) fn call(
         &mut self,
         callee: hir::ExpressionId,
@@ -77,6 +90,14 @@ where
             [name, ..] => &name.generics,
         };
         match (path.resolution, &*path.tail) {
+            (Resolution::Language(LanguageItem::FormatSpec), []) => {
+                self.values(arguments);
+                self.not_yet("a format spec other than `?`", span)
+            }
+            (Resolution::Language(item), []) => match self.format_function(item) {
+                Some(function) => self.definition_call(function, written, arguments, span),
+                None => self.not_yet("a variant", span),
+            },
             (Resolution::Language(_), _) => self.not_yet("a variant", span),
             (Resolution::Nested(body), []) => {
                 let function = DefId::nested(body.owner(), body.index());

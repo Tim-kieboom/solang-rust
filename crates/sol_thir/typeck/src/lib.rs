@@ -35,6 +35,16 @@ use vocab::{CType, Target};
 
 pub use fault::{TypeFault, TypeFaultKind, TypeFaultTag};
 
+/// The functions of `std.fmt` that an f-string is built with.
+#[derive(Debug, Clone, Copy)]
+pub struct FormatItems {
+    pub start: DefId,
+    pub text: DefId,
+    pub display: DefId,
+    pub debug: DefId,
+    pub done: DefId,
+}
+
 /// The definitions of `std` that typeck needs by name.
 #[derive(Debug, Clone, Default)]
 pub struct LanguageItems {
@@ -68,6 +78,8 @@ pub struct LanguageItems {
     pub debug: Option<DefId>,
     /// `constPanic`, whose call the compiler makes (GRAMMAR 5.13)
     pub const_panic: Option<DefId>,
+    /// the functions of `std.fmt` that an f-string is built with
+    pub format: Option<FormatItems>,
     /// the `main` of the root package of the crate that is checked
     pub main: Option<DefId>,
     /// the types of `std.ffi` whose size depends on the target

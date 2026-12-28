@@ -18,6 +18,7 @@ mod fault_explain;
 mod fault_fixes;
 mod fault_text;
 mod file_system;
+mod format_strings;
 mod heap;
 mod implicit;
 mod indexing;

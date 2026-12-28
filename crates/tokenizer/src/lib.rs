@@ -9,6 +9,7 @@ pub mod error;
 mod lexer;
 pub use cursor::Cursor;
 use lexer::Lexer;
+pub use lexer::format::{FormatPiece, Hole};
 pub mod token;
 pub mod visualize;
 

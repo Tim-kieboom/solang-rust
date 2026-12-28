@@ -1,3 +1,4 @@
+use utils::collections::shared_str::SharedStr;
 use utils::{Precedence, collections::array::Arr, define_str_enum, impl_sol_ids, span::Span};
 use vocab::{Ident, Literal};
 
@@ -82,6 +83,8 @@ pub enum ExpressionKind {
         /// `None` without parentheses
         args: Option<Arr<Argument>>,
     },
+    /// `f"text {value}"`: an owned `str` built of its pieces
+    Format(Arr<FormatPiece>),
     /// `value.Variant{..}` and `value->Variant{..}`: one block of a variant chain (GRAMMAR 5.8). A chain
     /// is nested left to right, `v.Ok{it}.Err{0}` is an `Err` access on an `Ok` access.
     VariantAccess {
@@ -482,4 +485,16 @@ impl BinaryOperatorKind {
                 | BinaryOperatorKind::Implies
         )
     }
+}
+
+/// A part of an f-string.
+#[derive(Debug, Clone, PartialEq)]
+pub enum FormatPiece {
+    /// written as it is
+    Text(SharedStr),
+    /// `{value}`, or `{value:spec}` with the spec as written
+    Value {
+        value: ExpressionId,
+        spec: Option<Box<str>>,
+    },
 }

@@ -475,7 +475,7 @@ formats() none {
     nested := f"{value:>{width}.{precision}}"
     hex := f"{value:#06x}"
     braces := f"{{literal}} and {value}"
-    inner := f"{\"nested string\"}"
+    inner := f"{"nested string"}"
     lazy := fstr"{value}"
 }
 // file src/simple/match.sol

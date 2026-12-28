@@ -27,7 +27,7 @@ impl Write for Stream {
 
 /// What a run of `source` writes to standard output and to the error stream, each write on its own.
 #[track_caller]
-fn writes(source: &str, most: usize) -> (Vec<String>, Vec<String>) {
+pub(super) fn writes(source: &str, most: usize) -> (Vec<String>, Vec<String>) {
     let (compiler, krate) = compiled(source);
     assert!(
         compiler.faults().is_empty(),

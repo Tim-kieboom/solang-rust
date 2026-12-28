@@ -197,7 +197,11 @@ neither is `it` in its `else`.
 - [ ] What is left of O161 (GRAMMAR 2.10, 5.15): casts of generic `distinct` types; array casts (`This.[array T]`);
   `pub This.()` for `FmtError` in `std`; `AccountId` of `testSolang/tally` needs `distinct pub u32` (the user's file).
 - [ ] What is left of owned text and `[]T` (GRAMMAR 3.3, 5.15): `len()`, indexing and `&[..]T` of a `[]T`; `.copy` on a
-  `&str`; f-strings; `pad`; a loop over the characters of a `&str`; `T.lossy(x)` of floats.
+  `&str`; `pad`; a loop over the characters of a `&str`; `T.lossy(x)` of floats.
+- [ ] What is left of f-strings (GRAMMAR 5, format specs): every spec but `?` (width, fill, precision, `x`, `#?` ..), `fstr".."`, and
+  `Display` of `char`, the floats and enums, which the samples put into `{}`.
+- [ ] In a `Display` impl, `f.write(&make())` is `BorrowOutlivesValue` ("what is behind `f` is used after the function ends"): the
+  borrow of the text is taken for one that the `Formatter&` keeps. The same call on a plain struct passes.
 - [ ] O157: `#[operator("-")]` on `Neg.neg`; an alias of a type that borrows needs its `&`; an integer `**` with a negative exponent panics
   in the interpreter (it is `NotSupported` there)
 - [ ] `Debug` and `PartialEq` of `std` types that lack them (`str`, `char`, the floats, arrays): `assertEq` on one is `BoundNotMet` until then

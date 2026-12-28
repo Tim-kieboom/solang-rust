@@ -65,6 +65,14 @@ pub enum LanguageItem {
     ControlFlowBreak,
     /// `old(x)` in an `ensures` condition: the value of `x` when the function was entered
     ContractOld,
+    /// the functions of `std.fmt` that an f-string is built with
+    FormatStart,
+    FormatText,
+    FormatDisplay,
+    FormatDebug,
+    FormatDone,
+    /// a hole with a format spec that is not built: no function, typeck says so
+    FormatSpec,
 }
 
 /// A path as written, with what resolve could decide. `resolution` is the longest prefix that names a definition,
@@ -154,6 +162,8 @@ pub enum DesugarKind {
     ClosureParameter,
     /// the call a variant block of one function stands for
     Shorthand,
+    /// `f"..{value}.."`
+    Format,
 }
 
 impl DesugarKind {
@@ -170,6 +180,7 @@ impl DesugarKind {
             Self::Optional => "optional value",
             Self::ClosureParameter => "closure parameter pattern",
             Self::Shorthand => "function shorthand",
+            Self::Format => "f-string",
         }
     }
 }

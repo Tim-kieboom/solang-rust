@@ -10,6 +10,28 @@ impl Visualize<Visualizer<'_>> for Expression {
             // `()`
             ExpressionKind::None => v.write("()"),
             ExpressionKind::Literal(literal) => literal.visualize(v),
+            ExpressionKind::Format(pieces) => {
+                v.write("f\"");
+                for piece in pieces.iter() {
+                    match piece {
+                        crate::FormatPiece::Text(text) => {
+                            let quoted = format!("{:?}", &**text);
+                            let inside = &quoted[1..quoted.len() - 1];
+                            v.write(&inside.replace('{', "{{").replace('}', "}}"));
+                        }
+                        crate::FormatPiece::Value { value, spec } => {
+                            v.write("{");
+                            v.expression(*value);
+                            if let Some(spec) = spec {
+                                v.write(":");
+                                v.write(spec);
+                            }
+                            v.write("}");
+                        }
+                    }
+                }
+                v.write("\"");
+            }
             ExpressionKind::Binding(pattern) => pattern.visualize(v),
             ExpressionKind::Body(id) => v.body(*id),
             ExpressionKind::Unary { left, operator } => {

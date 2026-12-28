@@ -204,6 +204,7 @@ impl Lowerer<'_, '_> {
                     span,
                 )
             }
+            Syntax::Format(pieces) => self.format_string(pieces, span),
             Syntax::VariantElse {
                 value,
                 body,
@@ -812,6 +813,71 @@ impl Lowerer<'_, '_> {
             let body = lowerer.body_block(body);
             (local, body)
         })
+    }
+
+    /// `f"a{x}"`: `{ mut out := formatStart(); formatText(&mut out, "a"); formatDisplay(&mut out, &x); formatDone(out) }`
+    fn format_string(&mut self, pieces: &[ast::FormatPiece], span: Span) -> ExpressionId {
+        let sugar = DesugarKind::Format;
+        let out = self.declare_hidden("out", span);
+        let pattern = self.top().builder.pattern(
+            hir::PatternKind::Binding {
+                local: out,
+                mutable: ast::Mutable::Mut,
+                sub: None,
+            },
+            span,
+        );
+        let initializer = self.call_language_item(LanguageItem::FormatStart, vec![], span, sugar);
+        let declared = hir::StatementKind::Let {
+            pattern,
+            r#type: None,
+            initializer,
+        };
+        let mut statements = vec![hir::Statement::new(declared, span)];
+        for piece in pieces {
+            let (item, value, at) = match piece {
+                ast::FormatPiece::Text(text) => {
+                    let text = vocab::LiteralString::new(text.clone());
+                    let literal = ExpressionKind::Literal(Literal::String(text));
+                    let value = self.emit_desugared(literal, span, sugar);
+                    (LanguageItem::FormatText, value, span)
+                }
+                ast::FormatPiece::Value { value, spec } => {
+                    let value = self.expression(*value);
+                    let at = self.top().builder.node(value).span;
+                    let item = match spec.as_deref() {
+                        None | Some("") => LanguageItem::FormatDisplay,
+                        Some("?") => LanguageItem::FormatDebug,
+                        Some(_) => LanguageItem::FormatSpec,
+                    };
+                    // the value is only read
+                    let borrowed = ExpressionKind::AddressOf {
+                        mutable: ast::Mutable::Immut,
+                        operand: value,
+                    };
+                    (item, self.emit_desugared(borrowed, at, sugar), at)
+                }
+            };
+            let read = self.read_local(out, at, sugar);
+            let into = ExpressionKind::AddressOf {
+                mutable: ast::Mutable::Mut,
+                operand: read,
+            };
+            let into = self.emit_desugared(into, at, sugar);
+            let call = self.call_language_item(item, vec![into, value], at, sugar);
+            statements.push(hir::Statement::new(
+                hir::StatementKind::Expression(call),
+                at,
+            ));
+        }
+        let built = self.read_local(out, span, sugar);
+        let done = self.call_language_item(LanguageItem::FormatDone, vec![built], span, sugar);
+        let block = hir::Block {
+            label: None,
+            statements: Arr::from_vec(statements),
+            tail: Some(done),
+        };
+        self.emit_desugared(ExpressionKind::Block(block), span, sugar)
     }
 
     /// The calls of a block that is one bare path, unless the path is a value by what it resolves to.

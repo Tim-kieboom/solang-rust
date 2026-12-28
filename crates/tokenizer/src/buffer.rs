@@ -8,6 +8,7 @@ use utils::{
 use crate::{
     Lexer,
     error::TokenFault,
+    lexer::format::{self, FormatPiece, Hole},
     token::{Doc, Token, TokenKind, symbol::Symbol},
 };
 
@@ -53,6 +54,29 @@ impl<'src, 'a, F: From<TokenFault>> TokenBuffer<'src, 'a, F> {
         };
         this.lex_one();
         this
+    }
+
+    /// The tokens of the `{..}` of an f-string of this file, with the same strings and faults.
+    pub fn hole(&mut self, hole: &Hole) -> TokenBuffer<'src, '_, F> {
+        let source = &self.lexer.source()[..hole.end];
+        let lexer = Lexer::at(source, self.lexer.file(), hole.start, hole.position);
+        let mut inner = TokenBuffer {
+            lexer,
+            factory: self.factory,
+            faults: self.faults,
+            buffer: VecDeque::with_capacity(4),
+            prev: None,
+            consumed: 0,
+            lexed: 0,
+            docs: VecDeque::new(),
+        };
+        inner.lex_one();
+        inner
+    }
+
+    pub fn format_pieces(&mut self, span: Span, length: usize) -> Vec<FormatPiece> {
+        let (source, file) = (self.lexer.source(), self.lexer.file());
+        format::pieces(source, file, span, length, self.faults)
     }
 
     pub fn current(&self) -> &Token {
