@@ -51,6 +51,14 @@ impl<'c> Passed<'c> {
         }])
     }
 
+    /// How many parameters of LLVM it is.
+    pub(crate) fn count(&self) -> u32 {
+        match self {
+            Self::Direct(parts) => parts.len() as u32,
+            Self::Memory => 1,
+        }
+    }
+
     fn types(&self, unit: &Unit<'c, '_>) -> Vec<BasicTypeEnum<'c>> {
         match self {
             Self::Direct(parts) => parts.iter().map(|part| part.r#type).collect(),

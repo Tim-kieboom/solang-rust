@@ -815,8 +815,8 @@ fn small_values_are_passed_and_returned_directly() {
             "define internal { i1, i64, i64 } @sol.pair(i64 %p.0, i64 %p.1)",
             "define internal { i1, i64 } @sol.first(ptr %h.0, i64 %h.1)",
             // more than two words stay in memory
-            "define internal i1 @sol.three(ptr %_0, ptr %t)",
-            r#"define internal i1 @"sol.println<&str>"(ptr %value.0, i64 %value.1)"#,
+            "define internal i1 @sol.three(ptr noalias %_0, ptr noalias %t)",
+            r#"define internal i1 @"sol.println<&str>"(ptr noalias readonly %value.0, i64 %value.1)"#,
             "define internal i1 @sol.main()",
         ],
     );
@@ -845,6 +845,45 @@ fn small_values_go_through_an_object() {
     both_end(
         "struct Pair(a int, b u8)\nstruct Three(a int, b int, c int)\ntrait Shape {\n    pair(&this, by Pair, text &str) Pair\n    three(&this, by Three) Three\n    small(&this, by u8) ?int\n}\nstruct Square(side int)\nSquare::impl Shape {\n    pair(&this, by Pair, text &str) Pair {\n        println(text)\n        Pair(a: this.side * by.a, b: by.b)\n    }\n    three(&this, by Three) Three => Three(a: by.c, b: this.side, c: by.a)\n    small(&this, by u8) ?int => Some(this.side + int.(by))\n}\nuse(shape &dyn Shape) {\n    pair := shape.pair(Pair(a: 5, b: 7u8), \"through\")\n    println(pair.a)\n    println(pair.b)\n    three := shape.three(Three(a: 1, b: 2, c: 3))\n    println(three.a)\n    println(three.b)\n    println(three.c)\n    match shape.small(4u8) {\n        Some(x) => println(x)\n        None => println(\"none\")\n    }\n}\npub main() {\n    use(&Square(side: 3))\n}",
         "through\n15\n7\n3\n3\n1\n7\n",
+        "",
+        0,
+    );
+}
+
+#[test]
+fn llvm_knows_what_a_function_does_with_its_pointers() {
+    let code = code_of(
+        "import std.ffi.Ptr\nstruct Three(a int, b int, c int)\ntrait Shape {\n    grow(&mut this, by &int)\n}\ngrowBy(shape &mut dyn Shape, by &int) { shape.grow(by) }\nThree::impl Shape grow(&mut this, by &int) { this.a += *by }\nread(value &int) int => *value\nwrite(value &mut int) { *value = 1 }\nlength(text &str) uint => text.len()\nturn(value Three) Three => value\nraw(pointer Ptr<u8>) {}\npub main() {\n    mut number := 2\n    write(&mut number)\n    mut three := turn(Three(a: read(&number), b: 2, c: 3))\n    growBy(&mut three, &number)\n    println(three.a)\n    println(length(\"text\"))\n    println(3 ** number)\n    raw(Ptr<u8>.(\"text\"))\n}",
+        Optimization::None,
+    );
+    defines(
+        &code,
+        &[
+            "@sol.read(ptr noalias readonly %value)",
+            "@sol.write(ptr noalias %value)",
+            "@sol.length(ptr noalias readonly %text.0, i64 %text.1)",
+            // the memory of a large value is only for this call
+            "@sol.turn(ptr noalias %_0, ptr noalias %value)",
+            "@sol.Three.Shape.grow(ptr noalias %this, ptr noalias readonly %by)",
+            // the second word of an object is its table, and a `Ptr` promises nothing
+            "@sol.growBy(ptr noalias %shape.0, ptr %shape.1, ptr noalias readonly %by)",
+            "@sol.raw(ptr %pointer)",
+            "nounwind",
+        ],
+    );
+    let written = code.lines().filter(|line| {
+        line.starts_with("define ") || (line.starts_with("declare ") && !line.contains("@llvm."))
+    });
+    for line in written {
+        assert!(line.contains(" #"), "no attributes: {line}");
+    }
+}
+
+#[test]
+fn a_value_that_is_borrowed_again_is_read_again() {
+    both_end(
+        "struct Pair(a int, b int)\nbump(value &mut int) &mut int {\n    *value += 1\n    value\n}\nboth(first &int, second &int) int => *first * 10 + *second\nmove(from &Pair, into &mut Pair) int {\n    before := into.a\n    into.a = from.b\n    before * 100 + into.a * 10 + from.b\n}\npub main() {\n    mut n := 1\n    m := bump(bump(&mut n))\n    *m += 1\n    println(n)\n    println(both(&n, &n))\n    mut pair := Pair(a: 5, b: 6)\n    println(move(&Pair(a: 7, b: 8), &mut pair))\n    println(pair.a)\n    *bump(&mut pair.b) += pair.a\n    println(pair.b)\n}",
+        "4\n44\n588\n8\n15\n",
         "",
         0,
     );

@@ -279,6 +279,8 @@ and an array length may be any `const` expression, and `const if` does not parse
 - What slice 5 left in the LLVM backend: 64-bit x86 only; no location in a panic message and no `panic = "abort"`; a
   float cast to an integer, a dereference of a slice and a reference to one are not compiled; what a test leaves
   allocated is only checked on the interpreter.
+- [ ] With the first type that has interior mutability (`Cell`, `Atomic`, `Mutex`, ..): a `&` to a value that holds one is not
+  `readonly` and `noalias` for LLVM (`crates/sol_mir/llvm/src/attributes.rs`), which every `&` parameter is today.
 
 ### Later
 - [ ] Closures and captures, iterators

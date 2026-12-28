@@ -297,6 +297,7 @@ impl<'c> Unit<'c, '_> {
         let function = self
             .module
             .add_function(&name, signature, Some(Linkage::Internal));
+        self.never_unwinds(function);
         let back = self.builder.get_insert_block();
         let [entry, head, odd, halve, square, done] =
             ["entry", "head", "odd", "halve", "square", "done"]

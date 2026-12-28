@@ -10,6 +10,7 @@
 
 #![cfg(feature = "backend")]
 
+mod attributes;
 mod function;
 mod names;
 mod objects;
@@ -243,7 +244,8 @@ impl<'c> Unit<'c, '_> {
             .program
             .body(function)
             .ok_or(CodegenError::NotSupported("a function without a body"))?;
-        let r#type = self.function_type(&self.signature_of(body)?);
+        let signature = self.signature_of(body)?;
+        let r#type = self.function_type(&signature);
         let Program {
             program, crates, ..
         } = self.program;
@@ -251,6 +253,7 @@ impl<'c> Unit<'c, '_> {
         let value = self
             .module
             .add_function(&name, r#type, Some(Linkage::Internal));
+        self.describe(value, body, &signature);
         self.functions.insert(function.clone(), value);
         self.pending.push_back(function.clone());
         Ok(value)
@@ -291,6 +294,7 @@ impl<'c> Unit<'c, '_> {
         let main = self
             .module
             .add_function("main", i32.fn_type(&[], false), None);
+        self.never_unwinds(main);
         let block = self.context.append_basic_block(main, "entry");
         self.builder.position_at_end(block);
         let size =
@@ -436,7 +440,11 @@ impl<'c> Unit<'c, '_> {
             Some(_) => Err(CodegenError::NotSupported(
                 "a symbol that is declared with two signatures",
             )),
-            None => Ok(self.module.add_function(symbol, r#type, None)),
+            None => {
+                let function = self.module.add_function(symbol, r#type, None);
+                self.never_unwinds(function);
+                Ok(function)
+            }
         }
     }
 
@@ -473,6 +481,7 @@ impl<'c> Unit<'c, '_> {
         let function = self
             .module
             .add_function("runtime.panic", r#type, Some(Linkage::Internal));
+        self.never_unwinds(function);
         let abort = self.external("abort", &[], None)?;
 
         let builder = self.context.create_builder();
