@@ -194,10 +194,13 @@ One commit per step. Steps 1 to 5 and 8 have their fault names in GRAMMAR; those
 neither is `it` in its `else`.
 
 ### Decided, not built yet
+- [ ] **First: the two ways past `LossyCast`** (GRAMMAR 5.15, 5.33, O162). `T.lossy(x)` of floats: integer to float rounds to nearest, float to integer saturates and
+  `NaN` becomes 0, `f64` to `f32` rounds to nearest. Until then an `int` known only at run time has no direct way to a float.
+  `T.tryFrom(x) ?T` between numbers: not built, though the message of `LossyCast` already names it.
 - [ ] What is left of O161 (GRAMMAR 2.10, 5.15): casts of generic `distinct` types; array casts (`This.[array T]`);
   `pub This.()` for `FmtError` in `std`; `AccountId` of `testSolang/tally` needs `distinct pub u32` (the user's file).
 - [ ] What is left of owned text and `[]T` (GRAMMAR 3.3, 5.15): `len()`, indexing and `&[..]T` of a `[]T`; `.copy` on a
-  `&str`; `pad`; a loop over the characters of a `&str`; `T.lossy(x)` of floats.
+  `&str`; `pad`; a loop over the characters of a `&str`.
 - [ ] What is left of f-strings (GRAMMAR 5, format specs): every spec but `?` (width, fill, precision, `x`, `#?` ..), `fstr".."`, and
   `Display` of `char`, the floats and enums, which the samples put into `{}`.
 - [ ] In a `Display` impl, `f.write(&make())` is `BorrowOutlivesValue` ("what is behind `f` is used after the function ends"): the
@@ -245,6 +248,13 @@ Error[BorrowConflict] at src/main.sol:4:5 - 15:
   - Still two faults for one mistake: a closure or a stacked `impl` with a
     fault inside a body can add `ExpectedItem`.
   - An `import` of a private item gives `PrivateItem` twice at the same place (from resolve and from lowering).
+- [ ] **`LossyCast` says what to write instead** (GRAMMAR 5.15, 5.24, 5.33). It names the two types but offers no fix:
+  - an integer literal cast to a float (`f32.(1)`, `f32.(1int)`): the float literal, `1.0f32`, when the float holds the value exactly;
+    a note says that an integer literal is never a float;
+  - any other integer cast to a float (`f32.(n)`): `f32.lossy(n)`, which rounds to nearest. Offer it only once `T.lossy(x)` of floats is
+    built, and `tryFrom` below only once that is ("Decided, not built yet");
+  - a narrowing between integers (`u8.(n)`): `u8.tryFrom(n)`, which gives a `?u8`, or `u8.lossy(n)`, which keeps the low bits.
+  The `lossy` and `tryFrom` fixes are suggested, not safe: they change the meaning or the type.
 
 ### Slice 4: compile time
 
@@ -417,3 +427,7 @@ Add them here as they come up; each one leaves as an O-decision in GRAMMAR.md (a
   - A `FmtError` is written `FmtError.()`, a default cast that `std.fmt` declares (O161).
 - The `&mut` base cast of a `distinct` type needs `unsafe` (GRAMMAR 2.10), and no fault is named for one outside it:
   `UnsafeCall` is about calls. Today it is `NotYetSupported`.
+- **What is `fstr".."`?** The lexical rules say it "builds the formatting arguments, it does not allocate a string" (Rust's
+  `format_args!`, `[later]`), but not what value that is. What is its type, and can a signature name it? It borrows the values in its
+  `{}`, so may it be stored or returned? Does everything that takes `impl Display` accept it, or only particular functions? A
+  suggestion, not a decision: an unnamed value that is `Display` and borrows what it shows.
