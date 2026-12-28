@@ -127,6 +127,8 @@ pub enum PatternKind {
 
 #[derive(Debug, Clone)]
 pub enum ExpressionKind {
+    /// `T.tryFrom(x)` between integers, of the type `?T`: `None` where `x` is no value of `T`
+    TryCast(ExpressionId),
     /// `()`
     Unit,
     /// `_` as the target of an assignment

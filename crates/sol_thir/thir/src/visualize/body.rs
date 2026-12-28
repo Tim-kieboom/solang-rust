@@ -104,6 +104,16 @@ impl Printer<'_> {
                 self.write(".");
                 self.write(name.as_str());
             }
+            ExpressionKind::TryCast(operand) => {
+                if let Type::Named { arguments, .. } = self.types.get(expression.r#type)
+                    && let [target] = **arguments
+                {
+                    self.ty(target);
+                }
+                self.write(".tryFrom(");
+                self.expression(body, *operand);
+                self.write(")");
+            }
             ExpressionKind::SizeOf(of) => {
                 self.write("sizeOf<");
                 self.ty(*of);

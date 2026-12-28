@@ -590,7 +590,9 @@ impl<'c> Writer<'_, 'c, '_> {
                 self.unit.bits_of(cast)?
             }
             (Number::Float, _) => {
-                return Err(CodegenError::NotSupported("a float cast to an integer"));
+                let value = self.unit.float_of(value)?;
+                self.unit
+                    .saturating_int(value, wanted, target == Number::Signed)?
             }
             _ => self.unit.builder.build_int_cast_sign_flag(
                 value,

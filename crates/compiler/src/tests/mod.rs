@@ -39,6 +39,7 @@ mod templates;
 mod temporary;
 
 pub(crate) use temporary::TemporaryCrate;
+mod conversions;
 mod interpreter;
 mod lang_items;
 mod layout;

@@ -194,9 +194,7 @@ One commit per step. Steps 1 to 5 and 8 have their fault names in GRAMMAR; those
 neither is `it` in its `else`.
 
 ### Decided, not built yet
-- [ ] **First: the two ways past `LossyCast`** (GRAMMAR 5.15, 5.33, O162). `T.lossy(x)` of floats: integer to float rounds to nearest, float to integer saturates and
-  `NaN` becomes 0, `f64` to `f32` rounds to nearest. Until then an `int` known only at run time has no direct way to a float.
-  `T.tryFrom(x) ?T` between numbers: not built, though the message of `LossyCast` already names it.
+- [ ] `tryFrom` to or from a float, and `lossy` between a float and a C type: `NotYetSupported` (see the design questions).
 - [ ] What is left of O161 (GRAMMAR 2.10, 5.15): casts of generic `distinct` types; array casts (`This.[array T]`);
   `pub This.()` for `FmtError` in `std`; `AccountId` of `testSolang/tally` needs `distinct pub u32` (the user's file).
 - [ ] What is left of owned text and `[]T` (GRAMMAR 3.3, 5.15): `len()`, indexing and `&[..]T` of a `[]T`; `.copy` on a
@@ -439,3 +437,6 @@ Add them here as they come up; each one leaves as an O-decision in GRAMMAR.md (a
 - **Two items with one `#[lang(..)]` kind, or a kind the compiler does not know.** Operators have `DuplicateOperator` and
   `UnknownOperator`; no fault is named for a lang item. Today the first counts and an unknown one is ignored; a test keeps `std`
   free of both.
+- **What is `T.tryFrom(x)` where a float is involved?** GRAMMAR 5.15 calls it the checked conversion. `u8.tryFrom(1.5)`,
+  `f32.tryFrom(0.1)` (an `f64`) and `f32.tryFrom(16777217)` lose precision: are they `None` (only an exact value is `Some`),
+  or only those out of range? And may `std.ffi` convert a float to a C type and back with `lossy` (5.21 names the integers)?

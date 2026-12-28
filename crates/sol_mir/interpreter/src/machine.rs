@@ -1034,12 +1034,26 @@ fn widen(value: Value, kind: InternalType) -> Value {
             | InternalType::Uint
     );
     match value {
+        // once, not through an `f64`: rounding twice can give another number
+        Value::Int(value) if kind == InternalType::F32 => Value::Float(f64::from(value as f32)),
+        Value::Uint(value) if kind == InternalType::F32 => Value::Float(f64::from(value as f32)),
         Value::Int(value) if float => Value::Float(value as f64),
         Value::Uint(value) if float => Value::Float(value as f64),
+        Value::Float(value) if !float => saturate(value, width(kind), unsigned),
         // a signed type that only takes values that are not negative, as `CChar` does into `u8`
         Value::Int(value) if unsigned => Value::Uint(value as u128),
         Value::Uint(value) if !unsigned => Value::Int(value as i128),
         other => other,
+    }
+}
+
+/// The integer of `bits` bits closest to `value`, towards zero; `NaN` is 0.
+fn saturate(value: f64, bits: usize, unsigned: bool) -> Value {
+    if unsigned {
+        Value::Uint((value as u128).min(u128::MAX >> (128 - bits)))
+    } else {
+        let max = i128::MAX >> (128 - bits);
+        Value::Int((value as i128).clamp(-max - 1, max))
     }
 }
 

@@ -163,11 +163,10 @@ where
         if receiver == TypeId::ERROR {
             return self.unchecked_call(arguments, span);
         }
-        if name.as_str() == "lossy"
-            && let [value] = arguments
-            && self.is_integer(receiver)
+        if let [value] = arguments
+            && let Some(converted) = self.conversion(receiver, name, value.value, span)
         {
-            return self.lossy_cast(receiver, value.value, span);
+            return converted;
         }
         match self.find_method(receiver, name, span) {
             Some(method) if self.checker.is_constant(method) => {
@@ -177,25 +176,6 @@ where
             Some(method) => self.function_call(method, Some(receiver), written, arguments, span),
             None => self.unchecked_call(arguments, span),
         }
-    }
-
-    /// `T.lossy(x)` between integers: the low bits are kept (GRAMMAR 5.15).
-    fn lossy_cast(&mut self, target: TypeId, value: hir::ExpressionId, span: Span) -> Typed {
-        let typed = self.expression(value);
-        let found = self.inference.decide(typed.1, &mut self.checker.thir);
-        if found != TypeId::ERROR && !self.is_integer(found) {
-            return self.not_yet("this cast", span);
-        }
-        let (operand, _) = self.operand(typed);
-        let result = self.inference.known(target);
-        self.node(ExpressionKind::Cast(operand), span, result)
-    }
-
-    fn is_integer(&self, r#type: TypeId) -> bool {
-        matches!(
-            self.checker.thir.types().get(r#type),
-            Type::Primitive(primitive) if crate::infer::is_integer(*primitive)
-        )
     }
 
     /// `Type.NAME`, an associated constant (GRAMMAR 5.13): it is read by running the function that gives it.

@@ -230,6 +230,29 @@ impl<'c> Unit<'c, '_> {
             .build_left_shift(r#type.const_int(1, false), highest, "")?)
     }
 
+    /// The integer closest to `float`, towards zero; `NaN` is 0.
+    pub(crate) fn saturating_int(
+        &mut self,
+        float: FloatValue<'c>,
+        r#type: inkwell::types::IntType<'c>,
+        signed: bool,
+    ) -> Result<IntValue<'c>, CodegenError> {
+        let name = if signed {
+            "llvm.fptosi.sat"
+        } else {
+            "llvm.fptoui.sat"
+        };
+        let types = [r#type.into(), float.get_type().into()];
+        let intrinsic = Intrinsic::find(name)
+            .and_then(|it| it.get_declaration(&self.module, &types))
+            .ok_or_else(|| CodegenError::Llvm(format!("no intrinsic `{name}`")))?;
+        let call = self.builder.build_call(intrinsic, &[float.into()], "")?;
+        match call.try_as_basic_value().basic() {
+            Some(BasicValueEnum::IntValue(result)) => Ok(result),
+            _ => Err(CodegenError::Llvm("a call that gives no integer".into())),
+        }
+    }
+
     /// The result of the intrinsic `name`, cut off, and whether it was.
     fn checked(
         &mut self,

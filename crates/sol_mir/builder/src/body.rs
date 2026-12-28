@@ -536,6 +536,7 @@ impl<'a> Builder<'a> {
                 };
                 self.assign(place, value, span);
             }
+            ExpressionKind::TryCast(operand) => self.try_cast(place, r#type, *operand, span)?,
             ExpressionKind::Cast(operand) => {
                 let value = Rvalue::Cast {
                     operand: self.operand(*operand)?,

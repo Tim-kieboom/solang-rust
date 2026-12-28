@@ -5,7 +5,7 @@ use ast::{ArrayKind, Mutable, Safety};
 use collect::DefId;
 use thir::{ExpressionKind, Reflected, Type, TypeId};
 use utils::{collections::array::Arr, span::Span};
-use vocab::{InternalType, Literal, Numeric};
+use vocab::{Ident, InternalType, Literal, Numeric};
 
 use super::{Asker, BodyChecker, Typed};
 use crate::{
@@ -337,6 +337,47 @@ where
             )
         };
         self.is_pointer(from) && address(to) || address(from) && self.is_pointer(to)
+    }
+
+    /// `T.lossy(x)` and `T.tryFrom(x)` between numbers (GRAMMAR 5.15, 5.21), or `None` when `name` is
+    /// neither or `target` is no number.
+    pub(super) fn conversion(
+        &mut self,
+        target: TypeId,
+        name: &Ident,
+        value: hir::ExpressionId,
+        span: Span,
+    ) -> Option<Typed> {
+        let checked = match name.as_str() {
+            "lossy" => false,
+            "tryFrom" => true,
+            _ => return None,
+        };
+        let to = self.numeric(target)?;
+        let typed = self.expression(value);
+        let found = self.inference.decide(typed.1, &mut self.checker.thir);
+        if found == TypeId::ERROR {
+            return Some(self.error_node(span));
+        }
+        let Some(from) = self.numeric(found) else {
+            return Some(self.not_yet("this cast", span));
+        };
+        let float = |numeric| matches!(numeric, Numeric::Primitive(it) if is_float(it));
+        let c = |numeric| matches!(numeric, Numeric::C(_));
+        // the grammar says what a checked conversion of a float is nowhere, and `std.ffi` has integers only
+        if checked && (float(from) || float(to)) || float(from) && c(to) || c(from) && float(to) {
+            return Some(self.not_yet("this conversion of a float", span));
+        }
+        let (operand, _) = self.operand(typed);
+        let result = self.inference.known(target);
+        Some(match checked {
+            false => self.node(ExpressionKind::Cast(operand), span, result),
+            true => {
+                let option = self.checker.optional(target, span);
+                let option = self.inference.known(option);
+                self.node(ExpressionKind::TryCast(operand), span, option)
+            }
+        })
     }
 
     fn numeric(&self, r#type: TypeId) -> Option<Numeric> {
