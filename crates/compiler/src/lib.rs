@@ -645,7 +645,7 @@ impl Compiler {
 
     /// `FixedArray` of `std`, which holds what a `[]T` does.
     pub(crate) fn fixed_array_struct(&self) -> Option<collect::DefId> {
-        self.lang.get(Lang::FixedArrayStruct)
+        self.lang.get(Lang::FixedArray)
     }
 
     /// `Ptr` and `PtrMut` of `std`: the types that are addresses.
@@ -693,7 +693,6 @@ impl Compiler {
             ptr_mut: lang(Lang::PtrMut),
             size_of: lang(Lang::SizeOf),
             dyn_array: lang(Lang::DynArray),
-            empty_dyn_array: lang(Lang::EmptyDynArray),
             fixed_array: lang(Lang::FixedArray),
             option: lang(Lang::Option),
             result: lang(Lang::Result),

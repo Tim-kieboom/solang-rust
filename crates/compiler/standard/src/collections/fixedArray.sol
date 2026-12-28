@@ -11,27 +11,27 @@ import (
 #[lang(FixedArray)]
 pub struct FixedArray<T>(data PtrMut<T>, length uint)
 
-/// `[]T.(list)` (GRAMMAR 5.15): the memory is cut to the elements, which are not copied one by one.
-#[lang(fixedArray)]
-pub fixedArray<T>(list [dyn]T) []T {
-    length := list.length
-    mut data := PtrMut<T>.(0uint)
-    if length == 0 {
-        unsafe { free(list.data.cast<u8>()) }
-    } else {
-        size := CSize.(length * sizeOf<T>())
-        memory := unsafe { realloc(list.data.cast<u8>(), size) }
-        if uint.(memory) == 0 {
-            eprintln("out of memory")
-            abort()
-        }
-        data = memory.cast<T>()
-    }
-    forget(list)
-    []T.(FixedArray<T>(data: data, length: length))
-}
-
 FixedArray<T>::{
+    /// `[]T.(list)` (GRAMMAR 5.15), which the compiler makes of this cast: the memory is cut to the elements,
+    /// which are not copied one by one.
+    pub This.(list [dyn]T) {
+        length := list.length
+        mut data := PtrMut<T>.(0uint)
+        if length == 0 {
+            unsafe { free(list.data.cast<u8>()) }
+        } else {
+            size := CSize.(length * sizeOf<T>())
+            memory := unsafe { realloc(list.data.cast<u8>(), size) }
+            if uint.(memory) == 0 {
+                eprintln("out of memory")
+                abort()
+            }
+            data = memory.cast<T>()
+        }
+        forget(list)
+        This(data: data, length: length)
+    }
+
     /// `Remaining` frees the memory when it is dropped.
     impl Drop drop(&mut this) {
         mut rest := Remaining(data: this.data, next: 0uint, length: this.length)

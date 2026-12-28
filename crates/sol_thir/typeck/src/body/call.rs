@@ -417,32 +417,6 @@ where
         self.finish_call(call, None, (&arguments, &values), span)
     }
 
-    /// A built-in of an array as the call of `function` of `std` for the `element` type `T`: `[dyn]T.()` and
-    /// `[]T.(list)`.
-    pub(super) fn array_call(
-        &mut self,
-        function: DefId,
-        element: TypeId,
-        value: Option<(hir::ExpressionId, Typed)>,
-        span: Span,
-    ) -> Typed {
-        let arguments: Vec<_> = value
-            .map(|(value, _)| hir::Argument { name: None, value })
-            .into_iter()
-            .collect();
-        let values: Vec<_> = value.map(|(_, typed)| typed).into_iter().collect();
-        let Some(signature) = self.signature(function, span) else {
-            return self.error_node(span);
-        };
-        let element = self.inference.known(element);
-        let call = Instance {
-            function,
-            signature: &signature,
-            parameters: vec![element],
-        };
-        self.finish_call(call, None, (&arguments, &values), span)
-    }
-
     /// Unifies the type a function is written on with the one it is called on.
     fn head(&mut self, receiver: TypeId, declared: TypeId, parameters: &[Variable], span: Span) {
         // a generic type that is only named says nothing of its arguments

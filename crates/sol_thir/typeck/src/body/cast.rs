@@ -4,7 +4,7 @@
 use ast::{ArrayKind, Mutable, Safety};
 use collect::DefId;
 use thir::{ExpressionKind, Reflected, Type, TypeId};
-use utils::span::Span;
+use utils::{collections::array::Arr, span::Span};
 use vocab::{InternalType, Literal, Numeric};
 
 use super::{Asker, BodyChecker, Typed};
@@ -80,8 +80,8 @@ where
         }
     }
 
-    /// `[]T.(value)`: a growable array gives its memory to a fixed one (GRAMMAR 5.15). `std` also makes one
-    /// out of the struct that holds its parts.
+    /// `[]T.(list)`: a growable array gives its memory to a fixed one (GRAMMAR 5.15). The cast of `std`
+    /// makes the struct that holds the parts of one.
     fn fixed_array(
         &mut self,
         target: TypeId,
@@ -96,33 +96,27 @@ where
             Type::Named { def, .. } => Some(*def) == dyn_array,
             _ => false,
         };
-        match self.checker.language.fixed_array {
-            Some(function) if listed => {
-                self.array_call(function, element, Some((value, typed)), span)
-            }
-            _ if self.in_standard() => {
-                let (operand, _) = self.operand(typed);
-                let result = self.inference.known(target);
-                self.node(ExpressionKind::Cast(operand), span, result)
-            }
-            _ => self.not_yet("this cast", span),
-        }
+        let Some(def) = self.checker.language.fixed_array.filter(|_| listed) else {
+            return self.not_yet("this cast", span);
+        };
+        let parts = self.checker.thir.intern(Type::Named {
+            def,
+            arguments: Arr::from_vec(vec![element]),
+        });
+        let [cast, ..] = *self.checker.casts(parts, 1) else {
+            return self.not_yet("this cast", span);
+        };
+        let made = self.cast_call(cast, parts, Some((value, typed)), span);
+        let (operand, _) = self.operand(made);
+        let result = self.inference.known(target);
+        self.node(ExpressionKind::Cast(operand), span, result)
     }
 
-    /// `T.()`, which only `[dyn]T` has so far.
+    /// `T.()`, a cast that the type declares.
     pub(super) fn default_value(&mut self, written: &hir::Type, span: Span) -> Typed {
         let target = self.cast_target(written, 0, span);
-        if let [cast, ..] = *self.checker.casts(target, 0) {
-            return self.cast_call(cast, target, None, span);
-        }
-        let element = match self.checker.thir.types().get(target) {
-            Type::Named { def, arguments } if Some(*def) == self.checker.language.dyn_array => {
-                arguments.first().copied()
-            }
-            _ => None,
-        };
-        match (element, self.checker.language.empty_dyn_array) {
-            (Some(element), Some(empty)) => self.array_call(empty, element, None, span),
+        match *self.checker.casts(target, 0) {
+            [cast, ..] => self.cast_call(cast, target, None, span),
             _ => self.not_yet("a default value", span),
         }
     }

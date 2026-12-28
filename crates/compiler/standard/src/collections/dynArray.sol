@@ -11,11 +11,10 @@ import (
 #[lang(DynArray)]
 pub struct DynArray<T>(data PtrMut<T>, capacity uint, length uint)
 
-/// `[dyn]T.()`.
-#[lang(emptyDynArray)]
-pub emptyDynArray<T>() DynArray<T> => DynArray<T>(data: PtrMut<T>.(0uint), capacity: 0, length: 0)
-
 DynArray<T>::{
+    /// `[dyn]T.()`.
+    pub const This.() => This(data: PtrMut<T>.(0uint), capacity: 0, length: 0)
+
     pub push(&mut this, value T) {
         if this.length == this.capacity {
             this.grow()

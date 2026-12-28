@@ -56,10 +56,9 @@ pub struct LanguageItems {
     pub ptr_mut: Option<DefId>,
     /// `sizeOf<T>()`
     pub size_of: Option<DefId>,
-    /// the struct that `[dyn]T` names, and the function that makes an empty one, `[dyn]T.()`
+    /// the struct that `[dyn]T` names
     pub dyn_array: Option<DefId>,
-    pub empty_dyn_array: Option<DefId>,
-    /// what `[]T.(list)` calls
+    /// the struct that holds what a `[]T` does, whose cast `[]T.(list)` calls
     pub fixed_array: Option<DefId>,
     /// `Option`, which `?T` is
     pub option: Option<DefId>,

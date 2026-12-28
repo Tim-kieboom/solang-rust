@@ -224,3 +224,11 @@ fn an_int_has_its_largest_and_smallest_value() {
         "true\ntrue\ntrue\ntrue\n",
     );
 }
+
+#[test]
+fn a_const_function_makes_an_empty_growable_array() {
+    prints(
+        "const empty() [dyn]int => [dyn]int.()\npub main() {\n    println(empty().len())\n}",
+        "0\n",
+    );
+}
