@@ -146,6 +146,7 @@ impl Visualize<Visualizer<'_>> for Expression {
                 binding,
                 body,
                 mode,
+                ..
             } => {
                 v.operand(*value);
                 v.write(match mode {
@@ -155,7 +156,7 @@ impl Visualize<Visualizer<'_>> for Expression {
                 v.write(name.as_str());
                 v.variant_block(binding.as_ref(), *body);
             }
-            ExpressionKind::VariantElse { value, body } => {
+            ExpressionKind::VariantElse { value, body, .. } => {
                 v.operand(*value);
                 v.write(".else");
                 v.variant_block(None, *body);

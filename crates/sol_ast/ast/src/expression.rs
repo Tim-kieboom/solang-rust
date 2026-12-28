@@ -92,11 +92,14 @@ pub enum ExpressionKind {
         body: BodyId,
         /// `->`: maps the payload instead of matching
         mode: VariantMode,
+        /// whether `value` is the block before it in the chain: parentheses end one
+        continues: bool,
     },
     /// `value.else{..}`: the end of a variant chain
     VariantElse {
         value: ExpressionId,
         body: BodyId,
+        continues: bool,
     },
     /// `value is pattern`, `value is not pattern` (GRAMMAR 5.6): a boolean
     Is {

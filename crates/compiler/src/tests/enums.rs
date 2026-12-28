@@ -29,7 +29,7 @@ fn faults(source: &str) -> Vec<TypeFaultTag> {
 }
 
 #[track_caller]
-fn assert_faults(source: &str, expected: &[TypeFaultTag]) {
+pub(super) fn assert_faults(source: &str, expected: &[TypeFaultTag]) {
     let (text, _) = typed_bodies(source);
     assert_eq!(faults(source), expected, "{source}\n{text}");
 }

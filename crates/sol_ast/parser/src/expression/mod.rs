@@ -252,7 +252,10 @@ pub(crate) fn postfix<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
     parser: &mut P,
     mut base: ExpressionId,
 ) -> AbortResult<ExpressionId> {
+    // whether `base` is a `.Variant{..}` written just before, not one in parentheses (GRAMMAR 5.8)
+    let mut chain_open = false;
     loop {
+        let continues = std::mem::take(&mut chain_open);
         // in the head of an `if`, `for` or `match` a `{` is the block of the statement: a variant block needs
         // parentheses there
         let in_body = parser.in_body();
@@ -264,9 +267,13 @@ pub(crate) fn postfix<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
         let at_variant_block = in_body && variant_block_follows(cursor);
 
         base = match symbol {
-            Symbol::Dot if at_variant_block => variant_access(parser, base, VariantMode::Match)?,
+            Symbol::Dot if at_variant_block => {
+                // `.else` ends the chain it is in
+                chain_open = matches!(cursor.nth(1).kind, TokenKind::Ident(_));
+                variant_access(parser, base, VariantMode::Match, continues)?
+            }
             Symbol::ThinArrow if at_variant_block => {
-                variant_access(parser, base, VariantMode::Map)?
+                variant_access(parser, base, VariantMode::Map, false)?
             }
             Symbol::Dot => {
                 if cursor.nth(1).kind == TokenKind::Keyword(Keyword::Await) {
@@ -330,6 +337,7 @@ fn variant_access<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
     parser: &mut P,
     value: ExpressionId,
     mode: VariantMode,
+    continues: bool,
 ) -> AbortResult<ExpressionId> {
     parser.cursor().bump(); // `.` or `->`
     let name_token = parser.cursor().bump();
@@ -344,11 +352,16 @@ fn variant_access<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
             binding,
             body,
             mode,
+            continues,
         },
         _ if mode == VariantMode::Map => {
             return Err(fault_here(parser.cursor(), FaultKind::ExpectedMemberName));
         }
-        _ => ExpressionKind::VariantElse { value, body },
+        _ => ExpressionKind::VariantElse {
+            value,
+            body,
+            continues,
+        },
     };
     Ok(parser.alloc_expression(Spanned::new(kind, span)))
 }

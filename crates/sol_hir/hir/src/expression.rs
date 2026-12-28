@@ -143,11 +143,14 @@ pub enum ExpressionKind {
         binding: LocalId,
         body: ExpressionId,
         mode: VariantMode,
+        /// whether `value` is the block before it in the chain: parentheses end one
+        continues: bool,
     },
     /// `value.else{ .. }`: the end of a variant chain
     VariantElse {
         value: ExpressionId,
         body: ExpressionId,
+        continues: bool,
     },
     /// `value is pattern`: not written with `match`, because the bindings flow into the `then` branch
     Is {

@@ -94,7 +94,7 @@ where
     }
 
     /// The type of a name bound to the tested value.
-    fn bound(&mut self, tested: &Tested) -> Variable {
+    pub(super) fn bound(&mut self, tested: &Tested) -> Variable {
         let Some(mutable) = tested.reference else {
             return tested.variable;
         };

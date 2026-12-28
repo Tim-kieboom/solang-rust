@@ -1509,6 +1509,25 @@ enum S (R(w int))
 f(s S) int => match s { .R(w:) => w }
 ```
 
+## UnknownChainVariant
+The blocks of a chain `.A{..}.B{..}` are all variants of the value the chain starts on. To go on with what the chain
+gives, end it first: with parentheses or a second statement.
+```err
+f(o ??int) ?int => o.None{ return None }.Err{ return None }
+```
+```ok
+f(o ??int) int => (o.None{ return 0 }).None{ return 1 }
+```
+
+## DuplicateChainVariant
+A chain names each variant once.
+```err
+f(o ?int) int => o.None{0}.None{1}
+```
+```ok
+f(o ?int) int => o.None{0}
+```
+
 ## NotTryType
 `?` works on an enum with a `#[pass]` variant.
 ```err

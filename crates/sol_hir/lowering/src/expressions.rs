@@ -186,6 +186,7 @@ impl Lowerer<'_, '_> {
                 binding,
                 body,
                 mode,
+                continues,
             } => {
                 let value = self.expression(*value);
                 let (binding, body) = self.variant_block(binding.as_ref(), *body, span);
@@ -196,14 +197,25 @@ impl Lowerer<'_, '_> {
                         binding,
                         body,
                         mode: *mode,
+                        continues: *continues,
                     },
                     span,
                 )
             }
-            Syntax::VariantElse { value, body } => {
+            Syntax::VariantElse {
+                value,
+                body,
+                continues,
+            } => {
                 let value = self.expression(*value);
                 let body = self.body_block(*body);
-                self.emit(ExpressionKind::VariantElse { value, body }, span)
+                let continues = *continues;
+                let kind = ExpressionKind::VariantElse {
+                    value,
+                    body,
+                    continues,
+                };
+                self.emit(kind, span)
             }
             Syntax::Is {
                 value,

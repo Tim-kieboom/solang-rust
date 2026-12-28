@@ -21,7 +21,7 @@ where
     }
 
     /// The type of a value that is one of two: a side that never ends takes the type of the other.
-    fn join(&mut self, first: Variable, second: Variable, span: Span) -> Variable {
+    pub(super) fn join(&mut self, first: Variable, second: Variable, span: Span) -> Variable {
         if self.is_never(first) {
             return second;
         }

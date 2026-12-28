@@ -187,6 +187,7 @@ impl Visualizer<'_> {
                 binding,
                 body,
                 mode,
+                ..
             } => {
                 self.operand(*value);
                 self.write(match mode {
@@ -200,7 +201,7 @@ impl Visualizer<'_> {
                 self.expression(*body);
                 self.write(" }");
             }
-            ExpressionKind::VariantElse { value, body } => {
+            ExpressionKind::VariantElse { value, body, .. } => {
                 self.operand(*value);
                 self.write(".else{ ");
                 self.expression(*body);

@@ -69,6 +69,10 @@ define_tagged_enum! {
         AssocTypeDefault,
         #[error("a name cannot be bound by `is not`")]
         BindingInNegatedPattern,
+        #[error("`{on}` has no variant `{name}`: to go on with what a chain gives, end it first")]
+        UnknownChainVariant { name: Box<str>, on: Box<str> },
+        #[error("`{name}` is named twice in this chain")]
+        DuplicateChainVariant { name: Box<str> },
         #[error("this variant names its fields")]
         PositionalNamedField,
         #[error("`{type}` has no `#[pass]` variant, so `?` does not work on it")]

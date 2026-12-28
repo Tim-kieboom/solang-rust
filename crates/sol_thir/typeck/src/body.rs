@@ -3,6 +3,7 @@
 
 mod call;
 mod cast;
+mod chain;
 mod coerce;
 mod constant;
 mod exhaustive;
@@ -95,6 +96,8 @@ where
     /// the variable of every node, to write its type once the body is checked
     expression_types: Vec<(thir::ExpressionId, Variable)>,
     pattern_types: Vec<(thir::PatternId, Variable)>,
+    /// the locals that are read, so that a variant block binds its payload only when it uses it
+    read_locals: HashSet<hir::LocalId>,
     /// the loops around the expression, the innermost last
     loops: Vec<LoopScope>,
     /// the `match`es, checked for missing arms once the types are known
@@ -156,6 +159,7 @@ where
             unrolled: Vec::new(),
             expression_types: Vec::new(),
             pattern_types: Vec::new(),
+            read_locals: HashSet::new(),
             loops: Vec::new(),
             matches: Vec::new(),
             variants: Vec::new(),
@@ -617,8 +621,12 @@ where
             Source::InferredVariant { name, arguments } => {
                 self.dot_variant(name, arguments.as_deref().unwrap_or_default(), span)
             }
+            Source::VariantAccess {
+                mode: ast::VariantMode::Map,
+                ..
+            } => self.not_yet("a `->` variant block", span),
             Source::VariantAccess { .. } | Source::VariantElse { .. } => {
-                self.not_yet("a variant block", span)
+                self.variant_chain(id, span)
             }
             Source::Cast {
                 r#type,
@@ -745,6 +753,7 @@ where
         match (path.resolution, &self.this) {
             (hir::Resolution::Local(local), _) => match self.locals.get(&local) {
                 Some(&(declared, variable)) => {
+                    self.read_locals.insert(local);
                     self.node(ExpressionKind::Local(declared), span, variable)
                 }
                 None if self.querying || self.is_reflected(local) => {
