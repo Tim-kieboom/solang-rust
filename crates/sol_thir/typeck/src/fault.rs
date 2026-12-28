@@ -73,6 +73,8 @@ define_tagged_enum! {
         UnknownChainVariant { name: Box<str>, on: Box<str> },
         #[error("`{name}` is named twice in this chain")]
         DuplicateChainVariant { name: Box<str> },
+        #[error("the function does not take the payload of the variant")]
+        WrongShorthandArity,
         #[error("this variant names its fields")]
         PositionalNamedField,
         #[error("`{type}` has no `#[pass]` variant, so `?` does not work on it")]

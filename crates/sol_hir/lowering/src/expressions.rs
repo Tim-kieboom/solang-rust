@@ -190,12 +190,14 @@ impl Lowerer<'_, '_> {
             } => {
                 let value = self.expression(*value);
                 let (binding, body) = self.variant_block(binding.as_ref(), *body, span);
+                let shorthand = self.shorthand(binding, body);
                 self.emit(
                     ExpressionKind::VariantAccess {
                         value,
                         name: name.clone(),
                         binding,
                         body,
+                        shorthand,
                         mode: *mode,
                         continues: *continues,
                     },
@@ -809,6 +811,40 @@ impl Lowerer<'_, '_> {
             let local = lowerer.declare(&name, ast::Mutable::Immut);
             let body = lowerer.body_block(body);
             (local, body)
+        })
+    }
+
+    /// The calls of a block that is one bare path, unless the path is a value by what it resolves to.
+    fn shorthand(&mut self, binding: hir::LocalId, body: ExpressionId) -> Option<hir::Shorthand> {
+        let ExpressionKind::Block(block) = &self.top().builder.node(body).kind else {
+            return None;
+        };
+        let tail = block.tail.filter(|_| block.statements.is_empty())?;
+        let expression = self.top().builder.node(tail);
+        let span = expression.span;
+        let ExpressionKind::Path(path) = &expression.kind else {
+            return None;
+        };
+        if matches!(
+            path.resolution,
+            Resolution::Local(_) | Resolution::ThisValue | Resolution::Error
+        ) {
+            return None;
+        }
+        let argument = hir::Argument {
+            name: None,
+            value: self.read_local(binding, span, DesugarKind::Shorthand),
+        };
+        let mut call = |arguments| {
+            let kind = ExpressionKind::Call {
+                callee: tail,
+                arguments,
+            };
+            self.emit_desugared(kind, span, DesugarKind::Shorthand)
+        };
+        Some(hir::Shorthand {
+            applied: call(Arr::from_vec(vec![argument])),
+            alone: call(Arr::new()),
         })
     }
 

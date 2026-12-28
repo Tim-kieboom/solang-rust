@@ -159,6 +159,11 @@ impl BodyBuilder {
             .alloc(Expression::desugared(kind, span, origin))
     }
 
+    /// A node that was made before.
+    pub fn node(&self, id: ExpressionId) -> &Expression {
+        self.expressions.force_get(id)
+    }
+
     /// The local that `expression` reads, when that is all it does.
     pub fn local_read(&self, expression: ExpressionId) -> Option<LocalId> {
         match &self.expressions.force_get(expression).kind {

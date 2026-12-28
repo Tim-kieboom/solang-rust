@@ -1,6 +1,7 @@
 //! Variant chains (GRAMMAR 5.8): `value.Variant{..}.Other{..}.else{..}`. A chain is typed into the `match` it
 //! stands for, so nothing after typeck knows of it.
 
+use faults::Faultable;
 use thir::{Arm, ExpressionKind, PatternKind, TypeId};
 use utils::{
     collections::{array::Arr, shared_str::SharedStrFactory},
@@ -9,13 +10,14 @@ use utils::{
 use vocab::{Ident, InternalType};
 
 use super::{Asker, BodyChecker, Typed, pattern::Tested};
-use crate::{TypeFaultKind, infer::Variable};
+use crate::{TypeFault, TypeFaultKind, TypeFaultTag, infer::Variable};
 
 /// One `.Variant{..}` of a chain.
 struct Link<'a> {
     name: &'a Ident,
     binding: hir::LocalId,
     body: hir::ExpressionId,
+    shorthand: Option<hir::Shorthand>,
 }
 
 struct Chain<'a> {
@@ -130,7 +132,7 @@ where
             });
             let variable = bound.unwrap_or_else(|| self.inference.known(TypeId::ERROR));
             let local = self.declare(link.binding, variable);
-            let body = self.expression(link.body);
+            let body = self.block_value(link, variant.fields.is_empty());
             let body = self.given(body, &mut outcome);
             let mut fields = Vec::new();
             if self.read_locals.contains(&link.binding) {
@@ -230,6 +232,7 @@ where
                     name,
                     binding,
                     body,
+                    shorthand,
                     continues,
                     ..
                 } => {
@@ -237,6 +240,7 @@ where
                         name,
                         binding: *binding,
                         body: *body,
+                        shorthand: *shorthand,
                     });
                     (*value, *continues)
                 }
@@ -296,6 +300,54 @@ where
         let variable = self.inference.known(TypeId::ERROR);
         self.declare(binding, variable);
         self.expression(body);
+    }
+
+    /// The block of `link`, or the call of the function that it only names.
+    fn block_value(&mut self, link: &Link<'a>, without_payload: bool) -> Typed {
+        let Some(shorthand) = link.shorthand else {
+            return self.expression(link.body);
+        };
+        let call = if without_payload {
+            shorthand.alone
+        } else {
+            shorthand.applied
+        };
+        if !self.names_function(call) {
+            return self.expression(link.body);
+        }
+        let reported = self.checker.faults.len();
+        let typed = self.expression(call);
+        for fault in &mut self.checker.faults[reported..] {
+            if matches!(
+                fault.kind().tag(),
+                TypeFaultTag::MissingArgument | TypeFaultTag::UnexpectedArgument
+            ) {
+                let span = self.source.expression(call).span;
+                *fault = TypeFault::new_error(TypeFaultKind::WrongShorthandArity, span);
+            }
+        }
+        typed
+    }
+
+    /// Whether the callee of `call` is a function, rather than a constant or a variant. A name after a type
+    /// is one when it is written as a function is, in `camelCase`.
+    fn names_function(&self, call: hir::ExpressionId) -> bool {
+        let source = self.source;
+        let hir::ExpressionKind::Call { callee, .. } = &source.expression(call).kind else {
+            return false;
+        };
+        let hir::ExpressionKind::Path(path) = &source.expression(*callee).kind else {
+            return false;
+        };
+        if self.checker.variant_named(path).is_some() {
+            return false;
+        }
+        match (path.resolution, &*path.tail) {
+            (hir::Resolution::Nested(_), []) => true,
+            (hir::Resolution::Definition(def), []) => self.checker.is_function(def),
+            (_, [name]) => name.name.as_str().starts_with(char::is_lowercase),
+            _ => false,
+        }
     }
 
     /// The value of a block, as part of what the chain gives.

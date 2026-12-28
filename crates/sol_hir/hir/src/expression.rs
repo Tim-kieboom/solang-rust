@@ -19,6 +19,15 @@ pub struct Expression {
     pub origin: Origin,
 }
 
+/// The calls a variant block stands for when its path names a function (GRAMMAR 5.8).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Shorthand {
+    /// `path(it)`
+    pub applied: ExpressionId,
+    /// `path()`, for a variant without payload
+    pub alone: ExpressionId,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Otherwise {
     /// `it`, for a loop over items
@@ -142,6 +151,8 @@ pub enum ExpressionKind {
         /// the local the payload is bound to (`it`, or the name before `=>`)
         binding: LocalId,
         body: ExpressionId,
+        /// set when `body` is one bare path that may name a function, which is then applied to the payload
+        shorthand: Option<Shorthand>,
         mode: VariantMode,
         /// whether `value` is the block before it in the chain: parentheses end one
         continues: bool,

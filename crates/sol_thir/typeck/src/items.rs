@@ -371,6 +371,13 @@ where
         )
     }
 
+    pub(crate) fn is_function(&self, def: DefId) -> bool {
+        matches!(
+            self.item_of(def).map(|item| &item.kind),
+            Some(hir::ItemKind::Function(_))
+        )
+    }
+
     pub(crate) fn is_global(&self, def: DefId) -> bool {
         matches!(
             self.item_of(def).map(|item| &item.kind),

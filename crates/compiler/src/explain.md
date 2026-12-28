@@ -1528,6 +1528,18 @@ f(o ?int) int => o.None{0}.None{1}
 f(o ?int) int => o.None{0}
 ```
 
+## WrongShorthandArity
+A variant block that is only the name of a function applies it to the payload, so the function takes one value,
+and none for a variant without payload.
+```err
+two(a int, b int) int => a + b
+f(o ?int) int => o.Some{two}.else{ 0 }
+```
+```ok
+double(a int) int => a * 2
+f(o ?int) int => o.Some{double}.else{ 0 }
+```
+
 ## NotTryType
 `?` works on an enum with a `#[pass]` variant.
 ```err

@@ -152,6 +152,8 @@ pub enum DesugarKind {
     Optional,
     /// a closure parameter that is a pattern: `Fn{(a, b) => ..}`
     ClosureParameter,
+    /// the call a variant block of one function stands for
+    Shorthand,
 }
 
 impl DesugarKind {
@@ -167,6 +169,7 @@ impl DesugarKind {
             Self::LabeledBlock => "labelled block",
             Self::Optional => "optional value",
             Self::ClosureParameter => "closure parameter pattern",
+            Self::Shorthand => "function shorthand",
         }
     }
 }

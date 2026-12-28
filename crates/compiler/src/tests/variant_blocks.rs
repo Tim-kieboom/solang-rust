@@ -131,3 +131,49 @@ fn a_variant_is_named_once_in_a_chain() {
         &[TypeFaultTag::DuplicateChainVariant],
     );
 }
+
+#[test]
+fn a_function_is_applied_to_the_payload() {
+    returns(
+        "double(x int) int => x * 2\ng(o ?int) int => o.Some{double}.else{ 0 }\n\
+         f() int => g(Some(4)) * 10 + g(None)",
+        Value::Int(80),
+    );
+    returns(
+        "struct P(v int)\nP::{\n    make(v int) P => P(v: v + 1)\n}\n\
+         f() int => Some(4).Some{P.make}.None{ return 0 }.v",
+        Value::Int(5),
+    );
+}
+
+#[test]
+fn a_function_for_a_variant_without_payload_takes_nothing() {
+    returns(
+        "seven() int => 7\nf() int {\n    o ?int := None\n    o.Some{it}.None{seven}\n}",
+        Value::Int(7),
+    );
+}
+
+#[test]
+fn panic_is_applied_like_any_function() {
+    returns(
+        "f() int {\n    r Res<int, int> := Ok(3)\n    r.Ok{it}.Err{panic}\n}",
+        Value::Int(3),
+    );
+}
+
+#[test]
+fn a_value_named_in_a_block_is_that_value() {
+    returns(
+        "f() int {\n    fallback := 9\n    o ?int := None\n    o.None{fallback}\n}",
+        Value::Int(9),
+    );
+}
+
+#[test]
+fn a_function_has_to_take_the_payload() {
+    assert_faults(
+        "two(a int, b int) int => a + b\nf(o ?int) int => o.Some{two}.else{ 0 }",
+        &[TypeFaultTag::WrongShorthandArity],
+    );
+}
