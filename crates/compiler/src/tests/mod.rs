@@ -25,6 +25,7 @@ mod memory;
 mod moves;
 mod operators;
 mod outlives;
+mod output;
 mod parse;
 mod pointers;
 mod primitives;

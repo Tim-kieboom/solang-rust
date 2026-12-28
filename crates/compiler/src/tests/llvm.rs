@@ -1,5 +1,7 @@
 //! The LLVM backend (slice 5): a program runs as an executable and writes what the interpreter writes.
 
+use std::process::Command;
+
 use interpreter::RunError;
 use vocab::{PointerWidth, Target};
 
@@ -793,13 +795,14 @@ fn functions_of_one_name_stay_apart() {
 
 #[test]
 fn optimized_code_calls_only_what_is_left_to_do() {
-    let source = "pub main() {\n    println(\"hello world\")\n}";
-    assert!(code_of(source, Optimization::None).contains("alloca"));
+    // not `println`, whose buffer stays
+    let source = format!("{PRELUDE}pub main() {{\n    put(\"hello world\\n\", 12)\n}}");
+    assert!(code_of(&source, Optimization::None).contains("alloca"));
 
-    let code = code_of(source, Optimization::Full);
+    let code = code_of(&source, Optimization::Full);
     assert!(!code.contains("alloca"), "{code}");
     assert!(!code.contains("@sol."), "{code}");
-    assert_eq!(code.matches("call i64 @write").count(), 2, "{code}");
+    assert_eq!(code.matches("call i64 @write").count(), 1, "{code}");
 }
 
 #[test]
@@ -967,4 +970,42 @@ fn a_distinct_type_without_a_value_is_made() {
         "",
         0,
     );
+}
+
+/// Runs the executable of `source` with a `write` that takes at most `most` bytes and puts each call in brackets.
+#[track_caller]
+fn each_write(source: &str, optimization: Optimization, most: usize) -> String {
+    let (compiler, krate) = compiled(source);
+    let directory = directory();
+    let (object, executable) = (directory.join("program.o"), directory.join("program"));
+    let replaced = directory.join("write.c");
+    let code = format!(
+        "#include <sys/syscall.h>\n#include <unistd.h>\nssize_t write(int file, const void *text, size_t length) {{\n    size_t taken = length < {most} ? length : {most};\n    syscall(SYS_write, file, \"[\", 1);\n    syscall(SYS_write, file, text, taken);\n    syscall(SYS_write, file, \"]\", 1);\n    return taken;\n}}\n"
+    );
+    std::fs::write(&replaced, code).expect("written");
+    compiler
+        .emit_main(krate, optimization, &object)
+        .expect("a `main`")
+        .expect("an object file");
+    let linked = Command::new("cc")
+        .args([&object, &replaced])
+        .arg("-o")
+        .arg(&executable)
+        .status()
+        .expect("`cc` runs");
+    assert!(linked.success(), "linking failed");
+    let run = Command::new(&executable).output().expect("it runs");
+    let _ = std::fs::remove_dir_all(&directory);
+    String::from_utf8_lossy(&run.stdout).into_owned()
+}
+
+#[test]
+fn a_line_is_one_write_of_the_executable_and_a_short_one_goes_on() {
+    let source = "pub main() {\n    println(\"hello world\")\n    println(-12345)\n}";
+    for optimization in [Optimization::None, Optimization::Full] {
+        let whole = each_write(source, optimization, 1000);
+        assert_eq!(whole, "[hello world\n][-12345\n]");
+        let short = each_write(source, optimization, 4);
+        assert_eq!(short, "[hell][o wo][rld\n][-123][45\n]");
+    }
 }

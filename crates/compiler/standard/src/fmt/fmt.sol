@@ -4,6 +4,9 @@ import crate.panic.panic
 
 /// A formatting write failed and the `fmt` has to stop. It carries nothing: the sink keeps what went wrong.
 pub type FmtError := distinct none
+FmtError::{
+    pub This.() => This.(())
+}
 
 /// Where formatted text goes: a string, a file, the console.
 pub trait Sink {

@@ -2,7 +2,8 @@
 // standard streams come when a mock needs them.
 
 import crate.ffi.{CInt, CSize, CSSize}
-import crate.ptr.Ptr
+import crate.mem.sizeOf
+import crate.ptr.{Ptr, PtrMut}
 import crate.fmt.{Display, FmtError, Sink}
 
 /// POSIX `write`. GRAMMAR 5.21 would have it `unsafe`, for its raw pointer; `unsafe` calls are not typed yet.
@@ -18,17 +19,17 @@ pub enum IoError(
 
 /// Writes to standard output. A failed write (a closed pipe) is dropped.
 pub print(value impl Display) {
-    emit(Console(file: 1), value, "")
+    emit(1, value, "")
 }
 
 /// `print`, followed by a line break.
 pub println(value impl Display) {
-    emit(Console(file: 1), value, "\n")
+    emit(1, value, "\n")
 }
 
 /// `println` to the error stream.
 pub eprintln(value impl Display) {
-    emit(Console(file: 2), value, "\n")
+    emit(2, value, "\n")
 }
 
 /// The end of a `main` that returns a `Res` (GRAMMAR 5.19): an `Err` is printed, and `true` says so.
@@ -40,16 +41,67 @@ pub reportMain<E: Display>(result Res<none, E>) bool => match result {
     },
 }
 
-/// The standard streams, by their number.
-struct Console(file CInt)::{
+/// Memory for text on the stack: a `[256]u8`, once a fixed array can be made (docs/TODO.md). Not on the heap, as
+/// "out of memory" is printed too.
+struct Room(a Quarter, b Quarter, c Quarter, d Quarter)::{
+    make() This => This(a: Quarter.make(), b: Quarter.make(), c: Quarter.make(), d: Quarter.make())
+}
+
+struct Quarter(a u128, b u128, c u128, d u128)::{
+    make() This => This(a: 0, b: 0, c: 0, d: 0)
+}
+
+/// A standard stream, by its number, for one call of a printing function. What is written to it is kept until
+/// the call ends or `room` is full, so that a line is one `write` to the system. A panic of a `fmt` writes what
+/// there is.
+struct Console(file CInt, room Room, used uint)::{
+    make(file CInt) This => This(file:, room: Room.make(), used: 0)
+
     impl Sink write(&mut this, text &str) Res<none, FmtError> {
-        _ := write(this.file, Ptr<u8>.(text), CSize.([..]u8.(text).len()))
+        start := Ptr<u8>.(text)
+        length := [..]u8.(text).len()
+        if length > sizeOf<Room>() - this.used {
+            this.flush()?
+        }
+        if length > sizeOf<Room>() {
+            return writeAll(this.file, start, length)
+        }
+        into := PtrMut.from(&mut this.room).cast<u8>().add(this.used)
+        mut index := 0uint
+        for index < length {
+            unsafe { into.add(index).write(start.add(index).read()) }
+            index += 1
+        }
+        this.used += length
         return .Ok
+    }
+
+    flush(&mut this) Res<none, FmtError> {
+        length := this.used
+        this.used = 0
+        writeAll(this.file, Ptr.from(&this.room).cast<u8>(), length)
+    }
+
+    impl Drop drop(&mut this) {
+        _ := this.flush()
     }
 }
 
+/// The system may take only a part of what it is given: the rest is given again, until it takes nothing.
+writeAll(file CInt, start Ptr<u8>, length uint) Res<none, FmtError> {
+    mut done := 0uint
+    for done < length {
+        written := int.(write(file, start.add(done), CSize.(length - done)))
+        if written <= 0 {
+            return .Err(FmtError.())
+        }
+        done += uint.lossy(written)
+    }
+    return .Ok
+}
 
-emit(mut console Console, value impl Display, end &str) {
+emit(file CInt, value impl Display, end &str) {
+    mut console := Console.make(file)
     mut into := Formatter.make(&mut console)
     _ := value.fmt(&mut into)
     _ := into.write(end)
