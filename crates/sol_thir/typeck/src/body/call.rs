@@ -67,6 +67,13 @@ where
         if path.resolution == Resolution::Error {
             return self.unchecked_call(arguments, span);
         }
+        if let Resolution::Definition(def) = path.resolution
+            && let [name] = &*path.tail
+            && name.name.as_str() == "tryFrom"
+            && let Some(made) = self.try_from_value(def, arguments, span)
+        {
+            return made;
+        }
         if let Some(variant) = self.checker.variant_named(path) {
             return self.variant(variant, arguments, span);
         }

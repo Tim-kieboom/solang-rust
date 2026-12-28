@@ -371,16 +371,56 @@ fn every_variant_of_a_table_of_values_needs_one_of_its_own() {
     );
 }
 
-/// An `as &str` enum is `Display` and has `tryFrom` and `VARIANTS` (GRAMMAR 2.7). None of that is built, which is
-/// no mistake of the program.
+const OP: &str = "enum Op as &str (Add = \"+\", Minus = \"-\")\n\
+    name(text &str) int => match text {\n    \"+\" => 1,\n    \"-\" => 2,\n    _ => 9,\n}\n";
+
 #[test]
-fn what_the_values_give_an_enum_is_not_built_yet() {
-    const OP: &str = "enum Op as &str (Add = \"+\")\n";
-    for rest in [
-        "f() { println(Op.Add) }",
-        "f(s &str) { found := Op.tryFrom(s) }",
-        "f() { all := Op.VARIANTS }",
-    ] {
-        assert_faults(&format!("{OP}{rest}"), &[TypeFaultTag::NotYetSupported]);
-    }
+fn the_value_of_a_variant_is_a_cast_to_the_as_type() {
+    returns(
+        &format!(
+            "{OP}f() int {{\n    op := Op.Minus\n    name(<&str>.(&op)) * 10 + name(<&str>.(Op.Add))\n}}"
+        ),
+        Value::Int(21),
+    );
+    returns(
+        "enum C as char (A = 'a', B = 'b')\nf() int => match char.(C.B) {\n    'b' => 1,\n    _ => 0,\n}",
+        Value::Int(1),
+    );
+    returns(
+        "enum K as &str (Click(int) = \"click\", Key = \"key\")\n\
+         f() int {\n    one := K.Click(3)\n    text := <&str>.(&one)\n    again := match one {\n        .Click(n) => n,\n        .Key => 0,\n    }\n    match text {\n        \"click\" => again,\n        _ => 0,\n    }\n}",
+        Value::Int(3),
+    );
+}
+
+#[test]
+fn try_from_gives_the_variant_with_that_value() {
+    returns(
+        &format!(
+            "{OP}find(text &str) int => match Op.tryFrom(text) {{\n    .Some(.Add) => 1,\n    .Some(.Minus) => 2,\n    .None => 3,\n}}\n\
+                  f() int => find(\"+\") * 100 + find(\"-\") * 10 + find(\"*\")"
+        ),
+        Value::Int(123),
+    );
+    returns(
+        "enum C as char (A = 'a', B = 'b')\nf() int => match C.tryFrom('b') {\n    .Some(.B) => 1,\n    _ => 0,\n}",
+        Value::Int(1),
+    );
+}
+
+#[test]
+fn an_enum_with_a_payload_has_no_try_from() {
+    assert_faults(
+        "enum K as &str (Click(int) = \"click\", Key = \"key\")\nf() { found := K.tryFrom(\"key\") }",
+        &[TypeFaultTag::TryFromPayloadEnum],
+    );
+}
+
+/// `Enum.VARIANTS` is a `[..]Enum` (GRAMMAR 2.7), a type that no value has (3.3): a design question.
+#[test]
+fn the_list_of_variants_is_not_built_yet() {
+    assert_faults(
+        &format!("{OP}f() {{ all := Op.VARIANTS }}"),
+        &[TypeFaultTag::NotYetSupported],
+    );
 }

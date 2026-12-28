@@ -522,6 +522,75 @@ impl Body {
         body
     }
 
+    /// The body of `fmt` for an enum that prints its value: `this`, a `receiver` of the enum, picks the text
+    /// of its variant from `texts`, which `target` writes into the formatter.
+    pub fn printing(
+        return_type: TypeId,
+        receiver: TypeId,
+        formatter: TypeId,
+        texts: Vec<Constant>,
+        tag_type: TypeId,
+        target: FunctionRef,
+        span: Span,
+    ) -> Self {
+        let mut body = Self::new(return_type, span);
+        let local = |r#type| Local {
+            name: None,
+            mutable: Mutable::Immut,
+            r#type,
+            span,
+        };
+        let mut this = Place::local(body.alloc_parameter(local(receiver)));
+        this.projections.push(Projection::Dereference);
+        let formatter = Place::local(body.alloc_parameter(local(formatter)));
+        let tag = Place::local(body.alloc_local(local(tag_type)));
+
+        let mut block = body.alloc_block();
+        let exit = body.alloc_block();
+        body.block_mut(block).statements.push(Statement {
+            kind: StatementKind::Assign {
+                place: tag.clone(),
+                value: Rvalue::Tag(this),
+            },
+            span,
+            written: span,
+        });
+        let last = texts.len().saturating_sub(1);
+        for (variant, text) in texts.into_iter().enumerate() {
+            let written = match variant == last {
+                true => block,
+                false => {
+                    let (taken, next) = (body.alloc_block(), body.alloc_block());
+                    let case = SwitchCase {
+                        value: Literal::Uint(variant as u128),
+                        target: taken,
+                    };
+                    let kind = TerminatorKind::Switch {
+                        value: Operand::Copy(tag.clone()),
+                        r#type: tag_type,
+                        cases: Arr::from_vec(vec![case]),
+                        otherwise: next,
+                    };
+                    body.block_mut(block).terminator = Some(Terminator { kind, span });
+                    block = next;
+                    taken
+                }
+            };
+            let arguments = vec![Operand::Constant(text), Operand::Copy(formatter.clone())];
+            let kind = TerminatorKind::Call {
+                function: target.clone(),
+                arguments: Arr::from_vec(arguments),
+                destination: Place::local(body.return_local),
+                target: Some(exit),
+                unwind: Unwind::Continue,
+            };
+            body.block_mut(written).terminator = Some(Terminator { kind, span });
+        }
+        let kind = TerminatorKind::Return;
+        body.block_mut(exit).terminator = Some(Terminator { kind, span });
+        body
+    }
+
     pub fn return_local(&self) -> LocalId {
         self.return_local
     }

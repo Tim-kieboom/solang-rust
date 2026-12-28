@@ -5,6 +5,7 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 ## Implementation
 
 ### Enums with a table of values
+- 2026-12-28 What the values give: `T.(e)`, `E.tryFrom(x)` (`TryFromPayloadEnum`) and `Display` of an `as &str` enum, this commit.
 - 2026-12-28 An enum `as &str`, `char` or `bool` is made and matched; `MissingEnumValue`, `DuplicateEnumValue`. What is left is
   in TODO.md.
 

@@ -1574,6 +1574,17 @@ enum Op as &str (Add = "+", Plus = "+")
 enum Op as &str (Add = "+", Plus = "p")
 ```
 
+## TryFromPayloadEnum
+`E.tryFrom(x)` makes a variant from its value alone, so no variant may have a payload.
+```err
+enum Event as &str (Click(int) = "click", Key = "key")
+f() { found := Event.tryFrom("key") }
+```
+```ok
+enum Event as &str (Click = "click", Key = "key")
+f() { found := Event.tryFrom("key") }
+```
+
 ## LangItemOutsideStd
 Only `std` marks an item for the compiler with `#[lang(..)]`.
 ```err

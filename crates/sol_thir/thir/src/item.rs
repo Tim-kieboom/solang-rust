@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use ast::{AliasKind, CrateId, Mutable, Safety};
 use collect::DefId;
 use utils::{collections::array::Arr, span::Span};
-use vocab::Ident;
+use vocab::{Ident, Literal};
 
 use crate::{Body, Type, TypeId, TypeTable};
 
@@ -159,6 +159,15 @@ pub struct Struct {
 pub struct Enum {
     pub generics: Arr<Ident>,
     pub variants: Arr<Variant>,
+    /// for an enum `as` text, `char` or `bool`
+    pub values: Option<EnumValues>,
+}
+
+/// The table of constants next to an enum: the `as` type, and a value for each variant in order.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EnumValues {
+    pub r#type: TypeId,
+    pub literals: Arr<Literal>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

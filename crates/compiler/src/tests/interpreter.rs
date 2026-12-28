@@ -1042,3 +1042,13 @@ fn a_guard_that_writes_the_scrutinee_leaves_the_matched_value() {
         Value::Int(111),
     );
 }
+
+#[test]
+fn an_enum_with_text_values_prints_its_value() {
+    prints(
+        "enum Symbol as &str (Plus = \"+\", Arrow = \"=>\")\n\
+         show<T: Display>(value T) => println(value)\n\
+         pub main() {\n    arrow := Symbol.Arrow\n    println(f\"{Symbol.Plus} {arrow}\")\n    println(&arrow)\n    show(arrow)\n}",
+        "+ =>\n=>\n=>\n",
+    );
+}

@@ -13,10 +13,11 @@ use std::collections::{BTreeMap, HashSet, VecDeque};
 use ast::{CrateId, Mutable};
 use collect::{DefId, DefKind};
 use faults::Faultable;
-use mir::{Body, FunctionRef, Mir, Rvalue};
+use mir::{Body, Constant, ConstantKind, FunctionRef, Mir, Rvalue};
 use resolve::Crates;
 use thir::{Item, Shape, Shapes, Thir, Type, TypeId, TypeTable};
 use utils::{collections::array::Arr, span::Span, visualize::Writer};
+use vocab::InternalType;
 
 /// How deep instantiations may go, from the function that is run (pipeline plan, "Runaway instantiation").
 pub const DEPTH_LIMIT: usize = 128;
@@ -361,7 +362,10 @@ impl<'a> Builder<'a> {
                 });
                 body
             }
-            None => match self.through_reference(index, &function) {
+            None => match self
+                .through_reference(index, &function)
+                .or_else(|| self.prints_value(index, &function))
+            {
                 Some(body) => body,
                 None => return,
             },
@@ -454,6 +458,68 @@ impl<'a> Builder<'a> {
             &parameters,
             target,
             span,
+        ))
+    }
+
+    /// The `fmt` of an enum `as &str`, which no impl is written for: it writes the value of the variant, as
+    /// the `Display` of `str` does. Typeck lets an enum be `Display` without an impl only for these.
+    fn prints_value(&mut self, index: usize, function: &FunctionRef) -> Option<Body> {
+        let (&this, own) = function.generics.split_last()?;
+        let Type::Named { def, .. } = *self.program.types.get(this) else {
+            return None;
+        };
+        if function.default.is_some() || !own.is_empty() {
+            return None;
+        }
+        let of_enum = self.source(def.krate())?;
+        let Some(Item::Enum(enumeration)) = of_enum.thir.item(def) else {
+            return None;
+        };
+        let values = enumeration.values.as_ref()?;
+        let table = of_enum.thir.types();
+        let text_type = self.translate(table, values.r#type, &[], Some(index));
+        let Type::Reference { inner: text, .. } = *self.program.types.get(text_type) else {
+            return None;
+        };
+        let source = self.source(function.function.krate())?;
+        let Some(Item::Function(signature)) = source.thir.item(function.function) else {
+            return None;
+        };
+        let table = source.thir.types();
+        let [formatter] = &*signature.parameters else {
+            return None;
+        };
+        let formatter = self.translate(table, formatter.r#type, &[this], Some(index));
+        let return_type = self.translate(table, signature.return_type, &[this], Some(index));
+        let receiver = self.program.types.intern(Type::Reference {
+            mutable: Mutable::Immut,
+            inner: this,
+        });
+        let texts = values
+            .literals
+            .iter()
+            .map(|literal| Constant {
+                kind: ConstantKind::Literal(literal.clone()),
+                r#type: text_type,
+            })
+            .collect();
+        let tag_type = self
+            .program
+            .types
+            .intern(Type::Primitive(InternalType::U32));
+        let target = FunctionRef {
+            function: function.function,
+            generics: Box::new([text]),
+            default: None,
+        };
+        Some(Body::printing(
+            return_type,
+            receiver,
+            formatter,
+            texts,
+            tag_type,
+            target,
+            self.instances[index].span,
         ))
     }
 

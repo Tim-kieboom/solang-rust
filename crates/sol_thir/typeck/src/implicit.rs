@@ -79,6 +79,9 @@ where
     /// Whether `r#type` has `r#trait` without an impl: the trait is implicit for its kind, nothing excludes
     /// it, and every child has it.
     pub(crate) fn implicitly(&mut self, r#type: TypeId, r#trait: DefId) -> bool {
+        if Some(r#trait) == self.language.display && self.displays_value(r#type) {
+            return true;
+        }
         let Some(item) = self.item_of(r#trait) else {
             return false;
         };

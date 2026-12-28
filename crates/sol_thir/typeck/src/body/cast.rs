@@ -3,7 +3,7 @@
 
 use ast::{ArrayKind, Mutable, Safety};
 use collect::DefId;
-use thir::{ExpressionKind, Reflected, Type, TypeId};
+use thir::{Argument, Arm, ExpressionKind, PatternKind, Reflected, Type, TypeId};
 use utils::{collections::array::Arr, span::Span};
 use vocab::{Ident, InternalType, Literal, Numeric};
 
@@ -42,9 +42,15 @@ where
         }
         if !casts.is_empty() {
             let typed = self.expression(value);
+            if let Some(made) = self.value_cast(target, typed, span) {
+                return made;
+            }
             return self.written_cast(target, &casts, (value, typed), span);
         }
         let typed = self.expression(value);
+        if let Some(made) = self.value_cast(target, typed, span) {
+            return made;
+        }
         // before the value is read through its reference: `<&Base>.(&value)` keeps it
         if self.gives_base(typed.1, target, span) {
             let result = self.inference.known(target);
@@ -67,6 +73,141 @@ where
         self.casts.push((variable, target, span));
         let result = self.inference.known(target);
         self.node(ExpressionKind::Cast(operand), span, result)
+    }
+
+    /// `T.(e)`, where `T` is the `as` type of the enum of `e`: the value of its variant (GRAMMAR 2.7). A
+    /// `match` over the variants gives it, so `e` is only read.
+    fn value_cast(&mut self, target: TypeId, typed: Typed, span: Span) -> Option<Typed> {
+        // asking does not decide the type of a number that is written
+        let types = self.checker.thir.types();
+        let of = self.inference.reference(typed.1, types);
+        let (def, _) = self.inference.named(of.map_or(typed.1, |it| it.1), types)?;
+        let of = self.checker.thir.intern(Type::named(def));
+        let values = self
+            .checker
+            .values_of(of)
+            .filter(|it| it.r#type == target)?;
+        let enumeration = self.checker.enum_of(def)?;
+        let (scrutinee, tested) = self.operand(typed);
+        let result = self.inference.known(target);
+        let arms: Vec<_> = enumeration
+            .variants
+            .iter()
+            .zip(&*values.literals)
+            .enumerate()
+            .map(|(position, (variant, literal))| {
+                let kind = PatternKind::Variant {
+                    variant: position,
+                    name: variant.name.clone(),
+                    fields: Arr::new(),
+                };
+                Arm {
+                    pattern: self.made_pattern(kind, tested, span),
+                    guard: None,
+                    body: self
+                        .node(ExpressionKind::Literal(literal.clone()), span, result)
+                        .0,
+                }
+            })
+            .collect();
+        let kind = ExpressionKind::Match {
+            scrutinee,
+            arms: Arr::from_vec(arms),
+        };
+        Some(self.node(kind, span, result))
+    }
+
+    /// `E.tryFrom(x)`: the variant whose value is `x`, as `?E`; only when no variant has a payload.
+    pub(super) fn try_from_value(
+        &mut self,
+        def: DefId,
+        arguments: &[hir::Argument],
+        span: Span,
+    ) -> Option<Typed> {
+        let enum_type = self.checker.thir.intern(Type::named(def));
+        let values = self.checker.values_of(enum_type)?;
+        let enumeration = self.checker.enum_of(def)?;
+        let [argument] = arguments else {
+            return None;
+        };
+        if enumeration
+            .variants
+            .iter()
+            .any(|variant| !variant.fields.is_empty())
+        {
+            self.values(arguments);
+            let name = self.checker.name_of(def);
+            self.fault(TypeFaultKind::TryFromPayloadEnum { name }, span);
+            return Some(self.error_node(span));
+        }
+        if !enumeration.generics.is_empty() {
+            return None;
+        }
+        let option = self.checker.optional(enum_type, span);
+        let Type::Named {
+            def: option_def, ..
+        } = *self.checker.thir.types().get(option)
+        else {
+            return Some(self.error_node(span));
+        };
+        let option_of = self.checker.enum_of(option_def)?;
+        let position = |name: &str| {
+            option_of
+                .variants
+                .iter()
+                .position(|variant| variant.name.as_str() == name)
+        };
+        let (some, none) = (position("Some")?, position("None")?);
+
+        let typed = self.expression(argument.value);
+        let expected = self.inference.known(values.r#type);
+        let written = self.source.expression(argument.value).span;
+        let scrutinee = self.coerce_value(typed.0, typed.1, expected, Asker::Nothing, written);
+        let result = self.inference.known(option);
+        // a pattern tests the text behind the reference
+        let tested = match *self.checker.thir.types().get(values.r#type) {
+            Type::Reference { inner, .. } => self.inference.known(inner),
+            _ => expected,
+        };
+        let mut arms = Vec::new();
+        for (variant, literal) in values.literals.iter().enumerate() {
+            let name = enumeration.variants[variant].name.clone();
+            let kind = ExpressionKind::Variant {
+                variant,
+                name,
+                fields: Arr::new(),
+            };
+            let value = self.typed(kind, span, enum_type).0;
+            let kind = ExpressionKind::Variant {
+                variant: some,
+                name: option_of.variants[some].name.clone(),
+                fields: Arr::from_vec(vec![Argument {
+                    index: 0,
+                    name: option_of.variants[some].fields[0].name.clone(),
+                    value,
+                }]),
+            };
+            arms.push(Arm {
+                pattern: self.made_pattern(PatternKind::Literal(literal.clone()), tested, span),
+                guard: None,
+                body: self.node(kind, span, result).0,
+            });
+        }
+        let kind = ExpressionKind::Variant {
+            variant: none,
+            name: option_of.variants[none].name.clone(),
+            fields: Arr::new(),
+        };
+        arms.push(Arm {
+            pattern: self.made_pattern(PatternKind::Wild, tested, span),
+            guard: None,
+            body: self.node(kind, span, result).0,
+        });
+        let kind = ExpressionKind::Match {
+            scrutinee,
+            arms: Arr::from_vec(arms),
+        };
+        Some(self.node(kind, span, result))
     }
 
     /// The element of a `[]T`.

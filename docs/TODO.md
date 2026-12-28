@@ -88,8 +88,8 @@ Implicit impls (GRAMMAR 5.14) are slice 4, so a type here writes `impl PartialEq
   enum it is, generic ones (`Res<T, E>`) included, and `?`. Needed here because the default bodies of `PartialOrd` are
   `partialCmp(..) is Some(.Less)`, and `fmt` returns `Res`.
   (Built: variants are made by their enum (`Shape.Rect(w: 1, h: 2)`, `Some(1)`), matched and tested with `is`, nested and through
-  references; `?T` is `Option<T>`; `.Some(x)` and `.None` take the enum from the expected type; `?` returns the same-named `#[pass]` variant; layout, MIR and interpreter. Open: what `as T` values give (`T.(e)`, `tryFrom`, `VARIANTS`, `Display` of `as &str`; an enum `as` text, `char` or `bool`
-  is so far typed as one without values), enums `as` an integer and `#[repr]`, reflection (`VARIANTS`, `tryFrom`, `T.(e)`),
+  references; `?T` is `Option<T>`; `.Some(x)` and `.None` take the enum from the expected type; `?` returns the same-named `#[pass]` variant; layout, MIR and interpreter. Open: `Enum.VARIANTS` (see the design question), `Display` of the other enums, which prints the variant name,
+  `Tag<E>`, a constant expression as a value (only literals so far), enums `as` an integer and `#[repr]`,
   `shared` and view enums, bounds on the parameters of an enum, names bound in an or-pattern, a
   cast of the payload in `?`, an enum as a `const`.)
 - [ ] What is left of variant blocks (GRAMMAR 5.8): a chain or `->` on a variant with several fields (needs tuples); `->` through
@@ -442,3 +442,5 @@ Add them here as they come up; each one leaves as an O-decision in GRAMMAR.md (a
   exactly `x`: `u8.tryFrom(1.5)`, `f32.tryFrom(16777217)` and `f32.tryFrom(0.1)` of an `f64` are `None`. A NaN is one in both float
   types, so it stays `Some` between them; to an integer it is `None`.
 - May `std.ffi` convert a float to a C type and back with `tryFrom` and `lossy`? GRAMMAR 5.21 names the integers only.
+- `Enum.VARIANTS` is a "constant `[..]Enum`" (2.7), but `[..]T` is only a type behind a pointer (3.3). Is it a
+  `&'static [..]Enum`, a `[N]Enum`, or a place that is used as `&Enum.VARIANTS`?

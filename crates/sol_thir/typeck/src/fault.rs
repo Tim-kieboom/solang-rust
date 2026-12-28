@@ -85,6 +85,8 @@ define_tagged_enum! {
         MissingEnumValue { variant: Box<str> },
         #[error("another variant has the value of `{variant}` already")]
         DuplicateEnumValue { variant: Box<str> },
+        #[error("a variant of `{name}` has a payload, which no value gives, so it has no `tryFrom`")]
+        TryFromPayloadEnum { name: Box<str> },
         #[error("only `std` binds an operator")]
         OperatorOutsideStd,
         #[error("an operator is bound to a method of a trait")]

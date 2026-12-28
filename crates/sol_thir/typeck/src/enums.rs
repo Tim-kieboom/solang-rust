@@ -65,7 +65,7 @@ where
         if declaration.semantics == ast::Semantics::Shared {
             return self.unsupported("`shared enum`", span);
         }
-        self.table_of_values(declaration, span)?;
+        let values = self.table_of_values(declaration, span)?;
         let variants = declaration
             .variants
             .iter()
@@ -103,13 +103,18 @@ where
         Some(thir::Enum {
             generics,
             variants: Arr::from_vec(variants),
+            values,
         })
     }
 
     /// Checks the values of an enum `as` text, `char` or `bool`: they are a table next to the type, so the tag
     /// is the compiler's and a variant is as without them (GRAMMAR 2.7). With an integer the value is the tag,
     /// which is not built.
-    fn table_of_values(&mut self, declaration: &hir::Enum, span: Span) -> Option<()> {
+    fn table_of_values(
+        &mut self,
+        declaration: &hir::Enum,
+        span: Span,
+    ) -> Option<Option<thir::EnumValues>> {
         let valued = declaration
             .variants
             .iter()
@@ -117,7 +122,7 @@ where
         let Some(representation) = &declaration.representation else {
             return match valued {
                 true => self.unsupported("an enum with values", span),
-                false => Some(()),
+                false => Some(None),
             };
         };
         let representation = self.lower_type(representation, None);
@@ -135,7 +140,7 @@ where
             _ => return self.unsupported("an enum with values", span),
         };
 
-        let mut values: Vec<&Literal> = Vec::new();
+        let mut values: Vec<Literal> = Vec::new();
         for variant in declaration.variants.iter() {
             let name: Box<str> = (&*variant.name.str).into();
             let Some(body) = variant.discriminant else {
@@ -159,17 +164,38 @@ where
             let Some((literal, at)) = value.filter(|(literal, _)| fits(literal)) else {
                 return self.unsupported("this value of a variant", variant.name.span);
             };
-            if values.contains(&literal) {
+            if values.contains(literal) {
                 let kind = TypeFaultKind::DuplicateEnumValue { variant: name };
                 self.report(kind, at);
             }
-            values.push(literal);
+            values.push(literal.clone());
         }
-        Some(())
+        Some(Some(thir::EnumValues {
+            r#type: representation,
+            literals: Arr::from_vec(values),
+        }))
     }
 
-    /// Whether `type` is an enum with values, or a reference to one. What the values give it, `Display`,
-    /// `tryFrom` and `VARIANTS` (GRAMMAR 2.7), is not built, so their absence is no fault of the program.
+    /// The values of `type`, when it is an enum with a table of them.
+    pub(crate) fn values_of(&mut self, r#type: TypeId) -> Option<thir::EnumValues> {
+        match *self.thir.types().get(r#type) {
+            thir::Type::Named { def, .. } if self.is_enum(def) => self.enum_of(def)?.values,
+            _ => None,
+        }
+    }
+
+    /// Whether `type` prints its value: an `as &str` enum is `Display` (GRAMMAR 2.7).
+    pub(crate) fn displays_value(&mut self, r#type: TypeId) -> bool {
+        self.values_of(r#type).is_some_and(|values| {
+            matches!(
+                self.thir.types().get(values.r#type),
+                thir::Type::Reference { .. }
+            )
+        })
+    }
+
+    /// Whether `type` is an enum with values, or a reference to one. Not all that the values give it is built,
+    /// so its absence is no fault of the program.
     pub(crate) fn has_values(&self, r#type: TypeId) -> bool {
         match *self.thir.types().get(r#type) {
             thir::Type::Reference { inner, .. } => self.has_values(inner),

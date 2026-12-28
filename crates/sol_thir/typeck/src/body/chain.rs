@@ -584,7 +584,12 @@ where
         (pattern, body)
     }
 
-    fn made_pattern(&mut self, kind: PatternKind, tested: Variable, span: Span) -> thir::PatternId {
+    pub(super) fn made_pattern(
+        &mut self,
+        kind: PatternKind,
+        tested: Variable,
+        span: Span,
+    ) -> thir::PatternId {
         let pattern = self.body.alloc_pattern(thir::Pattern {
             kind,
             r#type: TypeId::ERROR,
