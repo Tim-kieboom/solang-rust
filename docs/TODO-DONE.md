@@ -4,6 +4,10 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### Enums with a table of values
+- 2026-12-28 An enum `as &str`, `char` or `bool` is made and matched; `MissingEnumValue`, `DuplicateEnumValue`. What is left is
+  in TODO.md.
+
 ### Conversions between numbers
 - 2026-12-28 `T.lossy(x)` with floats and C types, and `T.tryFrom(x) ?T` between numbers, `Some` only for an exact value.
 

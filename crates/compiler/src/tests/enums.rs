@@ -342,3 +342,45 @@ fn the_alternatives_of_an_or_pattern_give_a_name_one_type() {
         &[TypeFaultTag::MismatchedTypes],
     );
 }
+
+#[test]
+fn a_variant_of_an_enum_with_text_values_is_made_and_matched() {
+    returns(
+        "enum Op as &str (Add = \"+\", Sub = \"-\", Mul = \"*\")\n\
+         rank(op Op) int => match op { .Add | .Sub => 1, .Mul => 2 }\n\
+         f() int => rank(Op.Mul) * 10 + rank(.Sub) + if Op.Add is .Add { 100 } else { 0 }",
+        Value::Int(121),
+    );
+}
+
+#[test]
+fn an_enum_with_char_values_nests_in_a_payload() {
+    returns(
+        "enum Sign as char (Plus = '+', Minus = '-')\n\
+         f() int => match Some(Sign.Minus) { Some(.Plus) => 1, Some(.Minus) => 2, None => 3 }",
+        Value::Int(2),
+    );
+}
+
+#[test]
+fn every_variant_of_a_table_of_values_needs_one_of_its_own() {
+    assert_faults("enum Op as &str (Add)", &[TypeFaultTag::MissingEnumValue]);
+    assert_faults(
+        "enum Op as &str (Add = \"+\", Plus = \"+\")",
+        &[TypeFaultTag::DuplicateEnumValue],
+    );
+}
+
+/// An `as &str` enum is `Display` and has `tryFrom` and `VARIANTS` (GRAMMAR 2.7). None of that is built, which is
+/// no mistake of the program.
+#[test]
+fn what_the_values_give_an_enum_is_not_built_yet() {
+    const OP: &str = "enum Op as &str (Add = \"+\")\n";
+    for rest in [
+        "f() { println(Op.Add) }",
+        "f(s &str) { found := Op.tryFrom(s) }",
+        "f() { all := Op.VARIANTS }",
+    ] {
+        assert_faults(&format!("{OP}{rest}"), &[TypeFaultTag::NotYetSupported]);
+    }
+}

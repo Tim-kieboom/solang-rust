@@ -88,7 +88,8 @@ Implicit impls (GRAMMAR 5.14) are slice 4, so a type here writes `impl PartialEq
   enum it is, generic ones (`Res<T, E>`) included, and `?`. Needed here because the default bodies of `PartialOrd` are
   `partialCmp(..) is Some(.Less)`, and `fmt` returns `Res`.
   (Built: variants are made by their enum (`Shape.Rect(w: 1, h: 2)`, `Some(1)`), matched and tested with `is`, nested and through
-  references; `?T` is `Option<T>`; `.Some(x)` and `.None` take the enum from the expected type; `?` returns the same-named `#[pass]` variant; layout, MIR and interpreter. Open: `as T` values and `#[repr]`, reflection (`VARIANTS`, `tryFrom`, `T.(e)`),
+  references; `?T` is `Option<T>`; `.Some(x)` and `.None` take the enum from the expected type; `?` returns the same-named `#[pass]` variant; layout, MIR and interpreter. Open: what `as T` values give (`T.(e)`, `tryFrom`, `VARIANTS`, `Display` of `as &str`; an enum `as` text, `char` or `bool`
+  is so far typed as one without values), enums `as` an integer and `#[repr]`, reflection (`VARIANTS`, `tryFrom`, `T.(e)`),
   `shared` and view enums, bounds on the parameters of an enum, names bound in an or-pattern, a
   cast of the payload in `?`, an enum as a `const`.)
 - [ ] What is left of variant blocks (GRAMMAR 5.8): a chain or `->` on a variant with several fields (needs tuples); `->` through

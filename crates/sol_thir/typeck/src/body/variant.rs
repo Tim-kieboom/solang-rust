@@ -132,6 +132,13 @@ where
             .enumerate()
             .find(|(_, variant)| variant.name.str == named.name)
         else {
+            // `Enum.tryFrom(x)` and `Enum.VARIANTS` read like variants
+            let from_values = matches!(&*named.name, "tryFrom" | "VARIANTS");
+            let enum_type = self.checker.thir.intern(Type::named(named.enumeration));
+            if from_values && self.checker.has_values(enum_type) {
+                self.unsupported("what the values of an enum give", span);
+                return failed(self);
+            }
             let name = (&*named.name).into();
             let on = self.checker.name_of(named.enumeration);
             self.fault(TypeFaultKind::UnknownItem { name, on }, span);

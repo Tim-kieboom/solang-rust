@@ -81,6 +81,10 @@ define_tagged_enum! {
         NotTryType { r#type: Box<str> },
         #[error("only `std` marks an item for the compiler")]
         LangItemOutsideStd,
+        #[error("`{variant}` has no value: an enum `as` text, `char` or `bool` gives each variant one")]
+        MissingEnumValue { variant: Box<str> },
+        #[error("another variant has the value of `{variant}` already")]
+        DuplicateEnumValue { variant: Box<str> },
         #[error("only `std` binds an operator")]
         OperatorOutsideStd,
         #[error("an operator is bound to a method of a trait")]

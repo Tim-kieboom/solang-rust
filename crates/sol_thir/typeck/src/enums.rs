@@ -10,9 +10,17 @@ use utils::{
     },
     span::Span,
 };
-use vocab::Ident;
+use vocab::{Ident, InternalType, Literal};
 
-use crate::{Checker, traits::names_of};
+use crate::{Checker, TypeFaultKind, traits::names_of};
+
+/// What the values of an enum with a table of them are.
+#[derive(Clone, Copy)]
+enum ValueKind {
+    Text,
+    Char,
+    Bool,
+}
 
 /// A variant as a path names it.
 pub(crate) struct VariantName {
@@ -57,14 +65,7 @@ where
         if declaration.semantics == ast::Semantics::Shared {
             return self.unsupported("`shared enum`", span);
         }
-        if declaration.representation.is_some()
-            || declaration
-                .variants
-                .iter()
-                .any(|variant| variant.discriminant.is_some())
-        {
-            return self.unsupported("an enum with values", span);
-        }
+        self.table_of_values(declaration, span)?;
         let variants = declaration
             .variants
             .iter()
@@ -103,6 +104,81 @@ where
             generics,
             variants: Arr::from_vec(variants),
         })
+    }
+
+    /// Checks the values of an enum `as` text, `char` or `bool`: they are a table next to the type, so the tag
+    /// is the compiler's and a variant is as without them (GRAMMAR 2.7). With an integer the value is the tag,
+    /// which is not built.
+    fn table_of_values(&mut self, declaration: &hir::Enum, span: Span) -> Option<()> {
+        let valued = declaration
+            .variants
+            .iter()
+            .any(|variant| variant.discriminant.is_some());
+        let Some(representation) = &declaration.representation else {
+            return match valued {
+                true => self.unsupported("an enum with values", span),
+                false => Some(()),
+            };
+        };
+        let representation = self.lower_type(representation, None);
+        let of = match *self.thir.types().get(representation) {
+            thir::Type::Primitive(InternalType::Char) => ValueKind::Char,
+            thir::Type::Primitive(InternalType::Bool) => ValueKind::Bool,
+            thir::Type::Reference {
+                mutable: ast::Mutable::Immut,
+                inner,
+            } if matches!(*self.thir.types().get(inner), thir::Type::Named { def, .. }
+                if Some(def) == self.language.str) =>
+            {
+                ValueKind::Text
+            }
+            _ => return self.unsupported("an enum with values", span),
+        };
+
+        let mut values: Vec<&Literal> = Vec::new();
+        for variant in declaration.variants.iter() {
+            let name: Box<str> = (&*variant.name.str).into();
+            let Some(body) = variant.discriminant else {
+                let kind = TypeFaultKind::MissingEnumValue { variant: name };
+                self.report(kind, variant.name.span);
+                continue;
+            };
+            let value = self.body_of(body).map(|body| body.expression(body.value()));
+            let value = match value.map(|value| (&value.kind, value.span)) {
+                Some((hir::ExpressionKind::Literal(literal), span)) => Some((literal, span)),
+                _ => None,
+            };
+            let fits = |literal: &Literal| {
+                matches!(
+                    (of, literal),
+                    (ValueKind::Text, Literal::String(_))
+                        | (ValueKind::Char, Literal::Char(_))
+                        | (ValueKind::Bool, Literal::Bool(_))
+                )
+            };
+            let Some((literal, at)) = value.filter(|(literal, _)| fits(literal)) else {
+                return self.unsupported("this value of a variant", variant.name.span);
+            };
+            if values.contains(&literal) {
+                let kind = TypeFaultKind::DuplicateEnumValue { variant: name };
+                self.report(kind, at);
+            }
+            values.push(literal);
+        }
+        Some(())
+    }
+
+    /// Whether `type` is an enum with values, or a reference to one. What the values give it, `Display`,
+    /// `tryFrom` and `VARIANTS` (GRAMMAR 2.7), is not built, so their absence is no fault of the program.
+    pub(crate) fn has_values(&self, r#type: TypeId) -> bool {
+        match *self.thir.types().get(r#type) {
+            thir::Type::Reference { inner, .. } => self.has_values(inner),
+            thir::Type::Named { def, .. } => matches!(
+                self.item_of(def).map(|item| &item.kind),
+                Some(ItemKind::Enum(declaration)) if declaration.representation.is_some()
+            ),
+            _ => false,
+        }
     }
 
     fn is_enum(&self, def: DefId) -> bool {

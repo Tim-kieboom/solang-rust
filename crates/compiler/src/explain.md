@@ -1556,6 +1556,24 @@ g(a ?int) ?int {
 }
 ```
 
+## MissingEnumValue
+An enum `as` text, `char` or `bool` gives every variant a value.
+```err
+enum Op as &str (Add = "+", Sub)
+```
+```ok
+enum Op as &str (Add = "+", Sub = "-")
+```
+
+## DuplicateEnumValue
+Two variants of an enum have different values.
+```err
+enum Op as &str (Add = "+", Plus = "+")
+```
+```ok
+enum Op as &str (Add = "+", Plus = "p")
+```
+
 ## LangItemOutsideStd
 Only `std` marks an item for the compiler with `#[lang(..)]`.
 ```err

@@ -164,6 +164,12 @@ where
             }
             for &r#trait in &*bounds.traits {
                 if !self.checker.satisfies(argument, r#trait) {
+                    if Some(r#trait) == self.checker.language.display
+                        && self.checker.has_values(argument)
+                    {
+                        self.unsupported("`Display` of an enum with values", span);
+                        continue;
+                    }
                     let name = self.checker.name_of(r#trait);
                     let r#type = self.type_name(argument).into();
                     let kind = TypeFaultKind::BoundNotMet { name, r#type };
