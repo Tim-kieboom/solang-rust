@@ -40,7 +40,7 @@ Each slice ends with a running program and tests. The parser grows when a slice 
   same, and prints an aggregate positionally, which is not sol (O117): both need names that the MIR does not carry. A test of two user
   crates waits for dependencies between them. L1 is not reachable until a `distinct` slice other than `str` can be made. Not done on
   purpose: stopping a crate after a type fault, which would hide the borrow faults of its other bodies.
-- [ ] **`main`, what is left:** `MultipleMain` (see the design questions). `Res.Ok(none)` is `NotYetSupported`, so a `main` ends with `.Ok`.
+- [ ] **`main`, what is left:** `Res.Ok(none)` is `NotYetSupported`, so a `main` ends with `.Ok`.
 
 ### Slice 2: traits and operators
 One commit per step, each test-first and ending with a program that runs or is rejected by its fault. The finish: a generic `struct` and
@@ -106,14 +106,13 @@ Implicit impls (GRAMMAR 5.14) are slice 4, so a type here writes `impl PartialEq
   expected type names it, upcasting to a supertrait, vtables in the MIR, layout and interpreter; `NotCallableOnDyn`, `NotObjectSafe`,
   `UnspecifiedAssocType`, `UnsizedByValue`. `*dyn` and `Rc<dyn ..>` need a heap and are not in this slice.
   (Built: all of the above, with `UnsizedValue` for a `dyn` that is not behind a reference; `where This: Sized` in the
-  parser and HIR, written in `std.ops` and `std.iter`. Open: `dyn A + B` and marker bounds; a method that names `This` (see the design questions); a field initialiser is coerced like an argument
+  parser and HIR, written in `std.ops` and `std.iter`. Open: `dyn A + B` and marker bounds; a method that names `This` (out of the object, `NotCallableOnDyn`, 5.18); a field initialiser is coerced like an argument
   but has no test, as view structs are not typed.)
 - [ ] **11. Printing through `Display`:** `Sink`, `Formatter` (a view struct, typed without borrow checking), `Display` impls for the
   primitives and `&str` in `std`; `println(value impl Display)`, `print` and `eprintln` through a console sink (the host `write` takes
   the error stream too). `printInt` goes. `toString`, `pad` and f-strings stay stubs: they build an owned `str`, which needs a heap.
   (Built: all of the above, the impls being those of the integers, `bool` and `str`; `&T` is `Display` when `T` is; view structs are
-  typed; a variant with a `none` payload is written `.Ok`; a struct literal's fields take trait objects. Open: `println()` alone (see the
-  design questions), `Display` of `char` and the floats, and a sink of a user's own, which needs a `Formatter` built outside `std.fmt`
+  typed; a variant with a `none` payload is written `.Ok`; a struct literal's fields take trait objects. Open: `println()` alone (O167), `Display` of `char` and the floats, and a sink of a user's own, which needs a `Formatter` built outside `std.fmt`
   (the field is private, and another crate's struct literal is not lowered).)
 - [ ] **12. Cleanup:** `Ptr<T>` is the prelude's generic type, not a builtin; `str::len` in sol; methods on primitives.
   (Built: `Ptr<T>` is `std.ptr`'s generic `distinct uint`, one word as a C pointer, which the real FFI of the pipeline plan hands to C as it
@@ -182,7 +181,7 @@ One commit per step. Steps 1 to 5 and 8 have their fault names in GRAMMAR; those
   `BorrowOutlivesValue` and `LifetimeMismatch`; `asRefIn` and `asMutIn` borrow their anchor (O152). Open: a signature with `dyn`,
   `impl`, `Fn(..)` or a type alias is not read, so anything comes out of anything and only locals are checked; lifetimes written on a
   local in a body are not checked; bounds in a block's head are not read; an impl's signature is not held to its trait's; a generic
-  call of a trait method borrows nothing of `this` for an associated type that an impl gives as `&T` (design question).)
+  call of a trait method borrows nothing of `this` for an associated type that an impl gives as `&T` (a fault by O168).)
 - [ ] **8. Unwinding:** a panic runs the drops on its way out (GRAMMAR 5.30).
   (Built: every call, check and drop has an unwind path in the MIR, which borrowck elaborates like any other drop; `panic`, `todo`,
   `unreachable` and an index past the end are panics now; a `main` that panics ends the tester with 101; a panic in a `drop` while
@@ -207,6 +206,22 @@ neither is `it` in its `else`.
 - [ ] O157: `#[operator("-")]` on `Neg.neg`; an alias of a type that borrows needs its `&`; an integer `**` with a negative exponent panics
   in the interpreter (it is `NotSupported` there)
 - [ ] `Debug` and `PartialEq` of `std` types that lack them (`str`, `char`, the floats, arrays): `assertEq` on one is `BoundNotMet` until then
+- [ ] **O163, formatting** (GRAMMAR 5.1): `Formatter.(&mut sink)` as a public cast instead of `Formatter.make`; `Debug` of `&T`, `&mut T`
+  (today only `Display`); then `fstr".."` as `FmtArgs&`, and `Sink.writeFmt`. Decided with the user before: `println` and `eprintln` return
+  nothing and drop errors; width and alignment render the value into a temporary string, then pad it.
+- [ ] **O164, reflection** (5.13): `field.get(value)` instead of the function `get`, in the compiler and in `std` (`cmp.sol`, `fmt.sol`);
+  `name()` without type arguments, `fullName()`; `NotConst`; `constPanic` in a branch of a `const` function; `ComputedTypeInSignature`.
+- [ ] **O165, `distinct`** (2.10, 3.3): the `unsafe` cast from `&base` to `&T`, `UnsafeCast` (today `NotYetSupported`), `#[noBaseCast]` that
+  leaves the declaring package alone, `&Name` of a `distinct` of a `distinct` (layout: `Unsupported`). Then `str.fromUtf8`.
+- [ ] **O166, constants** (2.3, 2.5): `const` in a method block; `PatternInConst`; the fault for an `int` constant as a length suggests
+  `const N uint := 4`.
+- [ ] **O167, calls** (5.26, 5.38): `Point.read(&p)` and `Point.read` as a value; `NotAMethod`; a default that decides the type of an
+  `impl Trait` parameter, so that `println()` and `todo()` work; `this` in a default; `JumpInDefault`.
+- [ ] **O168, small rules:** `MissingLifetime` for `type Item := &T` in an impl (the test in `associated.rs` that accepts it changes with
+  it); `MutBorrowsView` for `&'a mut Pair&['a, 'b]`; `OrPatternMismatch`; `DuplicatePackage`; `import json`; `BadNumberSeparator`;
+  references as parameters of C functions; casts between C types and from one to a float; the name `MultipleMain` goes.
+- [ ] A second `m` on `Data` written as `A::m` with `type A := Data` is found by typeck only: collect or resolve attaches it to `Data` (O148).
+- [ ] The AST printer writes a method of an `impl` block as `P::f(..)` inside the block, which does not parse again.
 
 ### Clearer faults (before slice 4)
 
@@ -267,7 +282,7 @@ and an array length may be any `const` expression, and `const if` does not parse
   typed again for every round of lengths that need each other.
 - What step 4 left: a constant that depends on `This` (a default of a trait, one of a generic impl) is not checked when
   it is compiled, only when it runs; `ZeroLimit` is for a name of a constant, not for `N - N` or `T.N`; a method block
-  takes no constants (see the design questions); `int.MAX` and `int.MIN` of `std` are worked out at every use.
+  takes no constants yet (O166); `int.MAX` and `int.MIN` of `std` are worked out at every use.
 - What step 5 left: a `const for` goes over a range only, of at most 1024 rounds, and there is no `const for` in the
   arms of a `match`; a `const match` has no guard and matches numbers, `bool`, `char` and text only; a `const { }` takes
   its type from what is in it, not from what is expected of it (`x u8 := const { 5 }` is `MismatchedTypes`); a crate
@@ -281,8 +296,7 @@ and an array length may be any `const` expression, and `const if` does not parse
   `attrs`, payloads and values of variants; `const for` in the arms of a `match`; `List<int>.type`; `ComputedTypeInSignature`;
   handles, so that an info can be passed to a `const` function (pipeline plan).
 - What step 6b left: `field.ty` stands for a type as a type argument of a call, not inside another type (`[]field.ty`) or in
-  a declaration; `const match` on a type has no guard and binds the whole info; `get` wants a reference and a field of
-  what it refers to.
+  a declaration; `const match` on a type has no guard and binds the whole info.
 - [ ] **7b. What implicit traits still lack (5.14):** generated bodies for enums (needs variant payloads in reflection, 6c) and
   for `distinct` types (`PartialEq`, `Debug`, `PartialOrd`, `Ord`: needs the base value), so today only a struct has `==` and
   `Debug`; the text of `#[debug(expr)]` and `#[skip(..)]` in generated bodies (needs `attrs` in reflection; a type that has
@@ -335,112 +349,30 @@ The compiler is to be written again in sol, so it has to run on Windows too.
 - [ ] **gol (GOL.md):** start at v0, so that it lowers onto a sol that has stopped moving.
 - [ ] **gol: generics across the boundary** (GOL.md 11): whether a generic gol function can be called from sol, and how a sol
   generic instantiated with a `shared` type is laid out. Decide when gol starts.
+- [ ] **gol: where it desugars.** The sol parser has a `Language` flag and gol nodes in the shared AST. Does gol become sol's AST, or HIR, at
+  one boundary? Decide before gol is built, or every stage grows `if language == Gol`. (review AR9)
+- [ ] **gol: one `weak` or several.** `Fn{weak w, item => ..}` (GOL.md 4): the parser reads `weak` before every captured name, because `item`
+  after the comma is a parameter. GOL.md should say so, or let one `weak` cover a list.
 - [ ] **gol: the collector, `Sync<T>` locking, `gol explain`** (GOL.md 11): when gol starts.
 - [ ] **The agent reference page** (GRAMMAR 9, open list): once `testSolang` compiles and passes.
-- [ ] **std packages beyond the prelude** (docs/PRELUDE.md 8): drafted when a sample needs them.
+- [ ] **std packages beyond the prelude** (docs/PRELUDE.md 8): drafted when a sample needs them. Decided for `std.fs`: file writes are
+  buffered; `close(this) Res<none, IoError>` flushes and reports; dropping a written file without it does nothing, so the write can be
+  lost, and the docs say so.
 
 ## Design questions found while implementing
 
-- `#[noBaseCast]` (2.10) turns the cast out off everywhere, so also the declaring package cannot read the base of its own type. Should it
-  stay available there, as the cast in is (O161)?
-- O161 has no cast from `&base` to `&T`, so how does `std.str` make a `&str` of checked bytes, or of a `StringBuilder`, without a copy?
-- `get` of 5.13 is listed as a prelude function, but a prelude name cannot be reused (4.1), so no function could be called
-  `get`. Today it is reflection's only where nothing else is called `get` and it has two arguments.
-- 5.13 does not say whether `name()` of a type of another package, or of a generic instance, is qualified (its type arguments are
-  in it, also in the generated `Debug`). Today it is the name as a fault would write it.
-- 5.13 says a call of `constPanic` is always evaluated by the compiler where it is kept. In a `const` function, is
-  `if n > 0 { n } else { constPanic("..") }` a run-time branch? The compiler makes such a call only when it runs the
-  function; in a function that is not `const`, every one that no `const` statement drops is `ConstPanic`.
-- May a method block declare an associated constant (`S::{ const N u8 => 3 }`)? `method_block` in GRAMMAR 2.3 lists no
-  `assoc_const`, which stands in a trait or an impl. The parser does not take one.
-- GRAMMAR's `array_type` is `'[' INT ']' type`, and only a const generic is shown as a name there (`[N]u8`). May a
-  length be any `const` expression (`[SIZE * 2]u8`)? The compiler takes one, of type `uint`.
-- `const N := 4` is an `int` (5.24), so `[N]u8` is `MismatchedTypes` and needs `const N uint := 4`. Should an untyped
-  integer constant take the type of its use?
-- May an associated type leave a lifetime out, as in `type Item := &T` for `get(&this) This.Item => &this.value`? Rust says no. The
-  compiler reads it as if the method wrote `&T`, so it borrows from `this`.
-- 3.1 says what `MutBorrowsView` is for a view with one lifetime. Is `&'a mut Pair&['a, 'b]` in a type with several a fault too? It is
-  accepted.
-
-- The GRAMMAR 2.11 example `struct Entry(key K, value V)::{ key(&this) .. }` has a field and a method named `key`, which 2.3 and
-  5.26 call `FieldMethodClash`. The compiler faults it.
-- GRAMMAR 2.7 names no fault for a positional argument of a variant with named fields; the compiler uses `StructPositionalArg`.
-- GRAMMAR 5.11 puts `NoValueVariant` and `ManyValueVariants` at the declaration of a type that is used with `?`; the compiler reports them
-  at the `?`, which is where the use is seen.
-- GRAMMAR 5.6 does not say what `.A(x) | .B` is, where only some alternatives bind `x`, nor whether `mut x | x` may differ. Which fault?
-  Typeck accepts both today; the MIR builder leaves a body with the first out, and the first alternative's `mut` counts.
-- GRAMMAR 5.19 names `MultipleMain`, but two `pub main` in one root package are a `DuplicateItem` already. Which one, or both? The
-  compiler reports `DuplicateItem`.
-- The AST printer writes a method of an `impl` block as `P::f(..)` inside the block, which does not parse again (found with
-  `unsafe`, not caused by it).
-
-- GRAMMAR 4.1 says a local may not reuse the name of "an import". Built: a name an explicit import binds, of any kind; a glob import
-  counts only for its functions and constants.
-- `testSolang/sol/src/parser/parser.sol:31` has a parameter `tokens` while the file imports the function `crate.lexer.tokens`, a
-  `ShadowedName`. Sample files are not edited here; the owner of `testSolang` fixes it.
-
-- GRAMMAR 2.5 gives a package constant a name only (`global`), yet the parser reads `const (a, b) := ..` at package level and lowering
-  reports `NotYetLowered`. Which fault should it be?
-
-- GRAMMAR 5.13 says `const` code cannot call a non-`const` function but names no fault for it. Which one? It is `NotYetSupported`
-  until then.
-- A division by zero in a constant is `ConstPanic` by GRAMMAR 5.15 ("always panic") and `ConstDivideByZero` by 5.31 (and so
-  `MIN / -1`: `ConstPanic` or `ConstOverflow`). Built: `ConstDivideByZero` and `ConstOverflow`.
-- GRAMMAR 5.13 does not say whether a computed type may stand in a signature. The pipeline plan forbids it with a new fault, "e.g.
-  `ComputedTypeInSignature`", which GRAMMAR does not have.
-
-Add them here as they come up; each one leaves as an O-decision in GRAMMAR.md (and moves to TODO-DONE.md).
-
-- `testSolang/sol/src/parser/test_parser.sol` ends inside `lexFaultsPassThrough() { assert(..)`: the closing `}` is missing, so the file is a parse fault. Sample files are not edited here; the owner of `testSolang` fixes it.
-- GRAMMAR 5.10 lists `err Fn{a b => a}` (missing comma), but `closure_param = pattern [ type ]` makes `a b` a parameter `a` of type `b`, which is legal. The parser takes the typed reading; the `err` example needs another rule (or removal).
-- `testSolang/gol/src/api/routes.gol` writes `import ( .. json )`, a bare external crate name. GRAMMAR's `import_path = root ( segment_chain | '.' group )` needs a segment after the root, so the parser reports `invalid import path`. Is `import json` (the crate itself) allowed?
-- `testSolang/gol/src/api/routes.gol:30-34`: `Response.json(\n 200,\n json.toString(..).Err{ .. }\n ),` has a newline before `)` without a trailing `,` (the list rule, GRAMMAR 1.2). A sample bug unless the rule has an exception for a last argument that ends in `}`.
-- `Fn{weak w, item => ..}` (GOL.md 4): the parser reads `weak` before every captured name (`Fn{weak a, weak b, x => ..}`), because `item` after the comma is a parameter. GOL.md should say whether one `weak` covers a list.
-- `PositionalStructPattern` (O146): the checker reports a positional field on a struct pattern (`Wrapper(x) := w`) and `RefutableBinding` for a variant in a `:=`. The parser accepts both already; build it with name resolution of bodies. (review P5)
-- `1_` (a trailing `_` on a number) lexes as the number `1` and the name `_`. Is it a fault (`BadNumberSeparator`), or are `1_` and `1_u8` legal? (review T Minor)
-- A folder `src/tests` and the folder `tests/` next to `src/` both become the package `[tests]` (collect `package_names`), so a lookup returns whichever package came first. Is `src/tests` legal, or is a `tests` child of the root a `DuplicatePackage` fault? (review, collect Minor)
-- The pipeline plan (Resolve and HIR, point 2) says "the AST has no expression ids, so there is no side table", and merges resolve and lowering into one pass because of it. But `ast::Crate` has `ExpressionId`, `StatementId` and `BodyId` arenas, which side tables need. Keep the merge, or keep resolve a separate stage that writes `ExpressionId -> Res`? (review AR8)
-- gol is inside the sol parser (a `Language` flag, gol nodes in the shared AST). Does gol desugar into sol's AST, or into HIR, at one boundary? Decide before gol is built, or every stage grows `if language == Gol`. (review AR9)
-- GRAMMAR names no fault for these, so typeck reports `NotYetSupported`: an associated function called on a value and a method called on its type (`Point.read(p)`: is that allowed?).
-- GRAMMAR 5.7 and 5.38 do not name the fault for a struct literal without `..` that leaves a field out, also one with a default. Typeck reports `MissingArgument`, reading "a struct is built like a call".
-- GRAMMAR 7.1 names `UnknownName` / `UnknownItem` for a name that does not resolve. Typeck reports `UnknownItem` for an unknown field or method, and `PrivateItem` (resolve's name) for one it may not see.
-- A method written on a plain alias in the alias's own package (`type A := Data`, `A::m`) is collected as a member of `A`, so a second `m` on `Data` is not reported as `DuplicateItem`. Typeck finds it; collect or resolve should attach it to `Data`.
-- GRAMMAR 3.3 makes `&O` short for `&O..` when `O` is declared `distinct []U`. Is a `distinct` of such a type (`type Name := distinct str`) one too? Layout reports a reference to any `distinct` of a `distinct` as `Unsupported` for now.
-- The pipeline plan writes the host function as `write(fd i32, buffer Ptr<u8>, length uint) int`. GRAMMAR 5.21 makes `uint` and `int` there `NotCType`, so step 6 declares it `write(fd CInt, buffer Ptr<u8>, length CSize) CSSize`, which needs casts to and from C types first.
-- GRAMMAR 5.21 lists `CLong.(c)` as lossless only into `i64`/`u64` and wider, though "on every target" would also let it into `int` (no target has a `long` wider than a pointer). Typeck follows the table: `LossyCast`.
-- GRAMMAR 5.21 says nothing about casts from one C type to another (`CLong.(cInt)`) or between a C type and a float. Typeck reports `NotYetSupported`.
-- GRAMMAR 5.21 does not say whether a reference (`&i32`, `&mut Point`) may be in a foreign signature. Typeck reports `NotYetSupported` for it, and `NotFfiSafe` for text and arrays that own memory.
-- **Methods of the numbers:** `docs/PRELUDE.md` 4 names them without signatures. Built: `abs(this)` of the signed integers and floats
-  (none for the unsigned ones), `min(this, other)` and `max(this, other)`; for floats the one that is not `NaN` wins.
-- **`MaxValue` and `MinValue`** are not in `docs/PRELUDE.md`; they are in the prelude, so `u8.MAX` needs no import.
-- **Layout** (decided with the user): fields may be reordered, a compiler-chosen enum tag is the smallest that fits, and a primitive is aligned to its size. GRAMMAR 5.31 leaves layout unspecified, so it needs no change unless it wants to promise the tag size.
-- What does `return` inside a parameter default mean, and may a default read `this` (GRAMMAR 5.38 says "parameters declared before it")? Neither is built.
-- **Printing a reference.** PRELUDE.md 4 has `println` take a `&str` with no `impl` for it, and GRAMMAR's `type_head` cannot write one
-  (`str::impl` only). Built: the compiler gives `&T` the `Display` of `T`, and only that trait. Should it be a rule of the grammar?
-- **`println()` alone** (PRELUDE.md 4) needs a default for a parameter typed `impl Display`: `value impl Display = ""` leaves the type
-  parameter to be decided by the default, which GRAMMAR 5.38 does not say. Not built, so the default and each call without it are `NotYetSupported`; `panic.sol` declares `todo` this way.
-- **A user's sink.** `Formatter&(sink &mut dyn Sink)` has a private field and no constructor outside `std`, so how does a user format into a
-  sink of their own?
-- **Formatter and sinks (decided with the user; the signatures are in GRAMMAR, O158, the rest is not yet).** One formatting path for strings, files and the console:
-  - `pub type FmtError := distinct none` only means "stop"; anyone may construct it. The sink keeps its own real error.
-  - `pub trait Sink { write(&mut this, text &str) Res<none, FmtError> }`, `pub struct Formatter&(sink &mut dyn Sink)` (one concrete type), `Display` has `fmt(&this, f &mut Formatter&) Res<none, FmtError>`, `Debug` has `debug` (O158).
-  - `toString()` returns `str` and panics when a `fmt` fails. `println` and `eprintln` return nothing and drop errors.
-  - File writes are buffered; `close(this) Res<none, IoError>` flushes and reports. Dropping a written file without `close` does nothing: the write can be lost, and the docs say so.
-  - Width and alignment: the value is rendered into a temporary string, then padded.
-  - **To change to match:** the `Display` impls of `testSolang` omit the return type and write `Formatter` without its `&` (O158).
-  - A `FmtError` is written `FmtError.()`, a default cast that `std.fmt` declares (O161).
-- The `&mut` base cast of a `distinct` type needs `unsafe` (GRAMMAR 2.10), and no fault is named for one outside it:
-  `UnsafeCall` is about calls. Today it is `NotYetSupported`.
-- **What is `fstr".."`?** The lexical rules say it "builds the formatting arguments, it does not allocate a string" (Rust's
-  `format_args!`, `[later]`), but not what value that is. What is its type, and can a signature name it? It borrows the values in its
-  `{}`, so may it be stored or returned? Does everything that takes `impl Display` accept it, or only particular functions? A
-  suggestion, not a decision: an unnamed value that is `Display` and borrows what it shows.
-- **Two items with one `#[lang(..)]` kind, or a kind the compiler does not know.** Operators have `DuplicateOperator` and
-  `UnknownOperator`; no fault is named for a lang item. Today the first counts and an unknown one is ignored; a test keeps `std`
-  free of both.
+Add them here as they come up; each one leaves as an O-decision in GRAMMAR.md (and moves to TODO-DONE.md). The last
+round was decided on 2026-12-28 as O163 to O168; what is below came up after it.
 - **For GRAMMAR 5.15 (decided with the user on 2026-12-28, built):** `T.tryFrom(x)` with a float is `Some` only when `T` holds
   exactly `x`: `u8.tryFrom(1.5)`, `f32.tryFrom(16777217)` and `f32.tryFrom(0.1)` of an `f64` are `None`. A NaN is one in both float
   types, so it stays `Some` between them; to an integer it is `None`.
 - May `std.ffi` convert a float to a C type and back with `tryFrom` and `lossy`? GRAMMAR 5.21 names the integers only.
 - `Enum.VARIANTS` is a "constant `[..]Enum`" (2.7), but `[..]T` is only a type behind a pointer (3.3). Is it a
   `&'static [..]Enum`, a `[N]Enum`, or a place that is used as `&Enum.VARIANTS`?
+
+## The samples (`testSolang`, for their owner)
+
+Sample files are not edited here.
+
+- `sol/src/parser/parser.sol` has a parameter `tokens` while the file imports the function `crate.lexer.tokens`: `ShadowedName`.
+- The `Display` impls leave out the return type and write `Formatter` without its `&` (O158).

@@ -80,7 +80,7 @@ HIR is only read up to typeck; lowering reads THIR alone.
     A template nobody instantiates is never type-checked, so **a library's own tests must instantiate its templates with probe
     types** (to be written with the prelude).
   - **Signatures.** Computed types (`tupleOf(..)`, `optionOf(..)`, a `const` type binding) are **forbidden in signatures** in the
-    first edition (new fault, e.g. `ComputedTypeInSignature`). A template varies its body, never its signature, so a call's type
+    first edition (`ComputedTypeInSignature`, O164). A template varies its body, never its signature, so a call's type
     never waits on the const evaluator during inference.
   - **Runaway instantiation.** Instantiation depth limit **128**, configured in `Sol.toml` next to `constFuel` (proposed key
     `instantiationDepth`, under `[profile]`), fault `InstantiationTooDeep` that prints the chain of `(def, type arguments)`.
@@ -223,7 +223,8 @@ Grill-me on resolve and the HIR, after the syntax session added path roots (GRAM
   with lang `DefId`s. `?`, `x.copy`, labelled blocks and `[for iter]` desugar too. Every node lowering synthesizes carries
   `origin: Desugar { kind, source: Span }`; typeck words its errors from the tag ("a `for` loop needs an iterator"). Nodes from real
   source carry no tag. The HIR printer shows the desugared tree.
-- **Resolve and lowering are one pass** (AST to HIR), per body. The AST has no expression ids, so there is no side table.
+- **Resolve and lowering are one pass** (AST to HIR), per body. The AST has expression ids by now, which a side table would need;
+  the one pass stays all the same.
 - **Full HIR now.** The HIR model covers the whole grammar (generics, traits, closures, async, const regions, patterns). Typeck rejects
   what it cannot do yet (`NotYetSupported`); slice 2 never reshapes HIR.
 - **Generators are closures.** `List.[for i in n => i]` is `Closure { kind: Generator }`: one anonymous type, one capture analysis

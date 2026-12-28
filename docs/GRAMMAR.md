@@ -15,14 +15,14 @@ This is the reference for the parser rewrite. Every rule has examples that becom
 
 ```
 IDENT     = [A-Za-z_][A-Za-z0-9_]*   (not a keyword; `_` alone is DISCARD)
-INT       = (digits | 0x.. | 0b.. | 0o..) [suffix]      (digits may contain `_`; suffix is a numeric type name, `1u8`, `0xFFi64`, `1_000_u32`; 5.24)
+INT       = (digits | 0x.. | 0b.. | 0o..) [suffix]      (digits may contain `_`, also before the suffix, but do not end in one: `1_` is `BadNumberSeparator`; suffix is a numeric type name, `1u8`, `0xFFi64`, `1_000_u32`; 5.24)
 FLOAT     = (digits '.' digits [exp] | digits exp) [suffix]     (`1.5`, `2e9`, `1.5e-3f32`; never `1.` or `.5`; `exp` is `e|E [+|-] digits`)
 CHAR      = '\'' (char | escape) '\''
 STRING    = '"' ... '"'                              // `\` + newline skips the newline and the leading whitespace of the next line
 BYTES     = 'b"' ... '"'                             // byte string, type `[&'static]u8`
 CSTRING   = 'c"' ... '"'                             // C string, type `CStr` over `'static` data, NUL added (5.24)
 RAW       = 'r' '#'* '"' ... '"' '#'*                  // raw string: no escapes, ends at `"` followed by the same number of `#` (also `br".."` and `cr".."`)
-FARGS     = 'fstr"' ... '"'                          [later]  same body as FSTRING but lazy: it builds the formatting arguments, it does not allocate a string
+FARGS     = 'fstr"' ... '"'                          [later]  same body as FSTRING but lazy: a `std.fmt.FmtArgs&`, which borrows what is in its `{}` and allocates nothing (5.1)
                                                        (`f""` is Rust's `format!`, `fstr""` is `format_args!`)
 FSTRING   = 'f"' ... '"'                        [later]  `{expr}` or `{expr:spec}` inside; `{{` and `}}` are literal braces; string literals may nest inside `{}`; `spec` is raw text up to `}` (`{x:?}` debug)
 LIFETIME  = '\'' IDENT        (not closed by a second `'`; `'_` and `'static` included)
@@ -186,6 +186,7 @@ methods can touch the fields; making a package costs one folder. A part that nee
 
 - A test file is part of its package (a `tests/` folder is a package of its own), so it shares the package namespace and sees every item of the package. Its own items share the namespace too (in test builds), so a test helper may not reuse the name of another item in the package (`DuplicateItem`).
   A black-box test (`tests/`, or any test file in another package) sees only `pub` items, like any outside user.
+- A folder `src/tests` is an ordinary package, until there is also a `tests/` folder beside `src/`: both would be the package `tests`, which is `DuplicatePackage`.
 - A function marked `#[test]` is a test; other functions in a test file are helpers. Test files may declare their own types and helpers, which only test files of that package can use.
 - Normal builds skip test files entirely (they are not even parsed); non-test code that names an item of a test file is a fault (`TestItemInNormalCode`). `#![if(test)]` is therefore not needed in a test file.
 - Test files cannot be imported by name (files are never imported, see above); shared test helpers live in a test file of the same package.
@@ -205,6 +206,7 @@ and **structs, enums and type declarations inside the block of a type** (2.11).
 ```
 import      = [vis] 'import' ( import_path | '(' sep(import_path, terminator|',') ')' )      // `pub import` re-exports
 import_path = root ( segment_chain | '.' group ) [ 'as' IDENT ]
+            | IDENT [ 'as' IDENT ]                                       // an external crate by its name alone: `json.parse(..)` after it
 root        = 'crate' | '.' | IDENT              // crate root | child of current package | external crate
 segment_chain = '.' IDENT ('.' IDENT)* [ '.' ( group | '*' ) | group ]
 group       = '{' sep(group_item, ',') '}'
@@ -219,6 +221,7 @@ ok   import .net
 ok   import crate.a as b
 ok   import crate.a.{x, y as z}
 ok   import crate.{A, B}                    // group directly after the root
+ok   import json                            // the external crate itself, its root package
 ok   import crate.a.*                       // glob
 ok   pub import .visualize                  // re-export
 ok   import crate.{a, a.{function, package.{name}}}      // package `a` itself, then its item `function` and its child package `package` with item `name`
@@ -298,21 +301,21 @@ type_head     = [ array_prefix ] path [ generics_def [ '.' IDENT ] ] [ '&' '[' s
 array_prefix  = '[' ( 'dyn' | '&' | '_' | INT | ε ) ']'     // `[dyn]Fault::..` adds methods to `[dyn]Fault` (Vec<Fault>), `[]T`, `[&]T`, `[3]T` likewise
 method        = [vis] [modifier] type_head '::' IDENT '(' [self_param ','] params ')' [type] [where_clause] body
 self_param    = [ 'mut' ] 'this' | '&' [LIFETIME] [ 'mut' ] 'this'     // `mut this` consumes and rebinds, `&'a this` names the lifetime
-method_block  = type_head '::' [where_clause] '{' (method_in_block terminator*)* '}'
+method_block  = type_head '::' [where_clause] '{' ((method_in_block | [vis] assoc_const) terminator*)* '}'
 method_in_block = [vis] [modifier] IDENT '(' [self_param ','] params ')' [type] body
-method_block_body = '{' ((method_in_block | cast_in_block | trait_impl | member_type) terminator*)* '}'      // the block attached to a struct or enum (2.6, 2.7)
+method_block_body = '{' ((method_in_block | [vis] assoc_const | cast_in_block | trait_impl | member_type) terminator*)* '}'      // the block attached to a struct or enum (2.6, 2.7)
 member_type   = [attribute*] ( struct | enum | type_decl )                                    // only there, see 2.11
 cast_in_block = [vis] [modifier] 'This' '.' ( [generics_def] '(' IDENT type ')' | '[' IDENT type ']' ) body      // see 2.4
 trait_impl    = type_head '::' impl_def                                                      [later]
               | inside a method_block: impl_def                                              [later]
-impl_def      = 'impl' [generics_def] [modifier] type [where_clause] ( '{' (method_in_block | assoc_type_impl)* '}' | method_in_block )
+impl_def      = 'impl' [generics_def] [modifier] type [where_clause] ( '{' (method_in_block | assoc_type_impl | assoc_const)* '}' | method_in_block )
               | 'impl' [modifier] '(' sep(type, ',') ')' '{' '}'                              // stacked marker impls
                 // `type` is the trait with its arguments: `impl From<X>{..}`; the `modifier` (`const`) applies to the whole impl;
                 // the compact form without braces is only for a trait that has exactly one required method (provided methods keep their defaults, so `impl Len len(..) => ..` is compact);
                 // `impl<E> From<E>{..}` declares extra generics for this one impl (lifetimes first, as in 3);
                 // the stacked form lists several traits that have **no required method** (marker traits and traits whose methods all have defaults), the braces stay empty
 assoc_type_impl = 'type' IDENT ':=' type                       // `type Output := int` inside an impl
-assoc_const   = 'const' IDENT type [ '=>' expr ]               // associated constant of a trait (a default value is optional) or its value inside an impl (5.13)
+assoc_const   = 'const' IDENT type [ '=>' expr ]               // associated constant of a trait (a default value is optional), its value inside an impl, or a constant of the type itself in a method block: `S::{ pub const N u8 => 3 }` (5.13)
 ```
 
 Generic definitions with constraints are shared with functions (see 3). Methods also take `[generics_def]` after the name and an optional `where_clause` before the body.
@@ -443,6 +446,8 @@ ok   const LIMIT u8 := 10
 ok   pub const MAX u8 := 10
 err  mut GLOBAL := 1              // a global cannot be mut
 err  GLOBAL := 1                  // a global needs `const`
+err  const (a, b) := pair         // PatternInConst: a package constant has one name
+err  const N := 4; f(xs [N]u8)    // MismatchedTypes: `N` is an `int` and a length is a `uint`, write `const N uint := 4`
 ```
 
 ### 2.6 struct [later]
@@ -606,12 +611,13 @@ Without `distinct` it is a plain alias (same type, interchangeable). With `disti
   So a type with an invariant is safe as declared: only `std.str` can write `str.(bytes)`. Code outside goes through what the type offers (a `pub` cast from another type, `tryFrom`, a named function).
 - **It cannot be replaced.** A written cast from the base type itself (`Meters::This.(v f64)`) is `DuplicateItem`: a constructor that checks has a name or is `tryFrom`. Casts from other types are written as usual (2.4) and end in `This.(base)`.
 - **No default.** `T.()` exists only when the type writes it (`This.() => This.(..)`), because the default of the base may break the invariant.
-- **By value only.** There is no cast from `&base` to `&T`.
+- **On a shared reference** the cast is `unsafe` and needs the same visibility: `unsafe { <&str>.(bytes) }` turns a `&[..]u8` into a `&str` with no copy. The author promises that what is behind it satisfies the type's invariant;
+  others call a safe function that checks (`str.fromUtf8`). There is none from `&mut base`. Outside `unsafe` it is `UnsafeCast`.
 - A `distinct` type in a body has no visibility there (4.5): all code that can name it may write the cast. The C types (5.21) have their own casts, and a limited type only `tryFrom` (below).
 
 **Out: the cast to the base.** A `distinct` type has the cast to its base type by default: `f64.(meters)`, `[]u8.(text)` (this moves the value, as any by-value conversion). On **shared references** the same cast is free and
-keeps the layout: `[..]u8.(&text)` turns a `&str` into a `&[..]u8` with no copy. The cast on a **`&mut`** (`&mut str` to `&mut [..]u8`) needs `unsafe`, because writing through it can break the invariant of the distinct type
-(valid UTF-8 for `str`). `#[noBaseCast]` on the declaration turns the base cast off (in both directions of use: value and reference) for a type that wants to hide its representation.
+keeps the layout: `[..]u8.(&text)` turns a `&str` into a `&[..]u8` with no copy. The cast on a **`&mut`** (`&mut str` to `&mut [..]u8`) needs `unsafe` (`UnsafeCast` without it), because writing through it can break the invariant of the distinct type
+(valid UTF-8 for `str`). `#[noBaseCast]` on the declaration turns the base cast off (value and reference) **outside the declaring package**, for a type that wants to hide its representation; its own methods still read it.
 
 ```
 ok   type Id := uint
@@ -619,7 +625,7 @@ ok   pub type Meters := distinct pub f64              // `Meters.(2.5)` from any
 ok   pub type Email := distinct str                    // `Email.(text)` only in this package
 ok   Email::{ pub tryFrom(text str) ?This => if text.contains('@') { Some(This.(text)) } else { None } }
 ok   Text::{ pub This.() => This.([dyn]u8.()) }        // `type Text := distinct [dyn]u8`: its default
-ok   #[noBaseCast] pub type Handle := distinct u64      // `u64.(handle)` is a fault: the representation is hidden
+ok   #[noBaseCast] pub type Handle := distinct u64      // `u64.(handle)` is `PrivateItem` in another package: the representation is hidden
 ok   type MolRes<T = none> := Res<T, MolFault>            // package-level, the default
 ok   type Text& := &str                               // an alias of a type that borrows is a view (3.1)
 err  email := Email.("x".copy)         // PrivateItem, in another package
@@ -648,7 +654,7 @@ type Level     := distinct u8 limit 1..=5      // its own type
   An empty range is `EmptyLimit`, a bound outside `T` is `LiteralOutOfRange`.
 - **In: only `tryFrom`.** `Percent.tryFrom(x) ?Percent` is the one way to make a value, for constants too (it is a `const` function: `const FULL Percent := Percent.tryFrom(100).Some{it}.else{ constPanic("FULL") }`).
   There is no cast into a limited type and no literal conversion: `p Percent := 50` is a type mismatch. This holds for a `distinct` one too, so its base takes no visibility (`distinct pub u8 limit 1..=5` is `VisibilityNotAllowed`).
-- **Out: the base cast.** `u8.(p)` is free, as for `distinct` types, and `#[noBaseCast]` turns it off.
+- **Out: the base cast.** `u8.(p)` is free, as for `distinct` types, and `#[noBaseCast]` turns it off outside the declaring package.
 - **Operations.** No arithmetic or bit operators (`LimitOperator`): compute on the base and come back with `tryFrom`. A limited type has `==`, `<` and the other comparisons with itself, and `Clone`, `Debug`, `Hash`, `Eq`, `Ord`, `Serialize` and `Deserialize` from the prelude, as its base type has
   (it serializes as the base value; deserializing checks the range). It is a prelude type, so nobody writes these impls on it; a `distinct` limited type is a type of its own and follows 5.14 (`Level::impl(Serialize, Deserialize) {}`).
   Also, `match` on it uses base-value patterns whose exhaustiveness counts only the values in the range.
@@ -679,7 +685,7 @@ ok   struct MyMap(values []This.Entry)::{
      }
 ok   e := MyMap.Entry(key: "a", value: 1)
 ok   struct Map<K, V>(entries [dyn]This.Entry)::{
-         pub struct Entry(key K, value V)::{ key(&this) &K => &this.key }      // the owner's `K` and `V`
+         pub struct Entry(key K, value V)::{ borrowKey(&this) &K => &this.key }      // the owner's `K` and `V`
      }
 ok   show(e &Map<str, int>.Entry) { .. }
 ok   Map<K, V>.Entry::impl Report { .. }           // methods and impls elsewhere: the owner declares the generics
@@ -720,7 +726,7 @@ type        = primitive
             | array_type
 path        = [ path_root '.' ] IDENT ('.' IDENT)*     // package prefix and associated types; resolved later, the parser takes all of it
 path_root   = 'crate' [ '.' 'this' ] | 'extern'          // `crate.shapes.Vec2`, `crate.this.helper`, `extern.serde.Serialize` (5.43)
-array_type  = '[' INT ']' type                         // fixed:   [3]int
+array_type  = '[' expr ']' type                        // fixed:   [3]int, `[SIZE * 2]u8`: any constant expression of type `uint` (an INT, a constant, a const parameter)
             | '[' '_' ']' type                         // fixed, length inferred from the literal
             | '[' ']' type                             // owned fixed-length heap slice: []int, Rust's Box<[int]>
             | '[' '..' ']' type                        // unsized slice, no owner: [..]int, Rust's [int]; only behind a pointer (3.3)
@@ -817,6 +823,7 @@ Named lifetimes are for the rest: results that borrow from only some inputs, and
 - **No unbounded lifetimes.** A lifetime that appears only in the return type (Rust's `fn f<'a>() -> &'a T`) never exists: by the next rule it is `SingleUseLifetime`, and the elided form is
   `MissingLifetime`. This holds for `unsafe` functions too; safe code writes `&'static T`, which shortens to any `'a` at the use, and unsafe code that makes a reference from
   a pointer names what it borrows from (an anchor, 5.31).
+- **Associated types.** `type Item := &T` in an impl is `MissingLifetime`: an associated type is one type for the whole impl, not one per call, so it names a lifetime of the type, `type Item := &'a T`.
 - **Single use.** A lifetime that a signature introduces and uses only once means the same as an elided one, and is usually a typo (`&'b` for `&'a`):
   `SingleUseLifetime`, write the reference without it. A head's lifetimes and `'This` are exempt.
 - The parser only checks syntax and declaration; the borrow checker (later) owns the semantics.
@@ -881,7 +888,7 @@ x Iter<int>&'a := ..                                 // naming the lifetime: `Le
 5. **`&mut`.** A view may hold mutable references (`struct Writer&(out &mut [dyn]u8, written uint)`); it then moves like any value that holds a `&mut`, lend it with `&mut w`.
    Behind a `&mut`, the pointee may not contain the view's lifetime again (`MutBorrowsView`): `struct Parser&(lexer &mut Lexer&)` would be `&'x mut Lexer<'x>`, which keeps the
    lexer borrowed for its whole life (a mutable reference is invariant in what it points to). Hold the inner view by value, `struct Parser&(lexer Lexer&)`, or name the
-   lifetimes: `struct Parser&['a, 'src](lexer &'a mut Lexer&'src)`.
+   lifetimes: `struct Parser&['a, 'src](lexer &'a mut Lexer&'src)`. A named lifetime that is used on both sides is the same fault: `&'a mut Pair&['a, 'b]`.
 6. **Named lifetimes.** `struct Pair&['a, 'b](a &'a int, b &'b int)` declares the type's lifetimes by name, for types that need more than one (bounds as
    `&['a, 'b: 'a]`). With one named lifetime, elided references in the fields use it, as in a view; with several, an elided one is `MissingLifetime`.
    The type is used like a view (`Pair&`, `Pair&['a, 'b]`) and has no `'This`: its blocks name the lifetimes in the head, `Pair&['a, 'b]::{ .. }`, or leave them elided.
@@ -964,7 +971,7 @@ The bases have no `pub`, so only `std.str` makes either one from bytes (2.10); `
 | `builder.build()` returns `str` | `String::into_boxed_str` |
 
 `str..` follows the same rule as `[..]T`: outside a pointer, reference or smart-pointer argument it is a fault (`UnsizedValue`). A string literal has the type `&'static str..`.
-`&str` and `&mut str` (with or without a lifetime) are **shorthand** for `&str..` / `&mut str..`, exactly as `[&]T` is for `&[..]T`; the same holds for any `&O` where `O` is declared `distinct []U`.
+`&str` and `&mut str` (with or without a lifetime) are **shorthand** for `&str..` / `&mut str..`, exactly as `[&]T` is for `&[..]T`; the same holds for any `&O` where `O` is declared `distinct []U`, also through other `distinct` types: with `type Name := distinct str`, `&Name` is a pointer and a length as `&str` is.
 A reference to the owned box itself cannot be written as a type; the table above lists `&str` as the common parameter type.
 
 **Owned and borrowed text never convert implicitly.** The expression `&text` on an owned `str` (or any `O` declared `distinct []U`) is the shorthand reference, so it **is** a `&str` and borrows the contents:
@@ -1021,7 +1028,7 @@ one; after the block the outer one is visible again. Every nested block counts: 
 Two things stay faults (`ShadowedName`):
 
 - **Redeclaring in the same scope**: `x := 1` then `x := x + 1` in one block (there is no Rust-style rebinding; use `mut x` or a new name).
-- **Hiding an item**: a local may not reuse the name of a visible function or constant of the package, an import, or a prelude type (`str`), so `ty := ty(parser)?` is an error:
+- **Hiding an item**: a local may not reuse the name of a visible function or constant of the package, an import (from a glob only its functions and constants), or a prelude type (`str`), so `ty := ty(parser)?` is an error:
   rename the local (`parsed := ty(parser)?`).
 
 `_` is exempt. Names in sibling scopes may repeat (`for i in a {..}  for i in b {..}`), and a field or method name never clashes with a local. Nested `it` follows the same rule:
@@ -1190,6 +1197,8 @@ literal     = INT | FLOAT | CHAR | STRING | BYTES | 'true' | 'false' | FSTRING |
 **Format specs.** Inside an f-string `{expr:spec}` the spec is `[[fill]align][sign]['#']['0'][width]['.' precision][type]`, like Rust: `align` is `<` `^` `>`, `sign` is `+`, `width` and `precision` are digits or a nested `{expr}` (`{x:>{w}.{p}}`),
 and `type` is empty (`Display`), `?` (`Debug`), `#?` (pretty `Debug`), `x` `X` `o` `b` (`LowerHex` `UpperHex` `Octal` `Binary`), or `e` `E` (`LowerExp` `UpperExp`). A spec the type does not support is `UnsupportedFormat`.
 `Display` has the method `fmt(&this, f &mut Formatter&) Res<none, FmtError>` and `Debug` has `debug` with the same signature: both traits are always in scope, so one name would make every `x.fmt(f)` an `AmbiguousMethod`.
+`&T` and `&mut T` have the `Display` and the `Debug` of `T`, and no other trait of it. `fstr".."` is a `FmtArgs&`, a type of `std.fmt` that is `Display`: a local, a parameter or a field may hold it, for as long as what it borrows lives.
+A type of your own that implements `Sink` is written into through `mut f := Formatter.(&mut sink)` and `x.fmt(&mut f)?`, or with the provided method `sink.writeFmt(fstr"{x}")?`.
 `FmtError` only means "stop"; the sink that `f` writes into keeps its own error. The parsed spec reaches the trait as `f.spec()`, a `FormatSpec(fill char, align Align, sign bool, alternate bool, zeroPad bool, width ?uint, precision ?uint)`; `f.pad(text &str)` and `f.padNumber(text &str)` apply width, fill, align and precision for implementors.
 
 **Variants with a `none` payload.** A variant whose payload type is `none` is written without the payload, in construction and in patterns: `Ok` is `Ok(())`, `.Done` is `.Done(())`, and the pattern `Ok` matches `Ok(_)`.
@@ -1393,7 +1402,7 @@ lit_or_const = literal | '-' (INT | FLOAT) | path        // a path here ends in 
 
 - Bindings and names are told apart **lexically**, by the naming rule O15: an identifier that starts with a lowercase letter (or `_`) in a pattern is a binding;
   one that starts with an uppercase letter is a variant, unit struct or constant (`None`, `Some(x)`, `MAX`). So patterns need no name resolution.
-- `|` inside a pattern is the or-pattern, never bitwise or, so `x is .A | .B` tests two variants.
+- `|` inside a pattern is the or-pattern, never bitwise or, so `x is .A | .B` tests two variants. Every alternative binds the same names, with the same types and the same `mut`: `.A(x) | .B` and `mut x | x` are `OrPatternMismatch`.
 - Named fields (structs, struct-like variants, named tuples) are matched by name, as they are built (5.7, 5.8): `.Rect(w:, h:)` binds both fields, `.Rect(w: 0, ..)` tests one,
   `Run(result:, ..)` takes a struct apart. Positional sub-patterns are only for tuples and tuple-like variants (`PositionalNamedField` otherwise).
 - `x is not pattern` is the negated test (`is` followed by the keyword-like word `not`, level 3 too); it binds no names, so its pattern may only use `_`, literals and variants without bindings
@@ -1510,7 +1519,7 @@ It is the same generator, so it follows the same typing rules (below) and goes t
 **Array literals and slices.** A literal `[a, b, c]` has the type `[N]T` and is an owned value. A `[&]T` parameter takes `&[a, b, c]`: the one conversion is the explicit `&` (then the reborrow coercion of 5.15 turns `&[N]T` into `[&]T`); a value never becomes a slice (O45). An empty `[]` takes its element type from the expected type (`minMax(&[])` when the parameter is `[&]int`), and without an expected type it is `UntypedEmptyArray`.
 
 **Struct literals.** A struct is built like a call: `Data(text:, value: 2)`. The callee names a struct (PascalCase, O15, so the parser needs no lookup to know it is not a function), every argument is named
-(`StructPositionalArg` otherwise), and the last argument may be `..` (the other fields from their declared defaults) or `..expr` (from `expr`, 5.36). The parser reads all of this as an ordinary call:
+(`StructPositionalArg` otherwise, also for a variant with named fields; a field left out without `..` is `MissingArgument`, also one with a default), and the last argument may be `..` (the other fields from their declared defaults) or `..expr` (from `expr`, 5.36). The parser reads all of this as an ordinary call:
 `..` and `..expr` are range arguments, and the checker, which knows the callee is a struct, reads a last range argument as the update. A tuple-like variant with a range payload (`Some(..5)`) is unaffected.
 
 **Tuples and blocks.** `(a, b)` and `(name: x)` are literals; the `.(` and `.{` spellings do not exist.
@@ -1702,7 +1711,7 @@ ok   x := Fn{it + 1}
 ok   list.map(function)
 err  list.map((a) => a)           // not a closure syntax
 err  Fn{a, => a}                  // dangling comma
-err  Fn{a b => a}                 // missing comma
+ok   Fn{a b => a}                 // one parameter `a` of type `b`, not a missing comma
 err  Fn{}                         // empty closure body
 ```
 
@@ -1777,7 +1786,8 @@ type_info   = type_path '.' 'type'                                              
 - **`const for` inside a `match`** generates one arm per iteration (`arm_item`, 5.6), so a `match` can list the variants of an enum without writing them.
 - **`constPanic(msg) never`** is a prelude function that stops compilation with `msg` at the use site (fault `ConstPanic`, 5.29); it is the way a derivable trait rejects a type it cannot handle.
   A call to it is always evaluated by the compiler, in the instance where it is kept: inside a `const if` / `const match` branch it fires only for the types that reach that branch. It needs no statement form.
-- **Limits.** Compile-time code cannot do IO or call non-`const` functions, must terminate (a step limit gives `ConstFuelExhausted`, 5.29) and can only produce function bodies and values: it cannot declare items or textually rewrite code.
+  In a `const` function an ordinary branch counts too: `if n > 0 { n } else { constPanic("..") }` fires when the compiler runs that branch. In a function that is not `const`, every call that no `const` statement drops fires.
+- **Limits.** Compile-time code cannot do IO or call non-`const` functions (`NotConst`), must terminate (a step limit gives `ConstFuelExhausted`, 5.29) and can only produce function bodies and values: it cannot declare items or textually rewrite code.
   The no-shadowing rule (4.1) applies to its bindings. It can however **compute types** (next bullet); a computed type is an anonymous value, not a declared item.
 - **Computing types.** A value of type `type` is an ordinary compile-time value, and `const` code may build new ones with prelude `const` functions: `tupleOf([..]type) type`, `namedTupleOf([..](str, type)) type`,
   `optionOf(type) type` (`?T`), `arrayOf(type, uint) type` (`[N]T`), `sliceOf(type) type` (`[]T`), `refOf(type) type` (`&T`) and `T.type.ty()` back from a `TypeInfo`. Computed types are **structural**: the same inputs give the same type,
@@ -1790,15 +1800,16 @@ type_info   = type_path '.' 'type'                                              
   ```
 
   Indexing a tuple or named tuple with a **compile-time integer** (`t[i]` where `i` is a `const for` index or a literal) selects that element, as `t.0` does for a literal; a runtime index is `RuntimeTupleIndex`.
+  A computed type stands in **bodies only**: in a signature, a field or another declaration it is `ComputedTypeInSignature`, so a declaration is read without running `const` code.
   Items (`struct`, `enum`, `trait`, functions, impls) still cannot be produced by `const` code.
-- **`type` as a type.** `type` in type position means "a type, known at compile time": `FieldInfo(name str, ty type, ..)`, `const get(value &T, f &FieldInfo) f.ty`. A parameter or field of type `type` makes the function compile-time only.
+- **`type` as a type.** `type` in type position means "a type, known at compile time": `FieldInfo(name str, ty type, ..)`. A parameter or field of type `type` makes the function compile-time only.
 - **Type values as arguments.** A `type` value may be used wherever a type is written, including generic arguments: `map.nextValue<field.ty>()`, `Slots.()`, `get<Slots>(..)`. The token scan of rule 5b already accepts such a path (`field.ty`, `info.inner`);
   the argument must be a compile-time `type` value (`NotATypeValue`), so it only appears in `const` code and in bodies generated from it.
 - **Deriving.** An empty `impl Debug{}` (or the stacked `impl(Debug, Clone) {}`, 2.3) is valid when every required method of the trait has a default body; a default body that uses `This.type` is generated per implementing type.
   `This` is the implementing type inside the trait's default bodies.
 - **Associated constants.** A trait may declare `const NAME Type [=> default]`, an impl gives or overrides it with `const NAME Type => expr`; it is read as `Type.NAME` (also `This.NAME`).
-- **Library API (not syntax).** The prelude defines `TypeInfo` as an enum `Struct(StructInfo) | Enum(EnumInfo) | Distinct(DistinctInfo) | Primitive(str)` with `name()`, plus
-  `FieldInfo(name, ty, attrs)`, `VariantInfo(name, payload ?PayloadInfo, value ?ConstValue, attrs)` (an enum with any payload is serialized in the union format, one without in the enum format; values never reach serialization), `AttrInfo(name, args)`, `attrs.attr("name")` (finds an attribute by name), `const get(value, field)` (reads a field described by a `FieldInfo`)
+- **Library API (not syntax).** The prelude defines `TypeInfo` as an enum `Struct(StructInfo) | Enum(EnumInfo) | Distinct(DistinctInfo) | Primitive(str)` with `name()`, the bare name (`Map`, which the generated `Debug` prints), and `fullName()`, with the package path and the type arguments, plus
+  `FieldInfo(name, ty, attrs)`, `VariantInfo(name, payload ?PayloadInfo, value ?ConstValue, attrs)` (an enum with any payload is serialized in the union format, one without in the enum format; values never reach serialization), `AttrInfo(name, args)`, `attrs.attr("name")` (finds an attribute by name), `field.get(value)` on a `FieldInfo` (the field it describes, of the struct that the reference `value` refers to: `field.get(this)`; compile-time only)
   and the cast `This.(variantInfo)` (builds a payload-less variant of the enum `This`). `StructInfo`/`EnumInfo` also give `fields()`, `variants()`, `fieldNames() [&]&'static str`, `variantNames() [&]&'static str`;
   `attrs.skips(Trait)` is true for `#[skip(Trait)]` (5.14); and `T.type.construct(slots) Res<T, &'static str>` builds a struct from a tuple of `?FieldType` slots in declaration order: a `None` slot takes the field's `#[default]`,
   or `Type.()` when the field is skipped, otherwise the result is `Err(fieldName)`. It is the one way for `const` code to create a value of a type it only knows by reflection.
@@ -1808,10 +1819,10 @@ ok   const MAX := 10                               // modifier (rule 1)
 ok   const if This.type.isEnum() { a() } else { b() }
 ok   const for field in This.type.fields() { f.write(field.name) }
 ok   debug(&this, f &mut Formatter&) Res<none, FmtError> => const match This.type {
-         .Struct(info) => { const for field in info.fields { f.write(field.name) } },
+         .Struct(info) => { const for field in info.fields() { f.write(field.name) } },
          _ => constPanic(f"cannot derive Debug for {This.type.name()}"),
      }
-ok   match this { const for v in info.variants { This.(v) => v.attrs.attr("str") } }     // one arm per variant
+ok   match this { const for v in info.variants() { This.(v) => v.attrs.attr("str") } }     // one arm per variant
 ok   BinaryOp::impl(Debug) {}
 err  x := Point.type                                // a TypeInfo cannot be stored at runtime (RuntimeTypeInfo)
 ok   const Slots := tupleOf([optionOf(int), optionOf(str)])      // a computed type, usable as `Slots`
@@ -1936,7 +1947,7 @@ Which method an operator calls is written in the prelude itself, with `#[operato
 - **Numeric casts.** `T.(x)` between numeric primitives is the lossless widening cast only (`i64.(n)` from `i32`, `f64.(n)` from `f32`/`i32`), at every strictness level (O162); any other, such as a narrowing or float-to-int `T.(x)`, is `LossyCast`.
   `T.tryFrom(x) ?T` is the checked conversion (O44 spelling); `T.lossy(x) T` is the explicit lossy one: integers keep the low bits, float to int saturates and `NaN` becomes `0`, int to float rounds to nearest.
 - **Growable to fixed.** `[]T.(list)` turns a `[dyn]T` into a `[]T` (Rust's `into_boxed_slice`): it takes the list by value, gives unused capacity back, which may move the elements to a smaller allocation, and copies no element by user code.
-- **Overflow.** `+ - *` and prefix `-` panic on overflow in debug builds and wrap in release builds, like `debugAssert`. `/` and `%` by zero, `MIN / -1`, `MIN % -1` and an integer `**` with a negative exponent always panic (`ConstPanic` in a constant). A shift by the bit width or more panics in debug builds.
+- **Overflow.** `+ - *` and prefix `-` panic on overflow in debug builds and wrap in release builds, like `debugAssert`. `/` and `%` by zero, `MIN / -1`, `MIN % -1` and an integer `**` with a negative exponent always panic (in a constant: `ConstDivideByZero`, `ConstOverflow` for `MIN / -1` and `MIN % -1`, `ConstPanic` for the exponent). A shift by the bit width or more panics in debug builds.
   Integers have `checkedAdd(r) ?T`, `wrappingAdd(r) T`, `saturatingAdd(r) T`, `overflowingAdd(r) (T, bool)` and the same for `sub`, `mul`, `neg`, `shl`, `shr`, `pow`.
 - **User types.** An operator impl is an ordinary trait impl: `Vec2::impl Add { type Output := Vec2; add(this, rhs Vec2) Vec2 => Vec2(x: this.x + rhs.x, y: this.y + rhs.y) }`. Several rhs types are several impls (`impl Add<f64>`).
   Which of the comparison traits a type gets without writing them is 5.14. No operator can be invented: only the tokens of the table exist.
@@ -1971,7 +1982,7 @@ err  take(&rc)                              // `&Rc<T>` is not `&T`: `Rc` is a l
   pub enum TryRes<T, E, N>( Ok(T), #[pass] Err(E), #[pass] NotValue(N) )     // a user type with two exits
   ```
 
-  1. **The value variant.** Exactly one variant of the enum is unmarked (`NoValueVariant` / `ManyValueVariants` at the declaration of a type that is used with `?`). `x?` evaluates to its payload when `x` is that variant (`none` when the payload is `none`).
+  1. **The value variant.** Exactly one variant of the enum is unmarked (`NoValueVariant` / `ManyValueVariants`, at the `?`). `x?` evaluates to its payload when `x` is that variant (`none` when the payload is `none`).
   2. **The exits.** If `x` is a `#[pass]` variant `V(p)`, the enclosing function (or closure, never an `.else{..}` block, which acts on the enclosing function, 5.8) returns early with the **same-named variant of its own return type**, which must exist and be marked `#[pass]` there.
      The payload goes through the cast: `V(R.(p))`, where `R` is the payload type of the target variant (`From`, 2.4; the identity when the types are equal). `#[from]` (5.11) generates those casts. A `none` payload converts to `none` (`None` stays `None`).
   3. **Mismatch.** A function whose return type is not a `?` enum, or has no matching `#[pass]` variant of that name, is `QuestionMismatch` (`opt?` in a function returning `Res`, or `tryRes?` in one returning plain `Res` because it has no `NotValue`). Use `opt.okOr(err)?` to move from an option to a result.
@@ -2059,7 +2070,7 @@ err  Point(a, b) := p                                      // PositionalStructPa
 ### 5.19 program entry and statics [later]
 
 - **`main`.** A binary crate (`kind = "bin"`, PROJECT.md) has exactly one `pub main` in its root package: `main()` or `main() Res<none, E>` where `E: Display`, optionally `async` (5.22). With `Res`, `Err(e)` prints `e` to the error stream and exits with code 1; returning normally exits 0.
-  Arguments and the environment come from `std.env`, a different exit code from `std.process.exit(code int) never`. Faults: `MissingMain`, `MultipleMain`, `BadMainSignature`, `MainInLibrary`.
+  Arguments and the environment come from `std.env`, a different exit code from `std.process.exit(code int) never`. A second one is `DuplicateItem`. Faults: `MissingMain`, `BadMainSignature`, `MainInLibrary`.
 - **Constants.** `const NAME T := expr` (2.5) is a compile-time value; the initialiser is `const` code (5.13), and two constants that need each other are `ConstCycle`. Whether the value is **inlined** or has **one address** depends only on its type (next bullet).
 - **`Static` types.** `Static` is a marker trait of the prelude (`trait Static: Sync {}`). A `const` whose type implements it is **not inlined**: it is one value with one address for the whole program (never dropped), and every use refers to that value.
   Every other `const` is a plain value that may be copied into each use. The prelude implements `Static` for exactly the types where identity matters, the interior-mutable ones: `Atomic<T>`, `Mutex<T>`, `RwLock<T>`, `OnceCell<T>`, `Lazy<T>` (and their `Sync` forms); a user type opts in with `impl Static {}` (it must be `Sync`, `NotSync`).
@@ -2132,7 +2143,7 @@ extern "C" (
   which lets the sol name follow sol's naming rules (`cAbs` for `abs`). Items are separated by newlines like an `import ( .. )` list, and comments may sit between them. `#[link("c")]` on the block (or `#![link("c")]` for the file) names the library to link.
 - **`unsafe` is optional and the default is safe.** A foreign function is safe to call unless its declaration says `unsafe`; without the word, calling it needs nothing special, and writing the declaration is the author's promise that it is safe (so mark anything that takes or returns raw pointers, or that can break memory, `unsafe`).
   An `unsafe` one can only be called inside `unsafe { .. }` or an `unsafe` function (5.12, 2.2), as with any `unsafe` function. Visibility is per function (`pub`), default the package.
-- **Faults.** A body in a block is `BodyInExternBlock`; `#[extern(..)]` outside a block is `MisplacedExternAttribute`; an ABI other than `"C"` is `UnknownAbi` (Rust crates are not declared in a block, they come from `Sol.toml`, 5.44); a type in a signature that has no C layout is `NotFfiSafe`; an **enum in a return position** (or behind a pointer C writes through) is `NotFfiSafe` too, because C can hand back a tag no variant has: declare the integer and convert with `E.tryFrom(raw)` (a `Flags<E>` is fine everywhere, every bit pattern is valid); a bodiless function outside a block is `MissingBody`;
+- **Faults.** A `&T` or `&mut T` may be a **parameter** of a foreign function when `T` has a C layout (C gets a pointer that is never null); as a result it is `NotFfiSafe`. A body in a block is `BodyInExternBlock`; `#[extern(..)]` outside a block is `MisplacedExternAttribute`; an ABI other than `"C"` is `UnknownAbi` (Rust crates are not declared in a block, they come from `Sol.toml`, 5.44); a type in a signature that has no C layout is `NotFfiSafe`; an **enum in a return position** (or behind a pointer C writes through) is `NotFfiSafe` too, because C can hand back a tag no variant has: declare the integer and convert with `E.tryFrom(raw)` (a `Flags<E>` is fine everywhere, every bit pattern is valid); a bodiless function outside a block is `MissingBody`;
   `int`, `uint` or `char` in a C signature is `NotCType` (below).
 - **Exporting.** `#[export("C")]` (optionally `#[export("C", name("sol_add"))]`) on a function with a body gives it the C calling convention and an unmangled symbol. The same layout rule applies to its signature.
 - **Layout.** `#[repr("C")]` on a struct or enum gives the C layout; an enum with an integer `as` type stores its value as the tag (2.7), so a payload-free `enum E as i32 (..)` is a C enum, and `Flags<E>` (2.8) is a plain integer. `[N]T`, the integer and float primitives, `bool` and the C types below are C-compatible; `str`, `[dyn]T`, `Rc` and trait objects are not.
@@ -2152,7 +2163,7 @@ extern "C" (
   | `CVoid` | `void` behind a pointer | unsized | none | none |
 
   - **Conversions are judged over every target.** `T.(x)` (and the base cast out) is the lossless cast of 5.15 only when it is lossless on **every** target, so `CLong.(n)` of an `i64` is `LossyCast` on every target, not only on Windows:
-    use `CLong.tryFrom(n)` or `CLong.lossy(n)`. Each C type has `tryFrom` and `lossy` to and from every integer primitive, as the primitives have. `#[noBaseCast]` does not apply; these casts are the whole interface.
+    use `CLong.tryFrom(n)` or `CLong.lossy(n)`. Each C type has `tryFrom` and `lossy` to and from every integer primitive, as the primitives have. The same rule decides between two C types (`CLong.(cInt)`) and from a C type to a float (`f64.(cInt)`). The width of `long` and that of a pointer are judged independently, so `int.(cLong)` is `LossyCast`. `#[noBaseCast]` does not apply; these casts are the whole interface.
   - **No arithmetic.** A C type has `==`, the comparisons, `Debug` and `Display`, and no other operator (`a + b` on two `CInt` is a missing-impl fault): compute in a sol integer and convert at the call.
     Literals take a C type from the expected type like any integer type (`cAbs(-3)`), with the range check of 5.24 over every target (`LiteralOutOfRange` for `CLong` is the `i32` range).
   - **`CVoid`** is unsized and has no values: it is only written behind `Ptr` / `PtrMut` (`void *` is `PtrMut<CVoid>`, `const void *` is `Ptr<CVoid>`); reading through one is a missing-method fault, `p.cast<T>()` first. A `void` return is no return type.
@@ -2329,7 +2340,7 @@ err  c"a\0b"               // NulInCString
 ### 5.26 method name clashes and coherence [later]
 
 - **Resolution order** for `x.m(..)`: inherent methods first (`::` blocks of the type, 2.3), then trait methods from traits **in scope** (declared in or imported into this package; the implicit traits of 5.14 are always in scope). Receiver types are tried as `T`, `&T`, `&mut T`, then through `Deref` (5.15).
-- **Two traits** in scope with a method of the same name that both apply is `AmbiguousMethod` at the call. Choose with the path form: `Trait.m(x, args)` for a method, `Type.Trait.m(args)` for a function without receiver (`Shape.Default.make()`). Both are ordinary dotted paths: only the checker reads them. Import renames (`import a.Display as ADisplay`) also resolve it.
+- **Two traits** in scope with a method of the same name that both apply is `AmbiguousMethod` at the call. Choose with the path form: `Trait.m(x, args)` for a method, `Type.Trait.m(args)` for a function without receiver (`Shape.Default.make()`). An inherent method is called through its type the same way, `Point.read(&p)`, with the receiver written as the method takes it, and is a value without the call (`points.map(Point.read)`). The other way round, a function without receiver called on a value (`p.make()`), is `NotAMethod`. All are ordinary dotted paths: only the checker reads them. Import renames (`import a.Display as ADisplay`) also resolve it.
 - **Coherence.** One implementation of a trait for a type per program: a second, or a blanket implementation that overlaps another, is `OverlappingImpl`, reported at the later one. The orphan rule (2.3) decides who may write an impl; there is no specialization (O59, except for the implicit impls below). Implicit impls (5.14) are not part of that test: for one trait and one type the order is **a named explicit impl, then the implicit impl, then a blanket explicit impl**. A named impl (`Wrapper<int>::impl Clone{..}`) applies to exactly the types it names and wins over the implicit impl there, which still serves the other arguments (`Wrapper<str>`); a blanket impl never suppresses an implicit impl and loses to it, so a library's blanket cannot change a type that derives the trait. This named-over-implicit rule is the only place a narrower impl wins; two overlapping explicit impls stay `OverlappingImpl`.
 - **Trait method vs field.** A field and a method with the same name on one type is `FieldMethodClash` (`x.len` is the field, `x.len()` would be the method).
 - **The receiver must be known.** The checker goes in source order. `x.m(..)` where the type of `x` is still unresolved is `UntypedReceiver` (type annotations needed); there is no deferred lookup. An unsuffixed numeric literal counts as defaulted at the call (`a := 1` then `a.maximum()` is an `int`). The parameters of a closure take their types from the expected signature of the callee, which is resolved before its arguments are checked.
@@ -2483,6 +2494,8 @@ All `break 'name value` and the tail must have one type (`never` fits anywhere);
 
 A parameter `name Type = expr` (2.2) is optional.
 - The default is evaluated **at each call that omits it**, in the scope where the function is **defined** (it can use items and other parameters declared **before** it, never the caller's locals), so `grow(v [dyn]int, extra [dyn]int = [dyn]int.())` gets a fresh array each time. It must have the parameter's type.
+  In a method it may read `this`, which is declared before every parameter. It cannot leave the function: `return`, `break`, `continue` and postfix `?` in a default are `JumpInDefault`.
+- **A default decides the type** of an `impl Trait` parameter that a call leaves out: with `println(value impl Display = "")`, the call `println()` is one with a `&str`.
   The written arguments are evaluated first, in the order they are written, then the omitted defaults in declaration order; the fields that `..` fills in a struct literal (5.7) follow the listed ones the same way.
 - **Passing.** Omitted from the right as usual (`greet(name)`), or skipped by naming later ones: `connect(host, port: 80, timeout: 5.sec())`. After the first named argument all later arguments are named (5.2). A skipped parameter that has no default is `MissingArgument`.
 - **Traits and impls.** A trait method may give defaults; an impl may not repeat or change them (`DefaultInImpl`), callers through `dyn Trait` see the trait's. The generic parameter can appear in a default: `make<T>(x T = T.()) ..`.
@@ -2692,6 +2705,14 @@ The rules are Rust's: a value has one owner, a borrow ends at its last use (not 
 | `GenericMemberType` | a member type with type parameters of its own (2.11) |
 | `MisplacedMemberType` | a member type outside the block attached to its owner's declaration, or inside another member type (2.11) |
 | `UnsafeCall` | a call of an `unsafe` function outside `unsafe` (5.12) |
+| `UnsafeCast` | a cast that needs `unsafe` outside it: into a `distinct` type on a reference, or out of one on a `&mut` (2.10) |
+| `NotAMethod` | a function without receiver called on a value (5.26) |
+| `NotConst` | `const` code that calls a function that is not `const` (5.13) |
+| `PatternInConst` | a pattern instead of a name in a package constant (2.5) |
+| `ComputedTypeInSignature` | a type computed by `const` code outside a body (5.13) |
+| `JumpInDefault` | `return`, `break`, `continue` or `?` in a parameter default (5.38) |
+| `OrPatternMismatch` | alternatives of an or-pattern that do not bind the same names, types and `mut` (5.6) |
+| `UnknownItem`, `PrivateItem` | a field or method that does not exist; one that may not be seen from here |
 | `TypeCycle` | an alias that names itself (2.10) |
 
 ---
@@ -3014,10 +3035,16 @@ Early questions (all decided):
 - **O160** *Member types (2.11):* a struct, enum or type declaration in the block attached to a type is its member, `This.Entry` and `MyMap.Entry`. It has the owner's type parameters, unlike a type in a body, because `This` has them; it does not have the owner's lifetimes. Rejected: a bare `Entry` in the owner (functions of a type are named through it too), member types in a separate block or below another member type.
 - **O161** *Into a `distinct` type (2.10, 3.3, 5.15):* `T.(base)` is a built-in cast whose visibility stands before the base, `distinct pub u32`, and is the package without one, as for a struct field, so an invariant is safe unless the author opens it. It cannot be redefined, there is no automatic `T.()`, and a limited type keeps `tryFrom` only. `[]T.(list)` makes a `[]T` from a `[dyn]T`. Rejected: open to everyone with an attribute to close it (a forgotten attribute would let any crate make an invalid `str`).
 - **O162** *Numeric casts stay lossless (5.15, 5.33):* `T.(x)` never loses anything, whatever the strictness level; where it might, `LossyCast` makes the author choose `tryFrom` (it may not fit) or `lossy` (the loss is meant). Three spellings are the price of a cast that needs no second look. Rejected: accept a lossy `T.(x)` by default and refuse it at a stricter level (who makes the mistake has not raised the level); panic in debug and wrap in release, as `+` does (not fitting is common in a narrowing cast, and the wrong value would pass silently); always panic (a compile fault becomes a crash in production).
+- **O163** *Formatting (1, 5.1):* `fstr".."` is a `FmtArgs&` of `std.fmt`, a named view that is `Display`, so signatures and fields can hold it. A user's `Sink` gets a formatter with `Formatter.(&mut sink)`, or uses the provided `sink.writeFmt(args)`. `&T` and `&mut T` have the `Display` and `Debug` of `T`. Rejected: the other traits on `&T` too, as Rust has.
+- **O164** *Reflection (5.13):* a field is read with `field.get(value)`, not a prelude function `get`, whose name nobody else could use. `name()` is the bare name, `fullName()` the rest. Computed types stand in bodies only (`ComputedTypeInSignature`). `constPanic` in an ordinary branch of a `const` function fires when that branch runs; a call of a non-`const` function is `NotConst`.
+- **O165** *References and `distinct` (2.10, 3.3, amends O107 and O161):* the cast into a `distinct` type on a shared reference is `unsafe` with the visibility of the cast by value; `#[noBaseCast]` does not bind the declaring package; `&Name` of a `distinct` of a `distinct []U` is a pointer and a length. A missing `unsafe` is `UnsafeCast`.
+- **O166** *Constants (2.3, 2.5, 3, 5.15):* an untyped integer constant is an `int` and does not adapt to its use; Go's untyped constants were rejected because `N` would have no type of its own. An array length is any `uint` constant expression. A method block may declare constants. `PatternInConst`; `ConstDivideByZero` and `ConstOverflow` instead of `ConstPanic` for divisions.
+- **O167** *Calls and defaults (5.26, 5.38):* `Point.read(&p)` calls a method through its type; `p.make()` without a receiver is `NotAMethod`. A default decides the type of an `impl Trait` parameter, may read `this` and cannot jump out (`JumpInDefault`).
+- **O168** *Small rules found while implementing:* an associated type names its lifetime (3.1); `MutBorrowsView` with named lifetimes; or-patterns bind alike (5.6); `DuplicatePackage` for `src/tests` next to `tests/` (2); `import json` (2.1); `1_` is a fault (1); references as parameters of C functions, and casts between C types (5.21); `MultipleMain` is dropped for `DuplicateItem` (5.19); the value-variant faults are at the `?` (5.15).
 
 **Open, to discuss later:**
 
-Decided: O1 to O162. The sample crate `testSolang` (a calculator: lexer, Pratt parser, evaluator; never compiled) exercises the core; what it raised is decided in O137 to O139.
+Decided: O1 to O168. The sample crate `testSolang` (a calculator: lexer, Pratt parser, evaluator; never compiled) exercises the core; what it raised is decided in O137 to O139.
 
 - Contracts, laws and property tests (C1 to C16) are a proposal in section 10, not yet decided.
 - Capabilities (K1 to K10: capability values, `holds` on types, grants for the five escape hatches, a sandboxed `build.sol`) are a proposal in section 11, not yet decided.
