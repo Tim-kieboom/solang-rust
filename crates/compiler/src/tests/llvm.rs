@@ -707,3 +707,16 @@ fn the_llvm_code_of_a_program_is_printed() {
         assert!(code.contains(part), "{part}\n{code}");
     }
 }
+
+#[test]
+fn a_text_is_in_the_llvm_code_once() {
+    let source = "pub main() {\n    mut a := 1u8\n    a += 1u8\n    a += 1u8\n    println(\"said twice\")\n    println(\"said twice\")\n}";
+    let (compiler, krate) = compiled(source);
+    let code = compiler
+        .llvm_code(krate)
+        .expect("a `main`")
+        .expect("LLVM code");
+    for text in [r#"c"panic: arithmetic overflow\0A""#, r#"c"said twice""#] {
+        assert_eq!(code.matches(text).count(), 1, "{text}\n{code}");
+    }
+}

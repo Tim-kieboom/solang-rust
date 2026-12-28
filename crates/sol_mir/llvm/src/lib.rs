@@ -118,6 +118,7 @@ fn with_module<T>(
         tables: BTreeMap::new(),
         called: HashSet::new(),
         start_panic: None,
+        texts: HashMap::new(),
     };
     unit.entry()?;
     loop {
@@ -160,6 +161,8 @@ struct Unit<'c, 'p> {
     called: HashSet<DefId>,
     /// the function that every panic starts with, made when the first one is compiled
     start_panic: Option<FunctionValue<'c>>,
+    /// where each text that is a constant of the program is
+    texts: HashMap<Box<str>, PointerValue<'c>>,
 }
 
 impl<'c> Unit<'c, '_> {
@@ -403,12 +406,17 @@ impl<'c> Unit<'c, '_> {
 
     /// Where the bytes of `text` are, as a constant of the program.
     fn text(&mut self, text: &str) -> Result<PointerValue<'c>, CodegenError> {
+        if let Some(&pointer) = self.texts.get(text) {
+            return Ok(pointer);
+        }
         let bytes = self.context.const_string(text.as_bytes(), false);
         let global = self.module.add_global(bytes.get_type(), None, "text");
         global.set_initializer(&bytes);
         global.set_constant(true);
         global.set_linkage(Linkage::Private);
-        Ok(global.as_pointer_value())
+        let pointer = global.as_pointer_value();
+        self.texts.insert(text.into(), pointer);
+        Ok(pointer)
     }
 
     fn pointer(&self) -> inkwell::types::PointerType<'c> {
