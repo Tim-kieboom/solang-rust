@@ -11,7 +11,7 @@ use inkwell::values::{GlobalValue, PointerValue};
 
 use collect::DefId;
 
-use crate::{CodegenError, Unit};
+use crate::{CodegenError, Unit, names};
 
 impl<'c> Unit<'c, '_> {
     /// The slot of `method` in every table.
@@ -35,7 +35,13 @@ impl<'c> Unit<'c, '_> {
             return Ok(table.as_pointer_value());
         }
         let r#type = self.table_type()?;
-        let table: GlobalValue<'c> = self.module.add_global(r#type, None, "table");
+        let program = self.program.program;
+        let made = program
+            .vtables()
+            .get(index)
+            .ok_or(CodegenError::NotSupported("a table that is not there"))?;
+        let name = names::table(self.program.crates, program.types(), made);
+        let table: GlobalValue<'c> = self.module.add_global(r#type, None, &name);
         table.set_constant(true);
         table.set_linkage(Linkage::Private);
         self.tables.insert(index, table);

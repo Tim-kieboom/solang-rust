@@ -48,8 +48,8 @@ impl<'c> Writer<'_, 'c, '_> {
             return Err(CodegenError::NotSupported("a method of no object"));
         };
         let pointer = self.unit.pointer();
-        let returned = self.memory_of(result)?;
-        let this = self.memory(8, 8)?;
+        let returned = self.memory_of(result, "result")?;
+        let this = self.memory(8, 8, "this")?;
         let from = self.address(object)?;
         self.copy(this, from, 8)?;
         let second = self.offset(from, 8)?;

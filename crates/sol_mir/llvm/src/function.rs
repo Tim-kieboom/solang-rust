@@ -16,6 +16,7 @@ use mir::{
     Rvalue, StatementKind, TerminatorKind, Unwind,
 };
 use thir::{Shape, Shapes, Type, TypeId};
+use utils::collections::vec_map::VecMapIndex;
 use vocab::{InternalType, Literal, NumberValue, StringKind};
 
 use crate::operator::{Number, number};
@@ -50,6 +51,14 @@ pub(crate) fn define(unit: &mut Unit<'_, '_>, function: &FunctionRef) -> Result<
     Ok(())
 }
 
+/// What the source calls the local, or its number in the printout of the MIR: `_0` is the return value.
+fn local_name(body: &Body, id: LocalId) -> String {
+    match &body.local(id).name {
+        Some(name) => name.to_string(),
+        None => format!("_{}", id.index() - 1),
+    }
+}
+
 struct Writer<'u, 'c, 'p> {
     unit: &'u mut Unit<'c, 'p>,
     body: &'p Body,
@@ -61,12 +70,17 @@ struct Writer<'u, 'c, 'p> {
 }
 
 impl<'c> Writer<'_, 'c, '_> {
-    /// Memory for `size` bytes.
-    fn memory(&mut self, size: u64, align: u64) -> Result<PointerValue<'c>, CodegenError> {
+    /// Memory for `size` bytes, called `name` in the LLVM code.
+    fn memory(
+        &mut self,
+        size: u64,
+        align: u64,
+        name: &str,
+    ) -> Result<PointerValue<'c>, CodegenError> {
         let size =
             u32::try_from(size).map_err(|_| CodegenError::NotSupported("a value this large"))?;
         let r#type = self.unit.context.i8_type().array_type(size);
-        let memory = self.allocas.build_alloca(r#type, "")?;
+        let memory = self.allocas.build_alloca(r#type, name)?;
         if let Some(instruction) = memory.as_instruction() {
             instruction
                 .set_alignment(u32::try_from(align).unwrap_or(1))
@@ -75,9 +89,9 @@ impl<'c> Writer<'_, 'c, '_> {
         Ok(memory)
     }
 
-    fn memory_of(&mut self, r#type: TypeId) -> Result<PointerValue<'c>, CodegenError> {
+    fn memory_of(&mut self, r#type: TypeId, name: &str) -> Result<PointerValue<'c>, CodegenError> {
         let layout = self.layout(r#type)?;
-        self.memory(layout.size, layout.align)
+        self.memory(layout.size, layout.align, name)
     }
 
     /// The return value and the parameters are where the caller says; the other locals are made here.
@@ -85,11 +99,12 @@ impl<'c> Writer<'_, 'c, '_> {
         let body = self.body;
         let given = std::iter::once(body.return_local()).chain(body.parameters().iter().copied());
         for (local, argument) in given.zip(self.function.get_param_iter()) {
+            argument.set_name(&local_name(body, local));
             self.locals.insert(local, argument.into_pointer_value());
         }
         for (id, local) in body.locals() {
             if !self.locals.contains_key(&id) {
-                let memory = self.memory_of(local.r#type)?;
+                let memory = self.memory_of(local.r#type, &local_name(body, id))?;
                 self.locals.insert(id, memory);
             }
         }
@@ -106,7 +121,9 @@ impl<'c> Writer<'_, 'c, '_> {
                 continue;
             }
             order.push(id);
-            let block = self.unit.context.append_basic_block(self.function, "");
+            // the number it has in the printout of the MIR
+            let name = format!("bb{}", id.index() - 1);
+            let block = self.unit.context.append_basic_block(self.function, &name);
             self.blocks.insert(id, block);
             let terminator = body.block(id).terminator.as_ref();
             if let Some(
@@ -231,7 +248,7 @@ impl<'c> Writer<'_, 'c, '_> {
         match operand {
             Operand::Copy(place) | Operand::Move(place) => Ok(self.place(place)?.0),
             Operand::Constant(constant) => {
-                let memory = self.memory_of(constant.r#type)?;
+                let memory = self.memory_of(constant.r#type, "constant")?;
                 self.constant(constant, memory)?;
                 Ok(memory)
             }
@@ -545,7 +562,10 @@ impl<'c> Writer<'_, 'c, '_> {
                     "",
                 )?;
                 let target = self.target(*target)?;
-                let failed = self.unit.context.append_basic_block(self.function, "");
+                let failed = self
+                    .unit
+                    .context
+                    .append_basic_block(self.function, "failed");
                 self.unit
                     .builder
                     .build_conditional_branch(holds, target, failed)?;
@@ -597,8 +617,14 @@ impl<'c> Writer<'_, 'c, '_> {
             .try_as_basic_value()
             .basic()
             .ok_or(CodegenError::NotSupported("a call without a result"))?;
-        let panicked = self.unit.context.append_basic_block(self.function, "");
-        let returned = self.unit.context.append_basic_block(self.function, "");
+        let panicked = self
+            .unit
+            .context
+            .append_basic_block(self.function, "panicked");
+        let returned = self
+            .unit
+            .context
+            .append_basic_block(self.function, "returned");
         self.unit
             .builder
             .build_conditional_branch(left.into_int_value(), panicked, returned)?;
@@ -651,7 +677,7 @@ impl<'c> Writer<'_, 'c, '_> {
         }
         let callee = self.unit.function(function)?;
         // the callee writes its result and its parameters, so each gets memory of its own
-        let returned = self.memory_of(result)?;
+        let returned = self.memory_of(result, "result")?;
         let mut values: Vec<BasicMetadataValueEnum> = vec![returned.into()];
         for argument in arguments {
             values.push(self.argument(argument)?.into());
@@ -665,7 +691,7 @@ impl<'c> Writer<'_, 'c, '_> {
     fn argument(&mut self, argument: &Operand) -> Result<PointerValue<'c>, CodegenError> {
         let r#type = self.operand_type(argument)?;
         let size = self.layout(r#type)?.size;
-        let copy = self.memory_of(r#type)?;
+        let copy = self.memory_of(r#type, "argument")?;
         let from = self.address(argument)?;
         self.copy(copy, from, size)?;
         Ok(copy)

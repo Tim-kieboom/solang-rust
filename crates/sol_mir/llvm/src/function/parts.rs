@@ -161,7 +161,7 @@ impl<'c> Writer<'_, 'c, '_> {
             .iter()
             .copied()
             .collect();
-        let made = self.memory_of(r#type)?;
+        let made = self.memory_of(r#type, "made")?;
         if let Some(variant) = variant
             && tag > 0
         {
@@ -236,7 +236,7 @@ impl<'c> Writer<'_, 'c, '_> {
                 return Err(CodegenError::NotSupported("this case of a text"));
             };
             let target = self.target(case.target)?;
-            let next = context.append_basic_block(self.function, "");
+            let next = context.append_basic_block(self.function, "next");
             let count = i64.const_int(literal.str.len() as u64, false);
             let same = self
                 .unit
@@ -247,7 +247,7 @@ impl<'c> Writer<'_, 'c, '_> {
                     .builder
                     .build_conditional_branch(same, target, next)?;
             } else {
-                let compared = context.append_basic_block(self.function, "");
+                let compared = context.append_basic_block(self.function, "compared");
                 self.unit
                     .builder
                     .build_conditional_branch(same, compared, next)?;

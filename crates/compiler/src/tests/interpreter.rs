@@ -80,6 +80,7 @@ pub(super) fn run_f(
         let program = llvm::Program {
             program: program.program,
             layouts: program.layouts,
+            crates: compiler.crates(),
             target,
             show_result: true,
         };

@@ -17,5 +17,7 @@ mir = { path = "../mir" }
 layout = { path = "../layout" }
 thir = { path = "../../sol_thir/thir" }
 ast = { path = "../../sol_ast/ast" }
+resolve = { path = "../../sol_ast/resolve" }
+utils = { path = "../../sol_common/utils" }
 collect = { path = "../../sol_ast/collect" }
 vocab = { path = "../../sol_common/vocab" }

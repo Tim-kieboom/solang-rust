@@ -4,12 +4,12 @@ use std::path::Path;
 use std::process::Command;
 
 use ast::CrateId;
-use compiler::Compiler;
+use compiler::{Compiler, Optimization};
 
 /// Builds the executable of `root` at `path`, when it has a `main`.
 pub(crate) fn build(compiler: &Compiler, root: CrateId, path: &Path) -> Result<(), String> {
     let object = path.with_extension("o");
-    match compiler.emit_main(root, &object) {
+    match compiler.emit_main(root, Optimization::Full, &object) {
         None => return Ok(()),
         Some(Err(error)) => return Err(error.to_string()),
         Some(Ok(())) => {}

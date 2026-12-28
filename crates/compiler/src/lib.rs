@@ -33,6 +33,8 @@ pub use explain::{Explanation, explain, explanations};
 pub use fault::{CompileFault, DriverFault, DriverFaultKind, DriverFaultTag, PathError};
 pub use file_system::{DiskFileSystem, Entry, EntryKind, FileSystem, MemoryFileSystem};
 pub use interpreter::{Leftover, RunError};
+#[cfg(feature = "llvm")]
+pub use llvm::Optimization;
 pub use parse::{ParsedCrate, ParsedFile};
 use resolve::{ResolveFault, ResolveFaultKind};
 use utils::collections::{shared_str::SharedStrFactory, vec_map::VecMap};
@@ -203,15 +205,24 @@ impl Compiler {
     pub fn emit_main(
         &self,
         krate: CrateId,
+        optimization: Optimization,
         object: &std::path::Path,
     ) -> Option<Result<(), llvm::CodegenError>> {
-        Some(llvm::compile(self.llvm_program(krate)?, object))
+        Some(llvm::compile(
+            self.llvm_program(krate)?,
+            optimization,
+            object,
+        ))
     }
 
     /// The LLVM code of that program as text. `None` as for [`Compiler::run_main`].
     #[cfg(feature = "llvm")]
-    pub fn llvm_code(&self, krate: CrateId) -> Option<Result<String, llvm::CodegenError>> {
-        Some(llvm::code(self.llvm_program(krate)?))
+    pub fn llvm_code(
+        &self,
+        krate: CrateId,
+        optimization: Optimization,
+    ) -> Option<Result<String, llvm::CodegenError>> {
+        Some(llvm::code(self.llvm_program(krate)?, optimization))
     }
 
     #[cfg(feature = "llvm")]
@@ -220,6 +231,7 @@ impl Compiler {
         Some(llvm::Program {
             program: &concrete.program,
             layouts: &concrete.layouts,
+            crates: &self.crates,
             target: self.target,
             show_result: false,
         })

@@ -5,7 +5,7 @@ use vocab::{PointerWidth, Target};
 
 use super::differential::native::{Run, build_and_run, directory};
 use super::printing::compiled;
-use crate::{Compiler, MemoryFileSystem, Mode};
+use crate::{Compiler, MemoryFileSystem, Mode, Optimization};
 
 /// `write` of C, and a number written with it, one digit per call: `println` needs trait objects.
 const PRELUDE: &str = "import std.ffi.{Ptr, CInt, CSize, CSSize}
@@ -50,6 +50,7 @@ fn native(source: &str) -> Run {
     build_and_run(llvm::Program {
         program: &concrete.program,
         layouts: &concrete.layouts,
+        crates: compiler.crates(),
         target: compiler.target,
         show_result: false,
     })
@@ -557,7 +558,7 @@ fn what_is_not_built_is_an_error() {
         .compile_crate_with("app", "<crate>", &file_system)
         .expect("compiled");
     let directory = directory();
-    let result = compiler.emit_main(krate, &directory.join("program.o"));
+    let result = compiler.emit_main(krate, Optimization::None, &directory.join("program.o"));
     let _ = std::fs::remove_dir_all(&directory);
     assert!(
         matches!(result, Some(Err(llvm::CodegenError::NotSupported(_)))),
@@ -696,13 +697,19 @@ fn a_panic_in_a_drop_while_unwinding_aborts() {
     );
 }
 
+/// The LLVM code of the program that runs the `main` of `source`.
+#[track_caller]
+fn code_of(source: &str, optimization: Optimization) -> String {
+    let (compiler, krate) = compiled(source);
+    compiler
+        .llvm_code(krate, optimization)
+        .expect("a `main`")
+        .expect("LLVM code")
+}
+
 #[test]
 fn the_llvm_code_of_a_program_is_printed() {
-    let (compiler, krate) = compiled("pub main() {\n    println(1)\n}");
-    let code = compiler
-        .llvm_code(krate)
-        .expect("a `main`")
-        .expect("LLVM code");
+    let code = code_of("pub main() {\n    println(1)\n}", Optimization::None);
     for part in ["define i32 @main()", "define internal i1 @sol."] {
         assert!(code.contains(part), "{part}\n{code}");
     }
@@ -711,12 +718,81 @@ fn the_llvm_code_of_a_program_is_printed() {
 #[test]
 fn a_text_is_in_the_llvm_code_once() {
     let source = "pub main() {\n    mut a := 1u8\n    a += 1u8\n    a += 1u8\n    println(\"said twice\")\n    println(\"said twice\")\n}";
-    let (compiler, krate) = compiled(source);
-    let code = compiler
-        .llvm_code(krate)
-        .expect("a `main`")
-        .expect("LLVM code");
+    let code = code_of(source, Optimization::None);
     for text in [r#"c"panic: arithmetic overflow\0A""#, r#"c"said twice""#] {
         assert_eq!(code.matches(text).count(), 1, "{text}\n{code}");
     }
+}
+
+#[track_caller]
+fn defines(code: &str, names: &[&str]) {
+    for name in names {
+        assert!(code.contains(name), "{name}\n{code}");
+    }
+}
+
+#[test]
+fn the_llvm_code_has_the_names_of_the_program() {
+    let code = code_of(
+        "pub main() {\n    println(\"hello world\")\n}",
+        Optimization::None,
+    );
+    defines(
+        &code,
+        &[
+            "define internal i1 @sol.main(",
+            r#"define internal i1 @"sol.println<&str>"("#,
+            r#"define internal i1 @"sol.emit<&str>"("#,
+            "define internal i1 @sol.Formatter.make(",
+            "define internal i1 @sol.Formatter.write(",
+            "define internal i1 @sol.str.Display.fmt(",
+            "define internal i1 @sol.Console.Sink.write(",
+            "@text.hello_world =",
+            "@text.newline =",
+            "@vtable.Console.Sink =",
+            // a local, and a block of the MIR
+            "%into = alloca",
+            "bb0:",
+        ],
+    );
+}
+
+#[test]
+fn methods_defaults_drops_and_nested_functions_have_names() {
+    let code = code_of(
+        "two() int => 2\npick<T>(value T, times int = two()) int => times\nstruct Lamp(number int)::{\n    lit(&this, times int) int => this.number * times\n    impl Drop drop(&mut this) { println(this.number) }\n}\nint::twice(this) int => this * 2\npub main() {\n    inner(n int) int => n\n    lamp := Lamp(number: 1)\n    println(lamp.lit(pick(1)) + inner(3).twice())\n}",
+        Optimization::None,
+    );
+    defines(
+        &code,
+        &[
+            "@sol.Lamp.lit(",
+            r#"@"sol.pick.default1<int>"("#,
+            "@sol.Lamp.Drop.drop(",
+            r#"@"sol.Drop<Lamp>"("#,
+            "@sol.int.twice(",
+            "@sol.main.inner(",
+        ],
+    );
+}
+
+#[test]
+fn functions_of_one_name_stay_apart() {
+    both_end(
+        "struct A(x int)::{ show(&this) int => 1 }\nstruct B(x int)::{ show(&this) int => 2 }\nstruct pow(x int)::{ s64(&this) int => 3 }\npanic1() int => 4\npub main() {\n    base := 2i64\n    println(A(x: 0).show())\n    println(B(x: 0).show())\n    println(pow(x: 0).s64())\n    println(base ** 3i64)\n    println(panic1())\n}",
+        "1\n2\n3\n8\n4\n",
+        "",
+        0,
+    );
+}
+
+#[test]
+fn optimized_code_calls_only_what_is_left_to_do() {
+    let source = "pub main() {\n    println(\"hello world\")\n}";
+    assert!(code_of(source, Optimization::None).contains("alloca"));
+
+    let code = code_of(source, Optimization::Full);
+    assert!(!code.contains("alloca"), "{code}");
+    assert!(!code.contains("@sol."), "{code}");
+    assert_eq!(code.matches("call i64 @write").count(), 2, "{code}");
 }

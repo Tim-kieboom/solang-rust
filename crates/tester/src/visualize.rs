@@ -173,7 +173,7 @@ fn mir_mono(out: &Path, root: CrateId, compiler: &compiler::Compiler) -> Compile
 /// run left is removed; what the backend cannot compile is said when the executable is built.
 fn llvm_code(out: &Path, root: CrateId, compiler: &compiler::Compiler) -> CompileResult {
     #[cfg(feature = "llvm")]
-    if let Some(Ok(code)) = compiler.llvm_code(root) {
+    if let Some(Ok(code)) = compiler.llvm_code(root, compiler::Optimization::None) {
         return write_output(out, LLVM_OUTPUT, &code);
     }
     #[cfg(not(feature = "llvm"))]

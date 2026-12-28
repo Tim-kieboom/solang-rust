@@ -282,7 +282,7 @@ impl<'c> Unit<'c, '_> {
         signed: bool,
     ) -> Result<FunctionValue<'c>, CodegenError> {
         let sign = if signed { 's' } else { 'u' };
-        let name = format!("sol.pow.{sign}{}", r#type.get_bit_width());
+        let name = format!("runtime.pow.{sign}{}", r#type.get_bit_width());
         if let Some(function) = self.module.get_function(&name) {
             return Ok(function);
         }

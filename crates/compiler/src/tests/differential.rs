@@ -23,6 +23,7 @@ pub(super) fn run_main(
         let program = llvm::Program {
             program: &concrete.program,
             layouts: &concrete.layouts,
+            crates: compiler.crates(),
             target: compiler.target,
             show_result: false,
         };
@@ -40,6 +41,7 @@ pub(super) mod native {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use interpreter::{RunError, Value};
+    use llvm::Optimization;
     use mir::AssertKind;
     use vocab::PointerWidth;
 
@@ -71,13 +73,21 @@ pub(super) mod native {
         }
     }
 
-    /// Builds the executable of `program` and runs it.
+    /// Builds the executable of `program` and runs it. Without the optimization of LLVM it does the same.
     #[track_caller]
     pub(in crate::tests) fn build_and_run(program: llvm::Program<'_>) -> Run {
+        let plain = build_and_run_with(program, Optimization::None);
+        let optimized = build_and_run_with(program, Optimization::Full);
+        assert_eq!(optimized, plain, "optimized");
+        optimized
+    }
+
+    #[track_caller]
+    fn build_and_run_with(program: llvm::Program<'_>, optimization: Optimization) -> Run {
         let directory = directory();
         let object = directory.join("program.o");
         let executable = directory.join("program");
-        if let Err(error) = llvm::compile(program, &object) {
+        if let Err(error) = llvm::compile(program, optimization, &object) {
             panic!("{error}");
         }
         let linked = Command::new("cc")

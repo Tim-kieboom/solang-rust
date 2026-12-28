@@ -10,6 +10,7 @@
 #![cfg(feature = "backend")]
 
 mod function;
+mod names;
 mod objects;
 mod operator;
 
@@ -22,12 +23,14 @@ use inkwell::basic_block::BasicBlock;
 use inkwell::builder::{Builder, BuilderError};
 use inkwell::context::Context;
 use inkwell::module::{Linkage, Module};
+use inkwell::passes::PassBuilderOptions;
 use inkwell::targets::{CodeModel, FileType, InitializationConfig, RelocMode, TargetMachine};
 use inkwell::types::{BasicMetadataTypeEnum, IntType};
 use inkwell::values::{BasicMetadataValueEnum, FunctionValue, GlobalValue, PointerValue};
 use inkwell::{AddressSpace, IntPredicate, OptimizationLevel};
 use layout::CrateLayouts;
 use mir::FunctionRef;
+use resolve::Crates;
 use thir::{Shape, Shapes, Type, TypeId};
 use vocab::{InternalType, PointerWidth, Target};
 
@@ -37,10 +40,30 @@ pub struct Program<'a> {
     pub program: &'a mono::Program,
     /// the layouts of its types
     pub layouts: &'a CrateLayouts,
+    /// names its definitions
+    pub crates: &'a Crates,
     pub target: Target,
     /// whether C's `main` writes the bytes of what the entry returns to standard output, or those of the text
     /// it returns; for tests, which run functions that are not `main`
     pub show_result: bool,
+}
+
+/// How much LLVM improves the code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Optimization {
+    /// The code as the backend writes it: every local is in memory and every call is there.
+    None,
+    /// What `-O2` of a C compiler does.
+    Full,
+}
+
+impl Optimization {
+    fn level(self) -> OptimizationLevel {
+        match self {
+            Self::None => OptimizationLevel::None,
+            Self::Full => OptimizationLevel::Default,
+        }
+    }
 }
 
 /// The status of a process that ends for a panic.
@@ -63,27 +86,55 @@ impl From<BuilderError> for CodegenError {
 }
 
 /// Writes the object file of the program whose entry is run by C's `main`.
-pub fn compile(program: Program<'_>, object: &Path) -> Result<(), CodegenError> {
-    with_module(program, |module, machine| {
-        module
-            .verify()
-            .map_err(|error| CodegenError::Llvm(error.to_string()))?;
+pub fn compile(
+    program: Program<'_>,
+    optimization: Optimization,
+    object: &Path,
+) -> Result<(), CodegenError> {
+    with_module(program, optimization, |module, machine| {
+        verify(module)?;
+        optimize(module, machine, optimization)?;
         machine
             .write_to_file(module, FileType::Object, object)
             .map_err(|error| CodegenError::Llvm(error.to_string()))
     })
 }
 
-/// The LLVM code of the program as text, also when LLVM would not accept it.
-pub fn code(program: Program<'_>) -> Result<String, CodegenError> {
-    with_module(program, |module, _| {
+/// The LLVM code of the program as text. Without optimization also when LLVM would not accept it.
+pub fn code(program: Program<'_>, optimization: Optimization) -> Result<String, CodegenError> {
+    with_module(program, optimization, |module, machine| {
+        if optimization != Optimization::None {
+            verify(module)?;
+        }
+        optimize(module, machine, optimization)?;
         Ok(module.print_to_string().to_string())
     })
+}
+
+fn verify(module: &Module<'_>) -> Result<(), CodegenError> {
+    module
+        .verify()
+        .map_err(|error| CodegenError::Llvm(error.to_string()))
+}
+
+/// Runs the passes of LLVM over `module`, which has to be valid.
+fn optimize(
+    module: &Module<'_>,
+    machine: &TargetMachine,
+    optimization: Optimization,
+) -> Result<(), CodegenError> {
+    if optimization == Optimization::None {
+        return Ok(());
+    }
+    module
+        .run_passes("default<O2>", machine, PassBuilderOptions::create())
+        .map_err(|error| CodegenError::Llvm(error.to_string()))
 }
 
 /// Builds the module of `program` and gives it to `finish`.
 fn with_module<T>(
     program: Program<'_>,
+    optimization: Optimization,
     finish: impl FnOnce(&Module<'_>, &TargetMachine) -> Result<T, CodegenError>,
 ) -> Result<T, CodegenError> {
     if program.target.pointer_width != PointerWidth::Bits64 {
@@ -97,7 +148,7 @@ fn with_module<T>(
             &triple,
             "generic",
             "",
-            OptimizationLevel::None,
+            optimization.level(),
             RelocMode::PIC,
             CodeModel::Default,
         )
@@ -178,7 +229,10 @@ impl<'c> Unit<'c, '_> {
             .ok_or(CodegenError::NotSupported("a function without a body"))?;
         let parameters = vec![self.pointer().into(); body.parameters().len() + 1];
         let r#type = self.context.bool_type().fn_type(&parameters, false);
-        let name = format!("sol.{}", self.functions.len());
+        let Program {
+            program, crates, ..
+        } = self.program;
+        let name = names::function(crates, program.types(), function);
         let value = self
             .module
             .add_function(&name, r#type, Some(Linkage::Internal));
@@ -322,7 +376,7 @@ impl<'c> Unit<'c, '_> {
         let main = panicked
             .get_parent()
             .ok_or(CodegenError::NotSupported("a block without a function"))?;
-        let next = self.context.append_basic_block(main, "");
+        let next = self.context.append_basic_block(main, "returned");
         self.builder
             .build_conditional_branch(left.into_int_value(), panicked, next)?;
         self.builder.position_at_end(next);
@@ -375,13 +429,13 @@ impl<'c> Unit<'c, '_> {
             return Ok(function);
         }
         let i8 = self.context.i8_type();
-        let panicking = self.module.add_global(i8, None, "sol.panicking");
+        let panicking = self.module.add_global(i8, None, "runtime.panicking");
         panicking.set_initializer(&i8.const_zero());
         panicking.set_linkage(Linkage::Internal);
         let r#type = self.context.void_type().fn_type(&[], false);
         let function = self
             .module
-            .add_function("sol.panic", r#type, Some(Linkage::Internal));
+            .add_function("runtime.panic", r#type, Some(Linkage::Internal));
         let abort = self.external("abort", &[], None)?;
 
         let builder = self.context.create_builder();
@@ -410,7 +464,9 @@ impl<'c> Unit<'c, '_> {
             return Ok(pointer);
         }
         let bytes = self.context.const_string(text.as_bytes(), false);
-        let global = self.module.add_global(bytes.get_type(), None, "text");
+        let global = self
+            .module
+            .add_global(bytes.get_type(), None, &names::text(text));
         global.set_initializer(&bytes);
         global.set_constant(true);
         global.set_linkage(Linkage::Private);
