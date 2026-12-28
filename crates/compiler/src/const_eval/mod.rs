@@ -338,16 +338,9 @@ impl Compiler {
             })
             .chain(current)
             .collect();
-        let program = mono::monomorphize(
-            &sources,
-            &self.crates,
-            entry,
-            None,
-            self.pointer_types(),
-            self.drop_trait(),
-            self.fixed_array_struct(),
-        )
-        .map_err(|fault| Stopped::Fault(fault.into()))?;
+        let program =
+            mono::monomorphize(&sources, &self.crates, entry, None, self.standard_items())
+                .map_err(|fault| Stopped::Fault(fault.into()))?;
         let (layouts, faults) =
             layout::lay_out_types(&program, program.types(), &self.crates, self.target);
         // a type without a layout is reported where the crate is laid out

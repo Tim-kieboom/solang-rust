@@ -160,18 +160,34 @@ pub struct Report {
     pub error: TypeId,
 }
 
+/// What of `std` monomorphization has to know.
+#[derive(Debug)]
+pub struct Standard {
+    /// `Ptr` and `PtrMut`
+    pub pointers: Vec<DefId>,
+    /// `Drop`
+    pub drop_trait: Option<DefId>,
+    /// the struct that holds what a `[]T` does
+    pub fixed_array: Option<DefId>,
+    /// the traits whose methods a `&T` takes from `T`
+    pub reference_traits: Vec<DefId>,
+}
+
 /// The program that runs `entry`, a function without parameters of types. `crates` says where the definitions
-/// are, `pointers` are `Ptr` and `PtrMut` of `std`, `drop_trait` is its `Drop`, and `fixed_array` the struct
-/// that holds what a `[]T` does.
+/// are.
 pub fn monomorphize(
     sources: &[Source<'_>],
     crates: &Crates,
     entry: FunctionRef,
     report: Option<Report>,
-    pointers: Vec<DefId>,
-    drop_trait: Option<DefId>,
-    fixed_array: Option<DefId>,
+    standard: Standard,
 ) -> Result<Program, MonoFault> {
+    let Standard {
+        pointers,
+        drop_trait,
+        fixed_array,
+        reference_traits,
+    } = standard;
     let mut types = TypeTable::new();
     types.set_dyn_array(
         sources
@@ -183,6 +199,7 @@ pub fn monomorphize(
         crates,
         drop_trait,
         fixed_array,
+        reference_traits,
         program: Program {
             missing: Vec::new(),
             entry: entry.clone(),
@@ -234,6 +251,7 @@ struct Builder<'a> {
     crates: &'a Crates,
     drop_trait: Option<DefId>,
     fixed_array: Option<DefId>,
+    reference_traits: Vec<DefId>,
     program: Program,
     instances: Vec<Instance>,
     functions: HashSet<FunctionRef>,
@@ -339,6 +357,11 @@ impl<'a> Builder<'a> {
             self.program.bodies.insert(function, body);
             return;
         }
+        // before the default body of the trait, which is not one of a reference
+        if let Some(body) = self.through_reference(index, &function) {
+            self.finish(index, function, body);
+            return;
+        }
         let Some(source) = self.source(function.function.krate()) else {
             return;
         };
@@ -354,7 +377,7 @@ impl<'a> Builder<'a> {
             },
             false => body,
         };
-        let mut body = match body.cloned() {
+        let body = match body.cloned() {
             Some(mut body) => {
                 let table = source.mir.types();
                 body.map_types(|r#type| {
@@ -362,14 +385,16 @@ impl<'a> Builder<'a> {
                 });
                 body
             }
-            None => match self
-                .through_reference(index, &function)
-                .or_else(|| self.prints_value(index, &function))
-            {
+            None => match self.prints_value(index, &function) {
                 Some(body) => body,
                 None => return,
             },
         };
+        self.finish(index, function, body);
+    }
+
+    /// Follows what `body`, that of `function`, calls and drops.
+    fn finish(&mut self, index: usize, function: FunctionRef, mut body: Body) {
         let mut calls = Vec::new();
         let mut virtual_calls = Vec::new();
         body.map_calls(|callee, span| {
@@ -422,13 +447,21 @@ impl<'a> Builder<'a> {
     }
 
     /// The body of a method of a trait for a reference, which no impl is written for: it calls the method on what
-    /// the reference refers to. Typeck lets this be only for `Display`, whose methods take `&this`.
+    /// the reference refers to. Typeck lets this be only for the reference traits, whose methods take `&this`.
     fn through_reference(&mut self, index: usize, function: &FunctionRef) -> Option<Body> {
         let (&this, own) = function.generics.split_last()?;
         let Type::Reference { inner, .. } = *self.program.types.get(this) else {
             return None;
         };
-        if function.default.is_some() || !own.is_empty() {
+        let parent = self
+            .crates
+            .definition(function.function)
+            .and_then(|method| method.parent())?;
+        // the `Right` of `PartialEq` is the reference too
+        if function.default.is_some()
+            || !self.reference_traits.contains(&parent)
+            || own.iter().any(|&argument| argument != this)
+        {
             return None;
         }
         let source = self.source(function.function.krate())?;
@@ -440,22 +473,34 @@ impl<'a> Builder<'a> {
         let parameters: Vec<_> = signature
             .parameters
             .iter()
-            .map(|parameter| self.translate(table, parameter.r#type, &[this], Some(index)))
+            .map(|parameter| {
+                self.translate(table, parameter.r#type, &function.generics, Some(index))
+            })
             .collect();
-        let return_type = self.translate(table, signature.return_type, &[this], Some(index));
+        let return_type = self.translate(
+            table,
+            signature.return_type,
+            &function.generics,
+            Some(index),
+        );
         let receiver = self.program.types.intern(Type::Reference {
             mutable: Mutable::Immut,
             inner: this,
         });
+        // another `&This` is read through like `this`
+        let passed: Vec<_> = parameters
+            .into_iter()
+            .map(|r#type| (r#type, r#type == receiver))
+            .collect();
         let target = FunctionRef {
             function: function.function,
-            generics: Box::new([inner]),
+            generics: function.generics.iter().map(|_| inner).collect(),
             default: None,
         };
         Some(Body::forwarding(
             return_type,
             receiver,
-            &parameters,
+            &passed,
             target,
             span,
         ))

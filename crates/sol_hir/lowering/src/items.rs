@@ -407,7 +407,17 @@ impl Context<'_> {
     ) -> Option<DefId> {
         let def = self.definition(viewer.file, span, &SharedStr::new(""))?;
 
-        let head = type_head_generics(&declaration.receiver, span);
+        let mut head = type_head_generics(&declaration.receiver, span);
+        for parameter in &mut head {
+            let bounded = declaration
+                .head_bounds
+                .iter()
+                .find(|it| it.name.as_str() == parameter.name.as_str());
+            if let Some(bounded) = bounded {
+                parameter.bounds = bounded.bounds.clone();
+                parameter.lifetime_bounds = bounded.lifetime_bounds.clone();
+            }
+        }
         let mut lowerer = Lowerer::new(self, viewer, def, Vec::new());
         let generics = lowerer.generics_of(head, &Arr::new(), &declaration.generics);
         let receiver = lowerer.lower_type(&declaration.receiver);

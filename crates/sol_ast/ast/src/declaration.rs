@@ -170,6 +170,8 @@ pub struct ImplDeclaration {
     pub receiver: TypeNode,
     /// `impl<E> From<E>{..}`: generics of this one impl
     pub generics: Arr<GenericType>,
+    /// the parameters of the head that the `where` of the impl bounds, with those bounds
+    pub head_bounds: Arr<GenericType>,
     /// `impl const Len ..`: the `const` applies to the whole impl
     pub constness: Constness,
     /// The trait with its arguments; several for the stacked `impl(A, B) {}`.

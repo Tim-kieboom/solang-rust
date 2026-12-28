@@ -59,9 +59,7 @@ pub(super) fn run_f(
         compiler.crates(),
         mir::FunctionRef::plain(function),
         None,
-        compiler.pointer_types(),
-        compiler.drop_trait(),
-        compiler.fixed_array_struct(),
+        compiler.standard_items(),
     )
     .expect("monomorphized");
     let (layouts, faults) =
@@ -1050,5 +1048,40 @@ fn an_enum_with_text_values_prints_its_value() {
          show<T: Display>(value T) => println(value)\n\
          pub main() {\n    arrow := Symbol.Arrow\n    println(f\"{Symbol.Plus} {arrow}\")\n    println(&arrow)\n    show(arrow)\n}",
         "+ =>\n=>\n=>\n",
+    );
+}
+
+#[test]
+fn text_is_compared_by_its_bytes() {
+    returns(
+        "same(a &str, b &str) int => if a == b { 1 } else { 0 }\nf() int => same(\"ab\", \"ab\") * 1000 + same(\"ab\", \"ac\") * 100 + same(\"ab\", \"abc\") * 10 + same(\"\", \"\")",
+        Value::Int(1001),
+    );
+    returns(
+        "f() int {\n    text := f\"a{1}\"\n    if text != \"a2\" && \"a1\" == &text { 1 } else { 0 }\n}",
+        Value::Int(1),
+    );
+}
+
+#[test]
+fn arrays_and_options_are_compared_by_their_values() {
+    // `[dyn]int.[..]` is not built
+    returns(
+        "list(a int, b int, count int) [dyn]int {\n    mut made := [dyn]int.()\n    made.push(a)\n    if count > 1 { made.push(b) }\n    made\n}\n\
+         same(a [dyn]int, b [dyn]int) int => if a == b { 1 } else { 0 }\n\
+         f() int => same(list(1, 2, 2), list(1, 2, 2)) * 100 + same(list(1, 2, 2), list(1, 3, 2)) * 10 + same(list(1, 2, 1), list(1, 2, 2))",
+        Value::Int(100),
+    );
+    returns(
+        "same(a ?int, b ?int) int => if a == b { 1 } else { 0 }\nf() int => same(Some(1), Some(1)) * 1000 + same(Some(1), Some(2)) * 100 + same(Some(1), None) * 10 + same(None, None)",
+        Value::Int(1001),
+    );
+}
+
+#[test]
+fn text_arrays_and_options_have_a_debug() {
+    prints(
+        "pub main() {\n    text := \"a\\\"b\\\\c\\nd\"\n    println(f\"{text:?}\")\n    mut numbers := [dyn]int.()\n    numbers.push(1)\n    numbers.push(2)\n    println(f\"{numbers:?}\")\n    nothing := [dyn]int.()\n    println(f\"{nothing:?}\")\n    some ?&str := Some(\"é\")\n    println(f\"{some:?}\")\n    empty ?int := None\n    println(f\"{empty:?}\")\n}",
+        "\"a\\\"b\\\\c\\nd\"\n[1, 2]\n[]\nSome(\"é\")\nNone\n",
     );
 }

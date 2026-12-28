@@ -3,10 +3,10 @@
 
 use crate::support::recover_statement;
 use ast::{
-    AssociatedTypeImpl, Constness, ImplDeclaration, Spanned, StatementId, StatementKind,
-    TypeModifier, TypeNode,
+    AssociatedTypeImpl, Constness, GenericType, GenericTypeKind, ImplDeclaration, Spanned,
+    StatementId, StatementKind, TypeModifier, TypeNode, TypeNodeKind,
 };
-use tokenizer::token::{TokenKind, keyword::Keyword, symbol::Symbol};
+use tokenizer::token::{Ident, TokenKind, keyword::Keyword, symbol::Symbol};
 use utils::collections::array::Arr;
 
 use crate::{
@@ -32,6 +32,7 @@ pub(crate) fn impl_definition<'source, 'sinks, P: StatementHost<'source, 'sinks>
         attributes: Arr::new(),
         receiver: receiver.clone(),
         generics: Arr::new(),
+        head_bounds: Arr::new(),
         constness: Constness::Runtime,
         traits: Arr::new(),
         associated_types: Arr::new(),
@@ -83,8 +84,17 @@ fn single<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     };
     declaration.traits = Arr::from_vec(vec![ty(parser)?]);
     if parser.cursor().at(&TokenKind::Keyword(Keyword::Where)) {
+        // it may also bound a parameter that the head of the block declares
+        let declared = generics.len();
+        generics.extend(head_parameters(&declaration.receiver));
         // what lifetimes outlive is for the borrow checker, which does not read it of an impl yet
         where_clause(parser, &mut generics, None)?;
+        let head = generics.split_off(declared);
+        declaration.head_bounds = head
+            .into_iter()
+            .filter(|it| !it.bounds.is_empty() || !it.lifetime_bounds.is_empty())
+            .collect::<Vec<_>>()
+            .into();
     }
 
     declaration.generics = Arr::from_vec(generics);
@@ -138,4 +148,32 @@ fn associated_type<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     let ty = ty(parser)?;
     finish_statement(parser.cursor())?;
     Ok(AssociatedTypeImpl { name, ty })
+}
+
+/// The parameters that a head such as `Map<K, V>` declares, without bounds.
+fn head_parameters(head: &TypeNode) -> Vec<GenericType> {
+    // `Map<K, V>.Entry`: the parameters are the owner's
+    if let TypeNodeKind::Member { owner, .. } = &head.kind {
+        return head_parameters(owner);
+    }
+    let TypeNodeKind::Generic { args, .. } = &head.kind else {
+        return Vec::new();
+    };
+    args.iter()
+        .filter_map(|argument| match argument {
+            GenericTypeKind::Type(TypeNode {
+                kind: TypeNodeKind::Custom(name),
+                ..
+            }) => Some(GenericType {
+                name: Ident {
+                    span: head.span,
+                    str: name.clone(),
+                },
+                bounds: Arr::new(),
+                lifetime_bounds: Arr::new(),
+                default: None,
+            }),
+            _ => None,
+        })
+        .collect()
 }

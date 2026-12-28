@@ -1,5 +1,7 @@
-// the `Display` and `Debug` of the primitives; `&T` is `Display` when `T` is. `char` and the floats come later, and the
-// `Debug` of `str`, which has to escape.
+// the `Display` and `Debug` of the primitives; `&T` is `Display` when `T` is. `char` and the floats come later.
+
+import crate.ptr.Ptr
+import crate.collections.DynArray
 
 str::impl Display {
     fmt(&this, f &mut Formatter&) Res<none, FmtError> => f.write(this)
@@ -168,4 +170,60 @@ unsignedDigit(last u128) &'static str => match last {
     8 => "8",
     9 => "9",
     _ => "0",
+}
+
+// quoted, with what would end the quote or the line escaped
+str::impl Debug {
+    debug(&this, f &mut Formatter&) Res<none, FmtError> {
+        mut written := StringBuilder.()
+        written.push('"')
+        source := Ptr<u8>.(this)
+        length := this.len()
+        mut index := 0uint
+        for index < length {
+            byte := unsafe { source.add(index).read() }
+            match byte {
+                0 => written.pushStr("\\0"),
+                9 => written.pushStr("\\t"),
+                10 => written.pushStr("\\n"),
+                13 => written.pushStr("\\r"),
+                34 => written.pushStr("\\\""),
+                92 => written.pushStr("\\\\"),
+                // the other bytes of UTF-8 text stay as they are
+                _ => written.pushByte(byte),
+            }
+            index += 1
+        }
+        written.push('"')
+        text := str.(written)
+        outcome := f.write(&text)
+        outcome
+    }
+}
+
+DynArray<T>::impl Debug where T: Debug {
+    debug(&this, f &mut Formatter&) Res<none, FmtError> {
+        f.write("[")?
+        length := this.len()
+        mut index := 0uint
+        for index < length {
+            if index > 0 {
+                f.write(", ")?
+            }
+            this[index].debug(f)?
+            index += 1
+        }
+        f.write("]")
+    }
+}
+
+Option<T>::impl Debug where T: Debug {
+    debug(&this, f &mut Formatter&) Res<none, FmtError> => match this {
+        .Some(value) => {
+            f.write("Some(")?
+            value.debug(f)?
+            f.write(")")
+        },
+        .None => f.write("None"),
+    }
 }

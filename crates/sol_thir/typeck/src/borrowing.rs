@@ -5,7 +5,7 @@
 //! `This` of a trait). Data flows from a parameter to the result, or behind a `&mut`, when one of its
 //! carriers is one of those there, or outlives one.
 
-use ast::{ArrayKind, CrateId, Lifetime, Mutable, ThisType};
+use ast::{AliasKind, ArrayKind, CrateId, Lifetime, Mutable, ThisType};
 use collect::DefId;
 use hir::{AssociatedType, Function, FunctionKind, Hir, ItemKind, Resolution, Type, TypeKind};
 use thir::{ArgumentBorrows, Borrowing, Sink};
@@ -126,10 +126,12 @@ where
                         into.push(Carrier::Generic(owner, index));
                     }
                     Resolution::ThisType => into.extend_from_slice(&self.this),
+                    // an alias stands for a type that may hold references; a `distinct` one is a type
+                    // of its own, which says what it holds where it is written
                     Resolution::Definition(def)
                         if matches!(
                             self.checker.item_of(def).map(|item| &item.kind),
-                            Some(ItemKind::Alias(_))
+                            Some(ItemKind::Alias(alias)) if alias.alias != AliasKind::Distinct
                         ) =>
                     {
                         return Err(Unknown);

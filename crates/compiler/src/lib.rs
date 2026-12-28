@@ -286,9 +286,7 @@ impl Compiler {
             &self.crates,
             mir::FunctionRef::plain(main),
             self.report_of(krate),
-            self.pointer_types(),
-            self.drop_trait(),
-            self.fixed_array_struct(),
+            self.standard_items(),
         ) {
             Ok(program) => Some(program),
             Err(fault) => {
@@ -643,6 +641,19 @@ impl Compiler {
         self.lang.get(Lang::Drop)
     }
 
+    /// What of `std` monomorphization has to know.
+    pub(crate) fn standard_items(&self) -> mono::Standard {
+        mono::Standard {
+            pointers: self.pointer_types(),
+            drop_trait: self.drop_trait(),
+            fixed_array: self.fixed_array_struct(),
+            reference_traits: [Lang::Display, Lang::Debug, Lang::PartialEq]
+                .into_iter()
+                .filter_map(|lang| self.lang.get(lang))
+                .collect(),
+        }
+    }
+
     /// `FixedArray` of `std`, which holds what a `[]T` does.
     pub(crate) fn fixed_array_struct(&self) -> Option<collect::DefId> {
         self.lang.get(Lang::FixedArray)
@@ -704,6 +715,7 @@ impl Compiler {
             drop: lang(Lang::Drop),
             forget: lang(Lang::Forget),
             display: lang(Lang::Display),
+            partial_eq: lang(Lang::PartialEq),
             const_panic: lang(Lang::ConstPanic),
             format,
             c_types: self.lang.c_types().collect(),

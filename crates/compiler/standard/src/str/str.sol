@@ -39,6 +39,12 @@ StringBuilder::{
         }
     }
 
+    /// One byte of a longer text that is copied byte by byte: the result is UTF-8 only with all of them.
+    pub(crate) pushByte(&mut this, byte u8) {
+        mut bytes := unsafe { <&mut [dyn]u8>.(this) }
+        bytes.push(byte)
+    }
+
     /// The bytes of UTF-8 text are UTF-8 as they are.
     pub pushStr(&mut this, string &str) {
         source := Ptr<u8>.(string)

@@ -92,6 +92,10 @@ Implicit impls (GRAMMAR 5.14) are slice 4, so a type here writes `impl PartialEq
   `Tag<E>`, a constant expression as a value (only literals so far), enums `as` an integer and `#[repr]`,
   `shared` and view enums, bounds on the parameters of an enum, names bound in an or-pattern, a
   cast of the payload in `?`, an enum as a `const`.)
+- [ ] What is left of `PartialEq` and `Debug`: the generated ones of an enum; `Eq` and `Hash` of `str` and `[dyn]T` (the empty
+  impl is strict, and `[]u8` and `PtrMut` have no `Eq`); `Debug` of `char` and the floats; `[]T` and `[N]T`; bounds written in a
+  type head (`Option<T: PartialEq>::`) or as `::where`; the MIR builder drops a body of `std` that it cannot lower without a word,
+  which shows as `NoBody` when it runs.
 - [ ] What is left of variant blocks (GRAMMAR 5.8): a chain or `->` on a variant with several fields (needs tuples); `->` through
   a reference when another variant has a payload; a scrutinee whose type is only known later; `str.` as the function of a block;
   `it` in the block of a variant without payload (`NotYetSupported`); the hint of `UnknownChainVariant` as a fix.
@@ -369,6 +373,8 @@ round was decided on 2026-12-28 as O163 to O168; what is below came up after it.
 - May `std.ffi` convert a float to a C type and back with `tryFrom` and `lossy`? GRAMMAR 5.21 names the integers only.
 - `Enum.VARIANTS` is a "constant `[..]Enum`" (2.7), but `[..]T` is only a type behind a pointer (3.3). Is it a
   `&'static [..]Enum`, a `[N]Enum`, or a place that is used as `&Enum.VARIANTS`?
+- Which characters does the `Debug` of `str` escape? Built: `\"`, `\\`, `\n`, `\r`, `\t` and `\0`; the other control
+  characters are written as they are.
 
 ## The samples (`testSolang`, for their owner)
 

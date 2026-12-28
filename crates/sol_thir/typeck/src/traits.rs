@@ -408,12 +408,18 @@ where
         if Some(r#trait) == self.language.auto_copy && self.copies_by_itself(r#type) {
             return true;
         }
-        // `println` takes a reference as it takes the value (docs/PRELUDE.md 4)
+        // `println` takes a reference as it takes the value (docs/PRELUDE.md 4), and comparing and debugging
+        // one is doing so with what it refers to
         if let Type::Reference {
             mutable: ast::Mutable::Immut,
             inner,
         } = *self.thir.types().get(r#type)
-            && Some(r#trait) == self.language.display
+            && [
+                self.language.display,
+                self.language.debug,
+                self.language.partial_eq,
+            ]
+            .contains(&Some(r#trait))
             && self.satisfies(inner, r#trait)
         {
             return true;

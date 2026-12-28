@@ -168,3 +168,13 @@ fn a_reference_that_a_call_stores_is_followed() {
         "f() {\n    mut x := 1\n    mut all := [dyn]&int.()\n    all.push(&x)\n    x = 2\n    println(*all[0])\n}",
     );
 }
+
+#[test]
+fn a_distinct_parameter_of_a_view_method_borrows_nothing_of_the_view() {
+    // each elided lifetime of a parameter is its own (GRAMMAR 3.1), also next to a `distinct` type
+    clean(
+        "type Text := distinct int\n\
+         struct Lens&(n &int)::{\n    read(&mut this, text &Text) => ()\n}\n\
+         f(v &mut Lens&) {\n    text := Text.(1)\n    v.read(&text)\n}",
+    );
+}

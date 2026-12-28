@@ -156,3 +156,21 @@ fn an_unsafe_block_and_an_unsafe_function_keep_their_word() {
         assert!(code.contains(wanted), "{source}: printed {code:?}");
     }
 }
+
+#[test]
+fn a_where_of_an_impl_bounds_a_parameter_of_the_head() {
+    // GRAMMAR 2.3: `impl_def = 'impl' [generics_def] [modifier] type [where_clause] ..`
+    for (source, wanted) in [
+        (
+            "List<T>::impl Show where T: Show {}",
+            "::impl Show where T: Show",
+        ),
+        (
+            "List<T>::{ impl Show where T: Show + Eq {} }",
+            "where T: Show + Eq",
+        ),
+    ] {
+        let code = round_trip(source);
+        assert!(code.contains(wanted), "{source}: printed {code:?}");
+    }
+}

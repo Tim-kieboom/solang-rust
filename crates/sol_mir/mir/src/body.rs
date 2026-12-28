@@ -485,11 +485,11 @@ impl Body {
     }
 
     /// The body of a method that only calls `target`: its `this`, a `receiver`, is dereferenced once, and the
-    /// other `parameters` are passed on.
+    /// other `parameters` are passed on, dereferenced too where they say so.
     pub fn forwarding(
         return_type: TypeId,
         receiver: TypeId,
-        parameters: &[TypeId],
+        parameters: &[(TypeId, bool)],
         target: FunctionRef,
         span: Span,
     ) -> Self {
@@ -503,9 +503,12 @@ impl Body {
         let mut this = Place::local(body.alloc_parameter(parameter(receiver)));
         this.projections.push(Projection::Dereference);
         let mut arguments = vec![Operand::Copy(this)];
-        for &r#type in parameters {
-            let local = body.alloc_parameter(parameter(r#type));
-            arguments.push(Operand::Copy(Place::local(local)));
+        for &(r#type, dereferenced) in parameters {
+            let mut place = Place::local(body.alloc_parameter(parameter(r#type)));
+            if dereferenced {
+                place.projections.push(Projection::Dereference);
+            }
+            arguments.push(Operand::Copy(place));
         }
 
         let (entry, exit) = (body.alloc_block(), body.alloc_block());

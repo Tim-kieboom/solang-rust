@@ -48,6 +48,7 @@ lang! {
     Clone = "Clone",
     Debug = "Debug",
     Display = "Display",
+    PartialEq = "PartialEq",
     Drop = "Drop",
     Forget = "forget",
     ConstPanic = "constPanic",

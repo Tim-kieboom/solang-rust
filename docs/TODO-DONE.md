@@ -4,6 +4,10 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### Comparing and debugging text, arrays and options
+- 2026-12-28 `PartialEq` and `Debug` of `str`, `[dyn]T` and `?T`, and of a `&T` whose `T` has them; `where` of an impl bounds
+  a parameter of the head; a `distinct` parameter of a view method borrows nothing of the view. This commit.
+
 ### Enums with a table of values
 - 2026-12-28 What the values give: `T.(e)`, `E.tryFrom(x)` (`TryFromPayloadEnum`) and `Display` of an `as &str` enum, this commit.
 - 2026-12-28 An enum `as &str`, `char` or `bool` is made and matched; `MissingEnumValue`, `DuplicateEnumValue`. What is left is

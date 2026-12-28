@@ -1,4 +1,7 @@
 
+import crate.ptr.Ptr
+import crate.collections.DynArray
+
 
 int::{
     impl PartialEq {
@@ -188,3 +191,55 @@ bool::impl(Clone, Eq, Hash) {}
 char::impl(Clone, Eq, Hash) {}
 f32::impl Clone {}
 f64::impl Clone {}
+
+str::{
+    impl PartialEq {
+        eq(&this, other &str) bool {
+            length := this.len()
+            if length != other.len() {
+                return false
+            }
+            left := Ptr<u8>.(this)
+            right := Ptr<u8>.(other)
+            mut index := 0uint
+            for index < length {
+                if unsafe { left.add(index).read() != right.add(index).read() } {
+                    return false
+                }
+                index += 1
+            }
+            true
+        }
+    }
+}
+
+DynArray<T>::impl PartialEq where T: PartialEq {
+    eq(&this, other &[dyn]T) bool {
+        length := this.len()
+        if length != other.len() {
+            return false
+        }
+        mut index := 0uint
+        for index < length {
+            if this[index] != other[index] {
+                return false
+            }
+            index += 1
+        }
+        true
+    }
+}
+
+Option<T>::impl PartialEq where T: PartialEq {
+    eq(&this, other &?T) bool => match this {
+        .Some(left) => match other {
+            .Some(right) => left.eq(right),
+            .None => false,
+        },
+        .None => match other {
+            .Some(_) => false,
+            .None => true,
+        },
+    }
+}
+Option<T>::impl Eq where T: Eq {}

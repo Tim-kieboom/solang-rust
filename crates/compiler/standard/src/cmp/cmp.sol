@@ -8,6 +8,7 @@ pub enum Ordering(
 )
 
 /// `==` and `!=` (GRAMMAR 5.15): both sides are taken by reference; `ne` defaults to `!eq`.
+#[lang(PartialEq)]
 #[implicit]
 pub trait PartialEq<Right = This> {
     #[operator("==")]

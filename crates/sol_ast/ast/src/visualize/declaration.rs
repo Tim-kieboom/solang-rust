@@ -329,6 +329,11 @@ impl Visualize<Visualizer<'_>> for ImplDeclaration {
             v.write(")");
         }
 
+        for (position, parameter) in self.head_bounds.iter().enumerate() {
+            v.write(if position == 0 { " where " } else { ", " });
+            parameter.visualize(v);
+        }
+
         if self.associated_types.is_empty() && self.members.is_empty() {
             v.write(" {}");
             return;
