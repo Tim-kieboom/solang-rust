@@ -424,3 +424,12 @@ fn the_list_of_variants_is_not_built_yet() {
         &[TypeFaultTag::NotYetSupported],
     );
 }
+
+/// `&T` has the `Display` and the `Debug` of `T`, and no other trait of it (GRAMMAR 5.1).
+#[test]
+fn a_reference_has_no_partial_eq() {
+    assert_faults(
+        "same<T: PartialEq>(a T, b T) {}\nf() {\n    x := 1\n    same(&x, &x)\n}",
+        &[TypeFaultTag::BoundNotMet],
+    );
+}

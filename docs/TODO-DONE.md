@@ -4,8 +4,12 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### Generated `PartialEq` and `Debug` of enums
+- 2026-12-28 Written in MIR by monomorphization, since reflection does not reach a payload; `&T` no longer has `PartialEq`
+  (O163). This commit.
+
 ### Comparing and debugging text, arrays and options
-- 2026-12-28 `PartialEq` and `Debug` of `str`, `[dyn]T` and `?T`, and of a `&T` whose `T` has them; `where` of an impl bounds
+- 2026-12-28 `PartialEq` and `Debug` of `str`, `[dyn]T` and `?T`, and `Debug` of a `&T` whose `T` has it; `where` of an impl bounds
   a parameter of the head; a `distinct` parameter of a view method borrows nothing of the view. This commit.
 
 ### Enums with a table of values

@@ -408,18 +408,12 @@ where
         if Some(r#trait) == self.language.auto_copy && self.copies_by_itself(r#type) {
             return true;
         }
-        // `println` takes a reference as it takes the value (docs/PRELUDE.md 4), and comparing and debugging
-        // one is doing so with what it refers to
+        // `&T` has the `Display` and the `Debug` of `T`, and no other trait of it (GRAMMAR 5.1)
         if let Type::Reference {
             mutable: ast::Mutable::Immut,
             inner,
         } = *self.thir.types().get(r#type)
-            && [
-                self.language.display,
-                self.language.debug,
-                self.language.partial_eq,
-            ]
-            .contains(&Some(r#trait))
+            && [self.language.display, self.language.debug].contains(&Some(r#trait))
             && self.satisfies(inner, r#trait)
         {
             return true;

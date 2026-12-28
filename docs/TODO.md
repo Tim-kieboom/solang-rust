@@ -92,7 +92,7 @@ Implicit impls (GRAMMAR 5.14) are slice 4, so a type here writes `impl PartialEq
   `Tag<E>`, a constant expression as a value (only literals so far), enums `as` an integer and `#[repr]`,
   `shared` and view enums, bounds on the parameters of an enum, names bound in an or-pattern, a
   cast of the payload in `?`, an enum as a `const`.)
-- [ ] What is left of `PartialEq` and `Debug`: the generated ones of an enum; `Eq` and `Hash` of `str` and `[dyn]T` (the empty
+- [ ] What is left of `PartialEq` and `Debug`: `Debug` of `&mut T` (O163); `Eq` and `Hash` of `str` and `[dyn]T` (the empty
   impl is strict, and `[]u8` and `PtrMut` have no `Eq`); `Debug` of `char` and the floats; `[]T` and `[N]T`; bounds written in a
   type head (`Option<T: PartialEq>::`) or as `::where`; the MIR builder drops a body of `std` that it cannot lower without a word,
   which shows as `NoBody` when it runs.

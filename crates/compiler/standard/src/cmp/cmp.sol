@@ -19,8 +19,10 @@ pub trait PartialEq<Right = This> {
                     if get(this, field) != get(other, field) { return false }
                 }
                 return true
-            }
-            _ => constPanic("only a struct has a generated `eq`: write it")
+            },
+            // the compiler writes it: reflection does not reach a payload
+            .Enum(_) => unreachable(),
+            _ => constPanic("only a struct or an enum has a generated `eq`: write it")
         }
     }
 

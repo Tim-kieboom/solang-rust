@@ -17,7 +17,7 @@ use vocab::{Ident, InternalType, Literal};
 use crate::Builder;
 
 /// What a value is made of.
-enum Parts {
+pub(crate) enum Parts {
     Struct(Vec<TypeId>),
     Enum(Vec<Vec<TypeId>>),
     Distinct(TypeId),
@@ -455,7 +455,7 @@ impl Builder<'_> {
             .any(|part| self.needs_drop(index, part, seen))
     }
 
-    fn parts_of(&mut self, index: usize, r#type: TypeId) -> Parts {
+    pub(crate) fn parts_of(&mut self, index: usize, r#type: TypeId) -> Parts {
         let Type::Named { def, arguments } = self.program.types.get(r#type) else {
             return Parts::None;
         };

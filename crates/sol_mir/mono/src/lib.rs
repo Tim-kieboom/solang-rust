@@ -3,6 +3,7 @@
 //! table, since an instance of a generic of `std` may name a type of the user (pipeline plan, "Monomorphization
 //! before the interpreter").
 
+mod derived;
 mod drops;
 mod fault;
 
@@ -171,6 +172,11 @@ pub struct Standard {
     pub fixed_array: Option<DefId>,
     /// the traits whose methods a `&T` takes from `T`
     pub reference_traits: Vec<DefId>,
+    /// `PartialEq` and `Debug`, whose methods of an enum are written here
+    pub partial_eq: Option<DefId>,
+    pub debug: Option<DefId>,
+    /// the function that writes a text into a `Formatter`
+    pub write_text: Option<DefId>,
 }
 
 /// The program that runs `entry`, a function without parameters of types. `crates` says where the definitions
@@ -187,6 +193,9 @@ pub fn monomorphize(
         drop_trait,
         fixed_array,
         reference_traits,
+        partial_eq,
+        debug,
+        write_text,
     } = standard;
     let mut types = TypeTable::new();
     types.set_dyn_array(
@@ -200,6 +209,9 @@ pub fn monomorphize(
         drop_trait,
         fixed_array,
         reference_traits,
+        partial_eq,
+        debug,
+        write_text,
         program: Program {
             missing: Vec::new(),
             entry: entry.clone(),
@@ -252,6 +264,9 @@ struct Builder<'a> {
     drop_trait: Option<DefId>,
     fixed_array: Option<DefId>,
     reference_traits: Vec<DefId>,
+    partial_eq: Option<DefId>,
+    debug: Option<DefId>,
+    write_text: Option<DefId>,
     program: Program,
     instances: Vec<Instance>,
     functions: HashSet<FunctionRef>,
@@ -357,8 +372,11 @@ impl<'a> Builder<'a> {
             self.program.bodies.insert(function, body);
             return;
         }
-        // before the default body of the trait, which is not one of a reference
-        if let Some(body) = self.through_reference(index, &function) {
+        // before the default body of the trait, which is not one of a reference or of an enum
+        if let Some(body) = self
+            .through_reference(index, &function)
+            .or_else(|| self.derived(index, &function))
+        {
             self.finish(index, function, body);
             return;
         }

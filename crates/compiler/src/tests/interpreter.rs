@@ -1085,3 +1085,31 @@ fn text_arrays_and_options_have_a_debug() {
         "\"a\\\"b\\\\c\\nd\"\n[1, 2]\n[]\nSome(\"é\")\nNone\n",
     );
 }
+
+#[test]
+fn an_enum_is_compared_by_its_variant_and_payload() {
+    returns(
+        "enum Token (Plus, Minus, Number(int), Span(start int, end int))\n\
+         same(a Token, b Token) int => if a == b { 1 } else { 0 }\n\
+         f() int => same(.Plus, .Plus) + same(.Plus, .Minus) * 10 + same(.Number(1), .Number(1)) * 100 + same(.Number(1), .Number(2)) * 1000 + same(.Span(start: 1, end: 2), .Span(start: 1, end: 2)) * 10000 + same(.Span(start: 1, end: 2), .Span(start: 1, end: 3)) * 100000 + same(.Number(1), .Plus) * 1000000",
+        Value::Int(10101),
+    );
+    returns(
+        "enum Tree<T> (Leaf, Node(T, T))\n\
+         same<T: PartialEq>(a T, b T) int => if a != b { 0 } else { 1 }\n\
+         node() Tree<int> => .Node(1, 2)\n\
+         leaf() Tree<int> => .Leaf\n\
+         f() int => same(node(), node()) * 10 + same(leaf(), node())",
+        Value::Int(10),
+    );
+}
+
+#[test]
+fn an_enum_has_a_debug() {
+    prints(
+        "enum Token (Plus, Number(int), Span(start int, end int), Text(&'static str, ?Kind))\n\
+         enum Kind (A, B)\n\
+         pub main() {\n    plus := Token.Plus\n    println(f\"{plus:?}\")\n    number := Token.Number(7)\n    println(f\"{number:?}\")\n    span := Token.Span(start: 1, end: 2)\n    println(f\"{span:?}\")\n    text := Token.Text(\"a\", Some(Kind.B))\n    println(f\"{text:?}\")\n}",
+        "Plus\nNumber(7)\nSpan(start: 1, end: 2)\nText(\"a\", Some(B))\n",
+    );
+}

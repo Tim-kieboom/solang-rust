@@ -59,6 +59,10 @@ pub(crate) formatDebug<T: Debug + ?Sized>(out &mut StringBuilder, value &T) {
     }
 }
 
+/// What the compiler writes the generated `debug` of an enum with.
+#[lang(writeText)]
+pub(crate) writeText(f &mut Formatter&, text &str) Res<none, FmtError> => f.write(text)
+
 #[lang(formatDone)]
 pub(crate) formatDone(out StringBuilder) str => str.(out)
 
@@ -80,8 +84,10 @@ pub trait Debug {
                     get(this, field).debug(f)?
                 }
                 return f.write(")")
-            }
-            _ => constPanic("only a struct has a generated `debug`: write it")
+            },
+            // the compiler writes it: reflection does not reach a payload
+            .Enum(_) => unreachable(),
+            _ => constPanic("only a struct or an enum has a generated `debug`: write it")
         }
     }
 }

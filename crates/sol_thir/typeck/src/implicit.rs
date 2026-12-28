@@ -94,7 +94,8 @@ where
         if !self.of_standard(r#trait) {
             return false;
         }
-        // a body is generated only for a struct so far, and `.copy` of anything else needs none
+        // a body is generated for a struct, and `eq` and `debug` for an enum too; `.copy` of anything else needs
+        // none
         let has_methods = !declaration.methods.is_empty();
         let (def, arguments) = match self.thir.types().get(r#type) {
             Type::Named { def, arguments } => (*def, arguments.to_vec()),
@@ -144,7 +145,9 @@ where
             let skipped = children
                 .iter()
                 .any(|child| lists(child.attributes, SKIP, &name));
-            if kind != "struct" || replaced || skipped {
+            let generated =
+                Some(r#trait) == self.language.debug || Some(r#trait) == self.language.partial_eq;
+            if !(kind == "struct" || kind == "enum" && generated) || replaced || skipped {
                 return false;
             }
         }

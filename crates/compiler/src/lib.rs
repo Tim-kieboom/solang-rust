@@ -647,7 +647,10 @@ impl Compiler {
             pointers: self.pointer_types(),
             drop_trait: self.drop_trait(),
             fixed_array: self.fixed_array_struct(),
-            reference_traits: [Lang::Display, Lang::Debug, Lang::PartialEq]
+            partial_eq: self.lang.get(Lang::PartialEq),
+            debug: self.lang.get(Lang::Debug),
+            write_text: self.lang.get(Lang::WriteText),
+            reference_traits: [Lang::Display, Lang::Debug]
                 .into_iter()
                 .filter_map(|lang| self.lang.get(lang))
                 .collect(),
