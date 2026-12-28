@@ -9,7 +9,7 @@ use inkwell::basic_block::BasicBlock;
 use inkwell::builder::Builder;
 use inkwell::types::{BasicMetadataTypeEnum, IntType};
 use inkwell::values::{
-    BasicMetadataValueEnum, CallSiteValue, FunctionValue, IntValue, PointerValue,
+    BasicMetadataValueEnum, BasicValueEnum, CallSiteValue, FunctionValue, IntValue, PointerValue,
 };
 use mir::{
     AssertKind, BlockId, Body, Constant, ConstantKind, FunctionRef, LocalId, Operand, Place,
@@ -20,6 +20,7 @@ use utils::collections::vec_map::VecMapIndex;
 use vocab::{InternalType, Literal, NumberValue, StringKind};
 
 use crate::operator::{Number, number};
+use crate::passing::{Passed, Signature};
 use crate::{CodegenError, Unit};
 
 /// Writes the body of `function`, which is declared already.
@@ -31,15 +32,17 @@ pub(crate) fn define(unit: &mut Unit<'_, '_>, function: &FunctionRef) -> Result<
     let start = unit.context.append_basic_block(value, "locals");
     let allocas = unit.context.create_builder();
     allocas.position_at_end(start);
+    let signature = unit.signature_of(body)?;
     let mut writer = Writer {
         unit,
         body,
+        result: signature.result,
         function: value,
         allocas,
         locals: HashMap::new(),
         blocks: HashMap::new(),
     };
-    writer.locals()?;
+    writer.locals(&signature.parameters)?;
     writer.blocks()?;
     // the locals are all made by now, those of the calls too
     let first = body.blocks().next();
@@ -62,6 +65,8 @@ fn local_name(body: &Body, id: LocalId) -> String {
 struct Writer<'u, 'c, 'p> {
     unit: &'u mut Unit<'c, 'p>,
     body: &'p Body,
+    /// how the function returns its result
+    result: Passed<'c>,
     function: FunctionValue<'c>,
     /// writes into the first block, which runs once: an `alloca` in a loop would grow the stack
     allocas: Builder<'c>,
@@ -94,13 +99,30 @@ impl<'c> Writer<'_, 'c, '_> {
         self.memory(layout.size, layout.align, name)
     }
 
-    /// The return value and the parameters are where the caller says; the other locals are made here.
-    fn locals(&mut self) -> Result<(), CodegenError> {
+    /// What stays in memory is where the caller says; the other locals are made here, and the parameters that
+    /// come as themselves written to theirs.
+    fn locals(&mut self, parameters: &[Passed<'c>]) -> Result<(), CodegenError> {
         let body = self.body;
-        let given = std::iter::once(body.return_local()).chain(body.parameters().iter().copied());
-        for (local, argument) in given.zip(self.function.get_param_iter()) {
-            argument.set_name(&local_name(body, local));
-            self.locals.insert(local, argument.into_pointer_value());
+        let mut arguments = self.function.get_param_iter();
+        if matches!(self.result, Passed::Memory) {
+            self.given_in_memory(body.return_local(), arguments.next())?;
+        }
+        for (&local, passed) in body.parameters().iter().zip(parameters) {
+            let Passed::Direct(parts) = passed else {
+                self.given_in_memory(local, arguments.next())?;
+                continue;
+            };
+            let name = local_name(body, local);
+            let values: Vec<_> = arguments.by_ref().take(parts.len()).collect();
+            for (index, value) in values.iter().enumerate() {
+                match values.len() {
+                    1 => value.set_name(&name),
+                    _ => value.set_name(&format!("{name}.{index}")),
+                }
+            }
+            let memory = self.memory_of(body.local(local).r#type, &format!("{name}.addr"))?;
+            self.unit.store(&self.allocas, memory, parts, &values)?;
+            self.locals.insert(local, memory);
         }
         for (id, local) in body.locals() {
             if !self.locals.contains_key(&id) {
@@ -108,6 +130,22 @@ impl<'c> Writer<'_, 'c, '_> {
                 self.locals.insert(id, memory);
             }
         }
+        Ok(())
+    }
+
+    /// `local` is where `argument` says.
+    fn given_in_memory(
+        &mut self,
+        local: LocalId,
+        argument: Option<BasicValueEnum<'c>>,
+    ) -> Result<(), CodegenError> {
+        let Some(BasicValueEnum::PointerValue(memory)) = argument else {
+            return Err(CodegenError::NotSupported(
+                "a parameter without an argument",
+            ));
+        };
+        memory.set_name(&local_name(self.body, local));
+        self.locals.insert(local, memory);
         Ok(())
     }
 
@@ -179,11 +217,7 @@ impl<'c> Writer<'_, 'c, '_> {
     }
 
     fn layout(&self, r#type: TypeId) -> Result<&layout::Layout, CodegenError> {
-        self.unit
-            .program
-            .layouts
-            .of(r#type)
-            .ok_or(CodegenError::NotSupported("a type without a layout"))
+        self.unit.layout(r#type)
     }
 
     fn type_of(&self, r#type: TypeId) -> &Type {
@@ -593,10 +627,11 @@ impl<'c> Writer<'_, 'c, '_> {
 
     /// Returns from the function, which says whether that is for a panic.
     fn leave(&mut self, panicking: bool) -> Result<(), CodegenError> {
-        let bool = self.unit.context.bool_type();
-        let panicking = bool.const_int(u64::from(panicking), false);
-        self.unit.builder.build_return(Some(&panicking))?;
-        Ok(())
+        let result = self
+            .locals
+            .get(&self.body.return_local())
+            .ok_or(CodegenError::NotSupported("a function without a result"))?;
+        self.unit.leave(&self.result, *result, panicking)
     }
 
     /// Goes where a panic goes from here.
@@ -613,10 +648,7 @@ impl<'c> Writer<'_, 'c, '_> {
 
     /// Goes to `unwind` when the function of sol that was called is left for a panic, and goes on otherwise.
     fn check(&mut self, call: CallSiteValue<'c>, unwind: Unwind) -> Result<(), CodegenError> {
-        let left = call
-            .try_as_basic_value()
-            .basic()
-            .ok_or(CodegenError::NotSupported("a call without a result"))?;
+        let left = self.unit.left(call)?;
         let panicked = self
             .unit
             .context
@@ -627,7 +659,7 @@ impl<'c> Writer<'_, 'c, '_> {
             .append_basic_block(self.function, "returned");
         self.unit
             .builder
-            .build_conditional_branch(left.into_int_value(), panicked, returned)?;
+            .build_conditional_branch(left, panicked, returned)?;
         self.unit.builder.position_at_end(panicked);
         self.unwind(unwind)?;
         self.unit.builder.position_at_end(returned);
@@ -676,24 +708,66 @@ impl<'c> Writer<'_, 'c, '_> {
             return Ok(());
         }
         let callee = self.unit.function(function)?;
-        // the callee writes its result and its parameters, so each gets memory of its own
-        let returned = self.memory_of(result, "result")?;
-        let mut values: Vec<BasicMetadataValueEnum> = vec![returned.into()];
+        let mut types = Vec::new();
         for argument in arguments {
-            values.push(self.argument(argument)?.into());
+            types.push(self.operand_type(argument)?);
+        }
+        let signature = self.unit.signature(types, result)?;
+        let (mut values, returned) = self.returned(&signature, result)?;
+        for (argument, passed) in arguments.iter().zip(&signature.parameters) {
+            values.extend(self.argument(argument, passed)?);
         }
         let call = self.unit.builder.build_call(callee, &values, "")?;
         self.check(call, unwind)?;
-        self.copy(into, returned, size)
+        self.finish_call(call, &signature, returned, into, size)
     }
 
-    /// A copy of `argument` for the function that is called, which may write its parameters.
-    fn argument(&mut self, argument: &Operand) -> Result<PointerValue<'c>, CodegenError> {
+    /// The first arguments of a call, and the memory they give its result, which is not where the result is
+    /// wanted: the function may still read that.
+    fn returned(
+        &mut self,
+        signature: &Signature<'c>,
+        result: TypeId,
+    ) -> Result<(Vec<BasicMetadataValueEnum<'c>>, Option<PointerValue<'c>>), CodegenError> {
+        Ok(match signature.result {
+            Passed::Direct(_) => (Vec::new(), None),
+            Passed::Memory => {
+                let memory = self.memory_of(result, "result")?;
+                (vec![memory.into()], Some(memory))
+            }
+        })
+    }
+
+    /// Writes the result of `call`, of `size` bytes, to `into`; `returned` is the memory it has, if any.
+    fn finish_call(
+        &mut self,
+        call: CallSiteValue<'c>,
+        signature: &Signature<'c>,
+        returned: Option<PointerValue<'c>>,
+        into: PointerValue<'c>,
+        size: u64,
+    ) -> Result<(), CodegenError> {
+        match returned {
+            Some(returned) => self.copy(into, returned, size),
+            None => self.unit.keep(call, &signature.result, into),
+        }
+    }
+
+    /// `argument` as the function that is called gets it. That one may write its parameters, so what stays in
+    /// memory is copied.
+    fn argument(
+        &mut self,
+        argument: &Operand,
+        passed: &Passed<'c>,
+    ) -> Result<Vec<BasicMetadataValueEnum<'c>>, CodegenError> {
+        let from = self.address(argument)?;
+        if matches!(passed, Passed::Direct(_)) {
+            return self.unit.given(from, passed);
+        }
         let r#type = self.operand_type(argument)?;
         let size = self.layout(r#type)?.size;
         let copy = self.memory_of(r#type, "argument")?;
-        let from = self.address(argument)?;
         self.copy(copy, from, size)?;
-        Ok(copy)
+        self.unit.given(copy, passed)
     }
 }

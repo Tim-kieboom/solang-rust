@@ -1,11 +1,12 @@
 //! Trait objects: making one, and calling a method through its table.
 
-use inkwell::values::{BasicMetadataValueEnum, PointerValue};
+use inkwell::values::PointerValue;
 use mir::{FunctionRef, Operand, Unwind};
 use thir::{Type, TypeId};
 
 use super::Writer;
 use crate::CodegenError;
+use crate::passing::Passed;
 
 impl<'c> Writer<'_, 'c, '_> {
     /// `into` = `operand`, a reference to a `from`, as the object of the type `r#type`.
@@ -48,32 +49,39 @@ impl<'c> Writer<'_, 'c, '_> {
             return Err(CodegenError::NotSupported("a method of no object"));
         };
         let pointer = self.unit.pointer();
-        let returned = self.memory_of(result, "result")?;
-        let this = self.memory(8, 8, "this")?;
         let from = self.address(object)?;
-        self.copy(this, from, 8)?;
+        let this = self.unit.builder.build_load(pointer, from, "this")?;
         let second = self.offset(from, 8)?;
         let table = self.unit.builder.build_load(pointer, second, "")?;
 
-        let mut values: Vec<BasicMetadataValueEnum> = vec![returned.into(), this.into()];
+        // the method has a reference to its value where the call has one to the object
+        let mut types = Vec::new();
         for argument in others {
-            values.push(self.argument(argument)?.into());
+            types.push(self.operand_type(argument)?);
         }
+        let mut signature = self.unit.signature(types, result)?;
+        let (mut values, returned) = self.returned(&signature, result)?;
+        values.push(this.into());
+        for (argument, passed) in others.iter().zip(&signature.parameters) {
+            values.extend(self.argument(argument, passed)?);
+        }
+        signature
+            .parameters
+            .insert(0, Passed::pointer(self.unit.pointer()));
 
         self.unit.called.insert(function.function);
         let slot = self.unit.slot(function.function)?;
         let entry = self.offset(table.into_pointer_value(), u64::from(slot) * 8)?;
         let method = self.unit.builder.build_load(pointer, entry, "")?;
-        let parameters = vec![pointer.into(); values.len()];
-        let signature = self.unit.context.bool_type().fn_type(&parameters, false);
+        let r#type = self.unit.function_type(&signature);
         let call = self.unit.builder.build_indirect_call(
-            signature,
+            r#type,
             method.into_pointer_value(),
             &values,
             "",
         )?;
         self.check(call, unwind)?;
         let size = self.layout(result)?.size;
-        self.copy(into, returned, size)
+        self.finish_call(call, &signature, returned, into, size)
     }
 }

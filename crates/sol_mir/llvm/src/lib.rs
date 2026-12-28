@@ -1,9 +1,10 @@
 //! The LLVM backend: an object file from concrete MIR and the shared layouts (pipeline plan, slice 5).
 //!
 //! Every local is memory of the size and alignment of its layout, as in the interpreter, so a value has the same
-//! bytes in both. A function of sol takes where its result goes and where each argument is; the arguments are
-//! its own copies. It returns whether it is left for a panic: the caller then goes to its cleanup, which drops
-//! what is live, and returns the same, up to `main` (GRAMMAR 5.30). A panic while that goes on aborts.
+//! bytes in both. A function of sol takes and returns small values as themselves and larger ones by where they
+//! are, as `passing` says; the arguments are its own copies. It also returns whether it is left for a panic: the
+//! caller then goes to its cleanup, which drops what is live, and returns the same, up to `main` (GRAMMAR 5.30).
+//! A panic while that goes on aborts.
 //!
 //! All of it is behind the `backend` feature, so that the workspace builds without LLVM.
 
@@ -13,6 +14,7 @@ mod function;
 mod names;
 mod objects;
 mod operator;
+mod passing;
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::Path;
@@ -28,11 +30,13 @@ use inkwell::targets::{CodeModel, FileType, InitializationConfig, RelocMode, Tar
 use inkwell::types::{BasicMetadataTypeEnum, IntType};
 use inkwell::values::{BasicMetadataValueEnum, FunctionValue, GlobalValue, PointerValue};
 use inkwell::{AddressSpace, IntPredicate, OptimizationLevel};
-use layout::CrateLayouts;
-use mir::FunctionRef;
+use layout::{CrateLayouts, Layout};
+use mir::{Body, FunctionRef};
 use resolve::Crates;
 use thir::{Shape, Shapes, Type, TypeId};
 use vocab::{InternalType, PointerWidth, Target};
+
+use passing::{Passed, Signature};
 
 /// What is compiled: a monomorphized program.
 #[derive(Debug, Clone, Copy)]
@@ -227,8 +231,7 @@ impl<'c> Unit<'c, '_> {
             .program
             .body(function)
             .ok_or(CodegenError::NotSupported("a function without a body"))?;
-        let parameters = vec![self.pointer().into(); body.parameters().len() + 1];
-        let r#type = self.context.bool_type().fn_type(&parameters, false);
+        let r#type = self.function_type(&self.signature_of(body)?);
         let Program {
             program, crates, ..
         } = self.program;
@@ -239,6 +242,21 @@ impl<'c> Unit<'c, '_> {
         self.functions.insert(function.clone(), value);
         self.pending.push_back(function.clone());
         Ok(value)
+    }
+
+    pub(crate) fn signature_of(&self, body: &Body) -> Result<Signature<'c>, CodegenError> {
+        let parameters = body.parameters().iter();
+        self.signature(
+            parameters.map(|local| body.local(*local).r#type),
+            body.local(body.return_local()).r#type,
+        )
+    }
+
+    fn layout(&self, r#type: TypeId) -> Result<&Layout, CodegenError> {
+        self.program
+            .layouts
+            .of(r#type)
+            .ok_or(CodegenError::NotSupported("a type without a layout"))
     }
 
     /// C's `main`, which runs the entry of the program. It ends with status 1 when that returns an `Err`,
@@ -254,12 +272,8 @@ impl<'c> Unit<'c, '_> {
             .body(program.entry())
             .map(|body| body.local(body.return_local()).r#type)
             .ok_or(CodegenError::NotSupported("a `main` without a body"))?;
-        let returned = self
-            .program
-            .layouts
-            .of(returned_type)
-            .ok_or(CodegenError::NotSupported("a `main` without a layout"))?;
-        let (size, align) = (returned.size, returned.align);
+        let layout = self.layout(returned_type)?;
+        let (size, align) = (layout.size, layout.align);
 
         let i32 = self.context.i32_type();
         let main = self
@@ -277,7 +291,8 @@ impl<'c> Unit<'c, '_> {
                 .map_err(|error| CodegenError::Llvm(error.to_string()))?;
         }
         let panicked = self.context.append_basic_block(main, "panicked");
-        self.call_from_main(entry, &[result.into()], panicked)?;
+        let returned = self.passed(returned_type)?;
+        self.call_from_main(entry, &[], (&returned, result), panicked)?;
         if self.program.show_result {
             self.show_result(result, returned_type, u64::from(size))?;
         }
@@ -286,8 +301,14 @@ impl<'c> Unit<'c, '_> {
                 // whether the result was an `Err`, a `bool`
                 let i8 = self.context.i8_type();
                 let failed = self.builder.build_alloca(i8, "failed")?;
-                let arguments = [failed.into(), result.into()];
-                self.call_from_main(report, &arguments, panicked)?;
+                let flag = program
+                    .report()
+                    .and_then(|report| program.body(report))
+                    .map(|body| body.local(body.return_local()).r#type)
+                    .ok_or(CodegenError::NotSupported("a report without a body"))?;
+                let flag = self.passed(flag)?;
+                let arguments = self.given(result, &returned)?;
+                self.call_from_main(report, &arguments, (&flag, failed), panicked)?;
                 let failed = self.builder.build_load(i8, failed, "")?;
                 self.builder
                     .build_int_z_extend(failed.into_int_value(), i32, "")?
@@ -361,26 +382,30 @@ impl<'c> Unit<'c, '_> {
         Ok(())
     }
 
-    /// Calls a function of sol in C's `main`, which goes to `panicked` when it is left for a panic.
+    /// Calls a function of sol in C's `main`, which goes to `panicked` when it is left for a panic. The result
+    /// is of the given kind and goes to the given place.
     fn call_from_main(
         &mut self,
         function: FunctionValue<'c>,
         arguments: &[BasicMetadataValueEnum<'c>],
+        (result, into): (&Passed<'c>, PointerValue<'c>),
         panicked: BasicBlock<'c>,
     ) -> Result<(), CodegenError> {
-        let left = self.builder.build_call(function, arguments, "")?;
-        let left = left
-            .try_as_basic_value()
-            .basic()
-            .ok_or(CodegenError::NotSupported("a call without a result"))?;
+        let mut values = match result {
+            Passed::Memory => vec![into.into()],
+            Passed::Direct(_) => Vec::new(),
+        };
+        values.extend(arguments);
+        let call = self.builder.build_call(function, &values, "")?;
+        let left = self.left(call)?;
         let main = panicked
             .get_parent()
             .ok_or(CodegenError::NotSupported("a block without a function"))?;
         let next = self.context.append_basic_block(main, "returned");
         self.builder
-            .build_conditional_branch(left.into_int_value(), panicked, next)?;
+            .build_conditional_branch(left, panicked, next)?;
         self.builder.position_at_end(next);
-        Ok(())
+        self.keep(call, result, into)
     }
 
     /// A function of C, declared the first time it is used.

@@ -701,6 +701,11 @@ fn a_panic_in_a_drop_while_unwinding_aborts() {
 #[track_caller]
 fn code_of(source: &str, optimization: Optimization) -> String {
     let (compiler, krate) = compiled(source);
+    assert!(
+        compiler.faults().is_empty(),
+        "{:?}\n{source}",
+        compiler.faults()
+    );
     compiler
         .llvm_code(krate, optimization)
         .expect("a `main`")
@@ -743,10 +748,10 @@ fn the_llvm_code_has_the_names_of_the_program() {
             "define internal i1 @sol.main(",
             r#"define internal i1 @"sol.println<&str>"("#,
             r#"define internal i1 @"sol.emit<&str>"("#,
-            "define internal i1 @sol.Formatter.make(",
-            "define internal i1 @sol.Formatter.write(",
-            "define internal i1 @sol.str.Display.fmt(",
-            "define internal i1 @sol.Console.Sink.write(",
+            "define internal { i1, ptr, ptr } @sol.Formatter.make(",
+            "define internal { i1, i8 } @sol.Formatter.write(",
+            "define internal { i1, i8 } @sol.str.Display.fmt(",
+            "define internal { i1, i8 } @sol.Console.Sink.write(",
             "@text.hello_world =",
             "@text.newline =",
             "@vtable.Console.Sink =",
@@ -795,4 +800,52 @@ fn optimized_code_calls_only_what_is_left_to_do() {
     assert!(!code.contains("alloca"), "{code}");
     assert!(!code.contains("@sol."), "{code}");
     assert_eq!(code.matches("call i64 @write").count(), 2, "{code}");
+}
+
+#[test]
+fn small_values_are_passed_and_returned_directly() {
+    let code = code_of(
+        "struct Pair(a int, b u8)\nstruct Three(a int, b int, c int)\nstruct Holder&(text &str)\nadd(a int, b u8) int => a + int.(b)\npair(p Pair) Pair => p\nthree(t Three) Three => t\nfirst(h Holder&) int => 1\nnothing(a none) {}\npub main() {\n    println(add(1, 2u8))\n    println(pair(Pair(a: 1, b: 2u8)).a)\n    println(three(Three(a: 1, b: 2, c: 3)).c)\n    println(first(Holder(text: \"held\")))\n    println(\"text\")\n}",
+        Optimization::None,
+    );
+    defines(
+        &code,
+        &[
+            "define internal { i1, i64 } @sol.add(i64 %a, i8 %b)",
+            "define internal { i1, i64, i64 } @sol.pair(i64 %p.0, i64 %p.1)",
+            "define internal { i1, i64 } @sol.first(ptr %h.0, i64 %h.1)",
+            // more than two words stay in memory
+            "define internal i1 @sol.three(ptr %_0, ptr %t)",
+            r#"define internal i1 @"sol.println<&str>"(ptr %value.0, i64 %value.1)"#,
+            "define internal i1 @sol.main()",
+        ],
+    );
+}
+
+#[test]
+fn values_of_every_size_arrive_whole() {
+    let (mut items, mut main, mut expected) = (String::new(), String::new(), String::new());
+    for bytes in [1, 2, 3, 4, 5, 7, 8, 9, 12, 15, 16, 17, 24] {
+        let list = |part: &dyn Fn(usize) -> String| (0..bytes).map(part).collect::<Vec<_>>();
+        let fields = list(&|at| format!("f{at} u8")).join(", ");
+        let values = list(&|at| format!("f{at}: {}u8", at * 7 + 1)).join(", ");
+        items += &format!(
+            "struct Bytes{bytes}({fields})\npass{bytes}(before int, value Bytes{bytes}, after int) Bytes{bytes} {{\n    println(before + after)\n    value\n}}\n"
+        );
+        main += &format!("    same{bytes} := pass{bytes}(1, Bytes{bytes}({values}), {bytes})\n");
+        main += &list(&|at| format!("    println(same{bytes}.f{at})\n")).concat();
+        expected += &format!("{}\n", bytes + 1);
+        expected += &list(&|at| format!("{}\n", at * 7 + 1)).concat();
+    }
+    both_end(&format!("{items}pub main() {{\n{main}}}"), &expected, "", 0);
+}
+
+#[test]
+fn small_values_go_through_an_object() {
+    both_end(
+        "struct Pair(a int, b u8)\nstruct Three(a int, b int, c int)\ntrait Shape {\n    pair(&this, by Pair, text &str) Pair\n    three(&this, by Three) Three\n    small(&this, by u8) ?int\n}\nstruct Square(side int)\nSquare::impl Shape {\n    pair(&this, by Pair, text &str) Pair {\n        println(text)\n        Pair(a: this.side * by.a, b: by.b)\n    }\n    three(&this, by Three) Three => Three(a: by.c, b: this.side, c: by.a)\n    small(&this, by u8) ?int => Some(this.side + int.(by))\n}\nuse(shape &dyn Shape) {\n    pair := shape.pair(Pair(a: 5, b: 7u8), \"through\")\n    println(pair.a)\n    println(pair.b)\n    three := shape.three(Three(a: 1, b: 2, c: 3))\n    println(three.a)\n    println(three.b)\n    println(three.c)\n    match shape.small(4u8) {\n        Some(x) => println(x)\n        None => println(\"none\")\n    }\n}\npub main() {\n    use(&Square(side: 3))\n}",
+        "through\n15\n7\n3\n3\n1\n7\n",
+        "",
+        0,
+    );
 }
