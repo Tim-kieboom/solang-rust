@@ -238,6 +238,21 @@ err  import crate.a.*.b       // `*` ends the path
 
 Semantics (resolver, not parser): a segment followed by `.` is a package; the last segment is an item.
 
+**One block for several imports.** Two or more imports in a row are the warning `SeparateImports`, one for the whole run, whose fix writes them as one `import ( .. )`.
+A run is imports of the same visibility with at most blank lines between them; an `import ( .. )` in it counts as one import. A comment, an attribute or another item
+ends the run, so imports can be kept apart on purpose. The fix is safe (7.1): the meaning stays the same. It is a matter of style, so it stays a warning at every strictness level (12.3).
+
+```
+ok   import crate.ptr.Ptr                   // SeparateImports (warning): write one block
+     import crate.collections.DynArray
+ok   import (                               // no warning
+         crate.ptr.Ptr
+         crate.collections.DynArray
+     )
+ok   import crate.ptr.Ptr                   // no warning: the visibility differs
+     pub import .visualize
+```
+
 **Re-exports may widen visibility.** A `pub` or `pub(crate)` import creates a new path to the item, and that path has the **visibility of the import**, not of the item:
 `pub import .detail.{Parser}` in package `parser` makes `lib.parser.Parser` public even when `Parser` is declared `pub(crate)` in `parser/detail`. The original path keeps the item's own
 visibility, so `extern.lib.parser.detail.Parser` stays `PrivateItem` for other crates. Rules:
@@ -2712,6 +2727,7 @@ The rules are Rust's: a value has one owner, a borrow ends at its last use (not 
 | `ComputedTypeInSignature` | a type computed by `const` code outside a body (5.13) |
 | `JumpInDefault` | `return`, `break`, `continue` or `?` in a parameter default (5.38) |
 | `OrPatternMismatch` | alternatives of an or-pattern that do not bind the same names, types and `mut` (5.6) |
+| `SeparateImports` | (warning) several imports in a row that could be one `import ( .. )` (2.1) |
 | `UnknownItem`, `PrivateItem` | a field or method that does not exist; one that may not be seen from here |
 | `TypeCycle` | an alias that names itself (2.10) |
 
@@ -3041,10 +3057,11 @@ Early questions (all decided):
 - **O166** *Constants (2.3, 2.5, 3, 5.15):* an untyped integer constant is an `int` and does not adapt to its use; Go's untyped constants were rejected because `N` would have no type of its own. An array length is any `uint` constant expression. A method block may declare constants. `PatternInConst`; `ConstDivideByZero` and `ConstOverflow` instead of `ConstPanic` for divisions.
 - **O167** *Calls and defaults (5.26, 5.38):* `Point.read(&p)` calls a method through its type; `p.make()` without a receiver is `NotAMethod`. A default decides the type of an `impl Trait` parameter, may read `this` and cannot jump out (`JumpInDefault`).
 - **O168** *Small rules found while implementing:* an associated type names its lifetime (3.1); `MutBorrowsView` with named lifetimes; or-patterns bind alike (5.6); `DuplicatePackage` for `src/tests` next to `tests/` (2); `import json` (2.1); `1_` is a fault (1); references as parameters of C functions, and casts between C types (5.21); `MultipleMain` is dropped for `DuplicateItem` (5.19); the value-variant faults are at the `?` (5.15).
+- **O169** *One block for several imports (2.1):* imports of one visibility in a row are the warning `SeparateImports`, once per run, with a safe fix that writes one `import ( .. )`. A comment, an attribute or another item between them ends the run. It is a warning at every strictness level. Rejected: a fault, because separate imports mean the same.
 
 **Open, to discuss later:**
 
-Decided: O1 to O168. The sample crate `testSolang` (a calculator: lexer, Pratt parser, evaluator; never compiled) exercises the core; what it raised is decided in O137 to O139.
+Decided: O1 to O169. The sample crate `testSolang` (a calculator: lexer, Pratt parser, evaluator; never compiled) exercises the core; what it raised is decided in O137 to O139.
 
 - Contracts, laws and property tests (C1 to C16) are a proposal in section 10, not yet decided.
 - Capabilities (K1 to K10: capability values, `holds` on types, grants for the five escape hatches, a sandboxed `build.sol`) are a proposal in section 11, not yet decided.
@@ -3439,7 +3456,7 @@ exceptions = false                     # optional: no `#[allow]` anywhere in thi
 
 | restriction | rejects | default | `careful` | `critical` |
 |---|---|:-:|:-:|:-:|
-| lints (`RustStyleName`, `LeftoverDbg`, ..) | what each lint flags; `CouldBeConst` stays a warning at every level (S17) | warn | error | error |
+| lints (`RustStyleName`, `LeftoverDbg`, ..) | what each lint flags; `CouldBeConst` (S17) and `SeparateImports` (O169) stay warnings at every level | warn | error | error |
 | `noHiddenPanic` | `a[i]` (use `.get(i)`), `todo()`, `unreachable()` and `.Err{panic}` / `.None{ panic(..) }` without a message, `/` and `%` by a divisor not proved non-zero (use `/?` `%?`, 12.4) | | ✓ | ✓ |
 | `releaseOverflowPanics` | a profile with `overflow = "wrap"`: every profile must have `overflow = "panic"`, so release never wraps silently | | ✓ | ✓ |
 | `noLossyCast` | `T.lossy(x)` (an exception with a reason allows one) | | ✓ | ✓ |

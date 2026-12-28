@@ -104,6 +104,7 @@ When writing `.sol` code (tests, samples, the prelude), do not write Rust. A Rus
 | `impl Trait for Point { .. }` | `Point::impl Trait { .. }` |
 | `\|x\| x + 1` | `Fn{x => x + 1}` |
 | `match` with `if let` | `match`, `is`, and variant blocks `.Some{ .. }` / `.Err{ .. }` (GRAMMAR 5.8) |
+| `use a::X;` and `use b::Y;` on separate lines | one block, a path per line: `import (` `a.X` `b.Y` `)` (O169) |
 | `self`, `Self`, `loop`, `while` | `this`, `This`, `for { }`, `for cond { }` |
 
 When unsure, find a construct in `testSolang/sol` or `docs/GRAMMAR.md` and copy its shape.

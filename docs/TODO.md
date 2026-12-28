@@ -224,6 +224,9 @@ neither is `it` in its `else`.
 - [ ] **O168, small rules:** `MissingLifetime` for `type Item := &T` in an impl (the test in `associated.rs` that accepts it changes with
   it); `MutBorrowsView` for `&'a mut Pair&['a, 'b]`; `OrPatternMismatch`; `DuplicatePackage`; `import json`; `BadNumberSeparator`;
   references as parameters of C functions; casts between C types and from one to a float; the name `MultipleMain` goes.
+- [ ] **O169, `SeparateImports`** (2.1): the warning, once per run of imports, with the merged block as its fix (`sol fix` applies it once
+  that exists), and a section in `explain.md`. In the same change the runs in `std` become one block: `cmp/impls.sol`, `fmt/impls.sol`,
+  `io.sol`, `mem.sol`, `str.sol`.
 - [ ] A second `m` on `Data` written as `A::m` with `type A := Data` is found by typeck only: collect or resolve attaches it to `Data` (O148).
 - [ ] The AST printer writes a method of an `impl` block as `P::f(..)` inside the block, which does not parse again.
 
@@ -381,4 +384,5 @@ round was decided on 2026-12-28 as O163 to O168; what is below came up after it.
 Sample files are not edited here.
 
 - `sol/src/parser/parser.sol` has a parameter `tokens` while the file imports the function `crate.lexer.tokens`: `ShadowedName`.
+- `tally/src/lib.sol` has a run of `pub import` lines: `SeparateImports` once that is built (O169).
 - The `Display` impls leave out the return type and write `Formatter` without its `&` (O158).
