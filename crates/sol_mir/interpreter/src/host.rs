@@ -1,7 +1,7 @@
 //! The functions that `extern "C"` blocks can reach, by symbol (pipeline plan, "The first executor is a MIR
 //! interpreter"). Nothing is loaded from a library: a symbol that is not listed here is unknown.
 
-use std::io::Write;
+use std::io::{ErrorKind, Write};
 
 use vocab::InternalType;
 
@@ -105,7 +105,8 @@ fn absolute(_: &mut World<'_>, arguments: &[Value]) -> Result<Value, RunError> {
     }
 }
 
-/// POSIX `write`, for the standard output and the error stream only: how many bytes were written, or -1.
+/// POSIX `write`, for the standard output and the error stream only: how many bytes were written, which may be
+/// less than was asked, or -1.
 fn write(world: &mut World<'_>, arguments: &[Value]) -> Result<Value, RunError> {
     let [Value::Int(file), Value::Uint(address), Value::Uint(length)] = arguments else {
         return Err(RunError::NotSupported("`write` of this"));
@@ -123,11 +124,13 @@ fn write(world: &mut World<'_>, arguments: &[Value]) -> Result<Value, RunError> 
         return Err(RunError::NotSupported("a word this wide"));
     };
     let bytes = bytes_at(world.stack, world.statics, world.heap, address, length)?;
-    let written = match stream.write_all(bytes) {
-        Ok(()) => i128::from(length),
-        Err(_) => -1,
-    };
-    Ok(Value::Int(written))
+    loop {
+        return match stream.write(bytes) {
+            Ok(written) => Ok(Value::Int(written as i128)),
+            Err(error) if error.kind() == ErrorKind::Interrupted => continue,
+            Err(_) => Ok(Value::Int(-1)),
+        };
+    }
 }
 
 /// A number of the program as an address or a length.
