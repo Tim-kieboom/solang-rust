@@ -18,6 +18,7 @@ const TOKENS_OUTPUT: &str = "visualize/tokens.solc";
 const COLLECT_OUTPUT: &str = "visualize/collect.solc";
 const RESOLVE_OUTPUT: &str = "visualize/resolve.solc";
 const LLVM_OUTPUT: &str = "visualize/llvm.ll";
+const LLVM_OPTIMIZED_OUTPUT: &str = "visualize/llvmOptimized.ll";
 
 /// The path of a file for the printouts.
 fn path_text(sources: &SourceMap, id: FileId) -> String {
@@ -169,17 +170,33 @@ fn mir_mono(out: &Path, root: CrateId, compiler: &compiler::Compiler) -> Compile
     write_output(out, MONO_OUTPUT, &code)
 }
 
-/// The LLVM code of the program that runs `main`, with the `llvm` feature. Without one, the printout an earlier
-/// run left is removed; what the backend cannot compile is said when the executable is built.
+/// The LLVM code of the program that runs `main`, with the `llvm` feature: as the backend writes it, and what the
+/// optimization of the executable makes of it. Without a program, the printouts an earlier run left are removed;
+/// what the backend cannot compile is said when the executable is built.
+#[cfg(feature = "llvm")]
 fn llvm_code(out: &Path, root: CrateId, compiler: &compiler::Compiler) -> CompileResult {
-    #[cfg(feature = "llvm")]
-    if let Some(Ok(code)) = compiler.llvm_code(root, compiler::Optimization::None) {
-        return write_output(out, LLVM_OUTPUT, &code);
-    }
-    #[cfg(not(feature = "llvm"))]
-    let _ = (root, compiler);
+    use compiler::Optimization;
 
-    let _ = std::fs::remove_file(out.join(LLVM_OUTPUT));
+    for (file, optimization) in [
+        (LLVM_OUTPUT, Optimization::None),
+        (LLVM_OPTIMIZED_OUTPUT, Optimization::Full),
+    ] {
+        match compiler.llvm_code(root, optimization) {
+            Some(Ok(code)) => write_output(out, file, &code)?,
+            _ => {
+                let _ = std::fs::remove_file(out.join(file));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Without the feature, the printouts an earlier run left are removed.
+#[cfg(not(feature = "llvm"))]
+fn llvm_code(out: &Path, _root: CrateId, _compiler: &compiler::Compiler) -> CompileResult {
+    for file in [LLVM_OUTPUT, LLVM_OPTIMIZED_OUTPUT] {
+        let _ = std::fs::remove_file(out.join(file));
+    }
     Ok(())
 }
 
