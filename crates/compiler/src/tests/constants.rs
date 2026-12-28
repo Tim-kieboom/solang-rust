@@ -232,3 +232,11 @@ fn a_const_function_makes_an_empty_growable_array() {
         "0\n",
     );
 }
+
+#[test]
+fn a_const_function_asks_a_growable_array_its_length() {
+    prints(
+        "const count() uint => [dyn]int.().len()\npub main() {\n    println(count())\n}",
+        "0\n",
+    );
+}

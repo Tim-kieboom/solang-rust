@@ -64,9 +64,7 @@ DynArray<T>::{
         this.capacity = capacity
     }
 
-    impl Len {
-        len(&this) uint => this.length
-    }
+    impl const Len len(&this) uint => this.length
 
     /// The elements go in index order (GRAMMAR 5.16), then the memory they were in.
     impl Drop drop(&mut this) {
