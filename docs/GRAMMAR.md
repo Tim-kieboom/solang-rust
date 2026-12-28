@@ -292,7 +292,7 @@ method block only items stand, so `name(` always starts a definition there; in a
 `where` or a return type makes it a definition. A call is never followed by a block, so `f(x) { .. }` is always a definition (and `MissingParamType` without a type).
 
 ```
-ok   add(a int, b int) int { return a + b }
+ok   add(a int, b int) int { a + b }
 ok   add(a int, b int) int => a + b
 ok   const add(a int, b int) int => a + b
 err  mut add(a int, b int) int => a + b                        // no `mut` modifier on a function (O118)
@@ -1115,10 +1115,16 @@ return      = 'return' [expr]
 - The last statement of a block that is an expression **without a trailing `;`** is the block's value (an implicit return).
 - A trailing `;` turns it into a statement with value `none`.
 - `;` is otherwise only a same-line separator (1.2).
+- **No `return` at the end.** A `return` that is the last statement of the body of a function, method or closure is the warning `RedundantReturn`, whose safe fix (7.1) leaves the
+  keyword out. A `return` inside an `if`, a loop or a `match` is never one, and neither is `return .Variant(..)`: a line cannot start with `.` (1.2), so there the `return` is needed.
 
 ```
 ok   add(a int, b int) int { a + b }          // tail
-ok   add(a int, b int) int { return a + b }
+ok   add(a int, b int) int { return a + b }   // RedundantReturn (warning): write `a + b`
+ok   finish() Res<none, Fault> {
+         flush()
+         return .Ok                      // no warning: `.Ok` alone would continue the line before
+     }
 ok   log(a int) { print(a); }                 // value is none
 ok   f() { a := 1; b := 2 }                   // two statements on one line
 err  f() int { a := 1;; }                     // `;;`
@@ -1219,6 +1225,16 @@ A type of your own that implements `Sink` is written into through `mut f := Form
 **Variants with a `none` payload.** A variant whose payload type is `none` is written without the payload, in construction and in patterns: `Ok` is `Ok(())`, `.Done` is `.Done(())`, and the pattern `Ok` matches `Ok(_)`.
 `Res<none, E>` therefore reads `Ok` / `Err(e)`. The long form `Ok(())` stays legal (it is the general rule with the value `()`), like `f(name:)` next to `f(name: name)`. The parser needs nothing new (`IDENT [ call ]` already allows no call);
 the checker rejects a bare variant whose payload is not `none` (`MissingPayload`) and a payload given to a variant that has none (`UnexpectedPayload`). A bare `Ok` is the variant, never a function value.
+
+**The short form is preferred.** Where sol has a shorthand, the long form is the warning `LongForm`, with a safe fix (7.1):
+
+| long | short |
+|---|---|
+| `f(name: name)`, also in a struct literal and a pattern (5.2) | `f(name:)` |
+| `Ok(())`, `.Done(())`: a `none` payload that is written out | `Ok`, `.Done` |
+| `f() T => { .. }`: a function whose expression is a plain block | `f() T { .. }` |
+
+The block of a match arm (`.A => { .. }`) has no shorter form and is not one. `LongForm` and `RedundantReturn` (4.3) are a matter of style and stay warnings at every strictness level (12.3).
 
 ### 5.2 calls [core]
 
@@ -2728,6 +2744,8 @@ The rules are Rust's: a value has one owner, a borrow ends at its last use (not 
 | `JumpInDefault` | `return`, `break`, `continue` or `?` in a parameter default (5.38) |
 | `OrPatternMismatch` | alternatives of an or-pattern that do not bind the same names, types and `mut` (5.6) |
 | `SeparateImports` | (warning) several imports in a row that could be one `import ( .. )` (2.1) |
+| `RedundantReturn` | (warning) a `return` as the last statement of a body (4.3) |
+| `LongForm` | (warning) a long form that has a shorthand: `f(name: name)`, `Ok(())`, `f() T => { .. }` (5.1) |
 | `UnknownItem`, `PrivateItem` | a field or method that does not exist; one that may not be seen from here |
 | `TypeCycle` | an alias that names itself (2.10) |
 
@@ -2771,6 +2789,7 @@ Recognised by shape (parser):
 | `let P = e else { .. }` | `v := e.None{ .. }` or a variant chain (5.8) | suggested |
 | `a: T` in a parameter list, `-> T` after it | `a T`, `T` | safe |
 | `self`, `&self`, `&mut self`, `Self` | `this`, `&this`, `&mut this`, `This` | safe |
+| `type A = B`, `const N: T = e` | `type A := B`, `const N T := e` | safe |
 | `use a::b::{c, d};` | `import a.b.{c, d}` | safe |
 | `mod name;` | nothing: a folder is a package (2) | suggested (deletes the line) |
 | `impl X { .. }`, `impl Trait for X { .. }`, `impl<T> Trait for X<T>` | `X::{ .. }`, `X::impl Trait { .. }`, `X<T>::impl Trait` | safe |
@@ -3058,10 +3077,11 @@ Early questions (all decided):
 - **O167** *Calls and defaults (5.26, 5.38):* `Point.read(&p)` calls a method through its type; `p.make()` without a receiver is `NotAMethod`. A default decides the type of an `impl Trait` parameter, may read `this` and cannot jump out (`JumpInDefault`).
 - **O168** *Small rules found while implementing:* an associated type names its lifetime (3.1); `MutBorrowsView` with named lifetimes; or-patterns bind alike (5.6); `DuplicatePackage` for `src/tests` next to `tests/` (2); `import json` (2.1); `1_` is a fault (1); references as parameters of C functions, and casts between C types (5.21); `MultipleMain` is dropped for `DuplicateItem` (5.19); the value-variant faults are at the `?` (5.15).
 - **O169** *One block for several imports (2.1):* imports of one visibility in a row are the warning `SeparateImports`, once per run, with a safe fix that writes one `import ( .. )`. A comment, an attribute or another item between them ends the run. It is a warning at every strictness level. Rejected: a fault, because separate imports mean the same.
+- **O170** *Style warnings and Rust spellings (4.3, 5.1, 7.1):* `RedundantReturn` for a `return` at the end of a body, except before an inferred variant, which needs it; `LongForm` for `f(name: name)`, `Ok(())` and `f() T => { .. }`. Both have a safe fix and are warnings at every strictness level. `type A = B` and `const N: T = e` are `RustSpelling`. Left to `AGENTS.md` and `sol fmt`: `x = x + 1`, `== true`, `if (c)`, several `T::` blocks of one type.
 
 **Open, to discuss later:**
 
-Decided: O1 to O169. The sample crate `testSolang` (a calculator: lexer, Pratt parser, evaluator; never compiled) exercises the core; what it raised is decided in O137 to O139.
+Decided: O1 to O170. The sample crate `testSolang` (a calculator: lexer, Pratt parser, evaluator; never compiled) exercises the core; what it raised is decided in O137 to O139.
 
 - Contracts, laws and property tests (C1 to C16) are a proposal in section 10, not yet decided.
 - Capabilities (K1 to K10: capability values, `holds` on types, grants for the five escape hatches, a sandboxed `build.sol`) are a proposal in section 11, not yet decided.
@@ -3456,7 +3476,7 @@ exceptions = false                     # optional: no `#[allow]` anywhere in thi
 
 | restriction | rejects | default | `careful` | `critical` |
 |---|---|:-:|:-:|:-:|
-| lints (`RustStyleName`, `LeftoverDbg`, ..) | what each lint flags; `CouldBeConst` (S17) and `SeparateImports` (O169) stay warnings at every level | warn | error | error |
+| lints (`RustStyleName`, `LeftoverDbg`, ..) | what each lint flags; `CouldBeConst` (S17), `SeparateImports` (O169), `RedundantReturn` and `LongForm` (O170) stay warnings at every level | warn | error | error |
 | `noHiddenPanic` | `a[i]` (use `.get(i)`), `todo()`, `unreachable()` and `.Err{panic}` / `.None{ panic(..) }` without a message, `/` and `%` by a divisor not proved non-zero (use `/?` `%?`, 12.4) | | ✓ | ✓ |
 | `releaseOverflowPanics` | a profile with `overflow = "wrap"`: every profile must have `overflow = "panic"`, so release never wraps silently | | ✓ | ✓ |
 | `noLossyCast` | `T.lossy(x)` (an exception with a reason allows one) | | ✓ | ✓ |
