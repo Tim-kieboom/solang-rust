@@ -225,6 +225,16 @@ impl Compiler {
         Some(llvm::code(self.llvm_program(krate)?, optimization))
     }
 
+    /// The assembly of that program as text. `None` as for [`Compiler::run_main`].
+    #[cfg(feature = "llvm")]
+    pub fn assembly(
+        &self,
+        krate: CrateId,
+        optimization: Optimization,
+    ) -> Option<Result<String, llvm::CodegenError>> {
+        Some(llvm::assembly(self.llvm_program(krate)?, optimization))
+    }
+
     #[cfg(feature = "llvm")]
     fn llvm_program(&self, krate: CrateId) -> Option<llvm::Program<'_>> {
         let concrete = self.data.get(krate)?.concrete.as_ref()?;

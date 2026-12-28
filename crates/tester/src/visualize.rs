@@ -19,6 +19,8 @@ const COLLECT_OUTPUT: &str = "visualize/collect.solc";
 const RESOLVE_OUTPUT: &str = "visualize/resolve.solc";
 const LLVM_OUTPUT: &str = "visualize/llvm.ll";
 const LLVM_OPTIMIZED_OUTPUT: &str = "visualize/llvmOptimized.ll";
+const ASM_OUTPUT: &str = "visualize/asm.s";
+const ASM_OPTIMIZED_OUTPUT: &str = "visualize/asmOptimized.s";
 
 /// The path of a file for the printouts.
 fn path_text(sources: &SourceMap, id: FileId) -> String {
@@ -170,18 +172,21 @@ fn mir_mono(out: &Path, root: CrateId, compiler: &compiler::Compiler) -> Compile
     write_output(out, MONO_OUTPUT, &code)
 }
 
-/// The LLVM code of the program that runs `main`, with the `llvm` feature: as the backend writes it, and what the
-/// optimization of the executable makes of it. Without a program, the printouts an earlier run left are removed;
-/// what the backend cannot compile is said when the executable is built.
+/// The LLVM code and the assembly of the program that runs `main`, with the `llvm` feature: as the backend writes
+/// it, and what the optimization of the executable makes of it. Without a program, the printouts an earlier run
+/// left are removed; what the backend cannot compile is said when the executable is built.
 #[cfg(feature = "llvm")]
 fn llvm_code(out: &Path, root: CrateId, compiler: &compiler::Compiler) -> CompileResult {
-    use compiler::Optimization;
+    use compiler::Optimization::{Full, None as Unoptimized};
 
-    for (file, optimization) in [
-        (LLVM_OUTPUT, Optimization::None),
-        (LLVM_OPTIMIZED_OUTPUT, Optimization::Full),
-    ] {
-        match compiler.llvm_code(root, optimization) {
+    let printouts = [
+        (LLVM_OUTPUT, compiler.llvm_code(root, Unoptimized)),
+        (LLVM_OPTIMIZED_OUTPUT, compiler.llvm_code(root, Full)),
+        (ASM_OUTPUT, compiler.assembly(root, Unoptimized)),
+        (ASM_OPTIMIZED_OUTPUT, compiler.assembly(root, Full)),
+    ];
+    for (file, code) in printouts {
+        match code {
             Some(Ok(code)) => write_output(out, file, &code)?,
             _ => {
                 let _ = std::fs::remove_file(out.join(file));
@@ -194,7 +199,12 @@ fn llvm_code(out: &Path, root: CrateId, compiler: &compiler::Compiler) -> Compil
 /// Without the feature, the printouts an earlier run left are removed.
 #[cfg(not(feature = "llvm"))]
 fn llvm_code(out: &Path, _root: CrateId, _compiler: &compiler::Compiler) -> CompileResult {
-    for file in [LLVM_OUTPUT, LLVM_OPTIMIZED_OUTPUT] {
+    for file in [
+        LLVM_OUTPUT,
+        LLVM_OPTIMIZED_OUTPUT,
+        ASM_OUTPUT,
+        ASM_OPTIMIZED_OUTPUT,
+    ] {
         let _ = std::fs::remove_file(out.join(file));
     }
     Ok(())

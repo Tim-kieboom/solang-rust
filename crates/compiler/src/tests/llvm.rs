@@ -849,3 +849,15 @@ fn small_values_go_through_an_object() {
         0,
     );
 }
+
+#[test]
+fn the_assembly_of_a_program_is_printed() {
+    let (compiler, krate) = compiled("pub main() {\n    println(1)\n}");
+    let assembly = compiler
+        .assembly(krate, Optimization::None)
+        .expect("a `main`")
+        .expect("assembly");
+    for part in ["\nmain:", "\tretq"] {
+        assert!(assembly.contains(part), "{part}\n{assembly}");
+    }
+}

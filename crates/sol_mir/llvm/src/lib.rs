@@ -115,6 +115,18 @@ pub fn code(program: Program<'_>, optimization: Optimization) -> Result<String, 
     })
 }
 
+/// The assembly of the program as text, in the syntax of the GNU assembler.
+pub fn assembly(program: Program<'_>, optimization: Optimization) -> Result<String, CodegenError> {
+    with_module(program, optimization, |module, machine| {
+        verify(module)?;
+        optimize(module, machine, optimization)?;
+        let written = machine
+            .write_to_memory_buffer(module, FileType::Assembly)
+            .map_err(|error| CodegenError::Llvm(error.to_string()))?;
+        Ok(String::from_utf8_lossy(written.as_slice()).into_owned())
+    })
+}
+
 fn verify(module: &Module<'_>) -> Result<(), CodegenError> {
     module
         .verify()
