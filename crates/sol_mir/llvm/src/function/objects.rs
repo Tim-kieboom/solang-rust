@@ -20,7 +20,7 @@ impl<'c> Writer<'_, 'c, '_> {
         let address = self.address(operand)?;
         // one that is upcast keeps its table
         if matches!(self.type_of(from), Type::Dyn { .. }) {
-            return self.copy(into, address, 16);
+            return self.copy_bytes(into, address, 16, 8);
         }
         let object = match self.type_of(r#type) {
             Type::Reference { inner, .. } => Some(*inner),
@@ -29,7 +29,7 @@ impl<'c> Writer<'_, 'c, '_> {
         let table = object
             .and_then(|object| self.unit.program.program.vtable_of(from, object))
             .ok_or(CodegenError::NotSupported("an object without a table"))?;
-        self.copy(into, address, 8)?;
+        self.copy_bytes(into, address, 8, 8)?;
         let table = self.unit.table(table)?;
         let second = self.offset(into, 8)?;
         self.unit.builder.build_store(second, table)?;
@@ -81,7 +81,6 @@ impl<'c> Writer<'_, 'c, '_> {
             "",
         )?;
         self.check(call, unwind)?;
-        let size = self.layout(result)?.size;
-        self.finish_call(call, &signature, returned, into, size)
+        self.finish_call(call, &signature, returned, into, result)
     }
 }

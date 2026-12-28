@@ -119,13 +119,13 @@ impl<'c> Writer<'_, 'c, '_> {
                 projections: pointer.to_vec(),
             })?;
             if self.layout(pointer)?.size == size {
-                return self.copy(into, from, size);
+                return self.copy(into, from, pointer);
             }
         }
         // `&owned` of a `[]T` or of text refers to the elements: the reference is what the owner holds
         let (owner, r#type) = self.place(place)?;
         if self.owns_elements(r#type) && self.layout(r#type)?.size == size {
-            return self.copy(into, owner, size);
+            return self.copy(into, owner, r#type);
         }
         Err(CodegenError::NotSupported("a reference to a slice"))
     }
@@ -151,7 +151,7 @@ impl<'c> Writer<'_, 'c, '_> {
         parts: &[Operand],
     ) -> Result<(), CodegenError> {
         let layout = self.layout(r#type)?;
-        let (size, tag) = (layout.size, layout.tag);
+        let tag = layout.tag;
         let offsets = match variant {
             Some(variant) => layout.variants.get(variant),
             None => Some(&layout.offsets),
@@ -170,12 +170,11 @@ impl<'c> Writer<'_, 'c, '_> {
         }
         for (part, offset) in parts.iter().zip(offsets) {
             let of = self.operand_type(part)?;
-            let length = self.layout(of)?.size;
             let from = self.address(part)?;
             let at = self.offset(made, offset)?;
-            self.copy(at, from, length)?;
+            self.copy(at, from, of)?;
         }
-        self.copy(into, made, size)
+        self.copy(into, made, r#type)
     }
 
     /// `into` = which variant the enum in `place` is, as a `u32`.

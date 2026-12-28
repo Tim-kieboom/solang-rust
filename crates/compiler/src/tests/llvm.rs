@@ -900,3 +900,38 @@ fn the_assembly_of_a_program_is_printed() {
         assert!(assembly.contains(part), "{part}\n{assembly}");
     }
 }
+
+#[test]
+fn copies_have_the_alignment_of_their_type() {
+    let code = code_of(
+        "struct Bytes(a u8, b u8, c u8)\nstruct Three(a int, b int, c int)\nstruct Wide(small u8, large i128)\nbytes(from Bytes) Bytes => from\nthree(value Three) Three => value\nwide(value Wide) Wide => value\npub main() {\n    println(three(Three(a: 1, b: 2, c: 3)).a)\n    println(bytes(Bytes(a: 1, b: 2, c: 3)).a)\n    println(wide(Wide(small: 1, large: 2)).small)\n}",
+        Optimization::None,
+    );
+    defines(
+        &code,
+        &[
+            "memmove.p0.p0.i64(ptr align 8 %_0, ptr align 8 %value, i64 24,",
+            "memmove.p0.p0.i64(ptr align 16 %_0, ptr align 16 %value, i64 32,",
+        ],
+    );
+    // what is as large as a word and has its alignment
+    for line in code
+        .lines()
+        .filter(|line| line.contains("call void @llvm.memmove"))
+    {
+        let word = ["i64 8,", "i64 16,", "i64 24,", "i64 32,"];
+        if word.iter().any(|size| line.contains(size)) {
+            assert!(!line.contains("align 1 "), "{line}\n{code}");
+        }
+    }
+}
+
+#[test]
+fn values_of_sixteen_bytes_are_copied_where_they_are() {
+    both_end(
+        "struct Wide(small u8, large i128)\nstruct Around(first u8, wide Wide, last u8)\nenum Held(Small(u8), Large(u8, i128))\nheld(value Held) i128 => match value {\n    Held.Small(small) => i128.(small)\n    Held.Large(_, large) => large\n}\nmaybe(value i128) ?i128 => Some(value)\npub main() {\n    around := Around(first: 1, wide: Wide(small: 2, large: 3), last: 4)\n    again := around.wide\n    println(again.large)\n    println(held(Held.Large(9, 5)))\n    println(held(Held.Small(6)))\n    mut all := [dyn]Wide.()\n    all.push(Wide(small: 1, large: 7))\n    all.push(Wide(small: 2, large: 8))\n    println(all[1].large)\n    match maybe(10) {\n        Some(x) => println(x)\n        None => println(0)\n    }\n}",
+        "3\n5\n6\n8\n10\n",
+        "",
+        0,
+    );
+}

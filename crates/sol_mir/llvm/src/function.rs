@@ -368,18 +368,50 @@ impl<'c> Writer<'_, 'c, '_> {
         Ok(number(self.kind(r#type)?))
     }
 
-    /// Copies `size` bytes, which may overlap.
+    /// Copies a value of `r#type`. The two places may overlap.
     fn copy(
         &mut self,
         into: PointerValue<'c>,
         from: PointerValue<'c>,
+        r#type: TypeId,
+    ) -> Result<(), CodegenError> {
+        let layout = self.layout(r#type)?;
+        let (size, align) = (layout.size, layout.align);
+        self.copy_bytes(into, from, size, align)
+    }
+
+    /// Copies `size` bytes, which may overlap, between two places that are both aligned to `align`.
+    fn copy_bytes(
+        &mut self,
+        into: PointerValue<'c>,
+        from: PointerValue<'c>,
         size: u64,
+        align: u64,
     ) -> Result<(), CodegenError> {
         if size > 0 {
             let size = self.unit.context.i64_type().const_int(size, false);
-            self.unit.builder.build_memmove(into, 1, from, 1, size)?;
+            let align = u32::try_from(align).unwrap_or(1);
+            self.unit
+                .builder
+                .build_memmove(into, align, from, align, size)?;
         }
         Ok(())
+    }
+
+    /// Copies the first bytes of `operand`, as many as the type `r#type` of `into` has. The two types may be
+    /// aligned differently.
+    fn copy_start(
+        &mut self,
+        into: PointerValue<'c>,
+        r#type: TypeId,
+        operand: &Operand,
+    ) -> Result<(), CodegenError> {
+        let source = self.operand_type(operand)?;
+        let align = self.layout(source)?.align;
+        let layout = self.layout(r#type)?;
+        let (size, align) = (layout.size, layout.align.min(align));
+        let from = self.address(operand)?;
+        self.copy_bytes(into, from, size, align)
     }
 
     /// `into = value`, where `into` is of the type `r#type`.
@@ -393,7 +425,7 @@ impl<'c> Writer<'_, 'c, '_> {
         let result = match value {
             Rvalue::Use(operand) | Rvalue::Anchored { value: operand, .. } => {
                 let from = self.address(operand)?;
-                return self.copy(into, from, size);
+                return self.copy(into, from, r#type);
             }
             Rvalue::Reference { place, .. } => return self.reference(into, place, size),
             Rvalue::SizeOf(of) => {
@@ -404,7 +436,7 @@ impl<'c> Writer<'_, 'c, '_> {
             Rvalue::Length(slice) => {
                 let from = self.address(slice)?;
                 let from = self.offset(from, 8)?;
-                return self.copy(into, from, size);
+                return self.copy(into, from, r#type);
             }
             Rvalue::Cast { operand, .. } => return self.cast(into, r#type, operand),
             Rvalue::Unary { operator, operand } => {
@@ -478,14 +510,10 @@ impl<'c> Writer<'_, 'c, '_> {
         let numbers = self.kind(r#type).and_then(|to| Ok((self.kind(from)?, to)));
         let Ok((source, target)) = numbers else {
             // into or out of a `distinct` type, or the pointer of a text: the first bytes are the same
-            let size = self.layout(r#type)?.size;
-            let from = self.address(operand)?;
-            return self.copy(into, from, size);
+            return self.copy_start(into, r#type, operand);
         };
         if references {
-            let size = self.layout(r#type)?.size;
-            let from = self.address(operand)?;
-            return self.copy(into, from, size);
+            return self.copy_start(into, r#type, operand);
         }
         let (source, target) = (number(source), number(target));
         let value = self.value(operand)?;
@@ -719,7 +747,7 @@ impl<'c> Writer<'_, 'c, '_> {
         }
         let call = self.unit.builder.build_call(callee, &values, "")?;
         self.check(call, unwind)?;
-        self.finish_call(call, &signature, returned, into, size)
+        self.finish_call(call, &signature, returned, into, result)
     }
 
     /// The first arguments of a call, and the memory they give its result, which is not where the result is
@@ -738,17 +766,17 @@ impl<'c> Writer<'_, 'c, '_> {
         })
     }
 
-    /// Writes the result of `call`, of `size` bytes, to `into`; `returned` is the memory it has, if any.
+    /// Writes the result of `call`, of the type `result`, to `into`; `returned` is the memory it has, if any.
     fn finish_call(
         &mut self,
         call: CallSiteValue<'c>,
         signature: &Signature<'c>,
         returned: Option<PointerValue<'c>>,
         into: PointerValue<'c>,
-        size: u64,
+        result: TypeId,
     ) -> Result<(), CodegenError> {
         match returned {
-            Some(returned) => self.copy(into, returned, size),
+            Some(returned) => self.copy(into, returned, result),
             None => self.unit.keep(call, &signature.result, into),
         }
     }
@@ -765,9 +793,8 @@ impl<'c> Writer<'_, 'c, '_> {
             return self.unit.given(from, passed);
         }
         let r#type = self.operand_type(argument)?;
-        let size = self.layout(r#type)?.size;
         let copy = self.memory_of(r#type, "argument")?;
-        self.copy(copy, from, size)?;
+        self.copy(copy, from, r#type)?;
         self.unit.given(copy, passed)
     }
 }
