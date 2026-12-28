@@ -695,3 +695,15 @@ fn a_panic_in_a_drop_while_unwinding_aborts() {
         134,
     );
 }
+
+#[test]
+fn the_llvm_code_of_a_program_is_printed() {
+    let (compiler, krate) = compiled("pub main() {\n    println(1)\n}");
+    let code = compiler
+        .llvm_code(krate)
+        .expect("a `main`")
+        .expect("LLVM code");
+    for part in ["define i32 @main()", "define internal i1 @sol."] {
+        assert!(code.contains(part), "{part}\n{code}");
+    }
+}

@@ -205,14 +205,24 @@ impl Compiler {
         krate: CrateId,
         object: &std::path::Path,
     ) -> Option<Result<(), llvm::CodegenError>> {
+        Some(llvm::compile(self.llvm_program(krate)?, object))
+    }
+
+    /// The LLVM code of that program as text. `None` as for [`Compiler::run_main`].
+    #[cfg(feature = "llvm")]
+    pub fn llvm_code(&self, krate: CrateId) -> Option<Result<String, llvm::CodegenError>> {
+        Some(llvm::code(self.llvm_program(krate)?))
+    }
+
+    #[cfg(feature = "llvm")]
+    fn llvm_program(&self, krate: CrateId) -> Option<llvm::Program<'_>> {
         let concrete = self.data.get(krate)?.concrete.as_ref()?;
-        let program = llvm::Program {
+        Some(llvm::Program {
             program: &concrete.program,
             layouts: &concrete.layouts,
             target: self.target,
             show_result: false,
-        };
-        Some(llvm::compile(program, object))
+        })
     }
 
     /// The `main` of the root package of `krate`.

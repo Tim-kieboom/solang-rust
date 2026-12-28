@@ -64,6 +64,28 @@ impl From<BuilderError> for CodegenError {
 
 /// Writes the object file of the program whose entry is run by C's `main`.
 pub fn compile(program: Program<'_>, object: &Path) -> Result<(), CodegenError> {
+    with_module(program, |module, machine| {
+        module
+            .verify()
+            .map_err(|error| CodegenError::Llvm(error.to_string()))?;
+        machine
+            .write_to_file(module, FileType::Object, object)
+            .map_err(|error| CodegenError::Llvm(error.to_string()))
+    })
+}
+
+/// The LLVM code of the program as text, also when LLVM would not accept it.
+pub fn code(program: Program<'_>) -> Result<String, CodegenError> {
+    with_module(program, |module, _| {
+        Ok(module.print_to_string().to_string())
+    })
+}
+
+/// Builds the module of `program` and gives it to `finish`.
+fn with_module<T>(
+    program: Program<'_>,
+    finish: impl FnOnce(&Module<'_>, &TargetMachine) -> Result<T, CodegenError>,
+) -> Result<T, CodegenError> {
     if program.target.pointer_width != PointerWidth::Bits64 {
         return Err(CodegenError::NotSupported("for a 32-bit target"));
     }
@@ -107,12 +129,7 @@ pub fn compile(program: Program<'_>, object: &Path) -> Result<(), CodegenError> 
         }
     }
     unit.write_tables()?;
-    unit.module
-        .verify()
-        .map_err(|error| CodegenError::Llvm(error.to_string()))?;
-    machine
-        .write_to_file(&unit.module, FileType::Object, object)
-        .map_err(|error| CodegenError::Llvm(error.to_string()))
+    finish(&unit.module, &machine)
 }
 
 /// Every method that a table of `program` has, each once.

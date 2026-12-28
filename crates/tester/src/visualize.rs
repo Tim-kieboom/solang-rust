@@ -17,6 +17,7 @@ const AST_OUTPUT: &str = "visualize/ast.solc";
 const TOKENS_OUTPUT: &str = "visualize/tokens.solc";
 const COLLECT_OUTPUT: &str = "visualize/collect.solc";
 const RESOLVE_OUTPUT: &str = "visualize/resolve.solc";
+const LLVM_OUTPUT: &str = "visualize/llvm.ll";
 
 /// The path of a file for the printouts.
 fn path_text(sources: &SourceMap, id: FileId) -> String {
@@ -68,6 +69,7 @@ pub fn compiled(
         mir(out, root, compiler),
         mir_mono(out, root, compiler),
         layout(out, root, compiler),
+        llvm_code(out, root, compiler),
     ];
 
     Some(results.into_iter().flat_map(|res| res.err()))
@@ -165,6 +167,20 @@ fn mir_mono(out: &Path, root: CrateId, compiler: &compiler::Compiler) -> Compile
     };
 
     write_output(out, MONO_OUTPUT, &code)
+}
+
+/// The LLVM code of the program that runs `main`, with the `llvm` feature. Without one, the printout an earlier
+/// run left is removed; what the backend cannot compile is said when the executable is built.
+fn llvm_code(out: &Path, root: CrateId, compiler: &compiler::Compiler) -> CompileResult {
+    #[cfg(feature = "llvm")]
+    if let Some(Ok(code)) = compiler.llvm_code(root) {
+        return write_output(out, LLVM_OUTPUT, &code);
+    }
+    #[cfg(not(feature = "llvm"))]
+    let _ = (root, compiler);
+
+    let _ = std::fs::remove_file(out.join(LLVM_OUTPUT));
+    Ok(())
 }
 
 fn layout(out: &Path, root: CrateId, compiler: &compiler::Compiler) -> CompileResult {
