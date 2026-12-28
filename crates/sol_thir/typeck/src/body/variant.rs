@@ -204,7 +204,7 @@ where
     }
 
     /// The type of the enum `def` with `arguments`.
-    fn enum_type(&mut self, def: collect::DefId, arguments: Vec<Variable>) -> Variable {
+    pub(super) fn enum_type(&mut self, def: collect::DefId, arguments: Vec<Variable>) -> Variable {
         if arguments.is_empty() {
             let r#type = self.checker.thir.intern(Type::named(def));
             return self.inference.known(r#type);

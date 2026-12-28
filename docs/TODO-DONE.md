@@ -4,6 +4,10 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### Variant blocks
+- 2026-12-28 `64942ec`, `b45ef64` and the commit of `->`: variant chains with `.else`, a function applied to the payload, and
+  `->Variant{..}` (GRAMMAR 5.8). Typeck writes each as the `match` it stands for. What is left is in TODO.md.
+
 ### Slice 5: LLVM
 - 2026-12-27 `92cdd07`, `7f9f856` Step 6: every test that runs a program also builds and runs its executable, which writes the
   same and ends the same way; the tester builds `output/<package>` with `--features llvm`.

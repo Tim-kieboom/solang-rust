@@ -624,7 +624,7 @@ where
             Source::VariantAccess {
                 mode: ast::VariantMode::Map,
                 ..
-            } => self.not_yet("a `->` variant block", span),
+            } => self.variant_map(id, span),
             Source::VariantAccess { .. } | Source::VariantElse { .. } => {
                 self.variant_chain(id, span)
             }

@@ -1,9 +1,12 @@
 //! Variant blocks (GRAMMAR 5.8): a chain of `.Variant{..}` with an optional `.else{..}`.
 
-use interpreter::Value;
+use interpreter::{RunError, Value};
 use typeck::TypeFaultTag;
 
-use super::{enums::assert_faults, interpreter::returns};
+use super::{
+    enums::assert_faults,
+    interpreter::{assert_run, returns},
+};
 
 const TOKEN: &str = "enum Token (Ident(int), Keyword(int), Space, Comment)\n";
 
@@ -175,5 +178,56 @@ fn a_function_has_to_take_the_payload() {
     assert_faults(
         "two(a int, b int) int => a + b\nf(o ?int) int => o.Some{two}.else{ 0 }",
         &[TypeFaultTag::WrongShorthandArity],
+    );
+}
+
+#[test]
+fn a_map_changes_the_payload_of_one_variant() {
+    returns(
+        "g(r Res<int, int>) Res<int, bool> => r->Err{ x => x > 0 }\n\
+         h(r Res<int, bool>) int => match r {\n    .Ok(v) => v,\n    .Err(true) => 1,\n    .Err(false) => 2,\n}\n\
+         f() int => h(g(Ok(7))) * 100 + h(g(Err(5))) * 10 + h(g(Err(-5)))",
+        Value::Int(712),
+    );
+}
+
+#[test]
+fn a_chain_after_a_map_is_on_the_mapped_value() {
+    returns(
+        "double(x int) int => x * 2\n\
+         g(o ?int) int => o->Some{double}.None{0}\n\
+         f() int => g(Some(4)) * 10 + g(None)",
+        Value::Int(80),
+    );
+}
+
+#[test]
+fn a_map_of_an_enum_without_parameters_keeps_the_type_of_the_payload() {
+    returns(
+        &token(
+            "g(t Token) int => match (t->Ident{ it + 1 }) {\n    .Ident(n) => n,\n    .Keyword(n) => n,\n    .Space => 0,\n    .Comment => 0,\n}\n\
+             f() int => g(Token.Ident(4)) * 10 + g(Token.Keyword(3))",
+        ),
+        Value::Int(53),
+    );
+    assert_faults(
+        &token("g(t Token) Token => t->Ident{ true }"),
+        &[TypeFaultTag::MismatchedTypes],
+    );
+}
+
+#[test]
+fn a_map_names_a_variant_of_the_enum() {
+    assert_faults(
+        "f(o ?int) ?int => o->Ok{it}",
+        &[TypeFaultTag::UnknownChainVariant],
+    );
+}
+
+#[test]
+fn a_panic_applied_to_the_payload_ends_the_run() {
+    assert_run(
+        "f() int {\n    r Res<int, int> := Err(3)\n    r.Ok{it}.Err{panic}\n}",
+        Err(RunError::Panicked),
     );
 }

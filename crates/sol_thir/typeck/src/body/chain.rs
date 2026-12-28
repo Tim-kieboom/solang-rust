@@ -2,7 +2,7 @@
 //! stands for, so nothing after typeck knows of it.
 
 use faults::Faultable;
-use thir::{Arm, ExpressionKind, PatternKind, TypeId};
+use thir::{Arm, ExpressionKind, PatternKind, Type, TypeId};
 use utils::{
     collections::{array::Arr, shared_str::SharedStrFactory},
     span::Span,
@@ -218,6 +218,203 @@ where
             arms: Arr::from_vec(arms),
         };
         self.node(kind, span, result)
+    }
+
+    /// `value->Variant{..}`: the payload of one variant is what the block gives, and every other value stays
+    /// as it is.
+    pub(super) fn variant_map(&mut self, id: hir::ExpressionId, span: Span) -> Typed {
+        let chain = self.chain_of(id);
+        let (scrutinee, variable) = self.expression(chain.scrutinee);
+        let tested = self.tested(variable);
+        let Some(link) = chain.links.first() else {
+            return self.error_node(span);
+        };
+        if self.inference.is_error(tested.variable) {
+            self.skip_chain(&chain);
+            return self.error_node(span);
+        }
+        let types = self.checker.thir.types();
+        let found = self
+            .inference
+            .named(tested.variable, types)
+            .and_then(|(def, arguments)| Some((self.checker.enum_of(def)?, def, arguments)));
+        let Some((enumeration, def, arguments)) = found else {
+            self.not_an_enum(&chain, &tested, span);
+            self.skip_chain(&chain);
+            return self.error_node(span);
+        };
+        let Some(mapped) = enumeration
+            .variants
+            .iter()
+            .position(|variant| variant.name.str == link.name.str)
+        else {
+            let fault = TypeFaultKind::UnknownChainVariant {
+                name: link.name.as_str().into(),
+                on: self.checker.name_of(def),
+            };
+            self.fault(fault, link.name.span);
+            self.skip_chain(&chain);
+            return self.error_node(span);
+        };
+        let fields = &enumeration.variants[mapped].fields;
+        if fields.len() > 1 {
+            self.unsupported("mapping a variant with several fields", span);
+            self.skip_chain(&chain);
+            return self.error_node(span);
+        }
+        let others_hold_something = enumeration
+            .variants
+            .iter()
+            .enumerate()
+            .any(|(position, variant)| position != mapped && !variant.fields.is_empty());
+        // what is passed on has to be owned, and behind a reference it is not
+        if tested.reference.is_some() && others_hold_something {
+            self.unsupported("`->` through a reference", span);
+            self.skip_chain(&chain);
+            return self.error_node(span);
+        }
+
+        // the type argument that is the mapped payload, and nowhere else, may change
+        let mut given = arguments.clone();
+        if let [field] = &**fields
+            && let Some(index) = self.parameter_of(field.r#type)
+            && self.only_in(&enumeration, mapped, index)
+            && let Some(argument) = given.get_mut(index)
+        {
+            *argument = self.type_variables(1)[0];
+        }
+        let result = self.enum_type(def, given.clone());
+
+        let mut arms = Vec::new();
+        for (position, variant) in enumeration.variants.iter().enumerate() {
+            let mut patterns = Vec::new();
+            let mut values = Vec::new();
+            if position == mapped {
+                let payload = variant
+                    .fields
+                    .first()
+                    .map(|field| self.instantiate(field.r#type, &arguments));
+                let bound = payload.map(|variable| {
+                    let payload = Tested {
+                        variable,
+                        reference: tested.reference,
+                    };
+                    self.bound(&payload)
+                });
+                let variable = bound.unwrap_or_else(|| self.inference.known(TypeId::ERROR));
+                let local = self.declare(link.binding, variable);
+                let (body, variable) = self.block_value(link, payload.is_none());
+                if self.read_locals.contains(&link.binding) {
+                    match payload {
+                        Some(payload) => {
+                            let binding = PatternKind::Binding { local, sub: None };
+                            let pattern = self.made_pattern(binding, payload, link.name.span);
+                            patterns.push((0, pattern));
+                        }
+                        None => self.unsupported(
+                            "the payload of a variant that does not have one field",
+                            link.name.span,
+                        ),
+                    }
+                }
+                let value_span = self.body.expression(body).span;
+                match variant.fields.first() {
+                    Some(field) => {
+                        let expected = self.instantiate(field.r#type, &given);
+                        let value =
+                            self.coerce_value(body, variable, expected, Asker::Nothing, value_span);
+                        values.push((field.name.clone(), value));
+                    }
+                    // nothing to replace: the block runs, and has to give nothing
+                    None => {
+                        let none = self.known_primitive(InternalType::None);
+                        self.coerce(variable, none, Asker::Nothing, value_span);
+                        values.push((link.name.clone(), body));
+                    }
+                }
+            } else {
+                for (index, field) in variant.fields.iter().enumerate() {
+                    let payload = self.instantiate(field.r#type, &arguments);
+                    let (pattern, value) = self.passed_on(payload, payload, span);
+                    patterns.push((index, pattern));
+                    values.push((field.name.clone(), value));
+                }
+            }
+            let kind = PatternKind::Variant {
+                variant: position,
+                name: variant.name.clone(),
+                fields: Arr::from_vec(patterns),
+            };
+            let pattern = self.made_pattern(kind, tested.variable, link.name.span);
+            let body = self.rebuilt(position, variant, values, result, span);
+            arms.push(Arm {
+                pattern,
+                guard: None,
+                body,
+            });
+        }
+        let kind = ExpressionKind::Match {
+            scrutinee,
+            arms: Arr::from_vec(arms),
+        };
+        self.node(kind, span, result)
+    }
+
+    /// The variant at `position` made of `values`. A value for a variant without fields is only run.
+    fn rebuilt(
+        &mut self,
+        position: usize,
+        variant: &thir::Variant,
+        values: Vec<(Ident, thir::ExpressionId)>,
+        result: Variable,
+        span: Span,
+    ) -> thir::ExpressionId {
+        let mut fields = Vec::new();
+        let mut run = Vec::new();
+        for (index, (name, value)) in values.into_iter().enumerate() {
+            if variant.fields.is_empty() {
+                run.push(thir::Statement::Expression(value));
+            } else {
+                fields.push(thir::Argument { index, name, value });
+            }
+        }
+        let kind = ExpressionKind::Variant {
+            variant: position,
+            name: variant.name.clone(),
+            fields: Arr::from_vec(fields),
+        };
+        let made = self.node(kind, span, result).0;
+        if run.is_empty() {
+            return made;
+        }
+        let kind = ExpressionKind::Block {
+            statements: Arr::from_vec(run),
+            tail: Some(made),
+        };
+        self.node(kind, span, result).0
+    }
+
+    /// The index of the type parameter that `type` is.
+    fn parameter_of(&self, r#type: TypeId) -> Option<usize> {
+        match self.checker.thir.types().get(r#type) {
+            Type::Parameter { index, .. } => Some(*index as usize),
+            _ => None,
+        }
+    }
+
+    /// Whether no variant but `mapped` has the type parameter `index` in its fields.
+    fn only_in(&self, enumeration: &thir::Enum, mapped: usize, index: usize) -> bool {
+        enumeration
+            .variants
+            .iter()
+            .enumerate()
+            .filter(|(position, _)| *position != mapped)
+            .flat_map(|(_, variant)| variant.fields.iter())
+            .all(|field| match self.parameter_of(field.r#type) {
+                Some(other) => other != index,
+                // a parameter inside another type may be this one
+                None => !self.checker.thir.types().has_parameter(field.r#type),
+            })
     }
 
     fn chain_of(&self, last: hir::ExpressionId) -> Chain<'a> {

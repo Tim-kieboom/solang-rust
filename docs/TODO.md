@@ -89,8 +89,11 @@ Implicit impls (GRAMMAR 5.14) are slice 4, so a type here writes `impl PartialEq
   `partialCmp(..) is Some(.Less)`, and `fmt` returns `Res`.
   (Built: variants are made by their enum (`Shape.Rect(w: 1, h: 2)`, `Some(1)`), matched and tested with `is`, nested and through
   references; `?T` is `Option<T>`; `.Some(x)` and `.None` take the enum from the expected type; `?` returns the same-named `#[pass]` variant; layout, MIR and interpreter. Open: `as T` values and `#[repr]`, reflection (`VARIANTS`, `tryFrom`, `T.(e)`),
-  `shared` and view enums, bounds on the parameters of an enum, variant access blocks (`x.Some{..}`), names bound in an or-pattern, a
+  `shared` and view enums, bounds on the parameters of an enum, names bound in an or-pattern, a
   cast of the payload in `?`, an enum as a `const`.)
+- [ ] What is left of variant blocks (GRAMMAR 5.8): a chain or `->` on a variant with several fields (needs tuples); `->` through
+  a reference when another variant has a payload; a scrutinee whose type is only known later; `str.` as the function of a block;
+  `it` in the block of a variant without payload (`NotYetSupported`); the hint of `UnknownChainVariant` as a fix.
 - [ ] **9. Operators through impls:** `std.ops` with `Add` to `Shr`, `Neg`, `Not` and `*Assign`, bound by `#[operator]` (O143:
   `OperatorOutsideStd`, `OperatorNotOnTraitMethod`, `UnknownOperator`, `DuplicateOperator`, `MissingLangItem`); impls for the primitives in
   `std` with the builtin path kept as the fast one; `==`, `<` and the compound fallback (O54) on user types; `max` and `min` run.
@@ -194,8 +197,7 @@ neither is `it` in its `else`.
 - [ ] What is left of O161 (GRAMMAR 2.10, 5.15): casts of generic `distinct` types; array casts (`This.[array T]`);
   `pub This.()` for `FmtError` in `std`; `AccountId` of `testSolang/tally` needs `distinct pub u32` (the user's file).
 - [ ] What is left of owned text and `[]T` (GRAMMAR 3.3, 5.15): `len()`, indexing and `&[..]T` of a `[]T`; `.copy` on a
-  `&str`; f-strings; `pad`; a loop over the characters of a `&str`; variant blocks (`.Err{panic}`, so `toString` uses a
-  `match`); `T.lossy(x)` of floats.
+  `&str`; f-strings; `pad`; a loop over the characters of a `&str`; `T.lossy(x)` of floats.
 - [ ] O157: `#[operator("-")]` on `Neg.neg`; an alias of a type that borrows needs its `&`; an integer `**` with a negative exponent panics
   in the interpreter (it is `NotSupported` there)
 - [ ] `Debug` and `PartialEq` of `std` types that lack them (`str`, `char`, the floats, arrays): `assertEq` on one is `BoundNotMet` until then
