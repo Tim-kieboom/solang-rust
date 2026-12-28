@@ -178,3 +178,17 @@ fn a_distinct_parameter_of_a_view_method_borrows_nothing_of_the_view() {
          f(v &mut Lens&) {\n    text := Text.(1)\n    v.read(&text)\n}",
     );
 }
+
+#[test]
+fn an_alias_in_a_signature_is_read_as_what_it_names() {
+    // the elided lifetime of each parameter stays its own (GRAMMAR 3.1) when the result is named by an alias
+    clean(
+        "type Outcome := Res<none, int>\n\
+         struct Lens&(n &int)::{\n    read(&mut this, text &int) Outcome => .Ok(())\n}\n\
+         f(v &mut Lens&) {\n    text := 1\n    a := v.read(&text)\n}",
+    );
+    // and an alias of a reference still says that the result borrows
+    conflicts(
+        "type Shared := &int\nfirst(n &int) Shared => n\nf() {\n    mut x := 1\n    a := first(&x)\n    x = 2\n    println(*a)\n}",
+    );
+}

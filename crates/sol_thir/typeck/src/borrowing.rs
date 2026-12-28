@@ -29,6 +29,9 @@ impl Carrier<'_> {
     }
 }
 
+/// How many aliases that name each other are followed.
+const DEEPEST_ALIAS: usize = 16;
+
 /// The `'This` of a view type.
 const VIEW: Carrier<'static> = Carrier::Named("This");
 
@@ -50,6 +53,8 @@ struct Reader<'a, 'c, F: Fn(CrateId) -> Option<&'a Hir>> {
     /// the associated types that the impl gives, which `This.Item` stands for
     associated: &'a [AssociatedType],
     fresh: usize,
+    /// how many aliases are being read into each other
+    aliases: usize,
 }
 
 impl<'a, F> Reader<'a, '_, F>
@@ -126,16 +131,7 @@ where
                         into.push(Carrier::Generic(owner, index));
                     }
                     Resolution::ThisType => into.extend_from_slice(&self.this),
-                    // an alias stands for a type that may hold references; a `distinct` one is a type
-                    // of its own, which says what it holds where it is written
-                    Resolution::Definition(def)
-                        if matches!(
-                            self.checker.item_of(def).map(|item| &item.kind),
-                            Some(ItemKind::Alias(alias)) if alias.alias != AliasKind::Distinct
-                        ) =>
-                    {
-                        return Err(Unknown);
-                    }
+                    Resolution::Definition(def) => self.alias_carriers(def, elided, into)?,
                     _ => (),
                 }
                 for generic in &*path.generics {
@@ -162,6 +158,31 @@ where
             TypeKind::Infer | TypeKind::Error => (),
         }
         Ok(())
+    }
+
+    /// Adds the carriers of what `def` names, when it is an alias. A `distinct` type is one of its own, which
+    /// says what it holds where it is written.
+    fn alias_carriers(
+        &mut self,
+        def: DefId,
+        elided: Option<&[Carrier<'a>]>,
+        into: &mut Vec<Carrier<'a>>,
+    ) -> Result<(), Unknown> {
+        let Some(ItemKind::Alias(alias)) = self.checker.item_of(def).map(|item| &item.kind) else {
+            return Ok(());
+        };
+        if alias.alias == AliasKind::Distinct {
+            return Ok(());
+        }
+        // the parameters of a generic alias would have to be replaced by what is written for them; and aliases
+        // that name each other have no end
+        if !alias.generics.parameters.is_empty() || self.aliases >= DEEPEST_ALIAS {
+            return Err(Unknown);
+        }
+        self.aliases += 1;
+        let read = self.carriers(&alias.r#type, elided, into);
+        self.aliases -= 1;
+        read
     }
 
     fn parameter(&mut self, written: &'a Type) -> Result<Input<'a>, Unknown> {
@@ -233,6 +254,7 @@ where
             this: Vec::new(),
             associated: &[],
             fresh: 0,
+            aliases: 0,
         };
         let mut outlives = Vec::new();
         let container = self
