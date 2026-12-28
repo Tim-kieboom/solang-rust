@@ -546,6 +546,10 @@ impl<'c> Writer<'_, 'c, '_> {
         r#type: TypeId,
         operand: &Operand,
     ) -> Result<(), CodegenError> {
+        // a `distinct none` has no bytes to write
+        if self.layout(r#type)?.size == 0 {
+            return Ok(());
+        }
         let from = self.operand_type(operand)?;
         let references = matches!(self.type_of(r#type), Type::Reference { .. })
             || matches!(self.type_of(from), Type::Reference { .. });

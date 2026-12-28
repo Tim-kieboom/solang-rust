@@ -958,3 +958,13 @@ fn a_name_that_may_not_have_begun_is_not_marked() {
     assert!(!code.contains(".p0(ptr %found)"), "{code}");
     both_end(source, "3\n2\n0\n0\n0\n", "", 0);
 }
+
+#[test]
+fn a_distinct_type_without_a_value_is_made() {
+    both_end(
+        "type Stopped := distinct none\nStopped::{ pub This.() => This.(()) }\ntry(n int) Res<int, Stopped> => if n > 0 { Ok(n) } else { Err(Stopped.()) }\npub main() {\n    match try(0) {\n        Ok(n) => println(n)\n        Err(_) => println(\"stopped\")\n    }\n}",
+        "stopped\n",
+        "",
+        0,
+    );
+}
