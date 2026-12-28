@@ -42,3 +42,29 @@ fn a_constant_can_be_made_by_a_checked_conversion() {
         "5\n",
     );
 }
+
+#[test]
+fn a_float_is_an_integer_only_when_it_is_one_exactly() {
+    // the last two are one past the largest value, which rounds to the same float as it
+    prints(
+        "small(x ?u8) int => x.Some{ int.(it) }.else{ -1 }\npub main() {\n    println(small(u8.tryFrom(255.0)))\n    println(small(u8.tryFrom(1.5)))\n    println(small(u8.tryFrom(256.0)))\n    println(small(u8.tryFrom(-1.0f32)))\n    println(small(u8.tryFrom(-0.0)))\n    x := 0.0\n    println(int.tryFrom(x / x) is None)\n    println(u128.tryFrom(1.0f32 / 0.0f32) is None)\n    println(i64.tryFrom(9223372036854775808.0) is None)\n    println(u64.tryFrom(18446744073709551616.0) is None)\n}",
+        "255\n-1\n-1\n-1\n0\ntrue\ntrue\ntrue\ntrue\n",
+    );
+}
+
+#[test]
+fn an_integer_is_a_float_only_when_the_float_holds_it() {
+    prints(
+        "pub main() {\n    println(f32.tryFrom(16777216) is None)\n    println(f32.tryFrom(16777217) is None)\n    println(f64.tryFrom(16777217) is None)\n    println(f64.tryFrom(u64.MAX) is None)\n    println(f64.tryFrom(i64.MAX) is None)\n    println(f64.tryFrom(i64.MIN) is None)\n    println(f32.tryFrom(u128.MAX) is None)\n}",
+        "false\ntrue\nfalse\ntrue\ntrue\nfalse\ntrue\n",
+    );
+}
+
+#[test]
+fn a_float_is_narrower_only_when_nothing_is_lost() {
+    // a NaN is one in both types
+    prints(
+        "pub main() {\n    println(f32.tryFrom(0.5) is None)\n    println(f32.tryFrom(0.1) is None)\n    x := 0.0\n    println(f32.tryFrom(x / x) is None)\n    println(f64.tryFrom(0.1f32) is None)\n}",
+        "false\ntrue\nfalse\nfalse\n",
+    );
+}

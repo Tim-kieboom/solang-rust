@@ -364,8 +364,8 @@ where
         };
         let float = |numeric| matches!(numeric, Numeric::Primitive(it) if is_float(it));
         let c = |numeric| matches!(numeric, Numeric::C(_));
-        // the grammar says what a checked conversion of a float is nowhere, and `std.ffi` has integers only
-        if checked && (float(from) || float(to)) || float(from) && c(to) || c(from) && float(to) {
+        // `std.ffi` converts its types to and from integers only (GRAMMAR 5.21)
+        if float(from) && c(to) || c(from) && float(to) {
             return Some(self.not_yet("this conversion of a float", span));
         }
         let (operand, _) = self.operand(typed);
@@ -375,9 +375,35 @@ where
             true => {
                 let option = self.checker.optional(target, span);
                 let option = self.inference.known(option);
-                self.node(ExpressionKind::TryCast(operand), span, option)
+                let integer = match (float(from), float(to)) {
+                    (true, false) => Some(to),
+                    (false, true) => Some(from),
+                    _ => None,
+                };
+                let below = integer.and_then(|integer| self.first_beyond(integer));
+                self.node(ExpressionKind::TryCast { operand, below }, span, option)
             }
         })
+    }
+
+    /// The first power of two that the integer type `numeric` cannot hold on the target.
+    fn first_beyond(&self, numeric: Numeric) -> Option<f64> {
+        use InternalType as Int;
+
+        let Numeric::Primitive(primitive) = numeric else {
+            return None;
+        };
+        let fixed = self.checker.target.fixed_width(primitive);
+        let bits = match fixed {
+            Int::I8 | Int::U8 => 8,
+            Int::I16 | Int::U16 => 16,
+            Int::I32 | Int::U32 => 32,
+            Int::I64 | Int::U64 => 64,
+            Int::I128 | Int::U128 => 128,
+            _ => return None,
+        };
+        let signed = matches!(fixed, Int::I8 | Int::I16 | Int::I32 | Int::I64 | Int::I128);
+        Some(2f64.powi(bits - i32::from(signed)))
     }
 
     fn numeric(&self, r#type: TypeId) -> Option<Numeric> {

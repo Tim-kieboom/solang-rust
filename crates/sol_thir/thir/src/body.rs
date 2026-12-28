@@ -127,8 +127,13 @@ pub enum PatternKind {
 
 #[derive(Debug, Clone)]
 pub enum ExpressionKind {
-    /// `T.tryFrom(x)` between integers, of the type `?T`: `None` where `x` is no value of `T`
-    TryCast(ExpressionId),
+    /// `T.tryFrom(x)` between numbers, of the type `?T`: `None` where `T` cannot hold exactly `x`
+    TryCast {
+        operand: ExpressionId,
+        /// between an integer and a float: what the float of the two is below when the integer can hold it, a
+        /// power of two. Above, converting there and back can give the same number although it does not fit.
+        below: Option<f64>,
+    },
     /// `()`
     Unit,
     /// `_` as the target of an assignment

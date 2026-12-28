@@ -1,4 +1,4 @@
-//! `T.tryFrom(x)` between integers.
+//! `T.tryFrom(x)` between numbers.
 
 use ast::BinaryOperatorKind;
 use mir::{Operand, Place, Rvalue, TerminatorKind};
@@ -16,12 +16,16 @@ const SOME: (usize, &str) = (0, "Some");
 const NONE: (usize, &str) = (1, "None");
 
 impl Builder<'_> {
-    /// `x` fits `T` when going there and back gives `x` again, with the same sign.
+    /// `T` holds `x` exactly when going there and back gives `x` again, and
+    /// - between integers, with the same sign,
+    /// - between an integer and a float, the float is `below` what the integer cannot hold,
+    /// - between floats, also when `x` is a NaN, which each of them has.
     pub(crate) fn try_cast(
         &mut self,
         place: Place,
         option: TypeId,
         value: ExpressionId,
+        below: Option<f64>,
         span: Span,
     ) -> Lowered<()> {
         let Type::Named { arguments, .. } = self.thir.types().get(option) else {
@@ -44,14 +48,37 @@ impl Builder<'_> {
         };
         let same = binary(BinaryOperatorKind::Eq, back, operand.clone());
         let same = self.stored(same, bool, span);
-        let zero = self.literal(Literal::Int(0), from);
-        let below = binary(BinaryOperatorKind::Lesser, operand, zero);
-        let below = self.stored(below, bool, span);
-        let zero = self.literal(Literal::Int(0), to);
-        let after = binary(BinaryOperatorKind::Lesser, converted.clone(), zero);
-        let after = self.stored(after, bool, span);
-        let signs = self.stored(binary(BinaryOperatorKind::Eq, below, after), bool, span);
-        let fits = self.stored(binary(BinaryOperatorKind::And, same, signs), bool, span);
+        let fits = match (self.is_float(from), self.is_float(to)) {
+            (false, false) => {
+                let zero = self.literal(Literal::Int(0), from);
+                let negative = binary(BinaryOperatorKind::Lesser, operand, zero);
+                let negative = self.stored(negative, bool, span);
+                let zero = self.literal(Literal::Int(0), to);
+                let after = binary(BinaryOperatorKind::Lesser, converted.clone(), zero);
+                let after = self.stored(after, bool, span);
+                let signs = binary(BinaryOperatorKind::Eq, negative, after);
+                let signs = self.stored(signs, bool, span);
+                self.stored(binary(BinaryOperatorKind::And, same, signs), bool, span)
+            }
+            (true, true) => {
+                let nan = binary(BinaryOperatorKind::NotEq, operand.clone(), operand);
+                let nan = self.stored(nan, bool, span);
+                self.stored(binary(BinaryOperatorKind::Or, same, nan), bool, span)
+            }
+            (from_float, _) => {
+                let (float, r#type) = match from_float {
+                    true => (operand, from),
+                    false => (converted.clone(), to),
+                };
+                let Some(below) = below else {
+                    return Err(Stop::Unsupported);
+                };
+                let below = self.literal(Literal::Float(below), r#type);
+                let held = binary(BinaryOperatorKind::Lesser, float, below);
+                let held = self.stored(held, bool, span);
+                self.stored(binary(BinaryOperatorKind::And, same, held), bool, span)
+            }
+        };
 
         let [some, none, join] = [(); 3].map(|()| self.body.alloc_block());
         self.branch_on(fits, some, none, span);
@@ -67,6 +94,13 @@ impl Builder<'_> {
         }
         self.block = join;
         Ok(())
+    }
+
+    fn is_float(&self, r#type: TypeId) -> bool {
+        matches!(
+            self.thir.types().get(r#type),
+            Type::Primitive(InternalType::F32 | InternalType::F64)
+        )
     }
 
     /// `value` in a local of its own.

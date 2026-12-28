@@ -104,7 +104,7 @@ impl Printer<'_> {
                 self.write(".");
                 self.write(name.as_str());
             }
-            ExpressionKind::TryCast(operand) => {
+            ExpressionKind::TryCast { operand, .. } => {
                 if let Type::Named { arguments, .. } = self.types.get(expression.r#type)
                     && let [target] = **arguments
                 {
