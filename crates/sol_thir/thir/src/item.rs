@@ -357,6 +357,10 @@ impl Thir {
                 kind: *kind,
                 element: part(*element),
             },
+            Type::Counted { length, element } => Type::Counted {
+                length: part(*length),
+                element: part(*element),
+            },
             Type::Dyn {
                 r#trait,
                 associated,

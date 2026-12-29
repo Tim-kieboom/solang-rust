@@ -9,6 +9,7 @@ use utils::{
 };
 
 use crate::Type;
+use ast::ArrayKind;
 
 impl_sol_ids!(
     /// A type of a [`TypeTable`]. [`TypeId::ERROR`] is [`Type::Error`] in every table.
@@ -44,6 +45,17 @@ impl TypeTable {
 
     /// The id of `r#type`, a new one the first time it is asked for.
     pub fn intern(&mut self, r#type: Type) -> TypeId {
+        // a `[N]T` whose `N` is known by now is the array of that length
+        let r#type = match r#type {
+            Type::Counted { length, element } => match *self.get(length) {
+                Type::Length(length) => Type::Array {
+                    kind: ArrayKind::Fixed(length),
+                    element,
+                },
+                _ => Type::Counted { length, element },
+            },
+            other => other,
+        };
         self.types.insert(&mut self.ids, r#type)
     }
 
@@ -64,9 +76,10 @@ impl TypeTable {
             Type::Pointer(inner) => part(inner),
             Type::Tuple(items) => items.iter().any(part),
             Type::Array { element, .. } => part(element),
+            Type::Counted { .. } => true,
             Type::Associated { base, .. } => part(base),
             Type::Dyn { associated, .. } => associated.iter().any(|(_, it)| part(it)),
-            Type::Primitive(_) | Type::Error => false,
+            Type::Primitive(_) | Type::Length(_) | Type::Error => false,
         }
     }
 

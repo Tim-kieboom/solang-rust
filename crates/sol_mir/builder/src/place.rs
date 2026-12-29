@@ -46,25 +46,28 @@ impl Builder<'_> {
         }
     }
 
-    /// `N`, where a reference to a `[N]T` of the type `from` becomes the slice `to`.
-    pub(crate) fn array_length(&self, from: TypeId, to: TypeId) -> Option<u64> {
+    /// The `[N]T`, where a reference to one, of the type `from`, becomes the slice `to`.
+    pub(crate) fn sliced_array(&self, from: TypeId, to: TypeId) -> Option<TypeId> {
         let referred = |r#type: TypeId| match *self.thir.types().get(r#type) {
-            Type::Reference { inner, .. } => Some(self.thir.types().get(inner)),
+            Type::Reference { inner, .. } => Some(inner),
             _ => None,
         };
-        match (referred(from)?, referred(to)?) {
-            (
-                &Type::Array {
-                    kind: ArrayKind::Fixed(length),
-                    ..
-                },
-                Type::Array {
-                    kind: ArrayKind::Unsized,
-                    ..
-                },
-            ) => Some(length),
-            _ => None,
-        }
+        let (array, slice) = (referred(from)?, referred(to)?);
+        let fixed = matches!(
+            self.thir.types().get(array),
+            Type::Array {
+                kind: ArrayKind::Fixed(_),
+                ..
+            } | Type::Counted { .. }
+        );
+        let unsized_slice = matches!(
+            self.thir.types().get(slice),
+            Type::Array {
+                kind: ArrayKind::Unsized,
+                ..
+            }
+        );
+        (fixed && unsized_slice).then_some(array)
     }
 
     /// A struct literal: the listed fields in the order they are written, then `..value`.

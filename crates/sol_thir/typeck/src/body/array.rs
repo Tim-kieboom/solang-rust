@@ -104,11 +104,13 @@ where
     pub(super) fn fixed_items(&mut self, variable: Variable) -> Option<Variable> {
         let element = match self.inference.view(variable) {
             View::Holds(Shape::Array(ArrayKind::Fixed(_)), parts) => return parts.first().copied(),
+            View::Holds(Shape::Counted, parts) => return parts.get(1).copied(),
             View::Known(r#type) => match *self.checker.thir.types().get(r#type) {
                 Type::Array {
                     kind: ArrayKind::Fixed(_),
                     element,
-                } => element,
+                }
+                | Type::Counted { element, .. } => element,
                 _ => return None,
             },
             _ => return None,

@@ -30,6 +30,8 @@ pub(crate) enum Shape {
     Pointer,
     Tuple,
     Array(ArrayKind),
+    /// `[N]T` of a parameter `N`: it holds the length and the element
+    Counted,
     /// an associated type, of the type it holds
     Associated(DefId),
     /// `dyn Trait`, which holds what its associated types are
@@ -40,7 +42,10 @@ impl Shape {
     /// The shape of `r#type` and the types it holds; `None` for a parameter and the error type.
     pub(crate) fn of(r#type: &Type) -> Option<(Self, Vec<TypeId>)> {
         Some(match r#type {
-            Type::Primitive(_) | Type::Parameter { .. } | Type::Error => return None,
+            Type::Primitive(_) | Type::Parameter { .. } | Type::Length(_) | Type::Error => {
+                return None;
+            }
+            Type::Counted { length, element } => (Self::Counted, vec![*length, *element]),
             Type::Named { def, arguments } => {
                 (Self::Named(*def), arguments.iter().copied().collect())
             }
@@ -78,6 +83,10 @@ impl Shape {
                 kind: *kind,
                 element: only(),
             },
+            Self::Counted => Type::Counted {
+                length: only(),
+                element: parts.get(1).copied().unwrap_or(TypeId::ERROR),
+            },
             Self::Dyn(r#trait, associated) => Type::Dyn {
                 r#trait: *r#trait,
                 associated: Arr::from_vec(associated.iter().copied().zip(parts).collect()),
@@ -103,6 +112,8 @@ pub(crate) enum View<'a> {
 enum Slot {
     Unknown(Class),
     Known(TypeId),
+    /// the value of a `const` parameter
+    Length(u64),
     /// a type whose parts are variables
     Holds(Shape, Vec<Variable>),
     Same(Variable),
@@ -163,7 +174,7 @@ impl Inference {
             Slot::Known(r#type) => View::Known(*r#type),
             Slot::Unknown(Class::Integer) => View::Integer,
             Slot::Unknown(Class::Float) => View::Float,
-            Slot::Unknown(Class::Any) | Slot::Same(_) => View::Unknown,
+            Slot::Unknown(Class::Any) | Slot::Same(_) | Slot::Length(_) => View::Unknown,
             Slot::Holds(shape, parts) => View::Holds(shape, parts),
         }
     }
@@ -172,7 +183,7 @@ impl Inference {
     pub(crate) fn known_type(&self, variable: Variable) -> Option<TypeId> {
         match self.slots[self.root(variable).0] {
             Slot::Known(r#type) => Some(r#type),
-            Slot::Unknown(_) | Slot::Holds(..) | Slot::Same(_) => None,
+            Slot::Unknown(_) | Slot::Holds(..) | Slot::Same(_) | Slot::Length(_) => None,
         }
     }
 
@@ -283,8 +294,18 @@ impl Inference {
             (Slot::Known(r#type), Slot::Unknown(class)) => {
                 self.bind(right, class, left, r#type, table)
             }
+            (Slot::Length(length), _) => self.bind_length(right, length, table),
+            (_, Slot::Length(length)) => self.bind_length(left, length, table),
             (Slot::Unknown(class), Slot::Holds(..)) => self.bind_holder(left, class, right),
             (Slot::Holds(..), Slot::Unknown(class)) => self.bind_holder(right, class, left),
+            (
+                Slot::Holds(Shape::Counted, parts),
+                Slot::Holds(Shape::Array(ArrayKind::Fixed(length)), others),
+            ) => self.count(left, &parts, right, length, others.first().copied(), table),
+            (
+                Slot::Holds(Shape::Array(ArrayKind::Fixed(length)), others),
+                Slot::Holds(Shape::Counted, parts),
+            ) => self.count(right, &parts, left, length, others.first().copied(), table),
             (Slot::Holds(a, parts), Slot::Holds(b, others)) => {
                 if a != b || parts.len() != others.len() {
                     return Err(Conflict::Mismatch);
@@ -304,6 +325,45 @@ impl Inference {
             // a root is never `Same`
             (Slot::Same(_), _) | (_, Slot::Same(_)) => Ok(()),
         }
+    }
+
+    /// Gives the length of `variable` the value `length`.
+    fn bind_length(
+        &mut self,
+        variable: Variable,
+        length: u64,
+        table: &TypeTable,
+    ) -> Result<(), Conflict> {
+        let root = self.root(variable);
+        match &self.slots[root.0] {
+            Slot::Unknown(Class::Any) => self.slots[root.0] = Slot::Length(length),
+            Slot::Length(other) if *other == length => (),
+            Slot::Known(r#type)
+                if *r#type == TypeId::ERROR
+                    || matches!(table.get(*r#type), Type::Length(other) if *other == length) => {}
+            _ => return Err(Conflict::Mismatch),
+        }
+        Ok(())
+    }
+
+    /// Unifies `[N]T`, whose parts are `counted`, with the array of `length` that holds `element`.
+    fn count(
+        &mut self,
+        holder: Variable,
+        counted: &[Variable],
+        array: Variable,
+        length: u64,
+        element: Option<Variable>,
+        table: &TypeTable,
+    ) -> Result<(), Conflict> {
+        let (Some(&of), Some(&held), Some(element)) = (counted.first(), counted.get(1), element)
+        else {
+            return Err(Conflict::Mismatch);
+        };
+        self.bind_length(of, length, table)?;
+        self.unify(held, element, table)?;
+        self.slots[holder.0] = Slot::Same(array);
+        Ok(())
     }
 
     fn bind(
@@ -370,6 +430,15 @@ impl Inference {
         r#type: TypeId,
         table: &TypeTable,
     ) -> Result<(), Conflict> {
+        if shape == Shape::Counted
+            && let Type::Array {
+                kind: ArrayKind::Fixed(length),
+                element,
+            } = *table.get(r#type)
+        {
+            let element = self.known(element);
+            return self.count(holder, &parts, known, length, Some(element), table);
+        }
         if r#type == TypeId::ERROR {
             // the parts go with the error too, so that nothing asks what was to decide them
             for part in parts {
@@ -410,6 +479,7 @@ impl Inference {
     pub(crate) fn finish(&self, variable: Variable, thir: &mut thir::Thir) -> TypeId {
         match &self.slots[self.root(variable).0] {
             Slot::Known(r#type) => *r#type,
+            Slot::Length(length) => thir.intern(Type::Length(*length)),
             Slot::Unknown(Class::Integer) => thir.intern(Type::Primitive(InternalType::Int)),
             Slot::Unknown(Class::Float) => thir.intern(Type::Primitive(InternalType::F64)),
             Slot::Unknown(Class::Any) | Slot::Same(_) => TypeId::ERROR,

@@ -4,6 +4,10 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### `[N]T` of any length
+- 2026-12-29 `<const N uint>` on impls and functions, generics in front of a type head (`<T, const N uint> [N]T::impl`), and
+  `Debug` of `[N]T`. This commit.
+
 ### What `eval.sol` of the calc sample needed
 - 2026-12-29 The reborrow coercion of `&&T` and `&*T` (5.15); `.copy` of an `AutoCopy` value and of a text; a variant written
   without its `()` payload when the payload is a type parameter; `const` in a method block, and `f64.PI`. This commit.

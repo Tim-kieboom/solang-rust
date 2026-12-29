@@ -47,6 +47,8 @@ pub struct Generics {
 #[derive(Debug, Clone)]
 pub struct GenericParameter {
     pub name: Ident,
+    /// `const N uint`: the type of the value the parameter stands for
+    pub constant: Option<Type>,
     /// `<T: A + B>` and `where T: A + B`
     pub bounds: Arr<Type>,
     /// `T: 'a`

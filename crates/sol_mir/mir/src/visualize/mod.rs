@@ -249,10 +249,11 @@ impl Printer<'_> {
                 }
                 self.write("]");
             }
-            Rvalue::ArraySlice { operand, length } => {
+            Rvalue::ArraySlice { operand, array } => {
                 self.write("slice ");
                 self.operand(operand);
-                self.write(&format!(" len {length}"));
+                self.write(" of ");
+                self.ty(*array);
             }
             Rvalue::Aggregate { r#struct, fields } => {
                 write_name(&mut self.writer, self.crates, *r#struct);

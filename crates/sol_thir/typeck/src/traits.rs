@@ -533,7 +533,7 @@ where
 
     /// Whether `concrete` is an instance of `pattern`, whose parameters stand for any one type each.
     pub(crate) fn matches(
-        &self,
+        &mut self,
         pattern: TypeId,
         concrete: TypeId,
         bound: &mut Vec<(u32, TypeId)>,
@@ -542,6 +542,16 @@ where
             return false;
         }
         let types = self.thir.types();
+        // `[N]T` against an array of some length, which `N` stands for then
+        if let Type::Counted { length, element } = *types.get(pattern)
+            && let Type::Array {
+                kind: ast::ArrayKind::Fixed(count),
+                element: held,
+            } = *types.get(concrete)
+        {
+            let count = self.thir.intern(Type::Length(count));
+            return self.matches(length, count, bound) && self.matches(element, held, bound);
+        }
         if let Type::Parameter { index, .. } = types.get(pattern) {
             return match bound.iter().find(|(it, _)| it == index) {
                 Some((_, earlier)) => *earlier == concrete,

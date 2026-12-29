@@ -105,7 +105,8 @@ where
                     Type::Array {
                         kind: ArrayKind::Fixed(_) | ArrayKind::Dynamic,
                         element,
-                    } => vec![*element],
+                    }
+                    | Type::Counted { element, .. } => vec![*element],
                     Type::Reference {
                         mutable: Mutable::Immut,
                         ..

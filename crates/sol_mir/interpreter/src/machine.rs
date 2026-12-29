@@ -704,9 +704,16 @@ impl<'a, 'o> Machine<'a, 'o> {
             Rvalue::Aggregate { fields, .. } => return self.aggregate(fields, r#type),
             Rvalue::Array(elements) => return self.array(elements, r#type),
             // the address, then the length
-            Rvalue::ArraySlice { operand, length } => {
+            Rvalue::ArraySlice { operand, array } => {
+                let Type::Array {
+                    kind: ArrayKind::Fixed(length),
+                    ..
+                } = *self.program.program.types().get(*array)
+                else {
+                    return Err(RunError::NotSupported("a slice of what has no length"));
+                };
                 let mut bytes = self.operand(operand)?;
-                bytes.extend(encode_word(*length, self.word()));
+                bytes.extend(encode_word(length, self.word()));
                 return Ok(bytes);
             }
             Rvalue::Variant {

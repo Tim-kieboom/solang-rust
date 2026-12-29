@@ -206,7 +206,12 @@ where
             Type::Pointer(inner) => part(inner),
             Type::Tuple(items) => items.iter().any(part),
             Type::Array { element, .. } => part(element),
-            Type::Associated { .. } | Type::Dyn { .. } | Type::Primitive(_) | Type::Error => false,
+            Type::Counted { length, element } => part(length) || part(element),
+            Type::Associated { .. }
+            | Type::Dyn { .. }
+            | Type::Primitive(_)
+            | Type::Length(_)
+            | Type::Error => false,
         }
     }
 
@@ -220,7 +225,8 @@ where
             Type::Array {
                 kind: ast::ArrayKind::Fixed(_),
                 element,
-            } => part(element),
+            }
+            | Type::Counted { element, .. } => part(element),
             _ => false,
         }
     }

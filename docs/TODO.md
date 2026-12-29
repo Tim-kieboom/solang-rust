@@ -93,7 +93,7 @@ Implicit impls (GRAMMAR 5.14) are slice 4, so a type here writes `impl PartialEq
   `shared` and view enums, bounds on the parameters of an enum, names bound in an or-pattern, a
   cast of the payload in `?`, an enum as a `const`.)
 - [ ] What is left of `PartialEq` and `Debug`: `Debug` of `&mut T` (O163); `Eq` and `Hash` of `str` and `[dyn]T` (the empty
-  impl is strict, and `[]u8` and `PtrMut` have no `Eq`); `Debug` of `char` and the floats; `[]T` and `[N]T`; bounds written in a
+  impl is strict, and `[]u8` and `PtrMut` have no `Eq`); `Debug` of `char` and the floats; `[]T`; bounds written in a
   type head (`Option<T: PartialEq>::`); the MIR builder drops a body of `std` that it cannot lower without a word,
   which shows as `NoBody` when it runs.
 - [ ] What is left of variant blocks (GRAMMAR 5.8): a chain or `->` on a variant with several fields (needs tuples); `->` through
@@ -242,6 +242,11 @@ neither is `it` in its `else`.
   `&[..]T` are `NotYetSupported`.
 - [ ] **`Map`** is a `[dyn]` searched from the front, with `K: PartialEq`; it becomes a hash map with `K: Hash + Eq` (O49) once
   `str` has them. Left of it: `remove`, `iter`, `keys`, `values`, `[k]`.
+- [ ] **What is left of const generics** (GRAMMAR 3): `N` as a value (`NotYetSupported`), parameters of structs and enums,
+  explicit arguments (`f<4>()`), a length computed from `N` (`[N * 2]T`), and `const N` of a type other than `uint` is
+  not rejected.
+- [ ] **The bounds of an impl are not checked** where a type is asked for a trait: `[dyn]S` and `[2]S` pass `T: Debug` when
+  `S` has no `Debug`, because `impl Debug where T: Debug` matches by its head alone.
 - [ ] **Bounds in a type head** (`VecMap<I: VecMapIndex, T>::`) do not parse; `::where` does.
 - [ ] **Slices in `std.collections`** are read and made as a struct of the pointer and the length (`SliceParts` in `slices.sol`), which
   relies on the order of the two. `sliceOf` and `sliceOfMut` there become the `sliceIn` and `sliceMutIn` of O152.
@@ -325,7 +330,7 @@ How it works is in the pipeline plan (the DECIDED points on templates, inference
 GRAMMAR 2.5, 5.13, 5.14 and 5.29. One commit per step, each usable on its own. Today a `const` in a body works, a package constant
 and an array length may be any `const` expression, and `const if` does not parse.
 
-- What step 3 left: const generics (`<const N uint>`) do not parse, so `[N]T` only takes a constant; `[_]T` in a
+- What step 3 left: const generics (`<const N uint>`) are built for impls and functions only (below); `[_]T` in a
   signature and array literals are not built, so no fixed array can be made yet; a type whose length needs the size of
   that type (`struct S(a [sizeOf<S>()]u8)`) is said as `NotYetSupported`, not `ConstCycle`; the type-checked crate is
   typed again for every round of lengths that need each other.

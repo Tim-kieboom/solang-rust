@@ -33,6 +33,8 @@ pub(crate) struct ScopedGeneric {
     pub(crate) name: SharedStr,
     pub(crate) owner: DefId,
     pub(crate) index: u32,
+    /// `const N uint`: the name also stands for a value
+    pub(crate) constant: bool,
 }
 
 /// Lowers the bodies of one owner. A function, its default arguments, its contracts and every closure in them
@@ -222,6 +224,7 @@ impl<'c, 'a> Lowerer<'c, 'a> {
                 name: parameter.name.str.clone(),
                 owner: self.generic_owner,
                 index: index as u32,
+                constant: parameter.constant.is_some(),
             });
         }
 
@@ -229,6 +232,10 @@ impl<'c, 'a> Lowerer<'c, 'a> {
             .iter()
             .map(|parameter| GenericParameter {
                 name: parameter.name.clone(),
+                constant: parameter
+                    .constant
+                    .as_ref()
+                    .map(|r#type| self.lower_type(r#type)),
                 bounds: self.types(&parameter.bounds),
                 lifetime_bounds: parameter.lifetime_bounds.clone(),
                 default: parameter
@@ -396,6 +403,7 @@ pub(crate) fn type_head_generics(head: &TypeNode, span: Span) -> Vec<ast::Generi
                 kind: TypeNodeKind::Custom(name),
                 ..
             }) => Some(ast::GenericType {
+                constant: None,
                 name: vocab::Ident {
                     span,
                     str: name.clone(),

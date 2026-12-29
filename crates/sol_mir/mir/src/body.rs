@@ -188,10 +188,10 @@ pub enum Rvalue {
     },
     /// a `[N]T`, its elements in order
     Array(Arr<Operand>),
-    /// `operand`, a reference to a `[N]T`, as a slice of its `length` elements
+    /// `operand`, a reference to the `[N]T` of the type `array`, as a slice of its `N` elements
     ArraySlice {
         operand: Operand,
-        length: u64,
+        array: TypeId,
     },
 }
 
@@ -223,7 +223,10 @@ impl Rvalue {
             Self::Aggregate { fields, .. } | Self::Variant { fields, .. } | Self::Array(fields) => {
                 map_operands(fields, map);
             }
-            Self::ArraySlice { operand, .. } => operand.map_types(map),
+            Self::ArraySlice { operand, array } => {
+                operand.map_types(map);
+                *array = map(*array);
+            }
             Self::Unsize {
                 operand,
                 from,

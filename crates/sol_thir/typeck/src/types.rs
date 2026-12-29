@@ -71,6 +71,12 @@ where
                 ..
             } => {
                 let element = self.lower_type(element, this);
+                if let Some(parameter) = self.length_parameter(*length, this) {
+                    return self.thir.intern(Type::Counted {
+                        length: parameter,
+                        element,
+                    });
+                }
                 let Some(length) = self.array_length(*length) else {
                     return TypeId::ERROR;
                 };
@@ -157,6 +163,18 @@ where
             }
             Some(_) => (),
         }
+    }
+
+    /// The type parameter that stands for `N`, when the length of a `[N]T` is just a `const N uint`.
+    fn length_parameter(&mut self, length: hir::BodyId, this: Option<TypeId>) -> Option<TypeId> {
+        let source = self.body_of(length)?;
+        let hir::ExpressionKind::Path(path) = &source.expression(source.value()).kind else {
+            return None;
+        };
+        if !matches!(path.resolution, Resolution::Generic { .. }) || !path.tail.is_empty() {
+            return None;
+        }
+        Some(self.path_type(path, this))
     }
 
     fn path_type(&mut self, path: &Path, this: Option<TypeId>) -> TypeId {

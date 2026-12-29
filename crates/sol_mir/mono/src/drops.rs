@@ -398,7 +398,7 @@ impl Builder<'_> {
         let whole = at.local(slice);
         let value = Rvalue::ArraySlice {
             operand: Operand::Move(borrowed),
-            length,
+            array,
         };
         at.assign(whole.clone(), value);
         let function = FunctionRef {
@@ -453,9 +453,10 @@ impl Builder<'_> {
     }
 
     /// The `drop` that an impl writes for `r#type`.
-    fn drop_method(&self, r#type: TypeId) -> Option<FunctionRef> {
+    fn drop_method(&mut self, r#type: TypeId) -> Option<FunctionRef> {
         let drop_trait = self.drop_trait?;
-        for source in self.sources {
+        let sources = self.sources;
+        for source in sources {
             for implementation in source.thir.implementations() {
                 let written = implementation.methods.iter().find(|(method, _)| {
                     let parent = self

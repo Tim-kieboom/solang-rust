@@ -229,7 +229,8 @@ fn holds_reference(
                 _ => false,
             }
         }
-        Type::Primitive(_) | Type::Dyn { .. } | Type::Error => false,
+        Type::Counted { element, .. } => part(*element, inside),
+        Type::Primitive(_) | Type::Dyn { .. } | Type::Length(_) | Type::Error => false,
     }
 }
 

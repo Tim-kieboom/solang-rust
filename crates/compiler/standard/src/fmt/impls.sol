@@ -121,6 +121,22 @@ str::impl Debug {
     }
 }
 
+<T: Debug, const N uint> [N]T::impl Debug {
+    debug(&this, f &mut Formatter&) FmtRes {
+        f.write("[")?
+        length := this.len()
+        mut index := 0uint
+        for index < length {
+            if index > 0 {
+                f.write(", ")?
+            }
+            this[index].debug(f)?
+            index += 1
+        }
+        f.write("]")
+    }
+}
+
 DynArray<T>::impl Debug where T: Debug {
     debug(&this, f &mut Formatter&) FmtRes {
         f.write("[")?

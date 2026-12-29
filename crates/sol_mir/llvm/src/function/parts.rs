@@ -201,8 +201,15 @@ impl<'c> Writer<'_, 'c, '_> {
         &mut self,
         into: PointerValue<'c>,
         operand: &Operand,
-        length: u64,
+        array: TypeId,
     ) -> Result<(), CodegenError> {
+        let Type::Array {
+            kind: ArrayKind::Fixed(length),
+            ..
+        } = *self.unit.program.program.types().get(array)
+        else {
+            return Err(CodegenError::NotSupported("a slice of what has no length"));
+        };
         let address = self.address(operand)?;
         self.copy_bytes(into, address, 8, 8)?;
         let at = self.offset(into, 8)?;

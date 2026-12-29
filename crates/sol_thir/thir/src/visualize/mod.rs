@@ -269,6 +269,13 @@ pub fn write_type(writer: &mut Writer, types: &TypeTable, crates: &Crates, id: T
             write_array_kind(writer, *kind);
             write_type(writer, types, crates, *element);
         }
+        Type::Length(length) => writer.write_fmt(format_args!("{length}")),
+        Type::Counted { length, element } => {
+            writer.write("[");
+            write_type(writer, types, crates, *length);
+            writer.write("]");
+            write_type(writer, types, crates, *element);
+        }
         Type::Associated { base, associated } => {
             write_type(writer, types, crates, *base);
             writer.write(".");

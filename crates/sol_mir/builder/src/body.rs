@@ -548,10 +548,10 @@ impl<'a> Builder<'a> {
             }
             ExpressionKind::Cast(operand) => {
                 let found = self.checked(*operand)?.r#type;
-                let value = match self.array_length(found, r#type) {
-                    Some(length) => Rvalue::ArraySlice {
+                let value = match self.sliced_array(found, r#type) {
+                    Some(array) => Rvalue::ArraySlice {
                         operand: self.operand(*operand)?,
-                        length,
+                        array,
                     },
                     None => Rvalue::Cast {
                         operand: self.operand(*operand)?,

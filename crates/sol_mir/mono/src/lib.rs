@@ -11,7 +11,7 @@ pub use fault::{MonoFault, MonoFaultKind, MonoFaultTag};
 
 use std::collections::{BTreeMap, HashSet, VecDeque};
 
-use ast::{CrateId, Mutable};
+use ast::{ArrayKind, CrateId, Mutable};
 use collect::{DefId, DefKind};
 use faults::Faultable;
 use mir::{Body, Constant, ConstantKind, FunctionRef, Mir, Rvalue};
@@ -653,12 +653,13 @@ impl<'a> Builder<'a> {
 
     /// The method of an impl that a call of a trait's method runs: that of the impl for `This`, the last of
     /// the type arguments. `None` when `callee` is no method of a trait, or the impl has its default.
-    fn implemented(&self, callee: &FunctionRef) -> Option<FunctionRef> {
+    fn implemented(&mut self, callee: &FunctionRef) -> Option<FunctionRef> {
         if callee.default.is_some() {
             return None;
         }
         let (this, own) = callee.generics.split_last()?;
-        for source in self.sources {
+        let sources = self.sources;
+        for source in sources {
             for implementation in source.thir.implementations() {
                 let Some(&(_, written)) = implementation
                     .methods
@@ -724,20 +725,21 @@ impl<'a> Builder<'a> {
     /// Whether `concrete`, a type of the program, is an instance of `pattern` of `table`, and what each type
     /// parameter of the pattern stands for then.
     fn matches(
-        &self,
+        &mut self,
         table: &TypeTable,
         pattern: TypeId,
         concrete: TypeId,
         found: &mut [Option<TypeId>],
     ) -> bool {
-        let mut all = |patterns: &[TypeId], types: &[TypeId]| {
+        let mut all = |mono: &mut Self, patterns: &[TypeId], types: &[TypeId]| {
             patterns.len() == types.len()
                 && patterns
                     .iter()
                     .zip(types)
-                    .all(|(pattern, r#type)| self.matches(table, *pattern, *r#type, found))
+                    .all(|(pattern, r#type)| mono.matches(table, *pattern, *r#type, found))
         };
-        match (table.get(pattern), self.program.types.get(concrete)) {
+        let found_type = self.program.types.get(concrete).clone();
+        match (table.get(pattern), &found_type) {
             (Type::Parameter { index, .. }, _) => match found.get_mut(*index as usize) {
                 Some(slot) => *slot.get_or_insert(concrete) == concrete,
                 None => false,
@@ -749,16 +751,16 @@ impl<'a> Builder<'a> {
                     def: other,
                     arguments: others,
                 },
-            ) => def == other && all(arguments, others),
+            ) => def == other && all(self, arguments, others),
             (
                 Type::Reference { mutable, inner },
                 Type::Reference {
                     mutable: other,
                     inner: target,
                 },
-            ) => mutable == other && all(&[*inner], &[*target]),
-            (Type::Pointer(inner), Type::Pointer(target)) => all(&[*inner], &[*target]),
-            (Type::Tuple(items), Type::Tuple(others)) => all(items, others),
+            ) => mutable == other && all(self, &[*inner], &[*target]),
+            (Type::Pointer(inner), Type::Pointer(target)) => all(self, &[*inner], &[*target]),
+            (Type::Tuple(items), Type::Tuple(others)) => all(self, items, others),
             (
                 Type::Dyn {
                     r#trait,
@@ -771,7 +773,7 @@ impl<'a> Builder<'a> {
             ) => {
                 let types: Vec<_> = associated.iter().map(|(_, it)| *it).collect();
                 let other_types: Vec<_> = others.iter().map(|(_, it)| *it).collect();
-                r#trait == other && all(&types, &other_types)
+                r#trait == other && all(self, &types, &other_types)
             }
             (
                 Type::Array { kind, element },
@@ -779,7 +781,19 @@ impl<'a> Builder<'a> {
                     kind: other,
                     element: target,
                 },
-            ) => kind == other && all(&[*element], &[*target]),
+            ) => kind == other && all(self, &[*element], &[*target]),
+            // `[N]T` against an array of some length, which `N` stands for then
+            (
+                Type::Counted { length, element },
+                &Type::Array {
+                    kind: ArrayKind::Fixed(count),
+                    element: target,
+                },
+            ) => {
+                let count = self.program.types.intern(Type::Length(count));
+                self.matches(table, *length, count, found)
+                    && self.matches(table, *element, target, found)
+            }
             _ => false,
         }
     }
@@ -844,6 +858,11 @@ impl<'a> Builder<'a> {
             }
             Type::Primitive(primitive) => Type::Primitive(*primitive),
             Type::Error => Type::Error,
+            Type::Length(length) => Type::Length(*length),
+            Type::Counted { length, element } => Type::Counted {
+                length: part(self, *length),
+                element: part(self, *element),
+            },
             Type::Named { def, arguments } => {
                 let arguments: Vec<_> = arguments
                     .iter()

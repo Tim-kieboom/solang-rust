@@ -350,6 +350,14 @@ impl Lowerer<'_, '_> {
         if let Some(def) = self.body_type(text) {
             return hir::Path::new(Resolution::Definition(def), span);
         }
+        if self
+            .generics
+            .iter()
+            .any(|it| it.constant && &*it.name == text)
+            && let Some(resolution) = self.local_type(text)
+        {
+            return hir::Path::new(resolution, span);
+        }
         let found = self
             .lookup(&name.str, resolve::Slot::Value, name.span)
             .or_else(|| self.lookup(&name.str, resolve::Slot::Type, name.span));

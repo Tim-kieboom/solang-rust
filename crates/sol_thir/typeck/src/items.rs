@@ -527,7 +527,7 @@ where
 
     pub(crate) fn mentions_parameter(&self, r#type: TypeId) -> bool {
         match self.thir.types().get(r#type) {
-            Type::Parameter { .. } | Type::Associated { .. } => true,
+            Type::Parameter { .. } | Type::Associated { .. } | Type::Counted { .. } => true,
             Type::Reference { inner, .. } | Type::Pointer(inner) => self.mentions_parameter(*inner),
             Type::Array { element, .. } => self.mentions_parameter(*element),
             Type::Named { arguments, .. } | Type::Tuple(arguments) => {

@@ -31,6 +31,14 @@ pub enum Type {
         kind: ArrayKind,
         element: TypeId,
     },
+    /// the value of a `const N uint` parameter, where a type argument is one
+    Length(u64),
+    /// `[N]T` for a parameter `N`: `length` is that parameter until an instance gives it a `Length`, and the
+    /// type table makes an `Array` of it then
+    Counted {
+        length: TypeId,
+        element: TypeId,
+    },
     /// `T.Item`, the associated type of a trait for a type that is not known yet. A program has none: the impl
     /// gives the type.
     Associated {

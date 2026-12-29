@@ -51,7 +51,7 @@ where
                 kind: ArrayKind::Unsized,
                 ..
             } => Vec::new(),
-            Type::Array { element, .. } => vec![*element],
+            Type::Array { element, .. } | Type::Counted { element, .. } => vec![*element],
             Type::Named { .. } => self.parts(r#type),
             _ => Vec::new(),
         };

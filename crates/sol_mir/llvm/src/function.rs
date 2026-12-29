@@ -529,8 +529,8 @@ impl<'c> Writer<'_, 'c, '_> {
                 ..
             } => return self.unsize(into, operand, *from, *object),
             Rvalue::Array(elements) => return self.array(into, r#type, elements),
-            Rvalue::ArraySlice { operand, length } => {
-                return self.array_slice(into, operand, *length);
+            Rvalue::ArraySlice { operand, array } => {
+                return self.array_slice(into, operand, *array);
             }
             Rvalue::Aggregate { fields, .. } => {
                 return self.assemble(into, r#type, None, fields);

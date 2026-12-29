@@ -101,9 +101,11 @@ impl<'a> Layouts<'a> {
             }
             Type::Dyn { .. } => Err(LayoutError::Unsized),
             // a parameter has no layout until it is replaced by an argument
-            Type::Parameter { .. } | Type::Associated { .. } | Type::Error => {
-                Err(LayoutError::Unsupported)
-            }
+            Type::Parameter { .. }
+            | Type::Associated { .. }
+            | Type::Counted { .. }
+            | Type::Length(_)
+            | Type::Error => Err(LayoutError::Unsupported),
         }
     }
 
