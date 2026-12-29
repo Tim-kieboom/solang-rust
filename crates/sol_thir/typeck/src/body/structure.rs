@@ -202,7 +202,7 @@ where
     pub(super) fn field(&mut self, target: hir::ExpressionId, name: &Ident, span: Span) -> Typed {
         let marked = name.span;
         let (target, variable) = self.expression(target);
-        let (target, base) = self.dereferenced(target, variable);
+        let (target, base) = self.auto_dereferenced(target, variable);
         if base == TypeId::ERROR {
             return self.error_node(span);
         }
@@ -276,6 +276,26 @@ where
         let (value, variable) = self.peel(value, variable);
         let r#type = self.inference.decide(variable, &mut self.checker.thir);
         (value, r#type)
+    }
+
+    /// The value behind every reference and `*T` of `value`, and its type: what a field and a method are
+    /// reached through (GRAMMAR 5.15).
+    pub(super) fn auto_dereferenced(
+        &mut self,
+        mut value: thir::ExpressionId,
+        mut variable: Variable,
+    ) -> (thir::ExpressionId, TypeId) {
+        loop {
+            (value, variable) = self.peel(value, variable);
+            let types = self.checker.thir.types();
+            let Some(inner) = self.inference.pointee(variable, types) else {
+                return self.dereferenced(value, variable);
+            };
+            let span = self.body.expression(value).span;
+            value = self.node(ExpressionKind::Dereference(value), span, inner).0;
+            self.owned.insert(value);
+            variable = inner;
+        }
     }
 
     /// The value behind every reference of `value`, whose type stays as open as it was.

@@ -319,3 +319,17 @@ fn a_value_moved_by_an_or_pattern_is_dropped_once() {
         &[1, 0, 2, 0, 0],
     );
 }
+
+/// Unlike a `Ptr`, a `*T` owns what it points at: reading through it is no bit copy.
+#[test]
+fn nothing_is_moved_out_of_an_owned_pointer_by_reading_it() {
+    let held = "struct Held(socket Noisy, n int)::{\n    take(this) {}\n}\n";
+    for body in [
+        "f(p *Held) {\n    take(p.socket)\n}",
+        "f(p *Held) {\n    p.take()\n}",
+    ] {
+        refused(&format!("{held}{body}"), MoveFaultTag::MoveOutOfBorrow);
+    }
+    let clean = format!("{held}f(p *Held) int => p.n\n");
+    assert_eq!(faults(&clean), Vec::<String>::new(), "{clean}");
+}

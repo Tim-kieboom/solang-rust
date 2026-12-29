@@ -484,7 +484,7 @@ where
             let uint = self.primitive(InternalType::Uint);
             return self.typed(ExpressionKind::Length(slice), span, uint);
         }
-        let (receiver, base) = self.dereferenced(receiver, variable);
+        let (receiver, base) = self.auto_dereferenced(receiver, variable);
         if base == TypeId::ERROR {
             return self.unchecked_call(arguments, span);
         }

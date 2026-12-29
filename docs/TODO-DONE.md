@@ -4,6 +4,11 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### Fields and methods through `*T`
+- 2026-12-30 A field and a method are reached through an owned pointer, which is as mutable as what it is reached through.
+  Reading through it is no bit copy as through a `Ptr`: nothing is moved out of it, and writing drops the old value. This
+  commit.
+
 ### Patterns through a reference that is held
 - 2026-12-29 A literal, range, variant or tuple pattern looks through a field or part that is a reference, so `.Ident("x")`
   matches a `&str` payload; names below it bind references. This commit.

@@ -19,6 +19,9 @@ where
             ExpressionKind::Local(local) => self.body.local(*local).mutable.is_mut(),
             ExpressionKind::This => self.this.as_ref().is_some_and(|this| this.mutable.is_mut()),
             ExpressionKind::Field { target, .. } => self.is_mutable_place(*target),
+            ExpressionKind::Dereference(operand) if self.owned.contains(&place) => {
+                self.is_mutable_place(*operand)
+            }
             ExpressionKind::Dereference(operand) => {
                 // asked of its variable: what it points at may not be decided yet
                 let variable = self

@@ -678,7 +678,10 @@ impl<'a> Builder<'a> {
             ExpressionKind::Field { target, .. } => self.through_pointer(*target),
             ExpressionKind::Dereference(operand) => {
                 let r#type = self.source.expression(*operand).r#type;
-                !matches!(self.thir.types().get(r#type), Type::Reference { .. })
+                !matches!(
+                    self.thir.types().get(r#type),
+                    Type::Reference { .. } | Type::Pointer(_)
+                )
             }
             _ => false,
         }

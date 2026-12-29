@@ -132,6 +132,8 @@ where
     callee_names: HashMap<(FileId, usize, usize), Span>,
     /// the `a[i]`s that read so far, by the node of the element
     indexed: HashMap<thir::ExpressionId, index::Indexed>,
+    /// the dereferences of a `*T`, which is as mutable as what it is reached through
+    owned: HashSet<thir::ExpressionId>,
 }
 
 impl<'a, F> Checker<'a, F>
@@ -188,6 +190,7 @@ where
             calls: Vec::new(),
             callee_names: HashMap::new(),
             indexed: HashMap::new(),
+            owned: HashSet::new(),
         };
         for (local, r#type) in source.parameters().iter().zip(context.parameters) {
             let variable = checker.inference.known(r#type);

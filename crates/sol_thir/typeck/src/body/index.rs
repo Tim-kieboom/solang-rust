@@ -98,6 +98,9 @@ where
     pub(super) fn make_mutable(&mut self, place: ExpressionId) {
         match self.body.expression(place).kind {
             ExpressionKind::Field { target, .. } => self.make_mutable(target),
+            ExpressionKind::Dereference(operand) if self.owned.contains(&place) => {
+                self.make_mutable(operand);
+            }
             ExpressionKind::Dereference(_) => {
                 let Some(indexed) = self.indexed.remove(&place) else {
                     return;

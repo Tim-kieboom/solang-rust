@@ -81,3 +81,28 @@ fn a_pointer_gives_a_reference_to_what_it_points_at() {
         TypeFaultTag::UnsafeCall,
     );
 }
+
+const BOXED: &str = "struct Count(n int)::{\n    get(&this) int => this.n\n    bump(&mut this) { this.n += 1 }\n}\n";
+
+/// Fields and methods auto-deref through `*T` (GRAMMAR 5.15, O47). `new` of `std` is not written yet, so the
+/// program is built but the calls through a pointer are not run.
+#[test]
+fn fields_and_methods_are_reached_through_an_owned_pointer() {
+    prints(
+        &format!(
+            "{BOXED}enum Tree(Leaf(int), Node(*Tree))\nTree::depth(&this) int => match this {{\n    .Leaf(_) => 0,\n    .Node(inner) => inner.depth() + 1,\n}}\nread(p *Count) int => p.get() + p.n\nchange(mut p *Count, q &mut *Count) {{\n    p.bump()\n    q.bump()\n    p.n = 2\n}}\npub main() {{\n    if false {{\n        mut a := new(Count(n: 1))\n        mut b := new(Count(n: 1))\n        change(a, &mut b)\n        println(read(new(Count(n: 1))))\n    }}\n    println(Tree.Leaf(3).depth())\n}}"
+        ),
+        "0\n",
+    );
+}
+
+#[test]
+fn an_owned_pointer_is_as_mutable_as_what_it_is_reached_through() {
+    for body in [
+        "f(p *Count) { p.bump() }",
+        "f(p *Count) { p.n = 2 }",
+        "f(mut p &*Count) { p.bump() }",
+    ] {
+        assert_type_fault(&format!("{BOXED}{body}"), TypeFaultTag::AssignToImmutable);
+    }
+}
