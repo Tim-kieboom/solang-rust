@@ -242,6 +242,9 @@ neither is `it` in its `else`.
   `&[..]T` are `NotYetSupported`.
 - [ ] **`Map`** is a `[dyn]` searched from the front, with `K: PartialEq`; it becomes a hash map with `K: Hash + Eq` (O49) once
   `str` has them. Left of it: `remove`, `iter`, `keys`, `values`, `[k]`.
+- [ ] **What is left of tuples** (GRAMMAR 5.7): named tuples (`(id: 1, name:)`, their type and patterns), `Hash` of a
+  tuple, a compile-time `t[i]`, and a `(..)` pattern inside a variant's payload in a `:=` declaration.
+- [ ] **`assertEq` and `assertNe` of `std.panic` are `todo()`**, so every test of a sample that asserts panics.
 - [ ] **What is left of const generics** (GRAMMAR 3): `N` as a value (`NotYetSupported`), parameters of structs and enums,
   explicit arguments (`f<4>()`), a length computed from `N` (`[N * 2]T`), and `const N` of a type other than `uint` is
   not rejected.
@@ -415,6 +418,8 @@ The compiler is to be written again in sol, so it has to run on Windows too.
 
 ## Design questions found while implementing
 
+- **`t.0.1`.** GRAMMAR 1 and the `postfix` rule say the parser splits the FLOAT token into two indexes; the parser
+  reports `ChainedTupleIndex` instead, which `explain.md` documents. Which is meant?
 - **`char` and floats, and a number without a suffix (5.15, O173).** O173 gives the casts between `char` and the integers. `f64.(c)`,
   `char.(1.5)`, `f64.tryFrom(c)` and `char.tryFrom(1.5)` are `NotYetSupported`. `char.(65)` is `LossyCast`, since the number is an
   `int` by default; should it take `u8` from the cast, as `u8.(65)` takes `u8`?

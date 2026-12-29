@@ -7,7 +7,7 @@ use ast::{BinaryOperatorKind, Mutable, RangeKind};
 use mir::{BlockId, Operand, Owner, Place, Projection, Rvalue, SwitchCase, TerminatorKind};
 use thir::{Arm, ExpressionId, ExpressionKind, PatternId, PatternKind, Type, TypeId};
 use utils::{
-    collections::{array::Arr, vec_map::VecMapIndex},
+    collections::{array::Arr, shared_str::SharedStrFactory, vec_map::VecMapIndex},
     span::Span,
 };
 use vocab::{Ident, InternalType, Literal};
@@ -32,7 +32,24 @@ pub(crate) struct Tested {
     pub(crate) place: Place,
 }
 
+/// What the field `index` of a tuple is called.
+fn position_name(index: usize, span: Span) -> Ident {
+    let mut names = SharedStrFactory::default();
+    Ident::new(&mut names, &index.to_string(), span)
+}
+
 impl Tested {
+    /// The field at `index` of a value that is a tuple.
+    fn part(&self, name: &Ident, index: usize) -> Self {
+        let mut place = self.place.clone();
+        place.projections.push(Projection::Field {
+            index,
+            name: name.clone(),
+            owner: Owner::Plain,
+        });
+        Self { place }
+    }
+
     /// The field at `index` of the value, once it is known to be the variant `variant`.
     fn field(&self, variant: usize, name: &Ident, index: usize, owner: Owner) -> Self {
         let mut place = self.place.clone();
@@ -185,6 +202,14 @@ impl Builder<'_> {
                 }
                 Ok(())
             }
+            PatternKind::Tuple(parts) => {
+                for (index, &part) in parts.iter().enumerate() {
+                    let name = position_name(index, span);
+                    let inside = tested.part(&name, index);
+                    self.test(part, &inside, fail)?;
+                }
+                Ok(())
+            }
             PatternKind::Error => Err(Stop::Failed),
         }
     }
@@ -272,6 +297,11 @@ impl Builder<'_> {
             PatternKind::Variant { fields, .. } => {
                 for (_, field) in fields.iter() {
                     self.visit_bindings(*field, in_or, visit);
+                }
+            }
+            PatternKind::Tuple(parts) => {
+                for &part in parts.iter() {
+                    self.visit_bindings(part, in_or, visit);
                 }
             }
             _ => {}
@@ -428,6 +458,13 @@ impl Builder<'_> {
             for (index, field) in fields.iter() {
                 let owner = self.owner(pattern.r#type);
                 self.bind(*field, &tested.field(*variant, name, *index, owner), which)?;
+            }
+            return Ok(());
+        }
+        if let PatternKind::Tuple(parts) = &pattern.kind {
+            for (index, &part) in parts.iter().enumerate() {
+                let name = position_name(index, pattern.span);
+                self.bind(part, &tested.part(&name, index), which)?;
             }
             return Ok(());
         }

@@ -19,6 +19,7 @@ mod pattern;
 mod place;
 mod slices;
 mod structure;
+mod tuple;
 mod variant;
 
 pub(crate) use constant::ConstLocal;
@@ -672,7 +673,8 @@ where
                 self.not_yet("a generator", span)
             }
             Source::Closure(_) => self.not_yet("a closure", span),
-            Source::Tuple(_) | Source::NamedTuple(_) => self.not_yet("a tuple", span),
+            Source::Tuple(items) => self.tuple(items, span),
+            Source::NamedTuple(_) => self.not_yet("a named tuple", span),
             Source::Await(_) | Source::Task { .. } | Source::Spawn { .. } => {
                 self.not_yet("`async`", span)
             }
@@ -955,11 +957,10 @@ where
         if block.label.is_some() {
             return self.not_yet("a labelled block", span);
         }
-        let statements: Vec<_> = block
-            .statements
-            .iter()
-            .filter_map(|statement| self.statement(statement))
-            .collect();
+        let mut statements = Vec::new();
+        for statement in &block.statements {
+            self.statement(statement, &mut statements);
+        }
         let diverges = statements.iter().any(|statement| self.diverges(statement));
         let (tail, variable) = match block.tail {
             Some(tail) => {
@@ -1021,18 +1022,18 @@ where
         self.typed(ExpressionKind::Return(value), span, never)
     }
 
-    fn statement(&mut self, statement: &hir::Statement) -> Option<Statement> {
+    fn statement(&mut self, statement: &hir::Statement, into: &mut Vec<Statement>) {
         match &statement.kind {
             hir::StatementKind::Let {
                 pattern,
                 r#type,
                 initializer,
-            } => self.declaration(*pattern, r#type.as_ref(), *initializer),
+            } => self.declaration(*pattern, r#type.as_ref(), *initializer, into),
             hir::StatementKind::Expression(expression) => {
-                Some(Statement::Expression(self.expression(*expression).0))
+                into.push(Statement::Expression(self.expression(*expression).0));
             }
             // it is an item of its own, typed like the others
-            hir::StatementKind::Function(_) | hir::StatementKind::Item(_) => None,
+            hir::StatementKind::Function(_) | hir::StatementKind::Item(_) => (),
         }
     }
 
@@ -1041,7 +1042,8 @@ where
         pattern: hir::PatternId,
         written: Option<&hir::Type>,
         initializer: hir::ExpressionId,
-    ) -> Option<Statement> {
+        into: &mut Vec<Statement>,
+    ) {
         let source = self.source;
         if let hir::PatternKind::Binding { local, .. } = source.pattern(pattern).kind
             && source.local(local).constant
@@ -1050,7 +1052,7 @@ where
             if let Some(reflected) = self.reflected(initializer) {
                 self.constants
                     .insert(local, constant::of_reflected(reflected));
-                return None;
+                return;
             }
             let constant = ConstLocal::Written(initializer, written.cloned());
             self.constants.insert(local, constant);
@@ -1078,12 +1080,13 @@ where
             hir::PatternKind::Binding {
                 local, sub: None, ..
             } => Some(self.declare(local, variable)),
-            _ => {
-                self.unsupported("this pattern", pattern.span);
-                return None;
+            hir::PatternKind::Tuple(ref patterns) => {
+                let value = (initializer, variable);
+                return self.take_apart_tuple(patterns, value, pattern.span, into);
             }
+            _ => return self.unsupported("this pattern", pattern.span),
         };
-        Some(Statement::Let { local, initializer })
+        into.push(Statement::Let { local, initializer });
     }
 }
 

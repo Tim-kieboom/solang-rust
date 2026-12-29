@@ -512,10 +512,12 @@ impl Builder<'_> {
     }
 
     pub(crate) fn parts_of(&mut self, index: usize, r#type: TypeId) -> Parts {
-        let Type::Named { def, arguments } = self.program.types.get(r#type) else {
-            return Parts::None;
+        let (def, arguments) = match self.program.types.get(r#type) {
+            Type::Named { def, arguments } => (*def, arguments.iter().copied().collect::<Vec<_>>()),
+            // the parts of a tuple are dropped as fields
+            Type::Tuple(parts) => return Parts::Struct(parts.iter().copied().collect()),
+            _ => return Parts::None,
         };
-        let (def, arguments) = (*def, arguments.iter().copied().collect::<Vec<_>>());
         // a pointer holds an address, whatever it points at
         if self.program.pointers.contains(&def) {
             return Parts::None;

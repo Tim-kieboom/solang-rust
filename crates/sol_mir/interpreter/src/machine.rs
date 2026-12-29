@@ -701,7 +701,9 @@ impl<'a, 'o> Machine<'a, 'o> {
                 r#type: to,
                 ..
             } => return self.unsize(operand, *from, *to),
-            Rvalue::Aggregate { fields, .. } => return self.aggregate(fields, r#type),
+            Rvalue::Aggregate { fields, .. } | Rvalue::Tuple(fields) => {
+                return self.aggregate(fields, r#type);
+            }
             Rvalue::Array(elements) => return self.array(elements, r#type),
             // the address, then the length
             Rvalue::ArraySlice { operand, array } => {
@@ -1002,8 +1004,11 @@ pub(crate) fn bytes_at<'m>(
 
 /// What the named type `r#type` of the program holds.
 fn shape_in(program: &mono::Program, r#type: TypeId) -> Option<Shape> {
-    let Type::Named { def, arguments } = program.types().get(r#type) else {
-        return None;
+    let (def, arguments) = match program.types().get(r#type) {
+        Type::Named { def, arguments } => (def, arguments),
+        // the parts of a tuple are its fields
+        Type::Tuple(parts) => return Some(Shape::Struct(parts.iter().copied().collect())),
+        _ => return None,
     };
     let arguments: Box<[_]> = arguments.iter().copied().collect();
     program.shape_of(*def, &arguments)

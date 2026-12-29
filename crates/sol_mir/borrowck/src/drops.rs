@@ -238,7 +238,8 @@ fn value_moves(value: &Rvalue) -> Vec<Path> {
         }
         Rvalue::Aggregate { fields, .. }
         | Rvalue::Variant { fields, .. }
-        | Rvalue::Array(fields) => operand_moves(fields.iter()),
+        | Rvalue::Array(fields)
+        | Rvalue::Tuple(fields) => operand_moves(fields.iter()),
         Rvalue::Reference { .. } | Rvalue::Tag(_) | Rvalue::SizeOf(_) => Vec::new(),
     }
 }

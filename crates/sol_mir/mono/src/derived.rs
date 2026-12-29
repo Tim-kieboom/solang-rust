@@ -154,7 +154,7 @@ fn behind(value: &Place) -> Place {
 }
 
 impl Builder<'_> {
-    /// The `eq` or `debug` of an enum, which no impl writes. `None` for any other function.
+    /// The `eq` or `debug` of an enum or a tuple, which no impl writes. `None` for any other function.
     pub(crate) fn derived(&mut self, index: usize, function: &FunctionRef) -> Option<Body> {
         if function.default.is_some() {
             return None;
@@ -166,8 +166,19 @@ impl Builder<'_> {
         if !(equals || Some(parent) == self.debug && name == "debug") {
             return None;
         }
-        let Parts::Enum(variants) = self.parts_of(index, this) else {
-            return None;
+        let tuple = matches!(self.program.types.get(this), Type::Tuple(_));
+        let variants = match self.parts_of(index, this) {
+            Parts::Enum(variants) => variants,
+            Parts::Struct(parts) if tuple => {
+                let signature = self.signature_of(index, function.function, &function.generics)?;
+                let span = self.instances[index].span;
+                let tuple = (this, parts);
+                return match equals {
+                    true => Some(self.parts_equal(function, tuple, &signature, span)),
+                    false => self.parts_debugged(index, function, tuple, &signature, span),
+                };
+            }
+            _ => return None,
         };
         let derived = Derived {
             this,
@@ -313,29 +324,12 @@ impl Builder<'_> {
         let checked = at.local(u32);
         at.assign(tag.clone(), Rvalue::Tag(behind(&this)));
 
-        // a write that fails ends the body with its error
-        let check = |at: &mut Writing| {
-            at.assign(checked.clone(), Rvalue::Tag(at.result()));
-            let exit = at.exit;
-            at.expect(checked.clone(), u32, Literal::Uint(0), exit);
-        };
-        let say = |at: &mut Writing, said: &str| {
-            let said = SharedStrFactory::default().get_shared_str(said);
-            let constant = Constant {
-                kind: ConstantKind::Literal(Literal::String(LiteralString::new(said))),
-                r#type: text,
-            };
-            let target = FunctionRef {
-                function: write,
-                generics: Box::new([]),
-                default: None,
-            };
-            let arguments = vec![
-                Operand::Copy(formatter.clone()),
-                Operand::Constant(constant),
-            ];
-            at.call(target, arguments);
-            check(at);
+        let writer = Writer {
+            write,
+            text,
+            formatter: formatter.clone(),
+            checked,
+            u32,
         };
 
         for (variant, (fields, (name, field_names))) in
@@ -343,13 +337,13 @@ impl Builder<'_> {
         {
             let next = at.body.alloc_block();
             at.expect(tag.clone(), u32, Literal::Uint(variant as u128), next);
-            say(&mut at, name);
+            writer.say(&mut at, name);
             for (position, (&field, field_name)) in fields.iter().zip(field_names).enumerate() {
-                say(&mut at, if position == 0 { "(" } else { ", " });
+                writer.say(&mut at, if position == 0 { "(" } else { ", " });
                 // those of a tuple-like variant are called by their position
                 if !field_name.starts_with(|it: char| it.is_ascii_digit()) {
-                    say(&mut at, field_name);
-                    say(&mut at, ": ");
+                    writer.say(&mut at, field_name);
+                    writer.say(&mut at, ": ");
                 }
                 let reference = self.reference(field);
                 let borrowed = at.local(reference);
@@ -365,10 +359,10 @@ impl Builder<'_> {
                 };
                 let arguments = vec![Operand::Copy(borrowed), Operand::Copy(formatter.clone())];
                 at.call(target, arguments);
-                check(&mut at);
+                writer.check(&mut at);
             }
             if !fields.is_empty() {
-                say(&mut at, ")");
+                writer.say(&mut at, ")");
             }
             at.terminate(TerminatorKind::Goto(at.exit));
             at.block = next;
@@ -377,4 +371,145 @@ impl Builder<'_> {
         at.terminate(TerminatorKind::Goto(at.exit));
         Some(at.body)
     }
+
+    /// The parts one by one.
+    fn parts_equal(
+        &mut self,
+        function: &FunctionRef,
+        (this_type, parts): (TypeId, Vec<TypeId>),
+        signature: &Signature,
+        span: Span,
+    ) -> Body {
+        let bool = self
+            .program
+            .types
+            .intern(Type::Primitive(InternalType::Bool));
+        let receiver = self.reference(this_type);
+        let mut at = Writing::new(signature.return_type, span);
+        let this = at.parameter(receiver);
+        let other = at.parameter(receiver);
+        for (index, part) in parts.into_iter().enumerate() {
+            let reference = self.reference(part);
+            let (left, right) = (at.local(reference), at.local(reference));
+            for (borrowed, value) in [(&left, &this), (&right, &other)] {
+                let value = Rvalue::Reference {
+                    mutable: Mutable::Immut,
+                    place: part_of(value, index, span),
+                };
+                at.assign(borrowed.clone(), value);
+            }
+            let target = FunctionRef {
+                function: function.function,
+                generics: function.generics.iter().map(|_| part).collect(),
+                default: None,
+            };
+            at.call(target, vec![Operand::Copy(left), Operand::Copy(right)]);
+            // `false` is the result already
+            let exit = at.exit;
+            at.expect(at.result(), bool, Literal::Bool(true), exit);
+        }
+        at.give(Literal::Bool(true), bool);
+        at.body
+    }
+
+    /// `(1, 2)`, and `(1,)` for one part.
+    fn parts_debugged(
+        &mut self,
+        index: usize,
+        function: &FunctionRef,
+        (this_type, parts): (TypeId, Vec<TypeId>),
+        signature: &Signature,
+        span: Span,
+    ) -> Option<Body> {
+        let write = self.write_text?;
+        let written = self.signature_of(index, write, &[])?;
+        let &text = written.parameters.get(1)?;
+        let &formatter = signature.parameters.first()?;
+        let u32 = self
+            .program
+            .types
+            .intern(Type::Primitive(InternalType::U32));
+        let receiver = self.reference(this_type);
+        let mut at = Writing::new(signature.return_type, span);
+        let this = at.parameter(receiver);
+        let formatter = at.parameter(formatter);
+        let writer = Writer {
+            write,
+            text,
+            formatter: formatter.clone(),
+            checked: at.local(u32),
+            u32,
+        };
+        let count = parts.len();
+        for (position, part) in parts.into_iter().enumerate() {
+            writer.say(&mut at, if position == 0 { "(" } else { ", " });
+            let reference = self.reference(part);
+            let borrowed = at.local(reference);
+            let value = Rvalue::Reference {
+                mutable: Mutable::Immut,
+                place: part_of(&this, position, span),
+            };
+            at.assign(borrowed.clone(), value);
+            let target = FunctionRef {
+                function: function.function,
+                generics: Box::new([part]),
+                default: None,
+            };
+            let arguments = vec![Operand::Copy(borrowed), Operand::Copy(formatter.clone())];
+            at.call(target, arguments);
+            writer.check(&mut at);
+        }
+        writer.say(&mut at, if count == 1 { ",)" } else { ")" });
+        at.terminate(TerminatorKind::Goto(at.exit));
+        Some(at.body)
+    }
+}
+
+/// What a generated `debug` writes its text with.
+struct Writer {
+    write: DefId,
+    /// the type of the text
+    text: TypeId,
+    formatter: Place,
+    checked: Place,
+    u32: TypeId,
+}
+
+impl Writer {
+    /// A write that fails ends the body with its error.
+    fn check(&self, at: &mut Writing) {
+        at.assign(self.checked.clone(), Rvalue::Tag(at.result()));
+        let exit = at.exit;
+        at.expect(self.checked.clone(), self.u32, Literal::Uint(0), exit);
+    }
+
+    fn say(&self, at: &mut Writing, said: &str) {
+        let said = SharedStrFactory::default().get_shared_str(said);
+        let constant = Constant {
+            kind: ConstantKind::Literal(Literal::String(LiteralString::new(said))),
+            r#type: self.text,
+        };
+        let target = FunctionRef {
+            function: self.write,
+            generics: Box::new([]),
+            default: None,
+        };
+        let arguments = vec![
+            Operand::Copy(self.formatter.clone()),
+            Operand::Constant(constant),
+        ];
+        at.call(target, arguments);
+        self.check(at);
+    }
+}
+
+/// The part at `index` of the tuple that `value` refers to.
+fn part_of(value: &Place, index: usize, span: Span) -> Place {
+    let mut place = behind(value);
+    place.projections.push(Projection::Field {
+        index,
+        name: Ident::new(&mut SharedStrFactory::default(), "part", span),
+        owner: Owner::Plain,
+    });
+    place
 }

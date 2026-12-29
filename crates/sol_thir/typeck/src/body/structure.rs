@@ -206,6 +206,10 @@ where
         if base == TypeId::ERROR {
             return self.error_node(span);
         }
+        if let Type::Tuple(parts) = self.checker.thir.types().get(base) {
+            let parts = parts.clone();
+            return self.tuple_field(target, base, &parts, name, span);
+        }
         let def = match self.checker.thir.types().get(base) {
             Type::Named { def, .. } => Some(*def),
             _ => None,

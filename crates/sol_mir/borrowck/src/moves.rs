@@ -355,7 +355,8 @@ impl Walk<'_> {
             }
             Rvalue::Aggregate { fields, .. }
             | Rvalue::Variant { fields, .. }
-            | Rvalue::Array(fields) => {
+            | Rvalue::Array(fields)
+            | Rvalue::Tuple(fields) => {
                 for field in fields.iter() {
                     self.operand(field, span);
                 }

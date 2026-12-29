@@ -7,7 +7,10 @@ use utils::span::Span;
 use vocab::InternalType;
 
 use super::{Asker, BodyChecker, Typed};
-use crate::{TypeFaultKind, infer::Variable};
+use crate::{
+    TypeFaultKind,
+    infer::{Shape, Variable, View},
+};
 
 impl<'a, F> BodyChecker<'_, 'a, F>
 where
@@ -16,9 +19,13 @@ where
     /// The type of an operand whose operators are those of its impls: a type of the program or a type
     /// parameter.
     pub(super) fn overloaded(&mut self, operand: Variable) -> Option<TypeId> {
+        // a tuple is known once its parts are
+        if let View::Holds(Shape::Tuple, _) = self.inference.view(operand) {
+            return Some(self.inference.decide(operand, &mut self.checker.thir));
+        }
         let r#type = self.inference.known_type(operand)?;
         match self.checker.thir.types().get(r#type) {
-            Type::Parameter { .. } => Some(r#type),
+            Type::Parameter { .. } | Type::Tuple(_) => Some(r#type),
             Type::Named { def, .. } if !self.checker.language.c_types.contains_key(def) => {
                 Some(r#type)
             }

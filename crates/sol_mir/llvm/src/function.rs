@@ -532,7 +532,7 @@ impl<'c> Writer<'_, 'c, '_> {
             Rvalue::ArraySlice { operand, array } => {
                 return self.array_slice(into, operand, *array);
             }
-            Rvalue::Aggregate { fields, .. } => {
+            Rvalue::Aggregate { fields, .. } | Rvalue::Tuple(fields) => {
                 return self.assemble(into, r#type, None, fields);
             }
             Rvalue::Variant {

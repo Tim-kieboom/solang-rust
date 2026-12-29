@@ -72,6 +72,7 @@ where
                     .collect(),
             )),
             hir::PatternKind::Error => PatternKind::Error,
+            hir::PatternKind::Tuple(patterns) => self.tuple_pattern(patterns, tested, span),
             hir::PatternKind::Path {
                 path,
                 inferred,

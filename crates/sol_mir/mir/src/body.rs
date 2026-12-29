@@ -186,6 +186,8 @@ pub enum Rvalue {
         r#struct: DefId,
         fields: Arr<Operand>,
     },
+    /// a tuple, its parts in order
+    Tuple(Arr<Operand>),
     /// a `[N]T`, its elements in order
     Array(Arr<Operand>),
     /// `operand`, a reference to the `[N]T` of the type `array`, as a slice of its `N` elements
@@ -220,7 +222,10 @@ impl Rvalue {
             }
             Self::SizeOf(of) => *of = map(*of),
             Self::Tag(_) => {}
-            Self::Aggregate { fields, .. } | Self::Variant { fields, .. } | Self::Array(fields) => {
+            Self::Aggregate { fields, .. }
+            | Self::Variant { fields, .. }
+            | Self::Array(fields)
+            | Self::Tuple(fields) => {
                 map_operands(fields, map);
             }
             Self::ArraySlice { operand, array } => {

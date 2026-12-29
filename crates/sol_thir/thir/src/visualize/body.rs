@@ -92,6 +92,14 @@ impl Printer<'_> {
                 }
                 self.write("]");
             }
+            ExpressionKind::Tuple(parts) => {
+                self.write("(");
+                for (position, &part) in parts.iter().enumerate() {
+                    self.separator(position);
+                    self.expression(body, part);
+                }
+                self.write(if parts.len() == 1 { ",)" } else { ")" });
+            }
             ExpressionKind::Struct {
                 r#struct,
                 fields,
@@ -340,6 +348,14 @@ impl Printer<'_> {
                     }
                     self.pattern(body, *pattern);
                 }
+            }
+            PatternKind::Tuple(parts) => {
+                self.write("(");
+                for (position, &part) in parts.iter().enumerate() {
+                    self.separator(position);
+                    self.pattern(body, part);
+                }
+                self.write(if parts.len() == 1 { ",)" } else { ")" });
             }
             PatternKind::Variant { name, fields, .. } => {
                 self.write(".");

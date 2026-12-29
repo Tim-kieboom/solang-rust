@@ -239,6 +239,16 @@ impl Printer<'_> {
                     self.write(")");
                 }
             }
+            Rvalue::Tuple(parts) => {
+                self.write("(");
+                for (position, part) in parts.iter().enumerate() {
+                    if position > 0 {
+                        self.write(", ");
+                    }
+                    self.operand(part);
+                }
+                self.write(if parts.len() == 1 { ",)" } else { ")" });
+            }
             Rvalue::Array(elements) => {
                 self.write("[");
                 for (position, element) in elements.iter().enumerate() {

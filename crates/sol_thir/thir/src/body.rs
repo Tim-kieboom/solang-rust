@@ -122,6 +122,8 @@ pub enum PatternKind {
         fields: Arr<(usize, PatternId)>,
     },
     /// the pattern could not be typed; its fault is already reported
+    /// `(a, b)`, one pattern for each part
+    Tuple(Arr<PatternId>),
     Error,
 }
 
@@ -179,6 +181,8 @@ pub enum ExpressionKind {
     },
     /// `[a, b]`, a `[N]T`
     Array(Arr<ExpressionId>),
+    /// `(a, b)`
+    Tuple(Arr<ExpressionId>),
     /// a struct literal, the fields in the order they are written
     Struct {
         r#struct: DefId,

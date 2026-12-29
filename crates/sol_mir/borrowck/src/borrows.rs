@@ -947,7 +947,8 @@ impl Walk<'_> {
             }
             Rvalue::Aggregate { fields, .. }
             | Rvalue::Variant { fields, .. }
-            | Rvalue::Array(fields) => {
+            | Rvalue::Array(fields)
+            | Rvalue::Tuple(fields) => {
                 let mut loans = BTreeSet::new();
                 for field in fields.iter() {
                     loans.extend(self.value(at, destination, field, span));
@@ -1298,7 +1299,8 @@ fn for_each_operand(value: &Rvalue, mut each: impl FnMut(&Operand)) {
         }
         Rvalue::Aggregate { fields, .. }
         | Rvalue::Variant { fields, .. }
-        | Rvalue::Array(fields) => {
+        | Rvalue::Array(fields)
+        | Rvalue::Tuple(fields) => {
             fields.iter().for_each(each);
         }
         Rvalue::Reference { .. } | Rvalue::Tag(_) | Rvalue::SizeOf(_) => (),

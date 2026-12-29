@@ -4,6 +4,10 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### Tuples
+- 2026-12-29 Tuple literals, `.0`, `(a, b) :=`, tuple patterns in `match`, and `PartialEq`, `Eq`, `Debug` and `Clone` of a
+  tuple whose parts have them. This commit.
+
 ### `[N]T` of any length
 - 2026-12-29 `<const N uint>` on impls and functions, generics in front of a type head (`<T, const N uint> [N]T::impl`), and
   `Debug` of `[N]T`. This commit.

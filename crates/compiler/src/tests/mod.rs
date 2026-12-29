@@ -64,6 +64,7 @@ mod nested;
 mod qualified_types;
 mod trait_objects;
 mod traits;
+mod tuples;
 mod type_spans;
 mod typeck_bodies;
 mod typeck_calls;

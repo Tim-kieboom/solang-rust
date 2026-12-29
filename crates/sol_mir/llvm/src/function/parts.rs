@@ -93,8 +93,11 @@ impl<'c> Writer<'_, 'c, '_> {
 
     /// What the named type `r#type` holds.
     fn shape(&self, r#type: TypeId) -> Option<Shape> {
-        let Type::Named { def, arguments } = self.type_of(r#type) else {
-            return None;
+        let (def, arguments) = match self.type_of(r#type) {
+            Type::Named { def, arguments } => (def, arguments),
+            // the parts of a tuple are its fields
+            Type::Tuple(parts) => return Some(Shape::Struct(parts.iter().copied().collect())),
+            _ => return None,
         };
         let arguments: Box<[_]> = arguments.iter().copied().collect();
         self.unit.program.program.shape_of(*def, &arguments)

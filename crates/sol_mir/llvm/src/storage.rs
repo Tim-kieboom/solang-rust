@@ -144,7 +144,8 @@ fn read(value: &Rvalue) -> Vec<LocalId> {
         }
         Rvalue::Aggregate { fields, .. }
         | Rvalue::Variant { fields, .. }
-        | Rvalue::Array(fields) => of(fields.iter()),
+        | Rvalue::Array(fields)
+        | Rvalue::Tuple(fields) => of(fields.iter()),
         Rvalue::Reference { place, .. } | Rvalue::Tag(place) => vec![place.local],
         Rvalue::SizeOf(_) => Vec::new(),
     }

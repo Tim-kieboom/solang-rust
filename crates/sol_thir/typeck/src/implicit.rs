@@ -113,7 +113,17 @@ where
                     } => Vec::new(),
                     _ => return false,
                 };
-                return Some(r#trait) == self.language.clone
+                // a tuple is compared and written part by part, and so is what holds no method to write
+                let generated = [
+                    self.language.clone,
+                    self.language.debug,
+                    self.language.partial_eq,
+                ]
+                .contains(&Some(r#trait));
+                let by_parts = matches!(other, Type::Tuple(_))
+                    && implicit.arguments.is_none()
+                    && (generated || !has_methods);
+                return (by_parts || Some(r#trait) == self.language.clone)
                     && self.all_have(r#type, r#trait, &parts);
             }
         };

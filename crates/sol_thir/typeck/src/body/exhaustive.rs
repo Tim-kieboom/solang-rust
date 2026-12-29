@@ -57,6 +57,7 @@ impl Values<'_> {
             PatternKind::Variant { fields, .. } => {
                 fields.iter().try_for_each(|(_, it)| self.typed(*it))
             }
+            PatternKind::Tuple(parts) => parts.iter().try_for_each(|it| self.typed(*it)),
             _ => Some(()),
         }
     }
@@ -112,6 +113,23 @@ impl Values<'_> {
         let mut r#type = self.body.pattern(first).r#type;
         while let Type::Reference { inner, .. } = self.types.get(r#type) {
             r#type = *inner;
+        }
+        // a tuple is as an enum with one variant
+        if let Type::Tuple(parts) = self.types.get(r#type) {
+            let rows = split
+                .iter()
+                .map(|row| {
+                    let mut inside = match row[0].map(|id| &self.body.pattern(id).kind) {
+                        Some(PatternKind::Tuple(patterns)) => {
+                            patterns.iter().copied().map(Some).collect()
+                        }
+                        _ => vec![None; parts.len()],
+                    };
+                    inside.extend_from_slice(&row[1..]);
+                    inside
+                })
+                .collect();
+            return self.complete(rows, parts.len() + width - 1);
         }
         if let Type::Named { def, .. } = self.types.get(r#type)
             && let Some(variants) = self.enums.get(def)

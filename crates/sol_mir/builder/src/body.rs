@@ -546,6 +546,10 @@ impl<'a> Builder<'a> {
                 let value = Rvalue::Array(Arr::from_vec(self.operands(elements)?));
                 self.assign(place, value, span);
             }
+            ExpressionKind::Tuple(parts) => {
+                let value = Rvalue::Tuple(Arr::from_vec(self.operands(parts)?));
+                self.assign(place, value, span);
+            }
             ExpressionKind::Cast(operand) => {
                 let found = self.checked(*operand)?.r#type;
                 let value = match self.sliced_array(found, r#type) {
