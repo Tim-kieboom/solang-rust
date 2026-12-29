@@ -134,3 +134,18 @@ fn a_reference_from_a_pointer_borrows_its_anchor() {
         [BorrowConflict]
     );
 }
+
+#[test]
+fn a_lifetime_of_the_declaration_ties_a_trailing_block_to_the_value() {
+    let pair = "struct Pair&['a, 'b](x &'a int, y &'b int)::{\n    make(x &'a int, y &'b int) This => This(x:, y:)\n    first(&this) &'a int => this.x\n}\n";
+    outlives(&format!(
+        "{pair}f(o &int) Pair& {{\n    n := 1\n    Pair.make(&n, o)\n}}"
+    ));
+    outlives(&format!(
+        "{pair}f(o &int) &int {{\n    n := 1\n    p := Pair.make(&n, o)\n    p.first()\n}}"
+    ));
+    clean(&format!("{pair}f(o &int) Pair& => Pair.make(o, o)"));
+    clean(&format!(
+        "{pair}f(o &int) &int {{\n    p := Pair.make(o, o)\n    p.first()\n}}"
+    ));
+}

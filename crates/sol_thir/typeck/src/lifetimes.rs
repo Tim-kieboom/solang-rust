@@ -27,6 +27,12 @@ impl Head<'_> {
     }
 }
 
+/// Whether `inner` is written inside `outer`.
+fn holds(outer: Span, inner: Span) -> bool {
+    let at = |it: utils::span::SpanLine| (it.line, it.offset);
+    outer.path == inner.path && at(outer.start) <= at(inner.start) && at(inner.end) <= at(outer.end)
+}
+
 /// The types that `written` is made of. The lifetimes of a `Fn(..)` are its own, and those of the bounds of
 /// a `dyn` or `impl` type are not checked yet.
 fn parts(written: &Type) -> Vec<&Type> {
@@ -405,12 +411,42 @@ where
         }
     }
 
+    /// The lifetimes of the type in whose trailing block `def` is written: the block, and the impls in it, see
+    /// those of the declaration.
+    pub(crate) fn declaration_lifetimes(&self, def: DefId) -> Vec<&'a str> {
+        let Some(member) = self.item_of(def).map(|item| item.span) else {
+            return Vec::new();
+        };
+        let mut outer = self.definition(def).and_then(|it| it.parent());
+        while let Some(parent) = outer {
+            let declaration = self.item_of(parent).and_then(|item| match &item.kind {
+                ItemKind::Struct(declaration) => Some((item.span, &declaration.generics)),
+                ItemKind::Enum(declaration) => Some((item.span, &declaration.generics)),
+                _ => None,
+            });
+            let Some((span, generics)) = declaration else {
+                outer = self.definition(parent).and_then(|it| it.parent());
+                continue;
+            };
+            // a block written apart from the declaration has only what its head names
+            if !holds(span, member) {
+                break;
+            }
+            return generics
+                .lifetimes
+                .iter()
+                .map(|it| it.lifetime.name.as_str())
+                .collect();
+        }
+        Vec::new()
+    }
+
     fn head_of(&self, def: DefId, function: &'a Function) -> Head<'a> {
         let container = self
             .definition(def)
             .and_then(|definition| definition.parent())
             .and_then(|parent| self.item_of(parent));
-        match container.map(|item| &item.kind) {
+        let mut head = match container.map(|item| &item.kind) {
             Some(ItemKind::Implementation(implementation)) => {
                 self.implementation_head(implementation)
             }
@@ -434,7 +470,9 @@ where
                 }
                 _ => Head::default(),
             },
-        }
+        };
+        head.lifetimes.extend(self.declaration_lifetimes(def));
+        head
     }
 
     /// The lifetimes of the signature of the function or method `def`, and the elision of its result.

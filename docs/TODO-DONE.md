@@ -4,6 +4,10 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### Head lifetimes in a trailing block
+- 2026-12-29 The lifetimes a `struct` or `enum` declares are known in its trailing block and the impls in it, in the
+  signature checks and in what the borrow checker reads off a signature. This commit.
+
 ### `&T` children in implicit `PartialEq`
 - 2026-12-29 A type that holds a `&T` (also a `&str`) is `PartialEq` when `T` is, as `Token&` of the calc sample needs.
   This commit.

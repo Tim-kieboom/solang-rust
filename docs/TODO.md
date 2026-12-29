@@ -248,6 +248,11 @@ neither is `it` in its `else`.
 - [ ] **What is left of const generics** (GRAMMAR 3): `N` as a value (`NotYetSupported`), parameters of structs and enums,
   explicit arguments (`f<4>()`), a length computed from `N` (`[N * 2]T`), and `const N` of a type other than `uint` is
   not rejected.
+- [ ] **The borrow checker does not tell the lifetimes of a type apart:** a value of a type with `&['a, 'b]` keeps one set of
+  borrows, so a result of `'b` borrows what `'a` does too. `firstName` of the calc sample's `lookahead.sol` is
+  `BorrowOutlivesValue` for it.
+- [ ] **Methods of a block whose head names lifetimes** (`Pair&['a, 'b]::{ .. }`, apart from the declaration) are
+  `UnknownItem` at a call.
 - [ ] **The bounds of an impl are not checked** where a type is asked for a trait: `[dyn]S` and `[2]S` pass `T: Debug` when
   `S` has no `Debug`, because `impl Debug where T: Debug` matches by its head alone.
 - [ ] **Bounds in a type head** (`VecMap<I: VecMapIndex, T>::`) do not parse; `::where` does.

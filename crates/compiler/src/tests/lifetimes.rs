@@ -198,3 +198,19 @@ fn a_mutable_reference_in_a_view_does_not_hold_the_views_lifetime() {
     );
     rejects("struct Holder&(out &mut [dyn]&str)", MutBorrowsView);
 }
+
+#[test]
+fn a_trailing_block_sees_the_lifetimes_of_its_declaration() {
+    accepts(
+        "struct Report&['src, 'f](source &'src str, fault &'f str)::{\n    make(source &'src str, fault &'f str) This => This(source:, fault:)\n    line(&this) &'src str => this.source\n}",
+    );
+    // and so does an impl in it
+    accepts(
+        "trait Text {\n    text(&this) &str\n}\nstruct R&['a](s &'a str)::{\n    impl Text {\n        text(&this) &'a str => this.s\n    }\n}",
+    );
+    // a block of its own has only what its head names
+    rejects(
+        "struct V&['a](s &'a str)\nV::{\n    f(&this, x &'a str) {}\n}",
+        SingleUseLifetime,
+    );
+}

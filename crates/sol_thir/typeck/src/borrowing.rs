@@ -283,6 +283,12 @@ where
                 this.push(VIEW);
             }
         }
+        // in a trailing block `This` holds what the declaration names, which is not the `'This` of the head
+        let declared = self.declaration_lifetimes(def);
+        if !declared.is_empty() {
+            this.retain(|&carrier| carrier != VIEW);
+            this.extend(declared.into_iter().map(Carrier::Named));
+        }
         if let Some(ItemKind::Trait(declaration)) = container.map(|item| &item.kind) {
             let owner = container.map_or(def, |item| item.def);
             this.push(Carrier::This);
