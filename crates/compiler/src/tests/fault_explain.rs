@@ -31,6 +31,18 @@ const NOT_RAISED: &[&str] = &[
 /// Said of code that is right and not built yet: an example may give these besides its own.
 const NOT_BUILT: &[&str] = &["NotYetSupported", "NotYetLowered"];
 
+/// The faults of `Sol.toml`, which the compiler never reads: the command `sol` raises them, and its tests check
+/// that each is explained.
+const OF_THE_MANIFEST: &[&str] = &[
+    "MissingManifest",
+    "InvalidManifest",
+    "UnknownManifestKey",
+    "UnsupportedManifestKey",
+    "BadCrateName",
+    "KindMismatch",
+    "UnsupportedEdition",
+];
+
 fn all_names() -> BTreeSet<String> {
     fn of(tags: &[impl std::fmt::Display]) -> impl Iterator<Item = String> {
         tags.iter().map(ToString::to_string)
@@ -50,6 +62,7 @@ fn all_names() -> BTreeSet<String> {
         .chain(of(crate::ConstFaultTag::ALL))
         .filter(|name| !NEVER_SHOWN.contains(&name.as_str()))
         .filter(|name| !NOT_RAISED.contains(&name.as_str()))
+        .chain(OF_THE_MANIFEST.iter().map(ToString::to_string))
         .collect()
 }
 

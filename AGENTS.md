@@ -28,6 +28,7 @@ This repository is the sol compiler, written in Rust (edition 2024).
 | `crates/sol_mir/interpreter` | runs the MIR on byte-addressed memory; so far numbers, `bool`, `char`, operators with their checks, jumps, calls (also into other crates and to host functions), structs, references and string literals, and writes to a sink through the host's `write`, and unwinds a panic; a finished run says what heap memory is left (its tests are in `crates/compiler`) |
 | `crates/sol_mir/llvm` | the LLVM backend (inkwell, LLVM 23): an object file from the concrete MIR, linked with `cc`; so far what slice 5 in `docs/TODO-DONE.md` says, for 64-bit x86 (its tests are in `crates/compiler`, where with the feature every run test also runs the executable, with and without `Optimization::Full`) |
 | `crates/compiler` | the `Compiler` driver (`compile_crate` runs parse, collect and the import and member checks for every crate, `std` included, and keeps each crate's results in `CrateData`; finds `.sol` and `.gol` files, `MixedPackage`), `CompileFault`, `FileSystem`, the prelude loader, what `explain` says about each fault (`explain.md`); snapshot tests |
+| `crates/sol` | the command `sol` (PROJECT.md): `new`, `init`, `check`, `build`, `run`, `clean` and `explain`. It reads `Sol.toml`, which the compiler never does, and has the faults of it (`manifest.rs`); `build` needs its `llvm` feature. Its tests are in `crates/sol/tests/` and start the binary |
 | `crates/tester` | the default binary: runs the compiler over `testSolang/` and writes printouts to `testSolang/<package>/output/visualize/*.solc`, plus `output/faults.log` when there are faults, and otherwise runs `main`; with its `llvm` feature it also builds `output/<package>`, the executable, optimized as `-O2` does, and prints its LLVM code to `visualize/llvm.ll` and, optimized, `visualize/llvmOptimized.ll`, and its assembly to `visualize/asm.s` and `visualize/asmOptimized.s` |
 | `crates/sol_common/utils` | collections, spans, ids, colours and the shared printer (`utils::visualize`) |
 | `crates/sol_common/faults` | the fault machinery: `Faultable`, `FaultMode`, `DisplayErrorMode`, `Details` (labelled places, notes, fixes) and the renderer, `Backtrace` (the only crate with a `backtrace` dependency) |
@@ -53,11 +54,13 @@ it: it is behind the `llvm` feature of `compiler` and of `tester`, and everythin
 ```bash
 cargo build
 cargo test --workspace                         # every crate (plain `cargo test` runs only the tester, which has no tests)
-cargo test --workspace --features compiler/llvm  # also the backend and the tests that build executables (dev shell)
+cargo test --workspace --features compiler/llvm,sol/llvm  # also the backend and the tests that build executables (dev shell)
 cargo test -p parser                         # one crate: parser, collect, resolve, compiler, tokenizer, utils
 cargo run                                    # the tester over testSolang/; printouts in testSolang/<package>/output/
 cargo run --features llvm                    # the same, and an executable of the package (dev shell)
-cargo run -- explain UseAfterMove            # what a fault means, with a wrong and a right example
+cargo run -p sol -- explain UseAfterMove     # what a fault means, with a wrong and a right example
+cargo run -p sol -- check --project testSolang/compiler   # the command `sol` on a project (PROJECT.md)
+cargo install --path crates/sol --features llvm   # install `sol` (dev shell); without the feature it cannot `build`
 cargo clippy --workspace --all-targets
 cargo fmt
 UPDATE_SNAPSHOTS=1 cargo test -p compiler    # accept changed snapshots, then read their diff before committing
@@ -77,7 +80,7 @@ UPDATE_SNAPSHOTS=1 cargo test -p compiler    # accept changed snapshots, then re
 - **When an item is done, move it from `docs/TODO.md` to `docs/TODO-DONE.md`** (newest first, with the date and the commit). Do not tick it in place.
 - **One stage per commit.** Messages start with the area, lower case, as in the recent history: `resolve: ..`, `collect: ..`, `parser: ..`, `compiler: ..`, `tester: ..`.
 - Before a commit: `cargo test --workspace`, `cargo clippy --workspace --all-targets` and `cargo fmt` pass; after a change that the
-  backend sees, also the first two with `--features compiler/llvm`.
+  backend sees, also the first two with `--features compiler/llvm,sol/llvm`.
 - Rust style: `docs/Guideline PROMPT CODE.md` (narrowest visibility, borrow over clone, small functions, early returns).
 
 ## Conventions in this codebase

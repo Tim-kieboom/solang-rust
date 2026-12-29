@@ -379,23 +379,7 @@ and an array length may be any `const` expression, and `const if` does not parse
 
 ### The `sol` command
 
-A crate `crates/sol` with the binary `sol`: `new`, `init`, `check`, `build`, `run`, `clean` and `explain`. What each does is in
-[PROJECT.md](PROJECT.md) 1 and 2. It needs nothing of the language that is not built, so it can go alongside the slices. One commit per step,
-each test-first; the tests are in `crates/sol/tests/` and start the binary (`env!("CARGO_BIN_EXE_sol")`) in a folder of their own below `CARGO_TARGET_TMPDIR`.
-
-- [ ] **2. The crate:** `clap`, a feature `llvm` that turns on `compiler/llvm`, the exit statuses, and `sol explain`, which moves out of the tester (AGENTS.md names
-  `cargo run -- explain` in its commands). Modules: `cli` (the arguments), `manifest`, `project` (finding it, its folders), `report` (faults and colour),
-  and one file for each command.
-- [ ] **3. `Sol.toml`:** `manifest` reads `[info]` with `toml` and gives its faults with their line: `MissingManifest`, `InvalidManifest`, `UnknownManifestKey`,
-  `UnsupportedManifestKey`, `BadCrateName`, `KindMismatch`, `UnsupportedEdition`. Each gets a section in `explain.md`. The four manifests of `testSolang` pass as they are.
-- [ ] **4. `sol check`:** `Mode::Normal`, and `Mode::Test` with `--tests`. Faults go to the error stream, and a warning alone gives status 0.
-- [ ] **5. `sol new` and `sol init`:** the test is that `sol check` passes on what they write, for `--bin` and `--lib`, and that `init` leaves a file that is there alone.
-- [ ] **6. `sol run --interpret`:** `Compiler::run_main` with the exit status of PROJECT.md 2; also what `run` does without LLVM, with its one line on the error stream.
-- [ ] **7. `sol build`, `sol run` and `sol clean`:** `target/debug` unoptimized, `target/release` with `Optimization::Full`; `run` hands over the arguments, the streams and
-  the exit status. `clean` removes `target/` of the project that was found, and nothing when no project is.
-- [ ] **8. Installing it:** `cargo install --path crates/sol --features llvm` from the dev shell, written down in AGENTS.md with the crate in its table.
-
-Left for later, each a step of its own: `[profile]` (a release that wraps, `TodoInRelease`), dependencies by path, `sol test`.
+The steps of v0 are built ([TODO-DONE.md](TODO-DONE.md)). What the command does is in [PROJECT.md](PROJECT.md) 1 and 2.
 
 ### Later
 - [ ] Closures and captures, iterators

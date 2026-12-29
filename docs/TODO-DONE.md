@@ -4,6 +4,11 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### The `sol` command, steps 2 to 8
+- 2026-12-30 The crate `crates/sol`: `new`, `init`, `check`, `build`, `run` (also `--interpret`), `clean` and `explain`,
+  which moved out of the tester, and `Sol.toml` with its faults. A `kind` or `version` of the wrong shape is
+  `InvalidManifest`. The faults of a `.sol` file show its absolute path. This commit.
+
 ### The `sol` command, step 1: linking is in `compiler`
 - 2026-12-30 `Compiler::build_executable` writes the object file and links it with `cc`, or what `CC` names, at the
   optimization asked for; an error names the file or the linker. The tester calls it. This commit.

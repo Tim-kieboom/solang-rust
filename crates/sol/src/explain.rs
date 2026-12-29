@@ -1,22 +1,21 @@
-//! `explain <name>`: what a fault means, with a wrong and a right example.
+//! `sol explain <name>`: what a fault means, with a wrong and a right example.
 
 use std::process::ExitCode;
 
 use compiler::Explanation;
 use utils::similar::closest;
 
-pub(crate) fn run(name: Option<String>) -> ExitCode {
-    let Some(name) = name else {
-        eprintln!("usage: explain <fault name>, for example `explain UseAfterMove`");
-        return ExitCode::FAILURE;
-    };
-    let Some(explanation) = compiler::explain(&name) else {
-        eprintln!("no fault is called `{name}`{}", meant(&name));
-        return ExitCode::FAILURE;
-    };
+use crate::report::Failure;
 
+pub(crate) fn run(name: &str) -> Result<ExitCode, Failure> {
+    let Some(explanation) = compiler::explain(name) else {
+        return Err(Failure::Message(format!(
+            "no fault is called `{name}`{}",
+            meant(name)
+        )));
+    };
     print!("{}", text(explanation));
-    ExitCode::SUCCESS
+    Ok(ExitCode::SUCCESS)
 }
 
 fn meant(name: &str) -> String {

@@ -2154,3 +2154,27 @@ f(a &'a int, b &int) &'a int => b
 ```ok
 f(a &'a int, b &'a int) &'a int => b
 ```
+
+## MissingManifest
+No `Sol.toml` is in the folder or in one above it, so there is no project: `sol init` makes one here, `sol new <folder>` in a
+folder of its own, and `--project <folder>` names one that is elsewhere.
+
+## InvalidManifest
+`Sol.toml` is not TOML, or a key of it has no value of the right shape. `[info]` needs `name`, `kind` ("bin" or "lib"),
+`version` (`major.minor.patch`) and `edition`.
+
+## UnknownManifestKey
+`Sol.toml` has a key or a table that means nothing, most often a misspelling. Nothing is ignored silently.
+
+## UnsupportedManifestKey
+`Sol.toml` asks for something `sol` cannot do yet, such as a dependency or a setting of a profile.
+
+## BadCrateName
+The name of a crate is how other crates import it, so it is an identifier: not a keyword, not `std`, and without `-`
+(`my-app` is written `myApp`).
+
+## KindMismatch
+A `bin` needs `src/main.sol` with a `pub main`, a `lib` needs `src/lib.sol`.
+
+## UnsupportedEdition
+The only edition is "2026".

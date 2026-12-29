@@ -1,0 +1,20 @@
+[package]
+name = "sol"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[features]
+# `sol build`, and a `sol run` that starts an executable: needs LLVM (the dev shell of the flake)
+llvm = ["compiler/llvm"]
+
+[dependencies]
+ast = { path = "../sol_ast/ast" }
+clap = { version = "4", features = ["derive"] }
+compiler = { path = "../compiler" }
+faults = { path = "../sol_common/faults" }
+thiserror = { workspace = true }
+tokenizer = { path = "../tokenizer" }
+toml = "0.9"
+utils = { path = "../sol_common/utils" }

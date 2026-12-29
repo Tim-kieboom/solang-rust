@@ -1,0 +1,75 @@
+//! What `sol` itself says, all of it on the error stream: standard output belongs to the program.
+
+use std::io::IsTerminal;
+
+use compiler::Compiler;
+use faults::{DisplayErrorMode, Faultable};
+use utils::span::SourceMap;
+
+use crate::cli::ColorChoice;
+
+/// How to get a `sol` that builds.
+pub(crate) const INSTALL_WITH_LLVM: &str = "cargo install --path crates/sol --features llvm";
+
+/// Why a command ends with status 1.
+#[derive(Debug)]
+pub(crate) enum Failure {
+    /// The faults that say why were written already.
+    Shown,
+    Message(String),
+}
+
+pub(crate) struct Report {
+    mode: DisplayErrorMode,
+}
+
+impl Report {
+    pub(crate) fn new(color: ColorChoice) -> Self {
+        let colored = match color {
+            ColorChoice::Always => true,
+            ColorChoice::Never => false,
+            ColorChoice::Auto => {
+                std::io::stderr().is_terminal()
+                    && std::env::var_os("NO_COLOR").is_none_or(|value| value.is_empty())
+            }
+        };
+        let mode = DisplayErrorMode::NONE.add(DisplayErrorMode::WITH_PREVIEW);
+        let mode = if colored {
+            mode.add(DisplayErrorMode::WITH_COLOR)
+        } else {
+            mode
+        };
+        Self { mode }
+    }
+
+    pub(crate) fn say(&self, message: impl std::fmt::Display) {
+        eprintln!("{message}");
+    }
+
+    pub(crate) fn fault<T: std::fmt::Display, F: Faultable<T>>(
+        &self,
+        fault: &F,
+        sources: &SourceMap,
+    ) {
+        eprintln!("{}", fault.to_display(sources, self.mode));
+    }
+
+    /// Every fault the compiler has, warnings too.
+    pub(crate) fn compiler_faults(&self, compiler: &Compiler) {
+        let sources = compiler.ast_context().sources();
+        for fault in compiler.faults() {
+            eprintln!("{}", fault.display(sources, self.mode));
+        }
+    }
+
+    pub(crate) fn compile_fault(&self, compiler: &Compiler, fault: &compiler::CompileFault) {
+        let sources = compiler.ast_context().sources();
+        eprintln!("{}", fault.display(sources, self.mode));
+    }
+
+    pub(crate) fn failure(&self, failure: &Failure) {
+        if let Failure::Message(message) = failure {
+            eprintln!("error: {message}");
+        }
+    }
+}

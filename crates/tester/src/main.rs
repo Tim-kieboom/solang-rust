@@ -3,7 +3,6 @@
 mod error;
 #[cfg(feature = "llvm")]
 mod executable;
-mod explain;
 mod visualize;
 
 use crate::error::CompileResult;
@@ -28,11 +27,6 @@ const ERROR_MODE: DisplayErrorMode = DisplayErrorMode::NONE
 const LOG_MODE: DisplayErrorMode = DisplayErrorMode::NONE.add(DisplayErrorMode::WITH_PREVIEW);
 
 fn main() -> ExitCode {
-    let mut arguments = std::env::args().skip(1);
-    if arguments.next().as_deref() == Some("explain") {
-        return explain::run(arguments.next());
-    }
-
     let mut input = Input::new();
     match run(&mut input) {
         Ok(ended) if !any_fault(&input) => ended,
