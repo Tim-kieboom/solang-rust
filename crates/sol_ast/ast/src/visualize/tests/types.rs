@@ -72,6 +72,7 @@ fn a_type_parameter_with_only_a_lifetime_bound_prints_it() {
     let stmt = function(&mut b, FunctionKind::Normal, vec![], None, vec![]);
     b.edit_signature(stmt, |b, signature| {
         signature.generics = Arr::from_vec(vec![GenericType {
+            constant: None,
             name: b.ident("T"),
             bounds: Arr::new(),
             lifetime_bounds: Arr::from_vec(vec![b.lifetime("static")]),

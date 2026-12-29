@@ -80,6 +80,28 @@ pub(crate) fn method_block<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     method_block_body(parser, &receiver, None, statements)
 }
 
+/// `<T: A, const N uint> [N]T::impl Trait ..`: impls of a head that declares none of its parameters itself
+/// (GRAMMAR 2.3). A method outside an impl has nowhere to declare them.
+pub(crate) fn generic_block<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
+    parser: &mut P,
+    statements: &mut Vec<StatementId>,
+) -> AbortResult {
+    let generics = generics_definition(parser)?;
+    let receiver = ty(parser)?;
+    expect_symbol(parser.cursor(), Symbol::ColonColon)?;
+    let first = statements.len();
+    method_block_body(parser, &receiver, None, statements)?;
+    let mut others = false;
+    for &member in &statements[first..] {
+        others |= !parser.declare_generics(member, &generics);
+    }
+    if others {
+        let what = "`impl` after generic parameters in front of a type";
+        return Err(expected(parser.cursor(), what));
+    }
+    Ok(())
+}
+
 /// `Type::impl Trait ..`: a block of exactly one impl, no braces around it.
 fn single_impl<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     parser: &mut P,
@@ -315,6 +337,17 @@ pub(crate) fn generics_definition<'source, 'sinks, P: StatementHost<'source, 'si
             ));
         }
 
+        if parser.cursor().eat(&TokenKind::Keyword(Keyword::Const)) {
+            let name = expect_ident(parser.cursor())?;
+            return Ok(GenericType {
+                name,
+                constant: Some(ty(parser)?),
+                bounds: Arr::new(),
+                lifetime_bounds: Arr::new(),
+                default: None,
+            });
+        }
+
         let name = expect_ident(parser.cursor())?;
         let (bounds, lifetime_bounds) = if parser.cursor().eat_symbol(Symbol::Colon) {
             bounds(parser)?
@@ -330,6 +363,7 @@ pub(crate) fn generics_definition<'source, 'sinks, P: StatementHost<'source, 'si
 
         Ok(GenericType {
             name,
+            constant: None,
             bounds: Arr::from(bounds),
             lifetime_bounds: Arr::from(lifetime_bounds),
             default,

@@ -492,6 +492,8 @@ fn scan_angle(cursor: &mut FaultCursor, open: usize, bounds: bool) -> Option<usi
                 | Symbol::SquareOpen
                 | Symbol::SquareClose,
             ) => {}
+            // `<const N uint>`
+            TokenKind::Keyword(Keyword::Const) if bounds => {}
             // `Item = T` binds an associated type
             TokenKind::Symbol(Symbol::Colon | Symbol::Add | Symbol::Assign) if bounds => {}
             _ => return None,

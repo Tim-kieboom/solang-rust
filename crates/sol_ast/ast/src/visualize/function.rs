@@ -179,6 +179,13 @@ impl<'a> Visualizer<'a> {
 
 impl Visualize<Visualizer<'_>> for GenericType {
     fn visualize(&self, v: &mut Visualizer<'_>) {
+        if let Some(constant) = &self.constant {
+            v.write("const ");
+            v.write(self.name.as_str());
+            v.write(" ");
+            v.ty(constant);
+            return;
+        }
         v.write(self.name.as_str());
         v.bounds(&self.bounds, &self.lifetime_bounds);
         if let Some(default) = &self.default {

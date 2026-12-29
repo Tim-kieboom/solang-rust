@@ -144,6 +144,8 @@ pub enum ContractKind {
 #[derive(Debug, Clone)]
 pub struct GenericType {
     pub name: Ident,
+    /// `const N uint`: a value that the instance is made for, of this type
+    pub constant: Option<TypeNode>,
     /// `<T: A + B>` and `where T: A + B` both end up here.
     pub bounds: Arr<TypeNode>,
     /// `T: 'a`: every reference inside `T` outlives `'a`

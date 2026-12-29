@@ -160,3 +160,13 @@ fn a_method_block_has_constants() {
         "pub S::const N u8 => 3"
     );
 }
+
+#[test]
+fn const_parameters_and_generics_in_front_of_a_head() {
+    assert_eq!(
+        ok("count<const N uint>(xs &[N]int) uint => 0"),
+        "count<const N uint>(xs &[N]int) uint {\n    0\n}"
+    );
+    ok("<T: Debug, const N uint> [N]T::impl Debug {}");
+    assert_fault("<T> [dyn]T::{ a() {} }", FaultTag::ExpectedExactToken);
+}

@@ -165,6 +165,7 @@ pub(crate) fn head_parameters(head: &TypeNode) -> Vec<GenericType> {
                 kind: TypeNodeKind::Custom(name),
                 ..
             }) => Some(GenericType {
+                constant: None,
                 name: Ident {
                     span: head.span,
                     str: name.clone(),

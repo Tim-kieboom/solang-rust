@@ -14,8 +14,9 @@ pub(crate) use declaration::{
     enum_declaration, struct_declaration, trait_declaration, type_declaration,
 };
 pub(crate) use function::{
-    FunctionScope, cast_definition, function, function_modifier, generics_definition, method,
-    method_block, method_block_body, visibility, visibility_restriction,
+    FunctionScope, cast_definition, function, function_modifier, generic_block,
+    generics_definition, method, method_block, method_block_body, visibility,
+    visibility_restriction,
 };
 pub(crate) use import::import;
 
@@ -25,6 +26,7 @@ use crate::support::recover_statement;
 use ast::{Attribute, Import, StatementId};
 use tokenizer::token::DocKind;
 use tokenizer::token::keyword::Keyword;
+use tokenizer::token::symbol::Symbol;
 use utils::{collections::array::Arr, span::Span};
 
 use crate::statement::{DeclareScope, declare};
@@ -210,6 +212,10 @@ fn item_without_docs<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     parser: &mut P,
     items: &mut Items,
 ) -> AbortResult {
+    if parser.cursor().at_symbol(Symbol::Lesser) {
+        return generic_block(parser, &mut items.statements);
+    }
+
     let statement = match item_start(parser.cursor()) {
         StatementStart::MethodBlock => {
             method_block(parser, &mut items.statements)?;

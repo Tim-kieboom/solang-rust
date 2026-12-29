@@ -84,6 +84,7 @@ fn what_a_lifetime_outlives_prints_in_a_where_clause() {
             },
         ]);
         signature.generics = Arr::from_vec(vec![GenericType {
+            constant: None,
             name: b.ident("T"),
             bounds: Arr::from_vec(vec![
                 TypeNodeKind::Custom(SharedStr::new("Display")).at(Span::new_error()),

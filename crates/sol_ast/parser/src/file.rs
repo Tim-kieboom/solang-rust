@@ -208,6 +208,10 @@ impl<'source, 'sinks> StatementHost<'source, 'sinks> for FileParser<'source, 'si
         self.functions.force_get(id).clone()
     }
 
+    fn declare_generics(&mut self, id: StatementId, generics: &[ast::GenericType]) -> bool {
+        crate::declare_generics_of(self.statements, id, generics)
+    }
+
     fn bound_head(&mut self, id: StatementId, bounds: &[ast::GenericType]) {
         crate::bound_head_of(self.statements, self.functions, id, bounds)
     }

@@ -31,6 +31,9 @@ pub(crate) trait StatementHost<'source, 'sinks>: ExpressionHost<'source, 'sinks>
     /// Gives the method or impl of `id` the bounds of the block it is in, on what the head declares.
     fn bound_head(&mut self, id: StatementId, bounds: &[GenericType]);
 
+    /// Gives the impl of `id` the parameters written in front of its head. `false` for what is no impl.
+    fn declare_generics(&mut self, id: StatementId, generics: &[GenericType]) -> bool;
+
     /// A copy of a statement and of a function, to look at what an item in a body was written with.
     fn statement_of(&mut self, id: StatementId) -> Statement;
 
@@ -106,6 +109,21 @@ pub(crate) fn bound_head_of(
         }
         _ => {}
     }
+}
+
+/// The shared body of [`StatementHost::declare_generics`], for the hosts that own the arena.
+pub(crate) fn declare_generics_of(
+    statements: &mut IdArena<StatementId, Statement>,
+    id: StatementId,
+    generics: &[GenericType],
+) -> bool {
+    let StatementKind::Impl(declaration) = &mut statements.force_get_mut(id).kind else {
+        return false;
+    };
+    let mut all = generics.to_vec();
+    all.extend(declaration.generics.iter().cloned());
+    declaration.generics = Arr::from_vec(all);
+    true
 }
 
 /// A statement ends at `;`, at the `}` of the enclosing block, at the end of the file, or in front of a token
