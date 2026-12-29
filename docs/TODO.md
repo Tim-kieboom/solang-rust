@@ -234,19 +234,21 @@ neither is `it` in its `else`.
   implements the outer trait, the order of 5.26, the supertrait it implies, the orphan rule at the type's impl, `TraitCycle`. A fault in one
   names both traits. Then `Overflowing<T>` and the `Overflowing`, `Checked`, `Wrapping` and `Saturating` traits of `Add`, `Sub` and `Mul` in
   `std.num`, with an own `Wrapping` impl for each integer. Tests: the `u8` example, and an `i8` that goes below `MIN`.
-- [ ] **`Number`, `Integer`, `UnsignedInteger` and `Float` in `std.num`**, so that a type like `Vec2<T: Number>` can have fields of any number.
-  Ordinary traits, written by hand, that a user's own type (`Fixed`, `Meters`) can implement too. The primitives get them in `num/impls.sol`.
+- [ ] **`Number`, `AnyInteger`, `SignedInteger`, `UnsignedInteger` and `Float` in `std.num`**, so that a type like `Vec2<T: Number>` can have
+  fields of any number. Ordinary traits, written by hand, that a user's own type (`Fixed`, `Meters`) can implement too. The primitives get them in `num/impls.sol`.
   The contents are a proposal, to be settled when they are built:
   - `Number`: `AutoCopy`, `PartialOrd`, `Add`, `Sub`, `Mul`, `Div`, `Rem` with `Output = This`, and the constants `ZERO` and `ONE`;
     `lossyToF64(this) f64` and `T.lossyFromF64(x f64) This`, which do what `f64.lossy(n)` and `T.lossy(x)` do (GRAMMAR 5.15: a float to an
     integer saturates, `NaN` is 0). The name says `lossy` as O162 asks: an `i64`, `u64` or wider above 2^53 does not fit in an `f64`. The
     restriction `noLossyCast` (12.3) has to count them too
-  - `Integer: Number + Ord + Hash`: `MaxValue`, `MinValue`, the bit operators and shifts, and the `Overflowing` traits (O171)
-  - `UnsignedInteger: Integer`: adds nothing, only says that there is no value below `ZERO`
-  - `Float: Number`: `Neg`, `sqrt`, `floor`, `ceil`, `NAN`, `INF`
+  - `AnyInteger: Number + Ord + Hash`, signed or unsigned, as the name says: `MaxValue`, `MinValue`, the bit operators and shifts, and the `Overflowing` traits (O171)
+  - `SignedInteger: AnyInteger`: `Neg` with `Output = This`, `abs`, and `unsignedAbs(this) This.Unsigned` with `type Unsigned: UnsignedInteger`
+    (`u8` for `i8`), which never overflows
+  - `UnsignedInteger: AnyInteger`: adds nothing, only says that there is no value below `ZERO`
+  - `Float: Number`: `Neg` with `Output = This`, `abs`, `sqrt`, `floor`, `ceil`, `NAN`, `INF`
 
-  Needs first: `Add<Output = This>` as a bound (slice 2, steps 6 and 7), bounds on a struct, and `sqrt`, `floor` and `ceil` themselves. When it is
-  built, `docs/PRELUDE.md` 4 lists them. Rejected: a trait made from a list of types (`trait Number as [f32, u8, ..]`), because no other type
+  Needs first: `Add<Output = This>` as a bound and a bound on an associated type (slice 2, steps 6 and 7), bounds on a struct,
+  and `sqrt`, `floor` and `ceil` themselves. When it is built, `docs/PRELUDE.md` 4 lists them. Rejected: a trait made from a list of types (`trait Number as [f32, u8, ..]`), because no other type
   could join, and what `T: Number` can do would follow from the impls of 14 types instead of being written down.
 - [ ] **Once `for .. in` over a range is built:** rewrite the counter loops of `std` (`mut index := 0`, `for index < length`, `index += 1`; in
   `cmp/impls.sol`, `io.sol`, `str.sol`), because agents copy them. Then decide whether such a loop gets a warning.
