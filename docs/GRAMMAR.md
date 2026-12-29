@@ -1255,6 +1255,7 @@ and `type` is empty (`Display`), `?` (`Debug`), `#?` (pretty `Debug`), `x` `X` `
 `&T` and `&mut T` have the `Display` and the `Debug` of `T`, and no other trait of it. `fstr".."` is a `FmtArgs&`, a type of `std.fmt` that is `Display`: a local, a parameter or a field may hold it, for as long as what it borrows lives.
 The `Debug` of text is a literal that sol reads back (5.24): a `str` between `"`, a `char` between `'`. Escaped are `\`, that quote, `\n`, `\r`, `\t`, `\0`, and as `\u{..}` the other control characters and the bidirectional ones of the lint `BidiControl` (1.3). Everything else is written as it is, `é` and emoji too.
 A type of your own that implements `Sink` is written into through `mut f := Formatter.(&mut sink)` and `x.fmt(&mut f)?`, or with the provided method `sink.writeFmt(fstr"{x}")?`.
+It writes one method, `write(&mut this, text &str)`. `writeChar(&mut this, ch char)` is provided: it calls `write` with the character as UTF-8 text and allocates nothing; a sink may write its own for speed, with the same bytes as result.
 `FmtError` only means "stop"; the sink that `f` writes into keeps its own error. The parsed spec reaches the trait as `f.spec()`, a `FormatSpec(fill char, align Align, sign bool, alternate bool, zeroPad bool, width ?uint, precision ?uint)`; `f.pad(text &str)` and `f.padNumber(text &str)` apply width, fill, align and precision for implementors.
 
 **Variants with a `none` payload.** A variant whose payload type is `none` is written without the payload, in construction and in patterns: `Ok` is `Ok(())`, `.Done` is `.Done(())`, and the pattern `Ok` matches `Ok(_)`.
@@ -3130,10 +3131,11 @@ Early questions (all decided):
 - **O171** *Provided impls (2.9, 5.14, 5.15, 5.26):* an `impl` of another trait inside a trait gives it to every type that implements the outer one; it is a supertrait too, and counts as written at the type's impl, for the orphan rule as well. A named impl of the type wins over it, it wins over the implicit one; two sources are `OverlappingImpl`. `TraitCycle`. `overflowingAdd` gives an `Overflowing<T>` instead of `(T, bool)`, which did not say on which side. Rejected: a blanket impl for this, because no type could then write its own; a partial impl that the type finishes.
 - **O172** *Questions found while implementing (2.7, 5.1, 5.15, 5.21):* `E.VARIANTS` and `Tag<E>.VARIANTS` are a `&'static [..]E`; not an `[N]E`, which would be copied and needs a `&` to be passed as a slice. C types convert to and from floats with `tryFrom` and `lossy`. `tryFrom` with a float is `Some` only for an exact value. `Debug` of text escapes control and bidirectional characters, so that output cannot hide or change anything in a terminal; other characters outside ASCII stay readable.
 - **O173** *Casts of `char` (5.15):* out to an integer that holds `0x10FFFF`, in from a `u8`; every other one is `LossyCast` with `tryFrom`, and `u8.lossy(c)` for the low bits. No `char.lossy`: its result could be an invalid `char`. Rejected: only `tryFrom` from a `u8`, which would always be `Some` and so not catch a byte of UTF-8 taken for a character.
+- **O174** *`Sink.writeChar` (5.1):* a provided method that goes through `write`, so a sink of a user's own needs `write` only; the console and `StringBuilder` have their own. Rejected: a required method, which every sink would have to write, with the encoding to UTF-8 in it.
 
 **Open, to discuss later:**
 
-Decided: O1 to O173. The sample crate `testSolang` (a calculator: lexer, Pratt parser, evaluator; never compiled) exercises the core; what it raised is decided in O137 to O139.
+Decided: O1 to O174. The sample crate `testSolang` (a calculator: lexer, Pratt parser, evaluator; never compiled) exercises the core; what it raised is decided in O137 to O139.
 
 - Contracts, laws and property tests (C1 to C16) are a proposal in section 10, not yet decided.
 - Capabilities (K1 to K10: capability values, `holds` on types, grants for the five escape hatches, a sandboxed `build.sol`) are a proposal in section 11, not yet decided.

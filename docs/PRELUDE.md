@@ -22,7 +22,7 @@ Method names follow camelCase (O15). Nothing here is implemented.
 | `VecMap<I, T>` | map keyed by an index type (`VecMapIndex`), dense, ordered by index | D |
 | `BTreeMap<K, V>`, `BTreeSet<T>` | sorted by `K: Ord` | D |
 | `Range<T>`, `RangeInclusive<T>` | values of `a..b`, `a..=b` | G (5.9) |
-| `Formatter&` | what `Display` and `Debug` write into; holds a `&mut dyn Sink`, made with `Formatter.(&mut sink)`; `write(&mut this, text &str) Res<none, FmtError>` | D (O163) |
+| `Formatter&` | what `Display` and `Debug` write into; holds a `&mut dyn Sink`, made with `Formatter.(&mut sink)`; `write(&mut this, text &str) Res<none, FmtError>`, `writeChar(&mut this, ch char) Res<none, FmtError>` | D (O163) |
 | `TypeInfo`, `FieldInfo`, `VariantInfo`, `AttrInfo` | compile-time only reflection values | G (5.13) |
 | `Tag<E>` | the tag of the enum `E` (a variant without its payload): `Tag<E>.(&e)`, `Tag<E>.VARIANTS`, `tag.name()`, `Tag<E>.tryFrom(v)` | G (2.7) |
 | `Flags<E>` | the bit set of a `#[bitflags]` enum: `\|`, `&`, `^`, `!`, `has`, `insert`, `iter`, `NONE`, `ALL`, `truncate`, `tryFrom` | G (2.8) |
@@ -157,7 +157,7 @@ Names in sections 1 to 4 are in the **prelude** (every file sees them without `i
 | `std.ops` | the operator traits of 5.15 (`Add`, `Index`, `Deref`, `Drop`, ..); also in the prelude |
 | `std.cmp` | `Ordering` (`Less`, `Equal`, `Greater`), `min`, `max`, `clamp`, `Reverse<T>` |
 | `std.convert` | `From`, `Into`, `TryFrom` (no `AsRef`: no hidden conversions, O45) |
-| `std.fmt` | `Formatter`, `Sink` (`write`, provided `writeFmt(&mut this, args FmtArgs&) Res<none, FmtError>`), `FmtArgs&` (the type of `fstr".."`, O163), `FormatSpec`, `Align`, `LowerHex` .. (5.1) |
+| `std.fmt` | `Formatter`, `Sink` (`write`, provided `writeChar(&mut this, ch char) Res<none, FmtError>` (O174) and `writeFmt(&mut this, args FmtArgs&) Res<none, FmtError>`), `FmtArgs&` (the type of `fstr".."`, O163), `FormatSpec`, `Align`, `LowerHex` .. (5.1) |
 | `std.mem` | `transmute`, `zeroed`, `replace`, `swap`, `take`, `drop`, `forget`, `sizeOf<T>()`, `alignOf<T>()`; also in the prelude (O54) |
 | `std.iter` | `Iterator`, adaptors, `fromFn`, `unfold`, `repeatWith`, `empty`, `chain`, `once`, `repeat`, `zip`, `successors` |
 | `std.collections` | `Map`, `Set`, `VecMap`, `BTreeMap`, `BTreeSet`, `Deque` (ring buffer), `Heap<T: Ord>` |
