@@ -4,6 +4,10 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### `Sink.writeChar`
+- 2026-12-29 A provided method that goes through `write` (O174); one UTF-8 encoder in `std.str`, `Utf8`, for it, the console and
+  `StringBuilder.push`, so the console no longer writes one byte for each character. This commit.
+
 ### Casts of `char`
 - 2026-12-29 `T.(c)` into every integer that holds `0x10FFFF`, `char.(byte)`, `char.tryFrom` of every integer, `T.tryFrom` and `T.lossy`
   of a `char`, and `LossyCast` for the rest (O173). This commit.

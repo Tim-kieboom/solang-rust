@@ -19,10 +19,7 @@ pub struct File(path str)::{
     /// with it possibly the end of the file.
     pub close(this) Res<none, IoError> => todo("")
 
-    impl Sink {
-        write(&mut this, text &str) FmtRes => todo("")
-        writeChar(&mut this, ch char) FmtRes => todo("")
-    }
+    impl Sink write(&mut this, text &str) FmtRes => todo("")
 }
 
 pub readToString(path &str) Res<str, IoError> => todo("")

@@ -236,11 +236,8 @@ neither is `it` in its `else`.
   `std.num`, with an own `Wrapping` impl for each integer. Tests: the `u8` example, and an `i8` that goes below `MIN`.
 - [ ] **O172** (2.7, 5.1, 5.21): `E.VARIANTS` and `Tag<E>.VARIANTS` as a `&'static [..]E` (a test in `enums.rs` expects a fault today); `tryFrom` and
   `lossy` between floats and C types; `Debug` of `str` and `char` writes the other control characters and the bidirectional ones as `\u{..}`.
-- [ ] **`writeChar` of the console in `io.sol`** writes `u8.lossy(u32.(ch))`, one byte for each character, so anything outside ASCII comes out as invalid
-  UTF-8. It has to encode as `StringBuilder.push` does. Its callers in `std` pass ASCII only so far; a test prints an `é` through it.
-- [ ] **O174, `Sink.writeChar` as a provided method** (5.1): today it is required. The encoding of a `char` as UTF-8 is one function of `std.str`, into a
-  small buffer on the stack, which the default, `StringBuilder.push` and the console use. The test
-  `a_user_type_can_be_a_sink_and_fail_with_a_format_error` writes `write` only again.
+- [ ] **`Utf8.text` in `std.str`** reads a `&str` from a struct of its pointer and length, which relies on the order of the two. Build it
+  with `str.fromUtf8` or the cast of O165, whichever comes first.
 - [ ] **`Number`, `AnyInteger`, `SignedInteger`, `UnsignedInteger` and `Float` in `std.num`**, so that a type like `Vec2<T: Number>` can have
   fields of any number. Ordinary traits, written by hand, that a user's own type (`Fixed`, `Meters`) can implement too. The primitives get them in `num/impls.sol`.
   The contents are a proposal, to be settled when they are built:

@@ -20,23 +20,8 @@ StringBuilder::{
     
     impl const Len len(&this) uint => <&[dyn]u8>.(this).len()
     pub push(&mut this, ch char) {
-        code := u32.(ch)
-        mut bytes := unsafe { <&mut [dyn]u8>.(this) }
-        if code < 0x80 {
-            bytes.push(u8.lossy(code))
-        } else if code < 0x800 {
-            bytes.push(u8.lossy(0xC0 + code / 0x40))
-            bytes.push(u8.lossy(0x80 + code % 0x40))
-        } else if code < 0x10000 {
-            bytes.push(u8.lossy(0xE0 + code / 0x1000))
-            bytes.push(u8.lossy(0x80 + code / 0x40 % 0x40))
-            bytes.push(u8.lossy(0x80 + code % 0x40))
-        } else {
-            bytes.push(u8.lossy(0xF0 + code / 0x40000))
-            bytes.push(u8.lossy(0x80 + code / 0x1000 % 0x40))
-            bytes.push(u8.lossy(0x80 + code / 0x40 % 0x40))
-            bytes.push(u8.lossy(0x80 + code % 0x40))
-        }
+        encoded := Utf8.of(ch)
+        this.pushStr(encoded.text())
     }
 
     /// One byte of a longer text that is copied byte by byte: the result is UTF-8 only with all of them.
@@ -57,3 +42,38 @@ StringBuilder::{
         }
     }
 }
+
+/// The UTF-8 bytes of one `char`, kept on the stack. The first byte is the lowest of `word`: every target is
+/// little-endian.
+pub(crate) struct Utf8(word u32, length uint)::{
+    pub(crate) of(ch char) This {
+        code := u32.(ch)
+        if code < 0x80 {
+            This(word: code, length: 1)
+        } else if code < 0x800 {
+            first := 0xC0 + code / 0x40
+            second := 0x80 + code % 0x40
+            This(word: first + second * 0x100, length: 2)
+        } else if code < 0x10000 {
+            first := 0xE0 + code / 0x1000
+            second := 0x80 + code / 0x40 % 0x40
+            third := 0x80 + code % 0x40
+            This(word: first + second * 0x100 + third * 0x10000, length: 3)
+        } else {
+            first := 0xF0 + code / 0x40000
+            second := 0x80 + code / 0x1000 % 0x40
+            third := 0x80 + code / 0x40 % 0x40
+            fourth := 0x80 + code % 0x40
+            This(word: first + second * 0x100 + third * 0x10000 + fourth * 0x1000000, length: 4)
+        }
+    }
+
+    /// The bytes as text, which borrows this. Until `str.fromUtf8` or the cast of O165 is built, the `&str` is
+    /// read from its two parts, the pointer and the length.
+    pub(crate) text(&this) &str {
+        parts := TextParts(data: Ptr.from(&this.word).cast<u8>(), length: this.length)
+        unsafe { Ptr.from(&parts).cast<&str>().read() }
+    }
+}
+
+struct TextParts(data Ptr<u8>, length uint)

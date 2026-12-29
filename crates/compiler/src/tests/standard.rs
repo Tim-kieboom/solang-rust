@@ -340,7 +340,7 @@ fn standard_printout() -> String {
 #[test]
 fn a_user_type_can_be_a_sink_and_fail_with_a_format_error() {
     assert_compiles_with_std(
-        "struct Full(used uint)\nFull::impl Sink {\n    write(&mut this, text &str) Res<none, FmtError> => Err(FmtError.())\n    writeChar(&mut this, ch char) Res<none, FmtError> => Err(FmtError.())\n}",
+        "struct Full(used uint)\nFull::impl Sink {\n    write(&mut this, text &str) Res<none, FmtError> => Err(FmtError.())\n}",
     );
 }
 

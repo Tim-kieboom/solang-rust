@@ -1121,3 +1121,17 @@ fn a_number_is_printed_with_its_first_digit_first() {
         "1234567890\n-1234\n0\n-128\n-170141183460469231731687303715884105728\n128\n5\n",
     );
 }
+
+/// A `char` goes to a sink as its UTF-8 bytes (O174): to the console, into a `StringBuilder`, and through the
+/// provided `writeChar` of a sink that only writes text.
+#[test]
+fn a_char_is_written_as_utf8() {
+    prints(
+        "struct Letter(value char)\nLetter::impl Display fmt(&this, f &mut Formatter&) Res<none, FmtError> => f.writeChar(this.value)\npub main() {\n    println(Letter(value: 'a'))\n    println(Letter(value: 'é'))\n    println(Letter(value: '€'))\n    println(Letter(value: '😀'))\n    mut built := StringBuilder.()\n    built.push('é')\n    built.push('😀')\n    println(str.(built))\n}",
+        "a\né\n€\n😀\né😀\n",
+    );
+    prints(
+        "import std.fmt.Sink\nstruct Kept(text StringBuilder)\nKept::impl Sink write(&mut this, text &str) Res<none, FmtError> {\n    this.text.pushStr(text)\n    Ok(())\n}\npub main() {\n    mut kept := Kept(text: StringBuilder.())\n    _ := kept.writeChar('é')\n    _ := kept.writeChar('€')\n    println(kept.text.len())\n    println(str.(kept.text))\n}",
+        "5\né€\n",
+    );
+}

@@ -1,6 +1,9 @@
 // std.fmt (docs/PRELUDE.md 8): formatting into any `Sink`. A stub: `FormatSpec` and `Align` come when a mock needs them.
 
-import crate.panic.panic
+import (
+    crate.panic.panic
+    crate.str.Utf8
+)
 
 /// A formatting write failed and the `fmt` has to stop. It carries nothing: the sink keeps what went wrong.
 pub type FmtError := distinct none
@@ -11,7 +14,11 @@ pub type FmtRes := Res<none, FmtError>
 /// Where formatted text goes: a string, a file, the console.
 pub trait Sink {
     write(&mut this, text &str) FmtRes
-    writeChar(&mut this, ch char) FmtRes
+    /// Writes one `char`, as its UTF-8 bytes through `write`.
+    writeChar(&mut this, ch char) FmtRes {
+        encoded := Utf8.of(ch)
+        this.write(encoded.text())
+    }
 }
 
 /// A string is a sink that does not fail.

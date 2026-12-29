@@ -5,6 +5,7 @@ import crate.ffi.{CInt, CSize, CSSize}
 import crate.mem.sizeOf
 import crate.ptr.{Ptr, PtrMut}
 import crate.fmt.{Display, FmtError, Sink, FmtRes}
+import crate.str.Utf8
 
 /// POSIX `write`. GRAMMAR 5.21 would have it `unsafe`, for its raw pointer; `unsafe` calls are not typed yet.
 extern "C" (
@@ -60,17 +61,8 @@ struct Console(file CInt, room Room, used uint)::{
 
     impl Sink {
         writeChar(&mut this, ch char) FmtRes {
-            if 1 > this.usedSize() {
-                this.flush()?
-            }
-            
-            into := PtrMut.from(&mut this.room).cast<u8>().add(this.used)
-            unsafe {
-                into.write(u8.lossy(u32.(ch)))
-            }
-            this.used += 1
-            
-            Ok(())
+            encoded := Utf8.of(ch)
+            this.write(encoded.text())
         }
         
         write(&mut this, text &str) FmtRes {
