@@ -41,7 +41,19 @@ pub(crate) struct HostFunction {
     pub(crate) call: Call,
 }
 
-const FUNCTIONS: [HostFunction; 7] = [
+const FUNCTIONS: [HostFunction; 9] = [
+    HostFunction {
+        symbol: "sqrt",
+        parameters: &[Kind::Number(InternalType::F64)],
+        result: InternalType::F64,
+        call: square_root,
+    },
+    HostFunction {
+        symbol: "strtod",
+        parameters: &[Kind::BytePointer, Kind::Number(InternalType::Uint)],
+        result: InternalType::F64,
+        call: read_number,
+    },
     HostFunction {
         symbol: "solPanic",
         parameters: &[],
@@ -103,6 +115,35 @@ fn absolute(_: &mut World<'_>, arguments: &[Value]) -> Result<Value, RunError> {
         [Value::Int(number)] => Ok(Value::Int(i128::from((*number as i32).wrapping_abs()))),
         _ => Err(RunError::NotSupported("`abs` of this")),
     }
+}
+
+/// C's `sqrt`.
+fn square_root(_: &mut World<'_>, arguments: &[Value]) -> Result<Value, RunError> {
+    match arguments {
+        [Value::Float(number)] => Ok(Value::Float(number.sqrt())),
+        _ => Err(RunError::NotSupported("`sqrt` of this")),
+    }
+}
+
+/// C's `strtod` for a text that is one number as a whole, with nothing asked of where it ends.
+fn read_number(world: &mut World<'_>, arguments: &[Value]) -> Result<Value, RunError> {
+    let [Value::Uint(text), Value::Uint(0)] = arguments else {
+        return Err(RunError::NotSupported("`strtod` of this"));
+    };
+    let start = address(*text)?;
+    let mut written = String::new();
+    loop {
+        let at = start + written.len() as u64;
+        let byte = bytes_at(world.stack, world.statics, world.heap, at, 1)?[0];
+        if byte == 0 {
+            break;
+        }
+        written.push(char::from(byte));
+    }
+    written
+        .parse()
+        .map(Value::Float)
+        .map_err(|_| RunError::NotSupported("`strtod` of this text"))
 }
 
 /// POSIX `write`, for the standard output and the error stream only: how many bytes were written, which may be

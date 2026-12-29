@@ -35,6 +35,12 @@ pub struct DynArray<T>(data PtrMut<T>, capacity uint, length uint)::{
         Some(unsafe { this.data.add(this.length).read() })
     }
 
+    /// `a[i]`, or `None` where that would panic.
+    pub get(&this, index uint) ?&T => if index < this.length { Some(&this[index]) } else { None }
+
+    /// The elements by reference, from the front.
+    pub iter(&this) SliceItems<T>& => sliceIter(this.asSlice())
+
     /// `a[i]` where the element is read.
     index(&this, index uint) &T {
         this.check(index)

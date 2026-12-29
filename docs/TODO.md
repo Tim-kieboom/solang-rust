@@ -237,6 +237,10 @@ neither is `it` in its `else`.
   `std.num`, with an own `Wrapping` impl for each integer. Tests: the `u8` example, and an `i8` that goes below `MIN`.
 - [ ] **O172** (2.7, 5.1, 5.21): `E.VARIANTS` and `Tag<E>.VARIANTS` as a `&'static [..]E` (a test in `enums.rs` expects a fault today); `tryFrom` and
   `lossy` between floats and C types; `Debug` of `str` and `char` writes the other control characters and the bidirectional ones as `\u{..}`.
+- [ ] **`std` methods left out** (docs/PRELUDE.md 4), each needing the compiler first: `Map.insert` and `get` need a `where` on a
+  method that bounds a parameter of the type (the parser only takes the method's own, `UnknownGenericParameter`; a bound in the
+  head of a block does not parse either); `f64.PI` needs an associated constant in a method block, which parses only without
+  `pub` and then loses its type. Also `f32.parse`, `bool.parse`, `char.parse`, and `isAlpha` of more than ASCII.
 - [ ] **Slices in `std.collections`** are read and made as a struct of the pointer and the length (`SliceParts` in `slices.sol`), which
   relies on the order of the two. `sliceOf` and `sliceOfMut` there become the `sliceIn` and `sliceMutIn` of O152.
 - [ ] **`Utf8.text` in `std.str`** reads a `&str` from a struct of its pointer and length, which relies on the order of the two. Build it

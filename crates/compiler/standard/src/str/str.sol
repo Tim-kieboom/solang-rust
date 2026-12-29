@@ -1,6 +1,6 @@
 // std.str (docs/PRELUDE.md 8): text. A stub: the text helpers come when a mock needs them.
 
-import crate.iter.Len
+import crate.iter.{Len, Iterator}
 import crate.ptr.Ptr
 
 /// Owned UTF-8 text (GRAMMAR 3.3).
@@ -11,6 +11,79 @@ str::{
     
     // `str` is `distinct`, so it has no builtin `len()` of its own (GRAMMAR 2.4)
     impl const Len len(&this) uint => [..]u8.(this).len()
+
+    pub chars(&this) Chars& => Chars(bytes: <&[..]u8>.(this), at: 0)
+
+    /// The byte at which the first `ch` starts.
+    pub find(&this, ch char) ?uint {
+        mut chars := this.chars()
+        for {
+            at := chars.at
+            match chars.next() {
+                Some(found) => if found == ch { return Some(at) },
+                None => return None,
+            }
+        }
+    }
+
+    /// The byte at which the last `ch` starts.
+    pub rfind(&this, ch char) ?uint {
+        mut chars := this.chars()
+        mut last ?uint := None
+        for {
+            at := chars.at
+            match chars.next() {
+                Some(found) => if found == ch { last = Some(at) },
+                None => return last,
+            }
+        }
+    }
+
+    pub startsWith(&this, prefix &str) bool => prefix.len() <= this.len() && standsAt(this, prefix, 0)
+
+    pub endsWith(&this, suffix &str) bool => suffix.len() <= this.len() && standsAt(this, suffix, this.len() - suffix.len())
+
+    /// This, `count` times over.
+    pub repeat(&this, count uint) str {
+        mut built := StringBuilder.()
+        for _ in 0..count {
+            built.pushStr(this)
+        }
+        str.(built)
+    }
+}
+
+/// Whether the bytes of `part` are those of `text` from `at`, which has room for them.
+standsAt(text &str, part &str, at uint) bool {
+    bytes := <&[..]u8>.(text)
+    wanted := <&[..]u8>.(part)
+    for index in 0..wanted.len() {
+        if bytes[at + index] != wanted[index] {
+            return false
+        }
+    }
+    true
+}
+
+/// The `char`s of a text, from the front. `at` is the byte the next one starts at.
+pub struct Chars&(bytes [&]u8, at uint)
+
+Chars::impl Iterator {
+    type Item := char
+
+    next(&mut this) ?char {
+        if this.at >= this.bytes.len() {
+            return None
+        }
+        first := u32.(this.bytes[this.at])
+        length := if first < 0x80 { 1uint } else if first < 0xE0 { 2 } else if first < 0xF0 { 3 } else { 4 }
+        mut code := if length == 1 { first } else if length == 2 { first - 0xC0 } else if length == 3 { first - 0xE0 } else { first - 0xF0 }
+        for index in 1..length {
+            code = code * 0x40 + u32.(this.bytes[this.at + index]) - 0x80
+        }
+        this.at += length
+        char.tryFrom(code)
+    }
 }
 
 /// Text being built; `.build()` gives a `str`.

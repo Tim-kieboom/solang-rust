@@ -991,6 +991,7 @@ fn each_write(source: &str, optimization: Optimization, most: usize) -> String {
         .args([&object, &replaced])
         .arg("-o")
         .arg(&executable)
+        .arg("-lm")
         .status()
         .expect("`cc` runs");
     assert!(linked.success(), "linking failed");

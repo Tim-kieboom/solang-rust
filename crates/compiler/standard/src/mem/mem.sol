@@ -19,6 +19,16 @@ pub sizeOf<T>() uint => unreachable()
 /// Puts a value on the heap (GRAMMAR 5.32).
 pub new<T>(value T) *T => todo("new not yet impl")
 
+/// Puts `value` where `place` is and gives what was there.
+pub replace<T>(place &mut T, value T) T {
+    pointer := PtrMut.from(place)
+    unsafe {
+        old := pointer.read()
+        pointer.write(value)
+        old
+    }
+}
+
 /// Takes `value` and ends its life early: it is dropped here.
 pub drop<T>(value T) {}
 

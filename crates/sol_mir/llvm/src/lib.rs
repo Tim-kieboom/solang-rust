@@ -30,7 +30,7 @@ use inkwell::intrinsics::Intrinsic;
 use inkwell::module::{Linkage, Module};
 use inkwell::passes::PassBuilderOptions;
 use inkwell::targets::{CodeModel, FileType, InitializationConfig, RelocMode, TargetMachine};
-use inkwell::types::{BasicMetadataTypeEnum, IntType};
+use inkwell::types::{BasicMetadataTypeEnum, BasicTypeEnum, FloatType};
 use inkwell::values::{BasicMetadataValueEnum, FunctionValue, GlobalValue, PointerValue};
 use inkwell::{AddressSpace, IntPredicate, OptimizationLevel};
 use layout::{CrateLayouts, Layout};
@@ -393,7 +393,7 @@ impl<'c> Unit<'c, '_> {
         let write = self.external(
             "write",
             &[i32.into(), self.pointer().into(), i64.into()],
-            Some(i64),
+            Some(i64.into()),
         )?;
         let arguments = [i32.const_int(1, false).into(), from.into(), length.into()];
         self.builder.build_call(write, &arguments, "")?;
@@ -431,7 +431,7 @@ impl<'c> Unit<'c, '_> {
         &mut self,
         symbol: &str,
         parameters: &[BasicMetadataTypeEnum<'c>],
-        result: Option<IntType<'c>>,
+        result: Option<BasicTypeEnum<'c>>,
     ) -> Result<FunctionValue<'c>, CodegenError> {
         let r#type = match result {
             Some(result) => inkwell::types::BasicType::fn_type(&result, parameters, false),
@@ -447,6 +447,15 @@ impl<'c> Unit<'c, '_> {
                 self.never_unwinds(function);
                 Ok(function)
             }
+        }
+    }
+
+    /// The type of LLVM for `r#type`, when that is a floating point number.
+    fn c_float(&self, r#type: TypeId) -> Option<FloatType<'c>> {
+        match self.program.program.types().get(r#type) {
+            Type::Primitive(InternalType::F32) => Some(self.context.f32_type()),
+            Type::Primitive(InternalType::F64) => Some(self.context.f64_type()),
+            _ => None,
         }
     }
 
@@ -470,7 +479,7 @@ impl<'c> Unit<'c, '_> {
             let write = self.external(
                 "write",
                 &[i32.into(), self.pointer().into(), i64.into()],
-                Some(i64),
+                Some(i64.into()),
             )?;
             let text = self.text(message)?;
             let length = i64.const_int(message.len() as u64, false);

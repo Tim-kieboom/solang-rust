@@ -4,6 +4,11 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### `std` methods the calc sample reaches for
+- 2026-12-29 `char.isDigit`, `isAlpha`, `lenUtf8`, `Display` and `Debug`; `?T.take` and `okOr`; `replace`; `str.chars`, `find`,
+  `rfind`, `startsWith`, `endsWith`, `repeat`; `[dyn]T.get` and `iter`; `f64.sqrt`; `T.parse` of the integers and `f64` with
+  `ParseError`. This commit.
+
 ### `[N]T` and `[a, b]`
 - 2026-12-29 An array literal is a `[N]T`: indexed, sliced, measured, looped over by reference and passed as `[&]T`, all as the
   slice of it, and its elements drop with it (`dropSlice` in `std`). `UntypedEmptyArray`. This commit.

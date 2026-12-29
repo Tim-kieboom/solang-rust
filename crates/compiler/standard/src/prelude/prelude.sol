@@ -2,7 +2,7 @@
 // list of what is re-exported (docs/PRELUDE.md).
 
 pub import (
-    crate.mem.{new, sizeOf, drop, forget}
+    crate.mem.{new, sizeOf, drop, forget, replace}
     crate.option.Option
     crate.collections.Map
     crate.error.{Res, Error}
@@ -10,7 +10,7 @@ pub import (
     crate.marker.{Clone, AutoCopy, Sized}
     crate.io.{print, println, eprintln}
     crate.iter.{Iterator, IntoIterator, Len, Range, RangeInclusive}
-    crate.num.{MaxValue, MinValue}
+    crate.num.{MaxValue, MinValue, ParseError}
     crate.fmt.{Formatter, FmtError, Sink, Display, Debug}
     crate.cmp.{PartialEq, Eq, PartialOrd, Ord, Hash, min, max}
     crate.ops.{Drop, Add, Sub, Mul, Div, Rem, Pow, BitAnd, BitOr, BitXor, Shl, Shr, Neg, Not}

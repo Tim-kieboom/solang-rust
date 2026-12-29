@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 
 use inkwell::basic_block::BasicBlock;
 use inkwell::builder::Builder;
-use inkwell::types::{BasicMetadataTypeEnum, IntType};
+use inkwell::types::{BasicMetadataTypeEnum, BasicTypeEnum, IntType};
 use inkwell::values::{
     BasicMetadataValueEnum, BasicValueEnum, CallSiteValue, FunctionValue, IntValue, PointerValue,
 };
@@ -771,15 +771,22 @@ impl<'c> Writer<'_, 'c, '_> {
                     let value = self.unit.builder.build_load(pointer, address, "")?;
                     types.push(pointer.into());
                     values.push(value.into());
+                } else if let Some(float) = self.unit.c_float(r#type) {
+                    // C takes a floating point number in other registers than an integer
+                    let address = self.address(argument)?;
+                    let value = self.unit.builder.build_load(float, address, "")?;
+                    types.push(float.into());
+                    values.push(value.into());
                 } else {
                     let value = self.value(argument)?;
                     types.push(value.get_type().into());
                     values.push(value.into());
                 }
             }
-            let wanted = match size {
-                0 => None,
-                _ => Some(self.integer(result)?),
+            let wanted: Option<BasicTypeEnum> = match (size, self.unit.c_float(result)) {
+                (0, _) => None,
+                (_, Some(float)) => Some(float.into()),
+                (_, None) => Some(self.integer(result)?.into()),
             };
             let external = self.unit.external(&foreign.symbol, &types, wanted)?;
             let call = self.unit.builder.build_call(external, &values, "")?;

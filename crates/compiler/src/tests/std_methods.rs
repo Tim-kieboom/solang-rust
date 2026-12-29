@@ -1,0 +1,79 @@
+//! The methods of `std` that a program reaches for first (docs/PRELUDE.md 4).
+
+use super::printing::prints;
+
+fn prints_main(main: &str, expected: &str) {
+    prints(&format!("pub main() {{\n    {main}\n}}"), expected);
+}
+
+#[test]
+fn a_char_says_what_it_is() {
+    prints_main(
+        "println('7'.isDigit())\n    println('a'.isDigit())\n    println('Z'.isAlpha())\n    println('_'.isAlpha())\n    println('a'.lenUtf8())\n    println('é'.lenUtf8())\n    println('€'.lenUtf8())\n    println('\\u{1F600}'.lenUtf8())",
+        "true\nfalse\ntrue\nfalse\n1\n2\n3\n4\n",
+    );
+}
+
+#[test]
+fn an_option_is_made_a_result_and_taken() {
+    prints_main(
+        "mut held ?int := Some(3)\n    taken := held.take()\n    println(taken.Some{ it }.else{ 0 })\n    println(held is None)\n    ok := taken.okOr(\"none\")\n    println(ok is Ok(3))\n    missing := held.okOr(\"none\")\n    match missing {\n        Ok(_) => println(\"some\"),\n        Err(e) => println(e),\n    }",
+        "3\ntrue\ntrue\nnone\n",
+    );
+}
+
+#[test]
+fn a_text_gives_its_chars() {
+    prints_main(
+        "for c in \"a€é\".chars() { println(c) }\n    text := \"hi\"\n    println(text[1..].chars().next().Some{ it }.else{ '?' })",
+        "a\n€\né\ni\n",
+    );
+}
+
+#[test]
+fn a_text_is_searched() {
+    prints_main(
+        "text := \"é.b.c\"\n    println(text.find('.').Some{ it }.else{ 99 })\n    println(text.rfind('.').Some{ it }.else{ 99 })\n    println(text.find('x') is None)\n    println(text.startsWith(\"é.\"))\n    println(text.endsWith(\".c\"))\n    println(text.endsWith(\"é\"))\n    println(\"c\".endsWith(text))",
+        "2\n4\ntrue\ntrue\ntrue\nfalse\nfalse\n",
+    );
+}
+
+#[test]
+fn a_text_is_repeated() {
+    prints_main(
+        "println(\"ab\".repeat(3))\n    println(\"ab\".repeat(0).len())",
+        "ababab\n0\n",
+    );
+}
+
+#[test]
+fn a_dyn_array_is_read_with_a_check_and_iterated() {
+    prints_main(
+        "xs := [dyn]int.[4, 5]\n    println(xs.get(1).Some{ *it }.else{ 0 })\n    println(xs.get(2) is None)\n    for x in xs.iter() { println(x) }",
+        "5\ntrue\n4\n5\n",
+    );
+}
+
+#[test]
+fn a_float_has_a_square_root() {
+    prints_main(
+        "println(16.0.sqrt() == 4.0)\n    println(2.25.sqrt() == 1.5)",
+        "true\ntrue\n",
+    );
+}
+
+#[test]
+fn a_number_is_read_from_text() {
+    prints_main(
+        "println(u8.parse(\"255\").Ok{ int.(it) }.else{ -1 })\n    println(i8.parse(\"-128\").Ok{ int.(it) }.else{ -1 })\n    println(int.parse(\"+42\").Ok{ it }.else{ -1 })\n    println(f64.parse(\"2.5\").Ok{ it == 2.5 }.else{ false })\n    println(f64.parse(\"-1e3\").Ok{ it == -1000.0 }.else{ false })\n    println(f64.parse(\"0.1\").Ok{ it == 0.1 }.else{ false })",
+        "255\n-128\n42\ntrue\ntrue\ntrue\n",
+    );
+}
+
+#[test]
+fn a_text_that_is_no_number_says_why() {
+    prints_main(
+        "show(u8.parse(\"\"))\n    show(u8.parse(\"256\"))\n    show(u8.parse(\"-1\"))\n    show(u8.parse(\"1x\"))\n    match f64.parse(\"1.\") {\n        Ok(_) => println(\"number\"),\n        Err(e) => println(e),\n    }\n}\nshow(read Res<u8, ParseError>) {\n    match read {\n        Ok(n) => println(n),\n        Err(e) => println(e),\n    }",
+        "cannot parse a value from an empty string\nnumber too large for the type\ninvalid digit '-' at position 0\ninvalid digit 'x' at position 1\nexpected a number\n",
+    );
+}

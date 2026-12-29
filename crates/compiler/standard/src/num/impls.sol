@@ -1,6 +1,11 @@
 // The methods of the numbers (docs/PRELUDE.md 4) and their `MaxValue` and `MinValue`. `pow`, `root`, `sqrt`,
 // `floor` and `ceil` come when a mock needs them.
 
+/// The square root of C.
+extern "C" (
+    sqrt(number f64) f64
+)
+
 int::{
     pub abs(this) int => if this < 0 { -this } else { this }
     /// `abs` without the overflow of the smallest number, which has no positive one of its own type.
@@ -205,6 +210,8 @@ f64::{
     /// The other one when one of the two is `NaN`.
     pub min(this, other f64) f64 => if other < this || this != this { other } else { this }
     pub max(this, other f64) f64 => if other > this || this != this { other } else { this }
+
+    pub sqrt(this) f64 => sqrt(this)
 
     impl MaxValue {
         const MAX f64 => 1.7976931348623157e308

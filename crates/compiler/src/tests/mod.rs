@@ -38,6 +38,7 @@ mod resolve;
 mod slices;
 mod snapshot;
 mod standard;
+mod std_methods;
 mod templates;
 mod temporary;
 

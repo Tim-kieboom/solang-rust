@@ -1,4 +1,4 @@
-// std.collections (docs/PRELUDE.md 8): containers. A stub: only `Map` so far.
+// std.collections (docs/PRELUDE.md 8): containers. So far `Map`, and what the arrays are made of.
 
 import (
         crate.ffi.CSize
@@ -9,7 +9,7 @@ import (
         crate.panic.panic
 )
 
-/// Hash map; iteration order is unspecified. A stub: its methods come with typeck.
+/// Hash map; iteration order is unspecified. A stub: its methods need a bound on the keys.
 pub struct Map<K, V>(entries [dyn](K, V))
 
 /// What a dropped array still holds. It is a value of its own so that it is dropped when the `drop` of an

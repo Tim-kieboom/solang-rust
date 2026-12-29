@@ -288,7 +288,7 @@ impl<'c> Writer<'_, 'c, '_> {
                 let memcmp = self.unit.external(
                     "memcmp",
                     &[pointer.into(), pointer.into(), i64.into()],
-                    Some(i32),
+                    Some(i32.into()),
                 )?;
                 let text = self.unit.text(&literal.str)?;
                 let arguments = [bytes.into(), text.into(), count.into()];

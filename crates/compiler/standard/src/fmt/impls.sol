@@ -1,4 +1,4 @@
-// the `Display` and `Debug` of the primitives; `&T` is `Display` when `T` is. `char` and the floats come later.
+// the `Display` and `Debug` of the primitives; `&T` is `Display` when `T` is. The floats come later.
 
 import crate.ptr.Ptr
 import crate.fmt.FmtRes
@@ -11,6 +11,25 @@ str::impl Display {
 bool::{
     impl Display fmt(&this, f &mut Formatter&) FmtRes => f.write(if *this { "true" } else { "false" })
     impl Debug debug(&this, f &mut Formatter&) FmtRes => f.write(if *this { "true" } else { "false" })
+}
+
+char::{
+    impl Display fmt(&this, f &mut Formatter&) FmtRes => f.writeChar(*this)
+
+    // quoted, with what would end the quote or the line escaped
+    impl Debug debug(&this, f &mut Formatter&) FmtRes {
+        f.writeChar('\'')?
+        match *this {
+            '\0' => f.write("\\0")?,
+            '\t' => f.write("\\t")?,
+            '\n' => f.write("\\n")?,
+            '\r' => f.write("\\r")?,
+            '\'' => f.write("\\'")?,
+            '\\' => f.write("\\\\")?,
+            other => f.writeChar(other)?,
+        }
+        f.writeChar('\'')
+    }
 }
 
 int::{
