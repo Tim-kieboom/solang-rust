@@ -236,8 +236,6 @@ neither is `it` in its `else`.
   `std.num`, with an own `Wrapping` impl for each integer. Tests: the `u8` example, and an `i8` that goes below `MIN`.
 - [ ] **O172** (2.7, 5.1, 5.21): `E.VARIANTS` and `Tag<E>.VARIANTS` as a `&'static [..]E` (a test in `enums.rs` expects a fault today); `tryFrom` and
   `lossy` between floats and C types; `Debug` of `str` and `char` writes the other control characters and the bidirectional ones as `\u{..}`.
-- [ ] **O173, casts of `char`** (5.15): today only `u32.(c)` is one, and `int.(c)`, `char.(byte)` and the rest are `NotYetSupported`. `char.tryFrom` of
-  every integer, `tryFrom` and `lossy` from a `char`; the `LossyCast` of `char.(n)` suggests `char.tryFrom` only.
 - [ ] **`writeChar` of the console in `io.sol`** writes `u8.lossy(u32.(ch))`, one byte for each character, so anything outside ASCII comes out as invalid
   UTF-8. It has to encode as `StringBuilder.push` does. Its callers in `std` pass ASCII only so far; a test prints an `é` through it.
 - [ ] **O174, `Sink.writeChar` as a provided method** (5.1): today it is required. The encoding of a `char` as UTF-8 is one function of `std.str`, into a
@@ -401,6 +399,10 @@ The compiler is to be written again in sol, so it has to run on Windows too.
   lost, and the docs say so.
 
 ## Design questions found while implementing
+
+- **`char` and floats, and a number without a suffix (5.15, O173).** O173 gives the casts between `char` and the integers. `f64.(c)`,
+  `char.(1.5)`, `f64.tryFrom(c)` and `char.tryFrom(1.5)` are `NotYetSupported`. `char.(65)` is `LossyCast`, since the number is an
+  `int` by default; should it take `u8` from the cast, as `u8.(65)` takes `u8`?
 
 Add them here as they come up; each one leaves as an O-decision in GRAMMAR.md (and moves to TODO-DONE.md). The last
 round was decided on 2026-12-29 as O172.

@@ -95,3 +95,48 @@ fn a_type_may_hide_its_base() {
         ["NotYetSupported"]
     );
 }
+
+#[test]
+fn a_char_goes_out_to_an_integer_that_holds_every_char() {
+    prints(
+        "pub main() {\n    c := '\\u{1F600}'\n    println(u32.(c))\n    println(i32.(c))\n    println(int.(c))\n    println(uint.(c))\n    println(i64.(c))\n    println(u128.('a'))\n}",
+        "128512\n128512\n128512\n128512\n128512\n97\n",
+    );
+}
+
+#[test]
+fn a_byte_is_a_char() {
+    prints(
+        "pub main() {\n    byte := 233u8\n    println(u32.(char.(byte)))\n    println(u32.(char.(65u8)))\n}",
+        "233\n65\n",
+    );
+}
+
+#[test]
+fn a_char_is_tried_from_every_integer() {
+    prints(
+        "show(c ?char) {\n    match c {\n        .Some(c) => println(u32.(c)),\n        .None => println(\"none\"),\n    }\n}\npub main() {\n    show(char.tryFrom(0x1F600))\n    show(char.tryFrom(0xD800))\n    show(char.tryFrom(0xDFFF))\n    show(char.tryFrom(0xE000u16))\n    show(char.tryFrom(0x110000u32))\n    show(char.tryFrom(-1))\n    show(char.tryFrom(65u8))\n    show(char.tryFrom(66i8))\n    show(char.tryFrom(18446744073709551681u128))\n}",
+        "128512\nnone\nnone\n57344\nnone\nnone\n65\n66\nnone\n",
+    );
+}
+
+#[test]
+fn a_char_is_narrowed_by_try_from_or_lossy() {
+    prints(
+        "show(b ?u8) {\n    match b {\n        .Some(b) => println(b),\n        .None => println(\"none\"),\n    }\n}\npub main() {\n    show(u8.tryFrom('é'))\n    show(u8.tryFrom('€'))\n    println(u8.lossy('€'))\n    println(u16.lossy('\\u{1F600}'))\n    println(i8.lossy('é'))\n}",
+        "233\nnone\n172\n62976\n-23\n",
+    );
+}
+
+#[test]
+fn a_cast_of_a_char_that_can_lose_is_a_fault() {
+    use super::enums::assert_faults;
+    use typeck::TypeFaultTag::LossyCast;
+
+    assert_faults("f() { a := u8.('a') }", &[LossyCast]);
+    assert_faults("f(c char) { a := u16.(c) }", &[LossyCast]);
+    assert_faults("f(n u32) { a := char.(n) }", &[LossyCast]);
+    assert_faults("f(n u16) { a := char.(n) }", &[LossyCast]);
+    assert_faults("f(n i8) { a := char.(n) }", &[LossyCast]);
+    assert_faults("f() { a := char.(65) }", &[LossyCast]);
+}

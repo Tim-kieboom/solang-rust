@@ -4,6 +4,10 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### Casts of `char`
+- 2026-12-29 `T.(c)` into every integer that holds `0x10FFFF`, `char.(byte)`, `char.tryFrom` of every integer, `T.tryFrom` and `T.lossy`
+  of a `char`, and `LossyCast` for the rest (O173). This commit.
+
 ### Generated `PartialEq` and `Debug` of enums
 - 2026-12-28 Written in MIR by monomorphization, since reflection does not reach a payload; `&T` no longer has `PartialEq`
   (O163). This commit.

@@ -66,6 +66,7 @@ where
                 self.coerce(variable, expected, Asker::Nothing, span);
             }
             Some(_) => {}
+            None if self.is_char(target) => {}
             // `std` makes its pointers out of an address
             None if self.is_pointer(target) && self.in_standard() => {}
             None => return self.not_yet("this cast", span),
@@ -494,19 +495,30 @@ where
             "tryFrom" => true,
             _ => return None,
         };
-        let to = self.numeric(target)?;
+        let to = match self.numeric(target) {
+            Some(to) => to,
+            // there is no `char.lossy`: the low bits need not be a `char`
+            None if checked && self.is_char(target) => Numeric::Primitive(InternalType::Char),
+            None => return None,
+        };
         let typed = self.expression(value);
         let found = self.inference.decide(typed.1, &mut self.checker.thir);
         if found == TypeId::ERROR {
             return Some(self.error_node(span));
         }
-        let Some(from) = self.numeric(found) else {
-            return Some(self.not_yet("this cast", span));
+        let from = match self.numeric(found) {
+            Some(from) => from,
+            None if self.is_char(found) => Numeric::Primitive(InternalType::Char),
+            None => return Some(self.not_yet("this cast", span)),
         };
         let float = |numeric| matches!(numeric, Numeric::Primitive(it) if is_float(it));
         let c = |numeric| matches!(numeric, Numeric::C(_));
         // `std.ffi` converts its types to and from integers only (GRAMMAR 5.21)
         if float(from) && c(to) || c(from) && float(to) {
+            return Some(self.not_yet("this conversion of a float", span));
+        }
+        let char = Numeric::Primitive(InternalType::Char);
+        if from == char && float(to) || float(from) && to == char {
             return Some(self.not_yet("this conversion of a float", span));
         }
         let (operand, _) = self.operand(typed);
@@ -547,6 +559,28 @@ where
         Some(2f64.powi(bits - i32::from(signed)))
     }
 
+    /// `char.(x)`: only a `u8` always is a `char` (GRAMMAR 5.15).
+    fn check_cast_to_char(&mut self, from: TypeId, span: Span) {
+        match self.numeric(from) {
+            Some(Numeric::Primitive(InternalType::U8)) => {}
+            Some(source) if !matches!(source, Numeric::Primitive(it) if is_float(it)) => {
+                let kind = TypeFaultKind::LossyCast {
+                    from: name(source),
+                    to: InternalType::Char.as_str().into(),
+                };
+                self.fault(kind, span);
+            }
+            _ => self.unsupported("this cast", span),
+        }
+    }
+
+    fn is_char(&self, r#type: TypeId) -> bool {
+        matches!(
+            self.checker.thir.types().get(r#type),
+            Type::Primitive(InternalType::Char)
+        )
+    }
+
     fn numeric(&self, r#type: TypeId) -> Option<Numeric> {
         match self.checker.thir.types().get(r#type) {
             Type::Primitive(primitive) if is_integer(*primitive) || is_float(*primitive) => {
@@ -572,17 +606,23 @@ where
         if self.in_standard() && self.is_address_cast(from, to) {
             return;
         }
-        // every `char` is a `u32`
-        let types = self.checker.thir.types();
-        if matches!(types.get(from), Type::Primitive(InternalType::Char))
-            && matches!(types.get(to), Type::Primitive(InternalType::U32))
-        {
-            return;
+        if self.is_char(to) {
+            return self.check_cast_to_char(from, span);
         }
-        let (Some(source), Some(target)) = (self.numeric(from), self.numeric(to)) else {
+        let out_of_char = self
+            .is_char(from)
+            .then_some(Numeric::Primitive(InternalType::Char));
+        let (Some(source), Some(target)) = (out_of_char.or(self.numeric(from)), self.numeric(to))
+        else {
             self.unsupported("this cast", span);
             return;
         };
+        let float = |numeric| matches!(numeric, Numeric::Primitive(it) if is_float(it));
+        // the grammar says nothing of a `char` and a float
+        if out_of_char.is_some() && float(target) {
+            self.unsupported("this cast", span);
+            return;
+        }
         // `std.ffi` casts its types to and from the integers only (GRAMMAR 5.21)
         let c_to_c_or_float = match (source, target) {
             (Numeric::C(_), Numeric::C(_)) => true,

@@ -34,11 +34,21 @@ impl Builder<'_> {
         let &[to] = &**arguments else {
             return Err(Stop::Unsupported);
         };
-        let operand = self.operand(value)?;
-        let from = self.checked(value)?.r#type;
+        let mut operand = self.operand(value)?;
+        let mut from = self.checked(value)?.r#type;
         let bool = self.mir.intern(Type::Primitive(InternalType::Bool));
 
         let cast = |operand, r#type| Rvalue::Cast { operand, r#type };
+        // asked of the types as written: what is made here is not in the table they are read from
+        let floats = (self.is_float(from), self.is_float(to));
+        // a `char` is tried as its number, and becomes one by way of it
+        let u32 = self.mir.intern(Type::Primitive(InternalType::U32));
+        if self.is_char(from) {
+            operand = self.stored(cast(operand, u32), u32, span);
+            from = u32;
+        }
+        let char = self.is_char(to).then_some(to);
+        let to = if char.is_some() { u32 } else { to };
         let converted = self.stored(cast(operand.clone(), to), to, span);
         let back = self.stored(cast(converted.clone(), from), from, span);
         let binary = |operator, left, right| Rvalue::Binary {
@@ -48,7 +58,7 @@ impl Builder<'_> {
         };
         let same = binary(BinaryOperatorKind::Eq, back, operand.clone());
         let same = self.stored(same, bool, span);
-        let fits = match (self.is_float(from), self.is_float(to)) {
+        let fits = match floats {
             (false, false) => {
                 let zero = self.literal(Literal::Int(0), from);
                 let negative = binary(BinaryOperatorKind::Lesser, operand, zero);
@@ -80,10 +90,25 @@ impl Builder<'_> {
             }
         };
 
+        let fits = match char {
+            Some(_) => self.and_a_char(fits, converted.clone(), bool, u32, span),
+            None => fits,
+        };
         let [some, none, join] = [(); 3].map(|()| self.body.alloc_block());
         self.branch_on(fits, some, none, span);
         for (block, variant, fields) in [(some, SOME, vec![converted]), (none, NONE, Vec::new())] {
             self.block = block;
+            // only here the number is known to be a `char`
+            let fields = match (char, fields.first()) {
+                (Some(char), Some(code)) => {
+                    let code = Rvalue::Cast {
+                        operand: code.clone(),
+                        r#type: char,
+                    };
+                    vec![self.stored(code, char, span)]
+                }
+                _ => fields,
+            };
             let made = Rvalue::Variant {
                 variant: variant.0,
                 name: Ident::new(&mut SharedStrFactory::default(), variant.1, span),
@@ -94,6 +119,43 @@ impl Builder<'_> {
         }
         self.block = join;
         Ok(())
+    }
+
+    /// Whether `fits` and `code`, a `u32`, is a `char`: no surrogate and not above the maximum.
+    fn and_a_char(
+        &mut self,
+        fits: Operand,
+        code: Operand,
+        bool: TypeId,
+        u32: TypeId,
+        span: Span,
+    ) -> Operand {
+        use BinaryOperatorKind::{And, Greater, Lesser, Or};
+
+        let test = |builder: &mut Self, operator, left: &Operand, right| {
+            let value = Rvalue::Binary {
+                operator,
+                left: left.clone(),
+                right,
+            };
+            builder.stored(value, bool, span)
+        };
+        let first = self.literal(Literal::Int(0xD800), u32);
+        let below = test(self, Lesser, &code, first);
+        let last = self.literal(Literal::Int(0xDFFF), u32);
+        let above = test(self, Greater, &code, last);
+        let maximum = self.literal(Literal::Int(0x11_0000), u32);
+        let held = test(self, Lesser, &code, maximum);
+        let beyond = test(self, And, &above, held);
+        let is_char = test(self, Or, &below, beyond);
+        test(self, And, &fits, is_char)
+    }
+
+    fn is_char(&self, r#type: TypeId) -> bool {
+        matches!(
+            self.thir.types().get(r#type),
+            Type::Primitive(InternalType::Char)
+        )
     }
 
     fn is_float(&self, r#type: TypeId) -> bool {

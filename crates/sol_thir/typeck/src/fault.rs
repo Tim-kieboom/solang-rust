@@ -117,7 +117,11 @@ define_tagged_enum! {
         LiteralOutOfRange { r#type: Box<str> },
         #[error("`{type}` has no C layout, so it cannot be in the signature of a foreign function")]
         NotFfiSafe { r#type: Box<str> },
-        #[error("a `{from}` does not fit a `{to}` on every target: use `tryFrom` or `lossy`")]
+        #[error(
+            "a `{from}` does not fit a `{to}` on every target: use {}",
+            // there is no `char.lossy`
+            if &**to == "char" { "`char.tryFrom`" } else { "`tryFrom` or `lossy`" }
+        )]
         LossyCast { from: Box<str>, to: Box<str> },
         #[error("`{type}` is not a C type: `std.ffi.{suggested}` may be meant")]
         NotCType { r#type: &'static str, suggested: &'static str },

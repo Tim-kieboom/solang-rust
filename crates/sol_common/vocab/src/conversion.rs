@@ -69,6 +69,8 @@ impl Abi {
             Numeric::Primitive(primitive) => {
                 use InternalType as Type;
                 match primitive {
+                    // as an integer that holds `0x10FFFF`; what may become a `char` is not decided by size
+                    Type::Char => Unsigned(21),
                     Type::I8 => Signed(8),
                     Type::I16 => Signed(16),
                     Type::I32 => Signed(32),
@@ -83,7 +85,7 @@ impl Abi {
                     Type::Uint => Unsigned(self.pointer),
                     Type::F32 => Float(f32::MANTISSA_DIGITS),
                     Type::F64 => Float(f64::MANTISSA_DIGITS),
-                    Type::None | Type::Bool | Type::Char | Type::Never => NotANumber,
+                    Type::None | Type::Bool | Type::Never => NotANumber,
                 }
             }
             Numeric::C(c_type) => match c_type {
