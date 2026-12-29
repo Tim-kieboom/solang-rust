@@ -77,3 +77,11 @@ fn a_text_that_is_no_number_says_why() {
         "cannot parse a value from an empty string\nnumber too large for the type\ninvalid digit '-' at position 0\ninvalid digit 'x' at position 1\nexpected a number\n",
     );
 }
+
+#[test]
+fn a_map_keeps_a_value_for_each_key() {
+    prints_main(
+        "mut vars := Map<str, int>.()\n    println(vars.get(\"a\") is None)\n    println(vars.insert(f\"a\", 1) is None)\n    println(vars.insert(f\"b\", 2) is None)\n    println(vars.insert(f\"a\", 3).Some{ it }.else{ 0 })\n    println(vars.get(\"a\").Some{ *it }.else{ 0 })\n    println(vars.get(\"b\").Some{ *it }.else{ 0 })\n    println(vars.contains(\"c\"))\n    println(vars.len())",
+        "true\ntrue\ntrue\n1\n3\n2\nfalse\n2\n",
+    );
+}

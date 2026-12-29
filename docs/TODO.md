@@ -94,7 +94,7 @@ Implicit impls (GRAMMAR 5.14) are slice 4, so a type here writes `impl PartialEq
   cast of the payload in `?`, an enum as a `const`.)
 - [ ] What is left of `PartialEq` and `Debug`: `Debug` of `&mut T` (O163); `Eq` and `Hash` of `str` and `[dyn]T` (the empty
   impl is strict, and `[]u8` and `PtrMut` have no `Eq`); `Debug` of `char` and the floats; `[]T` and `[N]T`; bounds written in a
-  type head (`Option<T: PartialEq>::`) or as `::where`; the MIR builder drops a body of `std` that it cannot lower without a word,
+  type head (`Option<T: PartialEq>::`); the MIR builder drops a body of `std` that it cannot lower without a word,
   which shows as `NoBody` when it runs.
 - [ ] What is left of variant blocks (GRAMMAR 5.8): a chain or `->` on a variant with several fields (needs tuples); `->` through
   a reference when another variant has a payload; a scrutinee whose type is only known later; `str.` as the function of a block;
@@ -237,10 +237,11 @@ neither is `it` in its `else`.
   `std.num`, with an own `Wrapping` impl for each integer. Tests: the `u8` example, and an `i8` that goes below `MIN`.
 - [ ] **O172** (2.7, 5.1, 5.21): `E.VARIANTS` and `Tag<E>.VARIANTS` as a `&'static [..]E` (a test in `enums.rs` expects a fault today); `tryFrom` and
   `lossy` between floats and C types; `Debug` of `str` and `char` writes the other control characters and the bidirectional ones as `\u{..}`.
-- [ ] **`std` methods left out** (docs/PRELUDE.md 4), each needing the compiler first: `Map.insert` and `get` need a `where` on a
-  method that bounds a parameter of the type (the parser only takes the method's own, `UnknownGenericParameter`; a bound in the
-  head of a block does not parse either); `f64.PI` needs an associated constant in a method block, which parses only without
-  `pub` and then loses its type. Also `f32.parse`, `bool.parse`, `char.parse`, and `isAlpha` of more than ASCII.
+- [ ] **`std` methods left out** (docs/PRELUDE.md 4): `f64.PI` needs an associated constant in a method block, which parses only
+  without `pub` and then loses its type. Also `f32.parse`, `bool.parse`, `char.parse`, and `isAlpha` of more than ASCII.
+- [ ] **`Map`** is a `[dyn]` searched from the front, with `K: PartialEq`; it becomes a hash map with `K: Hash + Eq` (O49) once
+  `str` has them. Left of it: `remove`, `iter`, `keys`, `values`, `[k]`. `.copy` of a `&str` is not typed yet.
+- [ ] **Bounds in a type head** (`VecMap<I: VecMapIndex, T>::`) do not parse; `::where` does.
 - [ ] **Slices in `std.collections`** are read and made as a struct of the pointer and the length (`SliceParts` in `slices.sol`), which
   relies on the order of the two. `sliceOf` and `sliceOfMut` there become the `sliceIn` and `sliceMutIn` of O152.
 - [ ] **`Utf8.text` in `std.str`** reads a `&str` from a struct of its pointer and length, which relies on the order of the two. Build it

@@ -356,11 +356,26 @@ pub(crate) fn mutability(modifier: ast::TypeModifier) -> ast::Mutable {
     }
 }
 
+/// Puts the bounds a block or an impl has on the parameters of its head on those parameters.
+pub(crate) fn add_head_bounds(head: &mut [ast::GenericType], bounds: &[ast::GenericType]) {
+    for parameter in head {
+        let bounded = bounds
+            .iter()
+            .find(|it| it.name.as_str() == parameter.name.as_str());
+        if let Some(bounded) = bounded {
+            parameter.bounds = bounded.bounds.clone();
+            parameter.lifetime_bounds = bounded.lifetime_bounds.clone();
+        }
+    }
+}
+
 /// The parameters a type head declares: the bare names among the arguments of `Entry<T>::`.
 pub(crate) fn head_generics(signature: &InnerFunctionSignature) -> Vec<ast::GenericType> {
     match &signature.kind {
         FunctionKind::Method { ty, .. } | FunctionKind::Cast { ty } => {
-            type_head_generics(ty, signature.span)
+            let mut head = type_head_generics(ty, signature.span);
+            add_head_bounds(&mut head, &signature.head_bounds);
+            head
         }
         FunctionKind::Normal | FunctionKind::Constant => Vec::new(),
     }

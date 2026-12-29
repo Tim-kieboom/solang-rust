@@ -4,6 +4,10 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### `::where` and `Map`
+- 2026-12-29 `Type<T>::where T: Bound { .. }` bounds what the head declares for every method and impl of the block; `Map` has
+  `insert`, `get`, `contains` and `len`. This commit.
+
 ### `std` methods the calc sample reaches for
 - 2026-12-29 `char.isDigit`, `isAlpha`, `lenUtf8`, `Display` and `Debug`; `?T.take` and `okOr`; `replace`; `str.chars`, `find`,
   `rfind`, `startsWith`, `endsWith`, `repeat`; `[dyn]T.get` and `iter`; `f64.sqrt`; `T.parse` of the integers and `f64` with

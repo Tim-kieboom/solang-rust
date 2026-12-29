@@ -125,3 +125,24 @@ fn a_type_without_the_trait_cannot_take_the_place_of_a_bounded_parameter() {
     bare("g<T: Area>(x T) {}\nh<U>(x U) { g(x) }");
     bare("trait Solid: Area {}\nBare::impl Solid {}");
 }
+
+/// `::where` bounds what the head of the block declares, for every method and impl in it.
+fn pair(rest: &str) -> String {
+    format!(
+        "pub struct Pair<T>(a T, b T)\nPair<T>::where T: PartialEq {{\n    same(&this) bool => this.a == this.b\n    impl PartialEq eq(&this, other &Pair<T>) bool => this.a == other.a && this.b == other.b\n}}\n{rest}"
+    )
+}
+
+#[test]
+fn the_methods_of_a_where_block_use_its_bounds() {
+    let source = pair(
+        "f() int {\n    p := Pair(a: 1, b: 1)\n    q := Pair(a: 1, b: 2)\n    mut n := 0\n    if p.same() { n += 1 }\n    if q.same() { n += 10 }\n    if p.eq(&p) { n += 100 }\n    if p.eq(&q) { n += 1000 }\n    n\n}",
+    );
+    returns(&source, Value::Int(101));
+}
+
+#[test]
+fn a_method_of_a_where_block_needs_its_bounds() {
+    let source = "trait Named { id(&this) int }\npub struct Plain(n int)\npub struct Holder<T>(a T)\nHolder<T>::where T: Named {\n    id(&this) int => this.a.id()\n}\nf() int => Holder(a: Plain(n: 1)).id()";
+    assert_eq!(faults(source), [TypeFaultTag::BoundNotMet]);
+}
