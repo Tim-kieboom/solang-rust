@@ -142,7 +142,8 @@ The five steps are built (TODO-DONE.md), and since slice 3 step 4 an array is fr
 - Anchored slices (O152, GRAMMAR 5.31): `sliceIn`, `sliceMutIn` and `sliceStatic`, which need a slice made of a pointer and a length
   in the MIR. `asRefIn`, `asMutIn` and `asStatic` are built (slice 3 step 7).
 - `free` and `realloc` over `PtrMut<CVoid>` as GRAMMAR 5.21 writes them, which needs `CVoid`.
-- Array literals (`[dyn]int.[1, 2]`), which GRAMMAR 2.4 builds through iterators, and `*T` with `new`.
+- Plain array literals (`[1, 2]`, a `[N]T`), `[]T.[..]`, and the array casts that `This.[array T]` declares, which GRAMMAR 2.4 builds
+  through iterators (`[dyn]T.[..]` pushes its items instead); and `*T` with `new`.
 
 ### Slice 3: ownership
 

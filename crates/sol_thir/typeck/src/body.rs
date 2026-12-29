@@ -1,6 +1,7 @@
 //! One body, HIR to THIR, in source order. What is not built yet is one `NotYetSupported` fault and an
 //! error node; an error goes with every type, so it causes no second fault.
 
+mod array;
 mod call;
 mod cast;
 mod chain;
@@ -649,7 +650,8 @@ where
                 r#type,
                 value: None,
             } => self.default_value(r#type, span),
-            Source::Array(_) | Source::ArrayCast { .. } => self.not_yet("an array", span),
+            Source::Array(_) => self.not_yet("an array", span),
+            Source::ArrayCast { r#type, items } => self.array_cast(r#type, items, span),
             Source::FromGenerator { .. } | Source::Generator { .. } => {
                 self.not_yet("a generator", span)
             }
