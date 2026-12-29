@@ -205,6 +205,8 @@ f32::{
 }
 
 f64::{
+    pub const PI f64 => 3.14159265358979323846
+
     /// Zero stays positive zero and `NaN` stays `NaN`.
     pub abs(this) f64 => if this <= 0.0 { 0.0 - this } else { this }
     /// The other one when one of the two is `NaN`.

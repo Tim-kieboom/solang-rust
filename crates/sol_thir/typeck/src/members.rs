@@ -227,7 +227,7 @@ where
         matches!(
             self.item_of(def).map(|item| &item.kind),
             Some(ItemKind::Function(function))
-                if matches!(function.kind, hir::FunctionKind::Constant)
+                if function.constant || matches!(function.kind, hir::FunctionKind::Constant)
         )
     }
 

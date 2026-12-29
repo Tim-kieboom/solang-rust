@@ -33,6 +33,7 @@ mod parse;
 mod pointers;
 mod primitives;
 mod printing;
+mod reborrow;
 mod reflection;
 mod resolve;
 mod slices;

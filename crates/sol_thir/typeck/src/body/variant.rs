@@ -34,8 +34,51 @@ where
         span: Span,
     ) -> Typed {
         let values = self.values(arguments);
+        if arguments.is_empty() && self.payload_is_open(&named) {
+            return self.made_later(named, span);
+        }
         let (kind, result) = self.made(named, arguments, &values, None, span);
         self.node(kind, span, result)
+    }
+
+    /// Whether the one payload of the variant `named` is a type parameter of the enum, so that only what the
+    /// value is used as says whether it is `none` and can be left out.
+    fn payload_is_open(&mut self, named: &VariantName) -> bool {
+        let Some(enumeration) = self.checker.enum_of(named.enumeration) else {
+            return false;
+        };
+        let variant = enumeration
+            .variants
+            .iter()
+            .find(|variant| variant.name.str == named.name);
+        matches!(
+            variant.map(|variant| &*variant.fields),
+            Some([field]) if is_position(field.name.as_str())
+                && matches!(
+                    self.checker.thir.types().get(field.r#type),
+                    Type::Parameter { .. }
+                )
+        )
+    }
+
+    /// `Ok`, which is made like a `.Variant` once the enum's type arguments are known.
+    fn made_later(&mut self, named: VariantName, span: Span) -> Typed {
+        let count = self
+            .checker
+            .enum_of(named.enumeration)
+            .map_or(0, |enumeration| enumeration.generics.len());
+        let variables = self.type_variables(count);
+        let variable = self.enum_type(named.enumeration, variables);
+        let (node, variable) = self.node(ExpressionKind::Error, span, variable);
+        self.bare_variants.push((node, variable, named, span));
+        (node, variable)
+    }
+
+    fn finish_bare_variants(&mut self) {
+        for (node, variable, named, span) in std::mem::take(&mut self.bare_variants) {
+            let (kind, _) = self.made(named, &[], &[], Some(variable), span);
+            self.body.set_expression_kind(node, kind);
+        }
     }
 
     /// `.Empty`, `.Circle(1)`: the node is written once the enum is known.
@@ -76,6 +119,8 @@ where
                 break;
             }
         }
+        // after those, which can be what says what a bare one is
+        self.finish_bare_variants();
         for dot in waiting {
             if !self.inference.is_error(dot.variable) {
                 // a type that is known and no enum, or none
@@ -195,11 +240,16 @@ where
         let [parameter] = parameters else {
             return None;
         };
+        if !arguments.is_empty() || !is_position(parameter.name.as_str()) {
+            return None;
+        }
         let none = self.primitive(vocab::InternalType::None);
-        if !arguments.is_empty()
-            || !is_position(parameter.name.as_str())
-            || self.inference.known_type(parameter.r#type) != Some(none)
-        {
+        // one that nothing decides is what is left out
+        if self.inference.is_open(parameter.r#type) {
+            let found = self.inference.known(none);
+            self.coerce(parameter.r#type, found, Asker::Nothing, span);
+        }
+        if self.inference.known_type(parameter.r#type) != Some(none) {
             return None;
         }
         let (value, _) = self.typed(ExpressionKind::Unit, span, none);

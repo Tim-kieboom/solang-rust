@@ -15,7 +15,7 @@ fn assert_bodies(source: &str, expected: &[&str]) {
 }
 
 /// The type faults of `source` are exactly `expected`.
-fn assert_faults(source: &str, expected: &[TypeFaultTag]) {
+pub(super) fn assert_faults(source: &str, expected: &[TypeFaultTag]) {
     let (text, tags) = typed_bodies(source);
     assert_eq!(tags, expected, "{source}\n{text}");
 }

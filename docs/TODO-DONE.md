@@ -4,6 +4,10 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### What `eval.sol` of the calc sample needed
+- 2026-12-29 The reborrow coercion of `&&T` and `&*T` (5.15); `.copy` of an `AutoCopy` value and of a text; a variant written
+  without its `()` payload when the payload is a type parameter; `const` in a method block, and `f64.PI`. This commit.
+
 ### `::where` and `Map`
 - 2026-12-29 `Type<T>::where T: Bound { .. }` bounds what the head declares for every method and impl of the block; `Map` has
   `insert`, `get`, `contains` and `len`. This commit.

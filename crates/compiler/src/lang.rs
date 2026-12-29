@@ -51,6 +51,7 @@ lang! {
     PartialEq = "PartialEq",
     Drop = "Drop",
     Forget = "forget",
+    CopyStr = "copyStr",
     ConstPanic = "constPanic",
     FormatStart = "formatStart",
     FormatText = "formatText",

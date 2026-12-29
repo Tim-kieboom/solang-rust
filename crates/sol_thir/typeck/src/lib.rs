@@ -91,6 +91,8 @@ pub struct LanguageItems {
     pub drop: Option<DefId>,
     /// `forget(value)`, which takes a value without dropping it
     pub forget: Option<DefId>,
+    /// what `.copy` of a text calls, which makes an owned `str` of it
+    pub copy_str: Option<DefId>,
     /// `Display`, which a reference has when what it refers to does
     pub display: Option<DefId>,
     /// `PartialEq`, which, like `Debug`, a reference has when what it refers to does

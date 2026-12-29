@@ -91,6 +91,17 @@ impl Visualizer<'_> {
                     self.ty(r#type);
                     self.write("::");
                 }
+                if function.constant {
+                    self.write("const ");
+                    self.write(function.name.as_str());
+                    self.write(" ");
+                    self.ty(&function.return_type);
+                    if let Some(body) = function.body {
+                        self.write(" => ");
+                        self.inline_body(body);
+                    }
+                    return;
+                }
                 Some(this)
             }
             FunctionKind::Constant => None,

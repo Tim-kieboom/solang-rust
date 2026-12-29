@@ -152,3 +152,11 @@ fn a_method_block_bounds_what_its_head_declares() {
         FaultTag::UnknownGenericParameter,
     );
 }
+
+#[test]
+fn a_method_block_has_constants() {
+    assert_eq!(
+        ok("S::{\n    pub const N u8 => 3\n}"),
+        "pub S::const N u8 => 3"
+    );
+}

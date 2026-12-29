@@ -10,7 +10,7 @@ use crate::{
 impl Visualize<Visualizer<'_>> for Function {
     fn visualize(&self, v: &mut Visualizer<'_>) {
         v.signature(&self.signature, true);
-        if matches!(self.signature.kind, FunctionKind::Constant) {
+        if matches!(self.signature.kind, FunctionKind::Constant) || self.signature.constant {
             v.constant_value(self.body);
             return;
         }
@@ -134,6 +134,13 @@ impl<'a> Visualizer<'a> {
                     }
                 }
                 this = flags.clone();
+                if signature.constant {
+                    self.write("const ");
+                    self.write(signature.name.as_str());
+                    self.write(" ");
+                    self.ty(&signature.return_type);
+                    return;
+                }
             }
         }
 

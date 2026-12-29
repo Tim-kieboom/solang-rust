@@ -167,6 +167,7 @@ fn function_with_visibility(
         signature: InnerFunctionSignature {
             this_bounds: Arr::new(),
             head_bounds: Arr::new(),
+            constant: false,
             contracts: Arr::new(),
             span: Span::new_error(),
             head: Span::new_error(),

@@ -118,6 +118,8 @@ pub struct InnerFunctionSignature {
     pub this_bounds: Arr<TypeNode>,
     /// `Map<K, V>::where K: PartialEq {`: the bounds of the block on what its head declares
     pub head_bounds: Arr<GenericType>,
+    /// `S::{ const NAME Type => value }`: a constant of the type, which is a `Method` without `this`
+    pub constant: bool,
     /// `requires` / `ensures` clauses in front of the body (GRAMMAR 10.2, a proposal)
     pub contracts: Arr<Contract>,
     pub visibility: Visibility,

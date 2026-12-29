@@ -340,7 +340,7 @@ where
         &parameters[end.saturating_sub(written)..end]
     }
 
-    fn function_call(
+    pub(super) fn function_call(
         &mut self,
         function: DefId,
         receiver: Option<TypeId>,

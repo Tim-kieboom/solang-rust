@@ -203,6 +203,7 @@ impl<'c, 'a> Lowerer<'c, 'a> {
             contracts,
             body,
             foreign: None,
+            constant: signature.constant,
         }
     }
 

@@ -733,6 +733,7 @@ impl Compiler {
             debug: lang(Lang::Debug),
             drop: lang(Lang::Drop),
             forget: lang(Lang::Forget),
+            copy_str: lang(Lang::CopyStr),
             display: lang(Lang::Display),
             partial_eq: lang(Lang::PartialEq),
             const_panic: lang(Lang::ConstPanic),

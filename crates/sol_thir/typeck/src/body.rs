@@ -7,6 +7,7 @@ mod cast;
 mod chain;
 mod coerce;
 mod constant;
+mod copy;
 mod exhaustive;
 mod facts;
 mod flow;
@@ -111,6 +112,13 @@ where
     variants: Vec<(Variable, Span)>,
     /// the `.Variant(..)`s, made once the type that is expected of them is known
     dot_variants: Vec<variant::DotVariant<'a>>,
+    /// `Ok` and the like of a generic enum, made once its type arguments are known
+    bare_variants: Vec<(
+        thir::ExpressionId,
+        Variable,
+        crate::enums::VariantName,
+        Span,
+    )>,
     /// what each `[]` holds, which something has to say
     empty_arrays: Vec<(Variable, Span)>,
     numbers: Vec<(Variable, Number, Span)>,
@@ -171,6 +179,7 @@ where
             matches: Vec::new(),
             variants: Vec::new(),
             dot_variants: Vec::new(),
+            bare_variants: Vec::new(),
             empty_arrays: Vec::new(),
             numbers: Vec::new(),
             requirements: Vec::new(),
@@ -535,6 +544,9 @@ where
         if let Some(scrutinee) = tried(expression) {
             return self.r#try(scrutinee, span);
         }
+        if let Some(value) = copied(expression) {
+            return self.copy(value, span);
+        }
         if let Some(what) = unsupported_sugar(self.source, expression) {
             return self.not_yet(what, span);
         }
@@ -756,6 +768,13 @@ where
         {
             let r#type = self.checker.global_type(def);
             return self.typed(ExpressionKind::Constant(def), span, r#type);
+        }
+        // `S.N` of a method block, which is resolved to the constant itself
+        if let hir::Resolution::Definition(def) = path.resolution
+            && path.tail.is_empty()
+            && self.checker.is_constant(def)
+        {
+            return self.function_call(def, None, &[], &[], span);
         }
         if let Some(variant) = self.checker.variant_named(path) {
             return self.variant(variant, &[], span);
@@ -1088,7 +1107,24 @@ fn unsupported_sugar(body: &hir::Body, expression: &hir::Expression) -> Option<&
     };
     match (kind, &expression.kind) {
         (DesugarKind::ForLoop, ExpressionKind::Block(block)) => unbuilt_loop(body, block),
-        (DesugarKind::Copy, ExpressionKind::Call { .. }) => Some("`.copy`"),
+        _ => None,
+    }
+}
+
+/// What `.copy` is written after.
+fn copied(expression: &hir::Expression) -> Option<hir::ExpressionId> {
+    use hir::{DesugarKind, ExpressionKind, Origin};
+
+    let Origin::Desugar {
+        kind: DesugarKind::Copy,
+        ..
+    } = expression.origin
+    else {
+        return None;
+    };
+    match &expression.kind {
+        ExpressionKind::Call { arguments, .. } => arguments.first().map(|argument| argument.value),
+        ExpressionKind::MethodCall { receiver, .. } => Some(*receiver),
         _ => None,
     }
 }

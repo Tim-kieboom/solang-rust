@@ -215,6 +215,23 @@ impl Inference {
         }
     }
 
+    /// What `variable` points at, when it is a `*T`.
+    pub(crate) fn pointee(&mut self, variable: Variable, table: &TypeTable) -> Option<Variable> {
+        match &self.slots[self.root(variable).0] {
+            Slot::Holds(Shape::Pointer, parts) => parts.first().copied(),
+            Slot::Known(r#type) => match *table.get(*r#type) {
+                Type::Pointer(inner) => Some(self.known(inner)),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// Whether nothing is known yet of what `variable` is.
+    pub(crate) fn is_open(&self, variable: Variable) -> bool {
+        matches!(self.slots[self.root(variable).0], Slot::Unknown(_))
+    }
+
     /// Whether `variable` is a `&` or a `&mut`, when it is a reference.
     pub(crate) fn mutability(&self, variable: Variable, table: &TypeTable) -> Option<Mutable> {
         match &self.slots[self.root(variable).0] {

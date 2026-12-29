@@ -84,6 +84,8 @@ pub struct Function {
     pub body: Option<BodyId>,
     /// set for a function of an `extern` block
     pub foreign: Option<ast::Foreign>,
+    /// a constant of a method block, which is a `Method` without `this`
+    pub constant: bool,
 }
 
 #[derive(Debug, Clone)]

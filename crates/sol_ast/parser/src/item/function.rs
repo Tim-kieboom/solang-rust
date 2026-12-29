@@ -199,6 +199,7 @@ pub(crate) fn signature_rest<'source, 'sinks, P: StatementHost<'source, 'sinks>>
         return_type,
         this_bounds: Arr::from_vec(this_bounds),
         head_bounds: Arr::new(),
+        constant: false,
         contracts: Arr::from_vec(contracts),
         visibility,
     })
@@ -626,6 +627,9 @@ fn method_block_item<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
 
     let start = parser.cursor().span();
     let visibility = visibility(parser.cursor())?;
+    if at_associated_constant(parser.cursor()) {
+        return block_constant(parser, visibility, receiver.clone());
+    }
     let modifier = function_modifier(parser.cursor());
     let safety = function_safety(parser.cursor());
     let asyncness =
@@ -709,10 +713,36 @@ pub(crate) fn associated_constant<'source, 'sinks, P: StatementHost<'source, 'si
         return_type,
         this_bounds: Arr::new(),
         head_bounds: Arr::new(),
+        constant: false,
         contracts: Arr::new(),
         visibility: Visibility::default(),
     };
     Ok((signature, body))
+}
+
+/// `[vis] const NAME Type => value` in a method block, at the `const`: a constant of `receiver` itself. It
+/// belongs to the type the way a method does.
+fn block_constant<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
+    parser: &mut P,
+    visibility: Visibility,
+    receiver: TypeNode,
+) -> AbortResult<StatementId> {
+    let (mut signature, body) = associated_constant(parser)?;
+    let Some(body) = body else {
+        return Err(expected(
+            parser.cursor(),
+            "`=>` and the value of the constant",
+        ));
+    };
+    signature.kind = FunctionKind::Method {
+        ty: receiver,
+        this: ParameterThis::default(),
+    };
+    signature.constant = true;
+    signature.visibility = visibility;
+    let span = signature.span;
+    let function = parser.alloc_function(Function::new(signature, body));
+    Ok(parser.alloc_statement(Spanned::new(StatementKind::Function(function), span)))
 }
 
 /// The associated constant of an impl, which always has a value, as a function statement.
@@ -817,6 +847,7 @@ fn cast_rest<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
         return_type: receiver,
         this_bounds: Arr::new(),
         head_bounds: Arr::new(),
+        constant: false,
         contracts: Arr::new(),
         visibility,
     };

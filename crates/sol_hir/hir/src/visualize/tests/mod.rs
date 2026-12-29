@@ -362,6 +362,7 @@ fn the_crate_printout_lists_items_in_definition_order() {
                     span(),
                 ),
                 this_bounds: Arr::new(),
+                constant: false,
                 contracts: Arr::new(),
                 body: Some(body.id()),
             })),

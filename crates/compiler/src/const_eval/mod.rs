@@ -497,7 +497,8 @@ fn constants_in<'a>(thir: &'a Thir, hir: &'a hir::Hir) -> impl Iterator<Item = D
 fn is_associated_constant(hir: &hir::Hir, def: DefId) -> bool {
     matches!(
         hir.item(def).map(|item| &item.kind),
-        Some(ItemKind::Function(function)) if matches!(function.kind, FunctionKind::Constant)
+        Some(ItemKind::Function(function))
+            if function.constant || matches!(function.kind, FunctionKind::Constant)
     )
 }
 

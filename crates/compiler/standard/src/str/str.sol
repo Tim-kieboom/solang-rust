@@ -53,6 +53,14 @@ str::{
     }
 }
 
+/// What `.copy` of a text is (GRAMMAR 3.3).
+#[lang(copyStr)]
+pub copyStr(text &str) str {
+    mut built := StringBuilder.()
+    built.pushStr(text)
+    str.(built)
+}
+
 /// Whether the bytes of `part` are those of `text` from `at`, which has room for them.
 standsAt(text &str, part &str, at uint) bool {
     bytes := <&[..]u8>.(text)

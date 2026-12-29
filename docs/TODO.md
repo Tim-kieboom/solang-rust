@@ -237,10 +237,11 @@ neither is `it` in its `else`.
   `std.num`, with an own `Wrapping` impl for each integer. Tests: the `u8` example, and an `i8` that goes below `MIN`.
 - [ ] **O172** (2.7, 5.1, 5.21): `E.VARIANTS` and `Tag<E>.VARIANTS` as a `&'static [..]E` (a test in `enums.rs` expects a fault today); `tryFrom` and
   `lossy` between floats and C types; `Debug` of `str` and `char` writes the other control characters and the bidirectional ones as `\u{..}`.
-- [ ] **`std` methods left out** (docs/PRELUDE.md 4): `f64.PI` needs an associated constant in a method block, which parses only
-  without `pub` and then loses its type. Also `f32.parse`, `bool.parse`, `char.parse`, and `isAlpha` of more than ASCII.
+- [ ] **`std` methods left out** (docs/PRELUDE.md 4): `f32.parse`, `bool.parse`, `char.parse`, and `isAlpha` of more than ASCII.
+- [ ] **What is left of `.copy`** (GRAMMAR 5.6 rule 8): it is built for `AutoCopy` values and text. `Clone` types and `[]T` from
+  `&[..]T` are `NotYetSupported`.
 - [ ] **`Map`** is a `[dyn]` searched from the front, with `K: PartialEq`; it becomes a hash map with `K: Hash + Eq` (O49) once
-  `str` has them. Left of it: `remove`, `iter`, `keys`, `values`, `[k]`. `.copy` of a `&str` is not typed yet.
+  `str` has them. Left of it: `remove`, `iter`, `keys`, `values`, `[k]`.
 - [ ] **Bounds in a type head** (`VecMap<I: VecMapIndex, T>::`) do not parse; `::where` does.
 - [ ] **Slices in `std.collections`** are read and made as a struct of the pointer and the length (`SliceParts` in `slices.sol`), which
   relies on the order of the two. `sliceOf` and `sliceOfMut` there become the `sliceIn` and `sliceMutIn` of O152.
@@ -412,6 +413,10 @@ The compiler is to be written again in sol, so it has to run on Windows too.
 - **`char` and floats, and a number without a suffix (5.15, O173).** O173 gives the casts between `char` and the integers. `f64.(c)`,
   `char.(1.5)`, `f64.tryFrom(c)` and `char.tryFrom(1.5)` are `NotYetSupported`. `char.(65)` is `LossyCast`, since the number is an
   `int` by default; should it take `u8` from the cast, as `u8.(65)` takes `u8`?
+- **A value that a `match` arm ends in, where the `match` is not used (GRAMMAR 6, 5.4).** `match x { .A => { v.insert(k, 1) },
+  .B => v.push(2), }` as the last statement of a `for` body: one arm gives `?V`, the other `none`, which is `MismatchedTypes`.
+  Is that right (write `;` in the first arm), or is the value of a `match` whose own value is not used thrown away?
+  `testSolang/sol/src/eval/eval.sol` writes it without the `;`.
 
 Add them here as they come up; each one leaves as an O-decision in GRAMMAR.md (and moves to TODO-DONE.md). The last
 round was decided on 2026-12-29 as O172.

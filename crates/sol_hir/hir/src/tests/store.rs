@@ -49,6 +49,7 @@ fn the_store_finds_items_and_bodies_by_their_ids() {
             parameters: Arr::new(),
             return_type: Type::new(TypeKind::Tuple(Arr::new()), span()),
             this_bounds: Arr::new(),
+            constant: false,
             contracts: Arr::new(),
             body: Some(function_body),
         })),
