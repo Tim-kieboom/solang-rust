@@ -236,6 +236,10 @@ neither is `it` in its `else`.
   `std.num`, with an own `Wrapping` impl for each integer. Tests: the `u8` example, and an `i8` that goes below `MIN`.
 - [ ] **O172** (2.7, 5.1, 5.21): `E.VARIANTS` and `Tag<E>.VARIANTS` as a `&'static [..]E` (a test in `enums.rs` expects a fault today); `tryFrom` and
   `lossy` between floats and C types; `Debug` of `str` and `char` writes the other control characters and the bidirectional ones as `\u{..}`.
+- [ ] **O173, casts of `char`** (5.15): today only `u32.(c)` is one, and `int.(c)`, `char.(byte)` and the rest are `NotYetSupported`. `char.tryFrom` of
+  every integer, `tryFrom` and `lossy` from a `char`; the `LossyCast` of `char.(n)` suggests `char.tryFrom` only.
+- [ ] **`writeChar` of the console in `io.sol`** writes `u8.lossy(u32.(ch))`, one byte for each character, so anything outside ASCII comes out as invalid
+  UTF-8. It has to encode as `StringBuilder.push` does. Its callers in `std` pass ASCII only so far; a test prints an `é` through it.
 - [ ] **`Number`, `AnyInteger`, `SignedInteger`, `UnsignedInteger` and `Float` in `std.num`**, so that a type like `Vec2<T: Number>` can have
   fields of any number. Ordinary traits, written by hand, that a user's own type (`Fixed`, `Meters`) can implement too. The primitives get them in `num/impls.sol`.
   The contents are a proposal, to be settled when they are built:

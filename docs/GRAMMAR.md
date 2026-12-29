@@ -2013,6 +2013,11 @@ Which method an operator calls is written in the prelude itself, with `#[operato
 - **Numeric casts.** `T.(x)` between numeric primitives is the lossless widening cast only (`i64.(n)` from `i32`, `f64.(n)` from `f32`/`i32`), at every strictness level (O162); any other, such as a narrowing or float-to-int `T.(x)`, is `LossyCast`.
   `T.tryFrom(x) ?T` is the checked conversion (O44 spelling); `T.lossy(x) T` is the explicit lossy one: integers keep the low bits, float to int saturates and `NaN` becomes `0`, int to float rounds to nearest.
   `tryFrom` with a float on either side is `Some` only when `T` holds exactly `x`: `u8.tryFrom(1.5)` and `f32.tryFrom(16777217)` are `None`. A `NaN` stays one between the float types and is `None` for an integer.
+- **Casts of `char`.** A `char` is a number from 0 to `0x10FFFF` without the surrogates `0xD800..=0xDFFF`, and `T.(x)` is lossless here too:
+  - **Out:** `u32.(c)`, `i32.(c)`, `int.(c)`, `uint.(c)` and wider are casts; a narrower integer is `LossyCast`, with `u8.tryFrom(c)` and `u8.lossy(c)` (the low bits).
+  - **In:** `char.(byte)` from a `u8` is a cast, as each of its 256 values is a `char`. From any other integer it is `LossyCast`: `char.tryFrom(n)` is a `?char`, `None` for a surrogate, a negative number or one above the maximum.
+    There is no `char.lossy`, because the low bits need not be a `char`: name the replacement, `char.tryFrom(n).None{'\u{FFFD}'}`.
+  - A byte of UTF-8 text is a character only when it is ASCII: `é` is two bytes, which `char.(byte)` makes `Ã` and `©`. Read text with `s.chars()`.
 - **Growable to fixed.** `[]T.(list)` turns a `[dyn]T` into a `[]T` (Rust's `into_boxed_slice`): it takes the list by value, gives unused capacity back, which may move the elements to a smaller allocation, and copies no element by user code.
 - **Overflow.** `+ - *` and prefix `-` panic on overflow in debug builds and wrap in release builds, like `debugAssert`. `/` and `%` by zero, `MIN / -1`, `MIN % -1` and an integer `**` with a negative exponent always panic (in a constant: `ConstDivideByZero`, `ConstOverflow` for `MIN / -1` and `MIN % -1`, `ConstPanic` for the exponent). A shift by the bit width or more panics in debug builds.
   Integers have `checkedAdd(r) ?T`, `wrappingAdd(r) T`, `saturatingAdd(r) T`, `overflowingAdd(r) Overflowing<T>` and the same for `sub`, `mul`, `neg`, `shl`, `shr`, `pow`.
@@ -2069,6 +2074,11 @@ ok   a[i] = 1                               // IndexMut
 ok   total += 1.5                           // AddAssign, or Add when only that exists
 err  small + big                            // MismatchedOperands: int vs i64
 err  u8.(n)                                 // LossyCast: use tryFrom or lossy
+ok   char.(65u8)                            // 'A'
+ok   char.tryFrom(0x1F600)                  // Some('\u{1F600}')
+ok   char.tryFrom(0xD800)                   // None: a surrogate
+err  char.(n)                               // LossyCast, `n u32`: use char.tryFrom
+err  u8.('a')                               // LossyCast: use u8.tryFrom or u8.lossy
 err  a < b < c                              // ChainedComparison
 err  opt?                                   // QuestionMismatch in a function returning Res
 ok   tryValue?                              // TryRes in a function returning TryRes<U, F, M>: Err(F.(e)), NotValue(M.(n))
@@ -3119,10 +3129,11 @@ Early questions (all decided):
 - **O170** *Style warnings and Rust spellings (4.3, 5.1, 7.1):* `RedundantReturn` for a `return` at the end of a body, except before an inferred variant, which needs it; `LongForm` for `f(name: name)`, `Ok(())` and `f() T => { .. }`. Both have a safe fix and are warnings at every strictness level. `type A = B` and `const N: T = e` are `RustSpelling`. Left to `AGENTS.md` and `sol fmt`: `x = x + 1`, `== true`, `if (c)`, several `T::` blocks of one type.
 - **O171** *Provided impls (2.9, 5.14, 5.15, 5.26):* an `impl` of another trait inside a trait gives it to every type that implements the outer one; it is a supertrait too, and counts as written at the type's impl, for the orphan rule as well. A named impl of the type wins over it, it wins over the implicit one; two sources are `OverlappingImpl`. `TraitCycle`. `overflowingAdd` gives an `Overflowing<T>` instead of `(T, bool)`, which did not say on which side. Rejected: a blanket impl for this, because no type could then write its own; a partial impl that the type finishes.
 - **O172** *Questions found while implementing (2.7, 5.1, 5.15, 5.21):* `E.VARIANTS` and `Tag<E>.VARIANTS` are a `&'static [..]E`; not an `[N]E`, which would be copied and needs a `&` to be passed as a slice. C types convert to and from floats with `tryFrom` and `lossy`. `tryFrom` with a float is `Some` only for an exact value. `Debug` of text escapes control and bidirectional characters, so that output cannot hide or change anything in a terminal; other characters outside ASCII stay readable.
+- **O173** *Casts of `char` (5.15):* out to an integer that holds `0x10FFFF`, in from a `u8`; every other one is `LossyCast` with `tryFrom`, and `u8.lossy(c)` for the low bits. No `char.lossy`: its result could be an invalid `char`. Rejected: only `tryFrom` from a `u8`, which would always be `Some` and so not catch a byte of UTF-8 taken for a character.
 
 **Open, to discuss later:**
 
-Decided: O1 to O172. The sample crate `testSolang` (a calculator: lexer, Pratt parser, evaluator; never compiled) exercises the core; what it raised is decided in O137 to O139.
+Decided: O1 to O173. The sample crate `testSolang` (a calculator: lexer, Pratt parser, evaluator; never compiled) exercises the core; what it raised is decided in O137 to O139.
 
 - Contracts, laws and property tests (C1 to C16) are a proposal in section 10, not yet decided.
 - Capabilities (K1 to K10: capability values, `holds` on types, grants for the five escape hatches, a sandboxed `build.sol`) are a proposal in section 11, not yet decided.
