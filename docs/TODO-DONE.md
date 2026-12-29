@@ -4,6 +4,10 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### `for .. in` over ranges and iterators
+- 2026-12-29 `a..b` and `a..=b` are `Range<T>` and `RangeInclusive<T>` of `std.iter`, iterators for every integer; `for x in it` takes any
+  `Iterator`, also a type of the user's and a `&mut` one. Without `IntoIterator` yet, see TODO.md. This commit.
+
 ### `Sink.writeChar`
 - 2026-12-29 A provided method that goes through `write` (O174); one UTF-8 encoder in `std.str`, `Utf8`, for it, the console and
   `StringBuilder.push`, so the console no longer writes one byte for each character. This commit.

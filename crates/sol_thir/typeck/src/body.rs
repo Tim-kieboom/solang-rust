@@ -11,6 +11,7 @@ mod facts;
 mod flow;
 mod generics;
 mod index;
+mod iteration;
 mod operator;
 mod pattern;
 mod place;
@@ -62,6 +63,8 @@ struct LoopScope {
     id: thir::LoopId,
     /// the type of its `break` values so far
     result: Option<Variable>,
+    /// a `for` over items, which gives no value (GRAMMAR 5.5)
+    items: bool,
 }
 
 /// A checked expression and its type.
@@ -526,7 +529,7 @@ where
         if let Some(scrutinee) = tried(expression) {
             return self.r#try(scrutinee, span);
         }
-        if let Some(what) = unsupported_sugar(expression) {
+        if let Some(what) = unsupported_sugar(self.source, expression) {
             return self.not_yet(what, span);
         }
         match &expression.kind {
@@ -604,7 +607,16 @@ where
                 label,
                 body,
                 otherwise,
-            } => self.r#loop(*label, *body, *otherwise, span),
+            } => {
+                let items = matches!(
+                    expression.origin,
+                    hir::Origin::Desugar {
+                        kind: hir::DesugarKind::ForLoop,
+                        ..
+                    }
+                );
+                self.r#loop(*label, *body, *otherwise, items, span)
+            }
             Source::Overrun(value) => self.overrun(*value, span),
             Source::Match { scrutinee, arms } => self.r#match(*scrutinee, arms, span),
             Source::Break { label, value } => self.r#break(*label, *value, span),
@@ -612,7 +624,7 @@ where
             Source::Return(value) => self.r#return(*value, span),
             Source::AddressOf { mutable, operand } => self.address_of(*mutable, *operand, span),
             Source::Dereference(operand) => self.dereference(*operand, span),
-            Source::Range { .. } => self.not_yet("a range", span),
+            Source::Range { start, end, kind } => self.range(*start, *end, *kind, span),
             Source::Is {
                 value,
                 pattern,
@@ -1056,14 +1068,14 @@ fn limited(expression: &hir::Expression) -> bool {
     )
 }
 
-fn unsupported_sugar(expression: &hir::Expression) -> Option<&'static str> {
+fn unsupported_sugar(body: &hir::Body, expression: &hir::Expression) -> Option<&'static str> {
     use hir::{DesugarKind, ExpressionKind, Origin};
 
     let Origin::Desugar { kind, .. } = expression.origin else {
         return None;
     };
     match (kind, &expression.kind) {
-        (DesugarKind::ForLoop, ExpressionKind::Block(_)) => Some("a loop over items"),
+        (DesugarKind::ForLoop, ExpressionKind::Block(block)) => unbuilt_loop(body, block),
         (DesugarKind::Copy, ExpressionKind::Call { .. }) => Some("`.copy`"),
         _ => None,
     }
@@ -1097,4 +1109,28 @@ fn built_in(operator: ast::BinaryOperatorKind) -> Option<(Requirement, bool)> {
         _ => return None,
     };
     Some(built_in)
+}
+
+/// Which of the loops over items that are not built yet `block`, what lowering made of a `for`, is.
+fn unbuilt_loop(body: &hir::Body, block: &hir::Block) -> Option<&'static str> {
+    use hir::{ExpressionKind, LanguageItem, Resolution, StatementKind};
+
+    // the iterator, and with a limit the rounds that are left
+    let [iterator, rest @ ..] = &*block.statements else {
+        return None;
+    };
+    if !rest.is_empty() {
+        return Some("a limit on a loop over items");
+    }
+    let StatementKind::Let { initializer, .. } = iterator.kind else {
+        return None;
+    };
+    let ExpressionKind::Call { callee, .. } = body.expression(initializer).kind else {
+        return None;
+    };
+    let ExpressionKind::Path(path) = &body.expression(callee).kind else {
+        return None;
+    };
+    let enumerated = Resolution::Language(LanguageItem::IteratorEnumerate);
+    (path.resolution == enumerated).then_some("a loop over items with an index")
 }

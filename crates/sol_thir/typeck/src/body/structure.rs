@@ -183,7 +183,7 @@ where
     }
 
     /// The type of the struct in its own declaration: each of its parameters as its argument.
-    fn own_type(&mut self, def: DefId, generics: &[Ident]) -> TypeId {
+    pub(super) fn own_type(&mut self, def: DefId, generics: &[Ident]) -> TypeId {
         let arguments: Vec<_> = generics
             .iter()
             .zip(0..)

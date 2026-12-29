@@ -9,7 +9,7 @@ pub import (
     crate.str.{str, StringBuilder}
     crate.marker.{Clone, AutoCopy, Sized}
     crate.io.{print, println, eprintln}
-    crate.iter.{Iterator, IntoIterator, Len}
+    crate.iter.{Iterator, IntoIterator, Len, Range, RangeInclusive}
     crate.num.{MaxValue, MinValue}
     crate.fmt.{Formatter, FmtError, Sink, Display, Debug}
     crate.cmp.{PartialEq, Eq, PartialOrd, Ord, Hash, min, max}

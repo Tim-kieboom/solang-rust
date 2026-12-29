@@ -86,6 +86,7 @@ where
         label: Option<hir::LabelId>,
         body: hir::ExpressionId,
         otherwise: Option<hir::Otherwise>,
+        items: bool,
         span: Span,
     ) -> Typed {
         let name = label.map(|label| self.source.label(label).name.clone());
@@ -94,6 +95,7 @@ where
             label,
             id,
             result: None,
+            items,
         });
         // a value the body ends in is dropped
         let (body, _) = self.expression(body);
@@ -166,11 +168,14 @@ where
             Some((value, variable)) => (Some(value), variable, self.body.expression(value).span),
             None => (None, self.known_primitive(InternalType::None), span),
         };
-        let result = match self.loops[target].result {
-            Some(result) => self.join(result, variable, value_span),
-            None => variable,
-        };
-        self.loops[target].result = Some(result);
+        // a value for a loop that gives none is its own fault, which lowering has said
+        if !(self.loops[target].items && value.is_some()) {
+            let result = match self.loops[target].result {
+                Some(result) => self.join(result, variable, value_span),
+                None => variable,
+            };
+            self.loops[target].result = Some(result);
+        }
 
         let kind = ExpressionKind::Break {
             target: self.loops[target].id,

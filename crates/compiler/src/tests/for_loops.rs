@@ -1,0 +1,101 @@
+//! `for x in ..`: over a range and over anything that is an `Iterator` (GRAMMAR 5.5, 5.9).
+
+use super::fault_explain::names_of;
+use super::printing::prints;
+
+#[test]
+fn a_for_loop_over_a_range_stops_before_its_end() {
+    prints(
+        "pub main() {\n    for i in 0..3 { println(i) }\n    for i in 3..3 { println(i) }\n    for i in 5..1 { println(i) }\n}",
+        "0\n1\n2\n",
+    );
+}
+
+#[test]
+fn an_inclusive_range_has_its_end_and_stops_at_the_largest_value() {
+    prints(
+        "pub main() {\n    for i in 1..=3 { println(i) }\n    for i in 254u8..=255 { println(i) }\n    for i in 3..=2 { println(i) }\n}",
+        "1\n2\n3\n254\n255\n",
+    );
+}
+
+#[test]
+fn the_bounds_of_a_range_decide_what_is_counted() {
+    prints(
+        "last(n u8) u8 {\n    mut found u8 := 0\n    for i in 0..n { found = i }\n    found\n}\npub main() {\n    println(last(200))\n    for i in -2i64..1 { println(i) }\n}",
+        "199\n-2\n-1\n0\n",
+    );
+}
+
+#[test]
+fn a_for_loop_takes_break_and_continue() {
+    prints(
+        "pub main() {\n    'outer: for i in 0..10 {\n        for j in 0..10 {\n            if j == 1 { continue 'outer }\n            if i == 2 { break 'outer }\n            println(i)\n        }\n    }\n    for _ in 0..2 { println(7) }\n}",
+        "0\n1\n7\n7\n",
+    );
+}
+
+#[test]
+fn a_range_is_a_value() {
+    prints(
+        "pub main() {\n    mut r := 2..4\n    for i in r { println(i) }\n}",
+        "2\n3\n",
+    );
+}
+
+#[test]
+fn a_for_loop_takes_any_iterator() {
+    prints(
+        "struct Down(at int)\nDown::impl Iterator {\n    type Item := int\n    next(&mut this) ?int {\n        if this.at == 0 { return .None }\n        this.at -= 1\n        Some(this.at)\n    }\n}\npub main() {\n    for i in Down(at: 3) { println(i) }\n    mut kept := Down(at: 2)\n    for i in &mut kept { println(i) }\n    println(kept.at)\n}",
+        "2\n1\n0\n1\n0\n0\n",
+    );
+}
+
+#[test]
+fn what_is_no_iterator_is_not_looped_over() {
+    assert_eq!(names_of("f() { for i in true { } }"), ["BoundNotMet"]);
+}
+
+#[test]
+fn a_range_of_what_is_not_counted_is_a_value_but_no_iterator() {
+    assert_eq!(names_of("f() { r := false..true }"), [""; 0]);
+    assert_eq!(
+        names_of("f() { for i in false..true { } }"),
+        ["BoundNotMet"]
+    );
+}
+
+#[test]
+fn a_for_loop_takes_a_type_parameter_that_is_an_iterator() {
+    prints(
+        "show<I: Iterator>(it I) {\n    mut rounds := 0\n    for _ in it { rounds += 1 }\n    println(rounds)\n}\npub main() { show(2..7) }",
+        "5\n",
+    );
+}
+
+#[test]
+fn the_iterator_is_moved_into_its_loop() {
+    assert_eq!(
+        names_of("f() {\n    r := 0..3\n    for i in r { }\n    for i in r { }\n}"),
+        ["UseAfterMove"]
+    );
+}
+
+#[test]
+fn the_loops_that_are_not_built_yet_are_one_fault() {
+    for source in [
+        "f(xs [dyn]int) { for x in xs { } }",
+        "f() { for i, x in 0..3 { } }",
+        "f() { for x in 0..3 limit 5 { } else { } }",
+    ] {
+        assert_eq!(names_of(source), ["NotYetSupported"], "{source}");
+    }
+}
+
+#[test]
+fn a_value_on_the_break_of_a_loop_over_items_is_one_fault() {
+    assert_eq!(
+        names_of("f() { x := for i in 0..3 { break i } }"),
+        ["BreakValueWithHead"]
+    );
+}

@@ -64,6 +64,11 @@ pub struct LanguageItems {
     pub option: Option<DefId>,
     /// `Res`
     pub result: Option<DefId>,
+    /// the structs that `a..b` and `a..=b` make
+    pub range: Option<DefId>,
+    pub range_inclusive: Option<DefId>,
+    /// `Iterator`, whose `next` a `for` loop calls
+    pub iterator: Option<DefId>,
     /// `Sized`, the bound every type parameter has
     pub sized: Option<DefId>,
     /// `AutoCopy`: what has it is copied where the rest is moved

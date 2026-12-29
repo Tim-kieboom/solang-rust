@@ -101,6 +101,12 @@ where
                 self.values(arguments);
                 self.not_yet("a format spec other than `?`", span)
             }
+            (Resolution::Language(LanguageItem::IntoIteratorIntoIter), []) => {
+                self.loop_iterator(arguments, span)
+            }
+            (Resolution::Language(LanguageItem::IteratorNext), []) => {
+                self.next_item(arguments, span)
+            }
             (Resolution::Language(item), []) => match self.format_function(item) {
                 Some(function) => self.definition_call(function, written, arguments, span),
                 None => self.not_yet("a variant", span),

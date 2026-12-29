@@ -703,6 +703,9 @@ impl Compiler {
         };
         let language = LanguageItems {
             str: lang(Lang::Str),
+            range: lang(Lang::Range),
+            range_inclusive: lang(Lang::RangeInclusive),
+            iterator: lang(Lang::Iterator),
             ptr: lang(Lang::Ptr),
             ptr_mut: lang(Lang::PtrMut),
             size_of: lang(Lang::SizeOf),

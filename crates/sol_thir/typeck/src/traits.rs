@@ -512,6 +512,25 @@ where
         found.into_iter().map(|(_, method)| method).collect()
     }
 
+    /// What the impl of `r#trait` that fits `receiver` gives for the method `name`.
+    pub(crate) fn impl_method(
+        &mut self,
+        receiver: TypeId,
+        r#trait: DefId,
+        name: &str,
+    ) -> Option<DefId> {
+        for (def, implementation) in self.implementations() {
+            let of_it = implementation
+                .traits
+                .iter()
+                .any(|written| self.trait_of(written).is_some_and(|(it, _)| it == r#trait));
+            if of_it && self.applies(def, implementation, receiver) {
+                return self.member_named(&implementation.members, name);
+            }
+        }
+        None
+    }
+
     /// Whether `concrete` is an instance of `pattern`, whose parameters stand for any one type each.
     pub(crate) fn matches(
         &self,

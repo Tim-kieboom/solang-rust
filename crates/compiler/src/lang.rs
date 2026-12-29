@@ -59,6 +59,9 @@ lang! {
     WriteText = "writeText",
     FormatDone = "formatDone",
     ReportMain = "reportMain",
+    Range = "range",
+    RangeInclusive = "rangeInclusive",
+    Iterator = "iterator",
 }
 
 /// The kind `item` is marked as.
