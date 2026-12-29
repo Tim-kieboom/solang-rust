@@ -77,7 +77,7 @@ where
         }
     }
 
-    fn array_method(&mut self, base: TypeId, name: &str) -> Option<DefId> {
+    pub(super) fn array_method(&mut self, base: TypeId, name: &str) -> Option<DefId> {
         match self.checker.thir.types().get(base) {
             Type::Named { def, .. } if Some(*def) == self.checker.language.dyn_array => {
                 self.checker.method(base, name).flatten()

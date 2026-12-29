@@ -66,9 +66,26 @@ pub struct DynArray<T>(data PtrMut<T>, capacity uint, length uint)::{
         this.capacity = capacity
     }
 
+    /// What `for x in &xs` loops over.
+    pub iter(&this) ArrayItems<T>& => ArrayItems(items: this, at: 0)
+
+    /// What `for x in &mut xs` loops over.
+    pub iterMut(&mut this) ArrayItemsMut<T>& {
+        data := this.data
+        length := this.length
+        ArrayItemsMut(borrowed: &*this, data:, at: 0, length:)
+    }
+
+    /// What `for x in xs` loops over: the elements and the memory are the iterator's from here on.
+    pub intoIter(this) Remaining<T> {
+        rest := Remaining(data: this.data, at: 0uint, length: this.length)
+        forget(this)
+        rest
+    }
+
     /// The elements go in index order (GRAMMAR 5.16), then the memory they were in.
     impl Drop drop(&mut this) {
-        mut rest := Remaining(data: this.data, next: 0uint, length: this.length)
+        mut rest := Remaining(data: this.data, at: 0uint, length: this.length)
         rest.dropElements()
     }
 }

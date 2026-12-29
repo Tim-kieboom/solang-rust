@@ -53,6 +53,10 @@ PtrMut<T>::{
     /// long as it lives.
     pub unsafe asMutIn<O>(this, anchor &'a mut O) &'a mut T => todo()
 
+    /// `asMutIn` for an anchor that holds the `&mut` as a `&`: what lends each element of a borrowed array
+    /// once. The author promises that nothing else refers to the value while the result lives.
+    pub(crate) unsafe asMutOnce<O>(this, anchor &'a O) &'a mut T => todo()
+
     /// The pointer `count` values further on.
     pub add(this, count uint) PtrMut<T> => PtrMut<T>.(uint.(this) + count * sizeOf<T>())
 

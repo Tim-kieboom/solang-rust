@@ -71,7 +71,8 @@ where
         self.node(kind, span, result)
     }
 
-    /// `IntoIterator.intoIter(collection)`: the collection itself, which has to be an iterator.
+    /// `IntoIterator.intoIter(collection)`: the collection itself, which has to be an iterator, or what a
+    /// `[dyn]T` gives.
     pub(super) fn loop_iterator(&mut self, arguments: &[hir::Argument], span: Span) -> Typed {
         let [collection] = arguments else {
             return self.unchecked_call(arguments, span);
@@ -86,8 +87,11 @@ where
             return (value, variable);
         }
         let at = self.body.expression(value).span;
+        if self.is_dyn_array(r#type) {
+            return self.array_iterator(value, variable, at);
+        }
         if self.is_array(r#type) {
-            return self.not_yet("a loop over the items of an array", at);
+            return self.not_yet("a loop over the items of this array", at);
         }
         // `&mut iterator` goes on where the loop stops
         let iterator = match self.checker.thir.types().get(r#type) {
@@ -104,6 +108,41 @@ where
             return self.error_node(at);
         }
         (value, variable)
+    }
+
+    /// Whether `r#type` is a `[dyn]T`, or a reference to one.
+    fn is_dyn_array(&self, r#type: TypeId) -> bool {
+        match self.checker.thir.types().get(r#type) {
+            Type::Reference { inner, .. } => self.is_dyn_array(*inner),
+            Type::Named { def, .. } => self.checker.language.dyn_array == Some(*def),
+            _ => false,
+        }
+    }
+
+    /// The iterator of a `[dyn]T`: `iter` of one behind a `&`, `iterMut` behind `&mut` only, and `intoIter`
+    /// of the array itself, which takes it.
+    fn array_iterator(
+        &mut self,
+        value: thir::ExpressionId,
+        variable: Variable,
+        span: Span,
+    ) -> Typed {
+        let mut method = "intoIter";
+        let mut referred = variable;
+        while let Some((mutable, inner)) = self
+            .inference
+            .reference(referred, self.checker.thir.types())
+        {
+            if method != "iter" {
+                method = if mutable.is_mut() { "iterMut" } else { "iter" };
+            }
+            referred = inner;
+        }
+        let (receiver, base) = self.dereferenced(value, variable);
+        let Some(method) = self.array_method(base, method) else {
+            return self.not_yet("a loop over the items of this array", span);
+        };
+        self.call_method(method, (receiver, base), &[], (&[], &[]), span)
     }
 
     /// Whether `r#type` is an array, or a reference to one.

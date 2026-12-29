@@ -33,7 +33,7 @@ pub struct FixedArray<T>(data PtrMut<T>, length uint)::{
 
     /// `Remaining` frees the memory when it is dropped.
     impl Drop drop(&mut this) {
-        mut rest := Remaining(data: this.data, next: 0uint, length: this.length)
+        mut rest := Remaining(data: this.data, at: 0uint, length: this.length)
         rest.dropElements()
     }
 }

@@ -84,7 +84,7 @@ fn the_iterator_is_moved_into_its_loop() {
 #[test]
 fn the_loops_that_are_not_built_yet_are_one_fault() {
     for source in [
-        "f(xs [dyn]int) { for x in xs { } }",
+        "f(xs &[..]int) { for x in xs { } }",
         "f() { for i, x in 0..3 { } }",
         "f() { for x in 0..3 limit 5 { } else { } }",
     ] {
@@ -113,5 +113,95 @@ fn the_body_of_a_loop_decides_which_integer_a_range_counts() {
     assert_eq!(
         names_of("f() { for i in 0..300 { x u8 := i } }"),
         ["LiteralOutOfRange"]
+    );
+}
+
+/// `filled()` gives `[4, 5]`.
+const FILLED: &str =
+    "filled() [dyn]int {\n    mut xs := [dyn]int.()\n    xs.push(4)\n    xs.push(5)\n    xs\n}";
+
+fn prints_filled(main: &str, expected: &str) {
+    prints(
+        &format!("{FILLED}\npub main() {{\n    {main}\n}}"),
+        expected,
+    );
+}
+
+fn faults_filled(body: &str, expected: &[&str]) {
+    let source = format!("{FILLED}\nf() {{\n    {body}\n}}");
+    assert_eq!(names_of(&source), expected, "{source}");
+}
+
+#[test]
+fn a_loop_over_a_borrowed_array_reads_its_elements() {
+    prints_filled(
+        "xs := filled()\n    for x in &xs { println(x) }\n    mut sum := 0\n    for x in &xs { sum += *x }\n    println(sum)\n    println(xs.len())",
+        "4\n5\n9\n2\n",
+    );
+    prints(
+        "show(xs &[dyn]int) { for x in xs { println(x) } }\npub main() {\n    mut xs := [dyn]int.()\n    show(&xs)\n    xs.push(1)\n    show(&xs)\n}",
+        "1\n",
+    );
+}
+
+#[test]
+fn a_loop_over_a_mutably_borrowed_array_changes_its_elements() {
+    prints_filled(
+        "mut xs := filled()\n    for x in &mut xs { *x = *x * 10 }\n    for x in &xs { println(x) }",
+        "40\n50\n",
+    );
+}
+
+#[test]
+fn a_loop_over_an_array_takes_its_elements_out() {
+    prints_filled("for mut x in filled() { x += 1\n println(x) }", "5\n6\n");
+    // what a `break` leaves behind is dropped with the loop, which the leftover check of `prints` sees
+    prints(
+        "struct Loud(n int)\nLoud::impl Drop drop(&mut this) { println(this.n) }\npub main() {\n    mut xs := [dyn]Loud.()\n    xs.push(Loud(n: 1))\n    xs.push(Loud(n: 2))\n    xs.push(Loud(n: 3))\n    for x in xs {\n        println(0)\n        break\n    }\n    println(9)\n}",
+        "0\n1\n2\n3\n9\n",
+    );
+}
+
+#[test]
+fn an_array_keeps_its_borrow_for_as_long_as_the_loop() {
+    faults_filled(
+        "mut xs := filled()\n    for x in &xs { xs.push(*x) }",
+        &["BorrowConflict"],
+    );
+    faults_filled(
+        "mut xs := filled()\n    for x in &mut xs { println(xs.len())\n *x = 1 }",
+        &["BorrowConflict"],
+    );
+    faults_filled(
+        "xs := filled()\n    for x in &mut xs { }",
+        &["AssignToImmutable"],
+    );
+    faults_filled(
+        "xs := filled()\n    for x in xs { }\n    for x in xs { }",
+        &["UseAfterMove"],
+    );
+    faults_filled(
+        "mut kept := [dyn]&int.()\n    {\n        ys := filled()\n        for y in &ys { kept.push(y) }\n    }\n    println(kept.len())",
+        &["BorrowOutlivesValue"],
+    );
+}
+
+#[test]
+fn an_element_kept_after_its_loop_keeps_the_array_borrowed() {
+    for borrow in ["&xs", "&mut xs"] {
+        faults_filled(
+            &format!(
+                "mut xs := filled()\n    mut kept := [dyn]&int.()\n    for x in {borrow} {{ kept.push(&*x) }}\n    xs.push(1)\n    println(kept.len())"
+            ),
+            &["BorrowConflict"],
+        );
+    }
+}
+
+#[test]
+fn a_loop_over_an_array_of_a_type_parameter() {
+    prints(
+        "count<T>(xs &[dyn]T) int {\n    mut n := 0\n    for _ in xs { n += 1 }\n    n\n}\npub main() {\n    mut xs := [dyn]bool.()\n    xs.push(true)\n    xs.push(false)\n    println(count(&xs))\n}",
+        "2\n",
     );
 }

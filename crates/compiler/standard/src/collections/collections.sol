@@ -14,13 +14,13 @@ pub struct Map<K, V>(entries [dyn](K, V))
 
 /// What a dropped array still holds. It is a value of its own so that it is dropped when the `drop` of an
 /// element panics, which drops the elements after that one and frees the memory.
-struct Remaining<T>(data PtrMut<T>, next uint, length uint)
+pub struct Remaining<T>(data PtrMut<T>, at uint, length uint)
 
 Remaining<T>::{
     dropElements(&mut this) {
-        for this.next < this.length {
-            index := this.next
-            this.next += 1
+        for this.at < this.length {
+            index := this.at
+            this.at += 1
             drop(unsafe { this.data.add(index).read() })
         }
     }

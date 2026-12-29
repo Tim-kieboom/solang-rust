@@ -694,7 +694,7 @@ where
             "write" => Some(Builtin::Write),
             "from" => Some(Builtin::From),
             "asRefIn" => Some(Builtin::AsRefIn),
-            "asMutIn" => Some(Builtin::AsMutIn),
+            "asMutIn" | "asMutOnce" => Some(Builtin::AsMutIn),
             "asStatic" => Some(Builtin::AsStatic),
             _ => None,
         }

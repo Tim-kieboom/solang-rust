@@ -4,6 +4,10 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### `for .. in` over `[dyn]T`
+- 2026-12-29 `for x in &xs` gives `&T`, `for x in &mut xs` gives `&mut T`, and `for x in xs` takes the elements; the iterators are in
+  `std.collections`. A borrow stored in a loop was forgotten after it, which is fixed in the borrow checker. This commit.
+
 ### `for .. in` over ranges and iterators
 - 2026-12-29 `a..b` and `a..=b` are `Range<T>` and `RangeInclusive<T>` of `std.iter`, iterators for every integer; `for x in it` takes any
   `Iterator`, also a type of the user's and a `&mut` one. Without `IntoIterator` yet, see TODO.md. 96b8df1. The body of the loop
