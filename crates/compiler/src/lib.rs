@@ -693,6 +693,9 @@ impl Compiler {
             Some(SliceItems {
                 index: lang(Lang::SliceIndex)?,
                 index_mut: lang(Lang::SliceIndexMut)?,
+                range: lang(Lang::SliceRange)?,
+                range_mut: lang(Lang::SliceRangeMut)?,
+                str_range: lang(Lang::StrRange)?,
                 iter: lang(Lang::SliceIter)?,
                 iter_mut: lang(Lang::SliceIterMut)?,
             })

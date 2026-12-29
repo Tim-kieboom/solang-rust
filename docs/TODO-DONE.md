@@ -4,6 +4,10 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### Range slicing
+- 2026-12-29 `&a[x..y]`, `x..=y`, `x..`, `..y` and `..` take a part of a `[dyn]T`, a slice or a `&str`, changeable through `&mut`
+  (not of a `str`); a bound past the end, or a cut inside a char, panics. This commit.
+
 ### Slices `[&]T` and `[&mut]T`
 - 2026-12-29 `&xs` of a `[dyn]T` is a slice where one is wanted (5.15), `s[i]` reads and changes its elements, and `for x in s` loops
   over it; a borrowed array is looped over as its slice. This commit.

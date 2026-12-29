@@ -14,11 +14,9 @@ impl<'a, F> BodyChecker<'_, 'a, F>
 where
     F: Fn(CrateId) -> Option<&'a hir::Hir>,
 {
-    /// Whether `variable` is a slice, and whether it may be written through.
-    pub(super) fn slice_mutability(&mut self, variable: Variable) -> Option<Mutable> {
-        let types = self.checker.thir.types();
-        let (mutable, inner) = self.inference.reference(variable, types)?;
-        let unsized_array = match self.inference.view(inner) {
+    /// Whether `variable` is `[..]T` itself, which has no size.
+    pub(super) fn is_unsized_array(&mut self, variable: Variable) -> bool {
+        match self.inference.view(variable) {
             View::Known(r#type) => matches!(
                 self.checker.thir.types().get(r#type),
                 Type::Array {
@@ -28,8 +26,14 @@ where
             ),
             View::Holds(shape, _) => matches!(shape, Shape::Array(ArrayKind::Unsized)),
             _ => false,
-        };
-        unsized_array.then_some(mutable)
+        }
+    }
+
+    /// Whether `variable` is a slice, and whether it may be written through.
+    pub(super) fn slice_mutability(&mut self, variable: Variable) -> Option<Mutable> {
+        let types = self.checker.thir.types();
+        let (mutable, inner) = self.inference.reference(variable, types)?;
+        self.is_unsized_array(inner).then_some(mutable)
     }
 
     /// The slice that `value` is or refers to, with the references around it taken off.
@@ -48,6 +52,27 @@ where
             value = self.node(ExpressionKind::Dereference(value), span, inner).0;
             variable = inner;
         }
+    }
+
+    /// The slice whose length `value.len()` reads: `value` is a slice, a reference to one, or `[..]T`
+    /// itself, as `a[x..y]` is.
+    pub(super) fn slice_to_measure(
+        &mut self,
+        value: thir::ExpressionId,
+        variable: Variable,
+    ) -> Option<thir::ExpressionId> {
+        if self.is_unsized_array(variable) {
+            let span = self.body.expression(value).span;
+            let reference = self
+                .inference
+                .structure(Shape::Reference(Mutable::Immut), vec![variable]);
+            let kind = ExpressionKind::Reference {
+                mutable: Mutable::Immut,
+                operand: value,
+            };
+            return Some(self.node(kind, span, reference).0);
+        }
+        self.as_slice(value, variable).map(|((slice, _), _)| slice)
     }
 
     /// The array behind `value` as a slice: `value` is a `[dyn]T` or a reference to one.

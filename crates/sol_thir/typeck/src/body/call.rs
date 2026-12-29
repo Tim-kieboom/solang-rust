@@ -1,6 +1,6 @@
 //! Calls of functions, associated functions and methods, and how their arguments go to the parameters.
 
-use ast::{ArrayKind, Mutable, Safety};
+use ast::{Mutable, Safety};
 use collect::DefId;
 use hir::{ItemKind, LanguageItem, Resolution};
 use thir::{Argument, ExpressionKind, Type, TypeId};
@@ -476,9 +476,13 @@ where
         arguments: &[hir::Argument],
         span: Span,
     ) -> Typed {
-        if name.as_str() == "len" && arguments.is_empty() && self.is_slice(variable) {
+        // every array type has a builtin `len()` (GRAMMAR 2.4), and a slice is the one that is typed
+        if name.as_str() == "len"
+            && arguments.is_empty()
+            && let Some(slice) = self.slice_to_measure(receiver, variable)
+        {
             let uint = self.primitive(InternalType::Uint);
-            return self.typed(ExpressionKind::Length(receiver), span, uint);
+            return self.typed(ExpressionKind::Length(slice), span, uint);
         }
         let (receiver, base) = self.dereferenced(receiver, variable);
         if base == TypeId::ERROR {
@@ -538,23 +542,6 @@ where
             parameters,
         };
         self.finish_call(call, Some(receiver), (arguments, values), span)
-    }
-
-    /// Whether the type is `&[..]T`, also written `[&]T` and `[&mut]T`: every array type has a builtin `len()`
-    /// (GRAMMAR 2.4), and these are the ones that are typed.
-    fn is_slice(&mut self, variable: Variable) -> bool {
-        let r#type = self.inference.decide(variable, &mut self.checker.thir);
-        let types = self.checker.thir.types();
-        let Type::Reference { inner, .. } = types.get(r#type) else {
-            return false;
-        };
-        matches!(
-            types.get(*inner),
-            Type::Array {
-                kind: ArrayKind::Unsized,
-                ..
-            }
-        )
     }
 
     /// `receiver`, which is no reference, as the method takes it: itself, or a reference to it.

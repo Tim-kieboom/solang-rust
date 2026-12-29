@@ -1,4 +1,5 @@
-// What the compiler makes of `[&]T` and `[&mut]T`: where one comes from, `s[i]`, and `for x in s`. A slice
+// What the compiler makes of `[&]T` and `[&mut]T`: where one comes from, `s[i]`, `s[a..b]`, also of a text,
+// and `for x in s`. A slice
 // is read as the pointer and the length it is made of, until `sliceIn` of O152 is built.
 
 import (
@@ -43,6 +44,52 @@ pub(crate) sliceIndexMut<T>(slice [&mut]T, index uint) &mut T {
     data := partsOf(&*slice).data
     unsafe { data.add(index).asMutIn(slice) }
 }
+
+/// Where the range from `start` ends in `length` values: at `end`, after it when the range is `inclusive`,
+/// or at `length` when it has no end (`toEnd`).
+rangeEnd(length uint, start uint, end uint, toEnd bool, inclusive bool) uint {
+    if inclusive && end >= length {
+        panic("range out of bounds")
+    }
+    past := if toEnd { length } else if inclusive { end + 1 } else { end }
+    if past > length || start > past {
+        panic("range out of bounds")
+    }
+    past
+}
+
+/// `&s[a..b]` where the part is read.
+#[lang(sliceRange)]
+pub(crate) sliceRange<T>(slice [&]T, start uint, end uint, toEnd bool, inclusive bool) [&]T {
+    past := rangeEnd(slice.len(), start, end, toEnd, inclusive)
+    data := partsOf(slice).data
+    sliceOf(slice, unsafe { data.add(start) }, past - start)
+}
+
+/// `&mut s[a..b]` where the part is changed.
+#[lang(sliceRangeMut)]
+pub(crate) sliceRangeMut<T>(slice [&mut]T, start uint, end uint, toEnd bool, inclusive bool) [&mut]T {
+    past := rangeEnd(slice.len(), start, end, toEnd, inclusive)
+    data := partsOf(&*slice).data
+    first := unsafe { data.add(start) }
+    sliceOfMut(slice, first, past - start)
+}
+
+/// `&text[a..b]`, by bytes, on the boundaries of chars.
+#[lang(strRange)]
+pub(crate) strRange(text &str, start uint, end uint, toEnd bool, inclusive bool) &str {
+    bytes := <&[..]u8>.(text)
+    past := rangeEnd(bytes.len(), start, end, toEnd, inclusive)
+    if !boundary(bytes, start) || !boundary(bytes, past) {
+        panic("not on a char boundary")
+    }
+    part := sliceRange(bytes, start, past, false, false)
+    unsafe { Ptr.from(&part).cast<&str>().read() }
+}
+
+/// Whether a char starts at `at`, or the text ends there: the bytes after the first of a char are
+/// `0b10xxxxxx`.
+boundary(bytes [&]u8, at uint) bool => at == bytes.len() || bytes[at] < 0x80 || bytes[at] >= 0xC0
 
 /// The elements of a slice, from the front.
 pub struct SliceItems<T>&(items [&]T, at uint)

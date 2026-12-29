@@ -64,6 +64,9 @@ lang! {
     Iterator = "iterator",
     SliceIndex = "sliceIndex",
     SliceIndexMut = "sliceIndexMut",
+    SliceRange = "sliceRange",
+    SliceRangeMut = "sliceRangeMut",
+    StrRange = "strRange",
     SliceIter = "sliceIter",
     SliceIterMut = "sliceIterMut",
 }

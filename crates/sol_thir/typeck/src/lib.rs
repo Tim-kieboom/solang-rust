@@ -50,6 +50,10 @@ pub struct FormatItems {
 pub struct SliceItems {
     pub index: DefId,
     pub index_mut: DefId,
+    /// `s[a..b]`, of a slice and of a `&str`
+    pub range: DefId,
+    pub range_mut: DefId,
+    pub str_range: DefId,
     pub iter: DefId,
     pub iter_mut: DefId,
 }

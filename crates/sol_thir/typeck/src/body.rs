@@ -1041,6 +1041,11 @@ where
             initializer = self.coerce_value(initializer, variable, declared, asker, span);
             variable = declared;
         }
+        // `x := s[a..b]`: a part of an array is only had behind a reference
+        if self.is_unsized_array(variable) {
+            let span = self.body.expression(initializer).span;
+            self.fault(TypeFaultKind::UnsizedValue, span);
+        }
 
         let pattern = self.source.pattern(pattern);
         let local = match pattern.kind {

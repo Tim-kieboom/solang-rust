@@ -134,7 +134,7 @@ The five steps are built (TODO-DONE.md), and since slice 3 step 4 an array is fr
 
 - `Index` and `IndexMut` (GRAMMAR 5.15), so that other types than `[dyn]T` are indexed; needs traits with type arguments in typeck.
   `a.get(i)`; ranges (`a[1..3]`).
-- `tryPush` and `reserve`, method blocks on an array type (`[dyn]Fault::impl ..`), a range as an index (`&xs[1..]`), `[]T` and `[N]T` as `[&]T`, and an OOM
+- `tryPush` and `reserve`, method blocks on an array type (`[dyn]Fault::impl ..`), a range as an index of a `[]T` or `[N]T`, `[]T` and `[N]T` as `[&]T`, and an OOM
   test, which would take 64 MiB of pushes.
 - `unsafe trait` and `unsafe impl`, `unsafe` casts, and the `&mut` base cast of a `distinct` type that needs `unsafe`.
 - Pointers: `add` panics on overflow instead of wrapping; `alignOf`, `isNull`, `null`, `addr`, `offset` and the rest of GRAMMAR 5.31; the
