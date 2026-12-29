@@ -87,11 +87,10 @@ impl Builder<'_> {
         }
         let owner = self.owner(of);
         // what is returned early leaves the value for good; behind a reference it can only be read
-        let behind = tested
-            .place
-            .projections
-            .iter()
-            .any(|projection| matches!(projection, Projection::Dereference));
+        let behind =
+            tested.place.projections.iter().any(|projection| {
+                matches!(projection, Projection::Dereference | Projection::Owned)
+            });
         for exit in exits {
             let mut next = None;
             self.test_variant(exit.from, &tested, &mut next, span);

@@ -34,8 +34,14 @@ impl Builder<'_> {
                 Ok(place)
             }
             ExpressionKind::Dereference(operand) => {
+                let pointer = source.expression(*operand).r#type;
                 let mut place = self.place_of(*operand)?;
-                place.projections.push(Projection::Dereference);
+                place
+                    .projections
+                    .push(match self.thir.types().get(pointer) {
+                        Type::Pointer(_) => Projection::Owned,
+                        _ => Projection::Dereference,
+                    });
                 Ok(place)
             }
             _ => {

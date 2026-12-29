@@ -402,12 +402,15 @@ impl Printer<'_> {
             return self.local(local);
         };
         match last {
-            Projection::Dereference => {
+            Projection::Dereference | Projection::Owned => {
                 self.write("*");
                 self.projected(local, rest);
             }
             Projection::Field { name, .. } => {
-                let dereferenced = matches!(rest.last(), Some(Projection::Dereference));
+                let dereferenced = matches!(
+                    rest.last(),
+                    Some(Projection::Dereference | Projection::Owned)
+                );
                 if dereferenced {
                     self.write("(");
                 }
@@ -419,7 +422,10 @@ impl Printer<'_> {
                 self.write(name.as_str());
             }
             Projection::Variant { name, index, .. } => {
-                let dereferenced = matches!(rest.last(), Some(Projection::Dereference));
+                let dereferenced = matches!(
+                    rest.last(),
+                    Some(Projection::Dereference | Projection::Owned)
+                );
                 if dereferenced {
                     self.write("(");
                 }

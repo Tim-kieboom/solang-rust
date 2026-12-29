@@ -508,7 +508,7 @@ impl<'a, 'o> Machine<'a, 'o> {
         for projection in &place.projections {
             slot = match projection {
                 Projection::Field { index, .. } => self.field(slot, *index)?,
-                Projection::Dereference => self.dereference(slot)?,
+                Projection::Dereference | Projection::Owned => self.dereference(slot)?,
                 Projection::Variant { variant, index, .. } => {
                     self.variant_field(slot, *variant, *index)?
                 }
@@ -797,7 +797,9 @@ impl<'a, 'o> Machine<'a, 'o> {
         let size = self.word();
         if self.layout(r#type)?.size != size {
             // a wide reference borrowed again, as in `&*object` or `&*text`, is the reference itself
-            if let Some((Projection::Dereference, pointer)) = place.projections.split_last() {
+            if let Some((Projection::Dereference | Projection::Owned, pointer)) =
+                place.projections.split_last()
+            {
                 let pointer = self.slot(&Place {
                     local: place.local,
                     projections: pointer.to_vec(),

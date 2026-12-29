@@ -27,7 +27,7 @@ impl<'c> Writer<'_, 'c, '_> {
                 Projection::Variant { variant, index, .. } => {
                     self.variant_field(r#type, *variant, *index)?
                 }
-                Projection::Dereference => {
+                Projection::Dereference | Projection::Owned => {
                     (address, r#type) = self.dereference(address, r#type)?;
                     continue;
                 }
@@ -116,7 +116,9 @@ impl<'c> Writer<'_, 'c, '_> {
             return Ok(());
         }
         // a wide reference borrowed again, as in `&*text`, is the reference itself
-        if let Some((Projection::Dereference, pointer)) = place.projections.split_last() {
+        if let Some((Projection::Dereference | Projection::Owned, pointer)) =
+            place.projections.split_last()
+        {
             let (from, pointer) = self.place(&Place {
                 local: place.local,
                 projections: pointer.to_vec(),

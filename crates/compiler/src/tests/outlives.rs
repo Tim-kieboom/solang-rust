@@ -149,3 +149,20 @@ fn a_lifetime_of_the_declaration_ties_a_trailing_block_to_the_value() {
         "{pair}f(o &int) &int {{\n    p := Pair.make(o, o)\n    p.first()\n}}"
     ));
 }
+
+/// What a `*T` points at ends with it, unlike what a reference refers to.
+#[test]
+fn nothing_borrowed_from_an_owned_pointer_outlives_it() {
+    let boxed = "f(o &int) &int {\n    p := new(Held(value: 1))\n";
+    outlives(&format!("{boxed}    &p.value\n}}"));
+    outlives(&format!("{boxed}    pass(&p.value)\n}}"));
+    outlives(&format!("{boxed}    r := id(&p.value)\n    r\n}}"));
+    outlives("f(p *Held, o &int) &int => &p.value");
+    outlives(
+        "f(o &int) {\n    mut r := o\n    if true {\n        p := new(Held(value: 1))\n        r = &p.value\n    }\n    println(*r)\n}",
+    );
+    clean("f(p &*Held) &int => &p.value");
+    clean("f(p &*Held) &int => id(&p.value)");
+    clean("f(p *View&) &int => &p.held.value");
+    clean("f(o &int) {\n    p := new(Held(value: 1))\n    r := &p.value\n    println(*r)\n}");
+}

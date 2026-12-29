@@ -4,6 +4,10 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### Borrows of what a `*T` points at
+- 2026-12-30 What a `*T` points at is its own (`Projection::Owned` in the MIR), so nothing borrowed from a local box
+  outlives it; it was taken for data behind a reference. This commit.
+
 ### Fields and methods through `*T`
 - 2026-12-30 A field and a method are reached through an owned pointer, which is as mutable as what it is reached through.
   Reading through it is no bit copy as through a `Ptr`: nothing is moved out of it, and writing drops the old value. This

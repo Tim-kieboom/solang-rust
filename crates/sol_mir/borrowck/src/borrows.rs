@@ -26,6 +26,8 @@ enum Part {
     Field(usize),
     Variant(usize, usize),
     Dereference,
+    /// into a `*T`, which is the local's own: it is not behind a reference
+    Owned,
 }
 
 /// A part of a local, or of what it refers to.
@@ -44,6 +46,7 @@ impl Path {
                 Projection::Field { index, .. } => Part::Field(*index),
                 Projection::Variant { variant, index, .. } => Part::Variant(*variant, *index),
                 Projection::Dereference => Part::Dereference,
+                Projection::Owned => Part::Owned,
             })
             .collect();
         Self {
@@ -882,7 +885,8 @@ impl Walk<'_> {
         let mut types = self.types;
         for projection in projections {
             let found = match (types.get(r#type), projection) {
-                (Type::Reference { inner, .. }, Projection::Dereference) => Some(*inner),
+                (Type::Reference { inner, .. }, Projection::Dereference)
+                | (Type::Pointer(inner), Projection::Owned) => Some(*inner),
                 (Type::Named { def, .. }, Projection::Field { index, .. }) => {
                     let Some(Item::Struct(structure)) = self.thir.shape(*def) else {
                         return false;

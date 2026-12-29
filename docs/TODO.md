@@ -253,9 +253,6 @@ neither is `it` in its `else`.
   `BorrowOutlivesValue` for it.
 - [ ] **Methods of a block whose head names lifetimes** (`Pair&['a, 'b]::{ .. }`, apart from the declaration) are
   `UnknownItem` at a call.
-- [ ] **A borrow of what a `*T` points at is taken for one behind a reference,** so a result may borrow from a local box:
-  `p := new(..)` then `p.get()`, `&p.n` or `id(&p)` returned is accepted and would dangle. Nothing runs into it while `new`
-  is `todo()`.
 - [ ] **Nothing is moved out of a `*T`,** also where the box is owned and could be taken apart; `*p` on one is
   `NotYetSupported`.
 - [ ] **The bounds of an impl are not checked** where a type is asked for a trait: `[dyn]S` and `[2]S` pass `T: Debug` when

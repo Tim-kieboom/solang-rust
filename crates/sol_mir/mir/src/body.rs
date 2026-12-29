@@ -47,7 +47,10 @@ pub enum Projection {
         name: Ident,
         owner: Owner,
     },
+    /// what a `&`, `&mut`, `Ptr` or `PtrMut` points at
     Dereference,
+    /// what a `*T` points at, which ends with it
+    Owned,
     /// the field at `index` of a value that is the variant `name`
     Variant {
         variant: usize,

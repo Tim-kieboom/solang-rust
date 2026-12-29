@@ -714,7 +714,7 @@ impl<'a> Builder<'a> {
         );
         // what is behind a reference is read now, so that the reference is not in use while what comes
         // after reads what it borrows
-        let behind = matches!(&operand, Operand::Copy(place) if place.projections.iter().any(|it| matches!(it, mir::Projection::Dereference)))
+        let behind = matches!(&operand, Operand::Copy(place) if place.projections.iter().any(|it| matches!(it, mir::Projection::Dereference | mir::Projection::Owned)))
             && later
                 .iter()
                 .any(|id| !matches!(self.source.expression(*id).kind, ExpressionKind::Literal(_)));
