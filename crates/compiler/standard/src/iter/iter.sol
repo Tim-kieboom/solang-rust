@@ -9,6 +9,10 @@ pub trait IntoIterator<T> {
     intoIter(this) impl Iterator<Item = T> where This: Sized
 }
 
+pub trait Cap {
+    cap(&this) uint
+}
+
 pub trait Len {
     len(&this) uint
     isEmpty(&this) bool => this.len() == 0

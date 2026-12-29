@@ -433,6 +433,43 @@
 //     unwinding()
 // }
 
+struct Info&(country &str, isMale bool)::{
+    impl Debug debug(&this, f &mut Formatter&) Res<none, FmtError> {
+        f.write("Info(country: ")?
+        f.write(this.country)?
+        f.write(", isMale: ")?
+        this.isMale.debug(f)?
+        f.write(")")?
+        Ok(())
+    }
+    
+    impl Display fmt(&this, f &mut Formatter&) Res<none, FmtError> {
+        f.write("country: ")?
+        f.write(this.country)?
+        f.write(", gender: ")?
+        gender := if this.isMale {
+            "male"
+        } else {
+            "other"
+        }
+        f.write(gender)?
+        Ok(())
+    }
+}
+
 pub main() {
+    // mut builder := StringBuilder.()
+    // mut fmt := extern.std.fmt.Formatter.make(&mut builder)
+    // "tim".debug(&mut fmt).Err{panic("err")}
+    // println(str.(builder))
+    len := sizeOf<int>()
+    println(f"sizeOf<int> = {len}")
+    
+    msg ?int := Some(256)
+    msg->Some{u8.lossy}.Some{println}
     println("hello world")
+    name := "tim"
+    age := 23
+    info := Info(country: "netherlands", isMale: true)
+    println(f"hello: {name}, age: {age}\n{info}\n{info:?}")
 }

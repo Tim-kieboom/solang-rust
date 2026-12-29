@@ -3,6 +3,8 @@
 
 int::{
     pub abs(this) int => if this < 0 { -this } else { this }
+    /// `abs` without the overflow of the smallest number, which has no positive one of its own type.
+    pub unsignedAbs(this) uint => if this < 0 { uint.lossy(-(this + 1)) + 1 } else { uint.lossy(this) }
     pub min(this, other int) int => if other < this { other } else { this }
     pub max(this, other int) int => if other > this { other } else { this }
 
@@ -30,6 +32,7 @@ int::{
 
 i8::{
     pub abs(this) i8 => if this < 0 { -this } else { this }
+    pub unsignedAbs(this) u8 => if this < 0 { u8.lossy(-(this + 1)) + 1 } else { u8.lossy(this) }
     pub min(this, other i8) i8 => if other < this { other } else { this }
     pub max(this, other i8) i8 => if other > this { other } else { this }
 
@@ -44,6 +47,7 @@ i8::{
 
 i16::{
     pub abs(this) i16 => if this < 0 { -this } else { this }
+    pub unsignedAbs(this) u16 => if this < 0 { u16.lossy(-(this + 1)) + 1 } else { u16.lossy(this) }
     pub min(this, other i16) i16 => if other < this { other } else { this }
     pub max(this, other i16) i16 => if other > this { other } else { this }
 
@@ -58,6 +62,7 @@ i16::{
 
 i32::{
     pub abs(this) i32 => if this < 0 { -this } else { this }
+    pub unsignedAbs(this) u32 => if this < 0 { u32.lossy(-(this + 1)) + 1 } else { u32.lossy(this) }
     pub min(this, other i32) i32 => if other < this { other } else { this }
     pub max(this, other i32) i32 => if other > this { other } else { this }
 
@@ -72,6 +77,7 @@ i32::{
 
 i64::{
     pub abs(this) i64 => if this < 0 { -this } else { this }
+    pub unsignedAbs(this) u64 => if this < 0 { u64.lossy(-(this + 1)) + 1 } else { u64.lossy(this) }
     pub min(this, other i64) i64 => if other < this { other } else { this }
     pub max(this, other i64) i64 => if other > this { other } else { this }
 
@@ -86,6 +92,7 @@ i64::{
 
 i128::{
     pub abs(this) i128 => if this < 0 { -this } else { this }
+    pub unsignedAbs(this) u128 => if this < 0 { u128.lossy(-(this + 1)) + 1 } else { u128.lossy(this) }
     pub min(this, other i128) i128 => if other < this { other } else { this }
     pub max(this, other i128) i128 => if other > this { other } else { this }
 

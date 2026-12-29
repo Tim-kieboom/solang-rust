@@ -1113,3 +1113,11 @@ fn an_enum_has_a_debug() {
         "Plus\nNumber(7)\nSpan(start: 1, end: 2)\nText(\"a\", Some(B))\n",
     );
 }
+
+#[test]
+fn a_number_is_printed_with_its_first_digit_first() {
+    prints(
+        "pub main() {\n    println(1234567890)\n    println(-1234)\n    println(0)\n    println(i8.MIN)\n    println(i128.MIN)\n    smallest := i8.MIN\n    println(smallest.unsignedAbs())\n    five := -5\n    println(five.unsignedAbs())\n}",
+        "1234567890\n-1234\n0\n-128\n-170141183460469231731687303715884105728\n128\n5\n",
+    );
+}

@@ -14,10 +14,10 @@ extern "C" (
 
 /// The bytes a value of `T` takes (GRAMMAR 5.31). Built into the compiler.
 #[lang(sizeOf)]
-pub sizeOf<T>() uint => todo()
+pub sizeOf<T>() uint => unreachable()
 
 /// Puts a value on the heap (GRAMMAR 5.32).
-pub new<T>(value T) *T => todo()
+pub new<T>(value T) *T => todo("new not yet impl")
 
 /// Takes `value` and ends its life early: it is dropped here.
 pub drop<T>(value T) {}

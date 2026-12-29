@@ -4,7 +4,7 @@
 import crate.ffi.{CInt, CSize, CSSize}
 import crate.mem.sizeOf
 import crate.ptr.{Ptr, PtrMut}
-import crate.fmt.{Display, FmtError, Sink}
+import crate.fmt.{Display, FmtError, Sink, FmtRes}
 
 /// POSIX `write`. GRAMMAR 5.21 would have it `unsafe`, for its raw pointer; `unsafe` calls are not typed yet.
 extern "C" (
@@ -58,26 +58,48 @@ struct Quarter(a u128, b u128, c u128, d u128)::{
 struct Console(file CInt, room Room, used uint)::{
     make(file CInt) This => This(file:, room: Room.make(), used: 0)
 
-    impl Sink write(&mut this, text &str) Res<none, FmtError> {
-        start := Ptr<u8>.(text)
-        length := [..]u8.(text).len()
-        if length > sizeOf<Room>() - this.used {
-            this.flush()?
+    impl Sink {
+        writeChar(&mut this, ch char) FmtRes {
+            if 1 > this.usedSize() {
+                this.flush()?
+            }
+            
+            into := PtrMut.from(&mut this.room).cast<u8>().add(this.used)
+            unsafe {
+                into.write(u8.lossy(u32.(ch)))
+            }
+            this.used += 1
+            
+            Ok(())
         }
-        if length > sizeOf<Room>() {
-            return writeAll(this.file, start, length)
+        
+        write(&mut this, text &str) FmtRes {
+            
+            start := Ptr<u8>.(text)
+            length := [..]u8.(text).len()
+            if length > this.usedSize() {
+                this.flush()?
+            }
+            
+            if length > sizeOf<Room>() {
+                return writeAll(this.file, start, length)
+            }
+            
+            into := PtrMut.from(&mut this.room).cast<u8>().add(this.used)
+            mut index := 0uint
+            for index < length {
+                unsafe { into.add(index).write(start.add(index).read()) }
+                index += 1
+            }
+            
+            this.used += length
+            Ok(())
         }
-        into := PtrMut.from(&mut this.room).cast<u8>().add(this.used)
-        mut index := 0uint
-        for index < length {
-            unsafe { into.add(index).write(start.add(index).read()) }
-            index += 1
-        }
-        this.used += length
-        return .Ok
     }
+    
+    usedSize(&this) uint => sizeOf<Room>() - this.used
 
-    flush(&mut this) Res<none, FmtError> {
+    flush(&mut this) FmtRes {
         length := this.used
         this.used = 0
         writeAll(this.file, Ptr.from(&this.room).cast<u8>(), length)

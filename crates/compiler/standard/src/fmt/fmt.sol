@@ -4,33 +4,40 @@ import crate.panic.panic
 
 /// A formatting write failed and the `fmt` has to stop. It carries nothing: the sink keeps what went wrong.
 pub type FmtError := distinct none
-FmtError::{
-    pub This.() => This.(())
-}
+pub FmtError::This.() => This.(())
+
+pub type FmtRes := Res<none, FmtError>
 
 /// Where formatted text goes: a string, a file, the console.
 pub trait Sink {
-    write(&mut this, text &str) Res<none, FmtError>
+    write(&mut this, text &str) FmtRes
+    writeChar(&mut this, ch char) FmtRes
 }
 
 /// A string is a sink that does not fail.
 StringBuilder::impl Sink {
-    write(&mut this, text &str) Res<none, FmtError> {
+    write(&mut this, text &str) FmtRes {
         this.pushStr(text)
-        return Ok(())
+        Ok(())
+    }
+    
+    writeChar(&mut this, ch char) FmtRes {
+        this.push(ch)
+        Ok(())
     }
 }
 
 /// What `Display` and `Debug` write into, whatever the sink is.
 pub struct Formatter&(sink &mut dyn Sink)::{
     /// The formatter that writes into `sink`, for the printing functions of `std`.
-    pub(crate) make(sink &mut dyn Sink) This => This(sink:)
+    pub make(sink &mut dyn Sink) This => This(sink:)
     
-    pub write(&mut this, text &str) Res<none, FmtError> => this.sink.write(text)
+    pub write(&mut this, text &str) FmtRes => this.sink.write(text)
+    pub writeChar(&mut this, ch char) FmtRes => this.sink.writeChar(ch)
 
     /// Writes `text` with the width and alignment of the format spec. For a type with a `fmt` of its own the
     /// value is rendered into a temporary string first, then padded.
-    pub pad(&mut this, text &str) Res<none, FmtError> => todo()
+    pub pad(&mut this, text &str) FmtRes => todo()
 }
 
 // What an f-string is built with. The compiler calls these, which `#[lang(..)]` marks.
@@ -53,15 +60,13 @@ pub(crate) formatDisplay<T: Display + ?Sized>(out &mut StringBuilder, value &T) 
 #[lang(formatDebug)]
 pub(crate) formatDebug<T: Debug + ?Sized>(out &mut StringBuilder, value &T) {
     mut formatter := Formatter.make(out)
-    match value.debug(&mut formatter) {
-        .Ok(_) => (),
-        .Err(_) => panic("a `Debug` returned an error"),
-    }
+    value.debug(&mut formatter)
+        .Err{panic("a `Debug` returned an error")}
 }
 
 /// What the compiler writes the generated `debug` of an enum with.
 #[lang(writeText)]
-pub(crate) writeText(f &mut Formatter&, text &str) Res<none, FmtError> => f.write(text)
+pub(crate) writeText(f &mut Formatter&, text &str) FmtRes => f.write(text)
 
 #[lang(formatDone)]
 pub(crate) formatDone(out StringBuilder) str => str.(out)
@@ -70,11 +75,11 @@ pub(crate) formatDone(out StringBuilder) str => str.(out)
 #[implicit]
 pub trait Debug {
     /// Not `fmt`: `x.fmt(f)` is always the one of `Display`.
-    debug(&this, f &mut Formatter&) Res<none, FmtError> {
+    debug(&this, f &mut Formatter&) FmtRes {
         const match This.type {
             .Struct(info) => {
                 f.write(This.type.name())?
-                f.write("(")?
+                f.writeChar('(')?
                 mut first := true
                 const for field in info.fields() {
                     if !first { f.write(", ")? }
@@ -83,7 +88,7 @@ pub trait Debug {
                     f.write(": ")?
                     get(this, field).debug(f)?
                 }
-                return f.write(")")
+                return f.writeChar(')')
             },
             // the compiler writes it: reflection does not reach a payload
             .Enum(_) => unreachable(),
@@ -94,16 +99,14 @@ pub trait Debug {
 
 #[lang(Display)]
 pub trait Display {
-    fmt(&this, f &mut Formatter&) Res<none, FmtError>
+    fmt(&this, f &mut Formatter&) FmtRes
 
     /// Panics when `fmt` fails: a string does not.
     toString(&this) str => {
         mut builder := StringBuilder.()
         mut formatter := Formatter(sink: &mut builder)
-        match this.fmt(&mut formatter) {
-            .Ok(_) => (),
-            .Err(_) => panic("a `Display` returned an error"),
-        }
+        this.fmt(&mut formatter)
+            .Err{panic("a `Display` returned an error")}
         str.(builder)
     }
 }

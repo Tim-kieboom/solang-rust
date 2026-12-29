@@ -1,19 +1,21 @@
 import (
         crate.ffi.CSize
-        crate.mem.{realloc, free, abort, drop, forget, sizeOf}
         crate.ptr.PtrMut
-        crate.iter.Len
         crate.io.eprintln
         crate.panic.panic
+        crate.iter.{Len, Cap}
+        crate.mem.{realloc, free, abort, drop, forget, sizeOf}
 )
 
 /// `[dyn]T` (GRAMMAR 3.3): the compiler names this struct where the array is written.
 #[lang(DynArray)]
-pub struct DynArray<T>(data PtrMut<T>, capacity uint, length uint)
-
-DynArray<T>::{
+pub struct DynArray<T>(data PtrMut<T>, capacity uint, length uint)::{
+    
     /// `[dyn]T.()`.
     pub const This.() => This(data: PtrMut<T>.(0uint), capacity: 0, length: 0)
+    
+    impl const Len len(&this) uint => this.length
+    impl const Cap cap(&this) uint => this.capacity
 
     pub push(&mut this, value T) {
         if this.length == this.capacity {
@@ -63,8 +65,6 @@ DynArray<T>::{
         this.data = memory.cast<T>()
         this.capacity = capacity
     }
-
-    impl const Len len(&this) uint => this.length
 
     /// The elements go in index order (GRAMMAR 5.16), then the memory they were in.
     impl Drop drop(&mut this) {

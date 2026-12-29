@@ -174,24 +174,6 @@ char::{
     }
 }
 
-// what has no parts, or compares whole
-int::impl(Clone, Eq, Hash) {}
-i8::impl(Clone, Eq, Hash) {}
-i16::impl(Clone, Eq, Hash) {}
-i32::impl(Clone, Eq, Hash) {}
-i64::impl(Clone, Eq, Hash) {}
-i128::impl(Clone, Eq, Hash) {}
-uint::impl(Clone, Eq, Hash) {}
-u8::impl(Clone, Eq, Hash) {}
-u16::impl(Clone, Eq, Hash) {}
-u32::impl(Clone, Eq, Hash) {}
-u64::impl(Clone, Eq, Hash) {}
-u128::impl(Clone, Eq, Hash) {}
-bool::impl(Clone, Eq, Hash) {}
-char::impl(Clone, Eq, Hash) {}
-f32::impl Clone {}
-f64::impl Clone {}
-
 str::{
     impl PartialEq {
         eq(&this, other &str) bool {
@@ -242,4 +224,22 @@ Option<T>::impl PartialEq where T: PartialEq {
         },
     }
 }
+
+// what has no parts, or compares whole
 Option<T>::impl Eq where T: Eq {}
+int::impl(Clone, Eq, Hash) {}
+i8::impl(Clone, Eq, Hash) {}
+i16::impl(Clone, Eq, Hash) {}
+i32::impl(Clone, Eq, Hash) {}
+i64::impl(Clone, Eq, Hash) {}
+i128::impl(Clone, Eq, Hash) {}
+uint::impl(Clone, Eq, Hash) {}
+u8::impl(Clone, Eq, Hash) {}
+u16::impl(Clone, Eq, Hash) {}
+u32::impl(Clone, Eq, Hash) {}
+u64::impl(Clone, Eq, Hash) {}
+u128::impl(Clone, Eq, Hash) {}
+bool::impl(Clone, Eq, Hash) {}
+char::impl(Clone, Eq, Hash) {}
+f32::impl Clone {}
+f64::impl Clone {}
