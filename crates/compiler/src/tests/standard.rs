@@ -474,3 +474,22 @@ fn a_method_with_the_name_of_one_of_a_std_impl_shadows_it() {
     );
     assert_eq!(names("int::other(&this) bool => true"), [""; 0]);
 }
+
+/// An error in a line that does not parse takes the other faults of its item with it, after they were counted.
+#[test]
+fn a_std_with_a_line_that_does_not_parse_is_reported_and_not_a_panic() {
+    let mut file_system = crate::MemoryFileSystem::new();
+    file_system.file(
+        "std/src/lib.sol",
+        "f() {\n    a := nope\n    b := alsoNope\n    c := )\n}",
+    );
+    let mut compiler = Compiler::new(Mode::Normal);
+    compiler
+        .compile_in(
+            crate::standard::STANDARD_NAME,
+            std::path::Path::new("std"),
+            &file_system,
+        )
+        .expect("compiles");
+    assert!(compiler.error_count() > 0);
+}

@@ -449,7 +449,6 @@ impl Compiler {
         }
         // a `main` that a fault kept from being read is not missed as well
         let readable = self.error_count() == before;
-        let reported = self.error_count();
         let thir = self.type_check_and_expand(krate, &parsed, &hir, &attached);
         // what a line that does not parse would have declared is not missed after it
         let items = per_body::Items::of(&hir);
@@ -465,7 +464,7 @@ impl Compiler {
         let mir = self.build_mir(name, &thir, &items, first);
         let layouts = self.lay_out(&thir, &mir);
         if name == standard::STANDARD_NAME {
-            self.hide_what_is_not_built(reported);
+            self.hide_what_is_not_built(first);
         }
         let heads = self
             .ast_context
@@ -564,8 +563,9 @@ impl Compiler {
         self.faults.extend(faults);
     }
 
-    /// Drops the `NotYetSupported` faults from `start` on: `std` is written ahead of the compiler, and what it
-    /// cannot do with it yet is no fault of the crate that is compiled. Every other fault stays.
+    /// Drops the `NotYetSupported` type faults from `start` on, which is a place in the list of faults:
+    /// `std` is written ahead of the compiler, and what it cannot do with it yet is no fault of the crate that is
+    /// compiled. Every other fault stays.
     fn hide_what_is_not_built(&mut self, start: usize) {
         let new = self.faults.split_off(start);
         self.faults
