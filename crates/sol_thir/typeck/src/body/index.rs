@@ -113,7 +113,7 @@ where
             Of::Array(base) => {
                 let name = if changed { "indexMut" } else { "index" };
                 let Some(method) = self.array_method(base, name) else {
-                    self.unsupported("indexing this type", span);
+                    self.unsupported("indexing anything but a `[dyn]T` or a slice", span);
                     return None;
                 };
                 self.call_method(
