@@ -192,3 +192,17 @@ fn an_alias_in_a_signature_is_read_as_what_it_names() {
         "type Shared := &int\nfirst(n &int) Shared => n\nf() {\n    mut x := 1\n    a := first(&x)\n    x = 2\n    println(*a)\n}",
     );
 }
+
+#[test]
+fn a_borrow_stored_in_a_loop_is_still_one_after_it() {
+    for (held, borrow) in [("&int", "&xs[0]"), ("&mut int", "&mut xs[0]")] {
+        let source = format!(
+            "f(n int) {{\n    mut xs := [dyn]int.()\n    mut kept := [dyn]{held}.()\n    mut i := 0\n    for i < n {{\n        kept.push({borrow})\n        i += 1\n    }}\n    xs.push(1)\n    println(kept.len())\n}}"
+        );
+        assert_eq!(
+            super::fault_explain::names_of(&source),
+            ["BorrowConflict"],
+            "{source}"
+        );
+    }
+}

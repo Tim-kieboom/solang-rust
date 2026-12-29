@@ -244,6 +244,21 @@ impl Walk<'_> {
         })
     }
 
+    /// The locals that a write through `reference` can put a borrow into. A reference also holds what the
+    /// values it refers to borrow, which is no place to write to: only what it borrows mutably is, and only
+    /// what can hold a reference. A local that came to hold a borrow of itself would not count it against
+    /// itself, and the borrow would be lost.
+    fn written_through(&self, reference: usize) -> Vec<usize> {
+        self.held(reference)
+            .into_iter()
+            .map(|loan| &self.loans[loan])
+            .filter(|loan| loan.mutable.is_mut())
+            .map(|loan| loan.path.local)
+            // what stands behind a parameter is no local, and takes anything
+            .filter(|&local| self.type_of(local).is_none() || self.can_borrow(local))
+            .collect()
+    }
+
     /// What a local of type `&mut` refers to, when `operand` is a copy of one: copying it lends it.
     fn lent(&self, operand: &Operand) -> Option<Place> {
         let Operand::Copy(place) = operand else {
@@ -1099,8 +1114,7 @@ impl Walk<'_> {
                     .flat_map(|(_, argument)| self.borrowed_by(argument))
                     .collect(),
             };
-            for loan in self.held(place.local.index()) {
-                let target = self.loans[loan].path.local;
+            for target in self.written_through(place.local.index()) {
                 self.holds.entry(target).or_default().extend(&others);
             }
         }
@@ -1126,8 +1140,7 @@ impl Walk<'_> {
             return;
         }
         if path.through_reference() {
-            for loan in self.held(local) {
-                let target = self.loans[loan].path.local;
+            for target in self.written_through(local) {
                 self.holds.entry(target).or_default().extend(&loans);
             }
         }
