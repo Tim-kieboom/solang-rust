@@ -140,3 +140,15 @@ fn a_name_used_as_a_namespace_has_no_marker() {
     ok("f(x Token) { y := Token&.(x) }");
     ok("f(flags Mode) { both := flags & .Read }");
 }
+
+#[test]
+fn a_method_block_bounds_what_its_head_declares() {
+    assert_eq!(
+        ok("Map<K, V>::where K: PartialEq {\n    len(&this) uint => 0\n}"),
+        "Map<K, V>::where K: PartialEq len(&this) uint {\n    0\n}"
+    );
+    assert_fault(
+        "Map<K, V>::where T: PartialEq {}",
+        FaultTag::UnknownGenericParameter,
+    );
+}

@@ -116,6 +116,8 @@ pub struct InnerFunctionSignature {
     pub return_type: TypeNode,
     /// `where This: Sized`: the bounds a method puts on the type it is of
     pub this_bounds: Arr<TypeNode>,
+    /// `Map<K, V>::where K: PartialEq {`: the bounds of the block on what its head declares
+    pub head_bounds: Arr<GenericType>,
     /// `requires` / `ensures` clauses in front of the body (GRAMMAR 10.2, a proposal)
     pub contracts: Arr<Contract>,
     pub visibility: Visibility,

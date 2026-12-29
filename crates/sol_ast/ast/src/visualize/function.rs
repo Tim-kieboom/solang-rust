@@ -125,6 +125,13 @@ impl<'a> Visualizer<'a> {
                 if with_receiver {
                     self.ty(ty);
                     self.write("::");
+                    for (index, parameter) in signature.head_bounds.iter().enumerate() {
+                        self.write(if index == 0 { "where " } else { ", " });
+                        parameter.visualize(self);
+                    }
+                    if !signature.head_bounds.is_empty() {
+                        self.write(" ");
+                    }
                 }
                 this = flags.clone();
             }

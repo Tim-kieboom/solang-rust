@@ -151,7 +151,7 @@ fn associated_type<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
 }
 
 /// The parameters that a head such as `Map<K, V>` declares, without bounds.
-fn head_parameters(head: &TypeNode) -> Vec<GenericType> {
+pub(crate) fn head_parameters(head: &TypeNode) -> Vec<GenericType> {
     // `Map<K, V>.Entry`: the parameters are the owner's
     if let TypeNodeKind::Member { owner, .. } = &head.kind {
         return head_parameters(owner);

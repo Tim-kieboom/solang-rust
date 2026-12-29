@@ -140,7 +140,10 @@ fn name_start(cursor: &mut FaultCursor, i: usize) -> StatementStart {
 /// After `type ::`: a method, a method block or a cast definition. `i` is the token after `::`.
 fn method_kind(cursor: &mut FaultCursor, i: usize) -> StatementStart {
     if is_symbol(cursor, i, Symbol::CurlyOpen)
-        || matches!(cursor.nth(i).kind, TokenKind::Keyword(Keyword::Impl))
+        || matches!(
+            cursor.nth(i).kind,
+            TokenKind::Keyword(Keyword::Impl | Keyword::Where)
+        )
     {
         return StatementStart::MethodBlock;
     }

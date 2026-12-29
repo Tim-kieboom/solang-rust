@@ -208,6 +208,10 @@ impl<'source, 'sinks> StatementHost<'source, 'sinks> for FileParser<'source, 'si
         self.functions.force_get(id).clone()
     }
 
+    fn bound_head(&mut self, id: StatementId, bounds: &[ast::GenericType]) {
+        crate::bound_head_of(self.statements, self.functions, id, bounds)
+    }
+
     fn add_attributes(&mut self, id: StatementId, attributes: Vec<ast::Attribute>) -> bool {
         crate::add_attributes_to(self.statements, self.functions, id, attributes)
     }

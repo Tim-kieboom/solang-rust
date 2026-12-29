@@ -1,6 +1,6 @@
 use ast::{
-    Attribute, BodyId, ExpressionId, ExpressionKind, Function, FunctionId, Statement, StatementId,
-    StatementKind,
+    Attribute, BodyId, ExpressionId, ExpressionKind, Function, FunctionId, GenericType, Statement,
+    StatementId, StatementKind,
 };
 use std::sync::Arc;
 use tokenizer::token::{TokenKind, keyword::Keyword, symbol::Symbol};
@@ -27,6 +27,9 @@ pub(crate) trait StatementHost<'source, 'sinks>: ExpressionHost<'source, 'sinks>
     /// Puts `attributes` in front of the attributes the node of `id` already has. Returns `false`, and keeps
     /// nothing, for a statement that cannot carry attributes (an expression, an assignment, a `return`).
     fn add_attributes(&mut self, id: StatementId, attributes: Vec<Attribute>) -> bool;
+
+    /// Gives the method or impl of `id` the bounds of the block it is in, on what the head declares.
+    fn bound_head(&mut self, id: StatementId, bounds: &[GenericType]);
 
     /// A copy of a statement and of a function, to look at what an item in a body was written with.
     fn statement_of(&mut self, id: StatementId) -> Statement;
@@ -69,6 +72,40 @@ pub(crate) fn add_attributes_to(
     }
 
     true
+}
+
+/// The shared body of [`StatementHost::bound_head`], for the hosts that own the two arenas.
+pub(crate) fn bound_head_of(
+    statements: &mut IdArena<StatementId, Statement>,
+    functions: &mut IdArena<FunctionId, Function>,
+    id: StatementId,
+    bounds: &[GenericType],
+) {
+    match &mut statements.force_get_mut(id).kind {
+        StatementKind::Impl(declaration) => {
+            // the impl may bound some of them itself
+            let mut all: Vec<GenericType> = declaration.head_bounds.to_vec();
+            for bound in bounds {
+                match all
+                    .iter_mut()
+                    .find(|it| it.name.as_str() == bound.name.as_str())
+                {
+                    Some(own) => {
+                        let mut merged = own.bounds.to_vec();
+                        merged.extend(bound.bounds.iter().cloned());
+                        own.bounds = Arr::from_vec(merged);
+                    }
+                    None => all.push(bound.clone()),
+                }
+            }
+            declaration.head_bounds = Arr::from_vec(all);
+        }
+        StatementKind::Function(function) => {
+            let function = functions.force_get_mut(*function);
+            Arc::make_mut(&mut function.signature).head_bounds = Arr::from_vec(bounds.to_vec());
+        }
+        _ => {}
+    }
 }
 
 /// A statement ends at `;`, at the `}` of the enclosing block, at the end of the file, or in front of a token

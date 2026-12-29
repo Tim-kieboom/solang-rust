@@ -90,8 +90,8 @@ fn single_impl<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     Ok(())
 }
 
-/// `{ members }` of a method block, at the `{`; every member is a method of `receiver`. Also the tail of a
-/// `struct`, `union` or `enum` (`)::{ ... }`).
+/// `[where_clause] { members }` of a method block, after the `::`; every member is a method of `receiver`.
+/// Also the tail of a `struct`, `union` or `enum` (`)::{ ... }`).
 pub(crate) fn method_block_body<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     parser: &mut P,
     receiver: &TypeNode,
@@ -101,6 +101,15 @@ pub(crate) fn method_block_body<'source, 'sinks, P: StatementHost<'source, 'sink
     if parser.cursor().at(&TokenKind::Keyword(Keyword::Impl)) {
         return single_impl(parser, receiver, statements);
     }
+
+    let mut head_bounds = Vec::new();
+    if parser.cursor().at(&TokenKind::Keyword(Keyword::Where)) {
+        head_bounds = crate::item::implementation::head_parameters(receiver);
+        // what lifetimes outlive is for the borrow checker, which does not read it of a block yet
+        where_clause(parser, &mut head_bounds, None)?;
+        head_bounds.retain(|it| !it.bounds.is_empty() || !it.lifetime_bounds.is_empty());
+    }
+    let first = statements.len();
 
     expect_symbol(parser.cursor(), Symbol::CurlyOpen)?;
 
@@ -120,8 +129,14 @@ pub(crate) fn method_block_body<'source, 'sinks, P: StatementHost<'source, 'sink
     }
 
     expect_symbol(parser.cursor(), Symbol::CurlyClose)?;
+    if !head_bounds.is_empty() {
+        for &member in &statements[first..] {
+            parser.bound_head(member, &head_bounds);
+        }
+    }
     Ok(())
 }
+
 /// `[vis] [mod] Type :: This . ( [name type] ) body`: a cast definition at the top level of a file.
 pub(crate) fn cast_definition<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     parser: &mut P,
@@ -183,6 +198,7 @@ pub(crate) fn signature_rest<'source, 'sinks, P: StatementHost<'source, 'sinks>>
         parameters: Arr::from_vec(parameters),
         return_type,
         this_bounds: Arr::from_vec(this_bounds),
+        head_bounds: Arr::new(),
         contracts: Arr::from_vec(contracts),
         visibility,
     })
@@ -692,6 +708,7 @@ pub(crate) fn associated_constant<'source, 'sinks, P: StatementHost<'source, 'si
         parameters: Arr::new(),
         return_type,
         this_bounds: Arr::new(),
+        head_bounds: Arr::new(),
         contracts: Arr::new(),
         visibility: Visibility::default(),
     };
@@ -799,6 +816,7 @@ fn cast_rest<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
         parameters: Arr::from_vec(parameters),
         return_type: receiver,
         this_bounds: Arr::new(),
+        head_bounds: Arr::new(),
         contracts: Arr::new(),
         visibility,
     };
