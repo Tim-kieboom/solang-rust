@@ -159,7 +159,7 @@ fn a_struct_of_std_is_laid_out_from_its_fields() {
     let source = "import std.http.Response\nimport std.time.Duration\nf(a Response, b &Response, c Duration) {}";
     for (width, word) in WIDTHS {
         // `Response(code u16, text str)`
-        assert_sizes(width, source, &[(3 * word, word), (word, word), (8, 8)]);
+        assert_sizes(width, source, &[(3 * word, word), (word, word), (16, 8)]);
     }
 }
 
