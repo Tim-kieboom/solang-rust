@@ -537,7 +537,7 @@ a constant like `const X T := expr` (2.5, 5.19): inlined at each use, or one val
 |---|---|
 | `T.(e)`, `T.(&e)` | the value of `e`'s variant as a total cast (2.4): `u8.(Color.Blue)` is `4`, `<&str>.(&event)` is `"key"` (a `&'static str`). From `&e` it does not consume `e`. Only with `as T`. |
 | `Enum.tryFrom(x)` | the variant whose value is `x`, as `?Enum`; only with `as T` and when **no** variant has a payload (`TryFromPayloadEnum` otherwise: use `Tag<Enum>.tryFrom(x)`). For `as &str` the parameter is a `&str` of any lifetime. |
-| `Enum.VARIANTS` | constant `[..]Enum` of every variant in declaration order; only when no variant has a payload |
+| `Enum.VARIANTS` | constant `&'static [..]Enum` of every variant in declaration order (a loop over it gives `&Enum`); only when no variant has a payload |
 | `Tag<Enum>` | the tag type of the enum (below) |
 
 **Tags.** `Tag<E>` is a prelude type that the compiler makes for every enum `E`: the variant without its payload. It is `AutoCopy`, `Eq`, `Hash`, `Ord` (declaration order) and `Debug` (prints the variant name), and has
@@ -1253,6 +1253,7 @@ literal     = INT | FLOAT | CHAR | STRING | BYTES | 'true' | 'false' | FSTRING |
 and `type` is empty (`Display`), `?` (`Debug`), `#?` (pretty `Debug`), `x` `X` `o` `b` (`LowerHex` `UpperHex` `Octal` `Binary`), or `e` `E` (`LowerExp` `UpperExp`). A spec the type does not support is `UnsupportedFormat`.
 `Display` has the method `fmt(&this, f &mut Formatter&) Res<none, FmtError>` and `Debug` has `debug` with the same signature: both traits are always in scope, so one name would make every `x.fmt(f)` an `AmbiguousMethod`.
 `&T` and `&mut T` have the `Display` and the `Debug` of `T`, and no other trait of it. `fstr".."` is a `FmtArgs&`, a type of `std.fmt` that is `Display`: a local, a parameter or a field may hold it, for as long as what it borrows lives.
+The `Debug` of text is a literal that sol reads back (5.24): a `str` between `"`, a `char` between `'`. Escaped are `\`, that quote, `\n`, `\r`, `\t`, `\0`, and as `\u{..}` the other control characters and the bidirectional ones of the lint `BidiControl` (1.3). Everything else is written as it is, `é` and emoji too.
 A type of your own that implements `Sink` is written into through `mut f := Formatter.(&mut sink)` and `x.fmt(&mut f)?`, or with the provided method `sink.writeFmt(fstr"{x}")?`.
 `FmtError` only means "stop"; the sink that `f` writes into keeps its own error. The parsed spec reaches the trait as `f.spec()`, a `FormatSpec(fill char, align Align, sign bool, alternate bool, zeroPad bool, width ?uint, precision ?uint)`; `f.pad(text &str)` and `f.padNumber(text &str)` apply width, fill, align and precision for implementors.
 
@@ -2011,6 +2012,7 @@ Which method an operator calls is written in the prelude itself, with `#[operato
 - **Operands.** On primitives both operands must have the same type: `int + i64` is `MismatchedOperands`, there is no implicit widening. Operands may be `&` of the primitive (O47). An integer literal takes its type from the context and defaults to `int`, a float literal to `f64`.
 - **Numeric casts.** `T.(x)` between numeric primitives is the lossless widening cast only (`i64.(n)` from `i32`, `f64.(n)` from `f32`/`i32`), at every strictness level (O162); any other, such as a narrowing or float-to-int `T.(x)`, is `LossyCast`.
   `T.tryFrom(x) ?T` is the checked conversion (O44 spelling); `T.lossy(x) T` is the explicit lossy one: integers keep the low bits, float to int saturates and `NaN` becomes `0`, int to float rounds to nearest.
+  `tryFrom` with a float on either side is `Some` only when `T` holds exactly `x`: `u8.tryFrom(1.5)` and `f32.tryFrom(16777217)` are `None`. A `NaN` stays one between the float types and is `None` for an integer.
 - **Growable to fixed.** `[]T.(list)` turns a `[dyn]T` into a `[]T` (Rust's `into_boxed_slice`): it takes the list by value, gives unused capacity back, which may move the elements to a smaller allocation, and copies no element by user code.
 - **Overflow.** `+ - *` and prefix `-` panic on overflow in debug builds and wrap in release builds, like `debugAssert`. `/` and `%` by zero, `MIN / -1`, `MIN % -1` and an integer `**` with a negative exponent always panic (in a constant: `ConstDivideByZero`, `ConstOverflow` for `MIN / -1` and `MIN % -1`, `ConstPanic` for the exponent). A shift by the bit width or more panics in debug builds.
   Integers have `checkedAdd(r) ?T`, `wrappingAdd(r) T`, `saturatingAdd(r) T`, `overflowingAdd(r) Overflowing<T>` and the same for `sub`, `mul`, `neg`, `shl`, `shr`, `pow`.
@@ -2230,7 +2232,7 @@ extern "C" (
   | `CVoid` | `void` behind a pointer | unsized | none | none |
 
   - **Conversions are judged over every target.** `T.(x)` (and the base cast out) is the lossless cast of 5.15 only when it is lossless on **every** target, so `CLong.(n)` of an `i64` is `LossyCast` on every target, not only on Windows:
-    use `CLong.tryFrom(n)` or `CLong.lossy(n)`. Each C type has `tryFrom` and `lossy` to and from every integer primitive, as the primitives have. The same rule decides between two C types (`CLong.(cInt)`) and from a C type to a float (`f64.(cInt)`). The width of `long` and that of a pointer are judged independently, so `int.(cLong)` is `LossyCast`. `#[noBaseCast]` does not apply; these casts are the whole interface.
+    use `CLong.tryFrom(n)` or `CLong.lossy(n)`. Each C type has `tryFrom` and `lossy` to and from every integer and float primitive, as the integer of its size has (`CInt.lossy(2.7)` is `2`, `CInt.tryFrom(2.7)` is `None`). The same rule decides between two C types (`CLong.(cInt)`) and from a C type to a float (`f64.(cInt)`). The width of `long` and that of a pointer are judged independently, so `int.(cLong)` is `LossyCast`. `#[noBaseCast]` does not apply; these casts are the whole interface.
   - **No arithmetic.** A C type has `==`, the comparisons, `Debug` and `Display`, and no other operator (`a + b` on two `CInt` is a missing-impl fault): compute in a sol integer and convert at the call.
     Literals take a C type from the expected type like any integer type (`cAbs(-3)`), with the range check of 5.24 over every target (`LiteralOutOfRange` for `CLong` is the `i32` range).
   - **`CVoid`** is unsized and has no values: it is only written behind `Ptr` / `PtrMut` (`void *` is `PtrMut<CVoid>`, `const void *` is `Ptr<CVoid>`); reading through one is a missing-method fault, `p.cast<T>()` first. A `void` return is no return type.
@@ -3116,10 +3118,11 @@ Early questions (all decided):
 - **O169** *One block for several imports (2.1):* imports of one visibility in a row are the warning `SeparateImports`, once per run, with a safe fix that writes one `import ( .. )`. A comment, an attribute or another item between them ends the run. It is a warning at every strictness level. Rejected: a fault, because separate imports mean the same.
 - **O170** *Style warnings and Rust spellings (4.3, 5.1, 7.1):* `RedundantReturn` for a `return` at the end of a body, except before an inferred variant, which needs it; `LongForm` for `f(name: name)`, `Ok(())` and `f() T => { .. }`. Both have a safe fix and are warnings at every strictness level. `type A = B` and `const N: T = e` are `RustSpelling`. Left to `AGENTS.md` and `sol fmt`: `x = x + 1`, `== true`, `if (c)`, several `T::` blocks of one type.
 - **O171** *Provided impls (2.9, 5.14, 5.15, 5.26):* an `impl` of another trait inside a trait gives it to every type that implements the outer one; it is a supertrait too, and counts as written at the type's impl, for the orphan rule as well. A named impl of the type wins over it, it wins over the implicit one; two sources are `OverlappingImpl`. `TraitCycle`. `overflowingAdd` gives an `Overflowing<T>` instead of `(T, bool)`, which did not say on which side. Rejected: a blanket impl for this, because no type could then write its own; a partial impl that the type finishes.
+- **O172** *Questions found while implementing (2.7, 5.1, 5.15, 5.21):* `E.VARIANTS` and `Tag<E>.VARIANTS` are a `&'static [..]E`; not an `[N]E`, which would be copied and needs a `&` to be passed as a slice. C types convert to and from floats with `tryFrom` and `lossy`. `tryFrom` with a float is `Some` only for an exact value. `Debug` of text escapes control and bidirectional characters, so that output cannot hide or change anything in a terminal; other characters outside ASCII stay readable.
 
 **Open, to discuss later:**
 
-Decided: O1 to O171. The sample crate `testSolang` (a calculator: lexer, Pratt parser, evaluator; never compiled) exercises the core; what it raised is decided in O137 to O139.
+Decided: O1 to O172. The sample crate `testSolang` (a calculator: lexer, Pratt parser, evaluator; never compiled) exercises the core; what it raised is decided in O137 to O139.
 
 - Contracts, laws and property tests (C1 to C16) are a proposal in section 10, not yet decided.
 - Capabilities (K1 to K10: capability values, `holds` on types, grants for the five escape hatches, a sandboxed `build.sol`) are a proposal in section 11, not yet decided.

@@ -88,7 +88,7 @@ Implicit impls (GRAMMAR 5.14) are slice 4, so a type here writes `impl PartialEq
   enum it is, generic ones (`Res<T, E>`) included, and `?`. Needed here because the default bodies of `PartialOrd` are
   `partialCmp(..) is Some(.Less)`, and `fmt` returns `Res`.
   (Built: variants are made by their enum (`Shape.Rect(w: 1, h: 2)`, `Some(1)`), matched and tested with `is`, nested and through
-  references; `?T` is `Option<T>`; `.Some(x)` and `.None` take the enum from the expected type; `?` returns the same-named `#[pass]` variant; layout, MIR and interpreter. Open: `Enum.VARIANTS` (see the design question), `Display` of the other enums, which prints the variant name,
+  references; `?T` is `Option<T>`; `.Some(x)` and `.None` take the enum from the expected type; `?` returns the same-named `#[pass]` variant; layout, MIR and interpreter. Open: `Enum.VARIANTS` (O172), `Display` of the other enums, which prints the variant name,
   `Tag<E>`, a constant expression as a value (only literals so far), enums `as` an integer and `#[repr]`,
   `shared` and view enums, bounds on the parameters of an enum, names bound in an or-pattern, a
   cast of the payload in `?`, an enum as a `const`.)
@@ -234,6 +234,8 @@ neither is `it` in its `else`.
   implements the outer trait, the order of 5.26, the supertrait it implies, the orphan rule at the type's impl, `TraitCycle`. A fault in one
   names both traits. Then `Overflowing<T>` and the `Overflowing`, `Checked`, `Wrapping` and `Saturating` traits of `Add`, `Sub` and `Mul` in
   `std.num`, with an own `Wrapping` impl for each integer. Tests: the `u8` example, and an `i8` that goes below `MIN`.
+- [ ] **O172** (2.7, 5.1, 5.21): `E.VARIANTS` and `Tag<E>.VARIANTS` as a `&'static [..]E` (a test in `enums.rs` expects a fault today); `tryFrom` and
+  `lossy` between floats and C types; `Debug` of `str` and `char` writes the other control characters and the bidirectional ones as `\u{..}`.
 - [ ] **`Number`, `AnyInteger`, `SignedInteger`, `UnsignedInteger` and `Float` in `std.num`**, so that a type like `Vec2<T: Number>` can have
   fields of any number. Ordinary traits, written by hand, that a user's own type (`Fixed`, `Meters`) can implement too. The primitives get them in `num/impls.sol`.
   The contents are a proposal, to be settled when they are built:
@@ -394,15 +396,7 @@ The compiler is to be written again in sol, so it has to run on Windows too.
 ## Design questions found while implementing
 
 Add them here as they come up; each one leaves as an O-decision in GRAMMAR.md (and moves to TODO-DONE.md). The last
-round was decided on 2026-12-28 as O163 to O168; what is below came up after it.
-- **For GRAMMAR 5.15 (decided with the user on 2026-12-28, built):** `T.tryFrom(x)` with a float is `Some` only when `T` holds
-  exactly `x`: `u8.tryFrom(1.5)`, `f32.tryFrom(16777217)` and `f32.tryFrom(0.1)` of an `f64` are `None`. A NaN is one in both float
-  types, so it stays `Some` between them; to an integer it is `None`.
-- May `std.ffi` convert a float to a C type and back with `tryFrom` and `lossy`? GRAMMAR 5.21 names the integers only.
-- `Enum.VARIANTS` is a "constant `[..]Enum`" (2.7), but `[..]T` is only a type behind a pointer (3.3). Is it a
-  `&'static [..]Enum`, a `[N]Enum`, or a place that is used as `&Enum.VARIANTS`?
-- Which characters does the `Debug` of `str` escape? Built: `\"`, `\\`, `\n`, `\r`, `\t` and `\0`; the other control
-  characters are written as they are.
+round was decided on 2026-12-29 as O172.
 
 ## The samples (`testSolang`, for their owner)
 
