@@ -4,6 +4,10 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### The `sol` command, step 1: linking is in `compiler`
+- 2026-12-30 `Compiler::build_executable` writes the object file and links it with `cc`, or what `CC` names, at the
+  optimization asked for; an error names the file or the linker. The tester calls it. This commit.
+
 ### Borrows of what a `*T` points at
 - 2026-12-30 What a `*T` points at is its own (`Projection::Owned` in the MIR), so nothing borrowed from a local box
   outlives it; it was taken for data behind a reference. This commit.

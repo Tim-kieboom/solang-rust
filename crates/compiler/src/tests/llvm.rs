@@ -1010,3 +1010,48 @@ fn a_line_is_one_write_of_the_executable_and_a_short_one_goes_on() {
         assert_eq!(short, "[hell][o wo][rld\n][-123][45\n]");
     }
 }
+
+#[test]
+fn the_executable_of_a_program_is_linked_where_it_is_asked_for() {
+    let (compiler, krate) = compiled("pub main() { println(\"linked\") }");
+    for optimization in [Optimization::None, Optimization::Full] {
+        let directory = directory();
+        let executable = directory.join("program");
+        compiler
+            .build_executable(krate, optimization, &executable)
+            .expect("a `main`")
+            .expect("built");
+        let run = Command::new(&executable).output().expect("it runs");
+        let _ = std::fs::remove_dir_all(&directory);
+        assert_eq!(String::from_utf8_lossy(&run.stdout), "linked\n");
+    }
+}
+
+#[test]
+fn a_linker_that_is_not_there_is_named() {
+    let (compiler, krate) = compiled("pub main() {}");
+    let directory = directory();
+    let result = compiler.build_executable_with(
+        krate,
+        Optimization::None,
+        &directory.join("program"),
+        std::ffi::OsStr::new("no-such-linker"),
+    );
+    let _ = std::fs::remove_dir_all(&directory);
+    let error = result.expect("a `main`").expect_err("not linked");
+    assert!(
+        matches!(error, crate::BuildError::LinkerNotRun { .. }),
+        "{error:?}"
+    );
+}
+
+#[test]
+fn an_object_file_that_cannot_be_written_is_named() {
+    let (compiler, krate) = compiled("pub main() {}");
+    let directory = directory();
+    let executable = directory.join("missing").join("program");
+    let result = compiler.build_executable(krate, Optimization::None, &executable);
+    let _ = std::fs::remove_dir_all(&directory);
+    let error = result.expect("a `main`").expect_err("not written").to_string();
+    assert!(error.contains("missing/program.o"), "{error}");
+}

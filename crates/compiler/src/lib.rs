@@ -9,6 +9,8 @@
 
 mod const_eval;
 mod discover;
+#[cfg(feature = "llvm")]
+mod executable;
 mod explain;
 mod fault;
 mod file_system;
@@ -31,6 +33,8 @@ use ::typeck::{FormatItems, LanguageItems, Program, SliceItems, TypeFaultTag};
 use ast::{AstContext, Crate, CrateId, Visibility};
 pub use const_eval::{ConstFault, ConstFaultKind, ConstFaultTag};
 pub use discover::{Mode, SourceFile};
+#[cfg(feature = "llvm")]
+pub use executable::BuildError;
 pub use explain::{Explanation, explain, explanations};
 pub use fault::{CompileFault, DriverFault, DriverFaultKind, DriverFaultTag, PathError};
 pub use file_system::{DiskFileSystem, Entry, EntryKind, FileSystem, MemoryFileSystem};

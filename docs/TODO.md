@@ -383,8 +383,6 @@ A crate `crates/sol` with the binary `sol`: `new`, `init`, `check`, `build`, `ru
 [PROJECT.md](PROJECT.md) 1 and 2. It needs nothing of the language that is not built, so it can go alongside the slices. One commit per step,
 each test-first; the tests are in `crates/sol/tests/` and start the binary (`env!("CARGO_BIN_EXE_sol")`) in a folder of their own below `CARGO_TARGET_TMPDIR`.
 
-- [ ] **1. Linking moves into `compiler`:** what `crates/tester/src/executable.rs` does (object file, `cc`, `-lm`) becomes one function behind the feature `llvm`, with the
-  optimization as a parameter and `CC` read. The tester calls it and prints what it printed.
 - [ ] **2. The crate:** `clap`, a feature `llvm` that turns on `compiler/llvm`, the exit statuses, and `sol explain`, which moves out of the tester (AGENTS.md names
   `cargo run -- explain` in its commands). Modules: `cli` (the arguments), `manifest`, `project` (finding it, its folders), `report` (faults and colour),
   and one file for each command.
