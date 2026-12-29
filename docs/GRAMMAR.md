@@ -601,6 +601,7 @@ err  Perm::impl BitFlags {}                                  // ManualBitFlags: 
 trait   = [vis] ['unsafe'] 'trait' IDENT [generics_def] [ '&' '[' sep(lifetime_param, ',') ']' ] [ ':' bound ('+' bound)* ] [where_clause] '{' (trait_item terminator*)* '}'
 method_sig_or_default = [modifier] IDENT [generics_def] '(' [self_param ','] params ')' [type] [where_clause] [ body ]     // no body = required method, a body = default method
 trait_item = method_sig_or_default | assoc_const | 'type' IDENT [ ':' bound ('+' bound)* ]      // associated type; no default (`AssocTypeDefault`, 5.18)
+           | impl_def                                                                      // a provided impl of another trait, see below
                                                                                           // used as `This.Output` inside the trait and its impls
 ```
 
@@ -610,6 +611,39 @@ ok   pub trait Ordered: Eq + PartialOrd {}                // trait inheritance, 
 ok   trait Iterator { type Item; next(&mut this) ?This.Item }
 ok   trait Convert<T> where T: Copy { into(this) T }
 ```
+
+**Provided impls.** An `impl` inside a trait gives every type that implements the trait that other trait as well, as a default method gives it a method:
+
+```
+ok   pub trait OverflowingAdd<R = This>: MaxValue + MinValue {
+         overflowingAdd(this, right R) Overflowing<This>          // the one method a type writes
+
+         impl CheckedAdd<R> checkedAdd(this, right R) ?This => this.overflowingAdd(right).ok()
+         impl WrappingAdd<R> wrappingAdd(this, right R) This => this.overflowingAdd(right).Overflow{it}.Underflow{it}
+         impl SaturatingAdd<R> saturatingAdd(this, right R) This => this.overflowingAdd(right).Overflow{This.MAX}.Underflow{This.MIN}
+     }
+
+ok   u8::{
+         impl OverflowingAdd overflowingAdd(this, right u8) Overflowing<u8> {      // also gives `CheckedAdd` and `SaturatingAdd`
+             sum := u16.(this) + u16.(right)                                       // always fits
+             if sum > u16.(u8.MAX) { Overflowing.Overflow(u8.lossy(sum)) } else { Overflowing.Ok(u8.lossy(sum)) }
+         }
+         impl WrappingAdd wrappingAdd(this, right u8) u8 => u8.lossy(u16.(this) + u16.(right))      // its own, without the test: wins
+     }
+
+ok   a := 200u8
+     a.overflowingAdd(100)       // Overflow(44)
+     a.checkedAdd(100)           // None
+     a.wrappingAdd(100)          // 44
+     a.saturatingAdd(100)        // 255
+```
+
+- **It is a supertrait too.** Every type with the outer trait has the provided one, so `T: OverflowingAdd` also gives `T: CheckedAdd`, without listing it after the `:`. Traits that need each other this way or as supertraits are `TraitCycle`.
+- **The type's own impl wins.** Where the type has a named impl of the provided trait, that one is used (the order is in 5.26). Two traits that both provide one trait to a type are
+  `OverlappingImpl`, until the type has a named impl of it.
+- **It counts as written at the impl of the outer trait.** `X::impl OverflowingAdd` must be allowed to write `X::impl CheckedAdd` by the orphan rule (`OrphanMethod`, 2.3), and what the provided trait requires is checked for `X` there.
+  A fault in it names both traits. A provided impl through a blanket impl of the outer trait is a blanket impl itself.
+- **A whole impl only.** It gives everything the other trait requires (`MissingTraitMethod`, `MissingTraitItem`), and may call what the outer trait has. What a type must still write is a method of the outer trait.
 
 ### 2.10 type declaration [core]
 
@@ -1894,7 +1928,7 @@ switch    = '#![' 'implicit' '(' 'none' ')' ']'                                 
    Generic types get the impl conditioned on their arguments (`Wrapper<T>` is `Clone` iff `T` is). Recursive types are checked coinductively (a type is not its own excluded child).
    A fault about a missing trait names the whole chain to the cause: "`App` has no `Debug`: `App.session`, `Session.token`, `Token` has `#[no(Debug)]`".
 3. **Excluding.** `#[no(Clone, Debug)]` on a type removes those traits from it. Because of rule 2 the exclusion spreads to every type that contains it. Excluding a trait the type does not get anyway is fine.
-4. **Overriding.** Any explicit `impl Trait{..}` or `impl(Trait, ..) {}` replaces the implicit one **for the types it names**: `Point::impl Debug{..}` replaces it for `Point`, `Wrapper<int>::impl Clone{..}` for `Wrapper<int>` only, while `Wrapper<str>` keeps its implicit `Clone`. An implicit impl is a fallback for the types no named impl of that trait matches. A **blanket** explicit impl (`<T: Display> T::impl Clone{..}`) never suppresses an implicit impl and loses to it (5.26). The explicit empty `impl Debug{}` is **strict**: if a child lacks `Debug` it is a fault
+4. **Overriding.** Any explicit `impl Trait{..}` or `impl(Trait, ..) {}` replaces the implicit one **for the types it names**: `Point::impl Debug{..}` replaces it for `Point`, `Wrapper<int>::impl Clone{..}` for `Wrapper<int>` only, while `Wrapper<str>` keeps its implicit `Clone`. An implicit impl is a fallback for the types no named or provided (2.9) impl of that trait matches. A **blanket** explicit impl (`<T: Display> T::impl Clone{..}`) never suppresses an implicit impl and loses to it (5.26). The explicit empty `impl Debug{}` is **strict**: if a child lacks `Debug` it is a fault
    (`CannotDerive`), unlike the silent implicit form. On a generic type the bounds are **written, never inferred**, as for an impl with a body: `Pair<T>::impl PartialOrd {}` is `CannotDerive`, because `T` is not known to have `PartialOrd`;
    write `Pair<T: PartialOrd>::impl PartialOrd {}`. The bounds of a head hold for every trait of a stacked form, so traits that need different bounds are separate impls.
 5. **Dependent traits.** `Eq` is implicit for a type only if `PartialEq` is also implicit there (not hand-written); likewise `Hash` needs `Eq`, and `Ord` needs `PartialOrd` and `Eq`. Overriding one of them therefore suppresses
@@ -1979,7 +2013,9 @@ Which method an operator calls is written in the prelude itself, with `#[operato
   `T.tryFrom(x) ?T` is the checked conversion (O44 spelling); `T.lossy(x) T` is the explicit lossy one: integers keep the low bits, float to int saturates and `NaN` becomes `0`, int to float rounds to nearest.
 - **Growable to fixed.** `[]T.(list)` turns a `[dyn]T` into a `[]T` (Rust's `into_boxed_slice`): it takes the list by value, gives unused capacity back, which may move the elements to a smaller allocation, and copies no element by user code.
 - **Overflow.** `+ - *` and prefix `-` panic on overflow in debug builds and wrap in release builds, like `debugAssert`. `/` and `%` by zero, `MIN / -1`, `MIN % -1` and an integer `**` with a negative exponent always panic (in a constant: `ConstDivideByZero`, `ConstOverflow` for `MIN / -1` and `MIN % -1`, `ConstPanic` for the exponent). A shift by the bit width or more panics in debug builds.
-  Integers have `checkedAdd(r) ?T`, `wrappingAdd(r) T`, `saturatingAdd(r) T`, `overflowingAdd(r) (T, bool)` and the same for `sub`, `mul`, `neg`, `shl`, `shr`, `pow`.
+  Integers have `checkedAdd(r) ?T`, `wrappingAdd(r) T`, `saturatingAdd(r) T`, `overflowingAdd(r) Overflowing<T>` and the same for `sub`, `mul`, `neg`, `shl`, `shr`, `pow`.
+  `std.num` has `pub enum Overflowing<T>(Ok(T), Overflow(T), Underflow(T))`: past `MAX` or below `MIN`, with the value that wrapping gives; its `ok()` is a `?T`, `None` for both. For `add`, `sub` and `mul` these are the methods of traits:
+  a type implements `OverflowingAdd` and gets `CheckedAdd`, `WrappingAdd` and `SaturatingAdd` from it (2.9).
 - **User types.** An operator impl is an ordinary trait impl: `Vec2::impl Add { type Output := Vec2; add(this, rhs Vec2) Vec2 => Vec2(x: this.x + rhs.x, y: this.y + rhs.y) }`. Several rhs types are several impls (`impl Add<f64>`).
   Which of the comparison traits a type gets without writing them is 5.14. No operator can be invented: only the tokens of the table exist.
 - **Deref.** `Deref`/`DerefMut` give `*x` and let fields and methods auto-deref through the type (O47), so newtypes and smart pointers (`*T`, `Rc`, `Arc`) work. They never coerce an argument: a `&Wrapper` is not accepted where `&Inner` is expected, write `&*w`.
@@ -2372,7 +2408,7 @@ err  c"a\0b"               // NulInCString
 
 - **Resolution order** for `x.m(..)`: inherent methods first (`::` blocks of the type, 2.3), then trait methods from traits **in scope** (declared in or imported into this package; the implicit traits of 5.14 are always in scope). Receiver types are tried as `T`, `&T`, `&mut T`, then through `Deref` (5.15).
 - **Two traits** in scope with a method of the same name that both apply is `AmbiguousMethod` at the call. Choose with the path form: `Trait.m(x, args)` for a method, `Type.Trait.m(args)` for a function without receiver (`Shape.Default.make()`). An inherent method is called through its type the same way, `Point.read(&p)`, with the receiver written as the method takes it, and is a value without the call (`points.map(Point.read)`). The other way round, a function without receiver called on a value (`p.make()`), is `NotAMethod`. All are ordinary dotted paths: only the checker reads them. Import renames (`import a.Display as ADisplay`) also resolve it.
-- **Coherence.** One implementation of a trait for a type per program: a second, or a blanket implementation that overlaps another, is `OverlappingImpl`, reported at the later one. The orphan rule (2.3) decides who may write an impl; there is no specialization (O59, except for the implicit impls below). Implicit impls (5.14) are not part of that test: for one trait and one type the order is **a named explicit impl, then the implicit impl, then a blanket explicit impl**. A named impl (`Wrapper<int>::impl Clone{..}`) applies to exactly the types it names and wins over the implicit impl there, which still serves the other arguments (`Wrapper<str>`); a blanket impl never suppresses an implicit impl and loses to it, so a library's blanket cannot change a type that derives the trait. This named-over-implicit rule is the only place a narrower impl wins; two overlapping explicit impls stay `OverlappingImpl`.
+- **Coherence.** One implementation of a trait for a type per program: a second, or a blanket implementation that overlaps another, is `OverlappingImpl`, reported at the later one. The orphan rule (2.3) decides who may write an impl; there is no specialization (O59, except for the implicit impls below). Implicit impls (5.14) are not part of that test: for one trait and one type the order is **a named explicit impl, then one provided by another trait (2.9), then the implicit impl, then a blanket explicit impl**. A named impl (`Wrapper<int>::impl Clone{..}`) applies to exactly the types it names and wins over the implicit impl there, which still serves the other arguments (`Wrapper<str>`); a blanket impl never suppresses an implicit impl and loses to it, so a library's blanket cannot change a type that derives the trait. Named over provided and over implicit is the only place a narrower impl wins; two overlapping explicit impls stay `OverlappingImpl`.
 - **Trait method vs field.** A field and a method with the same name on one type is `FieldMethodClash` (`x.len` is the field, `x.len()` would be the method).
 - **The receiver must be known.** The checker goes in source order. `x.m(..)` where the type of `x` is still unresolved is `UntypedReceiver` (type annotations needed); there is no deferred lookup. An unsuffixed numeric literal counts as defaulted at the call (`a := 1` then `a.maximum()` is an `int`). The parameters of a closure take their types from the expected signature of the callee, which is resolved before its arguments are checked.
 
@@ -2748,6 +2784,7 @@ The rules are Rust's: a value has one owner, a borrow ends at its last use (not 
 | `LongForm` | (warning) a long form that has a shorthand: `f(name: name)`, `Ok(())`, `f() T => { .. }` (5.1) |
 | `UnknownItem`, `PrivateItem` | a field or method that does not exist; one that may not be seen from here |
 | `TypeCycle` | an alias that names itself (2.10) |
+| `TraitCycle` | traits that are each other's supertrait, also through a provided impl (2.9) |
 
 ---
 
@@ -3078,10 +3115,11 @@ Early questions (all decided):
 - **O168** *Small rules found while implementing:* an associated type names its lifetime (3.1); `MutBorrowsView` with named lifetimes; or-patterns bind alike (5.6); `DuplicatePackage` for `src/tests` next to `tests/` (2); `import json` (2.1); `1_` is a fault (1); references as parameters of C functions, and casts between C types (5.21); `MultipleMain` is dropped for `DuplicateItem` (5.19); the value-variant faults are at the `?` (5.15).
 - **O169** *One block for several imports (2.1):* imports of one visibility in a row are the warning `SeparateImports`, once per run, with a safe fix that writes one `import ( .. )`. A comment, an attribute or another item between them ends the run. It is a warning at every strictness level. Rejected: a fault, because separate imports mean the same.
 - **O170** *Style warnings and Rust spellings (4.3, 5.1, 7.1):* `RedundantReturn` for a `return` at the end of a body, except before an inferred variant, which needs it; `LongForm` for `f(name: name)`, `Ok(())` and `f() T => { .. }`. Both have a safe fix and are warnings at every strictness level. `type A = B` and `const N: T = e` are `RustSpelling`. Left to `AGENTS.md` and `sol fmt`: `x = x + 1`, `== true`, `if (c)`, several `T::` blocks of one type.
+- **O171** *Provided impls (2.9, 5.14, 5.15, 5.26):* an `impl` of another trait inside a trait gives it to every type that implements the outer one; it is a supertrait too, and counts as written at the type's impl, for the orphan rule as well. A named impl of the type wins over it, it wins over the implicit one; two sources are `OverlappingImpl`. `TraitCycle`. `overflowingAdd` gives an `Overflowing<T>` instead of `(T, bool)`, which did not say on which side. Rejected: a blanket impl for this, because no type could then write its own; a partial impl that the type finishes.
 
 **Open, to discuss later:**
 
-Decided: O1 to O170. The sample crate `testSolang` (a calculator: lexer, Pratt parser, evaluator; never compiled) exercises the core; what it raised is decided in O137 to O139.
+Decided: O1 to O171. The sample crate `testSolang` (a calculator: lexer, Pratt parser, evaluator; never compiled) exercises the core; what it raised is decided in O137 to O139.
 
 - Contracts, laws and property tests (C1 to C16) are a proposal in section 10, not yet decided.
 - Capabilities (K1 to K10: capability values, `holds` on types, grants for the five escape hatches, a sandboxed `build.sol`) are a proposal in section 11, not yet decided.
@@ -3502,7 +3540,7 @@ assign_op  += '+%=' | '-%=' | '*%=' | '+|=' | '-|=' | '*|='      // no `+?=`: th
   `a + %b`, `a + |b` or `a + ?b`. (An always-panicking `+!` was ruled out: `a +!b` already means `a + (!b)`.)
 - **Precedence** is that of the base operator (`+%` is level 8 with `+`, `*|` level 9 with `*`). They are binary-only, so a line may start with them (1.2, rule 3).
 - **Integers only**, both operands of one type as for `+`. A checked result is an `?T` and is not an operand again: `a +? b +? c` is a type mismatch; write `(a +? b)? +? c`.
-- **Traits:** `WrappingAdd`, `SaturatingAdd`, `CheckedAdd` (and `Sub`, `Mul`; `CheckedDiv`, `CheckedRem`), implemented for the integer primitives; a user type may implement them.
+- **Traits:** `WrappingAdd`, `SaturatingAdd`, `CheckedAdd` of 5.15 (and `Sub`, `Mul`; `CheckedDiv`, `CheckedRem`), implemented for the integer primitives; a user type may implement them.
 - **Found through hints, not taught up front** (S20). A crate at the default never needs these operators, so the core docs leave them out. Two places point to them:
   the overflow panic names them (`attempt to add with overflow; use +% to wrap, +| to saturate, +? to check`), and under `explicitOverflow` the fault `UnprovenOverflow`
   carries `+?` as a suggested fix (O142's fix kinds) and names `+%` and `+|`. The agent reference states them in one line: Zig's wrapping and saturating operators, plus the checked `+?`.

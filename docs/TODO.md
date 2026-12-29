@@ -230,6 +230,10 @@ neither is `it` in its `else`.
 - [ ] **O170, style warnings** (4.3, 5.1, 7.1): `RedundantReturn` (not before `.Variant`) and `LongForm`, each with its fix and a section in
   `explain.md`; `RustSpelling` for `type A = B` and `const N: T = e`. In the same change `std` follows them: `fmt.sol` (`return Ok(())`,
   `toString() str => {`) and `fixedArray.sol` (`name: name`), and the sol code in the compiler tests where it is not what is tested.
+- [ ] **O171, provided impls** (2.9, 5.26): `impl` as a trait item in the parser, AST, printer and HIR; in typeck the impl for each type that
+  implements the outer trait, the order of 5.26, the supertrait it implies, the orphan rule at the type's impl, `TraitCycle`. A fault in one
+  names both traits. Then `Overflowing<T>` and the `Overflowing`, `Checked`, `Wrapping` and `Saturating` traits of `Add`, `Sub` and `Mul` in
+  `std.num`, with an own `Wrapping` impl for each integer. Tests: the `u8` example, and an `i8` that goes below `MIN`.
 - [ ] **Once `for .. in` over a range is built:** rewrite the counter loops of `std` (`mut index := 0`, `for index < length`, `index += 1`; in
   `cmp/impls.sol`, `io.sol`, `str.sol`), because agents copy them. Then decide whether such a loop gets a warning.
 - [ ] A second `m` on `Data` written as `A::m` with `type A := Data` is found by typeck only: collect or resolve attaches it to `Data` (O148).
