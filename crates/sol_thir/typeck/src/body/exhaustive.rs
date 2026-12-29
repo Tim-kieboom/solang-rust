@@ -54,6 +54,7 @@ impl Values<'_> {
             PatternKind::Error => None,
             PatternKind::Or(patterns) => patterns.iter().try_for_each(|it| self.typed(*it)),
             PatternKind::Binding { sub: Some(sub), .. } => self.typed(*sub),
+            PatternKind::Deref(inner) => self.typed(*inner),
             PatternKind::Variant { fields, .. } => {
                 fields.iter().try_for_each(|(_, it)| self.typed(*it))
             }
@@ -71,6 +72,7 @@ impl Values<'_> {
         match &self.body.pattern(id).kind {
             PatternKind::Wild | PatternKind::Binding { sub: None, .. } => into.push(None),
             PatternKind::Binding { sub, .. } => self.alternatives(*sub, into),
+            PatternKind::Deref(inner) => self.alternatives(Some(*inner), into),
             PatternKind::Or(patterns) => {
                 for pattern in patterns.iter() {
                     self.alternatives(Some(*pattern), into);

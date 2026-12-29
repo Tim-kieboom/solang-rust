@@ -4,6 +4,10 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### Patterns through a reference that is held
+- 2026-12-29 A literal, range, variant or tuple pattern looks through a field or part that is a reference, so `.Ident("x")`
+  matches a `&str` payload; names below it bind references. This commit.
+
 ### Head lifetimes in a trailing block
 - 2026-12-29 The lifetimes a `struct` or `enum` declares are known in its trailing block and the impls in it, in the
   signature checks and in what the borrow checker reads off a signature. This commit.

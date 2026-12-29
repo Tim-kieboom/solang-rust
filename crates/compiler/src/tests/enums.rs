@@ -6,7 +6,9 @@ use interpreter::Value;
 use typeck::TypeFaultTag;
 use vocab::PointerWidth;
 
-use super::{interpreter::returns, layout as layouts, typeck_items::typed_bodies};
+use super::{
+    interpreter::returns, layout as layouts, printing::prints, typeck_items::typed_bodies,
+};
 use crate::{CompileFault, Compiler, MemoryFileSystem, Mode};
 
 /// The tags of every fault of `source`.
@@ -431,5 +433,49 @@ fn a_reference_has_no_partial_eq() {
     assert_faults(
         "same<T: PartialEq>(a T, b T) {}\nf() {\n    x := 1\n    same(&x, &x)\n}",
         &[TypeFaultTag::BoundNotMet],
+    );
+}
+
+/// A pattern looks through a reference that is held, as it does through one that is matched (GRAMMAR 5.6).
+#[test]
+fn a_pattern_looks_through_a_field_that_is_a_reference() {
+    prints(
+        "enum Token&(Ident(&str), Other)
+kind(t Token&) &'static str => match t {
+    .Ident(\"x\") => \"x\",
+    .Ident(\"y\" | \"z\") => \"yz\",
+    .Ident(name) => \"name\",
+    .Other => \"other\",
+}
+pub main() {
+    println(f\"{kind(.Ident(\"x\"))} {kind(.Ident(\"z\"))} {kind(.Ident(\"w\"))}\")
+}",
+        "x yz name\n",
+    );
+    prints(
+        "enum Inner(A(u8), B)
+struct Held&(inner &Inner)
+enum Outer&(Held(&Inner), None)
+read(o Outer&) u8 => match o {
+    .Held(.A(0)) => 1,
+    .Held(.A(n)) => *n,
+    .Held(.B) => 2,
+    .None => 3,
+}
+pub main() {
+    a := Inner.A(7)
+    pair := (&a, 1)
+    second := match pair { (.A(n), _) => *n, (.B, _) => 0 }
+    println(f\"{read(.Held(&a))} {read(.Held(&Inner.B))} {second}\")
+}",
+        "7 2 7\n",
+    );
+}
+
+#[test]
+fn a_match_through_a_reference_field_is_checked_for_what_it_leaves_out() {
+    assert_faults(
+        "enum Inner(A, B)\nenum Outer&(Held(&Inner))\nf(o Outer&) => match o { .Held(.A) => {} }",
+        &[TypeFaultTag::NonExhaustiveMatch],
     );
 }

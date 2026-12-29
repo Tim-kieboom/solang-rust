@@ -121,9 +121,11 @@ pub enum PatternKind {
         name: Ident,
         fields: Arr<(usize, PatternId)>,
     },
-    /// the pattern could not be typed; its fault is already reported
     /// `(a, b)`, one pattern for each part
     Tuple(Arr<PatternId>),
+    /// what the value, a reference held by what is matched, refers to
+    Deref(PatternId),
+    /// the pattern could not be typed; its fault is already reported
     Error,
 }
 

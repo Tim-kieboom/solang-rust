@@ -27,6 +27,31 @@ where
         let source = self.source;
         let pattern = source.pattern(id);
         let span = pattern.span;
+        // a pattern that takes a value apart does so to what a reference refers to; a name binds the reference
+        let takes_apart = matches!(
+            pattern.kind,
+            hir::PatternKind::Literal(_)
+                | hir::PatternKind::Range { .. }
+                | hir::PatternKind::Or(_)
+                | hir::PatternKind::Tuple(_)
+                | hir::PatternKind::Path { .. }
+        );
+        if takes_apart
+            && let Some((mutable, inner)) = self
+                .inference
+                .reference(tested.variable, self.checker.thir.types())
+        {
+            let inside = Tested {
+                variable: inner,
+                // behind one `&` everything is shared
+                reference: match tested.reference {
+                    Some(Mutable::Immut) => tested.reference,
+                    _ => Some(mutable),
+                },
+            };
+            let inner = self.pattern(id, &inside);
+            return self.typed_pattern(PatternKind::Deref(inner), tested.variable, span);
+        }
         let kind = match &pattern.kind {
             hir::PatternKind::Wild => PatternKind::Wild,
             hir::PatternKind::Binding {
@@ -85,12 +110,22 @@ where
                 PatternKind::Error
             }
         };
+        self.typed_pattern(kind, tested.variable, span)
+    }
+
+    /// The pattern node of `kind`, whose type is that of `variable` once everything is known.
+    fn typed_pattern(
+        &mut self,
+        kind: PatternKind,
+        variable: Variable,
+        span: Span,
+    ) -> thir::PatternId {
         let pattern = self.body.alloc_pattern(thir::Pattern {
             kind,
             r#type: TypeId::ERROR,
             span,
         });
-        self.pattern_types.push((pattern, tested.variable));
+        self.pattern_types.push((pattern, variable));
         pattern
     }
 

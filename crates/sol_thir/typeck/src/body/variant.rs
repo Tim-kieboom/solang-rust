@@ -353,17 +353,6 @@ where
                 self.fault(TypeFaultKind::PositionalNamedField, pattern_span);
             }
             let variable = self.instantiate(declared.r#type, &variables);
-            let of_reference = self
-                .inference
-                .reference(variable, self.checker.thir.types())
-                .is_some();
-            let binds = matches!(
-                self.source.pattern(field.pattern).kind,
-                hir::PatternKind::Wild | hir::PatternKind::Binding { sub: None, .. }
-            );
-            if of_reference && !binds {
-                self.unsupported("matching through a field that is a reference", pattern_span);
-            }
             let inside = Tested {
                 variable,
                 reference: tested.reference,

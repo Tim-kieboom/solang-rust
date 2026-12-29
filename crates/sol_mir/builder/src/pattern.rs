@@ -39,6 +39,13 @@ fn position_name(index: usize, span: Span) -> Ident {
 }
 
 impl Tested {
+    /// What the value, a reference, refers to.
+    fn referred(&self) -> Self {
+        let mut place = self.place.clone();
+        place.projections.push(Projection::Dereference);
+        Self { place }
+    }
+
     /// The field at `index` of a value that is a tuple.
     fn part(&self, name: &Ident, index: usize) -> Self {
         let mut place = self.place.clone();
@@ -210,6 +217,7 @@ impl Builder<'_> {
                 }
                 Ok(())
             }
+            PatternKind::Deref(inner) => self.test(*inner, &tested.referred(), fail),
             PatternKind::Error => Err(Stop::Failed),
         }
     }
@@ -304,6 +312,7 @@ impl Builder<'_> {
                     self.visit_bindings(part, in_or, visit);
                 }
             }
+            PatternKind::Deref(inner) => self.visit_bindings(*inner, in_or, visit),
             _ => {}
         }
     }
@@ -460,6 +469,9 @@ impl Builder<'_> {
                 self.bind(*field, &tested.field(*variant, name, *index, owner), which)?;
             }
             return Ok(());
+        }
+        if let PatternKind::Deref(inner) = &pattern.kind {
+            return self.bind(*inner, &tested.referred(), which);
         }
         if let PatternKind::Tuple(parts) = &pattern.kind {
             for (index, &part) in parts.iter().enumerate() {

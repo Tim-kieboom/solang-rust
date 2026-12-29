@@ -373,6 +373,8 @@ impl Printer<'_> {
                     self.write(")");
                 }
             }
+            // nothing is written for it in sol
+            PatternKind::Deref(inner) => self.pattern(body, *inner),
             PatternKind::Error => self.write("<error>"),
         }
     }
