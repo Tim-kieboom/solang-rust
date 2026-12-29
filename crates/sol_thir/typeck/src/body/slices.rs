@@ -72,6 +72,10 @@ where
             };
             return Some(self.node(kind, span, reference).0);
         }
+        if let Some((array, element)) = self.as_fixed_array(value, variable) {
+            let span = self.body.expression(value).span;
+            return Some(self.slice_of_fixed(array, element, Mutable::Immut, span).0);
+        }
         self.as_slice(value, variable).map(|((slice, _), _)| slice)
     }
 
@@ -93,7 +97,7 @@ where
         Some(self.call_method(method, (receiver, base), &[], (&[], &[]), span))
     }
 
-    /// `value`, a `&[dyn]T` or `&mut [dyn]T`, where `expected` is a slice of the same mutability.
+    /// `value`, a reference to a `[dyn]T` or a `[N]T`, where `expected` is a slice of the same mutability.
     pub(super) fn array_as_slice(
         &mut self,
         value: thir::ExpressionId,
@@ -113,6 +117,12 @@ where
             .reference(referred, self.checker.thir.types())
         {
             referred = inner;
+        }
+        if self.fixed_items(referred).is_some() {
+            let (array, element) = self.as_fixed_array(value, variable)?;
+            let (slice, found) = self.slice_of_fixed(array, element, wanted, span);
+            self.coerce(found, expected, Asker::Nothing, span);
+            return Some(slice);
         }
         let (def, _) = self.inference.named(referred, self.checker.thir.types())?;
         if self.checker.language.dyn_array != Some(def) {

@@ -1480,6 +1480,15 @@ trait Shape {}
 f(shape &dyn Shape) {}
 ```
 
+## UntypedEmptyArray
+An empty array takes the type of its items from where it goes.
+```err
+f() { xs := [] }
+```
+```ok
+f() { xs [0]int := [] }
+```
+
 ## AssocTypeDefault
 An associated type has no default.
 ```err

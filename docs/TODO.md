@@ -134,7 +134,7 @@ The five steps are built (TODO-DONE.md), and since slice 3 step 4 an array is fr
 
 - `Index` and `IndexMut` (GRAMMAR 5.15), so that other types than `[dyn]T` are indexed; needs traits with type arguments in typeck.
   `a.get(i)`; ranges (`a[1..3]`).
-- `tryPush` and `reserve`, method blocks on an array type (`[dyn]Fault::impl ..`), a range as an index of a `[]T` or `[N]T`, `[]T` and `[N]T` as `[&]T`, and an OOM
+- `tryPush` and `reserve`, method blocks on an array type (`[dyn]Fault::impl ..`), a range as an index of a `[]T`, `[]T` as `[&]T`, and an OOM
   test, which would take 64 MiB of pushes.
 - `unsafe trait` and `unsafe impl`, `unsafe` casts, and the `&mut` base cast of a `distinct` type that needs `unsafe`.
 - Pointers: `add` panics on overflow instead of wrapping; `alignOf`, `isNull`, `null`, `addr`, `offset` and the rest of GRAMMAR 5.31; the
@@ -142,7 +142,7 @@ The five steps are built (TODO-DONE.md), and since slice 3 step 4 an array is fr
 - Anchored slices (O152, GRAMMAR 5.31): `sliceIn`, `sliceMutIn` and `sliceStatic`, which need a slice made of a pointer and a length
   in the MIR. `asRefIn`, `asMutIn` and `asStatic` are built (slice 3 step 7).
 - `free` and `realloc` over `PtrMut<CVoid>` as GRAMMAR 5.21 writes them, which needs `CVoid`.
-- Plain array literals (`[1, 2]`, a `[N]T`), `[]T.[..]`, and the array casts that `This.[array T]` declares, which GRAMMAR 2.4 builds
+- `[]T.[..]`, a loop over a `[N]T` by value, and the array casts that `This.[array T]` declares, which GRAMMAR 2.4 builds
   through iterators (`[dyn]T.[..]` pushes its items instead); and `*T` with `new`.
 
 ### Slice 3: ownership
@@ -259,7 +259,7 @@ neither is `it` in its `else`.
   could join, and what `T: Number` can do would follow from the impls of 14 types instead of being written down.
 - [ ] **What is left of `for .. in`** (5.5, 5.9): `IntoIterator`, so that `Map` and a type of the user's are looped over without being
   an `Iterator` (needs generic traits and `impl Trait` as a return type; a `for` takes an `Iterator` or a `[dyn]T` until then);
-  `[]T` and `[N]T`; `for i, el` (needs tuples); a limit on a loop over items; ranges without both ends, and of `char`. When
+  `[]T`, and `[N]T` by value; `for i, el` (needs tuples); a limit on a loop over items; ranges without both ends, and of `char`. When
   `.copy` is built, `ArrayItemsMut` of `std.collections` must not be `Clone`: two of them would give the same `&mut` out.
 - [ ] **`for .. in` over a range is built:** rewrite the counter loops of `std` (`mut index := 0`, `for index < length`, `index += 1`; in
   `cmp/impls.sol`, `io.sol`, `str.sol`), because agents copy them. Then decide whether such a loop gets a warning.

@@ -177,6 +177,8 @@ pub enum ExpressionKind {
         receiver: Option<ExpressionId>,
         arguments: Arr<Argument>,
     },
+    /// `[a, b]`, a `[N]T`
+    Array(Arr<ExpressionId>),
     /// a struct literal, the fields in the order they are written
     Struct {
         r#struct: DefId,

@@ -34,6 +34,8 @@ enum Of {
     Slice(Variable, Mutable),
     /// a `str`, of which only a part is taken
     Text(TypeId),
+    /// a `[N]T`, with its type and what it holds, which is used as its slice
+    Fixed(Variable, Variable),
 }
 
 impl<'a, F> BodyChecker<'_, 'a, F>
@@ -61,24 +63,27 @@ where
                 Index::One(argument, value)
             }
         };
-        let (target, of) = match self.as_slice(target, variable) {
-            Some(((target, variable), mutable)) => (target, Of::Slice(variable, mutable)),
-            None => {
-                let (target, base) = self.dereferenced(target, variable);
-                if base == TypeId::ERROR {
-                    return self.error_node(span);
-                }
-                let str = self.checker.language.str;
-                let of = match self.checker.thir.types().get(base) {
-                    Type::Named { def, .. }
-                        if Some(*def) == str && matches!(index, Index::Range(_)) =>
-                    {
-                        Of::Text(base)
-                    }
-                    _ => Of::Array(base),
-                };
-                (target, of)
+        let (target, of) = if let Some(((target, variable), mutable)) =
+            self.as_slice(target, variable)
+        {
+            (target, Of::Slice(variable, mutable))
+        } else if let Some(((target, variable), element)) = self.as_fixed_array(target, variable) {
+            (target, Of::Fixed(variable, element))
+        } else {
+            let (target, base) = self.dereferenced(target, variable);
+            if base == TypeId::ERROR {
+                return self.error_node(span);
             }
+            let str = self.checker.language.str;
+            let of = match self.checker.thir.types().get(base) {
+                Type::Named { def, .. }
+                    if Some(*def) == str && matches!(index, Index::Range(_)) =>
+                {
+                    Of::Text(base)
+                }
+                _ => Of::Array(base),
+            };
+            (target, of)
         };
         let indexed = Indexed { target, of, index };
         let Some((call, element)) = self.element(&indexed, false, span) else {
@@ -98,7 +103,7 @@ where
                     return;
                 };
                 let changeable = match indexed.of {
-                    Of::Array(_) => {
+                    Of::Array(_) | Of::Fixed(..) => {
                         self.make_mutable(indexed.target);
                         self.is_mutable_place(indexed.target)
                     }
@@ -188,31 +193,16 @@ where
                 self.range_of(function, slice, bounds, span)
             }
             (Of::Slice(variable, mutable), index) => {
-                let items = self.checker.language.slice?;
-                let slice = (target, variable);
-                let slice = if changed {
-                    slice
+                self.slice_element((target, variable), mutable, index, changed, span)?
+            }
+            (Of::Fixed(variable, element), index) => {
+                let mutable = if changed {
+                    Mutable::Mut
                 } else {
-                    self.shared_slice(slice, mutable)
+                    Mutable::Immut
                 };
-                match index {
-                    Index::One(_, value) => {
-                        let function = if changed {
-                            items.index_mut
-                        } else {
-                            items.index
-                        };
-                        self.standard_call(function, &[slice, *value], span)
-                    }
-                    Index::Range(bounds) => {
-                        let function = if changed {
-                            items.range_mut
-                        } else {
-                            items.range
-                        };
-                        self.range_of(function, slice, bounds, span)
-                    }
-                }
+                let slice = self.slice_of_fixed((target, variable), element, mutable, span);
+                self.slice_element(slice, mutable, index, changed, span)?
             }
             (Of::Text(base), Index::Range(bounds)) => {
                 let items = self.checker.language.slice?;
@@ -233,6 +223,40 @@ where
             .inference
             .reference(reference, self.checker.thir.types())?;
         Some((call, element))
+    }
+
+    fn slice_element(
+        &mut self,
+        slice: Typed,
+        mutable: Mutable,
+        index: &Index,
+        changed: bool,
+        span: Span,
+    ) -> Option<Typed> {
+        let items = self.checker.language.slice?;
+        let slice = if changed {
+            slice
+        } else {
+            self.shared_slice(slice, mutable)
+        };
+        Some(match index {
+            Index::One(_, value) => {
+                let function = if changed {
+                    items.index_mut
+                } else {
+                    items.index
+                };
+                self.standard_call(function, &[slice, *value], span)
+            }
+            Index::Range(bounds) => {
+                let function = if changed {
+                    items.range_mut
+                } else {
+                    items.range
+                };
+                self.range_of(function, slice, bounds, span)
+            }
+        })
     }
 
     fn range_of(

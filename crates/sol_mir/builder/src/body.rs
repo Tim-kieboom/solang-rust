@@ -11,7 +11,10 @@ use mir::{
 use thir::{
     ExpressionId, ExpressionKind, LocalId, OperatorResolution, Signature, Thir, Type, TypeId,
 };
-use utils::{collections::shared_str::SharedStrFactory, span::Span};
+use utils::{
+    collections::{array::Arr, shared_str::SharedStrFactory},
+    span::Span,
+};
 use vocab::{Ident, InternalType, Literal};
 
 use crate::{call::Passed, flow::LoopTarget};
@@ -539,10 +542,21 @@ impl<'a> Builder<'a> {
             ExpressionKind::TryCast { operand, below } => {
                 self.try_cast(place, r#type, *operand, *below, span)?
             }
+            ExpressionKind::Array(elements) => {
+                let value = Rvalue::Array(Arr::from_vec(self.operands(elements)?));
+                self.assign(place, value, span);
+            }
             ExpressionKind::Cast(operand) => {
-                let value = Rvalue::Cast {
-                    operand: self.operand(*operand)?,
-                    r#type,
+                let found = self.checked(*operand)?.r#type;
+                let value = match self.array_length(found, r#type) {
+                    Some(length) => Rvalue::ArraySlice {
+                        operand: self.operand(*operand)?,
+                        length,
+                    },
+                    None => Rvalue::Cast {
+                        operand: self.operand(*operand)?,
+                        r#type,
+                    },
                 };
                 self.assign(place, value, span);
             }

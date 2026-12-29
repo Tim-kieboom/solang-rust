@@ -93,6 +93,12 @@ where
         if self.is_dyn_array(r#type) {
             return self.array_iterator(value, variable, at);
         }
+        if let Some(mutable) = self.borrowed_as(variable)
+            && let Some((array, element)) = self.as_fixed_array(value, variable)
+        {
+            let slice = self.slice_of_fixed(array, element, mutable, at);
+            return self.slice_iterator(slice, mutable, at);
+        }
         if self.is_array(r#type) {
             return self.not_yet("a loop over the items of this array", at);
         }
@@ -130,6 +136,21 @@ where
         variable: Variable,
         span: Span,
     ) -> Typed {
+        if let Some(mutable) = self.borrowed_as(variable) {
+            return match self.slice_of_array(value, variable, mutable, span) {
+                Some(slice) => self.slice_iterator(slice, mutable, span),
+                None => self.not_yet("a loop over the items of this array", span),
+            };
+        }
+        let (receiver, base) = self.dereferenced(value, variable);
+        let Some(method) = self.array_method(base, "intoIter") else {
+            return self.not_yet("a loop over the items of this array", span);
+        };
+        self.call_method(method, (receiver, base), &[], (&[], &[]), span)
+    }
+
+    /// How what is behind the references of `variable` is reached, if it has any.
+    fn borrowed_as(&mut self, variable: Variable) -> Option<Mutable> {
         let mut borrowed = None;
         let mut referred = variable;
         while let Some((mutable, inner)) = self
@@ -142,17 +163,7 @@ where
             }
             referred = inner;
         }
-        if let Some(mutable) = borrowed {
-            return match self.slice_of_array(value, variable, mutable, span) {
-                Some(slice) => self.slice_iterator(slice, mutable, span),
-                None => self.not_yet("a loop over the items of this array", span),
-            };
-        }
-        let (receiver, base) = self.dereferenced(value, variable);
-        let Some(method) = self.array_method(base, "intoIter") else {
-            return self.not_yet("a loop over the items of this array", span);
-        };
-        self.call_method(method, (receiver, base), &[], (&[], &[]), span)
+        borrowed
     }
 
     fn slice_iterator(&mut self, slice: Typed, mutable: Mutable, span: Span) -> Typed {

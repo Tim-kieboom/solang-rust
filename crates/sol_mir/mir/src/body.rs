@@ -186,6 +186,13 @@ pub enum Rvalue {
         r#struct: DefId,
         fields: Arr<Operand>,
     },
+    /// a `[N]T`, its elements in order
+    Array(Arr<Operand>),
+    /// `operand`, a reference to a `[N]T`, as a slice of its `length` elements
+    ArraySlice {
+        operand: Operand,
+        length: u64,
+    },
 }
 
 fn map_operands(operands: &mut Arr<Operand>, map: &mut impl FnMut(TypeId) -> TypeId) {
@@ -213,9 +220,10 @@ impl Rvalue {
             }
             Self::SizeOf(of) => *of = map(*of),
             Self::Tag(_) => {}
-            Self::Aggregate { fields, .. } | Self::Variant { fields, .. } => {
+            Self::Aggregate { fields, .. } | Self::Variant { fields, .. } | Self::Array(fields) => {
                 map_operands(fields, map);
             }
+            Self::ArraySlice { operand, .. } => operand.map_types(map),
             Self::Unsize {
                 operand,
                 from,

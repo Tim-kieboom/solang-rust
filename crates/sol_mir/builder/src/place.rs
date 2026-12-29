@@ -1,5 +1,6 @@
 //! Places, struct literals and the default values that fill what a literal or a call leaves out.
 
+use ast::ArrayKind;
 use collect::DefId;
 use mir::{FunctionRef, Operand, Owner, Place, Projection, Rvalue};
 use thir::{Argument, ExpressionId, ExpressionKind, Item, StructBase, Type, TypeId};
@@ -42,6 +43,27 @@ impl Builder<'_> {
                 self.write_into(temporary.clone(), id)?;
                 Ok(temporary)
             }
+        }
+    }
+
+    /// `N`, where a reference to a `[N]T` of the type `from` becomes the slice `to`.
+    pub(crate) fn array_length(&self, from: TypeId, to: TypeId) -> Option<u64> {
+        let referred = |r#type: TypeId| match *self.thir.types().get(r#type) {
+            Type::Reference { inner, .. } => Some(self.thir.types().get(inner)),
+            _ => None,
+        };
+        match (referred(from)?, referred(to)?) {
+            (
+                &Type::Array {
+                    kind: ArrayKind::Fixed(length),
+                    ..
+                },
+                Type::Array {
+                    kind: ArrayKind::Unsized,
+                    ..
+                },
+            ) => Some(length),
+            _ => None,
         }
     }
 

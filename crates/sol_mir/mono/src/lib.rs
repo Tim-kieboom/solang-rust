@@ -170,6 +170,8 @@ pub struct Standard {
     pub drop_trait: Option<DefId>,
     /// the struct that holds what a `[]T` does
     pub fixed_array: Option<DefId>,
+    /// what drops the elements of a `[N]T`
+    pub drop_slice: Option<DefId>,
     /// the traits whose methods a `&T` takes from `T`
     pub reference_traits: Vec<DefId>,
     /// `PartialEq` and `Debug`, whose methods of an enum are written here
@@ -192,6 +194,7 @@ pub fn monomorphize(
         pointers,
         drop_trait,
         fixed_array,
+        drop_slice,
         reference_traits,
         partial_eq,
         debug,
@@ -208,6 +211,7 @@ pub fn monomorphize(
         crates,
         drop_trait,
         fixed_array,
+        drop_slice,
         reference_traits,
         partial_eq,
         debug,
@@ -263,6 +267,7 @@ struct Builder<'a> {
     crates: &'a Crates,
     drop_trait: Option<DefId>,
     fixed_array: Option<DefId>,
+    drop_slice: Option<DefId>,
     reference_traits: Vec<DefId>,
     partial_eq: Option<DefId>,
     debug: Option<DefId>,

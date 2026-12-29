@@ -135,13 +135,16 @@ fn read(value: &Rvalue) -> Vec<LocalId> {
         | Rvalue::NegationOverflows(operand)
         | Rvalue::Length(operand)
         | Rvalue::Cast { operand, .. }
-        | Rvalue::Unsize { operand, .. } => of([operand]),
+        | Rvalue::Unsize { operand, .. }
+        | Rvalue::ArraySlice { operand, .. } => of([operand]),
         // the anchor lends its lifetime and is not read
         Rvalue::Anchored { value, .. } => of([value]),
         Rvalue::Binary { left, right, .. } | Rvalue::Overflows { left, right, .. } => {
             of([left, right])
         }
-        Rvalue::Aggregate { fields, .. } | Rvalue::Variant { fields, .. } => of(fields.iter()),
+        Rvalue::Aggregate { fields, .. }
+        | Rvalue::Variant { fields, .. }
+        | Rvalue::Array(fields) => of(fields.iter()),
         Rvalue::Reference { place, .. } | Rvalue::Tag(place) => vec![place.local],
         Rvalue::SizeOf(_) => Vec::new(),
     }

@@ -84,7 +84,7 @@ fn the_iterator_is_moved_into_its_loop() {
 #[test]
 fn the_loops_that_are_not_built_yet_are_one_fault() {
     for source in [
-        "f(xs &[3]int) { for x in xs { } }",
+        "f(xs [3]int) { for x in xs { } }",
         "f() { for i, x in 0..3 { } }",
         "f() { for x in 0..3 limit 5 { } else { } }",
     ] {

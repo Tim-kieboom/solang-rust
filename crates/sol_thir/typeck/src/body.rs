@@ -111,6 +111,8 @@ where
     variants: Vec<(Variable, Span)>,
     /// the `.Variant(..)`s, made once the type that is expected of them is known
     dot_variants: Vec<variant::DotVariant<'a>>,
+    /// what each `[]` holds, which something has to say
+    empty_arrays: Vec<(Variable, Span)>,
     numbers: Vec<(Variable, Number, Span)>,
     requirements: Vec<(Variable, Requirement, Span)>,
     /// the source and target of each cast, judged once the types of the body are known
@@ -169,6 +171,7 @@ where
             matches: Vec::new(),
             variants: Vec::new(),
             dot_variants: Vec::new(),
+            empty_arrays: Vec::new(),
             numbers: Vec::new(),
             requirements: Vec::new(),
             casts: Vec::new(),
@@ -305,6 +308,7 @@ where
     fn finish(mut self, value: Variable) -> (thir::Body, TypeId) {
         // first: it writes nodes and decides types that the rest reads
         self.finish_dot_variants();
+        self.finish_empty_arrays();
         for (expression, variable) in &self.expression_types {
             let r#type = self.inference.finish(*variable, &mut self.checker.thir);
             self.body.set_expression_type(*expression, r#type);
@@ -650,7 +654,7 @@ where
                 r#type,
                 value: None,
             } => self.default_value(r#type, span),
-            Source::Array(_) => self.not_yet("an array", span),
+            Source::Array(items) => self.array_literal(items, span),
             Source::ArrayCast { r#type, items } => self.array_cast(r#type, items, span),
             Source::FromGenerator { .. } | Source::Generator { .. } => {
                 self.not_yet("a generator", span)

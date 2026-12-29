@@ -82,6 +82,16 @@ impl Printer<'_> {
                 self.arguments(body, arguments);
                 self.write(")");
             }
+            ExpressionKind::Array(elements) => {
+                self.write("[");
+                for (position, &element) in elements.iter().enumerate() {
+                    if position > 0 {
+                        self.write(", ");
+                    }
+                    self.expression(body, element);
+                }
+                self.write("]");
+            }
             ExpressionKind::Struct {
                 r#struct,
                 fields,

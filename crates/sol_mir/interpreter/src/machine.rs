@@ -702,6 +702,13 @@ impl<'a, 'o> Machine<'a, 'o> {
                 ..
             } => return self.unsize(operand, *from, *to),
             Rvalue::Aggregate { fields, .. } => return self.aggregate(fields, r#type),
+            Rvalue::Array(elements) => return self.array(elements, r#type),
+            // the address, then the length
+            Rvalue::ArraySlice { operand, length } => {
+                let mut bytes = self.operand(operand)?;
+                bytes.extend(encode_word(*length, self.word()));
+                return Ok(bytes);
+            }
             Rvalue::Variant {
                 variant, fields, ..
             } => return self.variant(*variant, fields, r#type),
@@ -837,6 +844,16 @@ impl<'a, 'o> Machine<'a, 'o> {
             .and_then(|object| self.program.program.vtable_of(from, object))
             .ok_or(RunError::NotSupported("an object without a table"))?;
         bytes.extend(encode_word(table as u64, self.word()));
+        Ok(bytes)
+    }
+
+    /// A `[N]T` of the type `r#type`: the elements one after the other.
+    fn array(&mut self, elements: &[Operand], r#type: TypeId) -> Result<Vec<u8>, RunError> {
+        let size = self.layout(r#type)?.size as usize;
+        let mut bytes = Vec::with_capacity(size);
+        for element in elements {
+            bytes.extend(self.operand(element)?);
+        }
         Ok(bytes)
     }
 

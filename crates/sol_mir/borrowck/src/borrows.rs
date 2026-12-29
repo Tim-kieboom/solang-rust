@@ -938,12 +938,15 @@ impl Walk<'_> {
             }
             Rvalue::Use(operand)
             | Rvalue::Cast { operand, .. }
-            | Rvalue::Unsize { operand, .. } => self.value(at, destination, operand, span),
+            | Rvalue::Unsize { operand, .. }
+            | Rvalue::ArraySlice { operand, .. } => self.value(at, destination, operand, span),
             Rvalue::Anchored { value, anchor } => {
                 self.operand(value, span);
                 self.value(at, destination, anchor, span)
             }
-            Rvalue::Aggregate { fields, .. } | Rvalue::Variant { fields, .. } => {
+            Rvalue::Aggregate { fields, .. }
+            | Rvalue::Variant { fields, .. }
+            | Rvalue::Array(fields) => {
                 let mut loans = BTreeSet::new();
                 for field in fields.iter() {
                     loans.extend(self.value(at, destination, field, span));
@@ -1281,7 +1284,8 @@ fn for_each_operand(value: &Rvalue, mut each: impl FnMut(&Operand)) {
         | Rvalue::NegationOverflows(operand)
         | Rvalue::Length(operand)
         | Rvalue::Cast { operand, .. }
-        | Rvalue::Unsize { operand, .. } => each(operand),
+        | Rvalue::Unsize { operand, .. }
+        | Rvalue::ArraySlice { operand, .. } => each(operand),
         Rvalue::Anchored {
             value: left,
             anchor: right,
@@ -1291,7 +1295,9 @@ fn for_each_operand(value: &Rvalue, mut each: impl FnMut(&Operand)) {
             each(left);
             each(right);
         }
-        Rvalue::Aggregate { fields, .. } | Rvalue::Variant { fields, .. } => {
+        Rvalue::Aggregate { fields, .. }
+        | Rvalue::Variant { fields, .. }
+        | Rvalue::Array(fields) => {
             fields.iter().for_each(each);
         }
         Rvalue::Reference { .. } | Rvalue::Tag(_) | Rvalue::SizeOf(_) => (),

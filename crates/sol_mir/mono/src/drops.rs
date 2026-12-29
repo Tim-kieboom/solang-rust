@@ -264,6 +264,13 @@ impl Builder<'_> {
             place.projections.push(projection);
             place
         };
+        if let Type::Array {
+            kind: ArrayKind::Fixed(length),
+            element,
+        } = *self.program.types.get(r#type)
+        {
+            return self.drop_items(at, place, element, length);
+        }
         let name = Ident::new(&mut SharedStrFactory::default(), "part", at.span);
         match self.parts_of(at.index, r#type) {
             Parts::Struct(fields) => {
@@ -361,6 +368,47 @@ impl Builder<'_> {
         at.unwind = outer;
     }
 
+    /// Drops the `length` values of the type `element` in the `[N]T` at `place`, as a slice of them.
+    fn drop_items(&mut self, at: &mut Cursor, place: Place, element: TypeId, length: u64) {
+        let Some(drop_slice) = self.drop_slice else {
+            return;
+        };
+        let array = self.program.types.intern(Type::Array {
+            kind: ArrayKind::Fixed(length),
+            element,
+        });
+        let reference = self.program.types.intern(Type::Reference {
+            mutable: Mutable::Mut,
+            inner: array,
+        });
+        let borrowed = at.local(reference);
+        let value = Rvalue::Reference {
+            mutable: Mutable::Mut,
+            place,
+        };
+        at.assign(borrowed.clone(), value);
+        let items = self.program.types.intern(Type::Array {
+            kind: ArrayKind::Unsized,
+            element,
+        });
+        let slice = self.program.types.intern(Type::Reference {
+            mutable: Mutable::Mut,
+            inner: items,
+        });
+        let whole = at.local(slice);
+        let value = Rvalue::ArraySlice {
+            operand: Operand::Move(borrowed),
+            length,
+        };
+        at.assign(whole.clone(), value);
+        let function = FunctionRef {
+            function: drop_slice,
+            generics: Box::new([element]),
+            default: None,
+        };
+        self.call(at, function, Operand::Move(whole));
+    }
+
     /// The element of the `[]T` that `r#type` is, or is `distinct` over.
     fn fixed_element(&mut self, index: usize, r#type: TypeId) -> Option<TypeId> {
         match *self.program.types.get(r#type) {
@@ -443,6 +491,13 @@ impl Builder<'_> {
         }
         if self.drop_method(r#type).is_some() || self.fixed_element(index, r#type).is_some() {
             return true;
+        }
+        if let Type::Array {
+            kind: ArrayKind::Fixed(length),
+            element,
+        } = *self.program.types.get(r#type)
+        {
+            return length > 0 && self.needs_drop(index, element, seen);
         }
         let parts: Vec<_> = match self.parts_of(index, r#type) {
             Parts::Struct(fields) => fields,

@@ -4,6 +4,7 @@
 
 import (
         crate.iter.Iterator
+        crate.mem.drop
         crate.panic.panic
         crate.ptr.{Ptr, PtrMut}
 )
@@ -90,6 +91,32 @@ pub(crate) strRange(text &str, start uint, end uint, toEnd bool, inclusive bool)
 /// Whether a char starts at `at`, or the text ends there: the bytes after the first of a char are
 /// `0b10xxxxxx`.
 boundary(bytes [&]u8, at uint) bool => at == bytes.len() || bytes[at] < 0x80 || bytes[at] >= 0xC0
+
+/// What a dropped `[N]T` still holds, as `Remaining` is for an array on the heap, but it frees nothing: the
+/// memory is that of the array.
+struct InPlace<T>(data PtrMut<T>, at uint, length uint)
+
+InPlace<T>::{
+    dropElements(&mut this) {
+        for this.at < this.length {
+            index := this.at
+            this.at += 1
+            drop(unsafe { this.data.add(index).read() })
+        }
+    }
+
+    impl Drop drop(&mut this) {
+        this.dropElements()
+    }
+}
+
+/// Drops what a `[N]T` holds, in index order.
+#[lang(dropSlice)]
+pub(crate) dropSlice<T>(slice [&mut]T) {
+    parts := partsOf(&*slice)
+    mut rest := InPlace(data: parts.data, at: 0uint, length: parts.length)
+    rest.dropElements()
+}
 
 /// The elements of a slice, from the front.
 pub struct SliceItems<T>&(items [&]T, at uint)

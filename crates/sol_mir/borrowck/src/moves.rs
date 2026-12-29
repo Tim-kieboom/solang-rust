@@ -342,7 +342,8 @@ impl Walk<'_> {
             | Rvalue::NegationOverflows(operand)
             | Rvalue::Length(operand)
             | Rvalue::Cast { operand, .. }
-            | Rvalue::Unsize { operand, .. } => self.operand(operand, span),
+            | Rvalue::Unsize { operand, .. }
+            | Rvalue::ArraySlice { operand, .. } => self.operand(operand, span),
             Rvalue::Anchored {
                 value: left,
                 anchor: right,
@@ -352,7 +353,9 @@ impl Walk<'_> {
                 self.operand(left, span);
                 self.operand(right, span);
             }
-            Rvalue::Aggregate { fields, .. } | Rvalue::Variant { fields, .. } => {
+            Rvalue::Aggregate { fields, .. }
+            | Rvalue::Variant { fields, .. }
+            | Rvalue::Array(fields) => {
                 for field in fields.iter() {
                     self.operand(field, span);
                 }

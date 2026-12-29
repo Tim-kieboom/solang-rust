@@ -230,14 +230,15 @@ fn value_moves(value: &Rvalue) -> Vec<Path> {
         | Rvalue::NegationOverflows(operand)
         | Rvalue::Length(operand)
         | Rvalue::Cast { operand, .. }
-        | Rvalue::Unsize { operand, .. } => operand_moves([operand]),
+        | Rvalue::Unsize { operand, .. }
+        | Rvalue::ArraySlice { operand, .. } => operand_moves([operand]),
         Rvalue::Anchored { value, anchor } => operand_moves([value, anchor]),
         Rvalue::Binary { left, right, .. } | Rvalue::Overflows { left, right, .. } => {
             operand_moves([left, right])
         }
-        Rvalue::Aggregate { fields, .. } | Rvalue::Variant { fields, .. } => {
-            operand_moves(fields.iter())
-        }
+        Rvalue::Aggregate { fields, .. }
+        | Rvalue::Variant { fields, .. }
+        | Rvalue::Array(fields) => operand_moves(fields.iter()),
         Rvalue::Reference { .. } | Rvalue::Tag(_) | Rvalue::SizeOf(_) => Vec::new(),
     }
 }

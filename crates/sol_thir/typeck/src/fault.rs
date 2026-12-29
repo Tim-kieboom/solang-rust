@@ -65,6 +65,8 @@ define_tagged_enum! {
         UnspecifiedAssocType { name: Box<str> },
         #[error("a value of an unsized type, which lives only behind a pointer")]
         UnsizedValue,
+        #[error("nothing says what an empty array holds")]
+        UntypedEmptyArray,
         #[error("an associated type has no default")]
         AssocTypeDefault,
         #[error("a name cannot be bound by `is not`")]

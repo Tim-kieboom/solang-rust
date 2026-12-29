@@ -4,6 +4,10 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### `[N]T` and `[a, b]`
+- 2026-12-29 An array literal is a `[N]T`: indexed, sliced, measured, looped over by reference and passed as `[&]T`, all as the
+  slice of it, and its elements drop with it (`dropSlice` in `std`). `UntypedEmptyArray`. This commit.
+
 ### `[dyn]T.[a, b]`
 - 2026-12-29 An array cast of a growable array makes it and pushes the items from the left. This commit.
 

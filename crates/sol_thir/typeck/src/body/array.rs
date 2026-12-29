@@ -1,13 +1,16 @@
-//! `[dyn]T.[a, b]` (GRAMMAR 2.4): a new array, and each item pushed on it from the left. The casts of other
+//! Array literals. `[a, b]` is a `[N]T` (GRAMMAR 5.7), which is indexed, measured and looped over as the slice
+//! of it. `[dyn]T.[a, b]` (2.4) is a new array, and each item pushed on it from the left. The casts of other
 //! types, which `This.[array T]` declares, are not typed yet.
 
-use ast::{CrateId, Mutable};
+use ast::{ArrayKind, CrateId, Mutable};
 use thir::{ExpressionKind, Local, Statement, Type, TypeId};
 use utils::collections::{array::Arr, shared_str::SharedStrFactory};
 use utils::span::Span;
 use vocab::Ident;
 
-use super::{BodyChecker, Typed};
+use super::{BodyChecker, Typed, facts::Asker};
+use crate::fault::TypeFaultKind;
+use crate::infer::{Class, Shape, Variable, View};
 
 impl<'a, F> BodyChecker<'_, 'a, F>
 where
@@ -69,5 +72,92 @@ where
             tail: Some(tail),
         };
         self.node(block, span, variable)
+    }
+
+    pub(super) fn array_literal(&mut self, items: &[hir::ExpressionId], span: Span) -> Typed {
+        let element = self.inference.unknown(Class::Any);
+        if items.is_empty() {
+            self.empty_arrays.push((element, span));
+        }
+        let mut values = Vec::with_capacity(items.len());
+        for &item in items {
+            let (value, variable) = self.expression(item);
+            let at = self.body.expression(value).span;
+            values.push(self.coerce_value(value, variable, element, Asker::Nothing, at));
+        }
+        let length = items.len() as u64;
+        let array = self
+            .inference
+            .structure(Shape::Array(ArrayKind::Fixed(length)), vec![element]);
+        self.node(ExpressionKind::Array(Arr::from_vec(values)), span, array)
+    }
+
+    pub(super) fn finish_empty_arrays(&mut self) {
+        for (element, span) in std::mem::take(&mut self.empty_arrays) {
+            if matches!(self.inference.view(element), View::Unknown) {
+                self.fault(TypeFaultKind::UntypedEmptyArray, span);
+            }
+        }
+    }
+
+    /// What `variable` holds, when it is a `[N]T`.
+    pub(super) fn fixed_items(&mut self, variable: Variable) -> Option<Variable> {
+        let element = match self.inference.view(variable) {
+            View::Holds(Shape::Array(ArrayKind::Fixed(_)), parts) => return parts.first().copied(),
+            View::Known(r#type) => match *self.checker.thir.types().get(r#type) {
+                Type::Array {
+                    kind: ArrayKind::Fixed(_),
+                    element,
+                } => element,
+                _ => return None,
+            },
+            _ => return None,
+        };
+        Some(self.inference.known(element))
+    }
+
+    /// The `[N]T` that `value` is or refers to, with the references around it taken off, and what it holds.
+    pub(super) fn as_fixed_array(
+        &mut self,
+        value: thir::ExpressionId,
+        variable: Variable,
+    ) -> Option<(Typed, Variable)> {
+        let mut referred = variable;
+        while let Some((_, inner)) = self
+            .inference
+            .reference(referred, self.checker.thir.types())
+        {
+            referred = inner;
+        }
+        let element = self.fixed_items(referred)?;
+        Some((self.peel(value, variable), element))
+    }
+
+    /// The slice of all of `array`, a `[N]T` that holds `element`.
+    pub(super) fn slice_of_fixed(
+        &mut self,
+        (array, variable): Typed,
+        element: Variable,
+        mutable: Mutable,
+        span: Span,
+    ) -> Typed {
+        if mutable.is_mut() && !self.is_mutable_place(array) {
+            self.immutable(array);
+        }
+        let borrowed = self
+            .inference
+            .structure(Shape::Reference(mutable), vec![variable]);
+        let kind = ExpressionKind::Reference {
+            mutable,
+            operand: array,
+        };
+        let (reference, _) = self.node(kind, span, borrowed);
+        let items = self
+            .inference
+            .structure(Shape::Array(ArrayKind::Unsized), vec![element]);
+        let slice = self
+            .inference
+            .structure(Shape::Reference(mutable), vec![items]);
+        self.node(ExpressionKind::Cast(reference), span, slice)
     }
 }

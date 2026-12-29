@@ -177,6 +177,40 @@ impl<'c> Writer<'_, 'c, '_> {
         self.copy(into, made, r#type)
     }
 
+    /// `into` = the `[N]T` of the type `r#type` that holds `elements`.
+    pub(super) fn array(
+        &mut self,
+        into: PointerValue<'c>,
+        r#type: TypeId,
+        elements: &[Operand],
+    ) -> Result<(), CodegenError> {
+        let size = self.layout(r#type)?.size;
+        let stride = size.checked_div(elements.len() as u64).unwrap_or(0);
+        let made = self.temporary(r#type, "made")?;
+        for (position, element) in elements.iter().enumerate() {
+            let of = self.operand_type(element)?;
+            let from = self.address(element)?;
+            let at = self.offset(made, position as u64 * stride)?;
+            self.copy(at, from, of)?;
+        }
+        self.copy(into, made, r#type)
+    }
+
+    /// `into` = the slice of the `length` elements that `operand` refers to: the address, then the length.
+    pub(super) fn array_slice(
+        &mut self,
+        into: PointerValue<'c>,
+        operand: &Operand,
+        length: u64,
+    ) -> Result<(), CodegenError> {
+        let address = self.address(operand)?;
+        self.copy_bytes(into, address, 8, 8)?;
+        let at = self.offset(into, 8)?;
+        let length = self.unit.context.i64_type().const_int(length, false);
+        self.unit.builder.build_store(at, length)?;
+        Ok(())
+    }
+
     /// `into` = which variant the enum in `place` is, as a `u32`.
     pub(super) fn tag(
         &mut self,

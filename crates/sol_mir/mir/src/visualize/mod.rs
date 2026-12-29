@@ -239,6 +239,21 @@ impl Printer<'_> {
                     self.write(")");
                 }
             }
+            Rvalue::Array(elements) => {
+                self.write("[");
+                for (position, element) in elements.iter().enumerate() {
+                    if position > 0 {
+                        self.write(", ");
+                    }
+                    self.operand(element);
+                }
+                self.write("]");
+            }
+            Rvalue::ArraySlice { operand, length } => {
+                self.write("slice ");
+                self.operand(operand);
+                self.write(&format!(" len {length}"));
+            }
             Rvalue::Aggregate { r#struct, fields } => {
                 write_name(&mut self.writer, self.crates, *r#struct);
                 self.arguments(fields);
