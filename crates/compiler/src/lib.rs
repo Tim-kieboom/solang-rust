@@ -27,7 +27,7 @@ use ::collect::{DefMap, Namespace, SourceUnit, collect_crate};
 pub use ::resolve::Crates;
 pub use ::resolve::visualize::imports_to_code;
 use ::resolve::{Attached, Resolver};
-use ::typeck::{FormatItems, LanguageItems, Program, TypeFaultTag};
+use ::typeck::{FormatItems, LanguageItems, Program, SliceItems, TypeFaultTag};
 use ast::{AstContext, Crate, CrateId, Visibility};
 pub use const_eval::{ConstFault, ConstFaultKind, ConstFaultTag};
 pub use discover::{Mode, SourceFile};
@@ -689,6 +689,14 @@ impl Compiler {
                 done: lang(Lang::FormatDone)?,
             })
         })();
+        let slice = (|| {
+            Some(SliceItems {
+                index: lang(Lang::SliceIndex)?,
+                index_mut: lang(Lang::SliceIndexMut)?,
+                iter: lang(Lang::SliceIter)?,
+                iter_mut: lang(Lang::SliceIterMut)?,
+            })
+        })();
         let standard = self.crates.by_name(standard::STANDARD_NAME);
         let standard = standard.map(DefMap::krate);
         let standard_data = standard.and_then(|standard| self.data.get(standard));
@@ -706,6 +714,7 @@ impl Compiler {
             range: lang(Lang::Range),
             range_inclusive: lang(Lang::RangeInclusive),
             iterator: lang(Lang::Iterator),
+            slice,
             ptr: lang(Lang::Ptr),
             ptr_mut: lang(Lang::PtrMut),
             size_of: lang(Lang::SizeOf),

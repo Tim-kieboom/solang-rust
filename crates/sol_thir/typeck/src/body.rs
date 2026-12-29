@@ -15,6 +15,7 @@ mod iteration;
 mod operator;
 mod pattern;
 mod place;
+mod slices;
 mod structure;
 mod variant;
 

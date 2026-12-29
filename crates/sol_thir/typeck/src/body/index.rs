@@ -1,6 +1,7 @@
-//! `a[i]` on `[dyn]T`: the element behind what the `index` method of the array gives, or `indexMut` where the
-//! element is changed. Other types have it through `Index` and `IndexMut`, whose type argument is not typed yet.
+//! `a[i]` on `[dyn]T` and on a slice: the element behind what the `index` method of the array gives, or
+//! `indexMut` where the element is changed, and for a slice the functions of `std` that do the same. Other types have it through `Index` and `IndexMut`, whose type argument is not typed yet.
 
+use ast::Mutable;
 use collect::DefId;
 use thir::{ExpressionId, ExpressionKind, Type, TypeId};
 use utils::span::Span;
@@ -10,11 +11,18 @@ use crate::infer::Variable;
 
 /// An `a[i]` that reads, until something turns out to change the element.
 pub(super) struct Indexed {
-    /// the array, behind every reference, and its type
+    /// the array, behind every reference, and its type; or the slice
     target: ExpressionId,
-    base: TypeId,
+    of: Of,
     argument: hir::Argument,
     value: Typed,
+}
+
+#[derive(Clone, Copy)]
+enum Of {
+    Array(TypeId),
+    /// with the type of the slice, and whether it may be written through
+    Slice(Variable, Mutable),
 }
 
 impl<'a, F> BodyChecker<'_, 'a, F>
@@ -29,24 +37,26 @@ where
     ) -> Typed {
         let (target, variable) = self.expression(target);
         let value = self.expression(index);
-        let (target, base) = self.dereferenced(target, variable);
-        if base == TypeId::ERROR {
-            return self.error_node(span);
-        }
-        let Some(method) = self.array_method(base, "index") else {
-            self.unsupported("indexing a type other than `[dyn]T`", span);
-            return self.error_node(span);
+        let (target, of) = match self.as_slice(target, variable) {
+            Some(((target, variable), mutable)) => (target, Of::Slice(variable, mutable)),
+            None => {
+                let (target, base) = self.dereferenced(target, variable);
+                if base == TypeId::ERROR {
+                    return self.error_node(span);
+                }
+                (target, Of::Array(base))
+            }
         };
         let indexed = Indexed {
             target,
-            base,
+            of,
             argument: hir::Argument {
                 name: None,
                 value: index,
             },
             value,
         };
-        let Some((call, element)) = self.element(method, &indexed, span) else {
+        let Some((call, element)) = self.element(&indexed, false, span) else {
             return self.error_node(span);
         };
         let (place, element) = self.node(ExpressionKind::Dereference(call), span, element);
@@ -62,14 +72,19 @@ where
                 let Some(indexed) = self.indexed.remove(&place) else {
                     return;
                 };
-                self.make_mutable(indexed.target);
-                if !self.is_mutable_place(indexed.target) {
+                let changeable = match indexed.of {
+                    Of::Array(_) => {
+                        self.make_mutable(indexed.target);
+                        self.is_mutable_place(indexed.target)
+                    }
+                    // what a slice refers to is changed through it, wherever it is kept
+                    Of::Slice(_, mutable) => mutable.is_mut(),
+                };
+                if !changeable {
                     return;
                 }
                 let span = self.body.expression(place).span;
-                if let Some(method) = self.array_method(indexed.base, "indexMut")
-                    && let Some((call, _)) = self.element(method, &indexed, span)
-                {
+                if let Some((call, _)) = self.element(&indexed, true, span) {
                     self.body.set_dereferenced(place, call);
                 }
             }
@@ -86,20 +101,40 @@ where
         }
     }
 
-    /// The call of `method` for `indexed`, and the type of the element that its result refers to.
+    /// The call that gives a reference to the element `indexed`, `&mut` where it is `changed`, and the type
+    /// of the element.
     fn element(
         &mut self,
-        method: DefId,
         indexed: &Indexed,
+        changed: bool,
         span: Span,
     ) -> Option<(ExpressionId, Variable)> {
-        let (call, reference) = self.call_method(
-            method,
-            (indexed.target, indexed.base),
-            &[],
-            (std::slice::from_ref(&indexed.argument), &[indexed.value]),
-            span,
-        );
+        let (call, reference) = match indexed.of {
+            Of::Array(base) => {
+                let name = if changed { "indexMut" } else { "index" };
+                let Some(method) = self.array_method(base, name) else {
+                    self.unsupported("indexing this type", span);
+                    return None;
+                };
+                self.call_method(
+                    method,
+                    (indexed.target, base),
+                    &[],
+                    (std::slice::from_ref(&indexed.argument), &[indexed.value]),
+                    span,
+                )
+            }
+            Of::Slice(variable, mutable) => {
+                let items = self.checker.language.slice?;
+                let slice = (indexed.target, variable);
+                let (function, slice) = if changed {
+                    (items.index_mut, slice)
+                } else {
+                    (items.index, self.shared_slice(slice, mutable))
+                };
+                self.standard_call(function, &[slice, indexed.value], span)
+            }
+        };
         let (_, element) = self
             .inference
             .reference(reference, self.checker.thir.types())?;

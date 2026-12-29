@@ -66,14 +66,14 @@ pub struct DynArray<T>(data PtrMut<T>, capacity uint, length uint)::{
         this.capacity = capacity
     }
 
-    /// What `for x in &xs` loops over.
-    pub iter(&this) ArrayItems<T>& => ArrayItems(items: this, at: 0)
+    /// The array as `[&]T`, which `&xs` turns into where a slice is wanted.
+    pub(crate) asSlice(&this) [&]T => sliceOf(this, this.data, this.length)
 
-    /// What `for x in &mut xs` loops over.
-    pub iterMut(&mut this) ArrayItemsMut<T>& {
+    /// The array as `[&mut]T`.
+    pub(crate) asSliceMut(&mut this) [&mut]T {
         data := this.data
         length := this.length
-        ArrayItemsMut(borrowed: &*this, data:, at: 0, length:)
+        sliceOfMut(this, data, length)
     }
 
     /// What `for x in xs` loops over: the elements and the memory are the iterator's from here on.

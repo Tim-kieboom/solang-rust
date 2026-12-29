@@ -134,7 +134,7 @@ The five steps are built (TODO-DONE.md), and since slice 3 step 4 an array is fr
 
 - `Index` and `IndexMut` (GRAMMAR 5.15), so that other types than `[dyn]T` are indexed; needs traits with type arguments in typeck.
   `a.get(i)`; ranges (`a[1..3]`).
-- `tryPush` and `reserve`, method blocks on an array type (`[dyn]Fault::impl ..`), the slice of an array (`&xs` as `[&]T`), and an OOM
+- `tryPush` and `reserve`, method blocks on an array type (`[dyn]Fault::impl ..`), a range as an index (`&xs[1..]`), `[]T` and `[N]T` as `[&]T`, and an OOM
   test, which would take 64 MiB of pushes.
 - `unsafe trait` and `unsafe impl`, `unsafe` casts, and the `&mut` base cast of a `distinct` type that needs `unsafe`.
 - Pointers: `add` panics on overflow instead of wrapping; `alignOf`, `isNull`, `null`, `addr`, `offset` and the rest of GRAMMAR 5.31; the
@@ -236,6 +236,8 @@ neither is `it` in its `else`.
   `std.num`, with an own `Wrapping` impl for each integer. Tests: the `u8` example, and an `i8` that goes below `MIN`.
 - [ ] **O172** (2.7, 5.1, 5.21): `E.VARIANTS` and `Tag<E>.VARIANTS` as a `&'static [..]E` (a test in `enums.rs` expects a fault today); `tryFrom` and
   `lossy` between floats and C types; `Debug` of `str` and `char` writes the other control characters and the bidirectional ones as `\u{..}`.
+- [ ] **Slices in `std.collections`** are read and made as a struct of the pointer and the length (`SliceParts` in `slices.sol`), which
+  relies on the order of the two. `sliceOf` and `sliceOfMut` there become the `sliceIn` and `sliceMutIn` of O152.
 - [ ] **`Utf8.text` in `std.str`** reads a `&str` from a struct of its pointer and length, which relies on the order of the two. Build it
   with `str.fromUtf8` or the cast of O165, whichever comes first.
 - [ ] **`Number`, `AnyInteger`, `SignedInteger`, `UnsignedInteger` and `Float` in `std.num`**, so that a type like `Vec2<T: Number>` can have
@@ -256,7 +258,7 @@ neither is `it` in its `else`.
   could join, and what `T: Number` can do would follow from the impls of 14 types instead of being written down.
 - [ ] **What is left of `for .. in`** (5.5, 5.9): `IntoIterator`, so that `Map` and a type of the user's are looped over without being
   an `Iterator` (needs generic traits and `impl Trait` as a return type; a `for` takes an `Iterator` or a `[dyn]T` until then);
-  `&[..]T`, `[]T` and `[N]T`; `for i, el` (needs tuples); a limit on a loop over items; ranges without both ends, and of `char`. When
+  `[]T` and `[N]T`; `for i, el` (needs tuples); a limit on a loop over items; ranges without both ends, and of `char`. When
   `.copy` is built, `ArrayItemsMut` of `std.collections` must not be `Clone`: two of them would give the same `&mut` out.
 - [ ] **`for .. in` over a range is built:** rewrite the counter loops of `std` (`mut index := 0`, `for index < length`, `index += 1`; in
   `cmp/impls.sol`, `io.sol`, `str.sol`), because agents copy them. Then decide whether such a loop gets a warning.

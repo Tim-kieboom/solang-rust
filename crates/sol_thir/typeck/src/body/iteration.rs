@@ -4,7 +4,7 @@
 //! `IntoIterator` has a type argument and returns an `impl Iterator`, which typeck does not have yet, so only
 //! what is an `Iterator` itself is looped over, and `intoIter` gives it back.
 
-use ast::{ArrayKind, CrateId, RangeKind};
+use ast::{ArrayKind, CrateId, Mutable, RangeKind};
 use thir::{Argument, ExpressionKind, Type, TypeId};
 use utils::collections::array::Arr;
 use utils::span::Span;
@@ -87,6 +87,9 @@ where
             return (value, variable);
         }
         let at = self.body.expression(value).span;
+        if let Some(((slice, found), mutable)) = self.as_slice(value, variable) {
+            return self.slice_iterator((slice, found), mutable, at);
+        }
         if self.is_dyn_array(r#type) {
             return self.array_iterator(value, variable, at);
         }
@@ -119,30 +122,49 @@ where
         }
     }
 
-    /// The iterator of a `[dyn]T`: `iter` of one behind a `&`, `iterMut` behind `&mut` only, and `intoIter`
-    /// of the array itself, which takes it.
+    /// The iterator of a `[dyn]T`: that of its slice when it is borrowed, and `intoIter` of the array
+    /// itself, which takes it.
     fn array_iterator(
         &mut self,
         value: thir::ExpressionId,
         variable: Variable,
         span: Span,
     ) -> Typed {
-        let mut method = "intoIter";
+        let mut borrowed = None;
         let mut referred = variable;
         while let Some((mutable, inner)) = self
             .inference
             .reference(referred, self.checker.thir.types())
         {
-            if method != "iter" {
-                method = if mutable.is_mut() { "iterMut" } else { "iter" };
+            // behind one `&`, it is only read
+            if borrowed.is_none_or(|it: Mutable| it.is_mut()) {
+                borrowed = Some(mutable);
             }
             referred = inner;
         }
+        if let Some(mutable) = borrowed {
+            return match self.slice_of_array(value, variable, mutable, span) {
+                Some(slice) => self.slice_iterator(slice, mutable, span),
+                None => self.not_yet("a loop over the items of this array", span),
+            };
+        }
         let (receiver, base) = self.dereferenced(value, variable);
-        let Some(method) = self.array_method(base, method) else {
+        let Some(method) = self.array_method(base, "intoIter") else {
             return self.not_yet("a loop over the items of this array", span);
         };
         self.call_method(method, (receiver, base), &[], (&[], &[]), span)
+    }
+
+    fn slice_iterator(&mut self, slice: Typed, mutable: Mutable, span: Span) -> Typed {
+        let Some(items) = self.checker.language.slice else {
+            return self.not_yet("a loop over the items of this array", span);
+        };
+        let function = if mutable.is_mut() {
+            items.iter_mut
+        } else {
+            items.iter
+        };
+        self.standard_call(function, &[slice], span)
     }
 
     /// Whether `r#type` is an array, or a reference to one.

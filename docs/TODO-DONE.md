@@ -4,6 +4,10 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### Slices `[&]T` and `[&mut]T`
+- 2026-12-29 `&xs` of a `[dyn]T` is a slice where one is wanted (5.15), `s[i]` reads and changes its elements, and `for x in s` loops
+  over it; a borrowed array is looped over as its slice. This commit.
+
 ### `for .. in` over `[dyn]T`
 - 2026-12-29 `for x in &xs` gives `&T`, `for x in &mut xs` gives `&mut T`, and `for x in xs` takes the elements; the iterators are in
   `std.collections`. A borrow stored in a loop was forgotten after it, which is fixed in the borrow checker. This commit.

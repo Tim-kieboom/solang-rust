@@ -1,5 +1,5 @@
-//! The one conversion that is not written: a reference becomes a reference to a trait object where the
-//! expected type names it (GRAMMAR 5.18).
+//! The conversions that are not written: a reference becomes a reference to a trait object where the
+//! expected type names it (GRAMMAR 5.18), and a reference to an array a slice (5.15).
 
 use crate::TypeFaultKind;
 use thir::{ExpressionKind, Type, TypeId};
@@ -24,6 +24,9 @@ where
     ) -> thir::ExpressionId {
         if let Some(object) = self.object(value, variable, expected, span) {
             return object;
+        }
+        if let Some(slice) = self.array_as_slice(value, variable, expected, span) {
+            return slice;
         }
         let span = self.blamed(value, span);
         let faults = self.checker.faults.len();

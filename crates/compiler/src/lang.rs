@@ -62,6 +62,10 @@ lang! {
     Range = "range",
     RangeInclusive = "rangeInclusive",
     Iterator = "iterator",
+    SliceIndex = "sliceIndex",
+    SliceIndexMut = "sliceIndexMut",
+    SliceIter = "sliceIter",
+    SliceIterMut = "sliceIterMut",
 }
 
 /// The kind `item` is marked as.

@@ -34,6 +34,7 @@ mod primitives;
 mod printing;
 mod reflection;
 mod resolve;
+mod slices;
 mod snapshot;
 mod standard;
 mod templates;

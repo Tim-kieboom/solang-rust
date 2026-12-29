@@ -45,6 +45,15 @@ pub struct FormatItems {
     pub done: DefId,
 }
 
+/// The functions of `std.collections` that a slice is indexed and looped over with.
+#[derive(Debug, Clone, Copy)]
+pub struct SliceItems {
+    pub index: DefId,
+    pub index_mut: DefId,
+    pub iter: DefId,
+    pub iter_mut: DefId,
+}
+
 /// The definitions of `std` that typeck needs, which `std` marks with `#[lang(..)]`.
 #[derive(Debug, Clone, Default)]
 pub struct LanguageItems {
@@ -67,6 +76,7 @@ pub struct LanguageItems {
     /// the structs that `a..b` and `a..=b` make
     pub range: Option<DefId>,
     pub range_inclusive: Option<DefId>,
+    pub slice: Option<SliceItems>,
     /// `Iterator`, whose `next` a `for` loop calls
     pub iterator: Option<DefId>,
     /// `Sized`, the bound every type parameter has
