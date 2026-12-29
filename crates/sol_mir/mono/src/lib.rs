@@ -482,7 +482,8 @@ impl<'a> Builder<'a> {
             .and_then(|method| method.parent())?;
         // the `Right` of `PartialEq` is the reference too
         if function.default.is_some()
-            || !self.reference_traits.contains(&parent)
+            // a generated `eq` compares a `&T` child through this too
+            || !(self.reference_traits.contains(&parent) || Some(parent) == self.partial_eq)
             || own.iter().any(|&argument| argument != this)
         {
             return None;

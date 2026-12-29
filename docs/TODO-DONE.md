@@ -4,6 +4,10 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### `&T` children in implicit `PartialEq`
+- 2026-12-29 A type that holds a `&T` (also a `&str`) is `PartialEq` when `T` is, as `Token&` of the calc sample needs.
+  This commit.
+
 ### Tuples
 - 2026-12-29 Tuple literals, `.0`, `(a, b) :=`, tuple patterns in `match`, and `PartialEq`, `Eq`, `Debug` and `Clone` of a
   tuple whose parts have them. This commit.

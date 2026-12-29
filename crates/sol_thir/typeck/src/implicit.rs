@@ -192,9 +192,29 @@ where
             return false;
         }
         self.assumed.push((whole, r#trait));
-        let all = parts.iter().all(|&part| self.satisfies(part, r#trait));
+        let all = parts.iter().all(|&part| self.child_has(part, r#trait));
         self.assumed.pop();
         all
+    }
+
+    /// Whether a child of a type lets the type have `r#trait`: it has it, or it is a `&T` that is compared by
+    /// what it refers to. `&T` itself still has no `PartialEq` for a bound to ask for (O163).
+    fn child_has(&mut self, part: TypeId, r#trait: DefId) -> bool {
+        if self.satisfies(part, r#trait) {
+            return true;
+        }
+        let Type::Reference {
+            mutable: Mutable::Immut,
+            inner,
+        } = *self.thir.types().get(part)
+        else {
+            return false;
+        };
+        // `PartialEq`, and `Eq` and `Hash` that build on it
+        self.language
+            .partial_eq
+            .is_some_and(|equals| self.with_supertraits(&[r#trait]).contains(&equals))
+            && self.child_has(inner, r#trait)
     }
 
     /// The fields of a struct, the payload of every variant of an enum, or the base of a `distinct` type.

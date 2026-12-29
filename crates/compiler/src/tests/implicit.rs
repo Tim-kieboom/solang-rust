@@ -2,6 +2,8 @@
 
 use super::const_statements::gives;
 use super::printing::prints;
+use super::typeck_bodies::assert_faults;
+use typeck::TypeFaultTag;
 
 const POINT: &str = "struct Point(x int, y int)\n";
 
@@ -138,4 +140,35 @@ fn a_type_with_a_debug_attribute_has_no_implicit_debug_yet() {
 #[test]
 fn hash_is_a_trait_of_what_is_eq() {
     gives("#[no(Eq)] struct A()\nA::impl Hash {}", &["BoundNotMet"]);
+}
+
+/// Decided 2026-12-29: in the generated `PartialEq` a `&T` child compares what it refers to, while `&T` itself
+/// still has no trait but `Display` and `Debug` (O163).
+#[test]
+fn a_reference_child_is_compared_by_what_it_refers_to() {
+    prints(
+        "enum Token&(Ident(&str), Number(&int), End)
+struct Named&(name &str)
+pub main() {
+    one := 1
+    other := 1
+    a := Token.Ident(\"x\")
+    n := Token.Number(&one)
+    println(a == .Ident(\"x\"))
+    println(a != .Ident(\"y\"))
+    println(a == .End)
+    println(n == .Number(&other))
+    println(Named(name: \"a\") == Named(name: \"b\"))
+    println((1, \"x\") == (1, \"x\"))
+}",
+        "true\ntrue\nfalse\ntrue\nfalse\ntrue\n",
+    );
+}
+
+#[test]
+fn a_reference_itself_has_no_equality_for_a_bound() {
+    assert_faults(
+        "same<T: PartialEq>(a T, b T) {}\nf(a &int) { same(a, a) }",
+        &[TypeFaultTag::BoundNotMet],
+    );
 }

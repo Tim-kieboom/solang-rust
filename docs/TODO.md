@@ -418,10 +418,9 @@ The compiler is to be written again in sol, so it has to run on Windows too.
 
 ## Design questions found while implementing
 
-- **`PartialEq` of a type that holds a `&T` (5.14, O163).** O163 gives `&T` no trait of `T` but `Display` and `Debug`, so a
-  type with a `&str` in it has no implicit `PartialEq`. `testSolang/sol` compares `Token&`, which holds one
-  (`token == .Newline`, five places), although `a == b` of two `&str` is allowed. 5.14 lists `&T` among the children that
-  have traits "according to the library". Does a `&T` field count as `PartialEq` (and `Eq`, `Hash`) when `T` is?
+- **For the design session: `&T` children of an implicit `PartialEq` (5.14, O163).** Decided with the user on 2026-12-29 and
+  built: the generated `PartialEq`, `Eq` and `Hash` take a `&T` child that has the trait, and compare what it refers to;
+  `&T` itself still has no trait but `Display` and `Debug`. GRAMMAR 5.14 should say so.
 - **`t.0.1`.** GRAMMAR 1 and the `postfix` rule say the parser splits the FLOAT token into two indexes; the parser
   reports `ChainedTupleIndex` instead, which `explain.md` documents. Which is meant?
 - **`char` and floats, and a number without a suffix (5.15, O173).** O173 gives the casts between `char` and the integers. `f64.(c)`,
