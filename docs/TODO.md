@@ -256,8 +256,7 @@ neither is `it` in its `else`.
   could join, and what `T: Number` can do would follow from the impls of 14 types instead of being written down.
 - [ ] **What is left of `for .. in`** (5.5, 5.9): `IntoIterator`, so that arrays, `&[..]T`, `Map` and a type of the user's are looped over
   without being an `Iterator` (needs generic traits and `impl Trait` as a return type; a `for` takes only an `Iterator` until then);
-  `for i, el` (needs tuples); a limit on a loop over items; ranges without both ends, and of `char`. The receiver of `next` is decided at
-  the head of the loop, so in `for i in 0..10 { x u8 := i }` the range is one of `int`: it should take `u8` from the body.
+  `for i, el` (needs tuples); a limit on a loop over items; ranges without both ends, and of `char`.
 - [ ] **`for .. in` over a range is built:** rewrite the counter loops of `std` (`mut index := 0`, `for index < length`, `index += 1`; in
   `cmp/impls.sol`, `io.sol`, `str.sol`), because agents copy them. Then decide whether such a loop gets a warning.
 - [ ] A second `m` on `Data` written as `A::m` with `type A := Data` is found by typeck only: collect or resolve attaches it to `Data` (O148).

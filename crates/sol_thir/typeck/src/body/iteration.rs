@@ -12,6 +12,7 @@ use vocab::Literal;
 
 use super::{BodyChecker, Typed, facts::Asker};
 use crate::fault::TypeFaultKind;
+use crate::infer::{Shape, Variable, View};
 
 impl<'a, F> BodyChecker<'_, 'a, F>
 where
@@ -76,6 +77,10 @@ where
             return self.unchecked_call(arguments, span);
         };
         let (value, variable) = self.expression(collection.value);
+        // deciding it now would make it `int`, before the body has said which integer it counts
+        if self.undecided_range(variable).is_some() {
+            return (value, variable);
+        }
         let r#type = self.inference.decide(variable, &mut self.checker.thir);
         if r#type == TypeId::ERROR {
             return (value, variable);
@@ -121,6 +126,9 @@ where
             return self.unchecked_call(arguments, span);
         };
         let (value, variable) = self.expression(iterator.value);
+        if let Some((range, element)) = self.undecided_range(variable) {
+            return self.next_number(value, range, element, span);
+        }
         let (receiver, base) = self.dereferenced(value, variable);
         let Some(r#trait) = self.checker.language.iterator else {
             return self.error_node(span);
@@ -140,5 +148,58 @@ where
             return self.error_node(span);
         };
         self.call_method(method, (receiver, base), &[], (&[], &[]), span)
+    }
+
+    /// The range behind `variable` and what it counts, when that is still any integer.
+    fn undecided_range(&mut self, mut variable: Variable) -> Option<(Variable, Variable)> {
+        while let Some((_, inner)) = self
+            .inference
+            .reference(variable, self.checker.thir.types())
+        {
+            variable = inner;
+        }
+        let (def, arguments) = self.inference.named(variable, self.checker.thir.types())?;
+        let language = &self.checker.language;
+        if ![language.range, language.range_inclusive].contains(&Some(def)) {
+            return None;
+        }
+        let &element = arguments.first()?;
+        matches!(self.inference.view(element), View::Integer).then_some((variable, element))
+    }
+
+    /// `next` of a range whose integer is not known yet: the trait's, and monomorphization picks the impl
+    /// once the body has decided. `iterator` is the `&mut` to the range.
+    fn next_number(
+        &mut self,
+        iterator: thir::ExpressionId,
+        range: Variable,
+        element: Variable,
+        span: Span,
+    ) -> Typed {
+        let next = self.checker.language.iterator.and_then(|r#trait| {
+            let next = *self.checker.trait_members(r#trait, "next").first()?;
+            Some((next, self.signature(next, span)?))
+        });
+        let (Some((next, signature)), Some(option)) = (next, self.checker.language.option) else {
+            return self.error_node(span);
+        };
+        let parameters = self.type_variables(signature.generics.len());
+        if let Some(this) = signature.receiver {
+            let this = self.instantiate(this, &parameters);
+            self.coerce(range, this, Asker::Nothing, span);
+        }
+        let item = self
+            .inference
+            .structure(Shape::Named(option), vec![element]);
+        let kind = ExpressionKind::Call {
+            function: next,
+            generics: Default::default(),
+            receiver: Some(iterator),
+            arguments: Default::default(),
+        };
+        let typed = self.node(kind, span, item);
+        let bounds = signature.bounds.to_vec();
+        self.generic_call(typed.0, next, parameters, bounds, Vec::new());
+        typed
     }
 }

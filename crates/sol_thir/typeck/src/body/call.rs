@@ -431,7 +431,7 @@ where
 
     /// The signature of the callee. A function of this crate that cannot be typed has its fault at its
     /// declaration; one of another crate has it here.
-    fn signature(&mut self, function: DefId, span: Span) -> Option<thir::Signature> {
+    pub(super) fn signature(&mut self, function: DefId, span: Span) -> Option<thir::Signature> {
         let signature = self.checker.signature_of(function);
         let foreign = function.krate() != self.checker.thir.krate();
         // the MIR builder needs to know the parameters of what it calls

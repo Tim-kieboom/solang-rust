@@ -99,3 +99,19 @@ fn a_value_on_the_break_of_a_loop_over_items_is_one_fault() {
         ["BreakValueWithHead"]
     );
 }
+
+#[test]
+fn the_body_of_a_loop_decides_which_integer_a_range_counts() {
+    prints(
+        "double(x u8) u8 => x * 2\npub main() {\n    for i in 0..3 {\n        x u8 := i\n        println(double(x))\n    }\n    r := 254..=255\n    for i in r { println(double(i - 200)) }\n}",
+        "0\n2\n4\n108\n110\n",
+    );
+    assert_eq!(
+        names_of("f() { for i in 0..3 { x u8 := i\n y u16 := i } }"),
+        ["MismatchedTypes"]
+    );
+    assert_eq!(
+        names_of("f() { for i in 0..300 { x u8 := i } }"),
+        ["LiteralOutOfRange"]
+    );
+}
