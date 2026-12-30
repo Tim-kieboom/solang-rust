@@ -3,14 +3,16 @@
 // `Parser&` holds the tokens by value. It does not hold a `&mut Lexer&`: behind a `&mut` the view's own
 // lifetime may not appear again (`MutBorrowsView`, GRAMMAR 3.1), so owning is the simple design.
 
-import crate.lexer.{tokens, Token, Symbol, Spanned, Span, LexFault}
-
+import (
+    crate.lexer.{tokens, Token, Symbol, Spanned, Span, LexFault}
+    std.fmt.FmtRes
+)
 pub enum ParseFault&(
     Lex(#[from] LexFault),                               // `?` on a `Res<_, LexFault>` converts through this
     Unexpected(found Token&, at Span),
     UnexpectedEnd,
 )::{
-    impl Display fmt(&this, f &mut Formatter) => f.pad(&match this {
+    impl Display fmt(&this, f &mut Formatter&) FmtRes => f.pad(&match this {
         .Lex(fault) => f"{fault}",
         .Unexpected(found:, at:) => f"unexpected {found:?} at byte {at.start}",
         .UnexpectedEnd => "unexpected end of input".copy,
@@ -28,7 +30,7 @@ struct Parser&(
     tokens [dyn]Spanned&, 
     pos uint,
 )::{
-    make(tokens [dyn]Spanned&'This) This => This(tokens:, pos: 0)      // `This` is the parser with `'This`
+    make(list [dyn]Spanned&'This) This => This(tokens: list, pos: 0)   // not `tokens`: that would hide the import (ShadowedName)
 
     peek(&this) ?Token&'This => this.tokens.get(this.pos)->Some{ it.token }   // map the `?&Spanned` to its token
 

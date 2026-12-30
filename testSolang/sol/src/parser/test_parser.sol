@@ -1,4 +1,5 @@
 // Test helpers share the package namespace with `parser.sol`, so they need their own names (O132).
+// `assertEq` is generic, so the expected text is a `str` too (`.copy`), not a `&str` (O139).
 
 renderFirst(src &str) str {
     program := parse(src).Err{panic}
@@ -9,16 +10,16 @@ renderFirst(src &str) str {
 }
 
 #[test]
-precedence() => assertEq(renderFirst("1 + 2 * 3"), "(1 + (2 * 3))")
+precedence() => assertEq(renderFirst("1 + 2 * 3"), "(1 + (2 * 3))".copy)
 
 #[test]
-powerIsRightAssociative() => assertEq(renderFirst("2 ^ 3 ^ 2"), "(2 ^ (3 ^ 2))")
+powerIsRightAssociative() => assertEq(renderFirst("2 ^ 3 ^ 2"), "(2 ^ (3 ^ 2))".copy)
 
 #[test]
-letAndCalls() => assertEq(renderFirst("let y = max(1, -x)"), "let y = max(1, (-x))")
+letAndCalls() => assertEq(renderFirst("let y = max(1, -x)"), "let y = max(1, (-x))".copy)
 
 #[test]
-emptyArguments() => assertEq(renderFirst("pi()"), "pi()")
+emptyArguments() => assertEq(renderFirst("pi()"), "pi()".copy)
 
 #[test]
 missingParen() => assert(parse("(1 + 2") is Err(.UnexpectedEnd))

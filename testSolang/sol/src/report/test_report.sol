@@ -5,7 +5,7 @@ import crate.parser.parse
 lineOfFirstFault(src &str) ?&str {
     fault := parse(src).Ok{ return .None }                       // `Err` remains: unwraps the fault
     report Report& := Report.make(src, &fault)                   // `Report&`: both lifetimes elided
-    .Some(report.line(fault.at()?))
+    Some(report.line(fault.at()?))
 }
 
 #[test]

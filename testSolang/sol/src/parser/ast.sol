@@ -1,9 +1,12 @@
 // The syntax tree. Names borrow from the source, so the nodes are view types; children live on the
 // heap behind the owned pointer `*T`.
 
-import crate.lexer.Symbol                               // imports are per file: `parser.sol` has its own
+import (
+    crate.lexer.Symbol                               // imports are per file: `parser.sol` has its own
+    std.fmt.FmtRes
+)
 
-pub enum Expr(
+pub enum Expr&(
     Num(f64),
     Var(&str),
     Neg(*Expr&),
@@ -26,14 +29,14 @@ pub enum BinOp as &str (
     impl AutoCopy{}
     
     // Binding power (left, right) for the Pratt loop; `^` binds to the right.
-    power(this) (u8, u8) => match this {
+    pub power(this) (u8, u8) => match this {
         .Add | .Sub => (1, 2),
         .Mul | .Div => (3, 4),
         .Pow => (6, 5),
     }
 
     // `+` is both a `Symbol` and a `BinOp` value, so one cast through the text connects them.
-    fromSymbol(s Symbol) ?BinOp => BinOp.tryFrom(<&str>.(s))
+    pub fromSymbol(s Symbol) ?BinOp => BinOp.tryFrom(<&str>.(s))
 }
 
 Expr::{
@@ -49,5 +52,5 @@ Expr::{
         },
     }
 
-    impl Display fmt(&this, f &mut Formatter) => f.pad(&this.render())
+    impl Display fmt(&this, f &mut Formatter&) FmtRes => f.pad(&this.render())
 }

@@ -9,6 +9,7 @@
 // borrows would share it, and a line could not outlive the fault it was found for (see `test_report.sol`).
 
 import crate.parser.ParseFault
+import std.fmt.FmtRes
 
 pub struct Report&['src, 'f](
     source &'src str,
@@ -27,7 +28,7 @@ pub struct Report&['src, 'f](
         &src[start..end]
     }
 
-    impl Display fmt(&this, f &mut Formatter) {
+    impl Display fmt(&this, f &mut Formatter&) FmtRes {
         at := this.fault.at().None{ this.source.len() }          // `UnexpectedEnd` points past the last byte
         indent := " ".repeat(at - this.lineStart(at))
         f.pad(&f"error: {this.fault}\n | {this.line(at)}\n | {indent}^")

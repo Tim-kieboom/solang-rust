@@ -463,13 +463,13 @@ Not in these steps: async closures, `weak` (gol), a closure as `dyn Fn` or as `e
 - [ ] `testSolang/tally` compiles and its tests pass: plain sol with capabilities (section 11), since O177 put off sections 10
   and 12; their version is the hidden `testSolang/.tally-contracts`, frozen and not compiled
 
-Where they stand (tester run of 2026-12-30): the calc sample stops at 53 faults, tally at 126.
+Where they stand (tester runs of 2026-12-30): the calc sample stops at 12 faults, tally at 110.
 
-- **The calc sample, for its owner:** about half is the sample behind the grammar: `NotAView` and `MissingViewMarker` (18, a `&`
-  missing or too many), the `Display` impls (10, O158: `fmt` and its `Res<none, FmtError>`), `str` where `&str` is meant (4), and
-  the `tokens` shadowing (see "The samples").
-- **The calc sample, for the compiler:** closures, generators, `limit` types, format specs other than `?`, `.map` on an iterator,
-  `env.args`, `Debug` of `&Token` and `Display` of `&f64`, `for .. in` over items.
+- **The calc sample** follows the grammar as of O179; what it stops at is the compiler's: `limit` types (`Precision`), format
+  specs other than `?` (`{v:.{digits}}`), generators (`test_lexer.sol`), `?` converting through `#[from]` (`tokens(src)?` in
+  `parse`), `.map` on an iterator (`Expr.render`), a static method of an `as` enum (`BinOp.fromSymbol`), the lifetimes of a type
+  told apart (`firstName` in `lookahead.sol`, `test_report.sol`), and in `readPrecision` a `return Err(..)` inside `.None{ }`
+  (`CannotInfer`) and `->Err{ }?` (`QuestionMismatch`).
 - **tally:** O177 took sections 10 and 12 out of it on 2026-12-30 (and `AccountId` became `distinct pub u32`), so the counts
   above are from before. What was left for the compiler: calls of functions that are not `const` in `const` code, closures,
   byte strings, `Ordering`, `Map.keys` and `values`, `sort`, `clone`, `toLeBytes`, `StringBuilder.build`; `Dir` and
@@ -550,9 +550,6 @@ round was decided on 2026-12-30 as O179.
 
 ## The samples (`testSolang`, for their owner)
 
-- `sol/src/eval/eval.sol` ends a `match` arm in `v.insert(k, 1)` where the `match` is a statement: write `;` or `_ := ..` (O179).
 Sample files are not edited here.
 
-- `sol/src/parser/parser.sol` has a parameter `tokens` while the file imports the function `crate.lexer.tokens`: `ShadowedName`.
 - `tally/src/lib.sol` has a run of `pub import` lines: `SeparateImports` once that is built (O169).
-- The `Display` impls leave out the return type and write `Formatter` without its `&` (O158).

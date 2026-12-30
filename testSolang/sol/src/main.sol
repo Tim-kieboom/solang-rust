@@ -2,12 +2,13 @@
 
 import (
     crate.{parser.parse, eval.Env, report.Report}
+    std.env
 )
 
 // How many decimals to print: validated once, at the edge, then trusted (GRAMMAR 2.10).
 pub type Precision := u8 limit 0..=10
 
-const DEFAULT_PRECISION := 4
+const DEFAULT_PRECISION u8 := 4
 
 const PROGRAM := "
 let r = 2
@@ -29,7 +30,7 @@ pub main() Res<none, str> {
 
 // `--precision N` from the command line, else the default. The only way into `Precision` is `tryFrom`.
 readPrecision() Res<Precision, str> {
-    args [dyn]str := env.args().collect()
+    args := env.args()                                      // the arguments are ambient (GRAMMAR 11.1)
     mut raw := DEFAULT_PRECISION
     for i, arg in &args {
         if arg == "--precision" {

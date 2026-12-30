@@ -1,6 +1,9 @@
 // The evaluator: walks the tree, keeps variables in an environment.
 
-import crate.parser.{Expr, Stmt}
+import (
+    crate.parser.{Expr, Stmt}
+    std.fmt.FmtRes
+)
 
 pub enum EvalFault(
     UnknownVar(name str),                                // owned names: a fault outlives the source text
@@ -8,7 +11,7 @@ pub enum EvalFault(
     WrongArgCount(name str, expected uint, found uint),
     DivByZero,
 )::impl Display {
-    fmt(&this, f &mut Formatter) => f.pad(&match this {
+    fmt(&this, f &mut Formatter&) FmtRes => f.pad(&match this {
         .UnknownVar(name:) => f"unknown variable `{name}`",
         .UnknownFunction(name:) => f"unknown function `{name}`",
         .WrongArgCount(name:, expected:, found:) => f"`{name}` takes {expected} argument(s), got {found}",
@@ -28,7 +31,7 @@ pub struct Env(                                         // fields are package-le
             match stmt {
                 .Let(name:, value:) => {
                     v := this.eval(value)?
-                    this.vars.insert(name.copy, v)               // `.copy` on a `&str` makes an owned `str`
+                    this.vars.insert(name.copy, v);              // `;` drops the old value; `.copy` on a `&str` makes an owned `str`
                 },
                 .Print(e) => shown.push(this.eval(e)?),
             }

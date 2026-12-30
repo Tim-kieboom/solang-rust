@@ -3,6 +3,9 @@
 // `Token&` is a view type (GRAMMAR 3.1): an identifier borrows its text from the source, so the enum
 // is declared with `&` and every use writes `Token&`. No lifetime is ever named here.
 
+import std.fmt.FmtRes
+
+
 pub enum Symbol as &str (           // `as &str` is `as &'static str`: enum values are constants (O134)
     Plus = "+",
     Minus = "-",
@@ -13,7 +16,7 @@ pub enum Symbol as &str (           // `as &str` is `as &'static str`: enum valu
     RParen = ")",
     Assign = "=",
     Comma = ",",
-)::impl AutoCopy{}
+)::impl AutoCopy {}
 
 pub enum Token&(
     Num(f64),
@@ -21,19 +24,19 @@ pub enum Token&(
     Symbol(Symbol),
     Let,
     Newline,
-)::impl AutoCopy{}
+)::impl AutoCopy {}
 
 // A byte range in the source.
 pub struct Span(
     pub start uint,
     pub end uint,
-)::impl AutoCopy{}
+)::impl AutoCopy {}
 
 // A token and where it was found. It holds a `Token&`, so it is a view type too.
 pub struct Spanned&(
     pub token Token&, 
     pub at Span,
-)::impl AutoCopy{}
+)::impl AutoCopy {}
 
 pub enum LexFault(
     UnknownChar(at uint, found char),
@@ -46,5 +49,5 @@ LexFault::{
         .BadNumber(at:) => f"bad number at byte {at}",
     }
 
-    impl Display fmt(&this, f &mut Formatter) => f.pad(&this.message())      // compact impl: one required method
+    impl Display fmt(&this, f &mut Formatter&) FmtRes => f.pad(&this.message())      // compact impl: one required method
 }
