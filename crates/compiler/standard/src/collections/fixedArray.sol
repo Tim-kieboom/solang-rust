@@ -30,7 +30,12 @@ pub struct FixedArray<T>(data PtrMut<T>, length uint)::{
         forget(list)
         This(data: data, length: length)
     }
-
+    
+    pub unsafe asPtrMut(&this) PtrMut<T> => this.data 
+    pub unsafe fromPtr(data PtrMut<T>, length uint) This {
+        This(data:, length:)
+    }
+    
     /// `Remaining` frees the memory when it is dropped.
     impl Drop drop(&mut this) {
         mut rest := Remaining(data: this.data, at: 0uint, length: this.length)

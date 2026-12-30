@@ -1,8 +1,10 @@
 // std.mem (docs/PRELUDE.md 8): memory.
 // The bodies are placeholders: the compiler or the runtime provides these functions.
 
-import crate.ffi.CSize
-import crate.ptr.PtrMut
+import (
+    crate.ffi.CSize
+    crate.ptr.{Ptr, PtrMut}
+)
 
 /// The heap of C. `free` and `realloc` take `void *` in C, which `std.ffi` has no `CVoid` for yet.
 extern "C" (

@@ -1052,6 +1052,9 @@ fn an_object_file_that_cannot_be_written_is_named() {
     let executable = directory.join("missing").join("program");
     let result = compiler.build_executable(krate, Optimization::None, &executable);
     let _ = std::fs::remove_dir_all(&directory);
-    let error = result.expect("a `main`").expect_err("not written").to_string();
+    let error = result
+        .expect("a `main`")
+        .expect_err("not written")
+        .to_string();
     assert!(error.contains("missing/program.o"), "{error}");
 }
