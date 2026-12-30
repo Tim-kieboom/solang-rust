@@ -10,7 +10,7 @@ mod fault;
 pub use fault::{MonoFault, MonoFaultKind, MonoFaultTag};
 
 use std::collections::{BTreeMap, HashSet, VecDeque};
-use thir::Closure;
+use thir::{CallKind, Closure};
 
 use ast::{ArrayKind, CrateId, Mutable};
 use collect::{DefId, DefKind};
@@ -381,7 +381,8 @@ impl<'a> Builder<'a> {
         }
         // before the default body of the trait, which is not one of a reference or of an enum
         if let Some(body) = self
-            .through_reference(index, &function)
+            .shim(index, &function)
+            .or_else(|| self.through_reference(index, &function))
             .or_else(|| self.derived(index, &function))
         {
             self.finish(index, function, body);
@@ -662,16 +663,29 @@ impl<'a> Builder<'a> {
 
     /// The body of the closure that a call of a value runs: the last type argument is the type of the closure.
     fn closure_of(&self, callee: &FunctionRef) -> Option<FunctionRef> {
-        if callee.callee != Callee::Value {
+        let Callee::Value(passed) = callee.callee else {
             return None;
-        }
+        };
         match self.program.types.get(*callee.generics.last()?) {
             Type::Named { def, arguments } => Some(FunctionRef {
                 function: *def,
                 generics: arguments.iter().copied().collect(),
                 default: None,
-                callee: Callee::Named,
+                callee: match self.closure_kind(*def) {
+                    // it is taken by reference and handed over by value
+                    Some(kind) if passed == CallKind::FnOnce && kind != CallKind::FnOnce => {
+                        Callee::Shim
+                    }
+                    _ => Callee::Named,
+                },
             }),
+            _ => None,
+        }
+    }
+
+    fn closure_kind(&self, def: DefId) -> Option<CallKind> {
+        match self.source(def.krate())?.thir.item(def)? {
+            Item::Closure(closure) => Some(closure.kind),
             _ => None,
         }
     }

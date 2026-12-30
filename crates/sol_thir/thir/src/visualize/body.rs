@@ -17,7 +17,9 @@ impl Printer<'_> {
         let expression = body.expression(id);
         match &expression.kind {
             ExpressionKind::Unit => self.write("()"),
-            ExpressionKind::CallValue { callee, arguments } => {
+            ExpressionKind::CallValue {
+                callee, arguments, ..
+            } => {
                 self.target(body, *callee);
                 self.write("(");
                 self.arguments(body, arguments);

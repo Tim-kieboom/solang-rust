@@ -186,9 +186,10 @@ pub enum ExpressionKind {
     /// `(a, b)`
     Tuple(Arr<ExpressionId>),
     /// a struct literal, the fields in the order they are written
-    /// `f(..)` where `f` is a closure or a parameter with a `Fn(..)` bound. `callee` is the closure, or a
-    /// reference to it.
+    /// `f(..)` where `f` is a closure or a parameter with a `Fn(..)` bound. `callee` is the closure itself,
+    /// which `kind` says how it is passed.
     CallValue {
+        kind: crate::CallKind,
         callee: ExpressionId,
         arguments: Arr<Argument>,
     },
@@ -345,6 +346,14 @@ impl Body {
         self.moved_fields
             .get(&base)
             .is_some_and(|fields| fields.contains(&field))
+    }
+
+    /// Adds a type that is only made once the body is checked, such as that of a closure.
+    pub fn add_moved(&mut self, r#type: TypeId, dropped: bool) {
+        self.moved.insert(r#type);
+        if dropped {
+            self.dropped.insert(r#type);
+        }
     }
 
     pub fn set_moved_fields(&mut self, base: ExpressionId, fields: HashSet<usize>) {

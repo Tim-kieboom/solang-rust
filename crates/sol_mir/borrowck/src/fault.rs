@@ -10,6 +10,8 @@ define_tagged_enum! {
         // `name` is that of the variable, when what is meant is one or a part of one
         #[error("{} was moved and is used again", named(name.as_deref()))]
         UseAfterMove { name: Option<Box<str>> },
+        #[error("{} moves out of what it captures, so it can be called once", named(name.as_deref()))]
+        CalledTwice { name: Option<Box<str>> },
         #[error("{} is of a `Drop` type, which is not taken apart: borrow the part, or `.copy` it", named(name.as_deref()))]
         MoveOutOfDrop { name: Option<Box<str>> },
         #[error("{} is behind a reference, so it cannot be moved out of it", named(name.as_deref()))]

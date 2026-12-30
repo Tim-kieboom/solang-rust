@@ -6,6 +6,7 @@ mod call;
 mod cast;
 mod chain;
 mod closure;
+mod usage;
 pub(crate) use closure::Captures;
 mod coerce;
 mod constant;
@@ -136,8 +137,8 @@ where
     /// how many parameters the callee asks of the closure that is typed
     closure_takes: Option<usize>,
     captures: Captures,
-    /// the nodes that read a captured variable, which cannot be changed yet
-    captured_places: HashSet<thir::ExpressionId>,
+    /// the nodes that read a captured variable, and whether that variable may be changed
+    captured_places: HashMap<thir::ExpressionId, ast::Mutable>,
     callee_names: HashMap<(FileId, usize, usize), Span>,
     /// the `a[i]`s that read so far, by the node of the element
     indexed: HashMap<thir::ExpressionId, index::Indexed>,
@@ -199,7 +200,7 @@ where
             calls: Vec::new(),
             closure_takes: None,
             captures: context.captures,
-            captured_places: HashSet::new(),
+            captured_places: HashMap::new(),
             callee_names: HashMap::new(),
             indexed: HashMap::new(),
             owned: HashSet::new(),

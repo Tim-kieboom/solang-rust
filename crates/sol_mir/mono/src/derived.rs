@@ -4,8 +4,9 @@
 use ast::Mutable;
 use collect::DefId;
 use mir::{
-    BlockId, Body, Constant, ConstantKind, FunctionRef, Local, LocalId, Operand, Owner, Place,
-    Projection, Rvalue, Statement, StatementKind, SwitchCase, Terminator, TerminatorKind, Unwind,
+    BlockId, Body, Callee, Constant, ConstantKind, FunctionRef, Local, LocalId, Operand, Owner,
+    Place, Projection, Rvalue, Statement, StatementKind, SwitchCase, Terminator, TerminatorKind,
+    Unwind,
 };
 use thir::{Item, Type, TypeId};
 use utils::{
@@ -154,6 +155,64 @@ fn behind(value: &Place) -> Place {
 }
 
 impl Builder<'_> {
+    /// The function that a caller which hands a closure over by value runs, when the body of the closure
+    /// takes it by reference: it lends the closure to the body and drops it.
+    pub(crate) fn shim(&mut self, index: usize, function: &FunctionRef) -> Option<Body> {
+        if function.callee != Callee::Shim {
+            return None;
+        }
+        let def = function.function;
+        let source = self.source(def.krate())?;
+        let Some(Item::Closure(closure)) = source.thir.item(def) else {
+            return None;
+        };
+        let signature = &closure.signature;
+        let table = source.thir.types();
+        let arguments = function.generics.to_vec();
+        let this = signature.this.as_ref()?.r#type;
+        let Type::Reference { mutable, inner } = *table.get(this) else {
+            return None;
+        };
+        let owned = self.translate(table, inner, &arguments, Some(index));
+        let parameters: Vec<_> = signature
+            .parameters
+            .iter()
+            .map(|it| self.translate(table, it.r#type, &arguments, Some(index)))
+            .collect();
+        let return_type = self.translate(table, signature.return_type, &arguments, Some(index));
+        let reference = self.program.types.intern(Type::Reference {
+            mutable,
+            inner: owned,
+        });
+
+        let mut at = Writing::new(return_type, self.instances[index].span);
+        let this = at.parameter(owned);
+        let given: Vec<_> = parameters.into_iter().map(|it| at.parameter(it)).collect();
+        let lent = at.local(reference);
+        let borrow = Rvalue::Reference {
+            mutable,
+            place: this.clone(),
+        };
+        at.assign(lent.clone(), borrow);
+        let passed = [lent].into_iter().chain(given).map(Operand::Move).collect();
+        let body = FunctionRef {
+            callee: Callee::Named,
+            ..function.clone()
+        };
+        at.call(body, passed);
+        let target = at.body.alloc_block();
+        at.terminate(TerminatorKind::Drop {
+            place: this,
+            r#type: owned,
+            moved: Default::default(),
+            target,
+            unwind: Unwind::Continue,
+        });
+        at.block = target;
+        at.terminate(TerminatorKind::Goto(at.exit));
+        Some(at.body)
+    }
+
     /// The `eq` or `debug` of an enum or a tuple, which no impl writes. `None` for any other function.
     pub(crate) fn derived(&mut self, index: usize, function: &FunctionRef) -> Option<Body> {
         if function.default.is_some() {

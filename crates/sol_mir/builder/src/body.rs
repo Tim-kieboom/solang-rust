@@ -494,9 +494,11 @@ impl<'a> Builder<'a> {
                 };
                 self.call(function, *receiver, arguments, place, r#type, span)?
             }
-            ExpressionKind::CallValue { callee, arguments } => {
-                self.call_value(*callee, arguments, place, r#type, span)?
-            }
+            ExpressionKind::CallValue {
+                kind,
+                callee,
+                arguments,
+            } => self.call_value(*kind, *callee, arguments, place, r#type, span)?,
             ExpressionKind::Constant(constant) => self.read_constant(*constant, place, span),
             ExpressionKind::Struct {
                 r#struct,

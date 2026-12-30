@@ -21,13 +21,13 @@ splitKeepsEveryCent() {
 #[test]
 #[shouldPanic("split: the total is negative")]
 negativeTotal() {
-    split(-1, partsOf(2))
+    _ := split(-1, partsOf(2))
 }
 
 #[test]
 #[shouldPanic("Money.add: the currencies differ")]
 mixedCurrencies() {
-    Money.of(1, .Eur).add(Money.of(1, .Usd))
+    _ := Money.of(1, .Eur).add(Money.of(1, .Usd))
 }
 
 #[test]

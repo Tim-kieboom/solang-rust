@@ -510,14 +510,19 @@ impl Walk<'_> {
                 // what a closure gives back or keeps is never borrowed from the closure itself, only from what
                 // the closure borrows
                 let lending = match function.callee {
-                    Callee::Named => &arguments[..],
-                    Callee::Value => &arguments[arguments.len().min(1)..],
+                    Callee::Named | Callee::Shim => &arguments[..],
+                    Callee::Value(_) => &arguments[arguments.len().min(1)..],
                 };
                 let mut given = self.given_back(function.function, lending);
-                if function.callee == Callee::Value
+                if let Callee::Value(kind) = function.callee
                     && let Some(Operand::Copy(closure) | Operand::Move(closure)) = arguments.first()
                 {
-                    given.extend(self.borrowed_inside(closure.local.index()));
+                    let local = closure.local.index();
+                    given.extend(match kind {
+                        // handed over, so what it holds goes where it went
+                        thir::CallKind::FnOnce => self.held(local),
+                        thir::CallKind::Fn | thir::CallKind::FnMut => self.borrowed_inside(local),
+                    });
                 }
                 self.required_static(function.function, arguments, span);
                 self.live = after.clone();

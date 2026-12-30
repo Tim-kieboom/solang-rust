@@ -1,3 +1,5 @@
+import crate.combine.Combine                          // `unit` and `combine` are the trait's: imports are per file
+
 period(start Day, end Day) Period => Period.make(start, end).None{ panic(f"empty period {start}..{end}") }
 
 #[test]
@@ -26,7 +28,7 @@ emptyPeriodIsRefused() {
 insertKeepsTheOldDays() {
     mut set := PeriodSet.empty()
     set.insert(period(1, 3))
-    before := set.clone()
+    before := set.copy
     set.insert(period(2, 6))
     assert(before.isSubsetOf(&set) && set.covers(&period(2, 6)))
     assertEq(set.dayCount(), 5)
@@ -48,6 +50,6 @@ combineIsAUnion() {
     a.insert(period(1, 3))
     mut b := PeriodSet.empty()
     b.insert(period(2, 5))
-    assertEq(a.combine(&PeriodSet.unit()), Some(a.clone()))
+    assertEq(a.combine(&PeriodSet.unit()), Some(a.copy))
     assertEq(a.combine(&b), b.combine(&a))
 }

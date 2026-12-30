@@ -16,5 +16,5 @@ equalEntriesHashEqual() {
         Line(account: AccountId.(1), amount: Money.of(500, .Eur)),
         Line(account: AccountId.(2), amount: Money.of(-500, .Eur)),
     ], "coffee".copy).Err{panic}
-    assertEq(fingerprint(&e), fingerprint(&e.clone()))
+    assertEq(fingerprint(&e), fingerprint(&e.copy))
 }

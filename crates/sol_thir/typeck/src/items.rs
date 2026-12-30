@@ -779,18 +779,28 @@ where
         }
     }
 
-    /// The `Fn(A) R` among the bounds `written`. `FnMut` and `FnOnce` ask no more of a closure without
-    /// captures.
+    /// The `Fn(A) R`, `FnMut` or `FnOnce` among the bounds `written`.
     pub(crate) fn callable_of(&mut self, written: &[hir::Type]) -> Option<thir::Callable> {
-        let (parameters, return_type) = written.iter().find_map(|bound| match &bound.kind {
-            hir::TypeKind::Function {
-                asyncness: ast::Asyncness::Sync,
-                parameters,
-                return_type,
-                ..
-            } => Some((parameters, return_type)),
-            _ => None,
-        })?;
+        // of several, the one that asks the most
+        let (kind, parameters, return_type) = written
+            .iter()
+            .filter_map(|bound| match &bound.kind {
+                hir::TypeKind::Function {
+                    kind,
+                    asyncness: ast::Asyncness::Sync,
+                    parameters,
+                    return_type,
+                } => {
+                    let kind = match kind {
+                        hir::FunctionTraitKind::Fn => thir::CallKind::Fn,
+                        hir::FunctionTraitKind::FnMut => thir::CallKind::FnMut,
+                        hir::FunctionTraitKind::FnOnce => thir::CallKind::FnOnce,
+                    };
+                    Some((kind, parameters, return_type))
+                }
+                _ => None,
+            })
+            .min_by_key(|(kind, ..)| *kind)?;
         let parameters = parameters
             .iter()
             .map(|parameter| self.lower_type(parameter, None))
@@ -800,6 +810,7 @@ where
             None => self.thir.intern(Type::Primitive(vocab::InternalType::None)),
         };
         Some(thir::Callable {
+            kind,
             parameters: Arr::from_vec(parameters),
             result,
         })

@@ -20,18 +20,18 @@ books() Ledger {
 
 #[test]
 writesSortedBalances(fs Fs) {
-    CsvExport.make(fs.clone(), "out".copy).balances(&books(), .Eur).Err{panic}
+    CsvExport.make(fs.copy, "out".copy).balances(&books(), .Eur).Err{panic}
     assertEq(fs.readToString("out/balances-EUR.csv").Err{panic}, "account,cents\n1,500\n2,-500\n")
 }
 
 #[test]
 writesTheLatestMemo(fs Fs) {
-    CsvExport.make(fs.clone(), "out".copy).latestMemo(&books()).Err{panic}
+    CsvExport.make(fs.copy, "out".copy).latestMemo(&books()).Err{panic}
     assertEq(fs.readToString("out/latest.txt").Err{panic}, "coffee")
 }
 
 #[test]
 #[shouldPanic]
 latestMemoOfAnEmptyLedger(fs Fs) {
-    CsvExport.make(fs, "out".copy).latestMemo(&Ledger.make())
+    _ := CsvExport.make(fs, "out".copy).latestMemo(&Ledger.make())
 }

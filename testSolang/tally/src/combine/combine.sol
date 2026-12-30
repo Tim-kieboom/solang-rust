@@ -7,8 +7,8 @@
 pub trait Combine: Clone + Eq + Debug {
     // The value that changes nothing. A function, not `const UNIT This`: a constant cannot hold
     // a `Map` (5.29, `NotStaticData`).
-    unit() This
+    unit() This where This: Sized
 
     // `None` when the result does not fit (an amount overflowed).
-    combine(&this, other &This) ?This
+    combine(&this, other &This) ?This where This: Sized
 }

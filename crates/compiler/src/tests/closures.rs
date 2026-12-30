@@ -1,8 +1,8 @@
-//! Closures, `Fn{ .. }` (GRAMMAR 3.2, 5.10, 5.25). So far those that only read what they capture.
+//! Closures, `Fn{ .. }` (GRAMMAR 3.2, 5.10, 5.25). Not yet one that is returned or kept in a field.
 
-use borrowck::MoveFaultTag::{self, BorrowConflict};
+use borrowck::MoveFaultTag::{self, BorrowConflict, CalledTwice, UseAfterMove};
 use interpreter::Value;
-use typeck::TypeFaultTag::{self, BoundNotMet, CannotInfer, MismatchedTypes};
+use typeck::TypeFaultTag::{self, AssignToImmutable, BoundNotMet, CannotInfer, MismatchedTypes};
 
 use super::{interpreter::returns, typeck_items::compiled};
 use faults::Faultable;
@@ -227,5 +227,144 @@ fn what_a_closure_gives_back_of_a_capture_lives_no_longer_than_it() {
     borrow_faults(
         "f() int {\n    mut n := 1\n    g := Fn{=> &n}\n    found := g()\n    n = 2\n    *found\n}",
         &[BorrowConflict],
+    );
+}
+
+#[test]
+fn a_closure_that_assigns_a_variable_borrows_it_mutably() {
+    returns(
+        "f() int {\n    mut n := 0\n    mut g := Fn{=> n += 1}\n    g()\n    g()\n    n\n}",
+        Value::Int(2),
+    );
+    returns(
+        "twice(mut act impl FnMut()) {\n    act()\n    act()\n}\nf() int {\n    mut n := 0\n    twice(Fn{=> n += 1})\n    n\n}",
+        Value::Int(2),
+    );
+    // and one that calls a method that does
+    returns(
+        "struct Count(n int)\nCount::bump(&mut this) { this.n += 1 }\nf() int {\n    mut c := Count(n: 4)\n    mut g := Fn{=> c.bump()}\n    g()\n    c.n\n}",
+        Value::Int(5),
+    );
+    // in a closure in a closure
+    returns(
+        "f() int {\n    mut n := 1\n    mut g := Fn{=> {\n        mut h := Fn{=> n *= 3}\n        h()\n    }}\n    g()\n    n\n}",
+        Value::Int(3),
+    );
+}
+
+#[test]
+fn what_is_changed_has_to_be_mutable() {
+    // as in Rust, the variable and the closure both
+    type_faults(
+        "f() {\n    n := 0\n    mut g := Fn{=> n += 1}\n    g()\n}",
+        &[AssignToImmutable],
+    );
+    type_faults(
+        "f() {\n    mut n := 0\n    g := Fn{=> n += 1}\n    g()\n}",
+        &[AssignToImmutable],
+    );
+}
+
+#[test]
+fn what_a_closure_changes_is_its_own_while_it_lives() {
+    borrow_faults(
+        "f() int {\n    mut n := 0\n    mut g := Fn{=> n += 1}\n    seen := n\n    g()\n    seen\n}",
+        &[BorrowConflict],
+    );
+}
+
+#[test]
+fn a_closure_that_moves_out_of_a_capture_is_called_once() {
+    let take = "struct P(x int)\ntake(p P) int => p.x\n";
+    returns(
+        &format!("{take}f() int {{\n    p := P(x: 3)\n    g := Fn{{=> take(p)}}\n    g()\n}}"),
+        Value::Int(3),
+    );
+    borrow_faults(
+        &format!(
+            "{take}f() int {{\n    p := P(x: 3)\n    g := Fn{{=> take(p)}}\n    g() + g()\n}}"
+        ),
+        &[CalledTwice],
+    );
+    // the variable went into the closure
+    borrow_faults(
+        &format!(
+            "{take}f() int {{\n    p := P(x: 3)\n    g := Fn{{=> take(p)}}\n    g() + p.x\n}}"
+        ),
+        &[UseAfterMove],
+    );
+}
+
+#[test]
+fn a_bound_says_how_a_closure_may_be_called() {
+    let take = "struct P(x int)\ntake(p P) int => p.x\n";
+    returns(
+        &format!(
+            "{take}once(act impl FnOnce() int) int => act()\nf() int {{\n    p := P(x: 3)\n    once(Fn{{=> take(p)}})\n}}"
+        ),
+        Value::Int(3),
+    );
+    // what only reads or changes can also be called once
+    returns(
+        "once(act impl FnOnce() int) int => act()\nf() int {\n    a := 2\n    mut b := 3\n    once(Fn{=> a}) * once(Fn{=> {\n        b += 1\n        b\n    }})\n}",
+        Value::Int(8),
+    );
+    borrow_faults(
+        "twice(act impl FnOnce() int) int => act() + act()",
+        &[CalledTwice],
+    );
+    type_faults(
+        "run(act impl Fn()) {}\nf() {\n    mut n := 0\n    run(Fn{=> n += 1})\n}",
+        &[BoundNotMet],
+    );
+    type_faults(
+        &format!(
+            "{take}run(mut act impl FnMut() int) int => act()\nf() int {{\n    p := P(x: 3)\n    run(Fn{{=> take(p)}})\n}}"
+        ),
+        &[BoundNotMet],
+    );
+    type_faults("run(act impl FnMut()) { act() }", &[AssignToImmutable]);
+}
+
+#[test]
+fn a_move_closure_takes_what_it_captures() {
+    // an `AutoCopy` value is copied
+    returns(
+        "f() int {\n    mut x := 1\n    g := move Fn{=> x}\n    x = 2\n    g() * 10 + x\n}",
+        Value::Int(12),
+    );
+    // and one that is changed is then the closure's own
+    returns(
+        "f() int {\n    mut n := 1\n    mut g := move Fn{=> {\n        n += 1\n        n\n    }}\n    g() * 10 + n\n}",
+        Value::Int(21),
+    );
+    borrow_faults(
+        "struct P(x int)\nf() int {\n    p := P(x: 3)\n    g := move Fn{=> p.x}\n    g() + p.x\n}",
+        &[UseAfterMove],
+    );
+}
+
+#[test]
+fn what_a_closure_owns_is_dropped_with_it() {
+    let bump = "struct Bump&(n &mut int)\nBump::impl Drop drop(&mut this) { *this.n += 1 }\ntake(value Bump&) {}\n";
+    // when the closure goes away
+    returns(
+        &format!(
+            "{bump}f() int {{\n    mut n := 0\n    {{\n        b := Bump(n: &mut n)\n        g := move Fn{{=> {{\n            seen := &b\n        }}}}\n        g()\n    }}\n    n\n}}"
+        ),
+        Value::Int(1),
+    );
+    // or by the body of one that is called once, and no second time
+    returns(
+        &format!(
+            "{bump}f() int {{\n    mut n := 0\n    {{\n        b := Bump(n: &mut n)\n        g := Fn{{=> take(b)}}\n        g()\n    }}\n    n\n}}"
+        ),
+        Value::Int(1),
+    );
+    returns(
+        &format!(
+            "{bump}once(act impl FnOnce()) {{ act() }}\nf() int {{\n    mut n := 0\n    {{\n        b := Bump(n: &mut n)\n        once(move Fn{{=> {{\n            seen := &b\n        }}}})\n    }}\n    n\n}}"
+        ),
+        Value::Int(1),
     );
 }

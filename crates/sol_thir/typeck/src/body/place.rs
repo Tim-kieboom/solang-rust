@@ -15,6 +15,10 @@ where
     /// Whether `place` may be changed: a `mut` local or `this`, a field of one, or what a `&mut` points
     /// to. A value that is in no variable may be changed too.
     pub(super) fn is_mutable_place(&self, place: thir::ExpressionId) -> bool {
+        // a captured variable is changed where the variable itself may be
+        if let Some(mutable) = self.captured_places.get(&place) {
+            return mutable.is_mut();
+        }
         match &self.body.expression(place).kind {
             ExpressionKind::Local(local) => self.body.local(*local).mutable.is_mut(),
             ExpressionKind::This => self.this.as_ref().is_some_and(|this| this.mutable.is_mut()),

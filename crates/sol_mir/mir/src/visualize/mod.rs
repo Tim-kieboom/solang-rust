@@ -69,7 +69,11 @@ impl Printer<'_> {
     fn function(&mut self, function: &FunctionRef) {
         match function.callee {
             Callee::Named => write_name(&mut self.writer, self.crates, function.function),
-            Callee::Value => self.write("call"),
+            Callee::Value(_) => self.write("call"),
+            Callee::Shim => {
+                write_name(&mut self.writer, self.crates, function.function);
+                self.write("::once");
+            }
         }
         if let Some(position) = function.default {
             self.write(&format!("::default{position}"));

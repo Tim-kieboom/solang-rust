@@ -66,8 +66,23 @@ pub enum Item {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Closure {
     pub signature: Signature,
-    /// what it captures, in the order of the captures: a reference to each
+    /// what it captures, in the order of the captures: a reference to each, or the value itself where it is
+    /// moved in
     pub structure: Struct,
+    /// what the body asks of the closure to run
+    pub kind: CallKind,
+}
+
+/// How a closure is called, and how a bound asks to call one: what is `Fn` is also `FnMut` and `FnOnce`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum CallKind {
+    /// through a `&`
+    #[default]
+    Fn,
+    /// through a `&mut`
+    FnMut,
+    /// by value, which uses the closure up
+    FnOnce,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -129,6 +144,7 @@ pub struct Bounds {
 /// The `(A) R` of a `Fn(A) R`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Callable {
+    pub kind: CallKind,
     pub parameters: Arr<TypeId>,
     pub result: TypeId,
 }

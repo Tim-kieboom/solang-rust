@@ -3,9 +3,14 @@
 // `Totals` never stores a zero, an `Entry` sums to zero, and the balances of a `Ledger` sum to zero.
 // Private fields keep it so: `Entry.make` and `Ledger.post` are the only ways in from outside the package.
 
-import crate.{money.{Cents, Currency, Money}, combine.Combine}
+import (
+    crate.{money.{Cents, Currency, Money}, combine.Combine}
+    std.fmt.FmtRes
+)
 
 pub type AccountId := distinct pub u32
+
+AccountId::impl AutoCopy {}
 
 // Amounts per currency. A missing currency is zero, so zeros are never stored: then two equal
 // totals are equal maps, and `==` means what it says.
@@ -36,7 +41,7 @@ Totals::impl Combine {
     unit() This => This.empty()
 
     combine(&this, other &This) ?This {
-        mut out := this.clone()
+        mut out := this.copy
         for currency, cents in &other.byCurrency {
             if !out.add(Money.of(*cents, *currency)) { return None }
         }
@@ -54,11 +59,15 @@ pub enum EntryFault(
     TooFewLines,
     Unbalanced,
     Overflow,
-)
+)::impl Display fmt(&this, f &mut Formatter&) FmtRes => f.pad(match this {
+    .TooFewLines => "an entry needs two lines or more",
+    .Unbalanced => "the lines of an entry do not sum to zero",
+    .Overflow => "the lines of an entry overflow",
+})
 
 // A balanced set of lines. Private fields: `make` is the only way in from outside the package.
 pub struct Entry(
-    lines [dyn]Line,
+    items [dyn]Line,                                    // not `lines`: that is the method (FieldMethodClash)
     pub memo str,
 )
 
@@ -67,10 +76,10 @@ Entry::{
         if lines.len() < 2 { return Err(.TooFewLines) }
         totals := sumOf(&lines).None{ return Err(.Overflow) }
         if !totals.isZero() { return Err(.Unbalanced) }
-        Ok(Entry(lines:, memo:))
+        Ok(Entry(items: lines, memo:))
     }
 
-    pub lines(&this) [&]Line => &this.lines
+    pub lines(&this) [&]Line => &this.items
 }
 
 sumOf(lines [&]Line) ?Totals {
@@ -84,44 +93,47 @@ sumOf(lines [&]Line) ?Totals {
 pub enum PostFault(
     UnknownAccount(id AccountId),
     Overflow(account AccountId),
-)
+)::impl Display fmt(&this, f &mut Formatter&) FmtRes => f.pad(&match this {
+    .UnknownAccount(id:) => f"account {u32.(*id)} is not open",
+    .Overflow(account:) => f"the balance of account {u32.(*account)} overflows",
+})
 
 pub struct Ledger(
     names Map<AccountId, str>,
-    balances Map<AccountId, Totals>,
-    entries [dyn]Entry,
+    byAccount Map<AccountId, Totals>,                   // not `balances` and `entries`: those are the methods
+    history [dyn]Entry,
 )
 
 Ledger::{
-    pub make() This => This(names: Map.(), balances: Map.(), entries: [dyn]Entry.())
+    pub make() This => This(names: Map.(), byAccount: Map.(), history: [dyn]Entry.())
 
     // Opening an account twice is a bug of the caller: a panic.
     pub open(&mut this, id AccountId, name str) {
-        if this.names.containsKey(&id) { panic(f"account {u32.(id)} is open already") }
+        if this.names.contains(&id) { panic(f"account {u32.(id)} is open already") }
         this.names.insert(id, name)
-        this.balances.insert(id, Totals.empty())
+        this.byAccount.insert(id, Totals.empty());
     }
 
-    pub balance(&this, id AccountId) ?Totals => this.balances.get(&id).Some{it.clone()}
+    pub balance(&this, id AccountId) ?Totals => this.byAccount.get(&id)->Some{it.copy}                  // `->`: maps the payload (5.8)
 
-    pub entryCount(&this) uint => this.entries.len()
+    pub entryCount(&this) uint => this.history.len()
 
-    pub entries(&this) [&]Entry => &this.entries
+    pub entries(&this) [&]Entry => &this.history
 
-    pub balances(&this) &Map<AccountId, Totals> => &this.balances
+    pub balances(&this) &Map<AccountId, Totals> => &this.byAccount
 
     // Posts an entry, all or nothing.
     pub post(&mut this, entry Entry) Res<none, PostFault> {
         for line in entry.lines() {
-            if !this.names.containsKey(&line.account) { return Err(.UnknownAccount(id: line.account)) }
+            if !this.names.contains(&line.account) { return Err(.UnknownAccount(id: line.account)) }
         }
-        mut next := this.balances.clone()                   // work on a copy: a fault halfway changes nothing
+        mut next := this.byAccount.copy                   // work on a copy: a fault halfway changes nothing
         for line in entry.lines() {
-            totals := next.getMut(&line.account).None{ unreachable("every account was checked above") }
+            totals := next.getMut(&line.account).None{ panic("every account was checked above") }   // `unreachable()` takes no message
             if !totals.add(line.amount) { return Err(.Overflow(account: line.account)) }
         }
-        this.balances = next
-        this.entries.push(entry)
+        this.byAccount = next
+        this.history.push(entry)
         Ok
     }
 }

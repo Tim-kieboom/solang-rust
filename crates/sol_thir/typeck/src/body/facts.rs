@@ -280,10 +280,6 @@ where
     /// `AssignToImmutable` of `place`, which is what is marked.
     pub(super) fn immutable(&mut self, place: thir::ExpressionId) {
         let span = self.body.expression(place).span;
-        if self.is_captured(place) {
-            self.unsupported("changing a captured variable", span);
-            return;
-        }
         let local = self.local_of(place);
         let name = local.as_ref().map(|(name, _)| name.clone());
         let kind = TypeFaultKind::AssignToImmutable { name };
@@ -295,15 +291,5 @@ where
                 .with_fix(Fix::before(declared, "mut ", message));
         }
         self.checker.faults.push(fault);
-    }
-
-    /// Whether `place` is a captured variable or a part of one.
-    fn is_captured(&self, place: thir::ExpressionId) -> bool {
-        self.captured_places.contains(&place)
-            || match self.body.expression(place).kind {
-                ExpressionKind::Field { target, .. } => self.is_captured(target),
-                ExpressionKind::Dereference(operand) => self.is_captured(operand),
-                _ => false,
-            }
     }
 }

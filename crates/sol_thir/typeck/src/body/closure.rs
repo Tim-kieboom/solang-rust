@@ -4,11 +4,15 @@
 use ast::{Asyncness, Mutable};
 use collect::DefId;
 use hir::{CaptureMode, CaptureSource, ClosureKind};
-use thir::{Argument, Callable, ExpressionKind, Type, TypeId};
+use thir::{Argument, CallKind, Callable, ExpressionKind, Type, TypeId};
 use utils::{collections::array::Arr, collections::shared_str::SharedStrFactory, span::Span};
 use vocab::{Ident, InternalType};
 
-use super::{BodyChecker, Context, Typed, call::Parameter};
+use super::{
+    BodyChecker, Context, Typed,
+    call::Parameter,
+    usage::{self, Usage},
+};
 use crate::{TypeFaultKind, infer::Variable};
 
 /// What the body of a closure reads through its `this`; nothing outside a closure.
@@ -22,14 +26,18 @@ pub(crate) struct Captures {
 #[derive(Debug, Clone)]
 struct Capture {
     name: Ident,
-    /// the type of the field: a reference to the variable
+    /// the type of the field while the body is checked: a reference to the variable
     field: TypeId,
+    /// whether the variable may be changed
+    mutable: Mutable,
 }
 
-#[derive(Default)]
-struct Captured {
-    fields: Vec<Capture>,
-    values: Vec<Argument>,
+/// How a closure holds a captured variable.
+#[derive(Debug, Clone, Copy)]
+enum Mode {
+    Shared,
+    Mutable,
+    Value,
 }
 
 /// What the place a closure is written at asks of it.
@@ -118,15 +126,23 @@ where
             parameters: parameters.iter().map(|it| it.r#type).collect(),
             captures: Captures {
                 this: Some(reference),
-                fields: captured.fields.clone(),
+                fields: captured.clone(),
             },
             lifetimes: self.lifetimes.clone(),
             expected: expected.and_then(|expected| expected.result),
             safety: self.safety,
         };
         let wanted = context.expected;
-        let (body, found) = self.checker.check_body(source, context);
+        let (mut body, found) = self.checker.check_body(source, context);
         let return_type = wanted.unwrap_or(found);
+
+        let moving = closure
+            .captures
+            .iter()
+            .any(|capture| capture.mode == CaptureMode::Move);
+        let (modes, kind) = self.capture_modes(&body, captured.len(), moving);
+        let this_type = self.set_modes(&mut body, &captured, &modes, kind, r#type);
+        let values = self.captured_values(closure, &captured, &modes, span);
 
         let signature = thir::Signature {
             name: Ident::new(&mut names, "closure", span),
@@ -135,7 +151,7 @@ where
             receiver: None,
             this: Some(thir::This {
                 mutable: Mutable::Immut,
-                r#type: reference,
+                r#type: this_type,
             }),
             parameters: Arr::from_vec(parameters),
             return_type,
@@ -146,70 +162,227 @@ where
         let structure = thir::Struct {
             generics: signature.generics.clone(),
             fields: captured
-                .fields
                 .iter()
-                .map(|capture| thir::Field {
+                .zip(&values)
+                .map(|(capture, value)| thir::Field {
                     name: capture.name.clone(),
-                    r#type: capture.field,
+                    r#type: self.body.expression(value.value).r#type,
                 })
                 .collect(),
         };
         let item = thir::Item::Closure(thir::Closure {
             signature,
             structure,
+            kind,
         });
         self.checker.thir.insert(def, item);
+        // the body was checked before the closure was a type that could be asked about
+        if this_type == r#type {
+            let dropped = self.checker.needs_drop(r#type);
+            let copied = self
+                .checker
+                .language
+                .auto_copy
+                .is_none_or(|auto_copy| self.checker.satisfies(r#type, auto_copy));
+            if !copied {
+                body.add_moved(r#type, dropped);
+            }
+        }
         self.checker.thir.insert_body(def, body);
-        let kind = ExpressionKind::Struct {
+        let fields = ExpressionKind::Struct {
             r#struct: def,
-            fields: Arr::from_vec(captured.values),
+            fields: Arr::from_vec(values),
             base: None,
         };
-        self.typed(kind, span, r#type)
+        self.typed(fields, span, r#type)
     }
 
-    /// What `closure` captures: the fields of its type, and what they are made of here.
-    fn captured_by(&mut self, closure: &'a hir::Closure, span: Span) -> Option<Captured> {
-        let mut captured = Captured::default();
-        for (index, capture) in closure.captures.iter().enumerate() {
-            if capture.mode != CaptureMode::Inferred {
-                self.unsupported("a `move` closure", span);
+    /// What `closure` captures, as its body reads it: through a reference.
+    fn captured_by(&mut self, closure: &'a hir::Closure, span: Span) -> Option<Vec<Capture>> {
+        let mut captured = Vec::with_capacity(closure.captures.len());
+        for capture in &closure.captures {
+            if capture.mode == CaptureMode::Weak {
+                self.unsupported("a `weak` capture", span);
                 return None;
             }
-            let ((value, variable), name) = match capture.source {
+            let (name, r#type, mutable) = match capture.source {
                 CaptureSource::Local(local) => {
                     let Some(&(declared, variable)) = self.locals.get(&local) else {
                         self.unsupported("capturing this", span);
                         return None;
                     };
                     self.read_locals.insert(local);
-                    let value = self.node(ExpressionKind::Local(declared), span, variable);
-                    (value, self.source.local(local).name.clone())
+                    let r#type = self.inference.decide(variable, &mut self.checker.thir);
+                    let mutable = self.body.local(declared).mutable;
+                    (self.source.local(local).name.clone(), r#type, mutable)
                 }
                 CaptureSource::Capture(outer) => {
-                    let name = self.captures.fields.get(outer as usize)?.name.clone();
-                    (self.capture_read(outer, span), name)
+                    let outer = self.captures.fields.get(outer as usize)?;
+                    let Type::Reference { inner, .. } = *self.checker.thir.types().get(outer.field)
+                    else {
+                        return None;
+                    };
+                    (outer.name.clone(), inner, outer.mutable)
                 }
             };
-            let r#type = self.inference.decide(variable, &mut self.checker.thir);
-            // as in Rust, what is only read is borrowed, also when it is `AutoCopy`
             let field = self.checker.thir.intern(Type::Reference {
                 mutable: Mutable::Immut,
                 inner: r#type,
             });
-            let kind = ExpressionKind::Reference {
-                mutable: Mutable::Immut,
-                operand: value,
-            };
-            let value = self.typed(kind, span, field).0;
-            captured.values.push(Argument {
-                index,
-                name: name.clone(),
-                value,
+            captured.push(Capture {
+                name,
+                field,
+                mutable,
             });
-            captured.fields.push(Capture { name, field });
         }
         Some(captured)
+    }
+
+    /// How each of the `count` captures of `body` is held, and how the closure is called for that.
+    fn capture_modes(
+        &mut self,
+        body: &thir::Body,
+        count: usize,
+        moving: bool,
+    ) -> (Vec<Mode>, CallKind) {
+        let checker = &mut *self.checker;
+        let found = {
+            let mut moved = Vec::new();
+            for expression in body.expressions() {
+                if body.is_moved(expression.r#type) {
+                    moved.push(expression.r#type);
+                }
+            }
+            let mut is_moved = |r#type| moved.contains(&r#type);
+            usage::of(body, checker.thir.types(), &mut is_moved).1
+        };
+        let mut kind = CallKind::Fn;
+        let modes = (0..count)
+            .map(|index| {
+                let used = found.get(&index).copied().unwrap_or_default();
+                kind = kind.max(match used {
+                    Usage::Read => CallKind::Fn,
+                    Usage::Change => CallKind::FnMut,
+                    Usage::Move => CallKind::FnOnce,
+                });
+                match used {
+                    _ if moving => Mode::Value,
+                    Usage::Read => Mode::Shared,
+                    Usage::Change => Mode::Mutable,
+                    Usage::Move => Mode::Value,
+                }
+            })
+            .collect();
+        (modes, kind)
+    }
+
+    /// Rewrites the reads of `body` for how each capture is held, and gives the type of `this`.
+    fn set_modes(
+        &mut self,
+        body: &mut thir::Body,
+        captured: &[Capture],
+        modes: &[Mode],
+        kind: CallKind,
+        closure: TypeId,
+    ) -> TypeId {
+        let this_type = match kind {
+            CallKind::Fn => self.checker.thir.intern(Type::Reference {
+                mutable: Mutable::Immut,
+                inner: closure,
+            }),
+            CallKind::FnMut => self.checker.thir.intern(Type::Reference {
+                mutable: Mutable::Mut,
+                inner: closure,
+            }),
+            CallKind::FnOnce => closure,
+        };
+        let reads = {
+            let mut is_moved = |_| false;
+            usage::of(body, self.checker.thir.types(), &mut is_moved).0
+        };
+        for read in reads {
+            let (Some(capture), Some(mode)) = (captured.get(read.index), modes.get(read.index))
+            else {
+                continue;
+            };
+            let Type::Reference { inner, .. } = *self.checker.thir.types().get(capture.field)
+            else {
+                continue;
+            };
+            if kind == CallKind::FnOnce {
+                body.set_expression_kind(read.closure, ExpressionKind::This);
+            }
+            body.set_expression_type(read.this, this_type);
+            match mode {
+                Mode::Shared => (),
+                Mode::Mutable => {
+                    let field = self.checker.thir.intern(Type::Reference {
+                        mutable: Mutable::Mut,
+                        inner,
+                    });
+                    body.set_expression_type(read.field, field);
+                }
+                Mode::Value => {
+                    let field = ExpressionKind::Field {
+                        target: read.closure,
+                        index: read.index,
+                        name: capture.name.clone(),
+                    };
+                    body.set_expression_kind(read.read, field);
+                }
+            }
+        }
+        this_type
+    }
+
+    /// What the fields of the closure are made of here.
+    fn captured_values(
+        &mut self,
+        closure: &'a hir::Closure,
+        captured: &[Capture],
+        modes: &[Mode],
+        span: Span,
+    ) -> Vec<Argument> {
+        let mut values = Vec::with_capacity(captured.len());
+        for (index, ((source, capture), mode)) in
+            closure.captures.iter().zip(captured).zip(modes).enumerate()
+        {
+            let (value, variable) = match source.source {
+                CaptureSource::Local(local) => match self.locals.get(&local) {
+                    Some(&(declared, variable)) => {
+                        self.node(ExpressionKind::Local(declared), span, variable)
+                    }
+                    None => self.error_node(span),
+                },
+                CaptureSource::Capture(outer) => self.capture_read(outer, span),
+            };
+            let mutable = match mode {
+                Mode::Shared => Some(Mutable::Immut),
+                Mode::Mutable => Some(Mutable::Mut),
+                Mode::Value => None,
+            };
+            let value = match mutable {
+                None => value,
+                Some(mutable) => {
+                    if mutable.is_mut() {
+                        self.make_mutable(value);
+                    }
+                    let inner = self.inference.finish(variable, &mut self.checker.thir);
+                    let reference = self.checker.thir.intern(Type::Reference { mutable, inner });
+                    let kind = ExpressionKind::Reference {
+                        mutable,
+                        operand: value,
+                    };
+                    self.typed(kind, span, reference).0
+                }
+            };
+            values.push(Argument {
+                index,
+                name: capture.name.clone(),
+                value,
+            });
+        }
+        values
     }
 
     /// The captured variable at `index` of the closure that is typed: what the reference refers to that a
@@ -236,7 +409,7 @@ where
             return self.error_node(span);
         };
         let read = self.typed(ExpressionKind::Dereference(field), span, inner);
-        self.captured_places.insert(read.0);
+        self.captured_places.insert(read.0, capture.mutable);
         read
     }
 
@@ -342,6 +515,7 @@ where
             }
             Type::Named { def, .. } => match self.checker.thir.item(*def)? {
                 thir::Item::Closure(closure) => Some(Callable {
+                    kind: closure.kind,
                     parameters: closure
                         .signature
                         .parameters
@@ -382,7 +556,8 @@ where
                 continue;
             }
             let fits = self.callable(found).is_some_and(|found| {
-                found.parameters.len() == wanted.parameters.len()
+                found.kind <= wanted.kind
+                    && found.parameters.len() == wanted.parameters.len()
                     && found
                         .parameters
                         .iter()
@@ -413,7 +588,7 @@ where
         span: Span,
     ) -> Typed {
         let (callee, variable) = self.expression(callee);
-        let r#type = self.inference.finish(variable, &mut self.checker.thir);
+        let (callee, r#type) = self.auto_dereferenced(callee, variable);
         let Some(callable) = self.callable(r#type) else {
             if r#type == TypeId::ERROR {
                 return self.unchecked_call(arguments, span);
@@ -438,7 +613,17 @@ where
         } else {
             callable.result
         };
-        let kind = ExpressionKind::CallValue { callee, arguments };
+        if callable.kind == CallKind::FnMut {
+            self.make_mutable(callee);
+            if !self.is_mutable_place(callee) {
+                self.immutable(callee);
+            }
+        }
+        let kind = ExpressionKind::CallValue {
+            kind: callable.kind,
+            callee,
+            arguments,
+        };
         self.typed(kind, span, result)
     }
 }

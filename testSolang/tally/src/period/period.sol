@@ -30,39 +30,38 @@ Period::{
     pub covers(&this, other &Period) bool => this.start <= other.start && other.end <= this.end
 }
 
-// The order a `PeriodSet` keeps: by start.
-Period::impl Ord {
-    cmp(&this, other &This) Ordering => (this.start, this.end).cmp(&(other.start, other.end))
-}
+// The order a `PeriodSet` keeps: by start, then by end. That is the order of the fields, so the
+// generated impls say it (5.14); they are written, never implicit for a struct.
+Period::impl(PartialOrd, Ord) {}
 
 // A set of days, kept as periods sorted by start that neither overlap nor touch.
 // The fields have no modifier: only this package can build one.
 pub struct PeriodSet(
-    periods [dyn]Period,
+    sorted [dyn]Period,                                 // not `periods`: that is the method (FieldMethodClash)
 )
 
 PeriodSet::{
-    pub empty() This => This(periods: [dyn]Period.())
+    pub empty() This => This(sorted: [dyn]Period.())
 
-    pub periods(&this) [&]Period => &this.periods
+    pub periods(&this) [&]Period => &this.sorted
 
     // A binary search; the tests compare it with a linear scan.
     pub contains(&this, d Day) bool {
-        i := this.periods.partitionPoint(Fn{p => p.start <= d})
-        i > 0 && this.periods[i - 1].contains(d)
+        i := this.sorted.partitionPoint(Fn{p => p.start <= d})
+        i > 0 && this.sorted[i - 1].contains(d)
     }
 
-    pub covers(&this, p &Period) bool => this.periods.iter().any(Fn{q => q.covers(p)})
+    pub covers(&this, p &Period) bool => this.sorted.iter().any(Fn{q => q.covers(p)})
 
-    pub isSubsetOf(&this, other &PeriodSet) bool => this.periods.iter().all(Fn{p => other.covers(p)})
+    pub isSubsetOf(&this, other &PeriodSet) bool => this.sorted.iter().all(Fn{p => other.covers(p)})
 
-    pub dayCount(&this) i64 => this.periods.iter().map(Fn{p => i64.(p.days())}).sum()
+    pub dayCount(&this) i64 => this.sorted.iter().map(Fn{p => i64.(p.days())}).sum()
 
     // Adds the days of `p`, merging it with every period it touches.
     pub insert(&mut this, p Period) {
         mut merged := p
         mut kept := [dyn]Period.()
-        for q in this.periods.drain(..) {
+        for q in this.sorted.drain(..) {
             if q.touches(&merged) {
                 merged = Period(start: merged.start.min(q.start), end: merged.end.max(q.end))
             } else {
@@ -71,7 +70,7 @@ PeriodSet::{
         }
         at := kept.partitionPoint(Fn{q => q.start < merged.start})
         kept.insert(at, merged)
-        this.periods = kept
+        this.sorted = kept
     }
 }
 
@@ -79,8 +78,8 @@ PeriodSet::impl Combine {
     unit() This => This.empty()
 
     combine(&this, other &This) ?This {
-        mut out := this.clone()
-        for p in &other.periods { out.insert(*p) }
+        mut out := this.copy
+        for p in &other.sorted { out.insert(*p) }
         Some(out)                                           // a union always fits
     }
 }

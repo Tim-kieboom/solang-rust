@@ -3,11 +3,12 @@
 //! it holds nothing on every way. A local that was not written yet is empty and gone, but not moved: a name
 //! that `is` binds is read only where it was written, which the walk does not follow.
 
+use std::collections::HashSet;
 use std::collections::{BTreeMap, btree_map::Entry};
 
 use faults::{Faultable, Fix};
 use mir::{
-    BlockId, Body, LocalId, Operand, Owner, Place, Projection, Rvalue, StatementKind, Step,
+    BlockId, Body, Callee, LocalId, Operand, Owner, Place, Projection, Rvalue, StatementKind, Step,
     TerminatorKind, Unwind,
 };
 use thir::TypeId;
@@ -149,8 +150,27 @@ fn insert(paths: &mut Vec<Path>, path: Path) -> bool {
     new
 }
 
+/// Where `body` calls a value by handing it over.
+fn called_at(body: &Body) -> HashSet<(usize, usize)> {
+    body.blocks()
+        .filter_map(|(id, block)| {
+            let terminator = block.terminator.as_ref()?;
+            let TerminatorKind::Call { function, .. } = &terminator.kind else {
+                return None;
+            };
+            let once = function.callee == Callee::Value(thir::CallKind::FnOnce);
+            let span = body.argument_span(id, 0).unwrap_or(terminator.span);
+            once.then_some((span.start.line, span.start.offset))
+        })
+        .collect()
+}
+
 struct Walk<'a> {
     body: &'a Body,
+    /// where the calls are that use up a closure
+    called: HashSet<(usize, usize)>,
+    /// whether the operand that is looked at is such a closure
+    calling: bool,
     state: State,
     /// empty while the fixed point is looked for
     faults: Option<Vec<MoveFault>>,
@@ -186,6 +206,8 @@ pub(crate) fn starts(body: &Body) -> BTreeMap<usize, (BlockId, State)> {
     let mut waiting = vec![entry];
     let mut walk = Walk {
         body,
+        called: HashSet::new(),
+        calling: false,
         state: State::default(),
         faults: None,
         type_name: &no_names,
@@ -220,6 +242,8 @@ pub(crate) fn starts(body: &Body) -> BTreeMap<usize, (BlockId, State)> {
 pub(crate) fn at_end(body: &Body, block: BlockId, state: State) -> State {
     let mut walk = Walk {
         body,
+        called: HashSet::new(),
+        calling: false,
         state,
         faults: None,
         type_name: &no_names,
@@ -232,6 +256,8 @@ pub(crate) fn check(body: &Body, type_name: &dyn Fn(TypeId) -> String) -> Vec<Mo
     let mut walk = Walk {
         type_name,
         body,
+        called: called_at(body),
+        calling: false,
         state: State::default(),
         faults: Some(Vec::new()),
     };
@@ -281,15 +307,19 @@ impl Walk<'_> {
                 Successors::to(targets.chain([*otherwise]).collect())
             }
             TerminatorKind::Call {
+                function,
                 arguments,
                 destination,
                 target,
                 unwind,
-                ..
             } => {
                 for (position, argument) in arguments.iter().enumerate() {
                     let written = self.body.argument_span(id, position);
+                    // the first argument of a call of a value is the closure
+                    self.calling =
+                        position == 0 && function.callee == Callee::Value(thir::CallKind::FnOnce);
                     self.operand(argument, written.unwrap_or(span));
+                    self.calling = false;
                 }
                 let unwind = self.unwound(*unwind);
                 self.write(destination, span);
@@ -438,7 +468,16 @@ impl Walk<'_> {
             }
             false => format!("the part of {shown} is moved, not copied, not being `AutoCopy`"),
         });
-        let mut fault = MoveFault::new_error(MoveFaultKind::UseAfterMove { name }, span);
+        let again = self.calling
+            && moved.is_some_and(|&(_, moved)| {
+                self.called
+                    .contains(&(moved.start.line, moved.start.offset))
+            });
+        let kind = match again {
+            true => MoveFaultKind::CalledTwice { name },
+            false => MoveFaultKind::UseAfterMove { name },
+        };
+        let mut fault = MoveFault::new_error(kind, span);
         if let Some(&(_, moved)) = moved {
             fault = match moved == span {
                 true => fault.with_primary("moved here, in an earlier turn of the loop"),

@@ -88,6 +88,10 @@ where
 
     /// The fields of a struct, like [`Checker::signature_of`].
     pub(crate) fn structure_of(&mut self, def: DefId) -> Option<thir::Struct> {
+        // a closure is no item that is written: it is made where its body is checked
+        if let Some(thir::Item::Closure(closure)) = self.thir.item(def) {
+            return Some(closure.structure.clone());
+        }
         if let Some(structure) = self.structures.get(&def) {
             return structure.clone();
         }

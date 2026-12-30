@@ -2,8 +2,9 @@
 
 use ast::{BinaryOperatorKind, Mutable};
 use collect::DefId;
-use mir::{Callee, Projection};
+use mir::Callee;
 use mir::{FunctionRef, Operand, Place, Rvalue, TerminatorKind, Unwind};
+use thir::CallKind;
 use thir::{Argument, ExpressionId, Item, OperatorResolution, Type, TypeId};
 use utils::{collections::array::Arr, span::Span};
 use vocab::InternalType;
@@ -231,19 +232,24 @@ impl Builder<'_> {
     /// function that is its body, which monomorphization finds by its type.
     pub(crate) fn call_value(
         &mut self,
+        kind: CallKind,
         callee: ExpressionId,
         arguments: &[Argument],
         destination: Place,
         r#type: TypeId,
         span: Span,
     ) -> Lowered<()> {
-        let mut callee_type = self.source.expression(callee).r#type;
-        let mut place = self.place_of(callee)?;
-        while let Type::Reference { inner, .. } = *self.thir.types().get(callee_type) {
-            callee_type = inner;
-            place.projections.push(Projection::Dereference);
-        }
-        let lent = self.reference_of(Operand::Copy(place), callee_type, Mutable::Immut, span);
+        let callee_type = self.source.expression(callee).r#type;
+        let place = self.place_of(callee)?;
+        let lent = match kind {
+            CallKind::Fn => {
+                self.reference_of(Operand::Copy(place), callee_type, Mutable::Immut, span)
+            }
+            CallKind::FnMut => {
+                self.reference_of(Operand::Copy(place), callee_type, Mutable::Mut, span)
+            }
+            CallKind::FnOnce => self.read(place, callee_type),
+        };
 
         let values: Vec<_> = arguments.iter().map(|argument| argument.value).collect();
         let mut given: Vec<Option<Operand>> = vec![None; arguments.len()];
@@ -262,7 +268,7 @@ impl Builder<'_> {
             function: DefId::none(self.thir.krate()),
             generics: Box::new([callee_type]),
             default: None,
-            callee: Callee::Value,
+            callee: Callee::Value(kind),
         };
         let next = (!never).then(|| self.body.alloc_block());
         self.terminate(

@@ -1,5 +1,7 @@
 applyTwice<F: Fn(int) int>(step F, value int) int => step(step(value))
 
+runOnce(step impl FnOnce() int) int => step()
+
 pub main() {
     mut map := Map<str, int>.()
     map.insert(f"hello", 1)
@@ -28,4 +30,15 @@ pub main() {
     // what a closure reads it borrows, `by` above too
     hello := Fn{=> map.get("hello")->Some{*it}.None{0}}
     println(f"{applyTwice(addBy, 1)} {hello()}")
+
+    // one that changes a variable is `FnMut`, and is itself `mut` to be called
+    mut calls := 0
+    mut count := Fn{=> calls += 1}
+    count()
+    count()
+    // one that moves a variable in has it to itself
+    mut kept := 5
+    frozen := move Fn{=> kept}
+    kept = 6
+    println(f"{calls} {frozen()} {kept} {runOnce(Fn{=> by})}")
 }

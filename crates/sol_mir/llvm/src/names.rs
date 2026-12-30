@@ -21,6 +21,9 @@ pub(crate) fn function(crates: &Crates, types: &TypeTable, function: &FunctionRe
         name.push('.');
         name.push_str(&part);
     }
+    if function.callee == mir::Callee::Shim {
+        name.push_str(".once");
+    }
     if let Some(position) = function.default {
         name.push_str(&format!(".default{position}"));
     }

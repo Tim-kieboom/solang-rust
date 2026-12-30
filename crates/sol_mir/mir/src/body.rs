@@ -308,9 +308,12 @@ pub enum Callee {
     /// the function that is named
     #[default]
     Named,
-    /// the closure whose type is the last type argument: a generic body does not know which one that is,
-    /// and `function` says nothing
-    Value,
+    /// the closure whose type is the last type argument, passed as the kind says: a generic body does not
+    /// know which one that is, and `function` says nothing
+    Value(thir::CallKind),
+    /// the body of the closure `function` for a caller that passes it by value, though it is taken by
+    /// reference
+    Shim,
 }
 
 impl FunctionRef {

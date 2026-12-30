@@ -24,10 +24,10 @@ CsvExport::{
         for id, _ in ledger.balances() { ids.push(*id) }
         ids.sort()
         mut out := StringBuilder.()
-        out.push("account,cents\n")
+        out.pushStr("account,cents\n")
         for id in ids {
-            cents := ledger.balance(id).None{panic}.get(currency)          // a panic without a message is fine here
-            out.push(f"{u32.(id)},{cents}\n")
+            cents := ledger.balance(id).None{ panic("an account without a balance") }.get(currency)
+            out.pushStr(&f"{u32.(id)},{cents}\n")
         }
         this.fs.write(f"{this.folder}/balances-{<&str>.(currency)}.csv", out.build())
     }
@@ -36,6 +36,6 @@ CsvExport::{
     // export that runs after posting.
     pub latestMemo(&this, ledger &Ledger) Res<none, IoError> {
         entries := ledger.entries()
-        this.fs.write(f"{this.folder}/latest.txt", entries[entries.len() - 1].memo.clone())
+        this.fs.write(f"{this.folder}/latest.txt", entries[entries.len() - 1].memo.copy)
     }
 }

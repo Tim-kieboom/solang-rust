@@ -4,7 +4,7 @@ import crate.{AccountId, Currency, Entry, Ledger, Line, Money, Parts, Period, Pe
 
 #[test]
 splitABill() {
-    shares := split(1000, Parts.tryFrom(3).None{panic})
+    shares := split(1000, Parts.tryFrom(3).None{ panic("3 parts") })
     assertEq(shares.iter().sum(), 1000)
 }
 
@@ -20,7 +20,7 @@ monthOfSales() {
         ], f"day {day}").Err{panic}
         ledger.post(sale).Err{panic}
     }
-    assertEq(ledger.balance(AccountId.(1)).None{panic}.get(Currency.Eur), 46_500)
+    assertEq(ledger.balance(AccountId.(1)).None{ panic("no cash account") }.get(Currency.Eur), 46_500)
 }
 
 // The constructor refuses an empty or backwards period.
@@ -28,6 +28,6 @@ monthOfSales() {
 backwardsPeriodIsRefused() {
     assert(Period.make(9, 1) is None)
     mut set := PeriodSet.empty()
-    set.insert(Period.make(1, 9).None{panic})
+    set.insert(Period.make(1, 9).None{ panic("an empty period") })
     assert(set.contains(4) && !set.contains(9))
 }

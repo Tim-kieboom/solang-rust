@@ -23,11 +23,16 @@ where
                 self.all_copy(&parts)
             }
             Type::Named { def, .. } if self.language.c_types.contains_key(def) => true,
-            // it captures nothing
             Type::Named { def, .. }
-                if matches!(self.thir.item(*def), Some(thir::Item::Closure(_))) =>
+                if let Some(thir::Item::Closure(closure)) = self.thir.item(*def) =>
             {
-                true
+                let fields: Vec<_> = closure
+                    .structure
+                    .fields
+                    .iter()
+                    .map(|it| it.r#type)
+                    .collect();
+                self.all_copy(&fields)
             }
             Type::Named { def, arguments }
                 if Some(*def) == self.language.option || Some(*def) == self.language.result =>
@@ -81,6 +86,19 @@ where
             return Vec::new();
         };
         let (def, arguments) = (*def, arguments.iter().copied().collect::<Vec<_>>());
+        // a closure is no item that is written
+        if let Some(thir::Item::Closure(closure)) = self.thir.item(def) {
+            let fields: Vec<_> = closure
+                .structure
+                .fields
+                .iter()
+                .map(|it| it.r#type)
+                .collect();
+            return fields
+                .into_iter()
+                .map(|field| self.substitute(field, &arguments))
+                .collect();
+        }
         let Some((kind, span)) = self.item_of(def).map(|item| (&item.kind, item.span)) else {
             return Vec::new();
         };

@@ -433,10 +433,10 @@ One commit per step, each test-first and ending with a program that runs or is r
   - a `Fn` bound on a struct or an enum is not held to.
 - [ ] **2. Reading captures:** borrowed, also an `AutoCopy` value (5.25, as in Rust); a closure in a closure; what a closure
   borrows stays borrowed while it lives (`BorrowConflict`, `BorrowOutlivesValue`). Built, except:
-  - `this` inside a closure of a method is `NotYetSupported`;
-  - a closure that moves a captured value out is `MoveOutOfBorrow` until step 3, which makes it `FnOnce`.
+  - `this` inside a closure of a method is `NotYetSupported`.
 - [ ] **3. `FnMut`, `FnOnce` and `move`:** assigned and moved captures, drops of what a closure owns, `CalledTwice`,
-  `UseAfterMove` at the closure.
+  `UseAfterMove` at the closure. Built, as Rust does it: a closure that changes a variable is `mut` to be called, and
+  one that moves a field out of a variable takes the whole variable.
 - [ ] **4. A function as a value** where `Fn(..)` is wanted: a function name, a method (`Point.read`), a cast (`T.`).
 - [ ] **5. Adaptors on `Iterator`:** `map`, `filter`, `any`, `all`, `fold`, `position`, `sum`, `collect`, `join`. Needs generic
   methods with a default body in a trait, which typeck does not have (slice 2 step 5): try that first.
@@ -465,17 +465,19 @@ Not in these steps: async closures, `weak` (gol), a closure as `dyn Fn` or as `e
 - [ ] `testSolang/tally` compiles and its tests pass: plain sol with capabilities (section 11), since O177 put off sections 10
   and 12; their version is the hidden `testSolang/.tally-contracts`, frozen and not compiled
 
-Where they stand (tester runs of 2026-12-30): the calc sample stops at 12 faults, tally at 110.
+Where they stand (tester runs of 2026-12-30): the calc sample stops at 12 faults, tally at 68.
 
 - **The calc sample** follows the grammar as of O179; what it stops at is the compiler's: `limit` types (`Precision`), format
   specs other than `?` (`{v:.{digits}}`), generators (`test_lexer.sol`), `?` converting through `#[from]` (`tokens(src)?` in
   `parse`), `.map` on an iterator (`Expr.render`), a static method of an `as` enum (`BinOp.fromSymbol`), the lifetimes of a type
   told apart (`firstName` in `lookahead.sol`, `test_report.sol`), and in `readPrecision` a `return Err(..)` inside `.None{ }`
   (`CannotInfer`) and `->Err{ }?` (`QuestionMismatch`).
-- **tally:** O177 took sections 10 and 12 out of it on 2026-12-30 (and `AccountId` became `distinct pub u32`), so the counts
-  above are from before. What was left for the compiler: calls of functions that are not `const` in `const` code, closures,
-  byte strings, `Ordering`, `Map.keys` and `values`, `sort`, `clone`, `toLeBytes`, `StringBuilder.build`; `Dir` and
-  `IoFault` wait on capabilities.
+- **tally** follows the grammar as of O179 (O177 took sections 10 and 12 out of it, O178 gave it `Fs`); what it stops at is the
+  compiler's and `std`'s: the implicit traits of a `distinct` type (`AccountId` has no `PartialEq`), `impl(PartialOrd, Ord) {}`
+  (`Period`), `Eq` of a struct holding a `Map`, `.copy` of a struct, `for` over a `&Map`, the `[dyn]T` and iterator methods
+  (`sort`, `partitionPoint`, `drain`, `insert`, `map`, `any`, `all`, `sum`), the integer methods (`checkedAdd`, `wrappingMul`,
+  `toLeBytes`), `Map.remove` and `getMut`, `StringBuilder.build`, `Display` of `IoError`, `std.fs.Fs`, `limit` types, byte
+  strings, calls of functions that are not `const` in `const` code, and a range without both ends.
 
 ## After v0: the compiler in sol
 

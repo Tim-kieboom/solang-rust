@@ -2096,6 +2096,28 @@ take(s str) {}
 f(p &P) { take(p.s.copy) }
 ```
 
+## CalledTwice
+A closure that moves out of what it captures is used up by its first call.
+```err
+struct P(x int)
+take(p P) {}
+f() {
+    p := P(x: 1)
+    g := Fn{=> take(p)}
+    g()
+    g()
+}
+```
+```ok
+struct P(x int)
+take(p P) {}
+f() {
+    p := P(x: 1)
+    g := Fn{=> take(p)}
+    g()
+}
+```
+
 ## BorrowConflict
 A use at odds with a borrow that is still in use: a `&mut` is alone, and what is borrowed is not changed.
 ```err
