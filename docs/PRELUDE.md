@@ -88,7 +88,7 @@ Implicit traits (5.14) are `#[implicit]` in the prelude: **`Clone` `Debug` `Hash
 
 Only what the miniLang and comptime projects use today; every container follows Rust's naming unless noted.
 
-**Arrays** (`[]T`, `[dyn]T`, `[&]T`, `[..]T`): `len`, `get(i) ?&T`, `iter() impl Iterator<Item = &T>`, `[i]` and `[a..b]` indexing, `join(sep &str) str` for text elements, `first`, `last`.
+**Arrays** (`[]T`, `[dyn]T`, `[&]T`, `[..]T`), written once on `[..]T` (O181): `len`, `get(i) ?&T`, `iter() impl Iterator<Item = &T>`, `[i]` and `[a..b]` indexing, `join(sep &str) str` for text elements, `first`, `last`.
 `[dyn]T` adds `push(x T)`, `pop() ?T`, `intoBoxed() []T`, `insert`, `remove`, `removeFirst() T`, `isEmpty()`, `clear`; `[]T` adds `intoDyn() [dyn]T`. A `[dyn]T` is made with `[dyn]T.()` (default cast) or `[dyn]T.[..]` (2.4).
 
 **Iterators:** adaptors are **lazy** (`map(Fn(A) B)`, `filter`, `zip(other)`, `enumerate`, `take`, `skip`), consumers are **eager** (`find(Fn(&A) bool) ?A`, `fold`, `collect()` into any type with the array cast (2.4), `join(sep &str)` for text items, `min`, `max`, `count`, `all`, `any`). A closure passed to an adaptor may borrow from its scope like any closure; the borrow checker keeps the iterator from outliving the borrow.

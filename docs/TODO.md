@@ -199,6 +199,13 @@ One commit per step. Steps 1 to 5 and 8 have their fault names in GRAMMAR; those
 neither is `it` in its `else`.
 
 ### Decided, not built yet
+- [ ] O181 (GRAMMAR 2.3, 5.26):
+  - parser: `[..]` in `array_prefix`, so `<T> [..]T::{..}` heads a method block.
+  - collect: a method block with generics in front outside `std` is `ForeignInherent`; `<T> T::{..}` as a method block is
+    `BlanketInherent`; sections in `explain.md`.
+  - typeck: method lookup tries the `[..]T` of an array type after `T`, `&T`, `&mut T`.
+  - `std`: the methods of `[dyn]T` that need no owner (`contains`, `partitionPoint`, `windows`, `sort`, `get`, `first`,
+    `last`, `iter`, ..) move to `<T> [..]T::{..}`.
 - [ ] O180 (GRAMMAR 2, 5.8, 5.18, 5.26, PRELUDE):
   - test files are a layer above their package: collect keeps their items apart, normal files never see them, and 4.1's
     shadowing in a normal file ignores them; a test item with a package item's name is `DuplicateItem` on the test item.
@@ -569,12 +576,10 @@ rewrite (pipeline plan, "Backends, the toolchain and the bootstrap").
 
 ## Design questions found while implementing
 
-- **Inherent methods of a slice.** PRELUDE 4 gives every array type `get`, `first`, `contains` and the like, but the
-  grammar (2.3) allows generics in front of a head only for an `impl` (`<E> [dyn]E::impl ..`), so `std` cannot write
-  `<T> [..]T::{ pub contains(..) }`. Is that form to be allowed, at least in `std`, or are they methods of a trait?
+None open.
 
 Add them here as they come up; each one leaves as an O-decision in GRAMMAR.md (and moves to TODO-DONE.md). The last
-round was decided on 2026-12-30 as O180.
+round was decided on 2026-12-30 as O181.
 
 ## The samples (`testSolang`, for their owner)
 

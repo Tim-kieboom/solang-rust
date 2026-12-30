@@ -264,6 +264,9 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Design
 
+- 2026-12-30 Methods of every slice (O181): written once on `[..]T`, reached from every array type by method lookup; a
+  method block with generics in front only in `std` (`ForeignInherent`), and never on a bare parameter (`BlanketInherent`).
+  This commit.
 - 2026-12-30 Six questions from updating the samples answered (O180): test files a layer above their package, a field and a
   method may share a name (`FieldNotMethod`), `str` and `&str` compare and `assertEq<L, R = L>`, defaulted type parameters
   before literal defaults, `where This: Sized` implied for excluded methods, `unreachable` with a message, `UseMapForm`. This commit.
