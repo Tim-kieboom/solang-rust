@@ -199,6 +199,12 @@ One commit per step. Steps 1 to 5 and 8 have their fault names in GRAMMAR; those
 neither is `it` in its `else`.
 
 ### Decided, not built yet
+- [ ] O176 (GRAMMAR 1.2): a line that starts with `<` starts a new statement or item, so `continues_line` in
+  `parser/src/expression/mod.rs` leaves out `<`, and the test `every_binary_only_operator_may_start_a_continuation_line` in
+  `tests/continuation.rs` drops `"<"` (the commit names O176 as the reason). `<=` still continues.
+- [ ] O175 (GRAMMAR, review of the whole grammar): an unsafe impl is written `Type::impl unsafe Trait`; one-line `extern "C" ( .. )`
+  blocks with `,`; the default cast `This.()` in `cast_def`; generics and `where` on methods in a block; a closure never coerces to an
+  `extern "C" Fn` (`NotFfiSafe`); variadic promotions suggest `CInt.(x)`. Check each against the parser and typeck when its area is next touched.
 - [ ] `tryFrom` and `lossy` between a float and a C type: `NotYetSupported` (see the design questions).
 - [ ] What is left of O161 (GRAMMAR 2.10, 5.15): casts of generic `distinct` types; array casts (`This.[array T]`);
   `pub This.()` for `FmtError` in `std`; `AccountId` of `testSolang/tally` needs `distinct pub u32` (the user's file).

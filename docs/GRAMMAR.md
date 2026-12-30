@@ -42,7 +42,7 @@ runs to `EndFile` (there is no line to recover at, unlike `UnterminatedString`).
 Keywords: `as this crate where limit import pub mut copy const true false if for else match in is break return continue`
 (plus `struct enum trait impl dyn type distinct unsafe extern` once those rules land; they must become keywords).
 `new` is not a keyword: `new(v T) *T` is a prelude function (`alloc` level, 5.32) that puts a value on the heap; arrays are built with the array cast (`[dyn]int.[1, 2]`, 2.4).
-`dbg`, `embedStr`, `embedBytes` and `here` are prelude functions, not keywords. `move` is contextual like `Fn`: a keyword only directly before `Fn{` (5.25). An `unsafe trait` has obligations the compiler cannot check; implementing it is written `Type::unsafe impl Trait {}` (5.20, 5.31).
+`dbg`, `embedStr`, `embedBytes` and `here` are prelude functions, not keywords. `move` is contextual like `Fn`: a keyword only directly before `Fn{` (5.25). An `unsafe trait` has obligations the compiler cannot check; implementing it is written `Type::impl unsafe Trait {}`, like `impl const` (5.20, 5.31).
 `task`, `spawn`, `async` and `await` are **keywords**, reserved now even though async code arrives later (5.22), so they cannot be used as names (`ReservedKeyword`).
 `fn let loop while self Self use mod` are **reserved and never used**: they exist so that Rust spellings are always recognised (7.1, `RustSpelling`); as a name they are `ReservedKeyword`.
 Keywords are reserved everywhere, also as field and method names: Rust names such as `import`, `this` and `dyn` must be renamed.
@@ -103,12 +103,14 @@ A statement **ends** at a `;`, at a `}` that closes the enclosing block, at `End
      an inferred variant `.Variant(..)` can never begin a statement or a block tail on its own line (write `return .Variant(..)` or `Type.Variant(..)`).
      Tuples are written `(a, b)`, so they do not start with `.` and have no such problem.
    - before a **binary-only** operator, one that has no prefix form: `||` `&&` `|` `^` `/` `%` `<<` `>>` `==` `!=` `<` `<=` `>` `>=` `**`.
+     **Except `<`:** a line that starts with `<` starts a new statement or item, because only a cast to a type in angle brackets (`<&str>.(x)`, 2.4) and a head with generics
+     in front (`<E: Serialize> [dyn]E::impl ..`, 2.3) begin with it. A comparison is never split before its `<`: break the line after it (`a <\n b`).
      Operators that also have a prefix form (`-` `+` `*` `&` `!` `..`) are never continued from the next line.
      `**` and `&&` stay binary-only here even though the parser splits them into two prefix operators inside a line (`unary`, 5; O145):
      a line that starts with `**` or `&&` always continues the previous one. A statement that starts with a double deref is written `*(*p) = 3`.
    - after a binary operator or `=` `:=` `=>` (an operator cannot end a statement)
 4. A newline is **required** (or `;`, or the end of the block) after every statement.
-5. `else` and `where` may be on the next line (`}\nelse`, `)\nwhere T: Copy`); inside a `where` clause a newline after `,` is ignored like in any list.
+5. `else` and `where` may be on the next line (`}\nelse`, `)\nwhere T: AutoCopy`); inside a `where` clause a newline after `,` is ignored like in any list.
 6. **Item lists in parentheses** are the exception to rule 3: the `( .. )` of `import ( .. )` (2.1) and `extern "C" ( .. )` (5.21) hold items, not a comma list.
    Inside them a newline **is** a terminator that separates the items (like statements in a block), a `,` may separate items on one line, and a newline before the closing `)` is
    allowed without a trailing comma. Inside one item (a group `{..}`, a parameter list) the ordinary list rules apply again.
@@ -187,7 +189,7 @@ methods can touch the fields; making a package costs one folder. A part that nee
 - A test file is part of its package (a `tests/` folder is a package of its own), so it shares the package namespace and sees every item of the package. Its own items share the namespace too (in test builds), so a test helper may not reuse the name of another item in the package (`DuplicateItem`).
   A black-box test (`tests/`, or any test file in another package) sees only `pub` items, like any outside user.
 - A folder `src/tests` is an ordinary package, until there is also a `tests/` folder beside `src/`: both would be the package `tests`, which is `DuplicatePackage`.
-- A function marked `#[test]` is a test; other functions in a test file are helpers. Test files may declare their own types and helpers, which only test files of that package can use.
+- A function marked `#[test]` is a test; other functions in a test file are helpers. Test files may declare their own types and helpers, which only test files can use: those of the package, and, when `pub`, those of the crate's other packages (below).
 - Normal builds skip test files entirely (they are not even parsed); non-test code that names an item of a test file is a fault (`TestItemInNormalCode`). `#![if(test)]` is therefore not needed in a test file.
 - Test files cannot be imported by name (files are never imported, see above); shared test helpers live in a test file of the same package.
 - A `pub` item of a test file is visible to the test files of **other packages of the same crate** (`import crate.parser.{Run, run}`), never to normal code and never to other crates.
@@ -206,8 +208,9 @@ and **structs, enums and type declarations inside the block of a type** (2.11).
 ```
 import      = [vis] 'import' ( import_path | '(' sep(import_path, terminator|',') ')' )      // `pub import` re-exports
 import_path = root ( segment_chain | '.' group ) [ 'as' IDENT ]
+            | '.' ( IDENT [ segment_chain ] | group ) [ 'as' IDENT ]             // a child of the current package: `.net`, `.detail.{Parser}`
             | IDENT [ 'as' IDENT ]                                       // an external crate by its name alone: `json.parse(..)` after it
-root        = 'crate' | '.' | IDENT              // crate root | child of current package | external crate
+root        = 'crate' | IDENT                    // crate root | external crate
 segment_chain = '.' IDENT ('.' IDENT)* [ '.' ( group | '*' ) | group ]
 group       = '{' sep(group_item, ',') '}'
 group_item  = ( '*' | IDENT | IDENT segment_chain | IDENT '.' group ) [ 'as' IDENT ]       // `*` = every public item of the package; an IDENT is a package or an item (never both, 5.43)
@@ -236,7 +239,7 @@ err  import crate.a.{}        // empty group
 err  import crate.a.*.b       // `*` ends the path
 ```
 
-Semantics (resolver, not parser): a segment followed by `.` is a package; the last segment is an item.
+Semantics (resolver, not parser): a segment followed by `.` is a package; the last segment is an item or a package (`import .net`, then `net.connect()`).
 
 **One block for several imports.** Two or more imports in a row are the warning `SeparateImports`, one for the whole run, whose fix writes them as one `import ( .. )`.
 A run is imports of the same visibility with at most blank lines between them; an `import ( .. )` in it counts as one import. A comment, an attribute or another item
@@ -302,7 +305,7 @@ ok   pub(crate) const add(a int, b int) int => a + b
 ok   greet(name str, loud bool = false) { print(name) }       // return type omitted = none
 ok   scale(v int, by int = 2) int => v * by
 ok   fill(mut buf [dyn]u8, n uint) [dyn]u8 { buf.push(0); buf }
-ok   open(path impl Into<Path>) Res<File>  // argument-position `impl Trait` (3)
+ok   open(path impl Into<Path>) Res<File, IoError>  // argument-position `impl Trait` (3)
 err  add(a int, b = 1, c int) int => a                         // required after optional
 err  add(a, b) int => a                                        // MissingParamType: parameters need types
 err  add(a int) int                                            // missing body
@@ -314,20 +317,20 @@ err  add(a int) int                                            // missing body
 type_head     = [ array_prefix ] path [ generics_def [ '.' IDENT ] ] [ '&' '[' sep(LIFETIME, ',') ']' ]   // `Map<K, V>.Entry` heads a member type (2.11); `Entry<T>`, `Pair&['a, 'b]`: the head is where the generics and lifetimes of the block are declared
               | generics_def [ array_prefix ] IDENT         // generics in front, only when the type is a bare parameter or an array of one: `<T: Bound> T`, `<E: Serialize> [dyn]E`
 array_prefix  = '[' ( 'dyn' | '&' | '_' | INT | ε ) ']'     // `[dyn]Fault::..` adds methods to `[dyn]Fault` (Vec<Fault>), `[]T`, `[&]T`, `[3]T` likewise
-method        = [vis] [modifier] type_head '::' IDENT '(' [self_param ','] params ')' [type] [where_clause] body
+method        = [vis] [modifier] type_head '::' IDENT [generics_def] '(' [self_param ','] params ')' [type] [where_clause] body
 self_param    = [ 'mut' ] 'this' | '&' [LIFETIME] [ 'mut' ] 'this'     // `mut this` consumes and rebinds, `&'a this` names the lifetime
-method_block  = type_head '::' [where_clause] '{' ((method_in_block | [vis] assoc_const) terminator*)* '}'
-method_in_block = [vis] [modifier] IDENT '(' [self_param ','] params ')' [type] body
+method_block  = type_head '::' [where_clause] '{' ((method_in_block | [vis] assoc_const | cast_in_block | trait_impl) terminator*)* '}'
+method_in_block = [vis] [modifier] IDENT [generics_def] '(' [self_param ','] params ')' [type] [where_clause] body
 method_block_body = '{' ((method_in_block | [vis] assoc_const | cast_in_block | trait_impl | member_type) terminator*)* '}'      // the block attached to a struct or enum (2.6, 2.7)
 member_type   = [attribute*] ( struct | enum | type_decl )                                    // only there, see 2.11
-cast_in_block = [vis] [modifier] 'This' '.' ( [generics_def] '(' IDENT type ')' | '[' IDENT type ']' ) body      // see 2.4
+cast_in_block = [vis] [modifier] 'This' '.' ( [generics_def] '(' [ IDENT type ] ')' | '[' IDENT type ']' ) body      // see 2.4
 trait_impl    = type_head '::' impl_def                                                      [later]
               | inside a method_block: impl_def                                              [later]
 impl_def      = 'impl' [generics_def] [modifier] type [where_clause] ( '{' (method_in_block | assoc_type_impl | assoc_const)* '}' | method_in_block )
               | 'impl' [modifier] '(' sep(type, ',') ')' '{' '}'                              // stacked marker impls
                 // `type` is the trait with its arguments: `impl From<X>{..}`; the `modifier` (`const`) applies to the whole impl;
                 // the compact form without braces is only for a trait that has exactly one required method (provided methods keep their defaults, so `impl Len len(..) => ..` is compact);
-                // `impl<E> From<E>{..}` declares extra generics for this one impl (lifetimes first, as in 3);
+                // `impl<E> From<E>{..}` declares extra generics for this one impl (types and consts; lifetimes never, 3.1);
                 // the stacked form lists several traits that have **no required method** (marker traits and traits whose methods all have defaults), the braces stay empty
 assoc_type_impl = 'type' IDENT ':=' type                       // `type Output := int` inside an impl
 assoc_const   = 'const' IDENT type [ '=>' expr ]               // associated constant of a trait (a default value is optional), its value inside an impl, or a constant of the type itself in a method block: `S::{ pub const N u8 => 3 }` (5.13)
@@ -353,9 +356,9 @@ ok   VecMap<I: VecMapIndex, T>::where T: Default {
      }
 ok   Wrapper<T>::impl From<T>{ This.(v T) => This(v:) }
 ok   Counter::{ consume(mut this) uint { this.n += 1; this.n } }
-ok   Span::impl const Len len(&this) uint => this.len     // compact impl: one method, no braces; `const` is on the impl
+ok   Span::impl const Len len(&this) uint => this.size    // compact impl: one method, no braces; `const` is on the impl
 ok   Data::{
-         impl const Len len(&this) uint => this.len
+         impl const Len len(&this) uint => this.size
          impl AutoCopy{}
      }
 ok   Data::impl(Debug, Clone, AutoCopy, PartialEq, Eq, Serialize, Deserialize) {}      // stacked marker impls: same as seven `impl X{}`
@@ -386,11 +389,11 @@ Constructors are ordinary **static** functions (no `this` parameter) called `Typ
 ```
 cast_use  = cast_type '.' '(' [expr] ')'   // int.('a')  converts; int.() is the default value
 cast_type = path [ generics_use ] [ view_use ] | array_type | '<' type '>'      // `Token&.(x)`: a view type keeps its `&` (3.1); a type that does not start with a name is written in angle brackets: `<&int>.(x)`, `<*int>.()`, `<&'static str>.(e)`
-cast_def  = [vis] [modifier] type_head '::' 'This' '.' [generics_def] '(' IDENT type ')' body      // generics come from the head (`Wrapper<T>::This.(v T)`) or from the cast itself (`Kind::This.<F: Into<Other>>(v F)`)
+cast_def  = [vis] [modifier] type_head '::' 'This' '.' [generics_def] '(' [ IDENT type ] ')' body      // generics come from the head (`Wrapper<T>::This.(v T)`) or from the cast itself (`Kind::This.<F: Into<Other>>(v F)`)
 array_cast_def = [vis] [modifier] type_head '::' 'This' '.' '[' IDENT type ']' body   // defines `List.[1, 2, 3]`; `type` is the element type T; the parameter has the type `impl IntoIterator<T>`, see below
 ```
 
-Exactly one parameter. Inside a method scope `This` is the enclosing type (Rust's `Self`).
+At most one parameter: `This.(x)` converts, `This.()` is the default value. Inside a method scope `This` is the enclosing type (Rust's `Self`).
 
 **Casts to types that do not start with a name.** In expression position `&int.(x)` is the borrow of the cast `int.(x)`, and `*`, `&mut`, `?` and `(` are prefix operators or grouping too. So a cast to a reference, pointer,
 option, tuple, `dyn`, `impl` or `extern "C" Fn` type writes the type in angle brackets: `<&[..]u8>.(&text)`, `<*int>.()`, `<?Mode>.(m)`, `<&'static str>.(Symbol.Plus)`, and the function value `<*int>.` (O14).
@@ -425,7 +428,7 @@ pub trait Len {
 ```
 
 Every array type (`[N]T`, `[..]T`, `[&]T`, `[dyn]T`, `[]T`) has a builtin inherent `len() uint` and implements `Len` through it, so `isEmpty` and `isNotEmpty` come from the trait.
-`str` is `distinct`, so it does not get the builtin: the prelude writes `str::{ len(&this) uint => [..]u8.(this).len() }` and `impl Len`.
+`str` is `distinct`, so it does not get the builtin: the prelude writes `str::{ len(&this) uint => <&[..]u8>.(this).len() }` and `impl Len`.
 
 An array literal does not have to know its size at compile time, so the caller hands the cast whichever value fits the literal:
 
@@ -609,7 +612,7 @@ trait_item = method_sig_or_default | assoc_const | 'type' IDENT [ ':' bound ('+'
 ok   trait Fault: Display + Debug { kind(&this) Kind }
 ok   pub trait Ordered: Eq + PartialOrd {}                // trait inheritance, empty body
 ok   trait Iterator { type Item; next(&mut this) ?This.Item }
-ok   trait Convert<T> where T: Copy { into(this) T }
+ok   trait Convert<T> where T: AutoCopy { into(this) T }
 ```
 
 **Provided impls.** An `impl` inside a trait gives every type that implements the trait that other trait as well, as a default method gives it a method:
@@ -665,7 +668,7 @@ Without `distinct` it is a plain alias (same type, interchangeable). With `disti
 - A `distinct` type in a body has no visibility there (4.5): all code that can name it may write the cast. The C types (5.21) have their own casts, and a limited type only `tryFrom` (below).
 
 **Out: the cast to the base.** A `distinct` type has the cast to its base type by default: `f64.(meters)`, `[]u8.(text)` (this moves the value, as any by-value conversion). On **shared references** the same cast is free and
-keeps the layout: `[..]u8.(&text)` turns a `&str` into a `&[..]u8` with no copy. The cast on a **`&mut`** (`&mut str` to `&mut [..]u8`) needs `unsafe` (`UnsafeCast` without it), because writing through it can break the invariant of the distinct type
+keeps the layout: `<&[..]u8>.(&text)` (2.4) turns a `&str` into a `&[..]u8` with no copy. The cast on a **`&mut`** (`&mut str` to `&mut [..]u8`) needs `unsafe` (`UnsafeCast` without it), because writing through it can break the invariant of the distinct type
 (valid UTF-8 for `str`). `#[noBaseCast]` on the declaration turns the base cast off (value and reference) **outside the declaring package**, for a type that wants to hide its representation; its own methods still read it.
 
 ```
@@ -785,7 +788,7 @@ array_type  = '[' expr ']' type                        // fixed:   [3]int, `[SIZ
 generics_def = '<' sep(generic_param, ',') '>'         // definition side: types and consts; lifetimes are never here (3.1, `LifetimeInGenerics`)
 generic_param = 'const' IDENT type                     // const generic: `<const N uint>`, used as a value and in `[N]T`
               | IDENT [ ':' bound ('+' bound)* ] [ '=' type ]     // `T = none` is a default type argument
-                                                       // bound = type (trait) | 'This' '.' '(' [type] ')'
+                                                       // bound = type (trait) | LIFETIME | 'This' '.' '(' [type] ')'   (`T: 'static`)
                                                        // `T: This.()` = T has a default constructor, `T: This.(U)` = T casts from U
 where_clause = 'where' sep((IDENT | 'This' | LIFETIME) ':' bound ('+' bound)*, ',')   // bound may also be a LIFETIME: `T: 'a`, `'b: 'a`; `This` may be bounded: `where This: Sized`
                                                        // a bound may be `'?' 'Sized'`, the one maybe-bound (5.18)
@@ -955,7 +958,7 @@ err  struct Parser&(lexer &mut Lexer&)                     // MutBorrowsView: ho
 err  struct Cursor<'b>&(a &int, b &'b int)                 // LifetimeInGenerics: write `struct Cursor&['a, 'b](a &'a int, b &'b int)`
 err  helper(x &str) &'This str => x                        // UndeclaredLifetime: `'This` only exists in a view type's blocks
 ok   out := [dyn]Spanned&.()                                // a cast target is a type: it keeps the `&`
-ok   kinds [dyn]Token& := [dyn]Token&.[.Num(1.0)]           // one spelling of the type on both sides
+ok   kinds [dyn]Token& := [dyn]Token&.[.Num(1)]           // one spelling of the type on both sides
 err  out := [dyn]Spanned.()                                 // MissingViewMarker: the cast target is a type
 err  lexer := Lexer&.make(src)                              // ViewMarkerOnName: a static call uses the name
 ```
@@ -968,13 +971,13 @@ fn_trait    = [ 'async' ] ('Fn' | 'FnMut' | 'FnOnce') '(' sep(type, ',') ')' [ t
 
 Same shape as a function signature: parameters in parentheses, the return type after them with **no `->`**; an omitted return type is `none`.
 The return type ends before a `+`: in a bound list or after `impl`/`dyn`, `Fn() T + Send` is the two bounds `Fn() T` and `Send` on the whole function type, never a return type `T + Send`.
-A return type that itself needs `+` (`impl A + B`) is written through a type alias (2.10).
+A return type that itself needs `+` is written as a type parameter with both bounds: `F: Fn() R, R: A + B` (`impl` stands only in a function's parameters and result, 3).
 `Fn` is for closures that only read, `FnMut` mutate captured state, `FnOnce` consume it.
 
 ```
 ok   apply<F: Fn(int) int>(f F, v int) int => f(v)
 ok   andModify<F: FnOnce(&mut T)>(this, func F) This
-ok   orInsertWith<F: FnOnce() T>(this, default F) &'a mut T
+ok   orInsertWith<F: FnOnce() T>(this, default F) &'This mut T     // a method of the view `Entry<T>&` (3.1)
 ok   run(f Fn(int, int) bool) => ...
 ok   where F: FnMut(&T) bool
 err  f<F: Fn(int) -> int>()       // `->` is not part of the syntax
@@ -1053,7 +1056,7 @@ err  x [..]int := ...                     // unsized value
 
 ```
 block       = '{' stmt_list '}'
-stmt_list   = (stmt terminator | ';')* [ tail ]
+stmt_list   = (stmt terminator | ';')* [ tail ]          // a `;` only ends a statement: a leading `;` or a lone `;;` is a fault (1.2)
 stmt        = declare | assign | body_item | expr | return | 'break' [LIFETIME] [expr] | 'continue' [LIFETIME]      // labels: 5.17
 body_item   = [attribute*] ( import | function | struct | enum | type_decl | method_block | trait_impl )      // without `vis`, see 4.5
 tail        = expr                           // last expression, no terminator: the block's value
@@ -1232,7 +1235,7 @@ precedences in the AST crate; there is exactly one definition of it (see section
 expr        = binary
 binary      = unary (binop unary)*                       // Pratt, table above
 unary       = ('-' | '!' | '&' | '&' 'mut' | '*') unary | postfix      // in prefix position the token `**` is split into `*` `*` and `&&` into `&` `&` (as `>>` is split in generics, O145)
-postfix     = primary ( call | index | '.' IDENT [call] | '.' INT | '.' 'copy' | '.' 'type' | '.' 'else' block | '->' IDENT block | '?' )*      // `t.0`, `t.0.1`
+postfix     = primary ( call | index | '.' IDENT [call] | '.' INT | '.' 'copy' | '.' 'type' | '.' IDENT block | '.' 'else' block | '->' IDENT block | '?' )*      // `.Some{..}`: a variant block (5.8)      // `t.0`, `t.0.1`
 index       = '[' expr ']'                              // expr may be a range, see 5.9
 attribute   = '#' '[' IDENT [ '(' sep(expr, ',') ')' ] ']'      // see 5.11 for the places it may appear
 primary     = literal | IDENT | path_root '.' IDENT | 'this' | '_' | '(' expr ')' | '(' ')' | block | closure     // `crate.a.add(1, 2)` without an import (5.43)
@@ -1418,7 +1421,7 @@ ok   for el in array { a := el }
 ok   for i, el in array { index := i }
 ok   for mut el in array { el += 1 }
 ok   for _ in array { n += 1 }
-ok   for { x } limit 100 { } else { panic("x stayed true") }      // limit is after the head; `{ x }` here is the condition
+ok   for x limit 100 { } else { panic("x stayed true") }          // limit is after the head (`for { .. }` is always the headless loop, 5.4)
 ok   for line in lines() limit 10_000 { handle(line) } else { return Err(.TooLong(next: it)) }   // `it`: the line that got no round
 ok   for queue.isNotEmpty() limit 1_000 { step(&mut queue) } else { log("gave up") }
 ok   port := for limit 10 { p := randomPort(); if p.isFree() { break p } } else { 8080 }        // a value from the headless loop
@@ -1438,7 +1441,7 @@ arm_item    = arm | 'const' 'for' for_head '{' arm ( ',' arm )* [ ',' ] '}'     
                                                                        // every arm but the last is followed by `,`, also after a block body (`MissingArmComma`);
                                                                        // a newline never separates arms (a line starting with `.` would continue the previous arm, 1.2)
 arm         = [attribute*] pattern [ 'if' expr ] '=>' arm_body
-arm_body    = block | expr | assign                                    // an assignment is allowed as an arm body
+arm_body    = block | expr | assign | return | 'break' [LIFETIME] [expr] | 'continue' [LIFETIME]   // an assignment or a jump is allowed as an arm body
 ```
 
 One pattern grammar serves `match`, `is`, `declare` (4.1), `for` heads (5.5), closure parameters (5.10) and function parameters of destructuring kind.
@@ -1458,7 +1461,7 @@ base_pat    = '_'                                                     // discard
             | '(' ')'                                                 // the none value `()` (5.1)
             | '[' sep(slot_pat, ',') ']'                              // slice or array pattern (5.23): `[]`, `[a, b]`, `[first, ..rest]`, `[.., last]`
             | '(' sep(IDENT ':' [ pat ], ',') [ ',' '..' ] ')'        // named tuple pattern: `(id:, name: n)`; it starts with `IDENT ':'`
-            | [ path ] '.' IDENT [ field_pats ]                       // variant: `.None`, `.Some(x)`, `Shape.Rect(w, h: 0)`, `.Field(..)`
+            | [ path ] '.' IDENT [ field_pats ]                       // variant: `.None`, `.Some(x)`, `Shape.Rect(w:, h: 0)`, `.Field(..)`
             | path [ generics_use ] field_pats                        // struct: `Run(result:, faults:, ..)`, every field named
 field_pats  = '(' ( '..' | sep(field_pat, ',') [ ',' '..' ] ) ')'       // `..` may stand alone: "any payload"
 field_pat   = pattern | IDENT ':' [ pattern ]                         // positional (tuple-like variants), or by field name (structs, struct-like variants); `name:` alone binds `name`;
@@ -1521,9 +1524,9 @@ the payload of a variant-access block (5.8).
    allocates the owner (`str`, `[]T`, 3.3). There is no `.clone()`; `.copy` is the one spelling.
 
 ```
-ok   match stmt { .Let(name:, ..) => name.copy }          // stmt &Stmt: name is &str, `.copy` makes the owned str
-ok   match opt { Some(n) => n }                             // opt ?int by value: n is int
-ok   match &opt { Some(n) => *n }                           // reference mode: n is &int
+ok   match stmt { .Let(name:, ..) => name.copy, _ => "".copy }   // stmt &Stmt: name is &str, `.copy` makes the owned str
+ok   match opt { Some(n) => n, None => 0 }                  // opt ?int by value: n is int
+ok   match &opt { Some(n) => *n, None => 0 }                // reference mode: n is &int
 ok   match opt_ref { &Some(n) => n, &None => 0 }            // opt_ref &?int: `&` pattern, n is int
 ok   if tok is .Ident(name) { name.copy }                   // tok &Token: name is &str
 ok   for (index, value) in &pairs { total += *value }       // value is &int
@@ -1537,7 +1540,7 @@ err  match this.items { [first, ..] => first }              // MoveOutOfBorrow w
 ```
 array_lit       = '[' sep(expr, ',') ']'                   // [core]
                 | '[' type ':' sep(expr, ',') ']'          // element cast   [later]
-                | cast_type '.' '[' sep(expr, ',') ']'     // array cast     [later]
+                | cast_type '.' '[' ( sep(expr, ',') | 'for' [ [ pattern ',' ] pattern 'in' ] expr [ '=>' expr ] ) ']'     // array cast, also of a generator: `List.[for x in xs => x * 2]`     [later]
                 | '[' 'for' [ pattern ',' ] pattern 'in' expr '=>' expr ']'   // generator with a head   [later]
                 | '[' 'for' expr ']'                                        // iteration shorthand: `[for iter]` is `[for el in iter => el]`   [later]
 tuple_lit       = '(' expr ',' [ sep(expr, ',') ] ')'                // two or more items, or one item and a trailing comma: `(a,)`
@@ -1761,7 +1764,7 @@ closure_body   = stmt_list                       // like a block: statements, la
 | `Fn{a int, b int => a + b}` | typed parameters |
 | `Fn{=> None}` | zero parameters (the empty parameter list is written `=>`) |
 
-- `it` exists only in a closure (or variant block, 5.8) without `=>`; it always refers to the **innermost** one. A nested closure that needs the outer
+- `it` exists only in a closure (or variant block, 5.8) without `=>`, and in the `else` of a limited `for .. in` loop (5.5); it always refers to the **innermost** one. A nested closure that needs the outer
   value must name it: `Fn{x => list.map(Fn{it + x})}`.
 - `Fn` is a keyword only when directly followed by `{`; elsewhere `Fn`, `FnMut` and `FnOnce` are ordinary identifiers (trait names).
 - There is no other closure syntax: `(a) => expr` and `|a| expr` are errors. The `=>` form for functions (2.2) is unrelated and needs a name and `(`.
@@ -1855,15 +1858,15 @@ type_info   = type_path '.' 'type'                                              
   A call to it is always evaluated by the compiler, in the instance where it is kept: inside a `const if` / `const match` branch it fires only for the types that reach that branch. It needs no statement form.
   In a `const` function an ordinary branch counts too: `if n > 0 { n } else { constPanic("..") }` fires when the compiler runs that branch. In a function that is not `const`, every call that no `const` statement drops fires.
 - **Limits.** Compile-time code cannot do IO or call non-`const` functions (`NotConst`), must terminate (a step limit gives `ConstFuelExhausted`, 5.29) and can only produce function bodies and values: it cannot declare items or textually rewrite code.
-  The no-shadowing rule (4.1) applies to its bindings. It can however **compute types** (next bullet); a computed type is an anonymous value, not a declared item.
+  Its bindings follow the naming rules of 4.1. It can however **compute types** (next bullet); a computed type is an anonymous value, not a declared item.
 - **Computing types.** A value of type `type` is an ordinary compile-time value, and `const` code may build new ones with prelude `const` functions: `tupleOf([..]type) type`, `namedTupleOf([..](str, type)) type`,
   `optionOf(type) type` (`?T`), `arrayOf(type, uint) type` (`[N]T`), `sliceOf(type) type` (`[]T`), `refOf(type) type` (`&T`) and `T.type.ty()` back from a `TypeInfo`. Computed types are **structural**: the same inputs give the same type,
   they have no name, no methods of their own and no impls beyond what their parts have (a tuple of `Clone` types is `Clone`). A `const` binding whose value is a type may then be used in type position, and by O15 its name is PascalCase:
 
   ```
-  const Slots := tupleOf(for f in This.type.fields() => optionOf(f.ty))      // (?A, ?B, ?C) for a struct with fields a A, b B, c C
+  const Slots := tupleOf([for f in This.type.fields() => optionOf(f.ty)])      // (?A, ?B, ?C) for a struct with fields a A, b B, c C
   mut slots Slots := Slots.()                                                // the default cast: every slot None
-  const for field, i in This.type.fields() { slots[i] = Some(readField(field)) }  // a tuple indexed with a compile-time integer selects that element
+  const for i, field in This.type.fields() { slots[i] = Some(readField(field)) }  // a tuple indexed with a compile-time integer selects that element
   ```
 
   Indexing a tuple or named tuple with a **compile-time integer** (`t[i]` where `i` is a `const for` index or a literal) selects that element, as `t.0` does for a literal; a runtime index is `RuntimeTupleIndex`.
@@ -1895,7 +1898,6 @@ err  x := Point.type                                // a TypeInfo cannot be stor
 ok   const Slots := tupleOf([optionOf(int), optionOf(str)])      // a computed type, usable as `Slots`
 err  const error("no")                             // no statement form: call `constPanic("no")`
 err  const Point2 := struct(x int)                  // const code cannot declare an item (a `struct` is only an item)
-err  const for f in xs { type_info := T.type }      // duplicate/shadowed bindings are faults as everywhere
 ```
 
 ### 5.14 implicit traits [later]
@@ -1925,7 +1927,7 @@ switch    = '#![' 'implicit' '(' 'none' ')' ']'                                 
    default body cannot be `#[implicit]` (`ImplicitNeedsDefaults`). The attribute is **for `std` only** (`ImplicitOutsideStd`, like `OperatorOutsideStd`, 5.15): a trait of another crate may have
    reflection default bodies, but each type asks for it with `Point::impl Loggable {}`, so no crate generates code over the private fields of a type that did not agree to it.
    An argument that is not a kind is `UnknownImplicitArgument`, also in the crate switch (rule 7).
-2. **Children decide.** The impl exists only if **every** field and payload type, or the base type of a `distinct` type, has the trait (primitives, `str`, `[..]T`, `Box`, `&T` and so on according to the library). A type with a child that lacks the trait
+2. **Children decide.** The impl exists only if **every** field and payload type, or the base type of a `distinct` type, has the trait (primitives, `str`, `[..]T`, `*T`, `&T` and so on according to the library). A type with a child that lacks the trait
    silently does **not** get the implicit impl, with no fault: this is why a struct with an `f64` has `PartialEq` but not `Eq` or `Hash`, why a `distinct Person` has `<` only if `Person` has it, and why a struct holding an `&mut T` is not `Clone`.
    Generic types get the impl conditioned on their arguments (`Wrapper<T>` is `Clone` iff `T` is). Recursive types are checked coinductively (a type is not its own excluded child).
    A fault about a missing trait names the whole chain to the cause: "`App` has no `Debug`: `App.session`, `Session.token`, `Token` has `#[no(Debug)]`".
@@ -2037,7 +2039,7 @@ Which method an operator calls is written in the prelude itself, with `#[operato
   | `&*T`, `&mut *T` (the owned pointer, 5.31) | `&T`, `&mut T` | a `*Expr&` field bound through a reference is a `&*Expr&` |
   | `&[dyn]T`, `&[]T`, `&[N]T` | `[&]T` (from `&mut`: `[&mut]T`) | `&program` passed as a slice |
 
-  The sites are the ones of trait-object coercion (5.18): call and method arguments, struct-literal fields, a `return` or tail value, a declaration with a type,
+  The coercion sites, also those of trait objects (5.18): call and method arguments, struct-literal fields, a `return` or tail value, a declaration with a type,
   and elements of a typed array. A coercion is never used to infer a generic argument: `f<T>(x &T)` called with a `&&str` takes `T = &str`, as written. Steps compose:
   `&&*T` reaches `&T`. Nothing else converts: a value never becomes a reference (`f(owned)` stays an error, write `&owned`).
 
@@ -2114,7 +2116,7 @@ err  Conn(socket:) := conn                          // moving the field out of a
 
 - **Labels.** A loop may start with a label, a lifetime-shaped token and a colon: `'outer: for row in rows { for cell in row { if cell == 0 { continue 'outer } } }`.
   `break 'outer [expr]` and `continue 'outer` act on the named loop; without a label they act on the innermost. A label is only a name for the loop (the lexer yields `LIFETIME`; a statement that starts with `LIFETIME ':'` is a label, token-only decision).
-  Labels live in their own namespace, so they never clash with lifetimes, but the no-shadowing rule (4.1) holds for them: a label may not reuse a visible label (`ShadowedLabel`). Faults: `UnknownLabel`, `LabelOnNonLoop` (a label before anything that is not `for` or a block, 5.37), `BreakOutsideLoop`.
+  Labels live in their own namespace, so they never clash with lifetimes, and unlike locals (4.1, O136) a label may not reuse a visible label (`ShadowedLabel`). Faults: `UnknownLabel`, `LabelOnNonLoop` (a label before anything that is not `for` or a block, 5.37), `BreakOutsideLoop`.
   A label cannot cross a closure or function boundary.
 - **Match guards.** `pattern if cond => body` is already in the grammar (5.6). The guard sees the arm's bindings **by reference** and cannot move them. An arm with a guard does not count towards exhaustiveness.
   An or-pattern with a guard applies the guard to whichever alternative matched.
@@ -2141,7 +2143,7 @@ err  Point(a, b) := p                                      // PositionalStructPa
 - **Object safety.** A method is **in** a trait object unless it is out. It is out when it says `where This: Sized`, or when it has no receiver or has type parameters (these imply the same exclusion and need no attribute), or when it names `This` beyond its receiver (`eq(&this, other &This)`): the object no longer knows that type. An excluded method stays callable on a concrete type, and calling it through `dyn` is `NotCallableOnDyn`.
   A trait is `NotObjectSafe` only when an object could not exist at all: it has an associated constant, or an associated type that the `dyn` spelling does not fix (`dyn Iterator` needs `Item = T`, `UnspecifiedAssocType`).
 - **Pointers.** A trait object is unsized (`dyn Shape`, like `str..`, 3.3) and lives behind a pointer: `&dyn Shape`, `&mut dyn Shape`, `*dyn Shape` (owned heap), `Rc<dyn Shape>`, `Arc<dyn Shape>`. Extra bounds join with `+`: `Arc<dyn Shape + Send>`.
-- **Coercion.** A pointer to a concrete type becomes a pointer to a trait object only where the expected type names it: an argument, a field initialiser, a `return` or a declaration with a type (`s &dyn Shape := &circle`). It is never inferred from use (consistent with O45: no hidden conversions). A type without the impl is `BoundNotMet`.
+- **Coercion.** A pointer to a concrete type becomes a pointer to a trait object only where the expected type names it, at the coercion sites of 5.15: an argument, a field initialiser, a `return` or tail value, a declaration with a type, an element of a typed array (`s &dyn Shape := &circle`). It is never inferred from use (consistent with O45: no hidden conversions). A type without the impl is `BoundNotMet`.
   Upcasting to a supertrait (`&dyn Sub` to `&dyn Super`) is allowed the same way. Marker supertraits can be dropped (`dyn Shape + Send` to `dyn Shape`).
 - **Methods.** A call through a trait object is dynamic dispatch. `.copy` on a `*dyn T` needs `T` to offer a method that returns a fresh `*dyn T` (the library has none, a trait writes it); there is no automatic clone of objects.
 - **Variance.** `&'a T` is covariant in `'a` and `T`; `&'a mut T` is covariant in `'a` and invariant in `T`; `Fn(A) R` is contravariant in `A`; everything else follows from its fields. Variance is inferred; there is **no declaration syntax** and an unused type parameter is invariant (O54).
@@ -2153,9 +2155,9 @@ err  Point(a, b) := p                                      // PositionalStructPa
   Arguments and the environment come from `std.env`, a different exit code from `std.process.exit(code int) never`. A second one is `DuplicateItem`. Faults: `MissingMain`, `BadMainSignature`, `MainInLibrary`.
 - **Constants.** `const NAME T := expr` (2.5) is a compile-time value; the initialiser is `const` code (5.13), and two constants that need each other are `ConstCycle`. Whether the value is **inlined** or has **one address** depends only on its type (next bullet).
 - **`Static` types.** `Static` is a marker trait of the prelude (`trait Static: Sync {}`). A `const` whose type implements it is **not inlined**: it is one value with one address for the whole program (never dropped), and every use refers to that value.
-  Every other `const` is a plain value that may be copied into each use. The prelude implements `Static` for exactly the types where identity matters, the interior-mutable ones: `Atomic<T>`, `Mutex<T>`, `RwLock<T>`, `OnceCell<T>`, `Lazy<T>` (and their `Sync` forms); a user type opts in with `impl Static {}` (it must be `Sync`, `NotSync`).
+  Every other `const` is a plain value that may be copied into each use. The prelude implements `Static` for exactly the types where identity matters, the interior-mutable ones: `Atomic<T>`, `Mutex<T>`, `RwLock<T>`, the `Sync` forms of `OnceCell<T>` and `Lazy<T>` (`std.sync`; the one-thread ones of 5.20 are not `Sync`, so not `Static`); a user type opts in with `impl Static {}` (it must be `Sync`, `NotSync`).
   There is therefore **no `static` keyword and no `static mut`**: a `const` of a `Static` type cannot be assigned (`AssignToConst`), moved or copied out (`MoveOutOfStatic`; take `&COUNT` or call a method), and mutation goes through its own interior mutability.
-  `const COUNT Atomic<uint> := Atomic.(0)` and `const CONFIG Lazy<Config> := Lazy.make(Fn{=> Config.load() })` are global state (`Lazy` runs its non-capturing closure on first use, exactly once). A `const` of any non-`Static` type holding interior mutability would be copied per use, which is why the trait exists.
+  `const COUNT Atomic<uint> := Atomic.(0)` and `const CONFIG Lazy<Config> := Lazy.make(Fn{=> Config.load() })` are global state (with `Lazy` imported from `std.sync`; it runs its non-capturing closure on first use, exactly once). A `const` of any non-`Static` type holding interior mutability would be copied per use, which is why the trait exists.
 - **Initialisation order.** There is no code before `main` and no initialisation order to get wrong: every `const` is computed at compile time, or lazily through `Lazy`/`OnceCell`.
 - **Cycles.** Items inside one crate may refer to each other in any order and across packages, and packages of one crate may import each other. Crates may not depend on each other in a cycle (`CrateCycle`).
 
@@ -2166,14 +2168,14 @@ ok   const HITS Atomic<uint> := Atomic.(0)                  // `Atomic` is `Stat
 ok   const LIMIT uint := 10                                  // plain value, inlined
 err  const HITS Atomic<uint> := Atomic.(0); HITS = other   // AssignToConst
 err  names := HITS                                         // MoveOutOfStatic: write `&HITS`
-err  struct Cache(items [dyn]str)::{ impl Static {} }      // NotSync: shared mutation without a lock
+err  struct Cache(items RefCell<[dyn]str>)::{ impl Static {} }      // NotSync: a `RefCell` is shared mutation without a lock
 err  main(args [&]str) { }                                 // BadMainSignature: use std.env.args()
 ```
 
 ### 5.20 concurrency [later]
 
 - **Model.** Ownership and borrowing prevent data races; two auto traits describe what may cross threads. `Send`: the value may move to another thread. `Sync`: `&T` may be shared by several threads.
-  Both are implemented automatically when every field has them and are never written by hand, except `Type::unsafe impl Send {}` / `Type::unsafe impl Sync {}` for a type that guarantees it by other means. `Rc`, `Cell`, `RefCell` and raw pointers are neither.
+  Both are implemented automatically when every field has them and are never written by hand, except `Type::impl unsafe Send {}` / `Type::impl unsafe Sync {}` for a type that guarantees it by other means. `Rc`, `Cell`, `RefCell` and raw pointers are neither.
 - **Threads.** `std.thread.start(f Fn() T + Send) JoinHandle<T>` runs a closure on a new thread; the closure owns what it captures (it must be `'static`). `handle.join() Res<T, PanicInfo>` returns the closure's value, or the panic.
   `std.thread.scope(Fn{=> ..})` gives a `Scope` whose `start` accepts closures that borrow local data and joins them all before it returns.
 - **Shared state** (`std.sync`, `std.cell`):
@@ -2182,13 +2184,13 @@ err  main(args [&]str) { }                                 // BadMainSignature: 
   |---|---|
   | `Arc<T>` | shared ownership across threads (`Rc<T>` is the single-threaded one) |
   | `Mutex<T>`, `RwLock<T>` | `lock() Guard<T>`, `read()`, `write()`; the guard is `Deref`/`DerefMut` and unlocks on `drop` (5.16). **No poisoning:** a thread that panics while holding the lock releases it normally |
-  | `Atomic<T>` (`T` an integer or `bool`) | `load()`, `store(v)`, `swap(v)`, `fetchAdd(v)` .. with sequentially-consistent order; `loadWith(Ordering)` etc. for the others |
+  | `Atomic<T>` (`T` an integer or `bool`) | `load()`, `store(v)`, `swap(v)`, `fetchAdd(v)` ..; each takes an `Order` as a defaulted last parameter, `.SeqCst` unless named (5.39) |
   | `Channel`: `channel<T>() (Sender<T>, Receiver<T>)`, `boundedChannel<T>(size uint)` | `send(v) Res<none, SendError<T>>`, `recv() Res<T, RecvError>`, `tryRecv()`, iterating a `Receiver` ends when every `Sender` is gone |
   | `Cell<T>`, `RefCell<T>`, `OnceCell<T>`, `Lazy<T>` | interior mutability on one thread (`OnceCell` and `Lazy` also have `Sync` forms in `std.sync`) |
   | `Once` | run a closure once |
 
 - **Async** (decided, not part of the 2026 core): the surface is `async` functions, postfix `.await`, structured `task { }` / `spawn { }` / `spawn.parallel { }` / `task.blocking { }`, written up in 5.22. Threads and channels of this section are complete without it.
-  `.await` is a postfix keyword member like `.copy` (O13): `body := fetch(url).await?`, valid only inside an `async` function or block (`AwaitOutsideAsync`). A future does nothing until it is polled: `Future` has `poll(&mut this, cx &mut Context) Poll<T>` with `enum Poll<T>(Ready(T), Pending)`, and executors (`std.task.block_on`, thread pools) live in the library.
+  `.await` is a postfix keyword member like `.copy` (O13): `body := fetch(url).await?`, valid only inside an `async` function (`AwaitOutsideAsync`; there are no `async { }` blocks, 5.22). A future does nothing until it is awaited; the runtime is the only caller of `poll` (5.28), there is no executor to choose, and `task.blocking` is the way in from synchronous code (5.22).
   An `async` body is compiled like a generator (5.7): a state machine whose locals live in the future, so borrows across `.await` follow the ordinary rules and a future is `Send` only when everything it holds is. Threads and channels are complete without any of this.
 - **Closures and `Send`.** A closure is `Send` when everything it captures is; capturing a non-`Send` value in `thread.start` is `NotSend` at the call.
 
@@ -2203,7 +2205,7 @@ err  const LOG Mutex<Rc<int>> := Mutex.(Rc.make(1))        // NotSync: `Rc` is n
 ### 5.21 foreign functions [later]
 
 ```
-extern_block = [attribute*] 'extern' STRING '(' (extern_fn terminator+)* ')'       // the STRING names the ABI; only "C" exists
+extern_block = [attribute*] 'extern' STRING '(' sep(extern_fn, terminator|',') ')'       // the STRING names the ABI; only "C" exists
 extern_fn    = [attribute*] [vis] [ 'unsafe' ] IDENT '(' params [ ',' '..' ] ')' [type]   // a signature only: no `where`, no generics, no body; `..` is C's `...`
 ```
 
@@ -2226,7 +2228,7 @@ extern "C" (
 - **Faults.** A `&T` or `&mut T` may be a **parameter** of a foreign function when `T` has a C layout (C gets a pointer that is never null); as a result it is `NotFfiSafe`. A body in a block is `BodyInExternBlock`; `#[extern(..)]` outside a block is `MisplacedExternAttribute`; an ABI other than `"C"` is `UnknownAbi` (Rust crates are not declared in a block, they come from `Sol.toml`, 5.44); a type in a signature that has no C layout is `NotFfiSafe`; an **enum in a return position** (or behind a pointer C writes through) is `NotFfiSafe` too, because C can hand back a tag no variant has: declare the integer and convert with `E.tryFrom(raw)` (a `Flags<E>` is fine everywhere, every bit pattern is valid); a bodiless function outside a block is `MissingBody`;
   `int`, `uint` or `char` in a C signature is `NotCType` (below).
 - **Exporting.** `#[export("C")]` (optionally `#[export("C", name("sol_add"))]`) on a function with a body gives it the C calling convention and an unmangled symbol. The same layout rule applies to its signature.
-- **Layout.** `#[repr("C")]` on a struct or enum gives the C layout; an enum with an integer `as` type stores its value as the tag (2.7), so a payload-free `enum E as i32 (..)` is a C enum, and `Flags<E>` (2.8) is a plain integer. `[N]T`, the integer and float primitives, `bool` and the C types below are C-compatible; `str`, `[dyn]T`, `Rc` and trait objects are not.
+- **Layout.** `#[repr("C")]` on a struct or enum gives the C layout; an enum with an integer `as` type stores its value as the tag (2.7), so a payload-free `enum E as i32 (..)` is a C enum, and `Flags<E>` (2.8) is a plain integer. `[N]T`, the integer primitives of fixed width up to 64 bits (not `int`, `uint`, `i128`, `u128`), the float primitives, `bool` and the C types below are C-compatible; `str`, `[dyn]T`, `Rc` and trait objects are not.
 - **C types.** A fixed-width primitive is the C fixed-width type (`i32` is `int32_t`, `f64` is `double`). The C types whose size or sign **depends on the target** are `distinct` types of `std.ffi`
   (re-exported nowhere else): the compiler gives each its size from the `Target`, as it does for `int` and `uint`. Being `distinct`, a binding that compiles on one target compiles on every target: an `i64` is never a `CLong`, also on Linux where both are 64 bit.
 
@@ -2250,22 +2252,22 @@ extern "C" (
   - **`NotCType`.** `int`, `uint` and `char` in the signature of a foreign function, an `#[export("C")]` function or an `extern "C" Fn` type is `NotCType`: `int` is pointer-sized, not C's `int`, and sol's `char` is a 32-bit scalar, not C's `char`.
     The fix is suggested, never safe (the meaning is the author's): `int` to `CInt` (or `CSSize`), `uint` to `CUInt` (or `CSize`), `char` to `CChar` (or `u32` for `char32_t`). A `#[repr("C")]` struct's fields follow the same rule.
 - **Pointers.** `*T` is the owned heap pointer (O54), so C pointers are library types in `std.ffi`: `Ptr<T>` and `PtrMut<T>` (read and write only in `unsafe`), `CStr` (borrowed, NUL terminated), `CString` (owned), `Ptr.null()`, `Ptr.isNull()`.
-- **Callbacks.** A C function pointer has the type `extern "C" Fn(i32) i32` (a plain `Fn(A) R` is a sol closure type and is not FFI-safe, `NotFfiSafe`). A function **item** that has no captures and whose signature is FFI-safe coerces to it where the expected type names it (an argument, a field, `:=` with a type), the same site rule as trait objects (5.18); a closure that captures anything does not.
-  C has no closures, so the usual `void *context` parameter is passed by hand as a `PtrMut<u8>`. Calling a value of this type is safe (the safe-by-default rule above); a pointer received from C that may be null is `?(extern "C" Fn(i32) i32)`, because `?` of a function pointer uses the null niche.
+- **Callbacks.** A C function pointer has the type `extern "C" Fn(i32) i32` (a plain `Fn(A) R` is a sol closure type and is not FFI-safe, `NotFfiSafe`). A function **item** that has no captures and whose signature is FFI-safe coerces to it where the expected type names it (an argument, a field, `:=` with a type), the same site rule as trait objects (5.18); a closure never does, not even one that captures nothing (O68).
+  C has no closures, so the usual `void *context` parameter is passed by hand as a `PtrMut<CVoid>`. Calling a value of this type is safe (the safe-by-default rule above); a pointer received from C that may be null is `?(extern "C" Fn(i32) i32)`, because `?` of a function pointer uses the null niche.
 - **Variadics.** A foreign function may end its parameters in `..`, C's `...`: `unsafe printf(fmt CStr, ..) CInt`. sol only **imports** variadic functions; it cannot define one.
   - **Where `..` may stand.** Only last, after at least one named parameter, in an `extern "C" ( .. )` block. `..` first, in a function with a body (also `#[export("C")]`), in an `extern "C" Fn` type or anywhere else is `MisplacedVariadic`.
   - **Always `unsafe`.** Nothing checks the arguments against what the function reads (a format string), so a variadic declaration must say `unsafe` (`SafeVariadic` otherwise) and every call is in `unsafe`.
   - **The extra arguments** are written in the call like any argument (`printf(c"%d\n", CInt.(n))`), positional only, and each is passed by its own static type, so its type must be known at the call
     (an unsuffixed literal has no expected type here: `UntypedVariadic`, write `CInt.(1)` or `1i32`). C promotes small types in this position, so an extra argument must already have a promoted type:
     `CInt`, `CUInt`, `CLong`, `CULong`, `CLongLong`, `CULongLong`, `CSize`, `CSSize`, `i32`, `u32`, `i64`, `u64`, `f64`, `Ptr<T>`, `PtrMut<T>`, `CStr` and `?`/plain `extern "C" Fn` types.
-    Anything else is `NotVariadicType`, with a suggested fix where a widening exists: `i8`, `i16`, `CChar`, `CSChar`, `CShort` and `bool` to `CInt.(x)`, the unsigned 8- and 16-bit ones to `CUInt.(x)` (`CWChar` too), `f32` to `f64.(x)`;
+    Anything else is `NotVariadicType`, with a suggested fix where a widening exists: `i8`, `i16`, `u8`, `u16`, `CChar`, `CSChar`, `CUChar`, `CShort`, `CUShort`, `CWChar` and `bool` to `CInt.(x)` (C promotes them to `int`; every value fits), `f32` to `f64.(x)`;
     a struct, `str`, `int`, `uint`, `char` and the 128-bit integers have no fix.
 
 ```
 ok   extern "C" ( unsafe sqrt(x f64) f64 )                          // one-line block
 ok   result := unsafe { sqrt(2.0) }
 ok   #[export("C", name("sol_add"))] pub add(a i32, b i32) i32 => a + b
-ok   type Compare := extern "C" Fn(PtrMut<u8>, PtrMut<u8>) i32     // a C callback type (alias, 2.10)
+ok   type Compare := extern "C" Fn(Ptr<CVoid>, Ptr<CVoid>) CInt     // a C callback type (alias, 2.10)
 ok   sorter(cmp extern "C" Fn(i32, i32) i32) { .. }
 ok   sorter(compareInts)                                              // `compareInts` is `#[export("C")]` or any capture-free FFI-safe function item
 err  sorter(Fn{a, b => a - b})                                       // NotFfiSafe: a sol closure is not a C function pointer
@@ -2413,7 +2415,7 @@ err  c"a\0b"               // NulInCString
 - **Capture mode is inferred per variable**, as the weakest that works: a closure that only reads a variable borrows it (`&`), one that assigns or calls `&mut` methods borrows it mutably, one that moves it out (returns it, passes it by value, `drop`s it) takes ownership.
   `AutoCopy` values are copied. The closure's trait follows from that: no moves and no mutation is `Fn`, mutation is `FnMut`, a move out of a capture is `FnOnce` (it is also all three where the weaker bound is asked for, as in 3.2).
 - **`move Fn{ .. }`** takes ownership of every captured variable, whatever it does with it. `move` is a contextual keyword, only directly before `Fn{`. It is how a closure outlives the function that made it: `makeCounter() impl FnMut() int { mut n := 0; move Fn{=> n += 1; n} }`.
-- **Required bounds decide.** Where the expected type needs `'static` or `Send` (`thread.start`, `spawn` returning out of its task, a closure stored in a struct field of type `Fn() T`), a captured variable that would only be borrowed is moved automatically; if the local is used afterwards that is `UseAfterMove` at the closure, naming the variable. Inside a `task { }` scope `spawn` borrows (5.22).
+- **Required bounds decide.** Where the expected type needs `'static` or `Send` (`thread.start`, `spawn.parallel`, a closure stored in a struct field of type `Fn() T`), a captured variable that would only be borrowed is moved automatically; if the local is used afterwards that is `UseAfterMove` at the closure, naming the variable. Inside a `task { }` scope `spawn` borrows (5.22).
 - **Calling.** An `FnOnce` closure can be called once (`CalledTwice`); calling consumes it. A closure that captures nothing coerces to a function pointer of the same signature only at an annotated site and only if it is not `extern "C"` (5.21).
 - Recursion needs a name: a closure cannot call itself; use a nested function (4.5).
 
@@ -2458,7 +2460,7 @@ Users never see `Pin`. The compiler turns an `async` body into a state machine t
 - **`std.panic.catch(f Fn() T) Res<T, PanicInfo>`** runs `f` and turns an unwinding panic into `Err`. It is the one place a panic can be stopped: use it at a boundary (a server loop, a test runner, `task`s do it for you, 5.22). With `abort` there is nothing to catch: `catch` just calls `f` (lint `CatchWithAbort`). The closure must be `UnwindSafe` (auto trait: not holding `&mut` to something outside, unless wrapped in `AssertUnwindSafe(f)`).
 - **`std.panic.setHook(f Fn(&PanicInfo))`** replaces the default reporter; `takeHook()` returns the previous one. The hook runs before unwinding starts, on the panicking thread.
 - A panic out of an `#[export("C")]` function (5.21) aborts instead of unwinding into C. A panic inside `Drop` while already unwinding aborts (`PanicInPanic`). A panic in a thread other than the main one ends that thread: `join()` is `Err(PanicInfo)`.
-- `unreachable()`, `todo()`, `debugAssert`, `assert`, index out of range, integer overflow in debug, division by zero and `.unwrap`-style variant access without a fallback all call `panic` and obey the profile.
+- `unreachable()`, `todo()`, `debugAssert`, `assert`, index out of range, integer overflow in debug, and division by zero all call `panic` (a variant chain never does, O130) and obey the profile.
 
 ### 5.31 raw pointers, layout and transmute [later]
 
@@ -2492,7 +2494,7 @@ ok   Stmt::{ columnBytes(&this, col CInt) [&]u8 => unsafe { textOf(this.raw, col
 ok   envValue(p Ptr<CChar>) &'static CChar => unsafe { p.asStatic() }                        // `p` from `getenv`: never freed
 ok   x := unsafe { PtrMut.from(&mut buf).asMutIn(&mut buf) }    // `buf` stays mutably borrowed while `x` lives
 err  leak(s Stmt) [&]u8 => unsafe { textOf(s.raw, 0).sliceIn(5, &s) }                      // borrow error: `s` is dropped at the end of `leak`
-err  name() &CChar => unsafe { getenv(c"USER").asRefIn() }                                   // missing argument: the anchor
+err  name(env &Env) &CChar => unsafe { getenv(c"USER").asRefIn() }                                   // missing argument: the anchor
 err  first(p Ptr<int>) &'a int => unsafe { p.asRef() }      // SingleUseLifetime (3.1); there is no `asRef`, write `asRefIn(anchor)` or `asStatic()`
 ```
 - **`std.mem.transmute<A, B>(a A) B`** reinterprets the bits; it is `unsafe`, and `A` and `B` must have the same size (`SizeMismatch`, checked at compile time for concrete types). `sizeOf<T>()`, `alignOf<T>()` and `offsetOf<T>(field)` are `const` functions.
@@ -2506,7 +2508,7 @@ err  first(p Ptr<int>) &'a int => unsafe { p.asRef() }      // SingleUseLifetime
 - **Three library levels:** `core` (no heap, no OS: primitives, `?T`, `Res`, traits, `Atomic`, `Ptr`, formatting into a buffer), `alloc` (adds `*T`, `[dyn]T`, `str`, `Rc`, `Arc`, `Map`), `std` (adds I/O, threads, time, `async` runtime). `std` re-exports the others, so ordinary code writes `std`. The prelude (PRELUDE.md) is the part of `std` that is always imported; in a `core`-level crate it shrinks to what `core` has.
   A crate picks its level in `Sol.toml`: `[info] level = "std"` (default), `"alloc"` or `"core"`; naming a library above the level is `LevelExceeded`.
 - **Allocator.** `trait Allocator { alloc(this, layout Layout) ?PtrMut<u8>; free(this, p PtrMut<u8>, layout Layout); realloc(..) }` has a default method set built on `alloc`/`free`. The global allocator is chosen once per program by marking a `const` of a `Static` type: `#[globalAllocator] const HEAP Bump := Bump.make(..)`; two of them is `DuplicateGlobalAllocator`, none means the system allocator at `std` level and `NoGlobalAllocator` at `alloc` level.
-- **Out of memory.** `*T`, `[dyn]T`, `str` growth and `new(x)` call the OOM hook, which by default prints and aborts; `std.alloc.setOomHook(f Fn(Layout))` replaces it (`f` must not return: its return type is `never`). The fallible forms are `tryReserve(n) Res<none, AllocError>`, `tryPush(x) Res<none, AllocError>` and `tryNew(x) Res<*T, AllocError>`.
+- **Out of memory.** `*T`, `[dyn]T`, `str` growth and `new(x)` call the OOM hook, which by default prints and aborts; `std.alloc.setOomHook(f Fn(Layout) never)` replaces it (`f` must not return: its return type is `never`). The fallible forms are `tryReserve(n) Res<none, AllocError>`, `tryPush(x) Res<none, AllocError>` and `tryNew(x) Res<*T, AllocError>`.
 - A `core`-level crate has no `main` runtime: its entry is whatever the target defines (`#[export("C", name("_start"))]`), and `panic` goes to `#[panicHandler] handle(info &PanicInfo) never`, required exactly once (`NoPanicHandler`).
 
 ### 5.33 numeric semantics [later]
@@ -2561,8 +2563,8 @@ ok   for it in &items { it.downcastRef<int>().Some{ println(*it) } }
 labeled = LIFETIME ':' block                    // an expression; the statement form is the same token pair as a loop label
 
 ok   found := 'search: {
-         for row in grid { for cell in row { if cell.hit { break 'search .Some(cell) } } }
-         .None
+         for row in grid { for cell in row { if cell.hit { break 'search Some(cell) } } }
+         None                                   // not `.None`: an inferred variant cannot start a line (1.2)
      }
 err  'a: { continue 'a }                        // LabelNotLoop: continue needs a loop label
 err  'a: { break }                              // BreakOutsideLoop: an unlabeled break only targets a loop
@@ -2584,7 +2586,7 @@ A parameter `name Type = expr` (2.2) is optional.
 ### 5.39 atomic orderings and the memory model [later]
 
 - **`Order`** (`std.sync`): `.Relaxed .Acquire .Release .AcqRel .SeqCst`. Every `Atomic<T>` method takes it as a defaulted last parameter (5.38), and the default is **`.SeqCst`**, so code that never names an order is correct and slow-ish: `n.load()`, `n.store(v)`, `n.fetchAdd(1, .Relaxed)`, `n.swap(v)`, `n.compareExchange(current, new)` (`Res<T, T>`: the old value either way), `n.compareExchange(current, new, success: .AcqRel, failure: .Acquire)`, `n.fetchUpdate(Fn{old => ..})`, `fence(.SeqCst)`.
-  `Atomic` works on `bool`, the integers, `uint`/`int` and `Ptr<T>`; other `Copy` types go through `Mutex`.
+  `Atomic` works on `bool`, the integers, `uint`/`int` and `Ptr<T>`; other `AutoCopy` types go through `Mutex`.
 - **Invalid combinations** are `InvalidOrdering` at compile time when the orders are constants (`load` with `.Release` or `.AcqRel`, `store` with `.Acquire` or `.AcqRel`, a `failure` order stronger than `success` or `.Release`/`.AcqRel`), a panic otherwise.
 - **Model.** The C++20 model: operations on one location are totally ordered, `Release` pairs with `Acquire`, `SeqCst` operations are in one global order. Thread start and `join`, `Mutex` unlock/lock, channel send/receive, `Once`, and a task's `spawn`/`await` are synchronizing. A **data race** (two unsynchronized accesses, one a write, to non-atomic memory) cannot happen in safe code and is undefined behavior in `unsafe` (5.31).
 
@@ -2648,7 +2650,7 @@ err  super.queue.push(x)            // `super` is not a keyword here: UnknownNam
 err  crate.a.this.f()               // ThisNotFirst: `this` only follows `crate` directly
 err  extern.nothere.f()             // UnknownCrate
 err  x := crate                     // PathNotValue
-err  crate.net.connect()            // PackageItemClash, when package `net` and a function `net` both exist in this package
+err  net() { }                      // PackageItemClash, reported here when this package also has a folder `net` (5.43)
 ```
 
 ### 5.44 Rust crates [later]
@@ -2714,9 +2716,9 @@ Statements that begin with an identifier are the hard part. The parser **never b
 
 0. **Leading `#[..]`** attributes are collected first and attached to whatever follows; the rules below see the thing after them.
 1. **Keyword start** (`if for match return break continue import pub mut const unsafe struct enum trait type extern task spawn`): the keyword decides.
-   A `LIFETIME` followed by `:` at the start of a statement is a loop label (5.17); `break` and `continue` may be followed by a `LIFETIME` (the lexer never produces one in expression position otherwise).
+   A `LIFETIME` followed by `:` at the start of a statement or an expression labels what follows: `'a: for` a loop (5.17), `'a: {` a block (5.37); `break` and `continue` may be followed by a `LIFETIME` (the lexer never produces one in expression position otherwise).
    `const` followed by `if`, `for`, `match` or `{` starts a compile-time statement (5.13); `const` followed by anything else is the declaration modifier (`const MAX := 1`, `const f() ..`).
-2. **`IDENT <type-start>`** where `<type-start>` is an IDENT, a primitive, `&`, `*`, `?`, `impl`, `dyn`, or `[` followed by a type-like token (`..` included):
+2. **`IDENT <type-start>`** where `<type-start>` is an IDENT, a primitive, `crate`, `extern`, `&`, `*`, `?`, `impl`, `dyn`, or `[` followed by a type-like token (`..` included):
    scan the type at token level (balanced brackets, no parsing) and look at the token after it. Only `:=` makes it a typed declare `a int := 1`;
    anything else is an expression, so `list[0] = 1`, `a & b` and `value?` are not declarations.
 3. **`IDENT ':='`**: declare.
@@ -2876,7 +2878,7 @@ err  xs.iter().map(|x| x * 2)                     // RustSpelling (safe): xs.ite
 err  n := len as u8                               // RustSpelling (suggested): u8.lossy(len), or u8.(len) / u8.tryFrom(len)
 err  names Vec<str> := Vec::new()                 // UnknownName + fix (safe): [dyn]str; RustSpelling `::` (safe) then `new` (suggested): [dyn]str.()
 err  let := 1                                     // ReservedKeyword: `let` is reserved for the Rust-spelling hint
-ok   parse_line(s &str) Res<Line> { .. }          // RustStyleName (lint): compiles; never renamed by `sol fix`
+ok   parse_line(s &str) Res<Line, ParseError> { .. }          // RustStyleName (lint): compiles; never renamed by `sol fix`
 ```
 
 ---
@@ -2915,7 +2917,7 @@ Decided:
 - **O11** The method receiver is `this` (value) and `This` is the type, like Rust's `self` / `Self`. `self` is not a keyword.
 - **O12** Trait impls are only written as `impl Trait{...}` (no `#[impl(Trait)]` attribute form).
 - **O13** `.copy` is a postfix keyword member (like Rust's `.await`), not a method call; it is the only way to copy or clone (no `.clone()`), see 5.6.
-- **O14** A function name can be used as a value: `option.map(function)` and `orInsertWith(T.)` (a bare `Type.` is the type's default-constructor `This.()` as a function value).
+- **O14** A function name can be used as a value: `option.map(function)` and `orInsertWith(T.)` (a bare `Type.` is the type's cast as a function value: `This.()` where no argument is expected, `This.(x)` where one is, as `str.` in 5.8).
 - **O15** Naming: values, functions and methods are camelCase, types and traits are PascalCase, `const` items are SCREAMING_SNAKE_CASE.
 - **O16** Type declarations: see 2.10.
 - **O17** (fewer written lifetimes since O133 to O135) Lifetimes use Rust's syntax (`'a`, `'_`, `'static`, `'b: 'a`, `T: 'a`) and Rust's elision rules, see 3.1. A `'` followed by an identifier and no closing `'` is a lifetime, otherwise a char.
@@ -2932,7 +2934,7 @@ Early questions (all decided):
 **Decided after the mock-project review** (each is written into the section named):
 
 - **O20** (replaced by O132: package default, three levels) *Item privacy:* no modifier = private to the **file**, `pub(this)` = package, `pub(crate)`, `pub`. Duplicate visible names in a package are a fault; no overloading (section 2, "Packages").
-- **O21** *Struct-like variants are built with named arguments* (`Shape.Rect(w: 1, h: 2)`) and matched the same way (`.Rect(w, h)`), never with braces (5.6, 5.8).
+- **O21** *Struct-like variants are built with named arguments* (`Shape.Rect(w: 1, h: 2)`) and matched the same way (`.Rect(w:, h:)`), never with braces (5.6, 5.8).
 - **O22** *A line starting with `.` always continues the previous line*; inferred `.Variant(..)` must follow `return`, `=>`, `:=`, `,` or a type (1.2, 5.8).
 - **O23** *Binary-only operators may start a continuation line*; `-` `+` `*` `&` `!` `..` may not (1.2).
 - **O24** *Patterns* are told apart lexically (lowercase binding, Uppercase variant/constant) and `x is pattern` replaces `matches!`/`if let` (5.6). There is **one** way to unwrap:
@@ -2941,7 +2943,7 @@ Early questions (all decided):
 - **O26** (`undefined` replaced by O121) *No deferred declarations.* `undefined` and `unsafe` are keywords: `u8.(undefined)` is `0`, any other type zero-initialised and only inside `unsafe` (5.12).
 - **O27** (lifetimes leave `<..>` with O140) *Generics and traits:* block head `Name<'a, T: Bound>::` with `where`, `impl From<X>{..}`, trait inheritance (`trait A<T>: B<T> + C {}`), associated types, `impl Trait` and `dyn Trait`
   (the keyword `dyn` is shared with `[dyn]T`), const generics, default type arguments (2.3, 2.9, 3).
-- **O28** (array cast changed by O119) *Compact impl* when a trait has exactly one required method: `impl const Len len(&this) uint => this.len` (2.3). *Array cast* `List<T>::This.[array T] => ..` makes `List.[1, 2, 3]`; its parameter is `impl IntoIterator<T>`, or `impl ArrayCtor<T>` with `This.[array T impl Len]`, filled with a `[_]T` for literals and a length-plus-iterator value for generators (2.4).
+- **O28** (array cast changed by O119) *Compact impl* when a trait has exactly one required method: `impl const Len len(&this) uint => this.size` (2.3). *Array cast* `List<T>::This.[array T] => ..` makes `List.[1, 2, 3]`; its parameter is `impl IntoIterator<T>`, or `impl ArrayCtor<T>` with `This.[array T impl Len]`, filled with a `[_]T` for literals and a length-plus-iterator value for generators (2.4).
 - **O29** *Imports:* `crate.{A, B}`, `crate.a.*`, `pub import`; paths name folders, never files (2.1).
 - **O30** *Attributes* on fields, variants, payloads, parameters, match arms, literal fields, imports, plus file-level `#![..]` (5.11).
 - **O31** *Smaller additions:* `mut` parameter and `mut this`, `&'a this`, closure parameter types, assignment as a match-arm body, any base expression for an assignment place, tuple index `.0`, struct update `..expr`,
@@ -3003,7 +3005,7 @@ Early questions (all decided):
 - **O65** (`new dyn` form replaced by O120) *Iteration shorthand (5.7):* `[for iter]` is `[for el in iter => el]`, also as `new dyn[for iter]` and `Type.[for iter]`.
 - **O66** *`extern "C" ( .. )` blocks (5.21):* foreign functions are declared in a block, not by `#[extern]` on a bodiless function; the symbol is the unmangled name and `#[extern(name("sym"))]` renames it; `unsafe` is optional and per function, **safe is the default**; `extern` is a keyword.
 - **O67** (`task.block` renamed by O127; `spawn` interleaved, `spawn.parallel` added by O141) *Async (5.22), reworked from the earlier Sol draft:* built-in runtime (`async main`), explicit `async`, postfix `.await`, structured `task { }` / `spawn { }` returning `Task<T>` (awaited inside its scope, no detached spawns, `handle.await` is `Res<T, PanicInfo>`), `task.block { }` from sync code, async channels, cooperative `cancel()`, no actors, **no `select`** (library `timeout` and `race` instead). `task spawn async await` are keywords; threads start with `thread.start`.
-- **O68** *FFI callbacks:* the type `extern "C" Fn(A) R`; capture-free function items coerce at annotated sites, closures never; context is a manual `PtrMut<u8>` (5.21).
+- **O68** *FFI callbacks:* the type `extern "C" Fn(A) R`; capture-free function items coerce at annotated sites, closures never; context is a manual `PtrMut<CVoid>` (5.21; `PtrMut<u8>` before O149).
 - **O69** (`&[N]T` to `[&]T` is the O139 coercion) *Literals and bindings:* `&[a, b]` for a slice, no implicit array-to-slice coercion, empty `[]` typed by context (5.7); unused bindings warn unless named `_x`, which still lives to the end of the scope (4.1).
 - **O70** (declaring package, `mut(crate)` only, since O132) *Field assignment:* allowed in the declaring file; elsewhere only with `mut(this)` / `mut(crate)`; `pub` is for reading (2.6).
 - **O71** (framed as mirroring `Fn{..}` by O131) *Function shorthand in variant blocks (5.8):* a variant block whose whole body is one bare function path applies it to the payload (`res.Err{panic}`); values stay values; arity is checked.
@@ -3132,10 +3134,18 @@ Early questions (all decided):
 - **O172** *Questions found while implementing (2.7, 5.1, 5.15, 5.21):* `E.VARIANTS` and `Tag<E>.VARIANTS` are a `&'static [..]E`; not an `[N]E`, which would be copied and needs a `&` to be passed as a slice. C types convert to and from floats with `tryFrom` and `lossy`. `tryFrom` with a float is `Some` only for an exact value. `Debug` of text escapes control and bidirectional characters, so that output cannot hide or change anything in a terminal; other characters outside ASCII stay readable.
 - **O173** *Casts of `char` (5.15):* out to an integer that holds `0x10FFFF`, in from a `u8`; every other one is `LossyCast` with `tryFrom`, and `u8.lossy(c)` for the low bits. No `char.lossy`: its result could be an invalid `char`. Rejected: only `tryFrom` from a `u8`, which would always be `Some` and so not catch a byte of UTF-8 taken for a character.
 - **O174** *`Sink.writeChar` (5.1):* a provided method that goes through `write`, so a sink of a user's own needs `write` only; the console and `StringBuilder` have their own. Rejected: a required method, which every sink would have to write, with the encoding to UTF-8 in it.
+- **O175** *Contradictions cleared (a review of the whole grammar):* no rule changes meaning; where two places disagreed, the later decision wins and the other place now says the same.
+  An unsafe impl is `Type::impl unsafe Trait` (as `impl const`); a return type that needs `+` is a type parameter with both bounds, not an alias; `Type.` is the cast as a function value, `This.()` or `This.(x)` by the expected arity (O14);
+  `Static` is only the `Sync` forms of `OnceCell` and `Lazy`; 5.20 follows 5.22 and 5.39 (no `async { }` blocks, no library executor, `Order` as a defaulted parameter); the coercion sites of 5.15 and 5.18 are one list;
+  a closure never coerces to `extern "C" Fn`; `void *` is `PtrMut<CVoid>` also for callback contexts (O68); `int`, `uint` and the 128-bit integers are not C-compatible; variadic promotions go to `CInt` (C promotes to `int`);
+  5.30 no longer lists variant access as a panic (O130); `it` is also bound in the `else` of a limited loop (O153). Examples fixed: `Res` always has two arguments, `match` examples are exhaustive, `.Rect(w:, h:)`, `.clone()` is `.copy`,
+  `for x limit` (not `for { x } limit`), and others. The productions now admit what the prose already allowed: variant blocks in `postfix`, jumps as arm bodies, generator array casts, one-line `extern "C"` blocks with `,`,
+  `import .net`, `T: 'static`, the default cast `This.()`, generics and `where` on methods in blocks, casts and impls in method blocks, labeled blocks in section 6 rule 1, and `crate` / `extern` as a type start.
+- **O176** *A line that starts with `<` (1.2):* it starts a new statement or item (a cast `<&str>.(x)` or a head with generics in front), not a continuation; a comparison breaks after its `<`. Rejected: keeping `<` binary-only, which would make such casts and file-level generic impl heads need parentheses or a blank construct.
 
 **Open, to discuss later:**
 
-Decided: O1 to O174. The sample crate `testSolang` (a calculator: lexer, Pratt parser, evaluator; never compiled) exercises the core; what it raised is decided in O137 to O139.
+Decided: O1 to O176. The sample crate `testSolang` (a calculator: lexer, Pratt parser, evaluator; never compiled) exercises the core; what it raised is decided in O137 to O139.
 
 - Contracts, laws and property tests (C1 to C16) are a proposal in section 10, not yet decided.
 - Capabilities (K1 to K10: capability values, `holds` on types, grants for the five escape hatches, a sandboxed `build.sol`) are a proposal in section 11, not yet decided.
@@ -3202,7 +3212,7 @@ ok   sort<T: Ord>(xs &mut [dyn]T)
          ensures xs.isSorted()
          ensures xs.isPermutationOf(old(xs))
      { .. }
-ok   pub parse(text &str) Res<Value>
+ok   pub parse(text &str) Res<Value, JsonError>
          requires text.len() < 1 << 30
      { .. }
 err  inc(a int) int requires a < 10 => a + 1                 // ContractNeedsBlock
@@ -3241,7 +3251,7 @@ ok   struct Ledger(balances Map<AccountId, Totals>, entries [dyn]Entry)
 After `invariant` clauses, terminator rule 5 (1.2) lets the trailing `::` of a method block start the next line, so a type with an invariant keeps the usual `)::{ .. }` shape.
 
 - The expression sees the fields by name and follows the rules of 10.2 (const only, implied bounds). Invariants exist on structs and enums of sol only, not in gol (GOL.md).
-- **When.** Fields can only be assigned in their own package (O132), so the invariant is checked when control leaves the package: at the end of each `pub` function or method
+- **When.** The fields of a type with an invariant can only be assigned in their own package (O132; such a field cannot be `mut(crate)`), so the invariant is checked when control leaves the package: at the end of each `pub` function or method
   of the defining package that built the value or held a `&mut` to it. Private helpers may break it in between.
   A trait impl method counts as `pub` here: control leaves the package through it (`Arbitrary`, `Combine`, `Display` impls).
 - **No leaks.** A `pub` function of the defining package may not return a `&mut` into a field the invariant reads (`InvariantLeak`); a `&` is fine.
@@ -3620,7 +3630,7 @@ Under `contracts`, a `pub` function may have its specification elsewhere:
 
 ```
 ok   #[property(covers: crate.hash.fingerprint)]
-     equalEntriesHashEqual(e Entry) { assertEq(fingerprint(&e), fingerprint(&e.clone())) }
+     equalEntriesHashEqual(e Entry) { assertEq(fingerprint(&e), fingerprint(&e.copy)) }
 ```
 
 A cover names a function that exists (`UnknownCover`); `sol audit` lists which functions are covered by what.
