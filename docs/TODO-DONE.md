@@ -264,6 +264,9 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Design
 
+- 2026-12-30 Design questions answered (O179): captured `AutoCopy` values are borrowed unless `move`; `t.0.1` splits;
+  `char.(65)` stays `LossyCast` and there is no cast between `char` and a float (`NoCast`); the arms of an unused `match`
+  still agree; `&T` compares by its pointee. This commit.
 - 2026-12-30 The bootstrap rule: the Rust compiler freezes at a checklist (one feature unfrozen per gap, the user decides),
   `std` with it; the documents, `std` and the samples move to a new sol repository and this one becomes `solang-rust`; after
   stage 2 and stage 3 agree the Rust compiler retires, releases build the next version, and the chain runs in CI as an

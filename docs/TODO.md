@@ -199,6 +199,14 @@ One commit per step. Steps 1 to 5 and 8 have their fault names in GRAMMAR; those
 neither is `it` in its `else`.
 
 ### Decided, not built yet
+- [ ] O179 (GRAMMAR 1, 5.4, 5.14, 5.15, 5.25):
+  - `t.0.1`: the parser splits the FLOAT token into two indexes (a FLOAT with an exponent is no index); `ChainedTupleIndex`
+    goes, from the parser and `explain.md` (the commit says why its test changes).
+  - `char.(65)`: `LossyCast` as today, with `char.(65u8)` as the suggested fix. `f64.(c)`, `char.(1.5)` and their `tryFrom` and
+    `lossy` are `NoCast` (new, with a section in `explain.md`), not `NotYetSupported`.
+  - `&T` and `&mut T` implement `PartialEq`, `Eq`, `Hash`, `PartialOrd` and `Ord` by their pointee in `std`; the special case for
+    `&T` children of an implicit impl can go.
+  - Captures (5.25) and unused `match` values (5.4) need no change beyond what the closures steps and the sample do.
 - [ ] O178 (GRAMMAR 11, 5.19): capabilities, one step each, test first:
   1. `System` in the prelude and `main(sys System)` (with or without `Res`) accepted by `BadMainSignature`; the runtime makes the
      `System` and passes it, in the interpreter and in the LLVM backend.
@@ -535,27 +543,14 @@ rewrite (pipeline plan, "Backends, the toolchain and the bootstrap").
 
 ## Design questions found while implementing
 
-- **Capturing an `AutoCopy` value (5.25).** "`AutoCopy` values are copied". So after `x := 1`, `f := Fn{=> x}`, `x = 2`, is
-  `f()` 1, or is `x` borrowed (and the assignment a fault, as in Rust)? And a closure that assigns it (`n += 1`) borrows it
-  mutably, not a copy? Step 2 of the closures needs both.
-- **For the design session: `&T` children of an implicit `PartialEq` (5.14, O163).** Decided with the user on 2026-12-29 and
-  built: the generated `PartialEq`, `Eq` and `Hash` take a `&T` child that has the trait, and compare what it refers to;
-  `&T` itself still has no trait but `Display` and `Debug`. GRAMMAR 5.14 should say so.
-- **`t.0.1`.** GRAMMAR 1 and the `postfix` rule say the parser splits the FLOAT token into two indexes; the parser
-  reports `ChainedTupleIndex` instead, which `explain.md` documents. Which is meant?
-- **`char` and floats, and a number without a suffix (5.15, O173).** O173 gives the casts between `char` and the integers. `f64.(c)`,
-  `char.(1.5)`, `f64.tryFrom(c)` and `char.tryFrom(1.5)` are `NotYetSupported`. `char.(65)` is `LossyCast`, since the number is an
-  `int` by default; should it take `u8` from the cast, as `u8.(65)` takes `u8`?
-- **A value that a `match` arm ends in, where the `match` is not used (GRAMMAR 6, 5.4).** `match x { .A => { v.insert(k, 1) },
-  .B => v.push(2), }` as the last statement of a `for` body: one arm gives `?V`, the other `none`, which is `MismatchedTypes`.
-  Is that right (write `;` in the first arm), or is the value of a `match` whose own value is not used thrown away?
-  `testSolang/sol/src/eval/eval.sol` writes it without the `;`.
+None open.
 
 Add them here as they come up; each one leaves as an O-decision in GRAMMAR.md (and moves to TODO-DONE.md). The last
-round was decided on 2026-12-29 as O172.
+round was decided on 2026-12-30 as O179.
 
 ## The samples (`testSolang`, for their owner)
 
+- `sol/src/eval/eval.sol` ends a `match` arm in `v.insert(k, 1)` where the `match` is a statement: write `;` or `_ := ..` (O179).
 Sample files are not edited here.
 
 - `sol/src/parser/parser.sol` has a parameter `tokens` while the file imports the function `crate.lexer.tokens`: `ShadowedName`.

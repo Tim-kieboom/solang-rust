@@ -34,7 +34,7 @@ A `'` starts a **lifetime** when it is followed by an identifier that is *not* c
 Otherwise it starts a char literal (`'a'`, `'\n'`). So `&'a int` is a lifetime and `'a'` is a char; the lexer decides with one
 character of lookahead. `'static`, `'_` and `'This` (a view type's lifetime, 3.1) are reserved lifetime names and cannot be declared.
 
-A `.` belongs to a number only if a digit follows it, so `1..3` is `1` `..` `3`. Tuple indexing (`t.0`, `t.0.1`) is lexed as `.` followed by INT; `0.1` after a `.` is a FLOAT token that the parser splits into two indexes. Comments produce no tokens; a `//` comment
+A `.` belongs to a number only if a digit follows it, so `1..3` is `1` `..` `3`. Tuple indexing (`t.0`, `t.0.1`) is lexed as `.` followed by INT; `0.1` after a `.` is a FLOAT token that the parser splits into two indexes, as Rust does (O179); a FLOAT with an exponent there (`t.0.1e5`) is no index. Comments produce no tokens; a `//` comment
 ends at its newline, and a `/* */` comment that contains a newline counts as a newline for `nl_before`. Block comments nest
 (`/* a /* b */ c */` is one comment). A `/*` without its matching `*/` is `UnterminatedComment`, reported at the `/*`; the comment
 runs to `EndFile` (there is no line to recover at, unlike `UnterminatedString`).
@@ -1367,6 +1367,8 @@ cond        = expr            // variant access blocks not allowed here unless p
 ```
 
 `if` is an expression: `x := if a { 1 } else { 2 }`. Without `else` the value is `none`, so the block may not end in another value (`MismatchedTypes`): a `;` drops it (4.3), `if done { this.bump(); }`.
+The same holds for a `match` and an `if` with `else` whose own value is not used: the arms still give one type (`MismatchedTypes`), and an arm drops a value with `;` or `_ := expr` (O179):
+`match x { .A => { v.insert(k, 1); }, .B => v.push(2), }`, or `.A => { _ := v.insert(k, 1) }`.
 The condition is a `bool` (`MismatchedTypes`); nothing else is true or false.
 
 In a `cond` (`if`, `for`, `match`) a `{` never continues the expression: `.IDENT {` / `->IDENT {` is not a variant access block (5.8);
@@ -1929,6 +1931,8 @@ switch    = '#![' 'implicit' '(' 'none' ')' ']'                                 
    An argument that is not a kind is `UnknownImplicitArgument`, also in the crate switch (rule 7).
 2. **Children decide.** The impl exists only if **every** field and payload type, or the base type of a `distinct` type, has the trait (primitives, `str`, `[..]T`, `*T`, `&T` and so on according to the library). A type with a child that lacks the trait
    silently does **not** get the implicit impl, with no fault: this is why a struct with an `f64` has `PartialEq` but not `Eq` or `Hash`, why a `distinct Person` has `<` only if `Person` has it, and why a struct holding an `&mut T` is not `Clone`.
+   `&T` and `&mut T` have `PartialEq`, `Eq`, `Hash`, `PartialOrd` and `Ord` when `T` does, by what they point at, as in Rust (O179): a `Token&(text &str, ..)`
+   compares its texts, and so does `r1 == r2` on two `&str`.
    Generic types get the impl conditioned on their arguments (`Wrapper<T>` is `Clone` iff `T` is). Recursive types are checked coinductively (a type is not its own excluded child).
    A fault about a missing trait names the whole chain to the cause: "`App` has no `Debug`: `App.session`, `Session.token`, `Token` has `#[no(Debug)]`".
 3. **Excluding.** `#[no(Clone, Debug)]` on a type removes those traits from it. Because of rule 2 the exclusion spreads to every type that contains it. Excluding a trait the type does not get anyway is fine.
@@ -2020,6 +2024,8 @@ Which method an operator calls is written in the prelude itself, with `#[operato
   - **Out:** `u32.(c)`, `i32.(c)`, `int.(c)`, `uint.(c)` and wider are casts; a narrower integer is `LossyCast`, with `u8.tryFrom(c)` and `u8.lossy(c)` (the low bits).
   - **In:** `char.(byte)` from a `u8` is a cast, as each of its 256 values is a `char`. From any other integer it is `LossyCast`: `char.tryFrom(n)` is a `?char`, `None` for a surrogate, a negative number or one above the maximum.
     There is no `char.lossy`, because the low bits need not be a `char`: name the replacement, `char.tryFrom(n).None{'\u{FFFD}'}`.
+    A number literal is an `int` here, as it has no number type to take from the cast: `char.(65)` is `LossyCast`, and its fix suggests `char.(65u8)` (O179).
+  - **Floats:** there is no cast between `char` and a float, in either direction, and no `tryFrom` or `lossy` either (`NoCast`, O179). Go through an integer: `f64.(u32.(c))`, `char.tryFrom(u32.lossy(x))`.
   - A byte of UTF-8 text is a character only when it is ASCII: `é` is two bytes, which `char.(byte)` makes `Ã` and `©`. Read text with `s.chars()`.
 - **Growable to fixed.** `[]T.(list)` turns a `[dyn]T` into a `[]T` (Rust's `into_boxed_slice`): it takes the list by value, gives unused capacity back, which may move the elements to a smaller allocation, and copies no element by user code.
 - **Overflow.** `+ - *` and prefix `-` panic on overflow in debug builds and wrap in release builds, like `debugAssert`. `/` and `%` by zero, `MIN / -1`, `MIN % -1` and an integer `**` with a negative exponent always panic (in a constant: `ConstDivideByZero`, `ConstOverflow` for `MIN / -1` and `MIN % -1`, `ConstPanic` for the exponent). A shift by the bit width or more panics in debug builds.
@@ -2081,6 +2087,8 @@ ok   char.(65u8)                            // 'A'
 ok   char.tryFrom(0x1F600)                  // Some('\u{1F600}')
 ok   char.tryFrom(0xD800)                   // None: a surrogate
 err  char.(n)                               // LossyCast, `n u32`: use char.tryFrom
+err  char.(65)                              // LossyCast: the literal is an `int`; write char.(65u8) or 'A'
+err  f64.(c)                                // NoCast: no cast between `char` and a float; write f64.(u32.(c))
 err  u8.('a')                               // LossyCast: use u8.tryFrom or u8.lossy
 err  a < b < c                              // ChainedComparison
 err  opt?                                   // QuestionMismatch in a function returning Res
@@ -2414,7 +2422,7 @@ err  c"a\0b"               // NulInCString
 ### 5.25 closure capture and kinds [later]
 
 - **Capture mode is inferred per variable**, as the weakest that works: a closure that only reads a variable borrows it (`&`), one that assigns or calls `&mut` methods borrows it mutably, one that moves it out (returns it, passes it by value, `drop`s it) takes ownership.
-  `AutoCopy` values are copied. The closure's trait follows from that: no moves and no mutation is `Fn`, mutation is `FnMut`, a move out of a capture is `FnOnce` (it is also all three where the weaker bound is asked for, as in 3.2).
+  An `AutoCopy` value is borrowed like any other, as in Rust: only `move Fn` copies it (O179). After `f := Fn{=> x}`, `x = 2` while `f` lives is `BorrowConflict`, so a closure never reads a stale value. The closure's trait follows from that: no moves and no mutation is `Fn`, mutation is `FnMut`, a move out of a capture is `FnOnce` (it is also all three where the weaker bound is asked for, as in 3.2).
 - **`move Fn{ .. }`** takes ownership of every captured variable, whatever it does with it. `move` is a contextual keyword, only directly before `Fn{`. It is how a closure outlives the function that made it: `makeCounter() impl FnMut() int { mut n := 0; move Fn{=> n += 1; n} }`.
 - **Required bounds decide.** Where the expected type needs `'static` or `Send` (`thread.start`, `spawn.parallel`, a closure stored in a struct field of type `Fn() T`), a captured variable that would only be borrowed is moved automatically; if the local is used afterwards that is `UseAfterMove` at the closure, naming the variable. Inside a `task { }` scope `spawn` borrows (5.22).
 - **Calling.** An `FnOnce` closure can be called once (`CalledTwice`); calling consumes it. A closure that captures nothing coerces to a function pointer of the same signature only at an annotated site and only if it is not `extern "C"` (5.21).
@@ -2776,6 +2784,7 @@ The rules are Rust's: a value has one owner, a borrow ends at its last use (not 
 | fault | when |
 |---|---|
 | `MismatchedTypes` | a value of another type than the place, parameter, result or branch wants; a condition that is not `bool` |
+| `NoCast` | a cast that is defined in no direction and has no `tryFrom` either, such as between `char` and a float (5.15, O179) |
 | `CannotInfer` | a type or type argument that nothing decides (`x := None`): write it |
 | `TypeArgumentCount` | too many or too few type arguments |
 | `BoundNotMet` | a type that does not implement a bound of the parameter it stands for, a supertrait of a trait it implements, or the trait of the object it should become |
@@ -3145,10 +3154,11 @@ Early questions (all decided):
 - **O176** *A line that starts with `<` (1.2):* it starts a new statement or item (a cast `<&str>.(x)` or a head with generics in front), not a continuation; a comparison breaks after its `<`. Rejected: keeping `<` binary-only, which would make such casts and file-level generic impl heads need parentheses or a blank construct.
 - **O177** *Contracts and strictness levels wait (sections 10, 12):* both proposals are put off until the compiler in sol runs; then they are decided with that compiler as the first large program to try them on. `implies` (C4) is reserved now, as `async` is (1), so accepting section 10 later breaks no program; the other words of both proposals are contextual or tokens that are faults today, so they reserve nothing. Until then the samples use neither: `testSolang/tally` is plain sol with capabilities (section 11, still on the way to `std.fs`), and its version with contracts and levels is kept, frozen, as the hidden `testSolang/.tally-contracts`. Rejected: deciding them at v0, which nothing in v0 or the compiler in sol needs; dropping `implies` until then, which would make taking section 10 up a breaking change.
 - **O178** *Capabilities (section 11), accepted in part:* there is no ambient file system, network, process, environment variables, standard input, clock or randomness; `main(sys System)` receives them and a function uses only what it is handed (K1). Ambient: the arguments (`std.env.args()`), printing and the output streams, allocation, panics, `exit`, threads and tasks; environment variables can carry secrets, so they are `Env`. Each capability is one concrete type of `std` with a private backend, the operating system or a test backend; tests take `System` or single capabilities and steer the test backends through `TestControl` (an in-memory `Fs`, a clock that moves when told, a seeded `Rng`), and `Net` and `Process` need `#[real(..)]` (`NoTestBackend`). `Process` is documented as everything: a started program is outside the model. `System.ambient()` needs `[capabilities] self = ["ambient"]` in every crate, `bin` crates included (K7 reversed: no package of a program reaches the system unless the crate asks). Dropped: the `holds` marker (K3), as the tools show what a function can reach. Waiting: narrowing below a whole capability (`Dir`, `readOnly`, `net.only`), until paths can be kept inside a folder by the operating system on every target; grants of escape hatches, until dependencies exist, and then for dependencies only; the `build.sol` sandbox, until `build.sol` exists. Rejected: ambient `std.fs` first with capabilities later, which would break every program that reads a file; a capability trait that user code implements, which makes a fake `Fs` from a dependency a forged one; narrowing by checking path text, which a symlink defeats.
+- **O179** *Five questions from the implementation (5.25, 1, 5.15, 5.4, 5.14):* (1) an `AutoCopy` value is captured like any other, borrowed unless the closure is `move`, so a closure never reads a stale value and changing `x` while a closure that reads it lives is `BorrowConflict`; rejected: copying on a read and borrowing on a write, which let one added line change what a closure sees. (2) `t.0.1` splits the FLOAT token into two indexes, as Rust does; `ChainedTupleIndex` goes. (3) `char.(65)` stays `LossyCast` (the literal is an `int`), with `char.(65u8)` as its fix; there is no cast between `char` and a float in either direction, `tryFrom` included (`NoCast`): go through an integer. (4) The arms of a `match` (and the branches of an `if`) give one type also where its value is not used; an arm drops a value with `;` or the existing `_ := expr`; rejected: discarding the value of a `match` that is a statement, and a second spelling `_ = expr`. (5) `&T` and `&mut T` have `PartialEq`, `Eq`, `Hash`, `PartialOrd` and `Ord` by their pointee when `T` has them, as in Rust, so the implicit impl of a type with a `&T` child needs no rule of its own.
 
 **Open, to discuss later:**
 
-Decided: O1 to O178. The sample crate `testSolang` (a calculator: lexer, Pratt parser, evaluator; never compiled) exercises the core; what it raised is decided in O137 to O139.
+Decided: O1 to O179. The sample crate `testSolang` (a calculator: lexer, Pratt parser, evaluator; never compiled) exercises the core; what it raised is decided in O137 to O139.
 
 - Contracts, laws and property tests (C1 to C16) are a proposal in section 10, not yet decided; put off until the compiler in sol runs (O177).
 - Strictness levels (S1 to S20: an opt-in default plus `careful` and `critical` as bundles of restrictions, the overflow operators `+% +| +? /? %?`, `Finite` iterators, `#[recursionLimit]`) are a proposal in section 12, not yet decided; put off until the compiler in sol runs (O177).
