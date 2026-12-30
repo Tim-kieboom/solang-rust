@@ -1,7 +1,4 @@
-// Ledger tests. `Entry` needs a hand-written generator: derived through `Entry.make`, nearly every
-// random set of lines is unbalanced, and the test would stop with `TooManyRejects` naming `Entry` (C15).
-
-import crate.money.{Cents, Money}
+import crate.{money.{Cents, Money}, combine.Combine}
 
 eur(cents Cents) Money => Money.of(cents, .Eur)
 
@@ -16,20 +13,10 @@ books() Ledger {
     ledger
 }
 
-// A balanced entry by construction: random lines, then one line that cancels their sum.
-// Amounts stay small so that summing them cannot overflow. The invariants of `Entry` still check the result.
-Entry::impl Arbitrary {
-    arbitrary(g &mut Gen) This {
-        mut lines := [dyn]Line.()
-        mut total Cents := 0
-        for _ in 0..g.range(1..=5) {
-            cents := g.range(-1_000_000..=1_000_000)
-            total += cents
-            lines.push(line(g.range(1..=4), cents))
-        }
-        lines.push(line(g.range(1..=4), -total))
-        Entry(lines:, memo: "generated".copy)
-    }
+totalsOf(cents Cents) Totals {
+    mut t := Totals.empty()
+    assert(t.add(eur(cents)))
+    t
 }
 
 #[test]
@@ -56,19 +43,33 @@ unknownAccountChangesNothing() {
     fault := ledger.post(entry([dyn]Line.[line(1, 500), line(9, -500)])).Ok{ panic("posted to account 9") }
     assert(fault is .UnknownAccount(id:) && id == AccountId.(9))
     assertEq(ledger.entryCount(), 0)
+    assert(ledger.balance(AccountId.(1)).None{ panic("no cash account") }.isZero())
 }
 
 #[test]
-#[shouldPanic("requires !this.names.containsKey(&id)")]
+#[shouldPanic("account 1 is open already")]
 openTwice() {
     mut ledger := books()
     ledger.open(AccountId.(1), "cash again".copy)
 }
 
-// The ledger is generated through its `pub` API (`make`, `open`, `post` in a random run), the
-// entry by the impl above. Accounts 3 and 4 may not be open: then `post` fails, and its
-// `ensures` checks that nothing changed.
-#[property]
-postIsAllOrNothing(mut ledger Ledger, e Entry) {
-    ledger.post(e)
+#[test]
+balancesSumToZero() {
+    mut ledger := books()
+    ledger.post(entry([dyn]Line.[line(1, 500), line(2, -500)])).Err{panic}
+    ledger.post(entry([dyn]Line.[line(2, 120), line(1, -120)])).Err{panic}
+    mut sum := Totals.unit()
+    for _, totals in ledger.balances() {
+        sum = sum.combine(totals).None{ panic("the balances overflow") }
+    }
+    assert(sum.isZero())
+}
+
+#[test]
+totalsCombineWithAUnitBothWays() {
+    a := totalsOf(500)
+    b := totalsOf(-200)
+    assertEq(Totals.unit().combine(&a), Some(a.clone()))
+    assertEq(a.combine(&Totals.unit()), Some(a.clone()))
+    assertEq(a.combine(&b), b.combine(&a))
 }

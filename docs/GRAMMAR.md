@@ -43,7 +43,7 @@ Keywords: `as this crate where limit import pub mut copy const true false if for
 (plus `struct enum trait impl dyn type distinct unsafe extern` once those rules land; they must become keywords).
 `new` is not a keyword: `new(v T) *T` is a prelude function (`alloc` level, 5.32) that puts a value on the heap; arrays are built with the array cast (`[dyn]int.[1, 2]`, 2.4).
 `dbg`, `embedStr`, `embedBytes` and `here` are prelude functions, not keywords. `move` is contextual like `Fn`: a keyword only directly before `Fn{` (5.25). An `unsafe trait` has obligations the compiler cannot check; implementing it is written `Type::impl unsafe Trait {}`, like `impl const` (5.20, 5.31).
-`task`, `spawn`, `async` and `await` are **keywords**, reserved now even though async code arrives later (5.22), so they cannot be used as names (`ReservedKeyword`).
+`task`, `spawn`, `async` and `await` are **keywords**, reserved now even though async code arrives later (5.22), so they cannot be used as names (`ReservedKeyword`). So is `implies`, reserved for the contracts of section 10, which wait until the compiler in sol runs (O177).
 `fn let loop while self Self use mod` are **reserved and never used**: they exist so that Rust spellings are always recognised (7.1, `RustSpelling`); as a name they are `ReservedKeyword`.
 Keywords are reserved everywhere, also as field and method names: Rust names such as `import`, `this` and `dyn` must be renamed.
 `This` (the enclosing type) and `Fn` (before `{`, see 5.10) are contextual. `None`, `Some`, `Ok`, `Err` are ordinary identifiers (the prelude's variants).
@@ -3142,14 +3142,15 @@ Early questions (all decided):
   `for x limit` (not `for { x } limit`), and others. The productions now admit what the prose already allowed: variant blocks in `postfix`, jumps as arm bodies, generator array casts, one-line `extern "C"` blocks with `,`,
   `import .net`, `T: 'static`, the default cast `This.()`, generics and `where` on methods in blocks, casts and impls in method blocks, labeled blocks in section 6 rule 1, and `crate` / `extern` as a type start.
 - **O176** *A line that starts with `<` (1.2):* it starts a new statement or item (a cast `<&str>.(x)` or a head with generics in front), not a continuation; a comparison breaks after its `<`. Rejected: keeping `<` binary-only, which would make such casts and file-level generic impl heads need parentheses or a blank construct.
+- **O177** *Contracts and strictness levels wait (sections 10, 12):* both proposals are put off until the compiler in sol runs; then they are decided with that compiler as the first large program to try them on. `implies` (C4) is reserved now, as `async` is (1), so accepting section 10 later breaks no program; the other words of both proposals are contextual or tokens that are faults today, so they reserve nothing. Until then the samples use neither: `testSolang/tally` is plain sol with capabilities (section 11, still on the way to `std.fs`), and its version with contracts and levels is kept, frozen, as the hidden `testSolang/.tally-contracts`. Rejected: deciding them at v0, which nothing in v0 or the compiler in sol needs; dropping `implies` until then, which would make taking section 10 up a breaking change.
 
 **Open, to discuss later:**
 
-Decided: O1 to O176. The sample crate `testSolang` (a calculator: lexer, Pratt parser, evaluator; never compiled) exercises the core; what it raised is decided in O137 to O139.
+Decided: O1 to O177. The sample crate `testSolang` (a calculator: lexer, Pratt parser, evaluator; never compiled) exercises the core; what it raised is decided in O137 to O139.
 
-- Contracts, laws and property tests (C1 to C16) are a proposal in section 10, not yet decided.
+- Contracts, laws and property tests (C1 to C16) are a proposal in section 10, not yet decided; put off until the compiler in sol runs (O177).
 - Capabilities (K1 to K10: capability values, `holds` on types, grants for the five escape hatches, a sandboxed `build.sol`) are a proposal in section 11, not yet decided.
-- Strictness levels (S1 to S20: an opt-in default plus `careful` and `critical` as bundles of restrictions, the overflow operators `+% +| +? /? %?`, `Finite` iterators, `#[recursionLimit]`) are a proposal in section 12, not yet decided.
+- Strictness levels (S1 to S20: an opt-in default plus `careful` and `critical` as bundles of restrictions, the overflow operators `+% +| +? /? %?`, `Finite` iterators, `#[recursionLimit]`) are a proposal in section 12, not yet decided; put off until the compiler in sol runs (O177).
 - **Later, once the language is more mature:** write one compact reference page meant for an AI agent's context window (the whole language on a few pages: syntax by example, the Rust-to-sol differences, the fault names), with code samples for code agents to learn from. It teaches the core (sections 1 to 9, S20) and names the advanced parts in a line each, for example: sol has Zig's wrapping `+%` and saturating `+|` operators plus a checked `+?` giving `?T`, also offered by fault hints. The `testSolang` crates (`sol`, `gol`, `tally`) are the seed of those samples; they must compile and pass first. Sol has no training data, so this page and the samples stand in for it.
 - New questions go here.
 
@@ -3158,8 +3159,8 @@ Decided: O1 to O176. The sample crate `testSolang` (a calculator: lexer, Pratt p
 
 ## 10. Proposal: contracts, laws and property tests (not decided)
 
-**Status: a proposal, not part of the grammar.** Nothing in sections 1 to 9 depends on it, and no O number is given until it is accepted; the draft decisions are numbered C1 to C16.
-The sample crate `testSolang/tally` (a double-entry ledger) uses all of it; what it raised is C11 to C16.
+**Status: a proposal, not part of the grammar, put off until the compiler in sol runs (O177).** Nothing in sections 1 to 9 depends on it but the reserved word `implies` (1), and no O number is given until it is accepted; the draft decisions are numbered C1 to C16.
+The hidden sample crate `testSolang/.tally-contracts` (a double-entry ledger, frozen on 2026-12-30) uses all of it; what it raised is C11 to C16.
 It came out of a discussion on making sol easier to write and check for AI agents: an agent states what a function should do in a form the machine checks, and the same
 statement is reused by every rung of a testing ladder.
 
@@ -3181,7 +3182,7 @@ so `const` is the purity marker. Methods of `Cell`, `RefCell`, atomics and `Mute
 - **Bounds** may demand it: `T: const Ord`. New in `bound`: `[ 'const' ] type`.
 - The trait declaration is never marked: whether an impl is const is the impl's choice.
 - **Closures.** A closure is `const`-callable when its body only calls `const` functions and captures nothing by `&mut`; that is checked where it is passed to a `const Fn` bound, so `xs.iter().any(Fn{p => p.contains(d)})` works in a contract. The prelude makes iterator adaptors and the read and local-mutation methods of `[dyn]T`, `str`, `Map` and `Set` `const`.
-- **Spreading.** Every query a contract uses must be `const`, and so must what those call (in `testSolang/tally`, eleven methods, one of them `&mut this`). The lint `CouldBeConst` flags a `pub` function whose body would pass as `const`, so an agent gets the hint before the contract fails to compile.
+- **Spreading.** Every query a contract uses must be `const`, and so must what those call (in `testSolang/.tally-contracts`, eleven methods, one of them `&mut this`). The lint `CouldBeConst` flags a `pub` function whose body would pass as `const`, so an agent gets the hint before the contract fails to compile.
 
 ### 10.2 Function contracts
 
@@ -3338,7 +3339,7 @@ ok   #[property]
 - **C8** Trait method contracts are inherited; an impl may add `ensures`, not `requires` (10.5).
 - **C9** `law` items in traits, run by `sol test` against every impl; the prelude ships laws for its core traits (10.5).
 - **C10** `#[property]` tests; `Arbitrary` built through the `pub` API for invariant and limited types, hand-written impls override; `requires` filters with a cap (10.6).
-- **C11** *From `testSolang/tally`:* a struct literal of a type with an invariant only in its own package (`InvariantLiteral`); trait impl methods count as `pub` for the invariant check (10.4).
+- **C11** *From `testSolang/.tally-contracts`:* a struct literal of a type with an invariant only in its own package (`InvariantLiteral`); trait impl methods count as `pub` for the invariant check (10.4).
 - **C12** Contracts are checked while another contract is evaluated, except a function's own contracts inside its own contract (10.2).
 - **C13** `const` closures (checked at the `const Fn` bound), a `const` prelude for iterators and collections, and the lint `CouldBeConst` (10.1).
 - **C14** `invariant.test` for invariants that cost more than the methods they guard; after `invariant` clauses the trailing `::` may start the next line (10.4).
@@ -3488,8 +3489,8 @@ gol has the same model and the same types; a gol `bin` crate also starts with `a
 
 ## 12. Proposal: strictness levels (not decided)
 
-**Status: a proposal, not part of the grammar.** Nothing in sections 1 to 11 depends on it; the draft decisions are numbered S1 to S20.
-The sample crate `testSolang/tally` has packages at every level; what it raised is S13 to S19.
+**Status: a proposal, not part of the grammar, put off until the compiler in sol runs (O177).** Nothing in sections 1 to 11 depends on it; the draft decisions are numbered S1 to S20.
+The hidden sample crate `testSolang/.tally-contracts` (frozen on 2026-12-30) has packages at every level; what it raised is S13 to S19.
 
 **Core and advanced (S20).** Strictness is opt-in. A crate whose `Sol.toml` has no `[strict]` is plain sol: it never meets a level name, a `#![strict]` line, a restriction fault
 or a need for the overflow operators. Sections 1 to 9 are the core and teach only that; sections 10 to 12 are the advanced chapter, for crates that ask for more.
@@ -3668,7 +3669,7 @@ A cover names a function that exists (`UnknownCover`); `sol audit` lists which f
 - **S10** `#[recursionLimit(n)]` on every function of a recursive cycle; past it, a `RecursionLimit` panic (12.6).
 - **S11** Calls through closures and `dyn` stay opaque to the cycle check, as to capabilities (12.6).
 - **S12** `contracts` is part of `critical` only if section 10 is accepted (12.3).
-- **S13** *From `testSolang/tally`:* every non-test file of a package states the package's level with `#![strict(..)]`, so the level is visible where the code is; the package's level is the strictest any file states, and a file that states less is `MissingStrictness` (safe fix). `Sol.toml` holds only the crate's floor, so it does not grow with the packages (12.2).
+- **S13** *From `testSolang/.tally-contracts`:* every non-test file of a package states the package's level with `#![strict(..)]`, so the level is visible where the code is; the package's level is the strictest any file states, and a file that states less is `MissingStrictness` (safe fix). `Sol.toml` holds only the crate's floor, so it does not grow with the packages (12.2).
 - **S14** Test and bench files are checked at the default (12.2).
 - **S15** `contracts` is satisfied by a contract, a `#[property(covers: ..)]` test or a trait `law`; `const` functions with an expression body are exempt (12.7).
 - **S16** `noHiddenPanic` covers `/` and `%`: the divisor must be proved non-zero, or the code uses the checked operators `/?` `%?` (12.4).

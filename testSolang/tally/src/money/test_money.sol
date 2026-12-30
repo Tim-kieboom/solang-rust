@@ -1,6 +1,3 @@
-// Example tests pin a few cases; property tests let the contracts do the checking (GRAMMAR 10.6).
-// `money` is `critical`, but test files are checked at the default (S14).
-
 // Not `parts`: a helper with that name would be hidden by `split`'s parameter (ShadowedName).
 partsOf(n u32) Parts => Parts.tryFrom(n).None{ panic(f"bad part count {n}") }
 
@@ -14,28 +11,27 @@ splitsZero() {
     assertEq(split(0, partsOf(2)), [dyn]Cents.[0, 0])
 }
 
-// A `pub` `requires` stays on in release, so this panics in every build (10.3).
 #[test]
-#[shouldPanic("requires total >= 0")]
+splitKeepsEveryCent() {
+    for total in [dyn]Cents.[0, 1, 99, 100, 1001] {
+        assertEq(split(total, partsOf(7)).iter().sum(), total)
+    }
+}
+
+#[test]
+#[shouldPanic("split: the total is negative")]
 negativeTotal() {
     split(-1, partsOf(2))
 }
 
 #[test]
-#[shouldPanic("requires this.currency == other.currency")]
+#[shouldPanic("Money.add: the currencies differ")]
 mixedCurrencies() {
     Money.of(1, .Eur).add(Money.of(1, .Usd))
 }
 
-// No assertion: the three `ensures` of `split` are the assertions. Negative totals fail the
-// `requires` and are skipped, about half of the generated cases.
-#[property]
-splitKeepsEveryCent(total Cents, parts Parts) {
-    split(total, parts)
-}
-
-// The `ensures` checks the sum whenever it fits; near `i64.MAX` the result is `None`.
-#[property]
-addMatchesCents(a Cents, b Cents) {
-    Money.of(a, .Eur).add(Money.of(b, .Eur))
+#[test]
+addIsCheckedNearTheEnd() {
+    assertEq(Money.of(1, .Eur).add(Money.of(2, .Eur)), Some(Money.of(3, .Eur)))
+    assert(Money.of(i64.MAX, .Eur).add(Money.of(1, .Eur)) is None)
 }

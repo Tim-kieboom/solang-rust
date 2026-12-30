@@ -1,9 +1,3 @@
-// `PeriodSet` has an invariant and private fields, so its generator is derived through its
-// `pub` API (10.6): `PeriodSet.empty()` followed by a random run of `insert`s. Every generated set
-// is valid by construction. `Period` is generated through `Period.make`, retrying on `None`.
-//
-// The `Combine` laws for `PeriodSet` run without being listed here.
-
 period(start Day, end Day) Period => Period.make(start, end).None{ panic(f"empty period {start}..{end}") }
 
 #[test]
@@ -28,15 +22,32 @@ emptyPeriodIsRefused() {
     assert(Period.make(4, 4) is None)
 }
 
-// The `ensures` of `insert` (covers `p`, keeps the old days, adds at most `p.days()`) and the
-// invariant are checked on every case.
-#[property]
-insertKeepsTheInvariant(mut set PeriodSet, p Period) {
-    set.insert(p)
+#[test]
+insertKeepsTheOldDays() {
+    mut set := PeriodSet.empty()
+    set.insert(period(1, 3))
+    before := set.clone()
+    set.insert(period(2, 6))
+    assert(before.isSubsetOf(&set) && set.covers(&period(2, 6)))
+    assertEq(set.dayCount(), 5)
 }
 
-// `contains` is a binary search; its `ensures` compares it with a linear scan.
-#[property]
-containsAgreesWithAScan(set PeriodSet, d Day) {
-    set.contains(d)
+#[test]
+containsAgreesWithAScan() {
+    mut set := PeriodSet.empty()
+    set.insert(period(1, 3))
+    set.insert(period(10, 12))
+    for d in [dyn]Day.[0, 1, 2, 3, 9, 10, 11, 12] {
+        assertEq(set.contains(d), set.periods().iter().any(Fn{p => p.contains(d)}))
+    }
+}
+
+#[test]
+combineIsAUnion() {
+    mut a := PeriodSet.empty()
+    a.insert(period(1, 3))
+    mut b := PeriodSet.empty()
+    b.insert(period(2, 5))
+    assertEq(a.combine(&PeriodSet.unit()), Some(a.clone()))
+    assertEq(a.combine(&b), b.combine(&a))
 }

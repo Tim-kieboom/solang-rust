@@ -1,16 +1,9 @@
-//! tally: a small double-entry ledger, written to try the proposals in GRAMMAR sections 10 to 12:
-//! contracts and laws, capabilities, and strictness levels.
+//! tally: a small double-entry ledger, written to try the capabilities of GRAMMAR section 11.
+//! The version with contracts (section 10) and strictness levels (section 12) is the hidden
+//! package `.tally-contracts`, frozen until those proposals are taken up again.
 //!
 //! Every entry is balanced: per currency, the amounts of its lines sum to zero, so the
 //! balances of all accounts together are always zero.
-//!
-//! Each package states its strictness level on the first line of its files (section 12); the rest are at the default, which needs no line:
-//!
-//! | package | level | why |
-//! |---|---|---|
-//! | `money`, `hash` | `critical` | arithmetic on money and hashes: every overflow is a decision |
-//! | `ledger` | `careful` | no hidden panics, release builds never wrap |
-//! | `period`, `combine`, `export`, the root | default | plain library code and glue around a file |
 //!
 //! ```sol
 //! # import crate.{Ledger, Entry, Line, AccountId, Money}

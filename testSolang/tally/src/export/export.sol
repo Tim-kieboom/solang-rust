@@ -1,9 +1,6 @@
 // CSV export: glue code around files.
 //
-// No `#![strict(..)]`: this package stays at the default (GRAMMAR 12.2). A panic on an
-// empty ledger is acceptable here, and the checks of the stricter levels would be noise.
-//
-// It also uses capabilities (section 11): an exporter writes only into the `Dir` it is handed, and
+// It uses capabilities (section 11): an exporter writes only into the `Dir` it is handed, and
 // the `pub` type says so with `holds fs` (K3).
 
 import crate.{ledger.{AccountId, Ledger}, money.Currency}
@@ -29,8 +26,8 @@ CsvExport::{
         this.dir.write(f"balances-{<&str>.(currency)}.csv", out.build())
     }
 
-    // The default allows what `careful` would reject: `a[i]` panics on an empty ledger, and so does
-    // the `- 1` (it underflows). Both are fine for an export that runs after posting.
+    // `a[i]` panics on an empty ledger, and so does the `- 1` (it underflows). Both are fine for an
+    // export that runs after posting.
     pub latestMemo(&this, ledger &Ledger) Res<none, IoFault> {
         entries := ledger.entries()
         this.dir.write("latest.txt", entries[entries.len() - 1].memo.clone())

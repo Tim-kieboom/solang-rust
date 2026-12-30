@@ -199,6 +199,9 @@ One commit per step. Steps 1 to 5 and 8 have their fault names in GRAMMAR; those
 neither is `it` in its `else`.
 
 ### Decided, not built yet
+- [ ] O177 (GRAMMAR 1): `implies` is a reserved keyword like `async`; a test that `implies` as a name is `ReservedKeyword`.
+  Sections 10 and 12 are put off until the compiler in sol runs, so nothing of them is built further; what the parser
+  already reads of them stays.
 - [ ] O176 (GRAMMAR 1.2): a line that starts with `<` starts a new statement or item, so `continues_line` in
   `parser/src/expression/mod.rs` leaves out `<`, and the test `every_binary_only_operator_may_start_a_continuation_line` in
   `tests/continuation.rs` drops `"<"` (the commit names O176 as the reason). `<=` still continues.
@@ -207,7 +210,7 @@ neither is `it` in its `else`.
   `extern "C" Fn` (`NotFfiSafe`); variadic promotions suggest `CInt.(x)`. Check each against the parser and typeck when its area is next touched.
 - [ ] `tryFrom` and `lossy` between a float and a C type: `NotYetSupported` (see the design questions).
 - [ ] What is left of O161 (GRAMMAR 2.10, 5.15): casts of generic `distinct` types; array casts (`This.[array T]`);
-  `pub This.()` for `FmtError` in `std`; `AccountId` of `testSolang/tally` needs `distinct pub u32` (the user's file).
+  `pub This.()` for `FmtError` in `std`.
 - [ ] What is left of owned text and `[]T` (GRAMMAR 3.3, 5.15): `len()`, indexing and `&[..]T` of a `[]T`; `.copy` on a
   `&str`; `pad`; a loop over the characters of a `&str`.
 - [ ] What is left of f-strings (GRAMMAR 5, format specs): every spec but `?` (width, fill, precision, `x`, `#?` ..), `fstr".."`, and
@@ -405,7 +408,8 @@ The steps of v0 are built ([TODO-DONE.md](TODO-DONE.md)). What the command does 
 ## Finish line for v0
 
 - [ ] `testSolang/sol` (the calc sample) compiles and its tests pass
-- [ ] `testSolang/tally` compiles without sections 10 to 12 (or with them, if they are accepted by then)
+- [ ] `testSolang/tally` compiles and its tests pass: plain sol with capabilities (section 11), since O177 put off sections 10
+  and 12; their version is the hidden `testSolang/.tally-contracts`, frozen and not compiled
 
 Where they stand (tester run of 2026-12-30): the calc sample stops at 53 faults, tally at 126.
 
@@ -414,11 +418,10 @@ Where they stand (tester run of 2026-12-30): the calc sample stops at 53 faults,
   the `tokens` shadowing (see "The samples").
 - **The calc sample, for the compiler:** closures, generators, `limit` types, format specs other than `?`, `.map` on an iterator,
   `env.args`, `Debug` of `&Token` and `Display` of `&f64`, `for .. in` over items.
-- **tally, for the design session:** contracts, `invariant` and `law` (GRAMMAR 10), and `Dir`, `IoFault`, `Gen`, `Arbitrary`
-  (GRAMMAR 11, 12): 16 faults that wait on "Parked" below. `AccountId` is private to its tests (13): the sample or the rule of
-  what a test file sees.
-- **tally, for the compiler:** calls of functions that are not `const` in `const` code (19), closures, byte strings, `Ordering`,
-  `Map.keys` and `values`, `sort`, `clone`, `toLeBytes`, `StringBuilder.build`.
+- **tally:** O177 took sections 10 and 12 out of it on 2026-12-30 (and `AccountId` became `distinct pub u32`), so the counts
+  above are from before. What was left for the compiler: calls of functions that are not `const` in `const` code, closures,
+  byte strings, `Ordering`, `Map.keys` and `values`, `sort`, `clone`, `toLeBytes`, `StringBuilder.build`; `Dir` and
+  `IoFault` wait on capabilities.
 
 ## After v0: the compiler in sol
 
@@ -426,7 +429,6 @@ The compiler is to be written again in sol, so it has to run on Windows too. The
 then the language and `std` the compiler's own code needs, then the backend and Windows, then the rewrite.
 
 **Decisions (design session), before what they block:**
-- [ ] Contracts (GRAMMAR 10) and strictness levels (12), see "Parked": unblocks tally. Leaning: out of v0.
 - [ ] Capabilities (GRAMMAR 11), then the APIs of `std.fs`, `std.env` and `std.process` (docs/PRELUDE.md 8): the compiler reads
   its sources, its arguments, and gives an exit status.
 - [ ] How the compiler in sol reaches LLVM: LLVM IR written as text and handed to `clang` (needs only starting a process), or
@@ -452,9 +454,11 @@ then the language and `std` the compiler's own code needs, then the backend and 
 
 ## Parked, and until when
 
-- [ ] **Contracts (GRAMMAR 10) and strictness levels (12):** decide at v0, once `testSolang/sol` compiles and its tests pass; contracts need
-  the const evaluator of slice 4. Prune them when deciding (the simplicity score).
-- [ ] **Capabilities (GRAMMAR 11):** decide before `std` gets files or the network, whose APIs they change.
+- [ ] **Contracts (GRAMMAR 10) and strictness levels (12):** put off until the compiler in sol runs (O177), then decided with it as
+  the first large program to try them on; prune them then (the simplicity score). Their sample is the hidden
+  `testSolang/.tally-contracts`, frozen on 2026-12-30.
+- [ ] **Capabilities (GRAMMAR 11):** decide before `std` gets files or the network, whose APIs they change. `testSolang/tally`
+  is the test bed (O177).
 - [ ] **gol (GOL.md):** start at v0, so that it lowers onto a sol that has stopped moving.
 - [ ] **gol: generics across the boundary** (GOL.md 11): whether a generic gol function can be called from sol, and how a sol
   generic instantiated with a `shared` type is laid out. Decide when gol starts.

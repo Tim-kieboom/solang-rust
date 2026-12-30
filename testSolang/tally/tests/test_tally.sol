@@ -23,8 +23,7 @@ monthOfSales() {
     assertEq(ledger.balance(AccountId.(1)).None{panic}.get(Currency.Eur), 46_500)
 }
 
-// Outside `period`, `Period(start: 9, end: 1)` is `InvariantLiteral` (C11), though the fields are `pub`.
-// The constructor is the way in, and it refuses an empty or backwards period.
+// The constructor refuses an empty or backwards period.
 #[test]
 backwardsPeriodIsRefused() {
     assert(Period.make(9, 1) is None)
