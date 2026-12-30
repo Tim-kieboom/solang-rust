@@ -211,6 +211,18 @@ Decided with the user on 2026-12-30, for the compiler in sol (TODO.md, "After v0
 - **The bootstrap check.** The Rust compiler builds the compiler in sol (stage 1); stage 1 builds itself (stage 2); stage 2 builds
   itself (stage 3). Stage 2 and stage 3 give identical IR for every crate they build, and the Rust compiler and stage 2 give
   equal canonical IR for the test crates.
+- **The freeze.** The Rust compiler is frozen when the checklist in TODO.md ("After v0", "The freeze and the split") is built:
+  the features the compiler in sol needs, the runtime the capabilities of O178 need included. After that it gets bug fixes only,
+  and the compiler in sol and `std` use only what it builds. A gap the port finds unfreezes that one feature, which lands in the
+  Rust compiler with its tests, and the freeze holds again; the user decides what is a gap. Rejected: both compilers growing
+  together, which writes each feature twice and makes the port chase a moving target.
+- **Two repositories.** This repository becomes `solang-rust`, the Rust compiler. The language documents (GRAMMAR, PRELUDE,
+  PROJECT, GOL), `std` and the samples move to the new sol repository, with the compiler in sol; `solang-rust` refers to them at a
+  pinned commit. Until the handover `std` is frozen with the compiler: a CI job in the sol repository builds `std` and the
+  samples with the pinned `solang-rust` on every commit. Rejected: two copies of `std` or the documents, which drift.
+- **The handover.** Once stage 2 and stage 3 agree, the Rust compiler retires: from then on version N of `sol` is built by a
+  pinned release of version N-1. Building from source downloads that release for the platform (Linux, Windows); a CI job runs
+  the whole chain from `solang-rust` through every version as an audit, so no release depends on trusting a binary.
 - **The toolchain is bundled** (PROJECT.md 6): one pinned `clang` and `lld` of the LLVM version both compilers target, and a MinGW
   sysroot for Windows, so `sol build` works on a machine with nothing else installed. A missing or mismatched toolchain is a fault
   that says what was found and what is needed, never a guess. Rejected: a `clang` found on `PATH` (any version, or only `gcc`); the

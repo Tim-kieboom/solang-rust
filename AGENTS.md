@@ -34,6 +34,10 @@ This repository is the sol compiler, written in Rust (edition 2024).
 | `crates/sol_common/faults` | the fault machinery: `Faultable`, `FaultMode`, `DisplayErrorMode`, `Details` (labelled places, notes, fixes) and the renderer, `Backtrace` (the only crate with a `backtrace` dependency) |
 | `testSolang/` | sample sol crates (`sol` is the calc sample, `tally`; `compiler` is a scratch package agents may edit to try the compiler) and a gol one (`gol`): the finish line, not test fixtures to edit |
 
+**The Rust compiler will freeze.** Once the checklist in `docs/TODO.md` ("After v0", "The freeze and the split") is built, this
+compiler gets bug fixes only; a compiler written in sol takes over, and the documents, `std` and the samples move to its repository
+(pipeline plan, "Backends, the toolchain and the bootstrap"). Until then, work toward that checklist comes first.
+
 ## Which document decides
 
 1. **`docs/GRAMMAR.md`** decides the language: syntax, meaning and fault names (sections 1 to 9 are the core, frozen for v0; section 11 is accepted in part (O178): build what it does not mark [waits]; 10 and 12 are proposals put off until the compiler in sol runs, do not build them).

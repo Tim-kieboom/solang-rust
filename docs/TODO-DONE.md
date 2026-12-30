@@ -264,6 +264,10 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Design
 
+- 2026-12-30 The bootstrap rule: the Rust compiler freezes at a checklist (one feature unfrozen per gap, the user decides),
+  `std` with it; the documents, `std` and the samples move to a new sol repository and this one becomes `solang-rust`; after
+  stage 2 and stage 3 agree the Rust compiler retires, releases build the next version, and the chain runs in CI as an
+  audit (pipeline plan). This commit.
 - 2026-12-30 How the compiler in sol reaches LLVM: text IR through a bundled, pinned `clang`, `lld` and MinGW sysroot, the
   Rust compiler printing its inkwell module to the same path, determinism tested with `SOL_HASH_SEED`, and the C API
   once the FFI is mature (pipeline plan, PROJECT.md 6 and T6). This commit.

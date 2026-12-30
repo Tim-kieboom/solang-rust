@@ -470,10 +470,10 @@ Where they stand (tester run of 2026-12-30): the calc sample stops at 53 faults,
 ## After v0: the compiler in sol
 
 The compiler is to be written again in sol, so it has to run on Windows too. The order: the decisions first, then the samples,
-then the language and `std` the compiler's own code needs, then the backend and Windows, then the rewrite.
+then the language and `std` the compiler's own code needs, then the backend and Windows, then the freeze, the split and the
+rewrite (pipeline plan, "Backends, the toolchain and the bootstrap").
 
 **Decisions (design session), before what they block:**
-- [ ] The bootstrap rule: the compiler in sol uses only what the compiler in Rust builds, and that set is frozen while both live.
 - [ ] The design questions below ("Design questions found while implementing").
 
 **The language and `std` (implementation), each with what first needs it:**
@@ -501,6 +501,16 @@ then the language and `std` the compiler's own code needs, then the backend and 
   5. The bootstrap check: stage 2 and stage 3 give identical IR, and the Rust compiler and stage 2 equal canonical IR
      (`llvm-as`, `llvm-dis`) on the test crates.
   6. Later: the LLVM C API through the real FFI, in place of text.
+
+**The freeze and the split:**
+- [ ] The freeze checklist: every item of "The language and `std`" and "The backend" above (step 6 of text IR excepted), the
+  runtime of O178 in the Rust compiler included. When it is built, the Rust compiler gets bug fixes only. A gap the port finds
+  unfreezes that one feature; the user decides, and it is written here first.
+- [ ] The split: the language documents (GRAMMAR, PRELUDE, PROJECT, GOL), `std` and the samples move to a new sol repository;
+  this one becomes `solang-rust` and refers to them at a pinned commit. A CI job in the sol repository builds `std` and the
+  samples with the pinned `solang-rust` on every commit.
+- [ ] The handover: stage 2 and stage 3 agree, the Rust compiler retires, releases of `sol` per platform, and a CI job that runs
+  the chain from `solang-rust` through every version.
 
 ## Parked, and until when
 
