@@ -199,6 +199,17 @@ One commit per step. Steps 1 to 5 and 8 have their fault names in GRAMMAR; those
 neither is `it` in its `else`.
 
 ### Decided, not built yet
+- [ ] O178 (GRAMMAR 11, 5.19): capabilities, one step each, test first:
+  1. `System` in the prelude and `main(sys System)` (with or without `Res`) accepted by `BadMainSignature`; the runtime makes the
+     `System` and passes it, in the interpreter and in the LLVM backend.
+  2. The capability types of PRELUDE.md 8 (`Fs`, `Env`, `Stdin`, `Process`, `Clock`, `Rng`, `Net`), each one concrete type with a
+     private backend, marked `#[capability(kind)]`, with no public constructor, `Default` or base cast; `CapabilityAttribute` outside `std`.
+  3. `std.env.args()` (ambient) and the methods the compiler in sol needs first: `Fs.readToString`, `Fs.write`, `Env.var`,
+     `Process.run`; host functions in the interpreter, libc in the backend. Then the rest of PRELUDE.md 8.
+  4. `System.ambient()` with `[capabilities] self = ["ambient"]` in `Sol.toml` (PROJECT.md), `MissingGrant` without it.
+  5. Test backends and `TestControl` (in-memory `Fs`, a clock that moves when told, a seeded `Rng`, `Stdin` and `Env` set by the test),
+     `#[real(..)]` and `NoTestBackend`: with `sol test`.
+  6. Later, in the tools: what each function can reach (`sol doc`, hover, `sol check --json`, 11.3).
 - [ ] O177 (GRAMMAR 1): `implies` is a reserved keyword like `async`; a test that `implies` as a name is `ReservedKeyword`.
   Sections 10 and 12 are put off until the compiler in sol runs, so nothing of them is built further; what the parser
   already reads of them stays.
@@ -429,8 +440,6 @@ The compiler is to be written again in sol, so it has to run on Windows too. The
 then the language and `std` the compiler's own code needs, then the backend and Windows, then the rewrite.
 
 **Decisions (design session), before what they block:**
-- [ ] Capabilities (GRAMMAR 11), then the APIs of `std.fs`, `std.env` and `std.process` (docs/PRELUDE.md 8): the compiler reads
-  its sources, its arguments, and gives an exit status.
 - [ ] How the compiler in sol reaches LLVM: LLVM IR written as text and handed to `clang` (needs only starting a process), or
   the LLVM C API through `extern "C"` (hundreds of declarations, and the real FFI of the pipeline plan). Leaning: text first.
 - [ ] The bootstrap rule: the compiler in sol uses only what the compiler in Rust builds, and that set is frozen while both live.
@@ -441,7 +450,8 @@ then the language and `std` the compiler's own code needs, then the backend and 
   the largest piece (see "Later").
 - [ ] Owned text: `StringBuilder`, `toString`, f-strings, which need a heap `str`.
 - [ ] `Map` as a hash map with `K: Hash + Eq` (O49), and a set; `Hash` and `Eq` of `str` and `[dyn]T`.
-- [ ] `std.fs`, `std.env` and `std.process`, as decided above.
+- [ ] `std.fs`, `std.env`, `std.io` and `std.process` as capabilities (O178, see "Decided, not built yet").
+- [ ] The test backends of O178 (`TestControl`, `NoTestBackend`, `#[real(..)]`), with `sol test`.
 - [ ] Interior mutability (`Cell`, `RefCell`), for interners and caches (and the `noalias` item of slice 5).
 - [ ] `sol test` (PROJECT.md 7), so that the compiler in sol has its tests.
 
@@ -457,8 +467,9 @@ then the language and `std` the compiler's own code needs, then the backend and 
 - [ ] **Contracts (GRAMMAR 10) and strictness levels (12):** put off until the compiler in sol runs (O177), then decided with it as
   the first large program to try them on; prune them then (the simplicity score). Their sample is the hidden
   `testSolang/.tally-contracts`, frozen on 2026-12-30.
-- [ ] **Capabilities (GRAMMAR 11):** decide before `std` gets files or the network, whose APIs they change. `testSolang/tally`
-  is the test bed (O177).
+- [ ] **Capabilities, what waits (GRAMMAR 11, O178):** narrowing below a whole capability (`Dir`, `readOnly`, `net.only`), when
+  paths can be kept inside a folder by the operating system on every target; grants of escape hatches, when dependencies exist;
+  the `build.sol` sandbox, when `build.sol` exists.
 - [ ] **gol (GOL.md):** start at v0, so that it lowers onto a sol that has stopped moving.
 - [ ] **gol: generics across the boundary** (GOL.md 11): whether a generic gol function can be called from sol, and how a sol
   generic instantiated with a `shared` type is laid out. Decide when gol starts.

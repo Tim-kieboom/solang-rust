@@ -1,4 +1,4 @@
-//! tally: a small double-entry ledger, written to try the capabilities of GRAMMAR section 11.
+//! tally: a small double-entry ledger that uses the capabilities of GRAMMAR section 11 (O178).
 //! The version with contracts (section 10) and strictness levels (section 12) is the hidden
 //! package `.tally-contracts`, frozen until those proposals are taken up again.
 //!

@@ -1,6 +1,10 @@
-// The harness hands each test a fresh temporary `Dir` (GRAMMAR 11.5): no real file system is touched.
+// Each test takes an `Fs` from the harness: an empty file system in memory, its own per test (GRAMMAR 11.5).
+// No real file is touched.
 
-import crate.{ledger.{AccountId, Entry, Ledger, Line}, money.Money}
+import (
+    crate.{ledger.{AccountId, Entry, Ledger, Line}, money.Money}
+    std.fs.Fs
+)
 
 books() Ledger {
     mut ledger := Ledger.make()
@@ -15,19 +19,19 @@ books() Ledger {
 }
 
 #[test]
-writesSortedBalances(dir Dir) {
-    CsvExport.make(dir.clone()).balances(&books(), .Eur).Err{panic}
-    assertEq(dir.read("balances-EUR.csv").Err{panic}, "account,cents\n1,500\n2,-500\n")
+writesSortedBalances(fs Fs) {
+    CsvExport.make(fs.clone(), "out".copy).balances(&books(), .Eur).Err{panic}
+    assertEq(fs.readToString("out/balances-EUR.csv").Err{panic}, "account,cents\n1,500\n2,-500\n")
 }
 
 #[test]
-writesTheLatestMemo(dir Dir) {
-    CsvExport.make(dir.clone()).latestMemo(&books()).Err{panic}
-    assertEq(dir.read("latest.txt").Err{panic}, "coffee")
+writesTheLatestMemo(fs Fs) {
+    CsvExport.make(fs.clone(), "out".copy).latestMemo(&books()).Err{panic}
+    assertEq(fs.readToString("out/latest.txt").Err{panic}, "coffee")
 }
 
 #[test]
 #[shouldPanic]
-latestMemoOfAnEmptyLedger(dir Dir) {
-    CsvExport.make(dir).latestMemo(&Ledger.make())
+latestMemoOfAnEmptyLedger(fs Fs) {
+    CsvExport.make(fs, "out".copy).latestMemo(&Ledger.make())
 }

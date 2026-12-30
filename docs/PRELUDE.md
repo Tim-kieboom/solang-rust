@@ -22,6 +22,7 @@ Method names follow camelCase (O15). Nothing here is implemented.
 | `VecMap<I, T>` | map keyed by an index type (`VecMapIndex`), dense, ordered by index | D |
 | `BTreeMap<K, V>`, `BTreeSet<T>` | sorted by `K: Ord` | D |
 | `Range<T>`, `RangeInclusive<T>` | values of `a..b`, `a..=b` | G (5.9) |
+| `System` | the capabilities `main(sys System)` receives (GRAMMAR 11.1, O178): `fs Fs`, `net Net`, `process Process`, `env Env`, `stdin Stdin`, `clock Clock`, `rng Rng`, each a type of the package below; `System.ambient()` with `[capabilities] self = ["ambient"]` | G (11) |
 | `Formatter&` | what `Display` and `Debug` write into; holds a `&mut dyn Sink`, made with `Formatter.(&mut sink)`; `write(&mut this, text &str) Res<none, FmtError>`, `writeChar(&mut this, ch char) Res<none, FmtError>` | D (O163) |
 | `TypeInfo`, `FieldInfo`, `VariantInfo`, `AttrInfo` | compile-time only reflection values | G (5.13) |
 | `Tag<E>` | the tag of the enum `E` (a variant without its payload): `Tag<E>.(&e)`, `Tag<E>.VARIANTS`, `tag.name()`, `Tag<E>.tryFrom(v)` | G (2.7) |
@@ -163,11 +164,13 @@ Names in sections 1 to 4 are in the **prelude** (every file sees them without `i
 | `std.collections` | `Map`, `Set`, `VecMap`, `BTreeMap`, `BTreeSet`, `Deque` (ring buffer), `Heap<T: Ord>` |
 | `std.str`, `std.char` | text helpers (`split`, `trim`, `find`, `replace`, `parse`), char classes and conversions |
 | `std.math` | `PI`, `E`, `sqrt`, `sin`, `cos`, `pow`, `ln`, `floor`, `ceil`, `abs`, `hypot` .. |
-| `std.fs`, `std.path` | `File`, `readToString`, `writeAll`, `createDir`, `exists`; `Path` (borrowed) and `PathBuf` (owned) |
-| `std.io` | `Read`, `Write`, `BufRead`, `stdin`, `stdout`, `stderr`, `IoError` |
-| `std.env` | `args() [dyn]str`, `var(name) ?str`, `currentDir()` |
-| `std.process` | `exit(code int) never`, `Command` |
-| `std.time` | `Duration`, `Instant`, `SystemTime` |
+| `std.fs`, `std.path` | the capability `Fs` (GRAMMAR 11): `readToString`, `readBytes`, `write`, `createDir`, `readDir`, `remove`, `exists`, `open` giving a `File`; `Path` (borrowed) and `PathBuf` (owned). No narrowing yet (`Dir` waits, 11.2) |
+| `std.io` | `Read`, `Write`, `BufRead`, the capability `Stdin`, `stdout()` and `stderr()` (ambient), `IoError` |
+| `std.env` | `args() [dyn]str` (ambient); the capability `Env`: `var(name) ?str`, `currentDir()` |
+| `std.process` | `exit(code int) never` (ambient); the capability `Process`: `Command`, `run`. A started program is outside the model: `&Process` reaches everything (11.1) |
+| `std.time` | the capability `Clock` (`now`); `Duration`, `Instant`, `SystemTime` |
+| `std.net`, `std.random` | the capabilities `Net` and `Rng` |
+| `std.test` | `TestControl` (11.5): `advance(d)`, `setStdin(text)`, `setVar(name, value)` on the test backends |
 | `std.thread`, `std.sync`, `std.cell` | 5.20: `start`, `scope`, `Arc`, `Mutex`, `RwLock`, `Atomic`, `Order`, `fence`, `ThreadLocal`, `channel`, `Cell`, `RefCell`, `OnceCell`, `Lazy`, `Once` |
 | `std.ffi` | `Ptr`, `PtrMut` (re-exports of `std.ptr`), `CStr` (also the type of `c".."`), `CString`, and the C types `CChar CSChar CUChar CShort CUShort CInt CUInt CLong CULong CLongLong CULongLong CSize CSSize CWChar CVoid` (5.21, O149) |
 | `std.any` | `Any`, `TypeId`, `typeId<T>()`, `typeName<T>()` (5.35) |

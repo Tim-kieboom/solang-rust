@@ -40,7 +40,8 @@ fault `UnsupportedManifestKey`, unless it asks for what `sol` does anyway: an em
 show the line in `Sol.toml`, as a fault in a `.sol` file does.
 
 **Later tables:** `[dependencies]` (paths first, a registry with `Sol.lock` after that, Rust crates by GRAMMAR 5.44), `[profile]` and `[profile.release]` (`overflow`, `panic`, `lto`, `strip`,
-`codegenUnits`, `debugInfo`, `incremental`, `constFuel`, `instantiationDepth`), `[runtime] threads`, `[info] level`, `[strict]`, `[capabilities]` and `[grants]`.
+`codegenUnits`, `debugInfo`, `incremental`, `constFuel`, `instantiationDepth`), `[runtime] threads`, `[info] level`, `[strict]` (GRAMMAR 12, put off by O177), `[capabilities] self = ["ambient"]` (GRAMMAR 11.4, O178: the
+only entry until dependencies exist) and `[grants]` (with dependencies).
 
 ## 2. The commands [now]
 

@@ -264,6 +264,9 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Design
 
+- 2026-12-30 Capabilities decided in part (O178): no ambient IO, `main(sys System)`, arguments ambient, one type per
+  capability with a private backend and test backends; `holds` dropped; narrowing, grants and the `build.sol` sandbox wait.
+  This commit.
 - 2026-12-29 Design questions answered (O172): `E.VARIANTS`, floats and C types, `tryFrom` with a float, `Debug` of text
 - 2026-12-28 Design questions answered (O163 to O168): formatting, reflection, `distinct` references, constants, calls and defaults, small rules. What is left to build is in TODO.md.
 - 2026-12-23 `9ec2647` gol: every sol crate usable from gol (G20 to G26)

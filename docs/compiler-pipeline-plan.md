@@ -144,8 +144,8 @@ HIR is only read up to typeck; lowering reads THIR alone.
   - **Callbacks.** An `extern "C" Fn` value handed to C (O68) becomes a libffi closure whose handler re-enters the interpreter on the
     same machine; it lives as long as the function item, that is the whole run.
   - **Only on the host target.** Real FFI runs only when the `Target` is the host's; on any other target the interpreter keeps the
-    host table alone (the 32-bit layout tests stay as they are). Real calls also need the crate's `ffi` grant (GRAMMAR K6) once
-    capabilities exist.
+    host table alone (the 32-bit layout tests stay as they are). A crate's own `extern "C"` needs no grant (O178); a
+    dependency's will need its `ffi` grant once dependencies exist (GRAMMAR 11.4).
   - **Unchanged.** Const evaluation never calls an `extern` function (5.29). A panic that reaches the boundary aborts (O81). The Rust
     crate shims of O110 are loaded the same way (`dlopen`, then the same call path).
   - **Cost.** The interpreter gains `unsafe` Rust and two dependencies (`libloading`, `libffi`, the latter needs the C libffi from the

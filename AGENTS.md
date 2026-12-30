@@ -36,7 +36,7 @@ This repository is the sol compiler, written in Rust (edition 2024).
 
 ## Which document decides
 
-1. **`docs/GRAMMAR.md`** decides the language: syntax, meaning and fault names (sections 1 to 9 are the core, frozen for v0; 10 to 12 are proposals, do not build them).
+1. **`docs/GRAMMAR.md`** decides the language: syntax, meaning and fault names (sections 1 to 9 are the core, frozen for v0; section 11 is accepted in part (O178): build what it does not mark [waits]; 10 and 12 are proposals put off until the compiler in sol runs, do not build them).
 2. **`docs/compiler-pipeline-plan.md`** decides how the stages work and in which slice each piece is built.
 3. **`docs/PRELUDE.md`** lists the prelude and the `std` packages.
 4. **`docs/PROJECT.md`** decides `Sol.toml` and the command `sol`.

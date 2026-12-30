@@ -1,7 +1,7 @@
 # testSolang: tally
 
-A small double-entry ledger library in plain sol, with the **capabilities** proposal (GRAMMAR section 11: a `Dir`
-handed in, `holds fs`) as its one extension. It is the test bed for that decision, which comes before `std.fs`.
+A small double-entry ledger library in plain sol that also uses **capabilities** (GRAMMAR section 11, accepted in part
+by O178: an `Fs` handed in, an in-memory `Fs` in the tests). It is the test bed for them.
 
 Contracts (section 10) and strictness levels (section 12) are put off until the compiler in sol runs (O177). The
 version of this crate that uses them is the hidden package `.tally-contracts`, frozen as it was on 2026-12-30. Here
@@ -16,8 +16,8 @@ and property tests are example tests.
 | `src/ledger/ledger.sol` | `ledger` | private fields that keep entries balanced, an all-or-nothing `post` |
 | `src/period/period.sol` | `period` | a sorted set of periods with a binary search, `impl Ord` |
 | `src/combine/combine.sol` | `combine` | a trait whose impls are tested for a unit and for combining both ways |
-| `src/export/export.sol` | `export` | `CsvExport(dir Dir) holds fs` (section 11) |
-| `src/export/test_export.sol` | `export` | tests that take a temporary `Dir` from the harness (11.5) |
+| `src/export/export.sol` | `export` | `CsvExport(fs Fs, folder str)`: files only through the `Fs` it is handed (11.1) |
+| `src/export/test_export.sol` | `export` | tests that take an in-memory `Fs` from the harness (11.5) |
 | `tests/test_tally.sol` | black box | the public API |
 
 Smaller things:
@@ -27,5 +27,5 @@ Smaller things:
 ## Assumed APIs
 
 `windows`, `partitionPoint`, `drain`, `sum`, `andThen`; `Map.getMut`, `for key, value in &map`; a cast from `[&]T` to
-`[dyn]T` that copies; `toLeBytes`; `Dir.write(name, text)`, `Dir.read(name)` and `IoFault`; `<&str>.(c)` for the text
+`[dyn]T` that copies; `toLeBytes`; `Fs.write(path, text)`, `Fs.readToString(path)` and `IoError`; `<&str>.(c)` for the text
 of an `as &str` enum value. Not all of these are in PRELUDE.md yet.
