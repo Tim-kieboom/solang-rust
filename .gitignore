@@ -1,13 +1,8 @@
 /target
-/docs/*
-!/docs/compiler-pipeline-plan.md
-!/docs/PRELUDE.md
-!/docs/GRAMMAR.md
-!/docs/GOL.md
-!/docs/SERDE.md
-!/docs/PROJECT.md
-!/docs/TODO.md
-!/docs/TODO-DONE.md
+/docs/.obsidian
+/docs/.trash
+/docs/elias.txt
+/docs/sam.txt
 /testSolang/*/output
 /testSolang/.test.sol
 .trcode
