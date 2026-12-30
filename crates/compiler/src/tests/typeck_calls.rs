@@ -132,7 +132,7 @@ fn the_value_of_the_last_call_is_that_of_the_function() {
 
 #[test]
 fn a_call_that_never_returns_ends_its_block() {
-    assert_bodies("f() int {\n    unreachable()\n}", &["unreachable()"]);
+    assert_bodies("f() int {\n    unreachable()\n}", &["unreachable<&str>()"]);
 }
 
 #[test]

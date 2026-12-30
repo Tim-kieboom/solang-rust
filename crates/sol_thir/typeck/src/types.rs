@@ -1,5 +1,6 @@
 //! A type as written, in the HIR, to the type it is, in the THIR.
 
+use crate::items::TypeDefaults;
 use crate::{Checker, TypeFaultKind, traits::names_of};
 use ast::{AliasKind, ArrayKind, Mutable, ViewKind};
 use collect::DefId;
@@ -349,7 +350,11 @@ where
             self.unsupported_type("a view type", item.span)
         } else if alias.limit.is_some() {
             self.unsupported_type("a `limit` type", item.span)
-        } else if generic && self.type_parameters(&alias.generics, item.span).is_none() {
+        } else if generic
+            && self
+                .type_parameters(&alias.generics, TypeDefaults::Refused, item.span)
+                .is_none()
+        {
             TypeId::ERROR
         } else {
             let scope = vec![(def, names_of(&alias.generics))];

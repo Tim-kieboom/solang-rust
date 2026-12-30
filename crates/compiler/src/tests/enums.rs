@@ -479,3 +479,33 @@ fn a_match_through_a_reference_field_is_checked_for_what_it_leaves_out() {
         &[TypeFaultTag::NonExhaustiveMatch],
     );
 }
+
+#[test]
+fn a_map_written_as_a_chain_is_reported_as_one() {
+    // GRAMMAR 5.8: only `.Some` on a `?T` and `.Ok` on a `Res`, with nothing that handles the rest
+    for source in [
+        "f(opt ?int) { x := opt.Some{it} }",
+        "f(res Res<int, bool>) { x := res.Ok{it + 1} }",
+    ] {
+        assert_eq!(faults(source), [TypeFaultTag::UseMapForm], "{source}");
+    }
+    for source in [
+        "f(opt ?int) { opt.Some{ x := it } }",
+        "f(opt ?int) int => opt.Some{it}.else{ 0 }",
+        "f(opt ?int) int => opt.None{0}",
+    ] {
+        assert_eq!(faults(source), Vec::<TypeFaultTag>::new(), "{source}");
+    }
+    // any other variant that does not fit is a plain mismatch
+    assert_eq!(
+        faults("f(opt ?int) int => opt.None{\"zero\"}"),
+        [TypeFaultTag::MismatchedTypes]
+    );
+}
+
+#[test]
+fn unreachable_takes_an_optional_message() {
+    for source in ["f() int => unreachable()", "f() int => unreachable(\"no\")"] {
+        assert_eq!(faults(source), Vec::<TypeFaultTag>::new(), "{source}");
+    }
+}

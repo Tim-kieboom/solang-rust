@@ -1,7 +1,9 @@
 //! Owned text and the fixed-length array it is made of (GRAMMAR 3.3): `prints` also sees that nothing leaks.
 
 use super::fault_explain::names_of;
+use super::interpreter::returns;
 use super::printing::prints;
+use interpreter::Value;
 
 #[test]
 fn a_growable_array_becomes_a_fixed_one() {
@@ -55,4 +57,13 @@ fn a_character_is_a_u32_and_an_integer_is_cut_lossily() {
 fn the_base_behind_a_mutable_reference_takes_unsafe() {
     let source = "type B := distinct [dyn]u8\nf(b &mut B) { <&mut [dyn]u8>.(b).push(1) }";
     assert_eq!(names_of(source), ["NotYetSupported"]);
+}
+
+#[test]
+fn text_owned_and_borrowed_compare_both_ways() {
+    // GRAMMAR 3 and PRELUDE 4 (O180)
+    returns(
+        "f() int {\n    a := \"sol\".copy\n    b := \"sol\"\n    if a == b && b == a && a == \"sol\" && b != \"gol\" { 1 } else { 0 }\n}",
+        Value::Int(1),
+    );
 }

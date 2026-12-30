@@ -10,7 +10,7 @@ use utils::{collections::array::Arr, span::Span};
 use super::{Asker, BodyChecker};
 use crate::{
     TypeFault, TypeFaultKind,
-    infer::{Class, Shape, Variable},
+    infer::{Class, Shape, Variable, View},
 };
 
 /// A call whose type arguments are written into its node at the end of the body.
@@ -117,6 +117,32 @@ where
                 bounds,
                 omitted,
             });
+        }
+    }
+
+    /// Gives the type parameters that nothing has decided the types of their defaults. A number is no decision:
+    /// this runs before numbers get their own (O180).
+    pub(super) fn decide_by_type_defaults(&mut self) {
+        let defaulted: Vec<_> = self
+            .calls
+            .iter()
+            .flat_map(|call| {
+                let defaults = call.parameters.iter().zip(&call.bounds);
+                defaults.filter_map(|(&variable, bounds)| {
+                    let span = self.body.expression(call.expression).span;
+                    Some((variable, bounds.default?, call.parameters.clone(), span))
+                })
+            })
+            .collect();
+        for (variable, default, parameters, span) in defaulted {
+            if matches!(
+                self.inference.view(variable),
+                View::Known(_) | View::Holds(..)
+            ) {
+                continue;
+            }
+            let default = self.instantiate(default, &parameters);
+            self.coerce(default, variable, Asker::Nothing, span);
         }
     }
 

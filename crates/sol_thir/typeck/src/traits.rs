@@ -10,6 +10,7 @@ use thir::{Type, TypeId};
 use utils::{collections::array::Arr, span::Span};
 use vocab::{Ident, InternalType};
 
+use crate::items::TypeDefaults;
 use crate::{Checker, STANDARD_CRATE, TypeFault, TypeFaultKind, infer::Shape};
 
 /// What a method is written in.
@@ -643,7 +644,7 @@ where
         let scope = vec![(def, names_of(&implementation.generics))];
         let receiver = self.with_parameters(scope, |checker| {
             checker
-                .type_parameters(&implementation.generics, span)
+                .type_parameters(&implementation.generics, TypeDefaults::Refused, span)
                 .map(|_| checker.lower_head(&implementation.receiver, None))
         });
         let Some(receiver) = receiver.filter(|receiver| *receiver != TypeId::ERROR) else {
@@ -832,14 +833,7 @@ where
                     let at = self.member_name_span(member).unwrap_or(span);
                     self.same_signature(method, member, receiver, &name, at);
                 }
-                None if self.has_body(method) => {
-                    let takes_this = self
-                        .signature_of(method)
-                        .is_some_and(|signature| signature.this.is_some());
-                    if takes_this {
-                        self.field_method_clash(receiver, &name, span);
-                    }
-                }
+                None if self.has_body(method) => (),
                 None => {
                     let name = name.into();
                     self.report(TypeFaultKind::MissingTraitMethod { name }, span);
@@ -925,19 +919,5 @@ where
             .collect();
         let r#type = self.thir.intern(shape.holding(parts));
         self.normalize(r#type)
-    }
-
-    /// A field and a method of one name is a fault (GRAMMAR 5.26).
-    pub(crate) fn field_method_clash(&mut self, receiver: TypeId, name: &str, span: Span) {
-        let Type::Named { def, .. } = self.thir.types().get(receiver) else {
-            return;
-        };
-        let clashes = self
-            .declared_struct(*def)
-            .is_some_and(|it| it.fields.iter().any(|field| field.name.as_str() == name));
-        if clashes {
-            let name = name.into();
-            self.report(TypeFaultKind::FieldMethodClash { name }, span);
-        }
     }
 }

@@ -5,6 +5,7 @@
 //! with a `.` are skipped, and a folder without `.sol` or `.gol` files is not a package.
 
 use ast::Language;
+use collect::Layer;
 
 use crate::fault::PathError;
 use std::{
@@ -185,14 +186,23 @@ fn is_hidden(path: &Path) -> bool {
     file_name(path).starts_with('.')
 }
 
-/// `test_*` and `bench_*` files are only read in test mode.
-fn is_skipped(path: &Path, mode: Mode) -> bool {
-    if mode == Mode::Test {
-        return false;
+/// The layer a file is in: a `test_*` or `bench_*` file, and everything under `tests/`, is above its package.
+pub(crate) fn layer_of(path: &Path, package: &Path) -> Layer {
+    if package.starts_with(TESTS_FOLDER) || is_test_name(path) {
+        Layer::Test
+    } else {
+        Layer::Package
     }
+}
 
+fn is_test_name(path: &Path) -> bool {
     let name = file_name(path);
     name.starts_with(TEST_PREFIX) || name.starts_with(BENCH_PREFIX)
+}
+
+/// `test_*` and `bench_*` files are only read in test mode.
+fn is_skipped(path: &Path, mode: Mode) -> bool {
+    mode == Mode::Normal && is_test_name(path)
 }
 
 fn is_root_file(path: &Path) -> bool {

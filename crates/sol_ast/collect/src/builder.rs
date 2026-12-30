@@ -41,6 +41,7 @@ impl DefMapBuilder {
                 impls: vec![],
                 unattached: vec![],
                 names: VecMap::new(),
+                test_files: Default::default(),
                 members: HashMap::new(),
                 aliases: HashMap::new(),
                 impl_targets: HashMap::new(),
@@ -269,6 +270,10 @@ impl DefMapBuilder {
         });
     }
 
+    pub fn test_file(&mut self, file: FileId) {
+        self.map.test_files.insert(file);
+    }
+
     pub fn add_import(&mut self, package: PackageIndex, file: FileId, import: Import) {
         let index = self.map.imports.len();
         self.map
@@ -389,6 +394,9 @@ fn duplicate_items(map: &DefMap) -> Vec<CollectFault> {
                 .filter(|ids| ids.len() > 1)
                 .map(move |ids| (namespace, ids))
         }) {
+            // the item of the package is the first one, so that the one of a test file is reported
+            let mut ids = ids.clone();
+            ids.sort_by_key(|id| map.is_test_file(map.definitions[id.index as usize].span.path));
             for id in ids.iter().skip(1) {
                 let later = &map.definitions[id.index as usize];
                 // one package is one namespace: every file sees every item (no modifier is the package)
@@ -409,7 +417,7 @@ fn duplicate_items(map: &DefMap) -> Vec<CollectFault> {
 
 /// Two members of one owner with one name (GRAMMAR 2, O147): fields, variants, methods and trait items, whatever
 /// their visibility and wherever they are written. Casts are told apart by their types, not their names.
-/// A field and a method of one name is a different fault, `FieldMethodClash`.
+/// A field and a method may share a name (O180).
 fn duplicate_members(map: &DefMap) -> Vec<CollectFault> {
     let mut faults = vec![];
 

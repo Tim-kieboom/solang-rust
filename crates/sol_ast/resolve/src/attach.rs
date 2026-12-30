@@ -447,8 +447,8 @@ fn receiver_text(definition: &Definition) -> Option<String> {
 }
 
 /// The member of `owner` that `definition` repeats: one this crate attached before, or (for a type of this crate)
-/// one the type has in its own package. Fields and casts have no name to clash with (a field and a method of one name
-/// is `FieldMethodClash`, later).
+/// one the type has in its own package. Fields and casts have no name to clash with (a field and a method may share
+/// one).
 fn earlier_member<'map>(
     map: &'map DefMap,
     attached: &Attached,

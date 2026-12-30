@@ -14,7 +14,7 @@ pub const panic(message impl Display) never {
     solPanic()
 }
 
-pub const unreachable() never => panic("unreachable")
+pub const unreachable(message impl Display = "entered unreachable code") never => panic(message)
 
 /// Stops compilation with `message` (GRAMMAR 5.13, the fault `ConstPanic`).
 #[lang(constPanic)]

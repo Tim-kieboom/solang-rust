@@ -287,7 +287,10 @@ impl<'crates> Lookup<'crates> {
         let declared = self.crates.get(from.krate).is_some_and(|map| {
             [Namespace::Type, Namespace::Value]
                 .into_iter()
-                .any(|namespace| !map.named(from.package, namespace, name).is_empty())
+                .any(|namespace| {
+                    let mut named = map.named_in_layer(from.package, namespace, name, from);
+                    named.next().is_some()
+                })
         });
         declared
             || self.hides_item(from, name, span)
@@ -413,11 +416,14 @@ impl<'crates> Lookup<'crates> {
         let mut hidden = false;
 
         if let Some(namespace) = slot.namespace() {
-            let named = map.named(package, namespace, name);
+            let declared = map
+                .named_in_layer(package, namespace, name, viewer)
+                .next()
+                .is_some();
             if let Some(id) = map.lookup(package, namespace, name, viewer).first() {
                 return Ok(Found::Res(Res::Definition(*id)));
             }
-            hidden |= !named.is_empty();
+            hidden |= declared;
         }
 
         for record in reexports(map, package) {

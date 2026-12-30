@@ -74,4 +74,16 @@ pub main() {
     words := [dyn]&str.["sol", "is", "here"]
     lengths [dyn]uint := words.iter().map(Fn{it.len()}).collect()
     println(f"{words.join(" ")} {lengths:?} {lengths.iter().sum()}")
+
+    // a field and a method may share a name, and a closure in a field is called in parentheses
+    meter := Meter(reading: 4, scale: Fn{=> 40})
+    println(f"{meter.reading()} {(meter.scale)()}")
+    println(f"{pairSize(meter.reading(), 1)}")
 }
+
+struct Meter<F>(reading int, scale F)
+
+Meter<F>::reading(&this) int => this.reading + 1
+
+// `3` takes the type of the `uint` beside it through the default `R = L`
+pairSize<L, R = L>(left L, right R) uint => sizeOf<R>()

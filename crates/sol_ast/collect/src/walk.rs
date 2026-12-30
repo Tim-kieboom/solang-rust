@@ -27,6 +27,15 @@ use crate::{
 pub struct SourceUnit<'a> {
     pub package: &'a Path,
     pub file: &'a File,
+    pub layer: Layer,
+}
+
+/// Which layer of its package the items of a file are in (GRAMMAR 2.1, O180): those of a test file are seen by
+/// test files only.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Layer {
+    Package,
+    Test,
 }
 
 /// The [`DefMap`] of one crate. `units` must be in the order the ids should have: the order of
@@ -46,6 +55,9 @@ pub fn collect_crate<'a>(
 
     let mut files = HashMap::new();
     for unit in units {
+        if unit.layer == Layer::Test {
+            walker.builder.test_file(unit.file.id);
+        }
         let package = walker.unit(unit);
         files.insert(unit.file.id, package);
     }

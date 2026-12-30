@@ -111,8 +111,10 @@ define_tagged_enum! {
         ManyValueVariants,
         #[error("more than one trait in scope has a method `{name}` for this type")]
         AmbiguousMethod { name: Box<str> },
-        #[error("`{name}` is a field of this type already")]
-        FieldMethodClash { name: Box<str> },
+        #[error("the block gives a value, so this is a map: write `->{name}{{..}}`, or handle the rest with `.else{{..}}`")]
+        UseMapForm { name: Box<str> },
+        #[error("`{name}` is a field and not a method: call a closure in a field as `(value.{name})()`")]
+        FieldNotMethod { name: Box<str> },
         #[error("neither the trait nor `{receiver}` is of this crate")]
         OrphanMethod { receiver: Box<str> },
         #[error("the operands have different types: {left} and {right}")]

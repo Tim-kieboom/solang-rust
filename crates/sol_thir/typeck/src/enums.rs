@@ -12,6 +12,7 @@ use utils::{
 };
 use vocab::{Ident, InternalType, Literal};
 
+use crate::items::TypeDefaults;
 use crate::{Checker, TypeFaultKind, traits::names_of};
 
 /// What the values of an enum with a table of them are.
@@ -54,7 +55,7 @@ where
     }
 
     fn enumeration(&mut self, declaration: &hir::Enum, span: Span) -> Option<thir::Enum> {
-        let generics = self.type_parameters(&declaration.generics, span)?;
+        let generics = self.type_parameters(&declaration.generics, TypeDefaults::Refused, span)?;
         if self
             .parameter_bounds(&declaration.generics)
             .iter()

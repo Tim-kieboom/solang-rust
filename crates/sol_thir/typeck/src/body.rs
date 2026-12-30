@@ -341,6 +341,7 @@ where
 
     fn finish(mut self, value: Variable) -> (thir::Body, TypeId) {
         // first: they write nodes and decide types that the rest reads
+        self.decide_by_type_defaults();
         self.finish_generators();
         self.finish_dot_variants();
         self.finish_empty_arrays();
@@ -617,6 +618,7 @@ where
                     None => self.call(*callee, arguments, span),
                 }
             }
+            Source::CallValue { callee, arguments } => self.value_call(*callee, arguments, span),
             Source::Const(inner) => self.comptime(*inner, span),
             Source::TypeInfo(_) => self.runtime_type_info(span),
             Source::ConstForEach { local, list, body } => {

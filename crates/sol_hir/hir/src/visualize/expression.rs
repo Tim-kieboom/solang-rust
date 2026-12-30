@@ -52,6 +52,13 @@ impl Visualizer<'_> {
                 self.arguments(arguments);
                 self.write(")");
             }
+            ExpressionKind::CallValue { callee, arguments } => {
+                self.write("(");
+                self.expression(*callee);
+                self.write(")(");
+                self.arguments(arguments);
+                self.write(")");
+            }
             ExpressionKind::MethodCall {
                 receiver,
                 name,

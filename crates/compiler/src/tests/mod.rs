@@ -46,6 +46,7 @@ mod standard;
 mod std_methods;
 mod templates;
 mod temporary;
+mod test_files;
 
 pub(crate) use temporary::TemporaryCrate;
 mod const_generics;

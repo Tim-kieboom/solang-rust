@@ -156,3 +156,27 @@ fn a_mistake_in_a_borrowed_argument_is_one_fault() {
         &[typeck::TypeFaultTag::MismatchedOperands],
     );
 }
+
+#[test]
+fn a_type_parameter_that_nothing_decides_takes_its_default() {
+    // O180: before the number's own default, so the `3` beside a `uint` is one
+    let same = "same<L, R = L>(a L, b R) {}\n";
+    for body in [
+        "f(a uint) { same(a, 3) }",
+        "f(a u8) { x := 3\n same(a, x)\n y u8 := x }",
+        "f(a uint) { same(3, a) }",
+        "f() { same(1.5, 2.0) }",
+    ] {
+        assert_faults(&format!("{same}{body}"), &[]);
+    }
+    assert_faults(
+        &format!("{same}f(a u8) {{ same(a, 300) }}"),
+        &[TypeFaultTag::LiteralOutOfRange],
+    );
+    assert_faults(
+        &format!("{same}f(a str) {{ same(a, 3) }}"),
+        &[TypeFaultTag::MismatchedTypes],
+    );
+    // what is written or given decides it first
+    assert_faults(&format!("{same}f(a str, b uint) {{ same(a, b) }}"), &[]);
+}

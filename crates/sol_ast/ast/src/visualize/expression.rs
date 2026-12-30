@@ -65,6 +65,13 @@ impl Visualize<Visualizer<'_>> for Expression {
                 v.arguments(args);
                 v.write(")");
             }
+            ExpressionKind::CallValue { callee, args } => {
+                v.write("(");
+                v.expression(*callee);
+                v.write(")(");
+                v.arguments(args);
+                v.write(")");
+            }
             ExpressionKind::For(node) => node.visualize(v),
             ExpressionKind::If(node) => node.visualize(v),
             ExpressionKind::Match(node) => node.visualize(v),

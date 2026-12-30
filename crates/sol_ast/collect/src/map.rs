@@ -1,5 +1,5 @@
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     path::{Path, PathBuf},
 };
 
@@ -196,6 +196,7 @@ pub struct DefMap {
     pub(crate) impls: Vec<DefId>,
     pub(crate) unattached: Vec<UnattachedMember>,
     pub(crate) names: VecMap<PackageIndex, Names>,
+    pub(crate) test_files: HashSet<FileId>,
     pub(crate) members: HashMap<DefId, Vec<DefId>>,
     pub(crate) aliases: HashMap<DefId, AliasTarget>,
     pub(crate) impl_targets: HashMap<DefId, ImplTarget>,
@@ -432,8 +433,35 @@ impl DefMap {
     }
 
     fn is_visible(&self, id: DefId, viewer: &Viewer) -> bool {
-        self.definition(id)
-            .is_some_and(|definition| definition.is_visible_to(viewer))
+        self.definition(id).is_some_and(|definition| {
+            definition.is_visible_to(viewer) && self.in_layer_of(definition, viewer)
+        })
+    }
+
+    fn in_layer_of(&self, definition: &Definition, viewer: &Viewer) -> bool {
+        !self.is_test_file(definition.span.path)
+            || viewer.krate == self.krate && self.is_test_file(viewer.file)
+    }
+
+    pub(crate) fn is_test_file(&self, file: FileId) -> bool {
+        self.test_files.contains(&file)
+    }
+
+    /// [`DefMap::named`], without the items of a layer that `viewer` does not see.
+    pub fn named_in_layer(
+        &self,
+        package: PackageIndex,
+        namespace: Namespace,
+        name: &str,
+        viewer: &Viewer,
+    ) -> impl Iterator<Item = DefId> {
+        self.named(package, namespace, name)
+            .iter()
+            .copied()
+            .filter(move |&id| {
+                self.definition(id)
+                    .is_some_and(|definition| self.in_layer_of(definition, viewer))
+            })
     }
 
     /// Items and members only, no impl blocks.

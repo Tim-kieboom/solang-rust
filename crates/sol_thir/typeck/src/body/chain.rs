@@ -1,7 +1,8 @@
 //! Variant chains (GRAMMAR 5.8): `value.Variant{..}.Other{..}.else{..}`. A chain is typed into the `match` it
 //! stands for, so nothing after typeck knows of it.
 
-use faults::Faultable;
+use collect::DefId;
+use faults::{Faultable, Fix};
 use thir::{Arm, ExpressionKind, PatternKind, Type, TypeId};
 use utils::{
     collections::{array::Arr, shared_str::SharedStrFactory},
@@ -133,7 +134,11 @@ where
             let variable = bound.unwrap_or_else(|| self.inference.known(TypeId::ERROR));
             let local = self.declare(link.binding, variable);
             let body = self.block_value(link, variant.fields.is_empty());
+            let reported = self.checker.faults.len();
             let body = self.given(body, &mut outcome);
+            if chain.links.len() == 1 && chain.otherwise.is_none() && self.mapped_by(def, link) {
+                self.report_map_form(link, reported);
+            }
             let mut fields = Vec::new();
             if self.read_locals.contains(&link.binding) {
                 match payload {
@@ -497,6 +502,33 @@ where
         let variable = self.inference.known(TypeId::ERROR);
         self.declare(binding, variable);
         self.expression(body);
+    }
+
+    /// Whether `link` alone on a value of the enum `def` is what a map would be written as.
+    fn mapped_by(&self, def: DefId, link: &Link<'a>) -> bool {
+        let language = &self.checker.language;
+        match link.name.as_str() {
+            "Some" => language.option == Some(def),
+            "Ok" => language.result == Some(def),
+            _ => false,
+        }
+    }
+
+    /// A block of such a link that does not fit what the chain gives was meant as a map (GRAMMAR 5.8).
+    fn report_map_form(&mut self, link: &Link<'a>, reported: usize) {
+        for fault in &mut self.checker.faults[reported..] {
+            if fault.kind().tag() != TypeFaultTag::MismatchedTypes {
+                continue;
+            }
+            let span = *fault.span();
+            let name = link.name.as_str().into();
+            // the `.` that the name follows
+            let mut dot = link.name.span;
+            dot.end = dot.start;
+            dot.start.offset = dot.start.offset.saturating_sub(1);
+            let fix = Fix::suggested(dot, "->", "map the value instead");
+            *fault = TypeFault::new_error(TypeFaultKind::UseMapForm { name }, span).with_fix(fix);
+        }
     }
 
     /// The block of `link`, or the call of the function that it only names.

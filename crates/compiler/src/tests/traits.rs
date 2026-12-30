@@ -148,14 +148,30 @@ fn two_traits_with_one_method_name_are_ambiguous() {
 }
 
 #[test]
-fn a_field_and_a_method_cannot_share_a_name() {
-    assert_faults(
-        "struct A(v int)\nA::v(&this) int => 1",
-        &[TypeFaultTag::FieldMethodClash],
+fn a_field_and_a_method_may_share_a_name() {
+    returns(
+        "struct A(v int)\nA::v(&this) int => this.v + 1\nf() int {\n    a := A(v: 1)\n    a.v() * 10 + a.v\n}",
+        Value::Int(21),
     );
+    returns(
+        "struct A(v int)\ntrait V {\n    v(&this) int => 7\n}\nA::impl V {}\nf() int => A(v: 0).v()",
+        Value::Int(7),
+    );
+}
+
+#[test]
+fn a_closure_in_a_field_is_called_in_parentheses() {
+    returns(
+        "struct A<F>(run F)\nf() int {\n    a := A(run: Fn{=> 5})\n    (a.run)()\n}",
+        Value::Int(5),
+    );
+}
+
+#[test]
+fn a_call_of_a_field_alone_is_reported() {
     assert_faults(
-        "struct A(v int)\ntrait V {\n    v(&this) int => 1\n}\nA::impl V {}",
-        &[TypeFaultTag::FieldMethodClash],
+        "struct A(v int)\nf(a A) int => a.v()",
+        &[TypeFaultTag::FieldNotMethod],
     );
 }
 

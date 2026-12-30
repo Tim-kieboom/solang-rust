@@ -205,6 +205,11 @@ impl Lowerer<'_, '_> {
                 )
             }
             Syntax::Format(pieces) => self.format_string(pieces, span),
+            Syntax::CallValue { callee, args } => {
+                let callee = self.expression(*callee);
+                let arguments = self.arguments(args);
+                self.emit(ExpressionKind::CallValue { callee, arguments }, span)
+            }
             Syntax::VariantElse {
                 value,
                 body,

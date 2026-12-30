@@ -26,4 +26,4 @@ pub use map::{
     AliasTarget, DefMap, ImplTarget, ImportRecord, Package, PackageIndex, UnattachedMember, Viewer,
 };
 pub use path::{DefPath, DefPathSegment, SegmentKind};
-pub use walk::{SourceUnit, collect_crate};
+pub use walk::{Layer, SourceUnit, collect_crate};

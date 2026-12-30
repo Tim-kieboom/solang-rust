@@ -103,7 +103,7 @@ fn a_panic_writes_its_message_and_unwinds() {
         "pub main() {\n    a := make(1)\n    unreachable()\n}",
         RunError::Panicked,
         &[1],
-        "unreachable\n",
+        "entered unreachable code\n",
     );
 }
 

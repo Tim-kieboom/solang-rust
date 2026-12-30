@@ -69,6 +69,11 @@ pub enum ExpressionKind {
         callee: ExpressionId,
         arguments: Arr<Argument>,
     },
+    /// `(a.run)(x)`: a call of what `callee` gives, never of a method
+    CallValue {
+        callee: ExpressionId,
+        arguments: Arr<Argument>,
+    },
     /// `receiver.name<T>(arguments)`
     MethodCall {
         receiver: ExpressionId,

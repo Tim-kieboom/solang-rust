@@ -260,6 +260,10 @@ where
         let written = name.as_str();
         let name = written.into();
         let Some(method) = found else {
+            if self.has_field(receiver, written) {
+                self.fault(TypeFaultKind::FieldNotMethod { name }, at);
+                return None;
+            }
             let on = self.type_name(receiver).into();
             let meant = closest(written, self.checker.method_names(receiver));
             self.fault(TypeFaultKind::UnknownItem { name, on }, at);
@@ -510,6 +514,15 @@ where
             return self.unchecked_call(arguments, span);
         }
         self.call_method(method, (receiver, base), written, (arguments, None), span)
+    }
+
+    fn has_field(&mut self, receiver: TypeId, name: &str) -> bool {
+        let Type::Named { def, .. } = self.checker.thir.types().get(receiver) else {
+            return false;
+        };
+        self.checker
+            .declared_struct(*def)
+            .is_some_and(|it| it.fields.iter().any(|field| field.name.as_str() == name))
     }
 
     /// Whether `base` or a trait it has gives it a method `name`.

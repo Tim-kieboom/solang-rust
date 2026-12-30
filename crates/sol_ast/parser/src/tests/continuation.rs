@@ -80,3 +80,21 @@ fn a_leading_double_reference_with_nothing_to_continue_is_still_a_reference() {
     // `&&x` is a reference to a reference (5.2): at the start of a block there is no line to continue
     assert_eq!(ok("f() {\n &&b\n}"), "f() none {\n    &&b\n}");
 }
+
+#[test]
+fn an_expression_is_called_by_the_parentheses_after_it_on_its_line() {
+    // GRAMMAR 5: `postfix = primary ( call | .. )*`, so a field in parentheses is called and not read as a method.
+    // At the start of a statement `g(1)(2)` is a definition (statement rule 5), so it is bound here
+    assert_eq!(
+        ok("f() {\n (a.run)()\n x := g(1)(2)\n}"),
+        "f() none {\n    (a.run)()\n    x := (g(1))(2)\n}"
+    );
+}
+
+#[test]
+fn parentheses_on_the_next_line_call_nothing() {
+    assert_eq!(
+        ok("f() {\n x := a\n (b)\n}"),
+        "f() none {\n    x := a\n    b\n}"
+    );
+}

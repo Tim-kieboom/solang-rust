@@ -903,6 +903,7 @@ fn collect_into(
     let units = parsed.files.iter().map(|file| SourceUnit {
         package: &file.package,
         file: &file.file,
+        layer: discover::layer_of(&file.path, &file.package),
     });
     let (def, collect_faults) = collect_crate(krate, crate_name, units);
     faults.extend(collect_faults.into_iter().map(CompileFault::from));

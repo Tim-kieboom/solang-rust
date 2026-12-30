@@ -551,10 +551,6 @@ fn a_fault_about_a_function_marks_its_signature_and_not_its_block() {
         ),
         ("f() {}\nf() => print(1)\n", &["DuplicateItem 2:1 f()"]),
         (
-            "struct P(x int)\nP::x(&this) int {\n    1\n}\n",
-            &["FieldMethodClash 2:1 P::x(&this) int"],
-        ),
-        (
             "struct P(x int)\ntrait T { g(&this) }\nP::impl T {\n    g(&this, a int) {\n    }\n}\n",
             &["TraitItemMismatch 4:5 g"],
         ),

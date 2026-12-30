@@ -125,8 +125,9 @@ where
     }
 
     /// The methods an object of `r#trait` has, those of its supertraits too: what its table holds.
-    pub(crate) fn object_methods(&self, r#trait: DefId) -> Vec<DefId> {
-        self.with_supertraits(&[r#trait])
+    pub(crate) fn object_methods(&mut self, r#trait: DefId) -> Vec<DefId> {
+        let mut methods: Vec<_> = self
+            .with_supertraits(&[r#trait])
             .into_iter()
             .filter_map(|r#trait| match &self.item_of(r#trait)?.kind {
                 ItemKind::Trait(declaration) => Some(declaration),
@@ -134,7 +135,15 @@ where
             })
             .flat_map(|declaration| declaration.methods.iter().copied())
             .filter(|method| self.in_object(*method))
-            .collect()
+            .collect();
+        methods.retain(|&method| !self.gives_this(method));
+        methods
+    }
+
+    /// Whether `method` names `This` beyond its receiver, which leaves it out of an object.
+    fn gives_this(&mut self, method: DefId) -> bool {
+        self.signature_of(method)
+            .is_some_and(|signature| self.names_this(&signature))
     }
 
     /// Whether `&from` can become `&dyn trait` with the associated types `associated`: `from` is an object of
@@ -250,6 +259,10 @@ where
         if self.requires_sized_this(function) {
             return;
         }
+        // one that is out of the object anyway has the bound implied (GRAMMAR 5.18, O180)
+        if !self.in_object(method) || self.gives_this(method) {
+            return;
+        }
         let Some(signature) = self.signature_of(method) else {
             return;
         };
@@ -259,15 +272,7 @@ where
         let by_value = signature
             .this
             .iter()
-            .map(|this| this.r#type)
-            .chain(
-                signature
-                    .parameters
-                    .iter()
-                    .map(|parameter| parameter.r#type),
-            )
-            .chain([signature.return_type])
-            .any(|r#type| self.holds_by_value(r#type, this as u32));
+            .any(|it| self.holds_by_value(it.r#type, this as u32));
         if by_value {
             self.report(TypeFaultKind::UnsizedByValue, item.span);
         }

@@ -1739,15 +1739,16 @@ P::impl A { g(&this) {} }
 f(p P) { p.g() }
 ```
 
-## FieldMethodClash
-A method with the name of a field of the type.
+## FieldNotMethod
+A call of a field. `x.f()` always calls a method; a closure in a field is called as `(x.f)()`.
 ```err
 struct P(x int)
-P::x(&this) int => 1
+f(p P) int => p.x()
 ```
 ```ok
 struct P(x int)
-P::y(&this) int => 1
+P::x(&this) int => this.x
+f(p P) int => p.x() + p.x
 ```
 
 ## MismatchedOperands
@@ -2082,6 +2083,15 @@ pub main() { g(1) }
 // file: main.sol
 g<T>(a T) {}
 pub main() { g(1) }
+```
+
+## UseMapForm
+`.Some{..}` or `.Ok{..}` with nothing that handles the rest gives `()` or the error, so a block that gives another value was meant as a map: write `->Some{..}` or `->Ok{..}`.
+```err
+f(opt ?int) { x := opt.Some{it + 1} }
+```
+```ok
+f(opt ?int) { x := opt->Some{it + 1} }
 ```
 
 ## UseAfterMove

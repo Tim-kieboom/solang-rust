@@ -255,7 +255,10 @@ pub(crate) fn postfix<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
 ) -> AbortResult<ExpressionId> {
     // whether `base` is a `.Variant{..}` written just before, not one in parentheses (GRAMMAR 5.8)
     let mut chain_open = false;
+    // `.await` takes no arguments: a `(` right after it is left for the statement to report
+    let mut awaited = false;
     loop {
+        let after_await = std::mem::take(&mut awaited);
         let continues = std::mem::take(&mut chain_open);
         // in the head of an `if`, `for` or `match` a `{` is the block of the statement: a variant block needs
         // parentheses there
@@ -285,6 +288,7 @@ pub(crate) fn postfix<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
                         ExpressionKind::Await(base),
                         start.combine(end),
                     ));
+                    awaited = true;
                     continue;
                 }
 
@@ -310,6 +314,13 @@ pub(crate) fn postfix<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
                 member(parser, base)?
             }
             Symbol::SquareOpen if same_line => index(parser, base)?,
+            Symbol::RoundOpen if same_line && !after_await => {
+                let args = call_args(parser)?;
+                let start = parser.span_of(base);
+                let end = parser.cursor().prev_span().unwrap_or(start);
+                let kind = ExpressionKind::CallValue { callee: base, args };
+                parser.alloc_expression(Spanned::new(kind, start.combine(end)))
+            }
             Symbol::Question if same_line => {
                 let end = parser.cursor().bump().span;
                 let span = parser.span_of(base).combine(end);

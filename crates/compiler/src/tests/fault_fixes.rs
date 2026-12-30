@@ -138,3 +138,11 @@ fn an_unmet_bound_offers_the_impl() {
     // there is no declaration of `int` to put it beside
     assert!(fixed("trait Mark {}\nmarked<T: Mark>(it T) {}\nf() { marked(1) }\n").is_empty());
 }
+
+#[test]
+fn a_map_written_as_a_chain_is_offered_the_arrow() {
+    repairs(
+        "f(opt ?int) { x := opt.Some{it} }",
+        "f(opt ?int) { x := opt->Some{it} }",
+    );
+}

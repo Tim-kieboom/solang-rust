@@ -169,6 +169,7 @@ pub(crate) fn collect_all(sources: &[(&str, &str)]) -> Collected {
     assert!(parse_faults.is_empty(), "{parse_faults:?}");
 
     let units = files.iter().map(|(path, file)| crate::SourceUnit {
+        layer: crate::Layer::Package,
         package: path.parent().expect("a folder"),
         file,
     });

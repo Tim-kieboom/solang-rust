@@ -46,6 +46,13 @@ pub(crate) fn opaque(written: &hir::Type) -> bool {
     }
 }
 
+/// Whether type parameters may say `= Type` here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TypeDefaults {
+    Allowed,
+    Refused,
+}
+
 impl<'a, F> Checker<'a, F>
 where
     F: Fn(ast::CrateId) -> Option<&'a hir::Hir>,
@@ -104,12 +111,6 @@ where
             checker.default_values(def, signature.receiver, Defaults::Parameters, parameters);
         });
         self.bounds = outer;
-        if let Some(receiver) = signature.receiver
-            && signature.this.is_some()
-            && let Some(item) = self.item_of(def)
-        {
-            self.field_method_clash(receiver, signature.name.as_str(), item.span);
-        }
         Some(thir::Item::Function(signature))
     }
 
@@ -629,7 +630,7 @@ where
             return self.unsupported("a contract", span);
         }
 
-        let generics = self.type_parameters(&function.generics, span)?;
+        let generics = self.type_parameters(&function.generics, TypeDefaults::Allowed, span)?;
 
         let (receiver, this) = match (&function.kind, &member) {
             (FunctionKind::Cast { .. }, Some(member)) => (Some(member.receiver), None),
@@ -694,6 +695,16 @@ where
             self.c_compatible(return_type, function.return_type.span);
         }
 
+        let own = member.as_ref().map_or(0, |member| member.before.len());
+        for (at, parameter) in function.generics.parameters.iter().enumerate() {
+            if let Some(default) = &parameter.default {
+                let default = self.lower_type(default, receiver);
+                if let Some(bounds) = bounds.get_mut(own + at) {
+                    bounds.default = Some(default);
+                }
+            }
+        }
+
         let mut names: Vec<_> = member
             .as_ref()
             .map_or_else(Vec::new, |member| member.before.to_vec());
@@ -705,6 +716,7 @@ where
             names.push(name);
             bounds.push(thir::Bounds {
                 callable: None,
+                default: None,
                 traits: Arr::from_vec(vec![r#trait]),
                 size: thir::Size::MaybeUnsized,
             });
@@ -733,10 +745,11 @@ where
     pub(crate) fn type_parameters(
         &mut self,
         generics: &hir::Generics,
+        defaults: TypeDefaults,
         span: Span,
     ) -> Option<Arr<Ident>> {
         for parameter in &*generics.parameters {
-            if parameter.default.is_some() {
+            if defaults == TypeDefaults::Refused && parameter.default.is_some() {
                 return self.unsupported("a default type argument", span);
             }
             if let Some(bound) = parameter
@@ -776,6 +789,7 @@ where
             traits: Arr::from_vec(traits),
             size,
             callable: None,
+            default: None,
         }
     }
 
@@ -870,7 +884,7 @@ where
         declaration: &hir::Struct,
         span: Span,
     ) -> Option<thir::Struct> {
-        let generics = self.type_parameters(&declaration.generics, span)?;
+        let generics = self.type_parameters(&declaration.generics, TypeDefaults::Refused, span)?;
         if self
             .parameter_bounds(&declaration.generics)
             .iter()

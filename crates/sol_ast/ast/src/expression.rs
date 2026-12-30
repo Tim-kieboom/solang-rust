@@ -34,6 +34,11 @@ pub enum ExpressionKind {
         generics: Arr<TypeNode>,
         callee: Option<ExpressionId>,
     },
+    /// `(a.run)(x)`, `g(1)(2)`: a call of what an expression gives, which has no name
+    CallValue {
+        callee: ExpressionId,
+        args: Arr<Argument>,
+    },
     If(If),
     For(For),
     Match(Match),

@@ -201,15 +201,13 @@ neither is `it` in its `else`.
 ### Decided, not built yet
 - [ ] O181 (GRAMMAR 2.3, 5.26): built, but a `[]T` does not reach the methods of `[..]T` yet (nothing reads one, see
   "Closures" step 7).
-- [ ] O180 (GRAMMAR 2, 5.8, 5.18, 5.26, PRELUDE):
-  - test files are a layer above their package: collect keeps their items apart, normal files never see them, and 4.1's
-    shadowing in a normal file ignores them; a test item with a package item's name is `DuplicateItem` on the test item.
-  - `FieldMethodClash` goes (collect, `explain.md`); `x.f()` on a field without a method `f` is `FieldNotMethod`, fix `(x.f)()`.
-  - `std`: `str: PartialEq<&str>` and `&str: PartialEq<str>`; `assertEq`/`assertNe` become `<L: PartialEq<R> + Debug, R: Debug = L>`;
-    `unreachable(message impl Display = ..)`.
-  - typeck: a defaulted type parameter of a function takes its default before the literal defaults.
-  - typeck: no `UnsizedByValue` on a method that object safety already excludes (no receiver, generic, `This` beyond the receiver).
-  - typeck: `UseMapForm` where `.Some{..}` / `.Ok{..}` gives a value the chain cannot (5.8), with the `->` fix; a section in `explain.md`.
+- [ ] O180 (GRAMMAR 2, 5.8, 5.18, 5.26, PRELUDE). Built: the layer of test files, a field and a method of one name
+  (with calls of any expression, `(x.f)()`), defaulted type parameters of functions, the implied `where This: Sized`,
+  `UseMapForm`, `unreachable(message)`, and `==` between `str` and `&str`. Not built:
+  - `std`: `str: PartialEq<&str>` and back, and `assertEq`/`assertNe` as `<L: PartialEq<R> + Debug, R: Debug = L>`. Both
+    need generic traits, which typeck does not have; a bound's trait arguments are dropped without a fault.
+  - `TestItemInNormalCode` (GRAMMAR 2.1): naming a test item in normal code is `UnknownItem` so far. A method that a
+    test file writes on a type of the package is still seen by the package.
 - [ ] O179 (GRAMMAR 1, 5.4, 5.14, 5.15, 5.25):
   - `t.0.1`: the parser splits the FLOAT token into two indexes (a FLOAT with an exponent is no index); `ChainedTupleIndex`
     goes, from the parser and `explain.md` (the commit says why its test changes).

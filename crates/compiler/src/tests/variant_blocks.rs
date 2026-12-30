@@ -99,7 +99,7 @@ fn a_block_of_a_remaining_payload_has_its_type() {
 
 #[test]
 fn a_statement_chain_gives_nothing() {
-    assert_faults("f(o ?int) { o.Some{it} }", &[TypeFaultTag::MismatchedTypes]);
+    assert_faults("f(o ?int) { o.Some{it} }", &[TypeFaultTag::UseMapForm]);
 }
 
 #[test]

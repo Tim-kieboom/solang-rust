@@ -191,23 +191,29 @@ fn an_object_has_to_fix_the_associated_types() {
 }
 
 #[test]
-fn this_by_value_needs_to_be_sized() {
-    for method in [
-        "take(this)",
-        "take(mut this)",
-        "make() This",
-        "put(&this, other This)",
-        "find(&this) ?This",
-    ] {
+fn this_taken_by_value_needs_to_be_sized() {
+    for method in ["take(this)", "take(mut this)"] {
         let source = format!("trait Keep {{\n    {method}\n}}");
         assert_eq!(faults(&source), [TypeFaultTag::UnsizedByValue], "{method}");
         let source = format!("trait Keep {{\n    {method} where This: Sized\n}}");
         assert_eq!(faults(&source), Vec::<TypeFaultTag>::new(), "{method}");
     }
-    assert_eq!(
-        faults("trait Keep {\n    put(&this, other &This) &This\n}"),
-        Vec::<TypeFaultTag>::new()
-    );
+}
+
+#[test]
+fn a_method_out_of_the_object_anyway_needs_no_bound() {
+    // O180: no receiver, type parameters, or `This` beyond the receiver
+    for method in [
+        "make() This",
+        "put(&this, other This)",
+        "find(&this) ?This",
+        "swap(this, other This)",
+        "pick<T>(this, other T)",
+        "put(&this, other &This) &This",
+    ] {
+        let source = format!("trait Keep {{\n    {method}\n}}\nf(a &dyn Keep) {{}}");
+        assert_eq!(faults(&source), Vec::<TypeFaultTag>::new(), "{method}");
+    }
 }
 
 #[test]
@@ -236,5 +242,13 @@ fn only_a_type_with_the_impl_becomes_an_object() {
     assert_eq!(
         faults("trait Shape {}\nstruct One(n int)\ng(shape &dyn Shape) {}\nf() { g(&One(n: 1)) }"),
         [TypeFaultTag::BoundNotMet]
+    );
+}
+
+#[test]
+fn a_trait_with_such_methods_is_still_called_through_an_object() {
+    returns(
+        "trait Keep {\n    make() This\n    same(&this) ?This\n    id(&this) int\n}\nstruct P(x int)\nP::impl Keep {\n    make() P => P(x: 0)\n    same(&this) ?P => .None\n    id(&this) int => this.x\n}\nf() int {\n    p := P(x: 3)\n    o &dyn Keep := &p\n    o.id()\n}",
+        Value::Int(3),
     );
 }

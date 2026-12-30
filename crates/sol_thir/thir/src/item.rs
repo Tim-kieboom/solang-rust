@@ -152,6 +152,8 @@ pub struct Bounds {
     pub size: Size,
     /// `Fn(A) R`: what it can be called with
     pub callable: Option<Callable>,
+    /// `<R = L>`: the type of a parameter that nothing else decides
+    pub default: Option<TypeId>,
 }
 
 /// The `(A) R` of a `Fn(A) R`.
