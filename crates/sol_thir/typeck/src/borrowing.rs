@@ -350,6 +350,30 @@ where
         }
         for (index, generic) in function.generics.parameters.iter().enumerate() {
             let longer = Carrier::Generic(def, index as u32);
+            // what a closure gives may be what it holds, or what it was given
+            for bound in &*generic.bounds {
+                let TypeKind::Function {
+                    parameters,
+                    return_type,
+                    ..
+                } = &bound.kind
+                else {
+                    continue;
+                };
+                let mut given = vec![longer];
+                for parameter in &**parameters {
+                    reader.carriers(parameter, Some(&elided), &mut given)?;
+                }
+                let mut gives = Vec::new();
+                if let Some(return_type) = return_type {
+                    reader.carriers(return_type, Some(&elided), &mut gives)?;
+                }
+                outlives.extend(
+                    given
+                        .iter()
+                        .flat_map(|&from| gives.iter().map(move |&to| (from, to))),
+                );
+            }
             outlives.extend(
                 generic
                     .lifetime_bounds

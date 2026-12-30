@@ -48,4 +48,11 @@ pub main() {
     // a function name is a value, and so is a bare type: its cast
     half := halved
     println(f"{applyTwice(double, 3)} {half(8)} {widen(int., 7u8)}")
+
+    // adaptors are lazy, consumers ask for the items
+    amounts := [dyn]int.[1, 2, 3, 4]
+    least := 2
+    big := amounts.iter().filter(Fn{**it > least}).map(Fn{*it * 10}).fold(0, Fn{sum, it => sum + it})
+    found := amounts.iter().any(Fn{*it == 3})
+    println(f"{big} {found} {amounts.iter().count()}")
 }

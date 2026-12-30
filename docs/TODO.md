@@ -446,6 +446,11 @@ One commit per step, each test-first and ending with a program that runs or is r
   - a path that a variant block applies (`.Err{panic}`, 5.8) is not one of this step and is not built.
 - [ ] **5. Adaptors on `Iterator`:** `map`, `filter`, `any`, `all`, `fold`, `position`, `sum`, `collect`, `join`. Needs generic
   methods with a default body in a trait, which typeck does not have (slice 2 step 5): try that first.
+  Built: `map`, `filter`, `any`, `all`, `fold`, `position` and `count` (generic default methods work, and an `Fn(..)`
+  bound may name `This.Item` or stand on an impl's parameter; what a closure gives is borrowed from what it holds and
+  is given). Not built:
+  - `sum` needs a bound on an associated type (`This.Item: Add`);
+  - `collect` needs the array cast from an iterator to whatever type is asked for, and `join` a bound on `This.Item`;
 - [ ] **6. Slices and arrays:** `sortBy`, `partitionPoint`, `windows`, `contains`, as the samples call them.
 - [ ] **7. Generators:** `[dyn]T.[for x in xs => ..]`, a closure of kind `Generator`.
 

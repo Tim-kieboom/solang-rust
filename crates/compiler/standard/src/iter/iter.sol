@@ -1,9 +1,69 @@
-// std.iter (docs/PRELUDE.md 8): iteration. A stub: the adaptors come when a mock needs them.
+// std.iter (docs/PRELUDE.md 8): iteration. `sum`, `collect` and `join` are not written yet.
 
 #[lang(iterator)]
 pub trait Iterator {
     type Item
     next(&mut this) ?This.Item
+
+    // the consumers: each asks for items until it has its answer
+
+    fold<A, F: FnMut(A, This.Item) A>(mut this, start A, mut step F) A where This: Sized {
+        mut result := start
+        for {
+            item := match this.next() {
+                .Some(item) => item
+                None => return result
+            }
+            result = step(result, item)
+        }
+    }
+
+    any<F: FnMut(This.Item) bool>(&mut this, mut holds F) bool {
+        for {
+            item := match this.next() {
+                .Some(item) => item
+                None => return false
+            }
+            if holds(item) { return true }
+        }
+    }
+
+    all<F: FnMut(This.Item) bool>(&mut this, mut holds F) bool {
+        for {
+            item := match this.next() {
+                .Some(item) => item
+                None => return true
+            }
+            if !holds(item) { return false }
+        }
+    }
+
+    // the place of the first item that `holds` says yes to, counted from zero
+    position<F: FnMut(This.Item) bool>(&mut this, mut holds F) ?uint {
+        mut index := 0uint
+        for {
+            item := match this.next() {
+                .Some(item) => item
+                None => return None
+            }
+            if holds(item) { return Some(index) }
+            index += 1
+        }
+    }
+
+    // the adaptors: nothing is taken until the next item is asked for
+
+    map<B, F: FnMut(This.Item) B>(this, step F) Mapped<This, F, B> where This: Sized => Mapped(inner: this, step:)
+
+    filter<F: FnMut(&This.Item) bool>(this, holds F) Filtered<This, F> where This: Sized => Filtered(inner: this, holds:)
+
+    count(mut this) uint where This: Sized {
+        mut count := 0uint
+        for this.next() is Some(_) {
+            count += 1
+        }
+        count
+    }
 }
 
 pub trait IntoIterator<T> {
@@ -18,6 +78,44 @@ pub trait Len {
     len(&this) uint
     isEmpty(&this) bool => this.len() == 0
     isNotEmpty(&this) bool => this.len() != 0
+}
+
+// what `map` gives: each item of `inner` as `step` makes it
+pub struct Mapped<I, F, B>(inner I, step F)
+
+Mapped<I, F, B>::where I: Iterator, F: FnMut(I.Item) B {
+    impl Iterator {
+        type Item := B
+
+        next(&mut this) ?B {
+            item := match this.inner.next() {
+                .Some(item) => item
+                None => return None
+            }
+            step := &mut this.step
+            Some(step(item))
+        }
+    }
+}
+
+// what `filter` gives: the items of `inner` that `holds` says yes to
+pub struct Filtered<I, F>(inner I, holds F)
+
+Filtered<I, F>::where I: Iterator, F: FnMut(&I.Item) bool {
+    impl Iterator {
+        type Item := I.Item
+
+        next(&mut this) ?I.Item {
+            for {
+                item := match this.inner.next() {
+                    .Some(item) => item
+                    None => return None
+                }
+                holds := &mut this.holds
+                if holds(&item) { return Some(item) }
+            }
+        }
+    }
 }
 
 // what `enumerate` gives: each item of `inner` with its place, counted from zero

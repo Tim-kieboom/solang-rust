@@ -54,12 +54,20 @@ where
     ) -> Option<thir::Signature> {
         let member = match self.container(def) {
             None => None,
-            Some(Container::Implementation(_, implementation)) => Some(Member {
-                receiver: self.lower_head(&implementation.receiver, None),
-                before: names_of(&implementation.generics),
-                before_bounds: self.parameter_bounds(&implementation.generics),
-                after: None,
-            }),
+            Some(Container::Implementation(_, implementation)) => {
+                let receiver = self.lower_head(&implementation.receiver, None);
+                let mut before_bounds = self.parameter_bounds(&implementation.generics);
+                let written = &implementation.generics.parameters;
+                for (asked, parameter) in before_bounds.iter_mut().zip(written.iter()) {
+                    asked.callable = self.callable_of(&parameter.bounds, Some(receiver));
+                }
+                Some(Member {
+                    receiver,
+                    before: names_of(&implementation.generics),
+                    before_bounds,
+                    after: None,
+                })
+            }
             // `This` is a type parameter of its own, after those the method declares
             Some(Container::Trait(r#trait)) => {
                 let unnamed = function

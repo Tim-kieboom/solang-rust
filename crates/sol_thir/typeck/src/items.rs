@@ -657,7 +657,7 @@ where
             .map_or_else(Vec::new, |member| member.before_bounds.to_vec());
         for parameter in &*function.generics.parameters {
             let mut asked = self.bounds_of(&parameter.bounds);
-            asked.callable = self.callable_of(&parameter.bounds);
+            asked.callable = self.callable_of(&parameter.bounds, receiver);
             bounds.push(asked);
         }
         let mut unnamed = Vec::new();
@@ -780,7 +780,11 @@ where
     }
 
     /// The `Fn(A) R`, `FnMut` or `FnOnce` among the bounds `written`.
-    pub(crate) fn callable_of(&mut self, written: &[hir::Type]) -> Option<thir::Callable> {
+    pub(crate) fn callable_of(
+        &mut self,
+        written: &[hir::Type],
+        receiver: Option<TypeId>,
+    ) -> Option<thir::Callable> {
         // of several, the one that asks the most
         let (kind, parameters, return_type) = written
             .iter()
@@ -803,10 +807,10 @@ where
             .min_by_key(|(kind, ..)| *kind)?;
         let parameters = parameters
             .iter()
-            .map(|parameter| self.lower_type(parameter, None))
+            .map(|parameter| self.lower_type(parameter, receiver))
             .collect::<Vec<_>>();
         let result = match return_type {
-            Some(written) => self.lower_type(written, None),
+            Some(written) => self.lower_type(written, receiver),
             None => self.thir.intern(Type::Primitive(vocab::InternalType::None)),
         };
         Some(thir::Callable {
@@ -843,7 +847,7 @@ where
                 }
                 let index = (first + unnamed.len()) as u32;
                 let mut asked = self.bounds_of(bounds);
-                asked.callable = self.callable_of(bounds);
+                asked.callable = self.callable_of(bounds, receiver);
                 unnamed.push(asked);
                 self.thir.intern(Type::Parameter {
                     index,

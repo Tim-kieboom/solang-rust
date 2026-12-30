@@ -1,6 +1,8 @@
 //! Closures, `Fn{ .. }` (GRAMMAR 3.2, 5.10, 5.25). Not yet one that is returned or kept in a field.
 
-use borrowck::MoveFaultTag::{self, BorrowConflict, CalledTwice, UseAfterMove};
+use borrowck::MoveFaultTag::{
+    self, BorrowConflict, BorrowOutlivesValue, CalledTwice, UseAfterMove,
+};
 use interpreter::Value;
 use typeck::TypeFaultTag::{
     self, AssignToImmutable, BoundNotMet, CannotInfer, LossyCast, MismatchedTypes,
@@ -446,5 +448,84 @@ fn a_cast_as_a_value_loses_nothing_either() {
     type_faults(
         "apply(act impl Fn(u64) u8) u8 => act(1u64)\nf() u8 => apply(u8.)",
         &[LossyCast],
+    );
+}
+
+/// An iterator over 1, 2 and 3.
+const UP: &str = "struct Up(n int)\n\
+    Up::impl Iterator {\n    \
+        type Item := int\n    \
+        next(&mut this) ?int {\n        \
+            if this.n == 3 { return None }\n        \
+            this.n += 1\n        \
+            Some(this.n)\n    \
+        }\n\
+    }\n";
+
+#[test]
+fn a_consumer_of_an_iterator_takes_a_closure() {
+    for (body, value) in [
+        ("Up(n: 0).fold(100, Fn{sum, it => sum + it})", 106),
+        ("if Up(n: 0).any(Fn{it == 2}) { 1 } else { 0 }", 1),
+        ("if Up(n: 0).all(Fn{it < 3}) { 1 } else { 0 }", 0),
+        (
+            "if Up(n: 0).position(Fn{it == 3}) is Some(at) { int.(u8.lossy(at)) } else { 9 }",
+            2,
+        ),
+        ("int.(u8.lossy(Up(n: 0).count()))", 3),
+    ] {
+        returns(&format!("{UP}f() int => {body}"), Value::Int(value));
+    }
+}
+
+#[test]
+fn an_adaptor_is_lazy_and_is_an_iterator() {
+    for (body, value) in [
+        (
+            "Up(n: 0).map(Fn{it * 10}).fold(0, Fn{sum, it => sum + it})",
+            60,
+        ),
+        (
+            "Up(n: 0).filter(Fn{*it != 2}).fold(0, Fn{sum, it => sum + it})",
+            4,
+        ),
+    ] {
+        returns(&format!("{UP}f() int => {body}"), Value::Int(value));
+    }
+    // nothing is taken until the next item is asked for
+    returns(
+        &format!(
+            "{UP}f() int {{\n    mut calls := 0\n    {{\n        \
+             mut mapped := Up(n: 0).map(Fn{{it => {{\n            calls += 1\n            it\n        }}}})\n        \
+             mapped.next()\n    }}\n    calls\n}}"
+        ),
+        Value::Int(1),
+    );
+}
+
+#[test]
+fn what_a_bound_links_may_come_out_of_a_call() {
+    // a result that is made of what the closure was given
+    returns(
+        "run<A, F: FnMut(A, int) A>(start A, mut step F) A {\n    mut result := start\n    result = step(result, 1)\n    result\n}\nf() int => run(1, Fn{a, b => a + b})",
+        Value::Int(2),
+    );
+    // and one that the closure holds stays borrowed where the result goes
+    borrow_faults(
+        "run<A, F: FnMut(A) A>(start A, mut step F) A {\n    mut result := start\n    result = step(result)\n    result\n}\nf() int {\n    zero := 0\n    mut kept := &zero\n    {\n        inner := 1\n        kept = run(&zero, Fn{_ => &inner})\n    }\n    *kept\n}",
+        &[BorrowOutlivesValue],
+    );
+}
+
+#[test]
+fn the_adaptors_go_over_the_items_of_an_array() {
+    returns(
+        "f() int {\n    list := [dyn]int.[1, 2, 3, 4]\n    low := 2\n    list.iter().filter(Fn{**it > low}).map(Fn{*it * 10}).fold(0, Fn{sum, it => sum + it})\n}",
+        Value::Int(70),
+    );
+    // an adaptor borrows what it goes over
+    borrow_faults(
+        "f() {\n    mut list := [dyn]int.[1]\n    mut doubled := list.iter().map(Fn{*it * 2})\n    list.push(2)\n    next := doubled.next()\n}",
+        &[BorrowConflict],
     );
 }
