@@ -199,6 +199,15 @@ One commit per step. Steps 1 to 5 and 8 have their fault names in GRAMMAR; those
 neither is `it` in its `else`.
 
 ### Decided, not built yet
+- [ ] O180 (GRAMMAR 2, 5.8, 5.18, 5.26, PRELUDE):
+  - test files are a layer above their package: collect keeps their items apart, normal files never see them, and 4.1's
+    shadowing in a normal file ignores them; a test item with a package item's name is `DuplicateItem` on the test item.
+  - `FieldMethodClash` goes (collect, `explain.md`); `x.f()` on a field without a method `f` is `FieldNotMethod`, fix `(x.f)()`.
+  - `std`: `str: PartialEq<&str>` and `&str: PartialEq<str>`; `assertEq`/`assertNe` become `<L: PartialEq<R> + Debug, R: Debug = L>`;
+    `unreachable(message impl Display = ..)`.
+  - typeck: a defaulted type parameter of a function takes its default before the literal defaults.
+  - typeck: no `UnsizedByValue` on a method that object safety already excludes (no receiver, generic, `This` beyond the receiver).
+  - typeck: `UseMapForm` where `.Some{..}` / `.Ok{..}` gives a value the chain cannot (5.8), with the `->` fix; a section in `explain.md`.
 - [ ] O179 (GRAMMAR 1, 5.4, 5.14, 5.15, 5.25):
   - `t.0.1`: the parser splits the FLOAT token into two indexes (a FLOAT with an exponent is no index); `ChainedTupleIndex`
     goes, from the parser and `explain.md` (the commit says why its test changes).
@@ -478,14 +487,14 @@ Not in these steps: async closures, `weak` (gol), a closure as `dyn Fn` or as `e
 - [ ] `testSolang/tally` compiles and its tests pass: plain sol with capabilities (section 11), since O177 put off sections 10
   and 12; their version is the hidden `testSolang/.tally-contracts`, frozen and not compiled
 
-Where they stand (tester runs of 2026-12-30): the calc sample stops at 12 faults, tally at 68.
+Where they stand (tester runs of 2026-12-30): the calc sample stops at 15 faults, tally at 69, of which O180 (not built yet) accounts for 4 and 11.
 
-- **The calc sample** follows the grammar as of O179; what it stops at is the compiler's: `limit` types (`Precision`), format
+- **The calc sample** follows the grammar as of O180; what it stops at is the compiler's: `limit` types (`Precision`), format
   specs other than `?` (`{v:.{digits}}`), generators (`test_lexer.sol`), `?` converting through `#[from]` (`tokens(src)?` in
   `parse`), `.map` on an iterator (`Expr.render`), a static method of an `as` enum (`BinOp.fromSymbol`), the lifetimes of a type
   told apart (`firstName` in `lookahead.sol`, `test_report.sol`), and in `readPrecision` a `return Err(..)` inside `.None{ }`
   (`CannotInfer`) and `->Err{ }?` (`QuestionMismatch`).
-- **tally** follows the grammar as of O179 (O177 took sections 10 and 12 out of it, O178 gave it `Fs`); what it stops at is the
+- **tally** follows the grammar as of O180 (O177 took sections 10 and 12 out of it, O178 gave it `Fs`); what it stops at is the
   compiler's and `std`'s: the implicit traits of a `distinct` type (`AccountId` has no `PartialEq`), `impl(PartialOrd, Ord) {}`
   (`Period`), `Eq` of a struct holding a `Map`, `.copy` of a struct, `for` over a `&Map`, the `[dyn]T` and iterator methods
   (`sort`, `partitionPoint`, `drain`, `insert`, `map`, `any`, `all`, `sum`), the integer methods (`checkedAdd`, `wrappingMul`,
@@ -565,7 +574,7 @@ rewrite (pipeline plan, "Backends, the toolchain and the bootstrap").
   `<T> [..]T::{ pub contains(..) }`. Is that form to be allowed, at least in `std`, or are they methods of a trait?
 
 Add them here as they come up; each one leaves as an O-decision in GRAMMAR.md (and moves to TODO-DONE.md). The last
-round was decided on 2026-12-30 as O179.
+round was decided on 2026-12-30 as O180.
 
 ## The samples (`testSolang`, for their owner)
 

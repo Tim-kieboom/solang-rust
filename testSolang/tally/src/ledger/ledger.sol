@@ -67,7 +67,7 @@ pub enum EntryFault(
 
 // A balanced set of lines. Private fields: `make` is the only way in from outside the package.
 pub struct Entry(
-    items [dyn]Line,                                    // not `lines`: that is the method (FieldMethodClash)
+    lines [dyn]Line,                                    // private, read through the getter of the same name (O180)
     pub memo str,
 )
 
@@ -76,10 +76,10 @@ Entry::{
         if lines.len() < 2 { return Err(.TooFewLines) }
         totals := sumOf(&lines).None{ return Err(.Overflow) }
         if !totals.isZero() { return Err(.Unbalanced) }
-        Ok(Entry(items: lines, memo:))
+        Ok(Entry(lines:, memo:))
     }
 
-    pub lines(&this) [&]Line => &this.items
+    pub lines(&this) [&]Line => &this.lines
 }
 
 sumOf(lines [&]Line) ?Totals {
@@ -100,40 +100,40 @@ pub enum PostFault(
 
 pub struct Ledger(
     names Map<AccountId, str>,
-    byAccount Map<AccountId, Totals>,                   // not `balances` and `entries`: those are the methods
-    history [dyn]Entry,
+    balances Map<AccountId, Totals>,
+    entries [dyn]Entry,
 )
 
 Ledger::{
-    pub make() This => This(names: Map.(), byAccount: Map.(), history: [dyn]Entry.())
+    pub make() This => This(names: Map.(), balances: Map.(), entries: [dyn]Entry.())
 
     // Opening an account twice is a bug of the caller: a panic.
     pub open(&mut this, id AccountId, name str) {
         if this.names.contains(&id) { panic(f"account {u32.(id)} is open already") }
         this.names.insert(id, name)
-        this.byAccount.insert(id, Totals.empty());
+        this.balances.insert(id, Totals.empty());
     }
 
-    pub balance(&this, id AccountId) ?Totals => this.byAccount.get(&id)->Some{it.copy}                  // `->`: maps the payload (5.8)
+    pub balance(&this, id AccountId) ?Totals => this.balances.get(&id)->Some{it.copy}                  // `->`: maps the payload (5.8)
 
-    pub entryCount(&this) uint => this.history.len()
+    pub entryCount(&this) uint => this.entries.len()
 
-    pub entries(&this) [&]Entry => &this.history
+    pub entries(&this) [&]Entry => &this.entries
 
-    pub balances(&this) &Map<AccountId, Totals> => &this.byAccount
+    pub balances(&this) &Map<AccountId, Totals> => &this.balances
 
     // Posts an entry, all or nothing.
     pub post(&mut this, entry Entry) Res<none, PostFault> {
         for line in entry.lines() {
             if !this.names.contains(&line.account) { return Err(.UnknownAccount(id: line.account)) }
         }
-        mut next := this.byAccount.copy                   // work on a copy: a fault halfway changes nothing
+        mut next := this.balances.copy                   // work on a copy: a fault halfway changes nothing
         for line in entry.lines() {
-            totals := next.getMut(&line.account).None{ panic("every account was checked above") }   // `unreachable()` takes no message
+            totals := next.getMut(&line.account).None{ unreachable("every account was checked above") }
             if !totals.add(line.amount) { return Err(.Overflow(account: line.account)) }
         }
-        this.byAccount = next
-        this.history.push(entry)
+        this.balances = next
+        this.entries.push(entry)
         Ok
     }
 }

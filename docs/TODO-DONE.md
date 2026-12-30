@@ -264,6 +264,9 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Design
 
+- 2026-12-30 Six questions from updating the samples answered (O180): test files a layer above their package, a field and a
+  method may share a name (`FieldNotMethod`), `str` and `&str` compare and `assertEq<L, R = L>`, defaulted type parameters
+  before literal defaults, `where This: Sized` implied for excluded methods, `unreachable` with a message, `UseMapForm`. This commit.
 - 2026-12-30 Design questions answered (O179): captured `AutoCopy` values are borrowed unless `move`; `t.0.1` splits;
   `char.(65)` stays `LossyCast` and there is no cast between `char` and a float (`NoCast`); the arms of an unused `match`
   still agree; `&T` compares by its pointee. This commit.

@@ -73,9 +73,9 @@ Implicit traits (5.14) are `#[implicit]` in the prelude: **`Clone` `Debug` `Hash
 | `here() Location` | the call site inside a `#[track]` function (5.34) | D (O86) |
 | `embedStr(path) &'static str`, `embedBytes(path) [&'static]u8` | compile-time file embedding (PROJECT.md 5) | D (O96) |
 | `panic(msg impl Display) never` | abort with a message | D (decided, O49) |
-| `unreachable() never` | `panic("unreachable")` | D |
+| `unreachable(message impl Display = ..) never` | `panic`, with the message or "entered unreachable code" (O180) | D |
 | `todo() never`, `todo(msg impl Display) never` | marks unfinished code (Rust's `todo!`): in a **debug** build it panics with `not yet implemented` (and the message) when reached; in a **release** build any `todo` call that is still in the program is the compile fault `TodoInRelease`, so unfinished code cannot ship. Like `never`, it type-checks anywhere | D (decided) |
-| `assert(cond bool)`, `assertEq(a, b)`, `assertNe(a, b)` | **test files only** (using them elsewhere is `TestItemInNormalCode`, O34); `assertEq` needs `PartialEq + Debug` | D (decided) |
+| `assert(cond bool)`, `assertEq(a, b)`, `assertNe(a, b)` | **test files only** (using them elsewhere is `TestItemInNormalCode`, O34); `assertEq` and `assertNe` are `<L: PartialEq<R> + Debug, R: Debug = L>` (O180) | D (decided) |
 | `debugAssert(cond bool)`, `debugAssertEq(a, b)`, `debugAssertNe(a, b)` | allowed everywhere, checked in debug builds only, no-ops in release | D (decided) |
 | `print(value impl Display)`, `println(value impl Display = "")` | stdout; a `str`, `&str` or any `Display` value (no `&` needed for an owned string); `println()` alone writes a newline | D |
 | `new(v T) *T` | puts a value on the heap (`alloc` level, 5.32); `*T` is the owned heap pointer (there is no `Box`). Not a keyword; arrays are built with the array cast (`[dyn]T.[..]`, 2.4) | G (O120) |
@@ -96,7 +96,7 @@ Only what the miniLang and comptime projects use today; every container follows 
 **`?T`:** `map`, `unwrapOr`, `isSome`, `isNone`, `take(&mut this) ?T` (leaves `None` behind), `okOr(err E) Res<T, E>`; unwrapping uses variant access (5.8), `is` (5.6) and `.else{}`, never `if let`.
 **`Res<T, E>`:** `map`, `mapErr` (spelled `->Err{..}`, 5.8), `isOk`, `isErr`, postfix `?` (5.9).
 
-**`str` / `&str`:** `len()` (bytes), `chars() impl Iterator<Item = char>`, `str.fromChars(chars [&]char) str`, `str.fromUtf8(bytes [&]u8) ?&str` (checks, does not copy), `bytes()`, `contains`, `startsWith`, `split`, `trim`, `copy` (owned, O45), `[a..b]` slice, `==` against `&str`.
+**`str` / `&str`:** compare with each other in both directions (`str: PartialEq<&str>` and back, O180); `len()` (bytes), `chars() impl Iterator<Item = char>`, `str.fromChars(chars [&]char) str`, `str.fromUtf8(bytes [&]u8) ?&str` (checks, does not copy), `bytes()`, `contains`, `startsWith`, `split`, `trim`, `copy` (owned, O45), `[a..b]` slice, `==` against `&str`.
 `f64.NAN`/`INF`/`NEG_INF`/`EPSILON`, `int.MAX`/`MIN`, `a.totalCmp(b)`, `f64.total(x) Total<f64>` (5.33). `f64.parse(text &str) Res<f64, ParseError>` and the same for every number type (`T.parse`). `char` methods: `isDigit`, `isAlpha`, `toUpper`, `toLower`.
 **Numbers:** `min`, `max`, `abs`, `pow`, `root(n)`, `sqrt`, `floor`, `ceil` on floats; `abs`, `min`, `max`, `pow`, `root(n)` on integers (there is no root operator, O123); `.copy` is a no-op bit copy. `abs(this)` is on the signed integers and the floats only; `unsignedAbs(this)`, on the signed integers, gives the unsigned type and so never overflows; `min(this, other)` and `max(this, other)` of floats give the one that is not `NaN`. The traits `MaxValue` and `MinValue` are in the prelude, so `u8.MAX` needs no import.
 **Overflow** (`std.num`, O171): `enum Overflowing<T>(Ok(T), Overflow(T), Underflow(T))` with `ok(this) ?T`; the traits `OverflowingAdd`, `CheckedAdd`, `WrappingAdd`, `SaturatingAdd`, and the same for `Sub` and `Mul`. The `Overflowing` one provides the other three. The traits are in the prelude, so `a.checkedAdd(b)` needs no import; the enum is imported where it is named.
