@@ -1,130 +1,156 @@
 # Review
 
-The code review of 23 December (at `4816baa`: per-crate findings, architecture, and the answers to the design questions)
-has been worked through by the implementation session. It is removed from this file and remains in git history
-(commit `5d77351`). What is still open from it is in `docs/TODO.md`: `PositionalStructPattern`, AR8 (side tables), AR9 (gol in the sol
-parser), and the removal of `Data{..}` and `union`.
+Earlier code reviews have been worked through by the implementation session. They are removed from this file and remain in git history:
+- code review 1 (23 December, commit `5d77351`);
+- code review 2 (24 December, commit `a85b5f2`). How each of its findings was closed is in `docs/TODO-DONE.md` under "Code review 2". M4 was kept on purpose.
 
-## Code review 2 (24 December, `da8904f..88aaf73`)
+## Code review 3 (30 December, `88aaf73..2e685b2`)
 
-**Scope.** This covers 40 commits since the workflow review. They add six crates: `thir`, `typeck`, `mir`, `builder`, `layout` and
-`interpreter` (about 8,300 lines plus 4,200 lines of compiler tests). They also give every type node its own span (`c9c9ae3`), which
-fixes W4 of the workflow review, and they change the driver and the tester to run `main`. Every source file of the new crates was read.
-Findings marked *confirmed* were reproduced by printing the THIR, MIR or run output for a small input in a scratch copy of the repo.
+**Scope.** This covers 239 commits from 24 to 30 December, about 51,000 lines added:
+- typeck grew by about 15,000 lines: generics, traits, enums, trait objects, const evaluation, templates, casts, loops, slices and tuples;
+- four new crates: `borrowck` (2,200 lines), `mono` (2,100), `llvm` (3,000) and the command `sol` (1,700);
+- the fault model with places, notes and fixes, and `explain`.
 
-**Gate.** `cargo test --workspace` passes (compiler 357 tests, the rest unchanged), clippy has no warnings, and `cargo fmt --check` is
-clean.
+Five reviewers each read one area and ran their findings on small sol programs, through the interpreter or the built executable, in a scratch copy of the repo. Findings marked *confirmed* were run that way.
 
-**Overall.** This is good work for one afternoon. Each new stage is small and has a printer, and its tests use hand-written expectations,
-as AGENTS.md asks. The error type absorbs follow-on faults, so one mismatch gives one fault.
+**Gate.**
+- With `--features compiler/llvm,sol/llvm`, every test passes (compiler 1,085, parser 516, the rest unchanged or small).
+- Clippy has no warnings, and fmt is clean.
+- On the first run one compiler test failed. It passed on the re-run, while other builds were loading the machine at the time. Probably a timing-dependent test among those that run executables; worth finding.
+- The compiler tests take about 7.5 minutes, which is now the slowest part of the routine (see B6, N3 and Y6 for why).
 
-The interpreter never panics the host: every memory access is bounds-checked and becomes a `RunError`. A sol program cannot make the host
-read or write outside the interpreter's own memory.
+**Overall.** A large amount of solid work.
+- **Moves and drops:** drop elaboration with flags, drops during a panic, and drop glue. Every drop-order and unwinding probe gave the right output, with nothing dropped twice and nothing leaked.
+- **The LLVM backend is careful:**
+  - every check comes before an operation that LLVM treats as undefined;
+  - there are no `nsw`/`nuw` flags;
+  - shifts are masked;
+  - `noalias`/`readonly` go only where the borrow rules guarantee them.
+- **No compiler panics:** about 40 hostile inputs to typeck caused none.
 
-Layout is correct on both pointer widths. It gets alignment, zero-sized types, cycles through pointers and size overflow right.
+The weak spot is **soundness at two levels**, where safe programs compile and then use freed memory:
+- **typeck:** the bounds of an impl are never checked where the impl is used;
+- **borrowck:** a copy of a `&mut` gets no loan of its own.
 
-The weak points are:
-- the order in which an assignment is evaluated;
-- inference that cannot hold structure, which blocks generics;
-- the MIR has none of the drop and scope data the plan asks for "from the first version";
-- some problems surface only when the program runs, not as compile faults.
+Both are the kind of hole that features keep building on, so they come first.
 
-### Bugs (fix now)
+### Unsound: safe code that compiles and fails at run time (fix first)
 
-| id | where | what | input |
+| id | where | what | confirmed input |
 |---|---|---|---|
-| M1 | `builder/src/body.rs`, `effect` (`Assign`, `AssignOperator`) | *Confirmed.* The two assignments evaluate in different orders. `=` evaluates the place, then the value. `op=` evaluates the value first, but reads it only after `place_of(left)` has run, so a call in the place can change it. The snapshot that `operands()` takes against this hazard is not used here. | With `bump(r &mut int) &mut int { *r += 1 \n r }` and `mut y := 1`, `*bump(&mut y) += y` gives 4 where right-to-left gives 3, and `*bump(&mut y) = y` stores 2. Both read `y` while `&mut y` is live. |
-| Y1 | `typeck/src/body/cast.rs:25` | *Confirmed.* `This.(x)` lowers `This` from `self.this.r#type` instead of the receiver. In a `&this` method, `This` becomes `&Receiver`. In an associated function there is no `this`, so `This` is missing. | `i64::from8(x i8) i64 => This.(x)` and `i64::plus(&this, x i8) i64 => *this + This.(x)` each give `NotYetSupported`. |
-| Y2 | `typeck/src/body.rs`, `same_operands` | *Confirmed.* A `never` operand is not accepted as any type, although `coerce` accepts it. | `x := 1 + { return 2 }` gives `MismatchedOperands`. `-{ return }` gives an operator `NotYetSupported`. |
-| I4 | `interpreter/src/machine.rs`, `host_call`; `typeck/src/body/cast.rs`, `text_cast_result` | Every `RawPointer` is passed to the host as a byte pointer. The typeck cast accepts `Ptr<T>.(text)` for any `T`. | `write` declared with `b Ptr<i64>` and called with `Ptr<i64>.("hi")` prints "hi" instead of being rejected. |
+| Y1 | `typeck/src/traits.rs:459` (`applies`), used by `satisfies` :404, `has_written_impl`, `trait_methods`, `impl_method`, `normalize` | Whether an impl applies is decided by matching its receiver type only. The bounds of its `::where` block are never checked. | `Holder<T>::where T: Named { impl Shown .. }`, then `g<T: Shown>(x T)` called with `Holder(a: Plain(..))`, where `Plain` is not `Named`. No fault; the run stops with `NoBody(Named::id)`. The same happens through `&dyn Shown`. |
+| Y2 | as Y1, with `AutoCopy` | `Wrap<T>::where T: AutoCopy { impl AutoCopy {} }` makes `Wrap<[dyn]int>` copy bit for bit. | `w := Wrap(v: xs)`, then `a := w` and `b := w`, then push on `a` and read from `b`: `UseAfterFree`. |
+| Y3 | `typeck/src/traits.rs:852` (`same_signature`) | An impl method may require more bounds on its own type parameters than the trait does. | `trait Use { use<U: Area>(..) }` with an impl `use<U: Area + Other>`, called through `T: Use` with a type that is only `Area`: `NoBody`. |
+| B1 | `borrowck/src/borrows.rs:267` (`lent`) | Copying a `&mut` counts as a reborrow only when the place is a bare local. A `&mut` copied out of a field (`h.r`) gets no loan of its own, so two copies can live at once. | `a := h.r`, `b := h.r`, `first := &a[0]`, `*b = [dyn]int.[7]`, `println(*first)`: `UseAfterFree`. |
+| B2 | `borrowck/src/borrows.rs:984` (`arguments`) | A `&mut` local passed as an argument is checked but gets no loan, so passing the same one twice is not a conflict. | `both(r, r)` with `both(a &mut [dyn]int, b &mut [dyn]int)` that keeps `&a[0]` and then assigns `*b`: `UseAfterFree`. |
+| B3 | `borrowck/src/borrows.rs:1160` (`access`) | What a `&mut` parameter points to is not a local, so it never counts as live. Loans stored behind it are not checked inside the body. | `fill(dst &mut [dyn]&'a int, src &'a mut [dyn]int) { dst.push(&src[0])\n *src = [dyn]int.[9] }`: `UseAfterFree` in the caller. |
 
-### Before the next slice
+All six have one shape. Y1–Y3 come from the impl lookup being written six times, none of which checks bounds. A single helper, indexed and checking bounds, fixes them together and also Y6 (see Y7). B1–B3 share the root that a copied `&mut` and loans behind a `&mut` parameter get no loan or liveness of their own. Each needs a test of its own.
 
-The plan says that retrofitting these touches every pass.
-- **M2 (confirmed). Values are written straight into the destination of an assignment.**
-  - `p = next(&p)` lowers to `_2 = &_1; _1 = next(_2)`: the call's destination is a place that one of its own arguments borrows.
-  - `x = if c { x + 1 } else { 0 }` writes `x` inside the branches.
-  - GRAMMAR 5.30 rule 4 ("drops the old value of a after b is evaluated") has no single point where it can happen.
-  - The usual approach is to evaluate the right side into a temporary, then move it. That also fixes M1.
-- **M3. The MIR has no `StorageLive`/`StorageDead`, no scopes, no cleanup blocks, and no span on a `Local`.**
-  - Every edge is `Unwind::Continue`.
-  - `for { x := 1 }` assigns an immutable `_1` on every iteration. `_0` and the temporaries of an `if` value are immutable but assigned on several paths. A mutability or initialisation check will misfire on both.
-  - Inlined defaults bring the callee's parameter names and spans, from another file, into the caller.
-  - Pipeline plan item 7 asks for unwind edges and drops from the first version.
-- **Y3. An inference variable cannot contain variables, and `Type::Named(DefId)` has no slot for type arguments.**
-  - `&x`, `*x`, `x.f`, `x.m()` and `len()` all force an undecided literal to `int` or `f64` on the spot. So `x := 5\n r := &x\n y u8 := x` is a fault, against GRAMMAR 5.24.
-  - Generics (`None`, `Vec.new()`) and enum payloads need structural variables. Both the type model and `unify` have to change first.
-- **Y4. The cache of other crates' signatures and aliases depends on the order of the questions.**
-  - When a foreign signature is lowered first, its faults are dropped and `Done(ERROR)` stays cached. Naming that alias later gives the error type with no fault.
-  - When this crate asks first, the fault carries a span in the other crate.
-  - Today only `std` is foreign, and no test uses two user crates. A multi-crate test helper is missing.
-- **M5. A body the builder cannot lower is dropped silently.**
-  - `Stop::Unsupported` reports no fault, and the run later fails with `NoBody`.
-  - Causes include:
-    - a struct literal or omitted default from another crate;
-    - string-literal patterns;
-    - bindings inside `|`;
-    - `return` in a default.
-  - They are listed in TODO, but each should be a `NotYetSupported` fault at compile time.
-- **I6. How `main` is found and run.**
-  - `run_main` takes any value named `main`, whether or not it is `pub`. A `main` with parameters, or one returning a struct, compiles cleanly and then fails at run time. GRAMMAR asks for `pub main()` or `main() Res<none, E>`, so these should be compile faults.
-  - If any crate lacks MIR, `run_main` returns `None`, and the tester says nothing.
-  - The `Option` on `thir`, `mir` and `layouts` in `CrateData` is always `Some`.
-- **I7. An unknown `extern "C"` symbol, or one with a signature different from the host's, is found only when the call runs.**
-  - It is reported as `UnknownSymbol`, or as a plain `NotSupported`.
-  - A declaration that is never called is never reported.
-  - The plan says it "is a fault, not a crash". It should be checked when the crate is loaded.
-- **I1. The interpreter has no step limit.** `MAX_DEPTH` stops recursion, but `pub main() { for { } }` hangs `cargo run`. A test with a bad loop would hang CI. The plan has fuel in slice 4, but `main` already runs today.
+### Miscompile and other bugs
+
+- **G1, a C ABI miscompile (confirmed by running).** `llvm/src/function.rs:724` and `lib.rs:419`.
+  - Arguments of `extern "C"` calls of 8 or 16 bits get no `signext`/`zeroext` attribute. This affects `i8`, `u8`, `i16`, `u16`, `bool`, `CChar`, `CShort` and their unsigned forms.
+  - A C function compiled by clang -O2, `int widen(signed char c) { return c; }`, returns 255 for `-1i8` (gcc's callee happens to widen again).
+  - No test calls C with an argument smaller than a word.
+- **G2 (confirmed on the executable).** `llvm/src/operator.rs:303`.
+  - In the backend, an integer `**` zero-extends the exponent, so `1 ** id(-1)` prints 1 and exits 0. GRAMMAR 5.15 and O157 say a negative exponent always panics.
+  - The interpreter stops with `NotSupported`, and `differential::same` silently skips runs that end that way, so the two backends disagree and no test sees it.
+  - The MIR builder's check for `**` has no test of the sign either (`builder/src/operator.rs:78`).
+- **G3.** Float `**` runs in the interpreter (`powf`) but fails `sol build` ("cannot compile this operator on floats yet"). The message names the `.o` path first, which reads as if the file were the problem.
+- **N1 (confirmed).** `mono/src/drops.rs:330-345`. In `drop_parts`, the `Distinct` arm calls `glue_of(inner)` directly and skips the `FixedArray` handling of `drop_value`. A `distinct []int` with its own `Drop` runs that drop and then fails with `NotSupported("dereferencing a slice")`.
+- **L1 (confirmed).** `layout/src/program.rs:83-107`. A generic instance that is too large gets no `TypeTooLarge`, because only `InfiniteSize` is reported for instances. `struct Big<T>(a [1152921504606846976]T)` with `Big<u64>` compiles, then fails at run time with "a type without a layout". On the 32-bit target ordinary sizes hit this.
+- **Y4 (confirmed).** `typeck/src/traits.rs:581`. `overlaps` does not treat `[N]T` the way `matches` does. `<const N uint> [N]int::impl Count` and `[3]int::impl Count` are both accepted, and `[1, 2, 3].count()` takes whichever comes first.
+- **Y5 (confirmed).** `typeck/src/body/generics.rs:83`. An associated type of an impl on a generic type (`H<U>::impl Get { type Item := int }`) is not resolved when it is called through `g<T: Get>(x &T) T.Item`. That gives the false fault "expected `int`, found `T.Item`". It should be normalized once the type is decided.
+- **B4 (confirmed, false positive).** `borrowck/src/borrows.rs:430`. Every `Drop` terminator makes the dropped local live. A struct without a `Drop` of its own, but with a field that needs dropping (`Both&(r &mut int, v [dyn]int)`), keeps its references borrowed until the end of scope. `*s.r = 5` followed by `println(y)` gives `BorrowConflict`. Only a type with its own `Drop`, or a generic one, should keep its borrows alive until the drop.
+- **S1 (safety, confirmed in a scratch home folder).** `sol/src/clean.rs:11`.
+  - `clean` walks up through every parent folder to any file named `Sol.toml`, even one that is not TOML, and deletes the `target/` next to it without saying so.
+  - With a junk `~/Sol.toml`, `sol clean` in `~/work/deep` removed `~/target`.
+  - It should check that the file parses with an `[info]` table, and print what it removed.
+- **F1 (confirmed).** `faults/src/render.rs:150`. A fault at the end of a file that ends with a newline (the most common parse error) shows no caret and loses its main message: `str::lines()` drops the empty last line.
+
+### Design, before it grows
+
+- **Compile time grows faster than the program.**
+  - **B6:** borrowck on one body of 3,200 lines takes 23 s, growing roughly as the cube of the size, because `live_before` builds vectors per visit, `Holds` is cloned per edge, and `access` scans every loan.
+  - **Y6:** every trait query collects and sorts all impls of all crates. Nested `const for` loops of 60×60 take 28 s, and nothing caps the total of nested unrolls.
+  - **N3:**
+    - template instances are found in rounds, and each round types the missing instances again and rebuilds the MIR of every crate, `std` included;
+    - a runaway template takes 128 rounds (14.5 s for one test);
+    - const evaluation monomorphizes the whole program once per constant.
+  - **N4:** `needs_drop` and `drop_method` are not cached.
+  - Together these explain most of the 7.5 minutes of tests.
+- **N3, `std` tied to one program.** Rebuilding `std`'s THIR and MIR with one program's instances ties `std`'s `CrateData` to that program, which rules out caching `std` across builds.
+- **N2, impl choice ignores trait arguments.** `mono/src/lib.rs:644-713` takes the first impl whose receiver matches, and `thir::Implementation` does not record the trait's type arguments. As soon as `impl Add<int>` next to `impl Add` is allowed (GRAMMAR 5.15), source order decides which body runs. The priority order of GRAMMAR 5.26 (named, provided, implicit, blanket) is not applied either.
+- **G5, target not checked.** Only the pointer width is checked. An x86_64 macOS or Windows host would get Linux assumptions (`write(1, ..)`, LP64 `CLong`) without a word. Refuse anything that is not x86_64 SysV until other targets are built.
+- **I1, interpreter heap.**
+  - Freed memory is never reused: the 64 MiB cap counts every allocation of the run, and `realloc` always moves.
+  - A loop that allocates and frees 1 MB 100 times runs out after about 64 rounds, at run time and in const code. When `malloc` runs out it silently returns null, and the run then stops with `OutOfBounds`.
+  - Reuse freed ranges, keeping a set of freed addresses to still catch use after free, or report "heap exhausted" as its own error.
+- **Y7, crate size.** Five typeck files are over 800 lines: `body.rs` 1,172, `traits.rs` 943, `items.rs` 930, `body/constant.rs` 885, `body/call.rs` 825.
+- **Y8, fault cascades.**
+  - An impl missing a method gives `MissingTraitMethod` and also "has no `peri`" at every call.
+  - An unknown impl receiver is reported twice, plus once per call.
+  - A misspelled bound gives an undefined name and a `NotYetSupported`.
+  - `int::impl Clone {}` gives both `OrphanMethod` and `OverlappingImpl`, and a test pins both.
+- **D1, half-typed `std` bodies.** `std`'s `NotYetSupported` faults are hidden (`compiler/src/lib.rs:574`), so a program can monomorphize a `std` function whose typing never finished. Mark such bodies as unusable, or report the fault at the user's call.
+- **D2, `#[lang]`.** A duplicate or misspelled `#[lang(kind)]` gives no fault: the first one wins, or the item is simply missing.
+- **B7, `*dyn`.** `holds_reference` is `false` for `Type::Dyn`. Once `*dyn` is built, an object that holds a view's reference would lose its loans. The rule should be: it may hold a reference unless bounded by `'static`.
+- **G4, `CC`.** `CC` with arguments (`ccache cc`, `gcc -m64`) fails with `LinkerNotRun`. PROJECT 2 only says "what `CC` names", so this is a decision. `LinkFailed` drops the exit status. The test helpers have their own copy of the link command, so most tests never run `executable::link`.
 
 ### Smaller
 
-- **I2.** A reference into a returned frame is rejected only if it points past the end of memory. Once a later call has grown the stack, it reads that call's locals. This is known and waits for borrowck, but until then the result is a wrong value, not a fault.
-- **I3.** The stack starts at address 0, so the first local is at address 0. That clashes with a future `Ptr.null()` and the null niche of `?Fn`. Reserve the low addresses.
-- **I5.** `write` trusts its length. Literals are stored back to back, so `write(1, Ptr<u8>.(a), 5)` with `a := "ab"` prints the next literal as well. This is safe for the host, but the test suite does not cover it.
-- **L1.** Layout gives any `&distinct []T` two words, but the interpreter treats only `[]u8` as a slice owner. Both should use one predicate.
-- **M4.** `MIN / -1` uses `AssertKind::Overflow`, the same kind as the debug-only `+ - *` checks. A release profile that strips overflow checks would drop it, although GRAMMAR 5.15 says it always panics. It needs its own kind.
-- **M7.**
-  - The MIR printer prints a bare item name (`'get`, `bump(..)`), so two methods called `get` look the same.
-  - Aggregates print positionally (`Counter(0int)`), which is not sol syntax: O117 requires `Type(field: ..)`.
-- **Y6.** `dereferenced` peels every reference, so `f(a &&int) int => a + 1` is accepted. GRAMMAR 5.15 (O47) allows only `&` of the primitive.
-- **Driver.** `compile_crate` runs the builder and layout even when typeck reported faults. This works today because the error type is absorbed, but it is one more path for a panic later. Consider stopping a crate after a type fault.
+- **S2.** `_` is accepted as a crate name (`sol/src/manifest.rs:157`). GRAMMAR 1 makes `_` alone a discard, not an identifier.
+- **S3.** `init` and `new` write through a dangling symlink (`new.rs:96` uses `exists()`, then `fs::write`). `OpenOptions::create_new` refuses this and closes the race.
+- **S5.** `run --interpret --release` silently ignores `--release`, while extra arguments in the same situation are refused.
+- **S6.** Fault paths are absolute, although `project.rs:15` says the folder is kept relative so that output stays short.
+- **F2.** Carets drift under wide characters (East Asian, emoji). A span over a tab gets one `^`.
+- **F3.** A span over many lines prints every line, with no cap.
+- **G6.** The backend declares `write`, `memcmp` and `abort` itself, so a program that declares one of them with other valid C types gets "declared with two signatures".
+- **L2.** An enum with values gets a tag sized by its variant count, which holds the variant's index (`layout/src/lib.rs:250`). GRAMMAR 5.21/5.31 say the value is the tag. This is tracked in TODO, but until it is built it should be a `NotYetSupported` rather than a silently different layout.
+- **I2.** Const fuel counts MIR blocks, not steps (GRAMMAR 5.29), so the limit moves when the builder or the drop glue changes shape.
 
 ### Tests missing
 
 - **Typeck:**
-  - `MissingLangItem`;
-  - `This` in a cast;
-  - a `never` operand;
-  - `Ptr<T>` with `T` other than `u8` (rejected);
-  - two user crates.
-- **MIR:**
-  - labelled `break 'outer v` and `continue 'outer`;
-  - a value loop assigned to a local;
-  - `x /= y` and `x <<= 9u8`;
-  - a default that reads earlier parameters (shown in a printout);
-  - a guard that writes the scrutinee;
-  - assignment order (M1);
-  - each cause of an unlowered body, not just one.
-- **Layout:**
-  - a cycle through a tuple;
-  - `[0]A`;
-  - zero-sized fields between others;
-  - the C types through layout.
-- **Interpreter:**
-  - `write` with a length past its buffer;
-  - a stopped endless loop, once fuel exists.
+  - the bounds of a `::where` impl at the place of use, through a bound, through `dyn` and through `AutoCopy` (Y1, Y2);
+  - method bounds in `same_signature` (Y3);
+  - overlap of `[N]T` impls (Y4);
+  - an associated type of a generic impl used through a generic function (Y5).
+- **Borrowck:**
+  - a `&mut` copied out of a field (B1);
+  - the same `&mut` passed twice (B2);
+  - a conflict behind a `&mut` parameter (B3);
+  - drop glue only against an own `Drop` (B4);
+  - `&literal` temporaries (B5);
+  - one large body as a time guard (B6).
+  - `borrows.rs` has 208 lines of tests in all, mostly about locals.
+- **LLVM:**
+  - C calls with 8- and 16-bit arguments, `bool`, `f32`, `i128`, and small return types (G1);
+  - a negative exponent (G2);
+  - float `**` (G3);
+  - `same()` comparing runs that the interpreter stops early, instead of skipping them.
+- **Mono, layout, interpreter:**
+  - a `distinct []T` with its own `Drop` (N1);
+  - a too-large generic instance (L1);
+  - running out of heap, and reuse after `free` (I1);
+  - const evaluation on the 32-bit target.
+- **Command and renderer:**
+  - `clean` with a stray or broken `Sol.toml`, and `clean --project`;
+  - a fault at the end of a file, a tab, and a wide character (F1, F2).
+- **AGENTS.md:** several tests in `crates/sol/tests/` compare message text: `manifest.rs:21`, `:38`, `:59` and `:103`, `run.rs`, and `cli.rs:18`. Check the `[Name]` of the fault instead, or test `ManifestFaultTag` inside the crate.
 
 ### For the design session (`docs/TODO.md`, "Design questions")
 
-- The order of evaluation of `place op= value` and `place = value` when the place contains a call (M1). GRAMMAR 4.2 allows such places but sets no order.
-- Whether `MIN % -1` panics. The builder checks it, but GRAMMAR 5.15 names only `MIN / -1`.
-- What `return` inside a parameter default means (M6). It also needs deciding whether a default may read `this` (Y7): GRAMMAR 5.38 says "parameters declared before it".
+- **B5.** `r := &0` and then `println(*r)` is `BorrowOutlivesValue`, because the temporary drops at the end of its statement (GRAMMAR 5.16(2)). That is what the spec says, but Rust users will run into it at once. Decide whether constants are promoted or temporaries are extended.
+- Whether an integer `**` with a negative exponent is checked in both backends at run time, or partly at compile time for constants (G2). GRAMMAR says it panics, but neither backend does that today.
+- **S4.** Whether `CC` may hold arguments.
 
-### testMol
+### Workflow
 
-- `testMol/sol/src/report/test_report.sol:8` starts a statement with `.Some(..)`. Under GRAMMAR 1.2 (O22) that line continues the line before it, so the compiler is right to report `report` as undefined in its own initialiser. The sample, not the compiler, is wrong.
-- The fault for this case could say so, instead of the generic "not defined here".
-- The other faults in `faults.log` (about 3,000 lines in `sol` and 1,900 in `tally`) are almost all `NotYetSupported` from typeck, or names that the `std` stub lacks (`env`, `Dir`, `IoFault`). These are expected at this stage.
+- 239 commits in six days, 80 of them on 26 December. That is a pace no human review can keep up with.
+- The soundness holes above were all found by short adversarial probes, not by the test suite. Consider adding a habit: after each borrowck or typeck feature, one test that tries to break it (two `&mut` copies, a bound that is not met), next to the test that shows it works.
+- A few commit messages break AGENTS.md: `.` (2e685b2, which changes the LLVM tests and `std`), `updated main`, and `commented out most mail.sol`.
 
 ## Workflow review (implementation session, 23 and 24 December)
 
