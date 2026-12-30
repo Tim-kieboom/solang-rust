@@ -407,15 +407,48 @@ The steps of v0 are built ([TODO-DONE.md](TODO-DONE.md)). What the command does 
 - [ ] `testSolang/sol` (the calc sample) compiles and its tests pass
 - [ ] `testSolang/tally` compiles without sections 10 to 12 (or with them, if they are accepted by then)
 
+Where they stand (tester run of 2026-12-30): the calc sample stops at 53 faults, tally at 126.
+
+- **The calc sample, for its owner:** about half is the sample behind the grammar: `NotAView` and `MissingViewMarker` (18, a `&`
+  missing or too many), the `Display` impls (10, O158: `fmt` and its `Res<none, FmtError>`), `str` where `&str` is meant (4), and
+  the `tokens` shadowing (see "The samples").
+- **The calc sample, for the compiler:** closures, generators, `limit` types, format specs other than `?`, `.map` on an iterator,
+  `env.args`, `Debug` of `&Token` and `Display` of `&f64`, `for .. in` over items.
+- **tally, for the design session:** contracts, `invariant` and `law` (GRAMMAR 10), and `Dir`, `IoFault`, `Gen`, `Arbitrary`
+  (GRAMMAR 11, 12): 16 faults that wait on "Parked" below. `AccountId` is private to its tests (13): the sample or the rule of
+  what a test file sees.
+- **tally, for the compiler:** calls of functions that are not `const` in `const` code (19), closures, byte strings, `Ordering`,
+  `Map.keys` and `values`, `sort`, `clone`, `toLeBytes`, `StringBuilder.build`.
+
 ## After v0: the compiler in sol
 
-The compiler is to be written again in sol, so it has to run on Windows too.
+The compiler is to be written again in sol, so it has to run on Windows too. The order: the decisions first, then the samples,
+then the language and `std` the compiler's own code needs, then the backend and Windows, then the rewrite.
 
+**Decisions (design session), before what they block:**
+- [ ] Contracts (GRAMMAR 10) and strictness levels (12), see "Parked": unblocks tally. Leaning: out of v0.
+- [ ] Capabilities (GRAMMAR 11), then the APIs of `std.fs`, `std.env` and `std.process` (docs/PRELUDE.md 8): the compiler reads
+  its sources, its arguments, and gives an exit status.
+- [ ] How the compiler in sol reaches LLVM: LLVM IR written as text and handed to `clang` (needs only starting a process), or
+  the LLVM C API through `extern "C"` (hundreds of declarations, and the real FFI of the pipeline plan). Leaning: text first.
+- [ ] The bootstrap rule: the compiler in sol uses only what the compiler in Rust builds, and that set is frozen while both live.
+- [ ] The design questions below ("Design questions found while implementing").
+
+**The language and `std` (implementation), each with what first needs it:**
+- [ ] Closures and captures, iterators and their adapters (`map`, `filter`, `collect`, ..), `for .. in` over any `IntoIterator`:
+  the largest piece (see "Later").
+- [ ] Owned text: `StringBuilder`, `toString`, f-strings, which need a heap `str`.
+- [ ] `Map` as a hash map with `K: Hash + Eq` (O49), and a set; `Hash` and `Eq` of `str` and `[dyn]T`.
+- [ ] `std.fs`, `std.env` and `std.process`, as decided above.
+- [ ] Interior mutability (`Cell`, `RefCell`), for interners and caches (and the `noalias` item of slice 5).
+- [ ] `sol test` (PROJECT.md 7), so that the compiler in sol has its tests.
+
+**The backend:**
+- [ ] What slice 5 left: a float cast to an integer, a dereference of a slice and a reference to one.
 - [ ] A Windows target for the LLVM backend: an operating system in `Target` (the sizes of `CLong`, `CWChar` and `CChar`),
   `write` of the Windows C runtime (32-bit lengths) for panic messages and `std`, linking (MinGW, which also cross-compiles
   from Linux), and the Unix-only exit status in the tests.
-- [ ] What a compiler needs from `std` and the FFI: reading and writing files (Capabilities below is decided first) and calls
-  of LLVM through its C interface.
+- [ ] Whichever way to LLVM is decided above: starting `clang` from `std.process`, or the C API's declarations and the real FFI.
 
 ## Parked, and until when
 
