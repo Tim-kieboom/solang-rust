@@ -29,6 +29,24 @@ where
         let (Some(start), Some(end)) = (start, end) else {
             return self.not_yet("a range without both ends", span);
         };
+        let start = self.expression(start);
+        let end = self.expression(end);
+        self.between(start, end, kind, span)
+    }
+
+    /// An integer where the items are asked for counts from zero up to it (GRAMMAR 5.7).
+    fn counted_up(&mut self, end: Typed, span: Span) -> Typed {
+        let zero = self.literal(&Literal::Int(0), span);
+        self.between(zero, end, RangeKind::Exclusive, span)
+    }
+
+    fn between(
+        &mut self,
+        (start, of): Typed,
+        (end, other): Typed,
+        kind: RangeKind,
+        span: Span,
+    ) -> Typed {
         let language = &self.checker.language;
         let def = match kind {
             RangeKind::Exclusive => language.range,
@@ -39,8 +57,6 @@ where
             return self.not_yet("a range", span);
         };
 
-        let (start, of) = self.expression(start);
-        let (end, other) = self.expression(end);
         let at = self.body.expression(end).span;
         self.coerce(other, of, Asker::Nothing, at);
         let parameters = self.type_variables(fields.generics.len());
@@ -82,11 +98,21 @@ where
         if self.undecided_range(variable).is_some() {
             return (value, variable);
         }
+        if matches!(self.inference.view(variable), View::Integer) {
+            let at = self.body.expression(value).span;
+            return self.counted_up((value, variable), at);
+        }
         let r#type = self.inference.decide(variable, &mut self.checker.thir);
         if r#type == TypeId::ERROR {
             return (value, variable);
         }
         let at = self.body.expression(value).span;
+        if matches!(
+            self.checker.thir.types().get(r#type),
+            Type::Primitive(primitive) if crate::infer::is_integer(*primitive)
+        ) {
+            return self.counted_up((value, variable), at);
+        }
         if let Some(((slice, found), mutable)) = self.as_slice(value, variable) {
             return self.slice_iterator((slice, found), mutable, at);
         }

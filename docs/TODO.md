@@ -471,6 +471,9 @@ One commit per step, each test-first and ending with a program that runs or is r
   Built on `[dyn]T`, with `sort` (`T: Ord`, which the integers and `char` now implement). Not built: the same on a
   slice or an array (see the design question below).
 - [ ] **7. Generators:** `[dyn]T.[for x in xs => ..]`, a closure of kind `Generator`.
+  Built for `[dyn]T` and `[]T`, with `for i, x`, the short form `[for xs]` and an integer as the source (also in a
+  `for` loop). Not built: an array cast a type declares itself, which needs `impl IntoIterator<T>` in typeck, and
+  reading a `[]T` (`len`, index, loop).
 
 Not in these steps: async closures, `weak` (gol), a closure as `dyn Fn` or as `extern "C" Fn`, a closure returned as
 `impl Fn` (needs `impl Trait` as a return type).

@@ -243,6 +243,17 @@ where
         span: Span,
     ) -> Typed {
         let typed = self.expression(value);
+        self.fixed_from(target, element, (value, typed), span)
+    }
+
+    /// [`Self::fixed_array`] of a list that is typed already, which is written as `value`.
+    pub(super) fn fixed_from(
+        &mut self,
+        target: TypeId,
+        element: TypeId,
+        (value, typed): (hir::ExpressionId, Typed),
+        span: Span,
+    ) -> Typed {
         let found = self.inference.decide(typed.1, &mut self.checker.thir);
         let dyn_array = self.checker.language.dyn_array;
         let listed = match self.checker.thir.types().get(found) {

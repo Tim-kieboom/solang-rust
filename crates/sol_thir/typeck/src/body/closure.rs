@@ -3,7 +3,7 @@
 
 use ast::{Asyncness, Mutable};
 use collect::DefId;
-use hir::{CaptureMode, CaptureSource, ClosureKind};
+use hir::{CaptureMode, CaptureSource};
 use thir::{Argument, CallKind, Callable, ExpressionKind, Type, TypeId};
 use utils::{collections::array::Arr, collections::shared_str::SharedStrFactory, span::Span};
 use vocab::{Ident, InternalType};
@@ -57,7 +57,7 @@ where
         expected: Option<Expected>,
         span: Span,
     ) -> Typed {
-        if closure.kind != ClosureKind::Closure || closure.asyncness != Asyncness::Sync {
+        if closure.asyncness != Asyncness::Sync {
             return self.not_yet("this closure", span);
         }
         if !self.checker.instance.is_empty() {
@@ -424,6 +424,30 @@ where
             && self.closure_takes.is_some_and(|takes| takes <= position)
     }
 
+    /// What a parameter of the type `declared` asks of a closure, by the bounds of `signature`.
+    pub(super) fn expected_of(
+        &mut self,
+        signature: &thir::Signature,
+        declared: TypeId,
+        types: &[Variable],
+    ) -> Option<Expected> {
+        let callable = self.bound_of(signature, declared)?;
+
+        let parameters = callable
+            .parameters
+            .iter()
+            .map(|parameter| {
+                let variable = self.instantiate(*parameter, types);
+                self.inference.finish(variable, &mut self.checker.thir)
+            })
+            .collect::<Vec<_>>();
+        let result = self.instantiate(callable.result, types);
+        Some(Expected {
+            result: self.inference.known_type(result),
+            parameters,
+        })
+    }
+
     /// The arguments of a call of a function with `signature`: the closures last, since what they take comes
     /// from the types that the other arguments decide.
     pub(super) fn values_for(
@@ -486,23 +510,8 @@ where
             if !late[position] {
                 continue;
             }
-            let callable = declared(position, argument)
-                .and_then(|parameter| self.bound_of(signature, parameter.r#type));
-            let expected = callable.map(|callable| {
-                let parameters = callable
-                    .parameters
-                    .iter()
-                    .map(|parameter| {
-                        let variable = self.instantiate(*parameter, types);
-                        self.inference.finish(variable, &mut self.checker.thir)
-                    })
-                    .collect::<Vec<_>>();
-                let result = self.instantiate(callable.result, types);
-                Expected {
-                    result: self.inference.known_type(result),
-                    parameters,
-                }
-            });
+            let expected = declared(position, argument)
+                .and_then(|parameter| self.expected_of(signature, parameter.r#type, types));
             let Some(closure) = closure_of(argument) else {
                 self.wanted_value = expected;
                 values[position] = Some(self.expression(argument.value));

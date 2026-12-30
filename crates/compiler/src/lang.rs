@@ -72,6 +72,9 @@ lang! {
     SliceIter = "sliceIter",
     SliceIterMut = "sliceIterMut",
     Enumerate = "enumerate",
+    Gather = "gather",
+    GatherEach = "gatherEach",
+    GatherCounted = "gatherCounted",
 }
 
 /// The kind `item` is marked as.

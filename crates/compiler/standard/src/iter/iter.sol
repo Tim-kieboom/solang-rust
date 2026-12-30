@@ -136,6 +136,33 @@ Windows<T>::{
     }
 }
 
+// what a generator (GRAMMAR 5.7) calls: its items in a `[dyn]T`, which an array cast may go on with
+
+#[lang(gather)]
+pub(crate) gather<I: Iterator>(source I) [dyn]I.Item {
+    mut array := [dyn]I.Item.()
+    for item in source { array.push(item) }
+    array
+}
+
+#[lang(gatherEach)]
+pub(crate) gatherEach<I: Iterator, T, F: FnMut(I.Item) T>(source I, mut body F) [dyn]T {
+    mut array := [dyn]T.()
+    for item in source { array.push(body(item)) }
+    array
+}
+
+#[lang(gatherCounted)]
+pub(crate) gatherCounted<I: Iterator, T, F: FnMut(uint, I.Item) T>(source I, mut body F) [dyn]T {
+    mut array := [dyn]T.()
+    mut at := 0uint
+    for item in source {
+        array.push(body(at, item))
+        at += 1
+    }
+    array
+}
+
 // what `enumerate` gives: each item of `inner` with its place, counted from zero
 pub struct Enumerate<I>(inner I, index uint)
 

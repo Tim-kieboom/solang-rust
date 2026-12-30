@@ -62,4 +62,8 @@ pub main() {
     at := shuffled.partitionPoint(Fn{*it < three})
     steps := shuffled.windows(2).fold(0, Fn{sum, pair => sum + pair[1] - pair[0]})
     println(f"{shuffled:?} {shuffled.contains(&three)} {at} {steps}")
+
+    squares := [dyn]int.[for i in 4 => i * i]
+    doubled := [dyn]int.[for it in &squares => *it * 2]
+    println(f"{squares:?} {doubled:?}")
 }

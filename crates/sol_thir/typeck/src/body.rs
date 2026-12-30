@@ -15,6 +15,7 @@ mod copy;
 mod exhaustive;
 mod facts;
 mod flow;
+mod generator;
 mod generics;
 mod index;
 mod iteration;
@@ -119,6 +120,7 @@ where
     variants: Vec<(Variable, Span)>,
     /// the `.Variant(..)`s, made once the type that is expected of them is known
     dot_variants: Vec<variant::DotVariant<'a>>,
+    generators: Vec<generator::Generator>,
     /// `Ok` and the like of a generic enum, made once its type arguments are known
     bare_variants: Vec<(
         thir::ExpressionId,
@@ -195,6 +197,7 @@ where
             matches: Vec::new(),
             variants: Vec::new(),
             dot_variants: Vec::new(),
+            generators: Vec::new(),
             bare_variants: Vec::new(),
             empty_arrays: Vec::new(),
             numbers: Vec::new(),
@@ -336,7 +339,8 @@ where
     }
 
     fn finish(mut self, value: Variable) -> (thir::Body, TypeId) {
-        // first: it writes nodes and decides types that the rest reads
+        // first: they write nodes and decide types that the rest reads
+        self.finish_generators();
         self.finish_dot_variants();
         self.finish_empty_arrays();
         for (expression, variable) in &self.expression_types {
@@ -690,9 +694,10 @@ where
             } => self.default_value(r#type, span),
             Source::Array(items) => self.array_literal(items, span),
             Source::ArrayCast { r#type, items } => self.array_cast(r#type, items, span),
-            Source::FromGenerator { .. } | Source::Generator { .. } => {
-                self.not_yet("a generator", span)
+            Source::FromGenerator { r#type, generator } => {
+                self.generator_cast(r#type, *generator, span)
             }
+            Source::Generator { source, item } => self.generator(*source, *item, span),
             Source::Closure(closure) => self.closure(closure, None, span),
             Source::Tuple(items) => self.tuple(items, span),
             Source::NamedTuple(_) => self.not_yet("a named tuple", span),

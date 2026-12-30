@@ -667,7 +667,7 @@ f() {
 ```
 ```ok
 f() {
-    a := [for _ in 3 => 0]
+    a := [dyn]int.[for _ in 3 => 0]
 }
 ```
 
@@ -1478,6 +1478,15 @@ f(shape dyn Shape) {}
 ```ok
 trait Shape {}
 f(shape &dyn Shape) {}
+```
+
+## UntypedGenerator
+A generator takes its type from where it goes, or from the type written before it.
+```err
+f() { list := [for i in 3 => i] }
+```
+```ok
+f() { list := [dyn]int.[for i in 3 => i] }
 ```
 
 ## UntypedEmptyArray

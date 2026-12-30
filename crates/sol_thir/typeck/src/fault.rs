@@ -67,6 +67,8 @@ define_tagged_enum! {
         UnsizedValue,
         #[error("nothing says what an empty array holds")]
         UntypedEmptyArray,
+        #[error("nothing says which array a generator makes")]
+        UntypedGenerator,
         #[error("an associated type has no default")]
         AssocTypeDefault,
         #[error("a name cannot be bound by `is not`")]
