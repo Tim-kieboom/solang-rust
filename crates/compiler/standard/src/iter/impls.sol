@@ -239,3 +239,47 @@ RangeInclusive<int>::impl Iterator {
         Some(value)
     }
 }
+
+// the numbers, which `sum` adds up
+int::impl Summand {
+    addTo(&this, total int) int => total + *this
+}
+i8::impl Summand {
+    addTo(&this, total i8) i8 => total + *this
+}
+i16::impl Summand {
+    addTo(&this, total i16) i16 => total + *this
+}
+i32::impl Summand {
+    addTo(&this, total i32) i32 => total + *this
+}
+i64::impl Summand {
+    addTo(&this, total i64) i64 => total + *this
+}
+i128::impl Summand {
+    addTo(&this, total i128) i128 => total + *this
+}
+uint::impl Summand {
+    addTo(&this, total uint) uint => total + *this
+}
+u8::impl Summand {
+    addTo(&this, total u8) u8 => total + *this
+}
+u16::impl Summand {
+    addTo(&this, total u16) u16 => total + *this
+}
+u32::impl Summand {
+    addTo(&this, total u32) u32 => total + *this
+}
+u64::impl Summand {
+    addTo(&this, total u64) u64 => total + *this
+}
+u128::impl Summand {
+    addTo(&this, total u128) u128 => total + *this
+}
+f32::impl Summand {
+    addTo(&this, total f32) f32 => total + *this
+}
+f64::impl Summand {
+    addTo(&this, total f64) f64 => total + *this
+}

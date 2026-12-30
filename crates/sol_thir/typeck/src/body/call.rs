@@ -470,10 +470,13 @@ where
         arguments: &[hir::Argument],
         span: Span,
     ) -> Typed {
-        let receiver = self.expression(receiver);
+        let typed = self.expression(receiver);
         self.callee_names
             .insert((span.path, span.start.line, span.start.offset), name.span);
-        self.method_on(receiver, name, written, arguments, span)
+        if let Some(consumed) = self.consumer(typed, receiver, name, arguments, span) {
+            return consumed;
+        }
+        self.method_on(typed, name, written, arguments, span)
     }
 
     fn method_on(
@@ -509,6 +512,15 @@ where
         self.call_method(method, (receiver, base), written, (arguments, None), span)
     }
 
+    /// Whether `base` or a trait it has gives it a method `name`.
+    pub(super) fn has_method(&mut self, base: TypeId, name: &str, span: Span) -> bool {
+        matches!(self.checker.method(base, name), Some(Some(_)))
+            || !self
+                .checker
+                .trait_methods(self.def, span, base, name)
+                .is_empty()
+    }
+
     /// The method of `[..]T` that `name` means on an array of the type `base`, whose own methods and those
     /// of the traits it has come first (GRAMMAR 5.26).
     fn slice_method(&mut self, base: TypeId, name: &Ident, span: Span) -> Option<(DefId, TypeId)> {
@@ -523,12 +535,7 @@ where
             _ => return None,
         };
         let name = name.as_str();
-        if matches!(self.checker.method(base, name), Some(Some(_)))
-            || !self
-                .checker
-                .trait_methods(self.def, span, base, name)
-                .is_empty()
-        {
+        if self.has_method(base, name, span) {
             return None;
         }
         let slice = self.checker.thir.intern(Type::Array {

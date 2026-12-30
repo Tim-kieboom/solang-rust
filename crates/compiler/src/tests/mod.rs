@@ -11,6 +11,7 @@ mod compile;
 mod const_eval;
 mod const_statements;
 mod constants;
+mod consumers;
 mod differential;
 mod discover;
 mod drops;

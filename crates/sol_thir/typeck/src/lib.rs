@@ -89,6 +89,13 @@ pub struct LanguageItems {
     pub gather: Option<DefId>,
     pub gather_each: Option<DefId>,
     pub gather_counted: Option<DefId>,
+    /// what `join` calls, for texts that are owned, borrowed and borrowed twice
+    pub join_texts: Option<DefId>,
+    pub join_refs: Option<DefId>,
+    pub join_ref_refs: Option<DefId>,
+    /// what `sum` calls, for numbers and references to them
+    pub sum_values: Option<DefId>,
+    pub sum_refs: Option<DefId>,
     /// `Sized`, the bound every type parameter has
     pub sized: Option<DefId>,
     /// `AutoCopy`: what has it is copied where the rest is moved

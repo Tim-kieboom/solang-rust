@@ -75,6 +75,11 @@ lang! {
     Gather = "gather",
     GatherEach = "gatherEach",
     GatherCounted = "gatherCounted",
+    JoinTexts = "joinTexts",
+    JoinRefs = "joinRefs",
+    JoinRefRefs = "joinRefRefs",
+    SumValues = "sumValues",
+    SumRefs = "sumRefs",
 }
 
 /// The kind `item` is marked as.

@@ -1,4 +1,7 @@
-// std.iter (docs/PRELUDE.md 8): iteration. `sum`, `collect` and `join` are not written yet.
+// std.iter (docs/PRELUDE.md 8): iteration. `collect`, `join` and `sum` are no methods here: typeck gathers the
+// items of an iterator, and calls the function at the end of this file that fits their type.
+
+import crate.str.{str, StringBuilder}
 
 #[lang(iterator)]
 pub trait Iterator {
@@ -68,6 +71,11 @@ pub trait Iterator {
 
 pub trait IntoIterator<T> {
     intoIter(this) impl Iterator<Item = T> where This: Sized
+}
+
+/// What `sum` adds up: a number.
+pub trait Summand {
+    addTo(&this, total This) This where This: Sized
 }
 
 pub trait Cap {
@@ -161,6 +169,57 @@ pub(crate) gatherCounted<I: Iterator, T, F: FnMut(uint, I.Item) T>(source I, mut
         at += 1
     }
     array
+}
+
+// what `join` and `sum` call with the items gathered, which they take so that nothing is borrowed after them:
+// there is one for each depth of references that items come in
+
+#[lang(joinTexts)]
+pub(crate) joinTexts(texts [dyn]str, separator &str) str {
+    mut built := StringBuilder.()
+    for at in 0uint..texts.len() {
+        if at > 0uint { built.pushStr(separator) }
+        built.pushStr(&texts[at])
+    }
+    str.(built)
+}
+
+#[lang(joinRefs)]
+pub(crate) joinRefs(texts [dyn]&str, separator &str) str {
+    mut built := StringBuilder.()
+    for at in 0uint..texts.len() {
+        if at > 0uint { built.pushStr(separator) }
+        built.pushStr(texts[at])
+    }
+    str.(built)
+}
+
+#[lang(joinRefRefs)]
+pub(crate) joinRefRefs(texts [dyn]&&str, separator &str) str {
+    mut built := StringBuilder.()
+    for at in 0uint..texts.len() {
+        if at > 0uint { built.pushStr(separator) }
+        built.pushStr(*texts[at])
+    }
+    str.(built)
+}
+
+#[lang(sumValues)]
+pub(crate) sumValues<T: Summand>(items [dyn]T, zero T) T {
+    mut total := zero
+    for at in 0uint..items.len() {
+        total = items[at].addTo(total)
+    }
+    total
+}
+
+#[lang(sumRefs)]
+pub(crate) sumRefs<T: Summand>(items [dyn]&T, zero T) T {
+    mut total := zero
+    for at in 0uint..items.len() {
+        total = items[at].addTo(total)
+    }
+    total
 }
 
 // what `enumerate` gives: each item of `inner` with its place, counted from zero

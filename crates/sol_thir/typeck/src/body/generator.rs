@@ -31,12 +31,23 @@ where
         item: Option<hir::ExpressionId>,
         span: Span,
     ) -> Typed {
-        let array = self.inference.unknown(Class::Any);
         let argument = hir::Argument {
             name: None,
             value: source,
         };
         let iterator = self.loop_iterator(&[argument], span);
+        self.deferred(source, item, iterator, span)
+    }
+
+    /// The array of what `iterator` gives, which takes its type from what it is used as.
+    pub(super) fn deferred(
+        &mut self,
+        source: hir::ExpressionId,
+        item: Option<hir::ExpressionId>,
+        iterator: Typed,
+        span: Span,
+    ) -> Typed {
+        let array = self.inference.unknown(Class::Any);
         // the items are what stands for the array until then
         let typed = self.node(ExpressionKind::Cast(iterator.0), span, array);
         self.generators.push(Generator {

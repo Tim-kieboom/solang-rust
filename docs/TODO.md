@@ -459,9 +459,9 @@ One commit per step, each test-first and ending with a program that runs or is r
   methods with a default body in a trait, which typeck does not have (slice 2 step 5): try that first.
   Built: `map`, `filter`, `any`, `all`, `fold`, `position` and `count` (generic default methods work, and an `Fn(..)`
   bound may name `This.Item` or stand on an impl's parameter; what a closure gives is borrowed from what it holds and
-  is given). Not built:
-  - `sum` needs a bound on an associated type (`This.Item: Add`);
-  - `collect` needs the array cast from an iterator to whatever type is asked for, and `join` a bound on `This.Item`;
+  is given).
+  `collect`, `join` and `sum` are built in typeck: they gather the items first, so they allocate, and are no
+  methods a generic bound could reach. Not built: `collect` into a type with an array cast of its own.
 - [ ] **6. Slices and arrays:** `sortBy`, `partitionPoint`, `windows`, `contains`, as the samples call them.
   Built on every slice (O181), with `sort` (`T: Ord`, which the integers and `char` implement), `get`, `first` and
   `last`.

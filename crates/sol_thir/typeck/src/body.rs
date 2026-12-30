@@ -11,6 +11,7 @@ mod usage;
 pub(crate) use closure::Captures;
 mod coerce;
 mod constant;
+mod consumer;
 mod copy;
 mod exhaustive;
 mod facts;

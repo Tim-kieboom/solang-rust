@@ -70,4 +70,8 @@ pub main() {
     mut ends := [9, 7, 8]
     ends.sort()
     println(f"{ends[0]}{ends[1]}{ends[2]} {ends.contains(&7)}")
+
+    words := [dyn]&str.["sol", "is", "here"]
+    lengths [dyn]uint := words.iter().map(Fn{it.len()}).collect()
+    println(f"{words.join(" ")} {lengths:?} {lengths.iter().sum()}")
 }

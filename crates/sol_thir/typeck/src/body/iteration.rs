@@ -208,7 +208,7 @@ where
         borrowed
     }
 
-    fn slice_iterator(&mut self, slice: Typed, mutable: Mutable, span: Span) -> Typed {
+    pub(super) fn slice_iterator(&mut self, slice: Typed, mutable: Mutable, span: Span) -> Typed {
         let Some(items) = self.checker.language.slice else {
             return self.not_yet("a loop over the items of this array", span);
         };
