@@ -92,6 +92,17 @@ u128::{
     impl Debug debug(&this, f &mut Formatter&) FmtRes => writeUnsigned(f, *this)
 }
 
+///!!warning!! dummy impl for now 
+f32::{
+    impl Display fmt(&this, f &mut Formatter&) FmtRes => writeSigned(f, i128.lossy(*this))
+    impl Debug debug(&this, f &mut Formatter&) FmtRes => writeSigned(f, i128.lossy(*this))
+}
+///!!warning!! dummy impl for now 
+f64::{
+    impl Display fmt(&this, f &mut Formatter&) FmtRes => writeSigned(f, i128.lossy(*this))
+    impl Debug debug(&this, f &mut Formatter&) FmtRes => writeSigned(f, i128.lossy(*this))
+}
+
 // quoted, with what would end the quote or the line escaped
 str::impl Debug {
     debug(&this, f &mut Formatter&) FmtRes {
