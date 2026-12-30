@@ -11,4 +11,5 @@
 /testSolang/.test.sol
 .trcode
 .vscode
+.VSCodeCounter
 /.direnv
