@@ -650,7 +650,11 @@ where
         let mut bounds: Vec<_> = member
             .as_ref()
             .map_or_else(Vec::new, |member| member.before_bounds.to_vec());
-        bounds.extend(self.parameter_bounds(&function.generics));
+        for parameter in &*function.generics.parameters {
+            let mut asked = self.bounds_of(&parameter.bounds);
+            asked.callable = self.callable_of(&parameter.bounds);
+            bounds.push(asked);
+        }
         let mut unnamed = Vec::new();
         let parameters = function
             .parameters
@@ -695,6 +699,7 @@ where
         if let Some((name, r#trait)) = member.and_then(|member| member.after) {
             names.push(name);
             bounds.push(thir::Bounds {
+                callable: None,
                 traits: Arr::from_vec(vec![r#trait]),
                 size: thir::Size::MaybeUnsized,
             });
@@ -732,7 +737,7 @@ where
             if let Some(bound) = parameter
                 .bounds
                 .iter()
-                .find(|bound| !self.is_maybe_sized(bound) && self.trait_of(bound).is_none())
+                .find(|bound| !self.is_maybe_sized(bound) && !self.is_bound(bound))
             {
                 return self.unsupported("a bound that is no trait without arguments", bound.span);
             }
@@ -744,6 +749,11 @@ where
                 .map(|parameter| parameter.name.clone())
                 .collect(),
         ))
+    }
+
+    /// Whether `bound` is one that can be asked: a trait without arguments, or a `Fn(..)`.
+    fn is_bound(&self, bound: &hir::Type) -> bool {
+        matches!(bound.kind, hir::TypeKind::Function { .. }) || self.trait_of(bound).is_some()
     }
 
     /// What `written`, the bounds of one type parameter, asks. `Sized` itself is what every type has here.
@@ -760,7 +770,34 @@ where
         thir::Bounds {
             traits: Arr::from_vec(traits),
             size,
+            callable: None,
         }
+    }
+
+    /// The `Fn(A) R` among the bounds `written`. `FnMut` and `FnOnce` ask no more of a closure without
+    /// captures.
+    pub(crate) fn callable_of(&mut self, written: &[hir::Type]) -> Option<thir::Callable> {
+        let (parameters, return_type) = written.iter().find_map(|bound| match &bound.kind {
+            hir::TypeKind::Function {
+                asyncness: ast::Asyncness::Sync,
+                parameters,
+                return_type,
+                ..
+            } => Some((parameters, return_type)),
+            _ => None,
+        })?;
+        let parameters = parameters
+            .iter()
+            .map(|parameter| self.lower_type(parameter, None))
+            .collect::<Vec<_>>();
+        let result = match return_type {
+            Some(written) => self.lower_type(written, None),
+            None => self.thir.intern(Type::Primitive(vocab::InternalType::None)),
+        };
+        Some(thir::Callable {
+            parameters: Arr::from_vec(parameters),
+            result,
+        })
     }
 
     pub(crate) fn parameter_bounds(&self, generics: &hir::Generics) -> Vec<thir::Bounds> {
@@ -784,13 +821,14 @@ where
             hir::TypeKind::Opaque(bounds) => {
                 if bounds
                     .iter()
-                    .any(|bound| !self.is_maybe_sized(bound) && self.trait_of(bound).is_none())
+                    .any(|bound| !self.is_maybe_sized(bound) && !self.is_bound(bound))
                 {
                     return self.unsupported_type("this `impl` bound", written.span);
                 }
                 let index = (first + unnamed.len()) as u32;
-                let bounds = self.bounds_of(bounds);
-                unnamed.push(bounds);
+                let mut asked = self.bounds_of(bounds);
+                asked.callable = self.callable_of(bounds);
+                unnamed.push(asked);
                 self.thir.intern(Type::Parameter {
                     index,
                     name: SharedStr::new("impl"),

@@ -23,6 +23,12 @@ where
                 self.all_copy(&parts)
             }
             Type::Named { def, .. } if self.language.c_types.contains_key(def) => true,
+            // it captures nothing
+            Type::Named { def, .. }
+                if matches!(self.thir.item(*def), Some(thir::Item::Closure(_))) =>
+            {
+                true
+            }
             Type::Named { def, arguments }
                 if Some(*def) == self.language.option || Some(*def) == self.language.result =>
             {

@@ -403,8 +403,41 @@ and an array length may be any `const` expression, and `const if` does not parse
 
 The steps of v0 are built ([TODO-DONE.md](TODO-DONE.md)). What the command does is in [PROJECT.md](PROJECT.md) 1 and 2.
 
+### Closures and iterator adaptors (GRAMMAR 3.2, 5.10, 5.25, 5.27)
+
+Both v0 samples need them. Parser, AST, HIR and lowering have closures and their captures already; typeck reports
+`a closure` and `a function type`.
+
+**Model.** Each closure has a type of its own, a struct of what it captures, and its body is a function that takes that struct
+first (`&`, `&mut` or by value: `Fn`, `FnMut`, `FnOnce`). A capture by reference is a field of a reference type, so layout,
+borrowck, drops, the interpreter and LLVM treat it as any struct. Typeck types the body with the function around it and decides
+how each name is captured, since the field types depend on it. `Fn(A) R` is a bound on a type parameter, also as `impl Fn(A) R`.
+
+One commit per step, each test-first and ending with a program that runs or is rejected by its fault.
+
+- [ ] **1. Without captures:** `F: Fn(int) int` and `impl Fn(int) int`, parameter types from the expected signature or written
+  (`UntypedReceiver`), `it`, pattern parameters, `return` in a closure, `x := Fn{a int => a + 1}` and `x(2)`, monomorphization.
+  Built, except:
+  - pattern parameters: typeck does not destructure a struct or tuple anywhere yet (`this pattern`);
+  - `UntypedReceiver`: typeck reports it nowhere; a parameter nothing gives a type is `CannotInfer`;
+  - `x := Fn{it + 1}`, whose parameter is typed by the literal beside it, is `CannotInfer`;
+  - a closure in a generic body that is wanted for one type (a template) is `NotYetSupported`;
+  - a `Fn` bound on a method, a struct or an enum is not held to.
+- [ ] **2. Reading captures:** an `AutoCopy` value is copied, anything else borrowed; a closure in a closure; what a closure
+  borrows stays borrowed while it lives (`BorrowConflict`, `BorrowOutlivesValue`).
+- [ ] **3. `FnMut`, `FnOnce` and `move`:** assigned and moved captures, drops of what a closure owns, `CalledTwice`,
+  `UseAfterMove` at the closure.
+- [ ] **4. A function as a value** where `Fn(..)` is wanted: a function name, a method (`Point.read`), a cast (`T.`).
+- [ ] **5. Adaptors on `Iterator`:** `map`, `filter`, `any`, `all`, `fold`, `position`, `sum`, `collect`, `join`. Needs generic
+  methods with a default body in a trait, which typeck does not have (slice 2 step 5): try that first.
+- [ ] **6. Slices and arrays:** `sortBy`, `partitionPoint`, `windows`, `contains`, as the samples call them.
+- [ ] **7. Generators:** `[dyn]T.[for x in xs => ..]`, a closure of kind `Generator`.
+
+Not in these steps: async closures, `weak` (gol), a closure as `dyn Fn` or as `extern "C" Fn`, a closure returned as
+`impl Fn` (needs `impl Trait` as a return type).
+
 ### Later
-- [ ] Closures and captures, iterators
+- [ ] Iterators beyond the adaptors above (closures are planned above)
 - [ ] Async: `task`, `spawn`, `spawn.parallel`, async closures
 - [ ] Concurrency, FFI, `unsafe`
 - [ ] Patterns (`is`, slice patterns), type aliases, limited types
@@ -445,7 +478,7 @@ then the language and `std` the compiler's own code needs, then the backend and 
 
 **The language and `std` (implementation), each with what first needs it:**
 - [ ] Closures and captures, iterators and their adapters (`map`, `filter`, `collect`, ..), `for .. in` over any `IntoIterator`:
-  the largest piece (see "Later").
+  the largest piece (see "Closures and iterator adaptors").
 - [ ] Owned text: `StringBuilder`, `toString`, f-strings, which need a heap `str`.
 - [ ] `Map` as a hash map with `K: Hash + Eq` (O49), and a set; `Hash` and `Eq` of `str` and `[dyn]T`.
 - [ ] `std.fs`, `std.env`, `std.io` and `std.process` as capabilities (O178, see "Decided, not built yet").
@@ -492,6 +525,9 @@ then the language and `std` the compiler's own code needs, then the backend and 
 
 ## Design questions found while implementing
 
+- **Capturing an `AutoCopy` value (5.25).** "`AutoCopy` values are copied". So after `x := 1`, `f := Fn{=> x}`, `x = 2`, is
+  `f()` 1, or is `x` borrowed (and the assignment a fault, as in Rust)? And a closure that assigns it (`n += 1`) borrows it
+  mutably, not a copy? Step 2 of the closures needs both.
 - **For the design session: `&T` children of an implicit `PartialEq` (5.14, O163).** Decided with the user on 2026-12-29 and
   built: the generated `PartialEq`, `Eq` and `Hash` take a `&T` child that has the trait, and compare what it refers to;
   `&T` itself still has no trait but `Display` and `Debug`. GRAMMAR 5.14 should say so.

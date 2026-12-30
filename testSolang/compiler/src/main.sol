@@ -1,3 +1,5 @@
+applyTwice<F: Fn(int) int>(step F, value int) int => step(step(value))
+
 pub main() {
     mut map := Map<str, int>.()
     map.insert(f"hello", 1)
@@ -17,4 +19,7 @@ pub main() {
     println("]")
     println(f"{list:?}")
     println(f"{[1, 2, 3, 4]:?}")
+
+    double := Fn{a int => a * 2}
+    println(f"{double(double(3))} {applyTwice(double, 5)} {applyTwice(Fn{it + 1}, 5)}")
 }

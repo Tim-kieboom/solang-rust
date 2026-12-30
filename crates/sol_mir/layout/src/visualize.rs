@@ -101,7 +101,7 @@ impl Printer<'_> {
                 self.write_type(alias.r#type);
                 self.size(layout);
             }
-            Item::Alias(_) | Item::Function(_) | Item::Global(_) => return,
+            Item::Alias(_) | Item::Function(_) | Item::Global(_) | Item::Closure(_) => return,
         }
         self.writer.newline();
     }

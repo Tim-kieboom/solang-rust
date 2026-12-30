@@ -25,6 +25,9 @@ pub trait Shapes {
 /// monomorphized.
 impl Shapes for Thir {
     fn shape_of(&self, def: DefId, arguments: &[TypeId]) -> Option<Shape> {
+        if let Some(Item::Closure(_)) = self.shape(def) {
+            return Some(Shape::Struct(Default::default()));
+        }
         if !arguments.is_empty() {
             // only a program that is monomorphized knows what an instance holds, unless that is the same in
             // every instance, as for `Ptr<T>`, and `[dyn]T`, which holds its `T` through a pointer
@@ -56,6 +59,7 @@ impl Shapes for Thir {
             };
         }
         match self.shape(def)? {
+            Item::Closure(_) => Some(Shape::Struct(Default::default())),
             Item::Struct(structure) => Some(Shape::Struct(
                 structure.fields.iter().map(|field| field.r#type).collect(),
             )),

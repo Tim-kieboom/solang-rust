@@ -5,6 +5,7 @@ mod array;
 mod call;
 mod cast;
 mod chain;
+mod closure;
 mod coerce;
 mod constant;
 mod copy;
@@ -129,6 +130,8 @@ where
     /// the calls of generic functions, whose type arguments are known at the end
     calls: Vec<generics::GenericCall>,
     /// where the name of the callee is, by where the call starts
+    /// how many parameters the callee asks of the closure that is typed
+    closure_takes: Option<usize>,
     callee_names: HashMap<(FileId, usize, usize), Span>,
     /// the `a[i]`s that read so far, by the node of the element
     indexed: HashMap<thir::ExpressionId, index::Indexed>,
@@ -188,6 +191,7 @@ where
             requirements: Vec::new(),
             casts: Vec::new(),
             calls: Vec::new(),
+            closure_takes: None,
             callee_names: HashMap::new(),
             indexed: HashMap::new(),
             owned: HashSet::new(),
@@ -675,7 +679,7 @@ where
             Source::FromGenerator { .. } | Source::Generator { .. } => {
                 self.not_yet("a generator", span)
             }
-            Source::Closure(_) => self.not_yet("a closure", span),
+            Source::Closure(closure) => self.closure(closure, None, span),
             Source::Tuple(items) => self.tuple(items, span),
             Source::NamedTuple(_) => self.not_yet("a named tuple", span),
             Source::Await(_) | Source::Task { .. } | Source::Spawn { .. } => {

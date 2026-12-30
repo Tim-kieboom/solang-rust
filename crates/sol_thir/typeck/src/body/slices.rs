@@ -94,7 +94,7 @@ where
             "asSlice"
         };
         let method = self.array_method(base, name)?;
-        Some(self.call_method(method, (receiver, base), &[], (&[], &[]), span))
+        Some(self.call_method(method, (receiver, base), &[], (&[], Some(&[])), span))
     }
 
     /// `value`, a reference to a `[dyn]T` or a `[N]T`, where `expected` is a slice of the same mutability.

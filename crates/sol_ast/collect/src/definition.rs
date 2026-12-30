@@ -46,6 +46,20 @@ impl DefId {
         }
     }
 
+    /// An id that no definition of `krate` has, for where there is nothing to name.
+    pub fn none(krate: CrateId) -> DefId {
+        DefId {
+            krate,
+            index: u32::MAX,
+            body: None,
+        }
+    }
+
+    /// The number that [`DefId::nested`] was given.
+    pub fn body_number(&self) -> Option<u32> {
+        self.body
+    }
+
     pub fn is_nested(&self) -> bool {
         self.body.is_some()
     }

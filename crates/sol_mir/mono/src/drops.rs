@@ -405,6 +405,7 @@ impl Builder<'_> {
             function: drop_slice,
             generics: Box::new([element]),
             default: None,
+            callee: Default::default(),
         };
         self.call(at, function, Operand::Move(whole));
     }
@@ -429,6 +430,7 @@ impl Builder<'_> {
             function: drop_trait,
             generics: Box::new([r#type]),
             default: None,
+            callee: Default::default(),
         })
     }
 
@@ -479,6 +481,7 @@ impl Builder<'_> {
                         function: written,
                         generics,
                         default: None,
+                        callee: Default::default(),
                     });
                 }
             }
@@ -528,6 +531,7 @@ impl Builder<'_> {
         let table = source.thir.types();
         let mut translate = |part: TypeId| self.translate(table, part, &arguments, Some(index));
         match source.thir.shape(def) {
+            Some(Item::Closure(_)) => Parts::Struct(Default::default()),
             Some(Item::Struct(structure)) => Parts::Struct(
                 structure
                     .fields

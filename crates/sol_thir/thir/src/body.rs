@@ -186,6 +186,12 @@ pub enum ExpressionKind {
     /// `(a, b)`
     Tuple(Arr<ExpressionId>),
     /// a struct literal, the fields in the order they are written
+    /// `f(..)` where `f` is a closure or a parameter with a `Fn(..)` bound. `callee` is the closure, or a
+    /// reference to it.
+    CallValue {
+        callee: ExpressionId,
+        arguments: Arr<Argument>,
+    },
     Struct {
         r#struct: DefId,
         fields: Arr<Argument>,

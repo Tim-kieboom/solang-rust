@@ -2,6 +2,7 @@
 
 use ast::{BinaryOperatorKind, Mutable};
 use collect::DefId;
+use mir::{Callee, Projection};
 use mir::{FunctionRef, Operand, Place, Rvalue, TerminatorKind, Unwind};
 use thir::{Argument, ExpressionId, Item, OperatorResolution, Type, TypeId};
 use utils::{collections::array::Arr, span::Span};
@@ -131,6 +132,7 @@ impl Builder<'_> {
                 // a method of a trait has one type parameter: `This`
                 generics: Box::new([this]),
                 default: None,
+                callee: Default::default(),
             },
             arguments: Arr::from_vec(arguments),
             destination,
@@ -225,12 +227,65 @@ impl Builder<'_> {
         Ok(())
     }
 
+    /// `f(..)` of a closure, or of a type parameter with a `Fn(..)` bound: the closure lends itself to the
+    /// function that is its body, which monomorphization finds by its type.
+    pub(crate) fn call_value(
+        &mut self,
+        callee: ExpressionId,
+        arguments: &[Argument],
+        destination: Place,
+        r#type: TypeId,
+        span: Span,
+    ) -> Lowered<()> {
+        let mut callee_type = self.source.expression(callee).r#type;
+        let mut place = self.place_of(callee)?;
+        while let Type::Reference { inner, .. } = *self.thir.types().get(callee_type) {
+            callee_type = inner;
+            place.projections.push(Projection::Dereference);
+        }
+        let lent = self.reference_of(Operand::Copy(place), callee_type, Mutable::Immut, span);
+
+        let values: Vec<_> = arguments.iter().map(|argument| argument.value).collect();
+        let mut given: Vec<Option<Operand>> = vec![None; arguments.len()];
+        for (argument, operand) in arguments.iter().zip(self.operands(&values)?) {
+            *given.get_mut(argument.index).ok_or(Stop::Unsupported)? = Some(operand);
+        }
+        let mut passed = vec![lent];
+        for operand in given {
+            passed.push(operand.ok_or(Stop::Unsupported)?);
+        }
+        let never = matches!(
+            self.thir.types().get(r#type),
+            Type::Primitive(InternalType::Never)
+        );
+        let function = FunctionRef {
+            function: DefId::none(self.thir.krate()),
+            generics: Box::new([callee_type]),
+            default: None,
+            callee: Callee::Value,
+        };
+        let next = (!never).then(|| self.body.alloc_block());
+        self.terminate(
+            TerminatorKind::Call {
+                function,
+                arguments: Arr::from_vec(passed),
+                destination,
+                target: next,
+                unwind: Unwind::Continue,
+            },
+            span,
+        );
+        self.block = next.ok_or(Stop::Diverged)?;
+        Ok(())
+    }
+
     /// A use of a constant of a package: its body is run, which takes nothing.
     pub(crate) fn read_constant(&mut self, constant: DefId, destination: Place, span: Span) {
         let function = FunctionRef {
             function: constant,
             generics: Default::default(),
             default: None,
+            callee: Default::default(),
         };
         // a constant is a literal, so it has a value to go on with
         let next = self.body.alloc_block();
@@ -285,6 +340,7 @@ impl Builder<'_> {
         let call = TerminatorKind::Call {
             function: FunctionRef {
                 default: Some(position),
+                callee: Default::default(),
                 ..function.clone()
             },
             arguments: Arr::from_vec(parameters.to_vec()),

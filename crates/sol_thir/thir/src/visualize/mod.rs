@@ -96,7 +96,7 @@ impl Printer<'_> {
 
     fn item(&mut self, def: DefId, item: &Item) {
         match item {
-            Item::Function(signature) => self.signature(signature),
+            Item::Function(signature) | Item::Closure(signature) => self.signature(signature),
             Item::Struct(declaration) => {
                 self.write("struct ");
                 self.name(def);

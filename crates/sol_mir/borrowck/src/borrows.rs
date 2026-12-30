@@ -13,7 +13,7 @@ use ast::{ArrayKind, Mutable};
 use collect::DefId;
 use faults::Faultable;
 use mir::{
-    BlockId, Body, LocalId, Operand, Place, Projection, Rvalue, Statement, StatementKind,
+    BlockId, Body, Callee, LocalId, Operand, Place, Projection, Rvalue, Statement, StatementKind,
     TerminatorKind, Unwind,
 };
 use thir::{Borrowing, Item, Signature, Sink, Thir, Type, TypeId, TypeTable};
@@ -504,11 +504,16 @@ impl Walk<'_> {
                 self.live = before.clone();
                 self.arguments(id, arguments, after, span);
                 next.extend(unwound(*unwind, &self.holds));
-                let given = self.given_back(function.function, arguments);
+                // nothing a closure gives back or keeps is borrowed from the closure, which holds nothing
+                let lending = match function.callee {
+                    Callee::Named => &arguments[..],
+                    Callee::Value => &arguments[arguments.len().min(1)..],
+                };
+                let given = self.given_back(function.function, lending);
                 self.required_static(function.function, arguments, span);
                 self.live = after.clone();
                 self.written(destination, given, span);
-                self.stored(function.function, arguments);
+                self.stored(function.function, lending);
                 next.extend(target.map(|target| (target, self.holds.clone())));
             }
             TerminatorKind::Assert {

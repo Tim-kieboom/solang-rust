@@ -692,7 +692,7 @@ The parameters of a closure do not end with a comma.
 const G := Fn{a, => 1}
 ```
 ```ok
-const G := Fn{a => a}
+const G := Fn{a int => a}
 ```
 
 ## EmptyClosure

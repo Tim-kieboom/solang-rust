@@ -172,7 +172,7 @@ where
                     method,
                     (target, base),
                     &[],
-                    (std::slice::from_ref(argument), &[*value]),
+                    (std::slice::from_ref(argument), Some(&[*value])),
                     span,
                 )
             }

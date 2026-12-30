@@ -67,6 +67,11 @@ where
         if path.resolution == Resolution::Error {
             return self.unchecked_call(arguments, span);
         }
+        if let Resolution::Local(_) = path.resolution
+            && path.tail.is_empty()
+        {
+            return self.value_call(callee, arguments, span);
+        }
         if let Resolution::Definition(def) = path.resolution
             && let [name] = &*path.tail
             && name.name.as_str() == "tryFrom"
@@ -372,7 +377,7 @@ where
             signature: &signature,
             parameters,
         };
-        let values = self.values(arguments);
+        let values = self.values_for(call.signature, &call.parameters, arguments);
         self.finish_call(call, None, (arguments, &values), span)
     }
 
@@ -498,23 +503,17 @@ where
             self.fault(TypeFaultKind::ExplicitDrop, span);
             return self.unchecked_call(arguments, span);
         }
-        let values = self.values(arguments);
-        self.call_method(
-            method,
-            (receiver, base),
-            written,
-            (arguments, &values),
-            span,
-        )
+        self.call_method(method, (receiver, base), written, (arguments, None), span)
     }
 
-    /// A call of `method` on `receiver`, which is no reference and of the type `base`.
+    /// A call of `method` on `receiver`, which is no reference and of the type `base`. `values` is `None`
+    /// while the arguments are not typed yet.
     pub(super) fn call_method(
         &mut self,
         method: DefId,
         (receiver, base): (thir::ExpressionId, TypeId),
         written: &[hir::Type],
-        (arguments, values): (&[hir::Argument], &[Typed]),
+        (arguments, values): (&[hir::Argument], Option<&[Typed]>),
         span: Span,
     ) -> Typed {
         let Some(signature) = self.signature(method, span) else {
@@ -534,6 +533,10 @@ where
         }
         let own = self.written_parameters(method, &parameters, written.len());
         self.type_arguments(written, own, span);
+        let values = match values {
+            Some(values) => values.to_vec(),
+            None => self.values_for(&signature, &parameters, arguments),
+        };
         let by_reference = match self.checker.thir.types().get(this.r#type) {
             Type::Reference { mutable, .. } => Some(*mutable),
             _ => None,
@@ -544,7 +547,7 @@ where
             signature: &signature,
             parameters,
         };
-        self.finish_call(call, Some(receiver), (arguments, values), span)
+        self.finish_call(call, Some(receiver), (arguments, &values), span)
     }
 
     /// `receiver`, which is no reference, as the method takes it: itself, or a reference to it.
@@ -609,6 +612,7 @@ where
             })
             .collect();
         let arguments = self.match_arguments(Some(function), &parameters, arguments, values, span);
+        self.match_callables(signature, &types, &parameters, &arguments);
         // after the arguments, which decide what an associated type of the result is one of
         let result = self.instantiate(signature.return_type, &types);
         if let Some(builtin) = self.builtin(function, signature) {

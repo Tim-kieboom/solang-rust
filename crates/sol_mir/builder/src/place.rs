@@ -85,8 +85,10 @@ impl Builder<'_> {
         r#type: TypeId,
         span: Span,
     ) -> Lowered<Rvalue> {
-        let Some(Item::Struct(declaration)) = self.thir.shape(r#struct) else {
-            return Err(Stop::Unsupported);
+        let declared = match self.thir.shape(r#struct) {
+            Some(Item::Struct(declaration)) => &declaration.fields[..],
+            Some(Item::Closure(_)) => &[],
+            _ => return Err(Stop::Unsupported),
         };
 
         let mut values: Vec<_> = fields.iter().map(|field| field.value).collect();
@@ -103,7 +105,7 @@ impl Builder<'_> {
             None => Owner::Plain,
         };
 
-        let mut given: Vec<Option<Operand>> = vec![None; declaration.fields.len()];
+        let mut given: Vec<Option<Operand>> = vec![None; declared.len()];
         for (field, operand) in fields.iter().zip(operands.by_ref()) {
             *given.get_mut(field.index).ok_or(Stop::Unsupported)? = Some(operand);
         }
@@ -114,7 +116,7 @@ impl Builder<'_> {
         };
 
         let mut values = Vec::with_capacity(given.len());
-        for (index, (operand, field)) in given.into_iter().zip(&declaration.fields).enumerate() {
+        for (index, (operand, field)) in given.into_iter().zip(declared).enumerate() {
             values.push(match (operand, &base) {
                 (Some(operand), _) => operand,
                 (None, Some(base)) => {
@@ -142,6 +144,7 @@ impl Builder<'_> {
                         function: r#struct,
                         generics,
                         default: Some(index),
+                        callee: Default::default(),
                     };
                     self.default_call(&function, index, field.r#type, &[], span)?
                 }

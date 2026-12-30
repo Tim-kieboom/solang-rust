@@ -17,6 +17,12 @@ impl Printer<'_> {
         let expression = body.expression(id);
         match &expression.kind {
             ExpressionKind::Unit => self.write("()"),
+            ExpressionKind::CallValue { callee, arguments } => {
+                self.target(body, *callee);
+                self.write("(");
+                self.arguments(body, arguments);
+                self.write(")");
+            }
             ExpressionKind::Discard => self.write("_"),
             ExpressionKind::Literal(literal) => self.literal(literal, expression.r#type),
             ExpressionKind::Local(local) => self.write(body.local(*local).name.as_str()),

@@ -162,7 +162,7 @@ where
         let Some(method) = self.array_method(base, "intoIter") else {
             return self.not_yet("a loop over the items of this array", span);
         };
-        self.call_method(method, (receiver, base), &[], (&[], &[]), span)
+        self.call_method(method, (receiver, base), &[], (&[], Some(&[])), span)
     }
 
     /// How what is behind the references of `variable` is reached, if it has any.
@@ -235,7 +235,7 @@ where
             // the impl has no `next`, which is said at the impl
             return self.error_node(span);
         };
-        self.call_method(method, (receiver, base), &[], (&[], &[]), span)
+        self.call_method(method, (receiver, base), &[], (&[], Some(&[])), span)
     }
 
     /// The range behind `variable` and what it counts, when that is still any integer.

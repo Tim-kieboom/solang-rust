@@ -454,6 +454,7 @@ impl Compiler {
         // a `main` that a fault kept from being read is not missed as well
         let readable = self.error_count() == before;
         let thir = self.type_check_and_expand(krate, &parsed, &hir, &attached);
+        self.define_closures(krate, &thir);
         // what a line that does not parse would have declared is not missed after it
         let items = per_body::Items::of(&hir);
         let later = self.faults.split_off(read);
@@ -636,6 +637,19 @@ impl Compiler {
                 && item.def.is_nested()
             {
                 map.define_nested(item.def, function.name.as_str());
+            }
+        }
+    }
+
+    /// A closure is a type and a function of its own, which typeck makes: it is named by what it is written
+    /// in and the number of its body there.
+    fn define_closures(&mut self, krate: CrateId, thir: &thir::Thir) {
+        let Some(map) = self.crates.get_mut(krate) else {
+            return;
+        };
+        for (def, _) in thir.bodies() {
+            if matches!(thir.item(def), Some(thir::Item::Closure(_))) {
+                map.define_nested(def, &format!("closure{}", def.body_number().unwrap_or(0)));
             }
         }
     }

@@ -14,7 +14,7 @@ use std::collections::{BTreeMap, HashSet, VecDeque};
 use ast::{ArrayKind, CrateId, Mutable};
 use collect::{DefId, DefKind};
 use faults::Faultable;
-use mir::{Body, Constant, ConstantKind, FunctionRef, Mir, Rvalue};
+use mir::{Body, Callee, Constant, ConstantKind, FunctionRef, Mir, Rvalue};
 use resolve::Crates;
 use thir::{Item, Shape, Shapes, Thir, Type, TypeId, TypeTable};
 use utils::{collections::array::Arr, span::Span, visualize::Writer};
@@ -322,6 +322,7 @@ impl<'a> Builder<'a> {
             function: report.function,
             generics: Box::new([error]),
             default: None,
+            callee: Default::default(),
         };
         self.program.report = Some(function.clone());
         self.function(function, None, Span::new_error());
@@ -421,6 +422,9 @@ impl<'a> Builder<'a> {
         let mut calls = Vec::new();
         let mut virtual_calls = Vec::new();
         body.map_calls(|callee, span| {
+            if let Some(closure) = self.closure_of(callee) {
+                *callee = closure;
+            }
             if self.through_object(callee) {
                 virtual_calls.push(callee.clone());
                 return;
@@ -520,6 +524,7 @@ impl<'a> Builder<'a> {
             function: function.function,
             generics: function.generics.iter().map(|_| inner).collect(),
             default: None,
+            callee: Default::default(),
         };
         Some(Body::forwarding(
             return_type,
@@ -580,6 +585,7 @@ impl<'a> Builder<'a> {
             function: function.function,
             generics: Box::new([text]),
             default: None,
+            callee: Default::default(),
         };
         Some(Body::printing(
             return_type,
@@ -638,6 +644,7 @@ impl<'a> Builder<'a> {
                         function: method,
                         generics: Box::new([concrete]),
                         default: None,
+                        callee: Default::default(),
                     };
                     let run = self.implemented(&declared).unwrap_or(declared);
                     self.function(run.clone(), Some(index), span);
@@ -649,6 +656,22 @@ impl<'a> Builder<'a> {
                 object,
                 methods,
             });
+        }
+    }
+
+    /// The body of the closure that a call of a value runs: the last type argument is the type of the closure.
+    fn closure_of(&self, callee: &FunctionRef) -> Option<FunctionRef> {
+        if callee.callee != Callee::Value {
+            return None;
+        }
+        match self.program.types.get(*callee.generics.last()?) {
+            Type::Named { def, arguments } => Some(FunctionRef {
+                function: *def,
+                generics: arguments.iter().copied().collect(),
+                default: None,
+                callee: Callee::Named,
+            }),
+            _ => None,
         }
     }
 
@@ -683,6 +706,7 @@ impl<'a> Builder<'a> {
                     function: written,
                     generics,
                     default: None,
+                    callee: Default::default(),
                 });
             }
         }
@@ -806,6 +830,7 @@ impl<'a> Builder<'a> {
         };
         let table = source.thir.types();
         let shape = match source.thir.shape(def) {
+            Some(Item::Closure(_)) => Shape::Struct(Default::default()),
             Some(Item::Struct(structure)) => Shape::Struct(
                 structure
                     .fields

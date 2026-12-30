@@ -490,8 +490,12 @@ impl<'a> Builder<'a> {
                     function: *function,
                     generics: generics.iter().copied().collect(),
                     default: None,
+                    callee: Default::default(),
                 };
                 self.call(function, *receiver, arguments, place, r#type, span)?
+            }
+            ExpressionKind::CallValue { callee, arguments } => {
+                self.call_value(*callee, arguments, place, r#type, span)?
             }
             ExpressionKind::Constant(constant) => self.read_constant(*constant, place, span),
             ExpressionKind::Struct {

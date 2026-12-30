@@ -283,6 +283,7 @@ impl Builder<'_> {
                     function: function.function,
                     generics: function.generics.iter().map(|_| field).collect(),
                     default: None,
+                    callee: Default::default(),
                 };
                 at.call(target, vec![Operand::Copy(left), Operand::Copy(right)]);
                 // `false` is the result already
@@ -356,6 +357,7 @@ impl Builder<'_> {
                     function: function.function,
                     generics: Box::new([field]),
                     default: None,
+                    callee: Default::default(),
                 };
                 let arguments = vec![Operand::Copy(borrowed), Operand::Copy(formatter.clone())];
                 at.call(target, arguments);
@@ -402,6 +404,7 @@ impl Builder<'_> {
                 function: function.function,
                 generics: function.generics.iter().map(|_| part).collect(),
                 default: None,
+                callee: Default::default(),
             };
             at.call(target, vec![Operand::Copy(left), Operand::Copy(right)]);
             // `false` is the result already
@@ -454,6 +457,7 @@ impl Builder<'_> {
                 function: function.function,
                 generics: Box::new([part]),
                 default: None,
+                callee: Default::default(),
             };
             let arguments = vec![Operand::Copy(borrowed), Operand::Copy(formatter.clone())];
             at.call(target, arguments);
@@ -493,6 +497,7 @@ impl Writer {
             function: self.write,
             generics: Box::new([]),
             default: None,
+            callee: Default::default(),
         };
         let arguments = vec![
             Operand::Copy(self.formatter.clone()),

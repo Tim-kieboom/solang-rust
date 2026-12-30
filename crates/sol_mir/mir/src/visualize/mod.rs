@@ -10,6 +10,7 @@ use thir::{
 use utils::{collections::vec_map::VecMapIndex, visualize::Writer};
 use vocab::Literal;
 
+use crate::Callee;
 use crate::{
     BasicBlock, BlockId, Body, Constant, ConstantKind, FunctionRef, LocalId, Mir, MovedPart,
     MovedWhen, Operand, Place, Projection, Rvalue, StatementKind, Step, Terminator, TerminatorKind,
@@ -66,7 +67,10 @@ impl Printer<'_> {
     }
 
     fn function(&mut self, function: &FunctionRef) {
-        write_name(&mut self.writer, self.crates, function.function);
+        match function.callee {
+            Callee::Named => write_name(&mut self.writer, self.crates, function.function),
+            Callee::Value => self.write("call"),
+        }
         if let Some(position) = function.default {
             self.write(&format!("::default{position}"));
         }

@@ -59,6 +59,8 @@ pub enum Item {
     Alias(Alias),
     /// a `const`, with its type
     Global(TypeId),
+    /// `Fn{ .. }`: the function that its body is, which is also a type of its own, a struct of what it captures
+    Closure(Signature),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -113,6 +115,15 @@ pub struct Bounds {
     /// the traits it has to implement
     pub traits: Arr<DefId>,
     pub size: Size,
+    /// `Fn(A) R`: what it can be called with
+    pub callable: Option<Callable>,
+}
+
+/// The `(A) R` of a `Fn(A) R`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Callable {
+    pub parameters: Arr<TypeId>,
+    pub result: TypeId,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

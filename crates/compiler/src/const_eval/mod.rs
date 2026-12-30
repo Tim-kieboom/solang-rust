@@ -188,6 +188,7 @@ impl Compiler {
                 function: owner,
                 generics: Default::default(),
                 default: Some(position),
+                callee: Default::default(),
             };
             let current = mono::Source { mir: &mir, thir };
             match self.evaluate(Some(current), entry, &evaluated, &constants) {

@@ -61,7 +61,7 @@ where
                 push,
                 (array, target),
                 &[],
-                (&[argument], &[value]),
+                (&[argument], Some(&[value])),
                 self.body.expression(value.0).span,
             );
             statements.push(Statement::Expression(pushed));

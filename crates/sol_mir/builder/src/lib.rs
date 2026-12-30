@@ -30,7 +30,7 @@ pub fn lower_crate(thir: &Thir) -> (Mir, Vec<BuildFault>) {
     for (def, source) in thir.bodies() {
         let constant;
         let signature = match thir.item(def) {
-            Some(Item::Function(signature)) => signature,
+            Some(Item::Function(signature) | Item::Closure(signature)) => signature,
             Some(Item::Global(r#type)) => {
                 constant = constant_signature(*r#type);
                 &constant

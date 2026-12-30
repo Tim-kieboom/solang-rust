@@ -299,6 +299,18 @@ pub struct FunctionRef {
     /// set when what runs is the default value of the parameter at this position, which takes the
     /// parameters before it
     pub default: Option<usize>,
+    pub callee: Callee,
+}
+
+/// What a call runs.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Callee {
+    /// the function that is named
+    #[default]
+    Named,
+    /// the closure whose type is the last type argument: a generic body does not know which one that is,
+    /// and `function` says nothing
+    Value,
 }
 
 impl FunctionRef {
@@ -308,6 +320,7 @@ impl FunctionRef {
             function,
             generics: Box::default(),
             default: None,
+            callee: Callee::Named,
         }
     }
 }
