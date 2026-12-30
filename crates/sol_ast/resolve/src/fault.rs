@@ -28,6 +28,12 @@ define_tagged_enum! {
             "a method of `{receiver}` is not this crate's to add: make it `pub(crate)` or private, or define it in the crate of `{receiver}`"
         )]
         OrphanMethod { receiver: Box<str> },
+        #[error(
+            "only `std` writes a method block with generics in front: write a trait and `impl` it for the type"
+        )]
+        ForeignInherent,
+        #[error("a bare parameter heads only an `impl`: no crate gives every type a method of its own")]
+        BlanketInherent,
         #[error("there is no type `{name}` here to add this method to: import it")]
         UnresolvedType {
             name: Box<str>,

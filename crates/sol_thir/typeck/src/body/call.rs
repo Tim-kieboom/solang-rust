@@ -1,6 +1,6 @@
 //! Calls of functions, associated functions and methods, and how their arguments go to the parameters.
 
-use ast::{Mutable, Safety};
+use ast::{ArrayKind, Mutable, Safety};
 use collect::DefId;
 use hir::{ItemKind, LanguageItem, Resolution};
 use thir::{Argument, ExpressionKind, Type, TypeId};
@@ -496,6 +496,9 @@ where
         if base == TypeId::ERROR {
             return self.unchecked_call(arguments, span);
         }
+        if let Some(sliced) = self.slice_method(base, name, span) {
+            return self.call_slice_method(sliced, (receiver, base), written, arguments, span);
+        }
         let Some(method) = self.find_method(base, name, span) else {
             return self.unchecked_call(arguments, span);
         };
@@ -504,6 +507,69 @@ where
             return self.unchecked_call(arguments, span);
         }
         self.call_method(method, (receiver, base), written, (arguments, None), span)
+    }
+
+    /// The method of `[..]T` that `name` means on an array of the type `base`, whose own methods and those
+    /// of the traits it has come first (GRAMMAR 5.26).
+    fn slice_method(&mut self, base: TypeId, name: &Ident, span: Span) -> Option<(DefId, TypeId)> {
+        let element = match self.checker.thir.types().get(base) {
+            Type::Named { def, arguments } if Some(*def) == self.checker.language.dyn_array => {
+                arguments.first().copied()?
+            }
+            Type::Array {
+                kind: ArrayKind::Fixed(_),
+                element,
+            } => *element,
+            _ => return None,
+        };
+        let name = name.as_str();
+        if matches!(self.checker.method(base, name), Some(Some(_)))
+            || !self
+                .checker
+                .trait_methods(self.def, span, base, name)
+                .is_empty()
+        {
+            return None;
+        }
+        let slice = self.checker.thir.intern(Type::Array {
+            kind: ArrayKind::Unsized,
+            element,
+        });
+        let method = self.checker.method(slice, name).flatten()?;
+        Some((method, slice))
+    }
+
+    fn call_slice_method(
+        &mut self,
+        (method, slice): (DefId, TypeId),
+        (receiver, base): (thir::ExpressionId, TypeId),
+        written: &[hir::Type],
+        arguments: &[hir::Argument],
+        span: Span,
+    ) -> Typed {
+        let Some(signature) = self.signature(method, span) else {
+            return self.unchecked_call(arguments, span);
+        };
+        let mutable = match signature
+            .this
+            .map(|this| self.checker.thir.types().get(this.r#type))
+        {
+            Some(Type::Reference { mutable, .. }) => *mutable,
+            _ => Mutable::Immut,
+        };
+        let variable = self.inference.known(base);
+        let sliced = match self.as_fixed_array(receiver, variable) {
+            Some((array, element)) => Some(self.slice_of_fixed(array, element, mutable, span)),
+            None => self.slice_of_array(receiver, variable, mutable, span),
+        };
+        let Some((sliced, _)) = sliced else {
+            return self.unchecked_call(arguments, span);
+        };
+        let variable = self.inference.known(slice);
+        let receiver = self
+            .node(ExpressionKind::Dereference(sliced), span, variable)
+            .0;
+        self.call_method(method, (receiver, slice), written, (arguments, None), span)
     }
 
     /// A call of `method` on `receiver`, which is no reference and of the type `base`. `values` is `None`

@@ -114,15 +114,30 @@ pub(crate) fn bound_head_of(
 /// The shared body of [`StatementHost::declare_generics`], for the hosts that own the arena.
 pub(crate) fn declare_generics_of(
     statements: &mut IdArena<StatementId, Statement>,
+    functions: &mut IdArena<FunctionId, Function>,
     id: StatementId,
     generics: &[GenericType],
 ) -> bool {
-    let StatementKind::Impl(declaration) = &mut statements.force_get_mut(id).kind else {
-        return false;
+    let prepend = |target: &mut Arr<GenericType>| {
+        let mut all = generics.to_vec();
+        all.extend(target.iter().cloned());
+        *target = Arr::from_vec(all);
     };
-    let mut all = generics.to_vec();
-    all.extend(declaration.generics.iter().cloned());
-    declaration.generics = Arr::from_vec(all);
+    match &mut statements.force_get_mut(id).kind {
+        StatementKind::Impl(declaration) => prepend(&mut declaration.generics),
+        // a method, which keeps the names too: only some crates may write such a block
+        StatementKind::Function(function) => {
+            let function = functions.force_get_mut(*function);
+            let signature = Arc::make_mut(&mut function.signature);
+            if signature.constant || !matches!(signature.kind, ast::FunctionKind::Method { .. }) {
+                return false;
+            }
+            prepend(&mut signature.generics);
+            signature.block_generics =
+                Arr::from_vec(generics.iter().map(|it| it.name.clone()).collect());
+        }
+        _ => return false,
+    }
     true
 }
 

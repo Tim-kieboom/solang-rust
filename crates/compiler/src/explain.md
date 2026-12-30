@@ -1489,6 +1489,30 @@ f() { list := [for i in 3 => i] }
 f() { list := [dyn]int.[for i in 3 => i] }
 ```
 
+## ForeignInherent
+A method block with generics in front would add methods to every slice of the program, so only `std` writes one.
+```err
+<T> [..]T::{ twice(&this) uint => this.len() * 2 }
+```
+```ok
+trait Twice { twice(&this) uint }
+<T> [..]T::impl Twice {
+    twice(&this) uint => this.len() * 2
+}
+```
+
+## BlanketInherent
+A bare parameter heads only an `impl`.
+```err
+<T> T::{ me(&this) bool => true }
+```
+```ok
+trait Me { me(&this) bool }
+<T> T::impl Me {
+    me(&this) bool => true
+}
+```
+
 ## UntypedEmptyArray
 An empty array takes the type of its items from where it goes.
 ```err

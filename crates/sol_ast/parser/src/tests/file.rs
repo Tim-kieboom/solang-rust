@@ -1188,3 +1188,9 @@ fn a_hole_of_an_f_string_is_one_expression() {
         assert!(!parsed.faults.is_empty(), "{source}: {}", parsed.code);
     }
 }
+
+#[test]
+fn generics_in_front_head_a_method_block_too() {
+    let code = ok("<T> [..]T::{ count(&this) uint => this.len() }");
+    assert!(code.contains("count<T>"), "{code}");
+}

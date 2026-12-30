@@ -199,13 +199,11 @@ One commit per step. Steps 1 to 5 and 8 have their fault names in GRAMMAR; those
 neither is `it` in its `else`.
 
 ### Decided, not built yet
-- [ ] O181 (GRAMMAR 2.3, 5.26):
-  - parser: `[..]` in `array_prefix`, so `<T> [..]T::{..}` heads a method block.
-  - collect: a method block with generics in front outside `std` is `ForeignInherent`; `<T> T::{..}` as a method block is
-    `BlanketInherent`; sections in `explain.md`.
-  - typeck: method lookup tries the `[..]T` of an array type after `T`, `&T`, `&mut T`.
-  - `std`: the methods of `[dyn]T` that need no owner (`contains`, `partitionPoint`, `windows`, `sort`, `get`, `first`,
-    `last`, `iter`, ..) move to `<T> [..]T::{..}`.
+- [ ] O181 (GRAMMAR 2.3, 5.26): built, but for the two points below.
+  - typeck: a `[]T` does not reach the methods of `[..]T` yet (nothing reads one, see "Closures" step 7).
+  - parser: a line that starts with `<` continues the one before it as a comparison, where GRAMMAR 1.2 says it starts
+    a new item, so `<T> [..]T::{..}` cannot follow a function written with `=>` (the blocks of `std` stand at the end
+    of their file). `tests/continuation.rs` expects the old reading of `<`.
 - [ ] O180 (GRAMMAR 2, 5.8, 5.18, 5.26, PRELUDE):
   - test files are a layer above their package: collect keeps their items apart, normal files never see them, and 4.1's
     shadowing in a normal file ignores them; a test item with a package item's name is `DuplicateItem` on the test item.
@@ -468,8 +466,8 @@ One commit per step, each test-first and ending with a program that runs or is r
   - `sum` needs a bound on an associated type (`This.Item: Add`);
   - `collect` needs the array cast from an iterator to whatever type is asked for, and `join` a bound on `This.Item`;
 - [ ] **6. Slices and arrays:** `sortBy`, `partitionPoint`, `windows`, `contains`, as the samples call them.
-  Built on `[dyn]T`, with `sort` (`T: Ord`, which the integers and `char` now implement). Not built: the same on a
-  slice or an array (see the design question below).
+  Built on every slice (O181), with `sort` (`T: Ord`, which the integers and `char` implement), `get`, `first` and
+  `last`.
 - [ ] **7. Generators:** `[dyn]T.[for x in xs => ..]`, a closure of kind `Generator`.
   Built for `[dyn]T` and `[]T`, with `for i, x`, the short form `[for xs]` and an integer as the source (also in a
   `for` loop). Not built: an array cast a type declares itself, which needs `impl IntoIterator<T>` in typeck, and

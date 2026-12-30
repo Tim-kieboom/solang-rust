@@ -447,8 +447,13 @@ impl Walker<'_> {
                 None if pending.block.is_some() => (),
                 None => {
                     let text = SharedStr::new(&receiver_text(self.krate, receiver));
-                    self.builder
-                        .define_unattached_member(text, receiver.clone(), definition);
+                    let member =
+                        self.builder
+                            .define_unattached_member(text, receiver.clone(), definition);
+                    if !signature.block_generics.is_empty() {
+                        self.builder
+                            .set_block_generics(member, signature.block_generics.clone());
+                    }
                 }
             }
         }

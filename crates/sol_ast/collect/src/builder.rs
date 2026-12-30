@@ -5,6 +5,7 @@ use std::{
 };
 
 use ast::{BodyId, CrateId, Import, ImportRoot, ImportTarget, TypeNode};
+use utils::collections::array::Arr;
 use utils::{
     collections::{shared_str::SharedStr, vec_map::VecMap},
     span::{FileId, Span},
@@ -208,8 +209,19 @@ impl DefMapBuilder {
             .child(SegmentKind::Type, receiver_text)
             .child(SegmentKind::Member(new.kind.into()), new.name.clone());
         let id = self.push(new, None, path);
-        self.map.unattached.push(UnattachedMember { id, receiver });
+        self.map.unattached.push(UnattachedMember {
+            id,
+            receiver,
+            block_generics: Arr::new(),
+        });
         id
+    }
+
+    /// The names in front of the head of the block that the unattached member `id` is written in.
+    pub fn set_block_generics(&mut self, id: DefId, generics: Arr<Ident>) {
+        if let Some(member) = self.map.unattached.iter_mut().rev().find(|it| it.id == id) {
+            member.block_generics = generics;
+        }
     }
 
     /// An impl block, with what it is for (see [`ImplTarget`]). It has no name and is in no namespace; it is listed

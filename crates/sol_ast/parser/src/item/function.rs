@@ -81,7 +81,7 @@ pub(crate) fn method_block<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
 }
 
 /// `<T: A, const N uint> [N]T::impl Trait ..`: impls of a head that declares none of its parameters itself
-/// (GRAMMAR 2.3). A method outside an impl has nowhere to declare them.
+/// (GRAMMAR 2.3), and method blocks of such a head.
 pub(crate) fn generic_block<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     parser: &mut P,
     statements: &mut Vec<StatementId>,
@@ -96,7 +96,7 @@ pub(crate) fn generic_block<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
         others |= !parser.declare_generics(member, &generics);
     }
     if others {
-        let what = "`impl` after generic parameters in front of a type";
+        let what = "a method or an `impl` after generic parameters in front of a type";
         return Err(expected(parser.cursor(), what));
     }
     Ok(())
@@ -221,6 +221,7 @@ pub(crate) fn signature_rest<'source, 'sinks, P: StatementHost<'source, 'sinks>>
         return_type,
         this_bounds: Arr::from_vec(this_bounds),
         head_bounds: Arr::new(),
+        block_generics: Arr::new(),
         constant: false,
         contracts: Arr::from_vec(contracts),
         visibility,
@@ -747,6 +748,7 @@ pub(crate) fn associated_constant<'source, 'sinks, P: StatementHost<'source, 'si
         return_type,
         this_bounds: Arr::new(),
         head_bounds: Arr::new(),
+        block_generics: Arr::new(),
         constant: false,
         contracts: Arr::new(),
         visibility: Visibility::default(),
@@ -881,6 +883,7 @@ fn cast_rest<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
         return_type: receiver,
         this_bounds: Arr::new(),
         head_bounds: Arr::new(),
+        block_generics: Arr::new(),
         constant: false,
         contracts: Arr::new(),
         visibility,

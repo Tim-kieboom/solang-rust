@@ -3,8 +3,7 @@ import (
         crate.ptr.PtrMut
         crate.io.eprintln
         crate.panic.panic
-        crate.iter.{Len, Cap, Windows}
-        crate.cmp.Ordering
+        crate.iter.{Len, Cap}
         crate.mem.{realloc, free, abort, drop, forget, sizeOf}
 )
 
@@ -35,107 +34,6 @@ pub struct DynArray<T>(data PtrMut<T>, capacity uint, length uint)::{
         this.length -= 1
         Some(unsafe { this.data.add(this.length).read() })
     }
-
-    /// `a[i]`, or `None` where that would panic.
-    pub get(&this, index uint) ?&T => if index < this.length { Some(&this[index]) } else { None }
-
-    /// Where the elements that `holds` says yes to end, which come before all others.
-    pub partitionPoint<F: FnMut(&T) bool>(&this, mut holds F) uint {
-        mut low := 0uint
-        mut high := this.length
-        for low < high {
-            middle := low + (high - low) / 2
-            if holds(&this[middle]) { low = middle + 1 } else { high = middle }
-        }
-        low
-    }
-
-    /// Each run of `size` neighbours, from the front.
-    pub windows(&this, size uint) Windows<T>& {
-        if size == 0 {
-            panic("a window holds at least one value")
-        }
-        Windows(of: this.asSlice(), size:, at: 0uint)
-    }
-
-    /// Sorts by `compare`; values that are equal keep their order.
-    pub sortBy<F: FnMut(&T, &T) Ordering>(&mut this, mut compare F) {
-        mut less := Fn{a &T, b &T => compare(a, b) is .Less}
-        this.mergeSort(&mut less, 0uint, this.length)
-    }
-
-    // a merge sort without a second array: it only swaps, so a panic in `less` leaves every value once
-
-    mergeSort<F: FnMut(&T, &T) bool>(&mut this, less &mut F, from uint, to uint) {
-        if to - from < 2 {
-            return
-        }
-        middle := from + (to - from) / 2
-        this.mergeSort(less, from, middle)
-        this.mergeSort(less, middle, to)
-        this.merge(less, from, middle, to)
-    }
-
-    /// Makes one sorted run of the two that meet at `middle`.
-    merge<F: FnMut(&T, &T) bool>(&mut this, less &mut F, from uint, middle uint, to uint) {
-        if from == middle || middle == to {
-            return
-        }
-        if to - from == 2 {
-            if less(&this[middle], &this[from]) {
-                this.swap(from, middle)
-            }
-            return
-        }
-        // half of the longer run, and what of the other goes before its middle
-        mut first := from
-        mut second := middle
-        if middle - from > to - middle {
-            first = from + (middle - from) / 2
-            mut end := to
-            for second < end {
-                half := second + (end - second) / 2
-                if less(&this[half], &this[first]) { second = half + 1 } else { end = half }
-            }
-        } else {
-            second = middle + (to - middle) / 2
-            mut end := middle
-            for first < end {
-                half := first + (end - first) / 2
-                if less(&this[second], &this[half]) { end = half } else { first = half + 1 }
-            }
-        }
-        this.reverse(first, middle)
-        this.reverse(middle, second)
-        this.reverse(first, second)
-        joined := first + (second - middle)
-        this.merge(less, from, first, joined)
-        this.merge(less, joined, second, to)
-    }
-
-    reverse(&mut this, from uint, to uint) {
-        mut low := from
-        mut high := to
-        for low + 1 < high {
-            high -= 1
-            this.swap(low, high)
-            low += 1
-        }
-    }
-
-    swap(&mut this, one uint, other uint) {
-        this.check(one)
-        this.check(other)
-        unsafe {
-            first := this.data.add(one).read()
-            second := this.data.add(other).read()
-            this.data.add(one).write(second)
-            this.data.add(other).write(first)
-        }
-    }
-
-    /// The elements by reference, from the front.
-    pub iter(&this) SliceItems<T>& => sliceIter(this.asSlice())
 
     /// `a[i]` where the element is read.
     index(&this, index uint) &T {
@@ -189,21 +87,5 @@ pub struct DynArray<T>(data PtrMut<T>, capacity uint, length uint)::{
     impl Drop drop(&mut this) {
         mut rest := Remaining(data: this.data, at: 0uint, length: this.length)
         rest.dropElements()
-    }
-}
-DynArray<T>::where T: PartialEq {
-    pub contains(&this, value &T) bool {
-        for at in 0uint..this.length {
-            if this[at] == *value { return true }
-        }
-        false
-    }
-}
-
-DynArray<T>::where T: Ord {
-    /// Sorts from the smallest up; values that are equal keep their order.
-    pub sort(&mut this) {
-        mut less := Fn{a &T, b &T => *a < *b}
-        this.mergeSort(&mut less, 0uint, this.length)
     }
 }

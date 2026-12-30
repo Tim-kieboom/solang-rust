@@ -168,5 +168,10 @@ fn const_parameters_and_generics_in_front_of_a_head() {
         "count<const N uint>(xs &[N]int) uint {\n    0\n}"
     );
     ok("<T: Debug, const N uint> [N]T::impl Debug {}");
-    assert_fault("<T> [dyn]T::{ a() {} }", FaultTag::ExpectedExactToken);
+    ok("<T> [..]T::{ a(&this) {} }");
+    // who may write it is judged later (`ForeignInherent`), but a block of this kind holds no constants
+    assert_fault(
+        "<T> [dyn]T::{ const N u8 => 1 }",
+        FaultTag::ExpectedExactToken,
+    );
 }

@@ -166,6 +166,7 @@ fn function_with_visibility(
     let id = b.krate.functions.alloc(Function {
         signature: InnerFunctionSignature {
             this_bounds: Arr::new(),
+            block_generics: Arr::new(),
             head_bounds: Arr::new(),
             constant: false,
             contracts: Arr::new(),

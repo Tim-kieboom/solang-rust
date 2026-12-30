@@ -17,7 +17,7 @@
 
 use std::collections::HashMap;
 
-use ast::{CrateId, TypeNode, TypeNodeKind, Visibility};
+use ast::{ArrayKind, CrateId, TypeNode, TypeNodeKind, Visibility};
 use collect::{
     DefId, DefKind, DefMap, Definition, Namespace, SegmentKind, UnattachedMember, Viewer,
 };
@@ -38,6 +38,8 @@ pub enum Owner {
     Primitive(InternalType),
     /// A type without a name (`[]u8`, `&T`, `(int, str)`), as it is written.
     Structural(Box<str>),
+    /// `<T> [..]T`: every slice, and by method lookup every array (GRAMMAR 2.3)
+    Slices,
 }
 
 #[derive(Debug, Clone)]
@@ -217,6 +219,12 @@ impl<'crates> Resolver<'crates> {
         definition: &Definition,
         unattached: &UnattachedMember,
     ) -> Result<(Attachment, String), ResolveFault> {
+        if !unattached.block_generics().is_empty()
+            && let Some(attached) = self.generic_head(map, definition, unattached)?
+        {
+            return Ok(attached);
+        }
+
         let Receiver {
             owner,
             label,
@@ -243,6 +251,46 @@ impl<'crates> Resolver<'crates> {
             },
             label,
         ))
+    }
+
+    /// What becomes of a member of `<T> Head::{`, when its head is a parameter or an array of one; `None`
+    /// for a head that names a type, which is judged as any other (GRAMMAR 2.3).
+    fn generic_head(
+        &self,
+        map: &DefMap,
+        definition: &Definition,
+        unattached: &UnattachedMember,
+    ) -> Result<Option<(Attachment, String)>, ResolveFault> {
+        let is_parameter = |node: &TypeNode| match &node.kind {
+            TypeNodeKind::Custom(name) => unattached
+                .block_generics()
+                .iter()
+                .any(|it| it.as_str() == &**name),
+            _ => false,
+        };
+        let receiver = unattached.receiver();
+        let fault = |kind| Err(ResolveFault::new_error(kind, definition.span()));
+
+        if is_parameter(receiver) {
+            return fault(ResolveFaultKind::BlanketInherent);
+        }
+        let TypeNodeKind::Array { kind, element, .. } = &receiver.kind else {
+            return Ok(None);
+        };
+        if !is_parameter(element) {
+            return Ok(None);
+        }
+        if &**map.crate_name() != STANDARD_CRATE {
+            return fault(ResolveFaultKind::ForeignInherent);
+        }
+        if !matches!(kind, ArrayKind::Unsized) {
+            return Ok(None);
+        }
+        let attachment = Attachment {
+            member: unattached.id(),
+            owner: Owner::Slices,
+        };
+        Ok(Some((attachment, "[..]T".to_string())))
     }
 
     /// What the receiver names, how to call it in a message, and whether it belongs to the crate of the member.

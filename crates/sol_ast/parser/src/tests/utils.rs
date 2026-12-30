@@ -58,7 +58,7 @@ impl<'source, 'sinks> StatementHost<'source, 'sinks> for Host<'source, 'sinks> {
     }
 
     fn declare_generics(&mut self, id: StatementId, generics: &[ast::GenericType]) -> bool {
-        crate::declare_generics_of(&mut self.statements, id, generics)
+        crate::declare_generics_of(&mut self.statements, &mut self.functions, id, generics)
     }
 
     fn bound_head(&mut self, id: StatementId, bounds: &[ast::GenericType]) {

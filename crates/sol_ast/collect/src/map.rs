@@ -4,6 +4,7 @@ use std::{
 };
 
 use ast::{BodyId, CrateId, Import, TypeNode, Visibility};
+use utils::collections::array::Arr;
 use utils::{
     collections::{
         shared_str::SharedStr,
@@ -11,6 +12,7 @@ use utils::{
     },
     span::{FileId, Span},
 };
+use vocab::Ident;
 
 use crate::{DefId, DefKind, DefPath, Definition, Namespace};
 
@@ -89,6 +91,7 @@ impl ImportRecord {
 pub struct UnattachedMember {
     pub(crate) id: DefId,
     pub(crate) receiver: TypeNode,
+    pub(crate) block_generics: Arr<Ident>,
 }
 
 impl UnattachedMember {
@@ -99,6 +102,11 @@ impl UnattachedMember {
     /// The receiver as written.
     pub fn receiver(&self) -> &TypeNode {
         &self.receiver
+    }
+
+    /// What stands in front of the head, `<T> [..]T::{`; empty for the rest.
+    pub fn block_generics(&self) -> &[Ident] {
+        &self.block_generics
     }
 }
 

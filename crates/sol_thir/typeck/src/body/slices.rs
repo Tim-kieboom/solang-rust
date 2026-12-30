@@ -176,6 +176,12 @@ where
             .inference
             .structure(Shape::Reference(Mutable::Immut), vec![inner]);
         let span = self.body.expression(value).span;
-        self.node(ExpressionKind::Cast(value), span, shared)
+        // `&*slice`, a shared reborrow: two of them live at once, where the `&mut` itself is one borrow
+        let referred = self.node(ExpressionKind::Dereference(value), span, inner).0;
+        let kind = ExpressionKind::Reference {
+            mutable: Mutable::Immut,
+            operand: referred,
+        };
+        self.node(kind, span, shared)
     }
 }

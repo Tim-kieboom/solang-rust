@@ -66,4 +66,8 @@ pub main() {
     squares := [dyn]int.[for i in 4 => i * i]
     doubled := [dyn]int.[for it in &squares => *it * 2]
     println(f"{squares:?} {doubled:?}")
+
+    mut ends := [9, 7, 8]
+    ends.sort()
+    println(f"{ends[0]}{ends[1]}{ends[2]} {ends.contains(&7)}")
 }

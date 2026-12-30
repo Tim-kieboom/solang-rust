@@ -1,7 +1,7 @@
 //! What a type has: its methods and fields, the signatures of functions, and who may see them. Each is worked
 //! out once, when it is first asked for, also for a definition of another crate.
 
-use ast::{AliasKind, Visibility};
+use ast::{AliasKind, ArrayKind, Visibility};
 use collect::{DefId, DefKind, Definition, Viewer};
 use hir::ItemKind;
 use resolve::Owner;
@@ -141,6 +141,10 @@ where
                 (Owner::Definition(*def), own)
             }
             Type::Primitive(primitive) => (Owner::Primitive(*primitive), &[][..]),
+            Type::Array {
+                kind: ArrayKind::Unsized,
+                ..
+            } => (Owner::Slices, &[][..]),
             _ => return None,
         };
         let attached = self
