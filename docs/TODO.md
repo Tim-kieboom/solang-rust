@@ -199,11 +199,8 @@ One commit per step. Steps 1 to 5 and 8 have their fault names in GRAMMAR; those
 neither is `it` in its `else`.
 
 ### Decided, not built yet
-- [ ] O181 (GRAMMAR 2.3, 5.26): built, but for the two points below.
-  - typeck: a `[]T` does not reach the methods of `[..]T` yet (nothing reads one, see "Closures" step 7).
-  - parser: a line that starts with `<` continues the one before it as a comparison, where GRAMMAR 1.2 says it starts
-    a new item, so `<T> [..]T::{..}` cannot follow a function written with `=>` (the blocks of `std` stand at the end
-    of their file). `tests/continuation.rs` expects the old reading of `<`.
+- [ ] O181 (GRAMMAR 2.3, 5.26): built, but a `[]T` does not reach the methods of `[..]T` yet (nothing reads one, see
+  "Closures" step 7).
 - [ ] O180 (GRAMMAR 2, 5.8, 5.18, 5.26, PRELUDE):
   - test files are a layer above their package: collect keeps their items apart, normal files never see them, and 4.1's
     shadowing in a normal file ignores them; a test item with a package item's name is `DuplicateItem` on the test item.

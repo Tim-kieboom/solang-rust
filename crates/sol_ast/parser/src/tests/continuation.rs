@@ -30,7 +30,7 @@ fn several_continuation_lines_chain() {
 #[test]
 fn every_binary_only_operator_may_start_a_continuation_line() {
     for operator in [
-        "&&", "||", "==", "!=", "<", ">", "<=", ">=", "/", "%", "|", "^", "<<", ">>", "**", "</",
+        "&&", "||", "==", "!=", ">", "<=", ">=", "/", "%", "|", "^", "<<", ">>", "**", "</",
     ] {
         let source = format!("f() {{\n x := a\n {operator} b\n}}");
         let expected = format!("f() none {{\n    x := a {operator} b\n}}");
@@ -54,6 +54,17 @@ fn operators_with_a_prefix_form_start_a_new_statement() {
         let expected = format!("f() none {{\n    x := a\n    {printed}\n}}");
         assert_eq!(ok(&source), expected, "{operator}");
     }
+}
+
+/// Only a cast to a type in angle brackets and a head with generics in front begin with `<`.
+#[test]
+fn a_line_starting_with_less_than_starts_anew() {
+    let code = ok("a() int => 1\n<T> [..]T::{ b(&this) {} }");
+    assert!(code.contains("b<T>"), "{code}");
+    let code = ok("a() int => x\n<T: Debug> T::impl Debug {}");
+    assert!(code.contains("impl"), "{code}");
+    let code = ok("f() {\n x := a\n <&str>.(b)\n}");
+    assert!(code.contains("x := a\n"), "{code}");
 }
 
 #[test]

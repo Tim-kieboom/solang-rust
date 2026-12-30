@@ -79,8 +79,8 @@ pub(crate) fn expression<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
 /// Precedence climbing over the binary operators of `ast`, operators of at least `min`.
 ///
 /// - a token with `endline_before` ends the expression, unless it is a binary-only operator: a line may start
-///   with `&&` `||` `==` `<` ... and continues the previous line (GRAMMAR 1.2). Operators with a prefix form
-///   (`-` `+` `*` `&` `..`) start a new statement;
+///   with `&&` `||` `==` `>` ... and continues the previous line (GRAMMAR 1.2). Operators with a prefix form
+///   (`-` `+` `*` `&` `..`) start a new statement, and so does `<`: `<&str>.(x)` and `<T> [..]T::{` begin with it;
 /// - the right operand may start on the next line (a newline after an operator is ignored);
 /// - non-chainable operators (`a < b < c`) are a fault.
 pub(crate) fn binary<'source, 'sinks, P: ExpressionHost<'source, 'sinks>>(
@@ -173,6 +173,7 @@ fn continues_line(kind: BinaryOperatorKind) -> bool {
             | BinaryOperatorKind::Sub
             | BinaryOperatorKind::Mul
             | BinaryOperatorKind::And
+            | BinaryOperatorKind::Lesser
     )
 }
 
