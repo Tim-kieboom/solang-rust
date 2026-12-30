@@ -147,7 +147,6 @@ pub enum ParseError(
 ## 7. Still open
 
 - Serialization questions are tracked in `SERDE.md` section 7.
-- Whether `print`/`println` belong in the prelude or in a `std.io` package.
 
 ## 8. The standard library packages
 
