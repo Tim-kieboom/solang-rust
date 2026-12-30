@@ -430,9 +430,11 @@ One commit per step, each test-first and ending with a program that runs or is r
   - `UntypedReceiver`: typeck reports it nowhere; a parameter nothing gives a type is `CannotInfer`;
   - `x := Fn{it + 1}`, whose parameter is typed by the literal beside it, is `CannotInfer`;
   - a closure in a generic body that is wanted for one type (a template) is `NotYetSupported`;
-  - a `Fn` bound on a method, a struct or an enum is not held to.
-- [ ] **2. Reading captures:** an `AutoCopy` value is copied, anything else borrowed; a closure in a closure; what a closure
-  borrows stays borrowed while it lives (`BorrowConflict`, `BorrowOutlivesValue`).
+  - a `Fn` bound on a struct or an enum is not held to.
+- [ ] **2. Reading captures:** borrowed, also an `AutoCopy` value (5.25, as in Rust); a closure in a closure; what a closure
+  borrows stays borrowed while it lives (`BorrowConflict`, `BorrowOutlivesValue`). Built, except:
+  - `this` inside a closure of a method is `NotYetSupported`;
+  - a closure that moves a captured value out is `MoveOutOfBorrow` until step 3, which makes it `FnOnce`.
 - [ ] **3. `FnMut`, `FnOnce` and `move`:** assigned and moved captures, drops of what a closure owns, `CalledTwice`,
   `UseAfterMove` at the closure.
 - [ ] **4. A function as a value** where `Fn(..)` is wanted: a function name, a method (`Point.read`), a cast (`T.`).

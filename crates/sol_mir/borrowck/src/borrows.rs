@@ -8,6 +8,7 @@
 //! local that ends, and what a parameter borrows goes only where the signature lets it.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
+use thir::Closure;
 
 use ast::{ArrayKind, Mutable};
 use collect::DefId;
@@ -223,7 +224,9 @@ fn holds_reference(
                 |r#type: TypeId| holds_reference(thir, thir.types(), r#type, false, inside);
             // one that was looked into and held none is not looked into again: one that holds one ends the walk
             match thir.shape(*def) {
-                Some(Item::Struct(structure)) => structure.fields.iter().any(|it| field(it.r#type)),
+                Some(Item::Struct(structure) | Item::Closure(Closure { structure, .. })) => {
+                    structure.fields.iter().any(|it| field(it.r#type))
+                }
                 Some(Item::Enum(enumeration)) => enumeration
                     .variants
                     .iter()
@@ -504,12 +507,18 @@ impl Walk<'_> {
                 self.live = before.clone();
                 self.arguments(id, arguments, after, span);
                 next.extend(unwound(*unwind, &self.holds));
-                // nothing a closure gives back or keeps is borrowed from the closure, which holds nothing
+                // what a closure gives back or keeps is never borrowed from the closure itself, only from what
+                // the closure borrows
                 let lending = match function.callee {
                     Callee::Named => &arguments[..],
                     Callee::Value => &arguments[arguments.len().min(1)..],
                 };
-                let given = self.given_back(function.function, lending);
+                let mut given = self.given_back(function.function, lending);
+                if function.callee == Callee::Value
+                    && let Some(Operand::Copy(closure) | Operand::Move(closure)) = arguments.first()
+                {
+                    given.extend(self.borrowed_inside(closure.local.index()));
+                }
                 self.required_static(function.function, arguments, span);
                 self.live = after.clone();
                 self.written(destination, given, span);
@@ -893,7 +902,9 @@ impl Walk<'_> {
                 (Type::Reference { inner, .. }, Projection::Dereference)
                 | (Type::Pointer(inner), Projection::Owned) => Some(*inner),
                 (Type::Named { def, .. }, Projection::Field { index, .. }) => {
-                    let Some(Item::Struct(structure)) = self.thir.shape(*def) else {
+                    let Some(Item::Struct(structure) | Item::Closure(Closure { structure, .. })) =
+                        self.thir.shape(*def)
+                    else {
                         return false;
                     };
                     // the fields are types of the table of the THIR

@@ -10,6 +10,7 @@ mod fault;
 pub use fault::{MonoFault, MonoFaultKind, MonoFaultTag};
 
 use std::collections::{BTreeMap, HashSet, VecDeque};
+use thir::Closure;
 
 use ast::{ArrayKind, CrateId, Mutable};
 use collect::{DefId, DefKind};
@@ -830,14 +831,15 @@ impl<'a> Builder<'a> {
         };
         let table = source.thir.types();
         let shape = match source.thir.shape(def) {
-            Some(Item::Closure(_)) => Shape::Struct(Default::default()),
-            Some(Item::Struct(structure)) => Shape::Struct(
-                structure
-                    .fields
-                    .iter()
-                    .map(|field| self.translate(table, field.r#type, &arguments, Some(index)))
-                    .collect(),
-            ),
+            Some(Item::Struct(structure) | Item::Closure(Closure { structure, .. })) => {
+                Shape::Struct(
+                    structure
+                        .fields
+                        .iter()
+                        .map(|field| self.translate(table, field.r#type, &arguments, Some(index)))
+                        .collect(),
+                )
+            }
             Some(Item::Enum(enumeration)) => Shape::Enum(
                 enumeration
                     .variants

@@ -59,8 +59,15 @@ pub enum Item {
     Alias(Alias),
     /// a `const`, with its type
     Global(TypeId),
-    /// `Fn{ .. }`: the function that its body is, which is also a type of its own, a struct of what it captures
-    Closure(Signature),
+    /// `Fn{ .. }`: the function that its body is, which is also a type of its own
+    Closure(Closure),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Closure {
+    pub signature: Signature,
+    /// what it captures, in the order of the captures: a reference to each
+    pub structure: Struct,
 }
 
 #[derive(Debug, Clone, PartialEq)]

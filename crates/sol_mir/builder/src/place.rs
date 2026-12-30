@@ -3,6 +3,7 @@
 use ast::ArrayKind;
 use collect::DefId;
 use mir::{FunctionRef, Operand, Owner, Place, Projection, Rvalue};
+use thir::Closure;
 use thir::{Argument, ExpressionId, ExpressionKind, Item, StructBase, Type, TypeId};
 use utils::{collections::array::Arr, span::Span};
 
@@ -86,8 +87,9 @@ impl Builder<'_> {
         span: Span,
     ) -> Lowered<Rvalue> {
         let declared = match self.thir.shape(r#struct) {
-            Some(Item::Struct(declaration)) => &declaration.fields[..],
-            Some(Item::Closure(_)) => &[],
+            Some(Item::Struct(structure) | Item::Closure(Closure { structure, .. })) => {
+                &structure.fields[..]
+            }
             _ => return Err(Stop::Unsupported),
         };
 

@@ -3,13 +3,34 @@
 
 use ast::{Asyncness, Mutable};
 use collect::DefId;
-use hir::ClosureKind;
+use hir::{CaptureMode, CaptureSource, ClosureKind};
 use thir::{Argument, Callable, ExpressionKind, Type, TypeId};
 use utils::{collections::array::Arr, collections::shared_str::SharedStrFactory, span::Span};
 use vocab::{Ident, InternalType};
 
 use super::{BodyChecker, Context, Typed, call::Parameter};
 use crate::{TypeFaultKind, infer::Variable};
+
+/// What the body of a closure reads through its `this`; nothing outside a closure.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Captures {
+    /// `&` of the type of the closure
+    this: Option<TypeId>,
+    fields: Vec<Capture>,
+}
+
+#[derive(Debug, Clone)]
+struct Capture {
+    name: Ident,
+    /// the type of the field: a reference to the variable
+    field: TypeId,
+}
+
+#[derive(Default)]
+struct Captured {
+    fields: Vec<Capture>,
+    values: Vec<Argument>,
+}
 
 /// What the place a closure is written at asks of it.
 pub(super) struct Expected {
@@ -28,9 +49,6 @@ where
         expected: Option<Expected>,
         span: Span,
     ) -> Typed {
-        if !closure.captures.is_empty() {
-            return self.not_yet("a closure that captures", span);
-        }
         if closure.kind != ClosureKind::Closure || closure.asyncness != Asyncness::Sync {
             return self.not_yet("this closure", span);
         }
@@ -70,21 +88,11 @@ where
                 r#type,
             });
         }
+        let Some(captured) = self.captured_by(closure, span) else {
+            return self.error_node(span);
+        };
         let outer = self.checker.signature_of(self.def);
         let (generics, bounds) = outer.map_or_else(Default::default, |it| (it.generics, it.bounds));
-        let context = Context {
-            def: self.def,
-            receiver: self.receiver,
-            this: None,
-            parameters: parameters.iter().map(|it| it.r#type).collect(),
-            lifetimes: self.lifetimes.clone(),
-            expected: expected.and_then(|expected| expected.result),
-            safety: self.safety,
-        };
-        let wanted = context.expected;
-        let (body, found) = self.checker.check_body(source, context);
-        let return_type = wanted.unwrap_or(found);
-
         let arguments: Vec<_> = generics
             .iter()
             .enumerate()
@@ -103,6 +111,23 @@ where
             mutable: Mutable::Immut,
             inner: r#type,
         });
+        let context = Context {
+            def: self.def,
+            receiver: self.receiver,
+            this: None,
+            parameters: parameters.iter().map(|it| it.r#type).collect(),
+            captures: Captures {
+                this: Some(reference),
+                fields: captured.fields.clone(),
+            },
+            lifetimes: self.lifetimes.clone(),
+            expected: expected.and_then(|expected| expected.result),
+            safety: self.safety,
+        };
+        let wanted = context.expected;
+        let (body, found) = self.checker.check_body(source, context);
+        let return_type = wanted.unwrap_or(found);
+
         let signature = thir::Signature {
             name: Ident::new(&mut names, "closure", span),
             generics,
@@ -118,16 +143,101 @@ where
             foreign: None,
             borrowing: None,
         };
-        self.checker
-            .thir
-            .insert(def, thir::Item::Closure(signature));
+        let structure = thir::Struct {
+            generics: signature.generics.clone(),
+            fields: captured
+                .fields
+                .iter()
+                .map(|capture| thir::Field {
+                    name: capture.name.clone(),
+                    r#type: capture.field,
+                })
+                .collect(),
+        };
+        let item = thir::Item::Closure(thir::Closure {
+            signature,
+            structure,
+        });
+        self.checker.thir.insert(def, item);
         self.checker.thir.insert_body(def, body);
         let kind = ExpressionKind::Struct {
             r#struct: def,
-            fields: Arr::new(),
+            fields: Arr::from_vec(captured.values),
             base: None,
         };
         self.typed(kind, span, r#type)
+    }
+
+    /// What `closure` captures: the fields of its type, and what they are made of here.
+    fn captured_by(&mut self, closure: &'a hir::Closure, span: Span) -> Option<Captured> {
+        let mut captured = Captured::default();
+        for (index, capture) in closure.captures.iter().enumerate() {
+            if capture.mode != CaptureMode::Inferred {
+                self.unsupported("a `move` closure", span);
+                return None;
+            }
+            let ((value, variable), name) = match capture.source {
+                CaptureSource::Local(local) => {
+                    let Some(&(declared, variable)) = self.locals.get(&local) else {
+                        self.unsupported("capturing this", span);
+                        return None;
+                    };
+                    self.read_locals.insert(local);
+                    let value = self.node(ExpressionKind::Local(declared), span, variable);
+                    (value, self.source.local(local).name.clone())
+                }
+                CaptureSource::Capture(outer) => {
+                    let name = self.captures.fields.get(outer as usize)?.name.clone();
+                    (self.capture_read(outer, span), name)
+                }
+            };
+            let r#type = self.inference.decide(variable, &mut self.checker.thir);
+            // as in Rust, what is only read is borrowed, also when it is `AutoCopy`
+            let field = self.checker.thir.intern(Type::Reference {
+                mutable: Mutable::Immut,
+                inner: r#type,
+            });
+            let kind = ExpressionKind::Reference {
+                mutable: Mutable::Immut,
+                operand: value,
+            };
+            let value = self.typed(kind, span, field).0;
+            captured.values.push(Argument {
+                index,
+                name: name.clone(),
+                value,
+            });
+            captured.fields.push(Capture { name, field });
+        }
+        Some(captured)
+    }
+
+    /// The captured variable at `index` of the closure that is typed: what the reference refers to that a
+    /// field of `this` holds.
+    pub(super) fn capture_read(&mut self, index: u32, span: Span) -> Typed {
+        let Some(capture) = self.captures.fields.get(index as usize).cloned() else {
+            return self.error_node(span);
+        };
+        let Some(reference) = self.captures.this else {
+            return self.error_node(span);
+        };
+        let Type::Reference { inner, .. } = *self.checker.thir.types().get(reference) else {
+            return self.error_node(span);
+        };
+        let this = self.typed(ExpressionKind::This, span, reference).0;
+        let closure = self.typed(ExpressionKind::Dereference(this), span, inner).0;
+        let kind = ExpressionKind::Field {
+            target: closure,
+            index: index as usize,
+            name: capture.name.clone(),
+        };
+        let field = self.typed(kind, span, capture.field).0;
+        let Type::Reference { inner, .. } = *self.checker.thir.types().get(capture.field) else {
+            return self.error_node(span);
+        };
+        let read = self.typed(ExpressionKind::Dereference(field), span, inner);
+        self.captured_places.insert(read.0);
+        read
     }
 
     /// Whether a parameter past the first is one that the callee has no type for only because it takes fewer.
@@ -231,9 +341,14 @@ where
                 self.callable(inner)
             }
             Type::Named { def, .. } => match self.checker.thir.item(*def)? {
-                thir::Item::Closure(signature) => Some(Callable {
-                    parameters: signature.parameters.iter().map(|it| it.r#type).collect(),
-                    result: signature.return_type,
+                thir::Item::Closure(closure) => Some(Callable {
+                    parameters: closure
+                        .signature
+                        .parameters
+                        .iter()
+                        .map(|it| it.r#type)
+                        .collect(),
+                    result: closure.signature.return_type,
                 }),
                 _ => None,
             },

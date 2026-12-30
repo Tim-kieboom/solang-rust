@@ -142,6 +142,7 @@ where
             .map(|parameter| parameter.r#type)
             .collect();
         let context = Context {
+            captures: Default::default(),
             def,
             receiver: signature.receiver,
             this: signature.this.clone(),
@@ -197,6 +198,7 @@ where
         let return_type = self.substitute(signature.return_type, arguments);
         let typed_this = this.clone();
         let context = Context {
+            captures: Default::default(),
             def,
             receiver,
             this,
@@ -263,6 +265,7 @@ where
                 Some(expected)
             };
             let context = Context {
+                captures: Default::default(),
                 def,
                 receiver,
                 this: None,
@@ -352,6 +355,7 @@ where
             return (written.unwrap_or(TypeId::ERROR), None);
         };
         let context = Context {
+            captures: Default::default(),
             def,
             receiver: None,
             this: None,
@@ -440,6 +444,7 @@ where
                 substitutions: Vec::new(),
             };
             let context = Context {
+                captures: Default::default(),
                 def: length.owner(),
                 receiver: None,
                 this: None,

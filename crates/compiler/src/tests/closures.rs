@@ -1,5 +1,6 @@
-//! Closures, `Fn{ .. }` (GRAMMAR 3.2, 5.10). So far those that capture nothing.
+//! Closures, `Fn{ .. }` (GRAMMAR 3.2, 5.10, 5.25). So far those that only read what they capture.
 
+use borrowck::MoveFaultTag::{self, BorrowConflict};
 use interpreter::Value;
 use typeck::TypeFaultTag::{self, BoundNotMet, CannotInfer, MismatchedTypes};
 
@@ -139,5 +140,92 @@ fn a_method_takes_a_closure() {
     returns(
         "struct Cell(value int)\nCell::change(&this, act impl Fn(int) int) int => act(this.value)\nf() int => Cell(value: 4).change(Fn{it * 3})",
         Value::Int(12),
+    );
+}
+
+/// The faults of `source`, of typeck or the borrow checker, by their kind.
+#[track_caller]
+fn borrow_faults(source: &str, expected: &[MoveFaultTag]) {
+    let (compiler, _) = compiled(source);
+    let found: Vec<_> = compiler
+        .faults()
+        .iter()
+        .map(|fault| match fault {
+            CompileFault::Move(fault) => fault.kind().tag(),
+            other => panic!("{other:?}\n{source}"),
+        })
+        .collect();
+    assert_eq!(found, expected, "{source}");
+}
+
+#[test]
+fn a_captured_auto_copy_value_is_borrowed_too() {
+    // 5.25, as in Rust: what is only read is borrowed, also when it is `AutoCopy`
+    borrow_faults(
+        "f() int {\n    mut x := 1\n    g := Fn{=> x}\n    x = 2\n    g()\n}",
+        &[BorrowConflict],
+    );
+    returns(
+        "f() int {\n    mut x := 1\n    g := Fn{=> x}\n    n := g()\n    x = 2\n    n * 10 + x\n}",
+        Value::Int(12),
+    );
+    returns(
+        "apply(act impl Fn(int) int) int => act(1)\nf() int {\n    a := 10\n    b := 20\n    apply(Fn{it + a + b})\n}",
+        Value::Int(31),
+    );
+}
+
+#[test]
+fn a_captured_struct_is_borrowed() {
+    returns(
+        "struct Point(x int, y int)\nf() int {\n    p := Point(x: 3, y: 4)\n    g := Fn{=> p.x * p.y}\n    g() + p.x\n}",
+        Value::Int(15),
+    );
+}
+
+#[test]
+fn a_closure_in_a_closure_captures_from_further_out() {
+    returns(
+        "struct Point(x int)\nf() int {\n    n := 2\n    p := Point(x: 5)\n    g := Fn{=> {\n        h := Fn{=> n * p.x}\n        h()\n    }}\n    g()\n}",
+        Value::Int(10),
+    );
+    // and a closure is captured as a value
+    returns(
+        "f() int {\n    n := 4\n    g := Fn{=> n}\n    h := Fn{=> g() + 1}\n    h()\n}",
+        Value::Int(5),
+    );
+}
+
+#[test]
+fn what_a_closure_borrows_stays_borrowed_while_it_lives() {
+    borrow_faults(
+        "struct Point(x int)\nf() int {\n    mut p := Point(x: 1)\n    g := Fn{=> p.x}\n    p.x = 2\n    g()\n}",
+        &[BorrowConflict],
+    );
+    // and is free again after its last use
+    returns(
+        "struct Point(x int)\nf() int {\n    mut p := Point(x: 1)\n    g := Fn{=> p.x}\n    n := g()\n    p.x = 2\n    n + p.x\n}",
+        Value::Int(3),
+    );
+}
+
+#[test]
+fn what_a_closure_gives_back_of_a_capture_lives_no_longer_than_it() {
+    borrow_faults(
+        "struct Point(x int)\nrun<R>(act impl Fn() R) R => act()\nf() int {\n    mut p := Point(x: 1)\n    found := run(Fn{=> &p.x})\n    p.x = 2\n    *found\n}",
+        &[BorrowConflict],
+    );
+    borrow_faults(
+        "struct Point(x int)\nf() int {\n    mut p := Point(x: 1)\n    g := Fn{=> &p.x}\n    found := g()\n    p.x = 2\n    *found\n}",
+        &[BorrowConflict],
+    );
+    // a reference to a captured number is one to the variable
+    returns(
+        "f() int {\n    n := 7\n    g := Fn{=> &n}\n    *g()\n}",
+        Value::Int(7),
+    );
+    borrow_faults(
+        "f() int {\n    mut n := 1\n    g := Fn{=> &n}\n    found := g()\n    n = 2\n    *found\n}",
+        &[BorrowConflict],
     );
 }

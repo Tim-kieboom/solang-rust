@@ -3,6 +3,7 @@
 
 mod body;
 
+use crate::Closure;
 use std::collections::BTreeMap;
 
 use ast::{AliasKind, ArrayKind};
@@ -96,7 +97,9 @@ impl Printer<'_> {
 
     fn item(&mut self, def: DefId, item: &Item) {
         match item {
-            Item::Function(signature) | Item::Closure(signature) => self.signature(signature),
+            Item::Function(signature) | Item::Closure(Closure { signature, .. }) => {
+                self.signature(signature)
+            }
             Item::Struct(declaration) => {
                 self.write("struct ");
                 self.name(def);
@@ -308,6 +311,8 @@ pub fn write_type(writer: &mut Writer, types: &TypeTable, crates: &Crates, id: T
 pub fn write_name(writer: &mut Writer, crates: &Crates, def: DefId) {
     match crates.definition(def) {
         Some(definition) => writer.write(definition.name()),
+        // a closure is named once its crate is checked
+        None if def.is_nested() => writer.write("closure"),
         None => writer.write("<missing definition>"),
     }
 }

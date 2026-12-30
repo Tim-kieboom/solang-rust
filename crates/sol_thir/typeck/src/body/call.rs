@@ -67,7 +67,7 @@ where
         if path.resolution == Resolution::Error {
             return self.unchecked_call(arguments, span);
         }
-        if let Resolution::Local(_) = path.resolution
+        if let Resolution::Local(_) | Resolution::Capture(_) = path.resolution
             && path.tail.is_empty()
         {
             return self.value_call(callee, arguments, span);

@@ -3,6 +3,7 @@
 //! function that does it, named by `Drop` and the type; a drop of a type that needs none goes straight on.
 
 use std::collections::HashSet;
+use thir::Closure;
 
 use ast::{ArrayKind, Mutable};
 use mir::{
@@ -531,14 +532,15 @@ impl Builder<'_> {
         let table = source.thir.types();
         let mut translate = |part: TypeId| self.translate(table, part, &arguments, Some(index));
         match source.thir.shape(def) {
-            Some(Item::Closure(_)) => Parts::Struct(Default::default()),
-            Some(Item::Struct(structure)) => Parts::Struct(
-                structure
-                    .fields
-                    .iter()
-                    .map(|field| translate(field.r#type))
-                    .collect(),
-            ),
+            Some(Item::Struct(structure) | Item::Closure(Closure { structure, .. })) => {
+                Parts::Struct(
+                    structure
+                        .fields
+                        .iter()
+                        .map(|field| translate(field.r#type))
+                        .collect(),
+                )
+            }
             Some(Item::Enum(enumeration)) => Parts::Enum(
                 enumeration
                     .variants

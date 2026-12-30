@@ -6,6 +6,7 @@ mod call;
 mod cast;
 mod chain;
 mod closure;
+pub(crate) use closure::Captures;
 mod coerce;
 mod constant;
 mod copy;
@@ -57,6 +58,8 @@ pub(crate) struct Context<'h> {
     pub(crate) lifetimes: Vec<&'h str>,
     /// the types of the parameters, in order
     pub(crate) parameters: Vec<TypeId>,
+    /// what the body of a closure reads of the variables around it
+    pub(crate) captures: Captures,
     /// the type the value of the body must have, and every `return`; `None` for a constant without a
     /// written type
     pub(crate) expected: Option<TypeId>,
@@ -132,6 +135,9 @@ where
     /// where the name of the callee is, by where the call starts
     /// how many parameters the callee asks of the closure that is typed
     closure_takes: Option<usize>,
+    captures: Captures,
+    /// the nodes that read a captured variable, which cannot be changed yet
+    captured_places: HashSet<thir::ExpressionId>,
     callee_names: HashMap<(FileId, usize, usize), Span>,
     /// the `a[i]`s that read so far, by the node of the element
     indexed: HashMap<thir::ExpressionId, index::Indexed>,
@@ -192,6 +198,8 @@ where
             casts: Vec::new(),
             calls: Vec::new(),
             closure_takes: None,
+            captures: context.captures,
+            captured_places: HashSet::new(),
             callee_names: HashMap::new(),
             indexed: HashMap::new(),
             owned: HashSet::new(),
@@ -809,6 +817,7 @@ where
                 // declared by a pattern that was not typed, and reported there
                 None => self.error_node(span),
             },
+            (hir::Resolution::Capture(index), _) => self.capture_read(index, span),
             (hir::Resolution::ThisValue, Some(this)) => {
                 let r#type = this.r#type;
                 self.typed(ExpressionKind::This, span, r#type)

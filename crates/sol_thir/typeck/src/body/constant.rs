@@ -57,6 +57,7 @@ where
             substitutions: substitutions.into_iter().map(|(_, value)| value).collect(),
         };
         let context = Context {
+            captures: Default::default(),
             def: self.def,
             receiver: self.receiver,
             this: None,

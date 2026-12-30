@@ -22,4 +22,10 @@ pub main() {
 
     double := Fn{a int => a * 2}
     println(f"{double(double(3))} {applyTwice(double, 5)} {applyTwice(Fn{it + 1}, 5)}")
+
+    by := 10
+    addBy := Fn{a int => a + by}
+    // what a closure reads it borrows, `by` above too
+    hello := Fn{=> map.get("hello")->Some{*it}.None{0}}
+    println(f"{applyTwice(addBy, 1)} {hello()}")
 }
