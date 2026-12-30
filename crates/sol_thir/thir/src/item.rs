@@ -71,6 +71,19 @@ pub struct Closure {
     pub structure: Struct,
     /// what the body asks of the closure to run
     pub kind: CallKind,
+    /// for a function or a cast that is used as a value: the closure has no body but what this says
+    pub forwards: Option<Forward>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Forward {
+    /// calls `function` with its arguments
+    Function {
+        function: DefId,
+        generics: Arr<TypeId>,
+    },
+    /// converts its argument into its result
+    Cast,
 }
 
 /// How a closure is called, and how a bound asks to call one: what is `Fn` is also `FnMut` and `FnOnce`.

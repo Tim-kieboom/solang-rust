@@ -117,6 +117,8 @@ pub enum ExpressionKind {
         ty: TypeNode,
         value: Option<ExpressionId>,
     },
+    /// `int.` with nothing after the dot: the cast of the type as a function value
+    CastFunction(TypeNode),
     /// `[1, 2, 3]`
     Array(Arr<ExpressionId>),
     /// `[dyn]f64.[1.0, 2.0]`, `List<int>.[1, 2]`: an array cast (GRAMMAR 2.4)

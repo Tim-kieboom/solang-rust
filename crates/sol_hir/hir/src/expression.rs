@@ -170,6 +170,8 @@ pub enum ExpressionKind {
         kind: IsKind,
     },
     /// `int.('a')`, `int.()`
+    /// `T.`: the cast of `T` as a function value
+    CastFunction(Type),
     Cast {
         r#type: Type,
         value: Option<ExpressionId>,

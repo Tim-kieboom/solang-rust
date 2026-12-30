@@ -219,6 +219,10 @@ impl Visualizer<'_> {
                 });
                 self.pattern(*pattern);
             }
+            ExpressionKind::CastFunction(r#type) => {
+                self.cast_type(r#type);
+                self.write(".");
+            }
             ExpressionKind::Cast { r#type, value } => {
                 self.cast_type(r#type);
                 self.write(".(");

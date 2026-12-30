@@ -2,6 +2,9 @@ applyTwice<F: Fn(int) int>(step F, value int) int => step(step(value))
 
 runOnce(step impl FnOnce() int) int => step()
 
+halved(value int) int => value / 2
+widen(convert impl Fn(u8) int, value u8) int => convert(value)
+
 pub main() {
     mut map := Map<str, int>.()
     map.insert(f"hello", 1)
@@ -41,4 +44,8 @@ pub main() {
     frozen := move Fn{=> kept}
     kept = 6
     println(f"{calls} {frozen()} {kept} {runOnce(Fn{=> by})}")
+
+    // a function name is a value, and so is a bare type: its cast
+    half := halved
+    println(f"{applyTwice(double, 3)} {half(8)} {widen(int., 7u8)}")
 }

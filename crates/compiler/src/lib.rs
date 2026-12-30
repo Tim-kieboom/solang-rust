@@ -647,9 +647,15 @@ impl Compiler {
         let Some(map) = self.crates.get_mut(krate) else {
             return;
         };
-        for (def, _) in thir.bodies() {
-            if matches!(thir.item(def), Some(thir::Item::Closure(_))) {
-                map.define_nested(def, &format!("closure{}", def.body_number().unwrap_or(0)));
+        for (def, item) in thir.items() {
+            if let thir::Item::Closure(closure) = item {
+                let number = def.body_number().unwrap_or(0);
+                let name = match closure.forwards {
+                    // counted down from the end
+                    Some(_) => format!("function{}", u32::MAX - number),
+                    None => format!("closure{number}"),
+                };
+                map.define_nested(def, &name);
             }
         }
     }

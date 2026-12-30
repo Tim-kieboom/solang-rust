@@ -2,7 +2,9 @@
 
 use borrowck::MoveFaultTag::{self, BorrowConflict, CalledTwice, UseAfterMove};
 use interpreter::Value;
-use typeck::TypeFaultTag::{self, AssignToImmutable, BoundNotMet, CannotInfer, MismatchedTypes};
+use typeck::TypeFaultTag::{
+    self, AssignToImmutable, BoundNotMet, CannotInfer, LossyCast, MismatchedTypes,
+};
 
 use super::{interpreter::returns, typeck_items::compiled};
 use faults::Faultable;
@@ -366,5 +368,83 @@ fn what_a_closure_owns_is_dropped_with_it() {
             "{bump}once(act impl FnOnce()) {{ act() }}\nf() int {{\n    mut n := 0\n    {{\n        b := Bump(n: &mut n)\n        once(move Fn{{=> {{\n            seen := &b\n        }}}})\n    }}\n    n\n}}"
         ),
         Value::Int(1),
+    );
+}
+
+#[test]
+fn a_function_name_is_a_value() {
+    returns(
+        "double(n int) int => n * 2\n\
+         apply(act impl Fn(int) int, value int) int => act(value)\n\
+         f() int {\n    twice := double\n    apply(double, 4) * 100 + twice(5)\n}",
+        Value::Int(810),
+    );
+    returns(
+        "add(a int, b int) int => a + b\n\
+         f() int {\n    sum := add\n    sum(2, 3)\n}",
+        Value::Int(5),
+    );
+}
+
+#[test]
+fn a_method_is_a_value_through_its_type() {
+    returns(
+        "struct Point(x int)\n\
+         Point::read(&this) int => this.x\n\
+         Point::from(x int) This => Point(x: x)\n\
+         apply(act impl Fn(&Point) int, point &Point) int => act(point)\n\
+         f() int {\n    make := Point.from\n    point := make(7)\n    apply(Point.read, &point)\n}",
+        Value::Int(7),
+    );
+}
+
+#[test]
+fn a_generic_function_takes_its_types_from_the_bound() {
+    returns(
+        "same<T>(value T) T => value\n\
+         apply<A, R>(act impl Fn(A) R, value A) R => act(value)\n\
+         f() int => apply(same, 3)",
+        Value::Int(3),
+    );
+}
+
+#[test]
+fn a_function_has_to_be_what_the_bound_asks() {
+    type_faults(
+        "double(n int) int => n * 2\n\
+         apply(act impl Fn(int, int) int) int => act(1, 2)\n\
+         f() int => apply(double)",
+        &[BoundNotMet],
+    );
+}
+
+#[test]
+fn a_bare_type_is_its_cast_as_a_value() {
+    returns(
+        "apply(act impl Fn(u8) int, value u8) int => act(value)\nf() int => apply(int., 7)",
+        Value::Int(7),
+    );
+    // with no argument where none is asked for, the default value
+    returns(
+        "struct Point(x int)\n\
+         Point::This.() => This(x: 9)\n\
+         make(act impl Fn() Point) int => act().x\n\
+         f() int => make(Point.)",
+        Value::Int(9),
+    );
+    returns(
+        "struct Point(x int)\n\
+         Point::This.(x int) => This(x: x)\n\
+         make(act impl Fn(int) Point) int => act(4).x\n\
+         f() int => make(Point.)",
+        Value::Int(4),
+    );
+}
+
+#[test]
+fn a_cast_as_a_value_loses_nothing_either() {
+    type_faults(
+        "apply(act impl Fn(u64) u8) u8 => act(1u64)\nf() u8 => apply(u8.)",
+        &[LossyCast],
     );
 }

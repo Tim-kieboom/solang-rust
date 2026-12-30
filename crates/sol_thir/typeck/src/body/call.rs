@@ -19,7 +19,7 @@ pub(super) struct Parameter {
 
 /// A function the compiler does the work of.
 #[derive(Debug, Clone, Copy)]
-enum Builtin {
+pub(super) enum Builtin {
     SizeOf,
     Forget,
     Read,
@@ -221,7 +221,7 @@ where
             Some(method) if self.checker.is_constant(method) => {
                 self.function_call(method, Some(receiver), &[], &[], span)
             }
-            Some(_) => self.not_yet("a function as a value", span),
+            Some(method) => self.function_value(method, Some(receiver), span),
             None => self.error_node(span),
         }
     }
@@ -397,13 +397,7 @@ where
         let Some(signature) = self.signature(function, span) else {
             return self.error_node(span);
         };
-        let visibility = self.checker.definition(function).map(|it| it.visibility());
-        if let Some(visibility) = visibility
-            && !self.checker.sees(self.def, function, visibility)
-        {
-            let name = self.type_name(target).into();
-            self.fault(TypeFaultKind::PrivateItem { name }, span);
-        }
+        self.may_call_cast(function, target, span);
         let parameters = self.type_variables(signature.generics.len());
         if let Some(declared) = signature.receiver
             && !parameters.is_empty()
@@ -419,7 +413,13 @@ where
     }
 
     /// Unifies the type a function is written on with the one it is called on.
-    fn head(&mut self, receiver: TypeId, declared: TypeId, parameters: &[Variable], span: Span) {
+    pub(super) fn head(
+        &mut self,
+        receiver: TypeId,
+        declared: TypeId,
+        parameters: &[Variable],
+        span: Span,
+    ) {
         // a generic type that is only named says nothing of its arguments
         let only_named = matches!(
             self.checker.thir.types().get(receiver),
@@ -668,7 +668,7 @@ where
     /// Which of the functions that are built into the compiler `function` is: `sizeOf`, and `read`, `write`,
     /// `from`, `asRefIn`, `asMutIn` and
     /// `asStatic` of the pointers of `std` (GRAMMAR 5.31). Their bodies in `std` are placeholders.
-    fn builtin(&self, function: DefId, signature: &thir::Signature) -> Option<Builtin> {
+    pub(super) fn builtin(&self, function: DefId, signature: &thir::Signature) -> Option<Builtin> {
         let language = &self.checker.language;
         if Some(function) == language.size_of {
             return Some(Builtin::SizeOf);

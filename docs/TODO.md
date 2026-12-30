@@ -438,6 +438,12 @@ One commit per step, each test-first and ending with a program that runs or is r
   `UseAfterMove` at the closure. Built, as Rust does it: a closure that changes a variable is `mut` to be called, and
   one that moves a field out of a variable takes the whole variable.
 - [ ] **4. A function as a value** where `Fn(..)` is wanted: a function name, a method (`Point.read`), a cast (`T.`).
+  Built, except:
+  - a built-in, `unsafe` or foreign function, and one used in a template, are `NotYetSupported`;
+  - a generic function or a cast whose types nothing asks for is `CannotInfer`;
+  - of the casts, those a type declares and those between numbers and to `char` (`str.` of text, `int.` with no argument
+    are `NotYetSupported`);
+  - a path that a variant block applies (`.Err{panic}`, 5.8) is not one of this step and is not built.
 - [ ] **5. Adaptors on `Iterator`:** `map`, `filter`, `any`, `all`, `fold`, `position`, `sum`, `collect`, `join`. Needs generic
   methods with a default body in a trait, which typeck does not have (slice 2 step 5): try that first.
 - [ ] **6. Slices and arrays:** `sortBy`, `partitionPoint`, `windows`, `contains`, as the samples call them.

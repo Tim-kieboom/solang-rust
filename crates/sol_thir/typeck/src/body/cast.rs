@@ -17,6 +17,17 @@ impl<'a, F> BodyChecker<'_, 'a, F>
 where
     F: Fn(ast::CrateId) -> Option<&'a hir::Hir>,
 {
+    /// Reports a call of the cast `function` where it is private.
+    pub(super) fn may_call_cast(&mut self, function: DefId, target: TypeId, span: Span) {
+        let visibility = self.checker.definition(function).map(|it| it.visibility());
+        if let Some(visibility) = visibility
+            && !self.checker.sees(self.def, function, visibility)
+        {
+            let name = self.type_name(target).into();
+            self.fault(TypeFaultKind::PrivateItem { name }, span);
+        }
+    }
+
     pub(super) fn cast(
         &mut self,
         written: &hir::Type,
@@ -264,7 +275,7 @@ where
     }
 
     /// The type a cast is written for. A generic type that is only named has casts that say its arguments.
-    fn cast_target(&mut self, written: &hir::Type, takes: usize, span: Span) -> TypeId {
+    pub(super) fn cast_target(&mut self, written: &hir::Type, takes: usize, span: Span) -> TypeId {
         if let hir::TypeKind::Path(path) = &written.kind
             && let hir::Resolution::Definition(def) = path.resolution
             && path.tail.is_empty()
@@ -574,14 +585,14 @@ where
         }
     }
 
-    fn is_char(&self, r#type: TypeId) -> bool {
+    pub(super) fn is_char(&self, r#type: TypeId) -> bool {
         matches!(
             self.checker.thir.types().get(r#type),
             Type::Primitive(InternalType::Char)
         )
     }
 
-    fn numeric(&self, r#type: TypeId) -> Option<Numeric> {
+    pub(super) fn numeric(&self, r#type: TypeId) -> Option<Numeric> {
         match self.checker.thir.types().get(r#type) {
             Type::Primitive(primitive) if is_integer(*primitive) || is_float(*primitive) => {
                 Some(Numeric::Primitive(*primitive))

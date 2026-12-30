@@ -237,6 +237,10 @@ impl Visualize<Visualizer<'_>> for Expression {
                 v.expression_list(items);
                 v.write("]");
             }
+            ExpressionKind::CastFunction(ty) => {
+                v.cast_type(ty);
+                v.write(".");
+            }
             ExpressionKind::Cast { ty, value } => {
                 v.cast_type(ty);
                 v.write(".(");

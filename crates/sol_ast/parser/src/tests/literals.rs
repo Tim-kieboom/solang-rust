@@ -109,3 +109,10 @@ fn a_line_that_starts_with_a_double_deref_continues_the_previous_line() {
     ok("f() {\n *(*p) = 3\n}");
     ok("f() {\n x := **p\n}");
 }
+
+#[test]
+fn a_bare_type_with_a_dot_is_its_cast_as_a_value() {
+    assert_eq!(value("apply(int., 1)"), printed("apply(int., 1)"));
+    assert_eq!(value("apply(Point.)"), printed("apply(Point.)"));
+    assert_eq!(value("[str.]"), printed("[str.]"));
+}

@@ -54,8 +54,12 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
                 // `int` used as a value, e.g. `int(x)`: a name like any other for now
                 let name = Ident::new(self.cursor.factory_mut(), internal.as_str(), start);
                 self.cursor.bump();
+                let ty = TypeNodeKind::Internal(internal).at(start);
                 if self.at_cast_use() {
-                    return self.cast_use(TypeNodeKind::Internal(internal).at(start), start);
+                    return self.cast_use(ty, start);
+                }
+                if self.at_cast_function() {
+                    return Ok(self.cast_function(ty, start));
                 }
                 self.name_or_call(name, start)
             }
@@ -192,6 +196,12 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
 
         if self.at_cast_use() || self.at_array_cast_use() {
             return self.cast_of(TypeNodeKind::Custom(name.str).at(name.span), start);
+        }
+        // `str` is the one type of `std` with a small name
+        let names_type = name.str.starts_with(char::is_uppercase) || &*name.str == "str";
+        if names_type && self.at_cast_function() {
+            let ty = TypeNodeKind::Custom(name.str).at(name.span);
+            return Ok(self.cast_function(ty, start));
         }
 
         if self.at_view_cast() {
@@ -521,6 +531,24 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
             &mut self.cursor,
             "`.(` or `.[` after the type of a cast",
         ))
+    }
+
+    /// At the `.` after a type: whether nothing follows it that it could be the start of, `apply(int.)`.
+    fn at_cast_function(&mut self) -> bool {
+        let cursor = &mut self.cursor;
+        cursor.at_symbol(Symbol::Dot)
+            && cursor.touches_prev()
+            && matches!(
+                cursor.nth(1).kind,
+                TokenKind::Symbol(
+                    Symbol::RoundClose | Symbol::Comma | Symbol::CurlyClose | Symbol::SquareClose
+                )
+            )
+    }
+
+    fn cast_function(&mut self, ty: TypeNode, start: utils::span::Span) -> ExpressionId {
+        self.cursor.bump_symbol(Symbol::Dot);
+        self.alloc_kind(ExpressionKind::CastFunction(ty), self.span_from(start))
     }
 
     /// `.( [value] )` after the type name: converts `value` into the type, or makes its default value.

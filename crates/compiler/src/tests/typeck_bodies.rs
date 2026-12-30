@@ -163,7 +163,6 @@ fn a_value_of_the_wrong_type_is_not_accepted() {
 
 #[test]
 fn what_the_checker_cannot_type_in_a_body_is_reported_once() {
-    assert_not_yet("g() {}\nf() { x := g }");
     assert_not_yet("f() { x [dyn]int := [for i in 3 => i] }");
     assert_not_yet("f() { x := (a: 1) }");
     assert_not_yet("f(a []int) { x := a[0] + 1 }");

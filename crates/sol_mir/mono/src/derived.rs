@@ -8,7 +8,7 @@ use mir::{
     Place, Projection, Rvalue, Statement, StatementKind, SwitchCase, Terminator, TerminatorKind,
     Unwind,
 };
-use thir::{Item, Type, TypeId};
+use thir::{Forward, Item, Type, TypeId};
 use utils::{
     collections::{array::Arr, shared_str::SharedStrFactory},
     span::Span,
@@ -155,6 +155,56 @@ fn behind(value: &Place) -> Place {
 }
 
 impl Builder<'_> {
+    /// The body of a function that is used as a value: it calls the function with what it is given.
+    pub(crate) fn forwarding(&mut self, index: usize, function: &FunctionRef) -> Option<Body> {
+        if function.callee != Callee::Named {
+            return None;
+        }
+        let def = function.function;
+        let source = self.source(def.krate())?;
+        let Some(Item::Closure(closure)) = source.thir.item(def) else {
+            return None;
+        };
+        let forwards = closure.forwards.as_ref()?;
+        let signature = &closure.signature;
+        let table = source.thir.types();
+        let arguments = function.generics.to_vec();
+        let mut translate = |r#type| self.translate(table, r#type, &arguments, Some(index));
+        let this = translate(signature.this.as_ref()?.r#type);
+        let parameters: Vec<_> = signature
+            .parameters
+            .iter()
+            .map(|it| translate(it.r#type))
+            .collect();
+        let return_type = translate(signature.return_type);
+        let target = match forwards {
+            Forward::Function { function, generics } => Some(FunctionRef {
+                function: *function,
+                generics: generics.iter().map(|&it| translate(it)).collect(),
+                default: None,
+                callee: Callee::Named,
+            }),
+            Forward::Cast => None,
+        };
+
+        let mut at = Writing::new(return_type, self.instances[index].span);
+        at.parameter(this);
+        let given: Vec<_> = parameters.into_iter().map(|it| at.parameter(it)).collect();
+        let mut given = given.into_iter().map(Operand::Move);
+        match target {
+            Some(target) => at.call(target, given.collect()),
+            None => {
+                let cast = Rvalue::Cast {
+                    operand: given.next()?,
+                    r#type: return_type,
+                };
+                at.assign(at.result(), cast);
+            }
+        }
+        at.terminate(TerminatorKind::Goto(at.exit));
+        Some(at.body)
+    }
+
     /// The function that a caller which hands a closure over by value runs, when the body of the closure
     /// takes it by reference: it lends the closure to the body and drops it.
     pub(crate) fn shim(&mut self, index: usize, function: &FunctionRef) -> Option<Body> {

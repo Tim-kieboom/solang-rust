@@ -42,9 +42,9 @@ enum Mode {
 
 /// What the place a closure is written at asks of it.
 pub(super) struct Expected {
-    parameters: Vec<TypeId>,
+    pub(super) parameters: Vec<TypeId>,
     /// `None` when the body of the closure decides it
-    result: Option<TypeId>,
+    pub(super) result: Option<TypeId>,
 }
 
 impl<'a, F> BodyChecker<'_, 'a, F>
@@ -99,22 +99,8 @@ where
         let Some(captured) = self.captured_by(closure, span) else {
             return self.error_node(span);
         };
-        let outer = self.checker.signature_of(self.def);
-        let (generics, bounds) = outer.map_or_else(Default::default, |it| (it.generics, it.bounds));
-        let arguments: Vec<_> = generics
-            .iter()
-            .enumerate()
-            .map(|(index, name)| {
-                self.checker.thir.intern(Type::Parameter {
-                    index: index as u32,
-                    name: name.str.clone(),
-                })
-            })
-            .collect();
-        let r#type = self.checker.thir.intern(Type::Named {
-            def,
-            arguments: Arr::from_vec(arguments),
-        });
+        let (generics, bounds, arguments) = self.enclosing_generics();
+        let r#type = self.checker.thir.intern(Type::Named { def, arguments });
         let reference = self.checker.thir.intern(Type::Reference {
             mutable: Mutable::Immut,
             inner: r#type,
@@ -174,6 +160,7 @@ where
             signature,
             structure,
             kind,
+            forwards: None,
         });
         self.checker.thir.insert(def, item);
         // the body was checked before the closure was a type that could be asked about
@@ -195,6 +182,23 @@ where
             base: None,
         };
         self.typed(fields, span, r#type)
+    }
+
+    /// The type parameters of the function around a closure, which its type has too.
+    pub(super) fn enclosing_generics(&mut self) -> (Arr<Ident>, Arr<thir::Bounds>, Arr<TypeId>) {
+        let outer = self.checker.signature_of(self.def);
+        let (generics, bounds) = outer.map_or_else(Default::default, |it| (it.generics, it.bounds));
+        let arguments = generics
+            .iter()
+            .enumerate()
+            .map(|(index, name)| {
+                self.checker.thir.intern(Type::Parameter {
+                    index: index as u32,
+                    name: name.str.clone(),
+                })
+            })
+            .collect();
+        (generics, bounds, arguments)
     }
 
     /// What `closure` captures, as its body reads it: through a reference.
@@ -433,6 +437,12 @@ where
             hir::ExpressionKind::Closure(closure) => Some(closure),
             _ => None,
         };
+        let is_path = |argument: &hir::Argument| {
+            matches!(
+                source.expression(argument.value).kind,
+                hir::ExpressionKind::Path(_) | hir::ExpressionKind::CastFunction(_)
+            )
+        };
         let declared = |position: usize, argument: &hir::Argument| match &argument.name {
             Some(name) => signature
                 .parameters
@@ -440,12 +450,24 @@ where
                 .find(|parameter| parameter.name.as_str() == name.as_str()),
             None => signature.parameters.get(position),
         };
-        if !arguments.iter().any(|it| closure_of(it).is_some()) {
+        // a closure, and a name that may be that of a generic function
+        let late: Vec<_> = arguments
+            .iter()
+            .enumerate()
+            .map(|(position, argument)| {
+                closure_of(argument).is_some()
+                    || is_path(argument)
+                        && declared(position, argument)
+                            .and_then(|it| self.bound_of(signature, it.r#type))
+                            .is_some()
+            })
+            .collect();
+        if !late.contains(&true) {
             return self.values(arguments);
         }
         let mut values: Vec<Option<Typed>> = vec![None; arguments.len()];
         for (position, argument) in arguments.iter().enumerate() {
-            if closure_of(argument).is_some() {
+            if late[position] {
                 continue;
             }
             let typed = self.expression(argument.value);
@@ -461,9 +483,9 @@ where
             values[position] = Some(typed);
         }
         for (position, argument) in arguments.iter().enumerate() {
-            let Some(closure) = closure_of(argument) else {
+            if !late[position] {
                 continue;
-            };
+            }
             let callable = declared(position, argument)
                 .and_then(|parameter| self.bound_of(signature, parameter.r#type));
             let expected = callable.map(|callable| {
@@ -481,6 +503,12 @@ where
                     parameters,
                 }
             });
+            let Some(closure) = closure_of(argument) else {
+                self.wanted_value = expected;
+                values[position] = Some(self.expression(argument.value));
+                self.wanted_value = None;
+                continue;
+            };
             let outer = std::mem::replace(
                 &mut self.closure_takes,
                 expected.as_ref().map(|it| it.parameters.len()),

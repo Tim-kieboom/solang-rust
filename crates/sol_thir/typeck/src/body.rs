@@ -6,6 +6,7 @@ mod call;
 mod cast;
 mod chain;
 mod closure;
+mod function_value;
 mod usage;
 pub(crate) use closure::Captures;
 mod coerce;
@@ -136,6 +137,8 @@ where
     /// where the name of the callee is, by where the call starts
     /// how many parameters the callee asks of the closure that is typed
     closure_takes: Option<usize>,
+    /// what is asked of the argument that is typed, when it may name a generic function
+    wanted_value: Option<closure::Expected>,
     captures: Captures,
     /// the nodes that read a captured variable, and whether that variable may be changed
     captured_places: HashMap<thir::ExpressionId, ast::Mutable>,
@@ -199,6 +202,7 @@ where
             casts: Vec::new(),
             calls: Vec::new(),
             closure_takes: None,
+            wanted_value: None,
             captures: context.captures,
             captured_places: HashMap::new(),
             callee_names: HashMap::new(),
@@ -578,6 +582,7 @@ where
             }
             Source::Literal(literal) => self.literal(literal, span),
             Source::Path(path) => self.path(path, span),
+            Source::CastFunction(written) => self.cast_value(written, span),
             Source::Unary { operator, operand } => self.unary(*operator, *operand, span),
             Source::Binary {
                 operator,
@@ -806,6 +811,14 @@ where
         if !path.tail.is_empty() || !path.generics.is_empty() {
             return self.not_yet("this path", span);
         }
+        if let hir::Resolution::Definition(def) = path.resolution
+            && matches!(
+                self.checker.item_of(def).map(|item| &item.kind),
+                Some(hir::ItemKind::Function(_))
+            )
+        {
+            return self.function_value(def, None, span);
+        }
         match (path.resolution, &self.this) {
             (hir::Resolution::Local(local), _) => match self.locals.get(&local) {
                 Some(&(declared, variable)) => {
@@ -819,6 +832,10 @@ where
                 None => self.error_node(span),
             },
             (hir::Resolution::Capture(index), _) => self.capture_read(index, span),
+            (hir::Resolution::Nested(body), _) => {
+                let function = DefId::nested(body.owner(), body.index());
+                self.function_value(function, None, span)
+            }
             (hir::Resolution::ThisValue, Some(this)) => {
                 let r#type = this.r#type;
                 self.typed(ExpressionKind::This, span, r#type)

@@ -246,6 +246,10 @@ impl Lowerer<'_, '_> {
                 )
             }
             Syntax::TypeInfo(path) => self.lower_type_info(*path, span),
+            Syntax::CastFunction(ty) => {
+                let r#type = self.lower_type(ty);
+                self.emit(ExpressionKind::CastFunction(r#type), span)
+            }
             Syntax::Cast { ty, value } => {
                 let r#type = self.lower_type(ty);
                 let value = value.map(|value| self.expression(value));

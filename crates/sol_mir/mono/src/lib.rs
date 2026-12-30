@@ -382,6 +382,7 @@ impl<'a> Builder<'a> {
         // before the default body of the trait, which is not one of a reference or of an enum
         if let Some(body) = self
             .shim(index, &function)
+            .or_else(|| self.forwarding(index, &function))
             .or_else(|| self.through_reference(index, &function))
             .or_else(|| self.derived(index, &function))
         {
