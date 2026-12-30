@@ -440,8 +440,6 @@ The compiler is to be written again in sol, so it has to run on Windows too. The
 then the language and `std` the compiler's own code needs, then the backend and Windows, then the rewrite.
 
 **Decisions (design session), before what they block:**
-- [ ] How the compiler in sol reaches LLVM: LLVM IR written as text and handed to `clang` (needs only starting a process), or
-  the LLVM C API through `extern "C"` (hundreds of declarations, and the real FFI of the pipeline plan). Leaning: text first.
 - [ ] The bootstrap rule: the compiler in sol uses only what the compiler in Rust builds, and that set is frozen while both live.
 - [ ] The design questions below ("Design questions found while implementing").
 
@@ -458,9 +456,18 @@ then the language and `std` the compiler's own code needs, then the backend and 
 **The backend:**
 - [ ] What slice 5 left: a float cast to an integer, a dereference of a slice and a reference to one.
 - [ ] A Windows target for the LLVM backend: an operating system in `Target` (the sizes of `CLong`, `CWChar` and `CChar`),
-  `write` of the Windows C runtime (32-bit lengths) for panic messages and `std`, linking (MinGW, which also cross-compiles
-  from Linux), and the Unix-only exit status in the tests.
-- [ ] Whichever way to LLVM is decided above: starting `clang` from `std.process`, or the C API's declarations and the real FFI.
+  `write` of the Windows C runtime (32-bit lengths) for panic messages and `std`, linking with the bundled `lld` and MinGW
+  sysroot (which also cross-compiles from Linux), and the Unix-only exit status in the tests.
+- [ ] Text IR through the bundled toolchain (pipeline plan, "Backends, the toolchain and the bootstrap"), one step each:
+  1. The Rust compiler prints its inkwell module and hands the text to `clang` instead of writing the object file itself; the
+     tests and the tester's `llvm.ll` stay as they are.
+  2. Determinism: no output in the order of a `HashMap`; a test that builds the same crate with two hash seeds and compares the IR.
+  3. The bundled toolchain (PROJECT.md 6): a pinned `clang` and `lld`, a MinGW sysroot, `SOL_TOOLCHAIN`, `MissingToolchain` and
+     `ToolchainMismatch`; `CC` and `cc` go.
+  4. In sol: `SOL_HASH_SEED` read by the `std` runtime, and the same determinism test for the compiler in sol.
+  5. The bootstrap check: stage 2 and stage 3 give identical IR, and the Rust compiler and stage 2 equal canonical IR
+     (`llvm-as`, `llvm-dis`) on the test crates.
+  6. Later: the LLVM C API through the real FFI, in place of text.
 
 ## Parked, and until when
 

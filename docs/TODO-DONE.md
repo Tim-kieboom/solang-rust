@@ -264,6 +264,9 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Design
 
+- 2026-12-30 How the compiler in sol reaches LLVM: text IR through a bundled, pinned `clang`, `lld` and MinGW sysroot, the
+  Rust compiler printing its inkwell module to the same path, determinism tested with `SOL_HASH_SEED`, and the C API
+  once the FFI is mature (pipeline plan, PROJECT.md 6 and T6). This commit.
 - 2026-12-30 Capabilities decided in part (O178): no ambient IO, `main(sys System)`, arguments ambient, one type per
   capability with a private backend and test backends; `holds` dropped; narrowing, grants and the `build.sol` sandbox wait.
   This commit.

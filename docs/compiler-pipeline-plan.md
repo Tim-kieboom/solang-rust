@@ -188,6 +188,34 @@ HIR is only read up to typeck; lowering reads THIR alone.
     `std.prelude`. Levels are deferred: every crate is `std`-level, another `level` in `Sol.toml` is `UnsupportedLevel`. The
     `core`/`alloc`/`std` layout (as packages inside `std`) comes with the real library.
 
+## Backends, the toolchain and the bootstrap: DECIDED
+
+Decided with the user on 2026-12-30, for the compiler in sol (TODO.md, "After v0"); the Rust compiler moves first.
+
+- **Text IR.** The compiler in sol prints LLVM IR as text and hands it to the bundled `clang` (below), which optimizes it and writes
+  the object file. It needs no FFI, only `Process` (GRAMMAR 11, O178); an LLVM crash stays in its own process, and the IR is a file
+  to read. The cost (printing and parsing every function, a process per build, a printer to follow each LLVM version) is accepted
+  for now. **Later**, once the real FFI is mature, the compiler in sol calls the LLVM C API (`libLLVM-C`) of the same bundled LLVM.
+  Rejected: calling inkwell through the Rust-crate bridge of GRAMMAR 5.44, which would make `rustc` and cargo a permanent dependency
+  of building the compiler.
+- **The Rust compiler takes the same path.** It keeps inkwell to build the module, prints it with LLVM's printer and hands the text
+  to the same bundled `clang`, instead of writing the object file itself. Both compilers then go through one toolchain. Rejected:
+  rewriting `crates/sol_mir/llvm` as a text printer, which would build slice 5 a second time.
+- **Comparing the two.** The two printers number and format values differently, so IR is compared after a round trip through
+  `llvm-as` and `llvm-dis` (LLVM's canonical form), never as printed.
+- **Determinism.** The same input gives the same IR. Neither compiler emits anything in the order of a `Map` (sol, unspecified
+  order, O49) or a `HashMap` (Rust): it sorts, or keeps a `VecMap`, `BTreeMap` or a `Vec`, where the order reaches the output. A
+  test in CI builds the same crate twice with different hash seeds and requires identical IR: `SOL_HASH_SEED` for sol's `Map`, and
+  the Rust compiler's maps seeded the same way for its own run. `SOL_HASH_SEED` is configuration of the `std` runtime, like
+  `[runtime] threads`, read by the runtime itself and not through `Env` (it is outside the capability model of O178).
+- **The bootstrap check.** The Rust compiler builds the compiler in sol (stage 1); stage 1 builds itself (stage 2); stage 2 builds
+  itself (stage 3). Stage 2 and stage 3 give identical IR for every crate they build, and the Rust compiler and stage 2 give
+  equal canonical IR for the test crates.
+- **The toolchain is bundled** (PROJECT.md 6): one pinned `clang` and `lld` of the LLVM version both compilers target, and a MinGW
+  sysroot for Windows, so `sol build` works on a machine with nothing else installed. A missing or mismatched toolchain is a fault
+  that says what was found and what is needed, never a guess. Rejected: a `clang` found on `PATH` (any version, or only `gcc`); the
+  MSVC libraries, which cannot be redistributed.
+
 ## Collect and `DefMap`: DECIDED
 
 - **Separate from the parser.** Collect is its own stage over the finished ASTs, a crate `sol_ast/collect`; resolve is `sol_ast/resolve`.

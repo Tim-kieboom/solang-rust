@@ -61,7 +61,7 @@ only entry until dependencies exist) and `[grants]` (with dependencies).
 - **`run --interpret`** runs `main` in the interpreter of the compiler: no LLVM and no linker, but much slower. Arguments for the program are an error there until `std.env` works in it.
 - **A `sol` without LLVM** (it is a feature of the Rust crate) has no `build`, and says how to get one that does. Its `run` interprets, and says so in one line.
 - **`--release`** optimizes. Until profiles are built, everything else is as in debug: an overflow panics, and `todo()` compiles.
-- **Linking** uses `cc`, or what the environment variable `CC` names.
+- **Linking** uses `cc`, or what the environment variable `CC` names, until the bundled toolchain (6) replaces both.
 
 **Output.** Standard output belongs to the program. Faults and what `sol` itself has to say (`built target/debug/myApp`) go to the error stream, so `sol run > out.txt` holds what the program printed and
 nothing else. Colour is on in a terminal, off when `NO_COLOR` is set, and `--color always|never` decides otherwise.
@@ -93,6 +93,12 @@ One edition so far. A new one may change syntax; crates of different editions wo
 
 `--target`, `[target.<name or condition>]`, `UnsupportedOnTarget` (O97). Until then a project is built for the machine it is built on, which has to be 64-bit x86 Linux.
 
+**The bundled toolchain** (pipeline plan, "Backends, the toolchain and the bootstrap"). `sol` ships with a pinned `clang` and `lld` of the
+LLVM version it targets, and a MinGW sysroot for Windows; it compiles IR and links with those, never with what is on `PATH`, so `sol build`
+works on a machine with nothing else installed. It finds them next to its own executable (or where `SOL_TOOLCHAIN` names). A toolchain
+that is not there is `MissingToolchain`; one of another LLVM version is `ToolchainMismatch`, naming the version found and the one needed.
+`CC` and `cc` go when this is built.
+
 ## 7. Tests [later]
 
 `sol test`: tests in parallel with captured output, `#[timeout]`, `#[shouldPanic]`, filters, `--list` (O99).
@@ -104,3 +110,5 @@ One edition so far. A new one may change syntax; crates of different editions wo
 - **T3** The command is a crate of its own with `clap` and `toml`; the compiler does not depend on either and never reads `Sol.toml`: the command reads it and passes on what it says.
 - **T4** What `Sol.toml` asks for and `sol` cannot do is a fault, not ignored.
 - **T5** `tester` stays, for work on the compiler: printouts of every stage. The command `sol` never writes those.
+- **T6** `sol` bundles a pinned `clang`, `lld` and a MinGW sysroot, and a missing or wrong one is a fault (6). Rejected: a `clang` from
+  `PATH`, whose version is anyone's guess and which Windows with MinGW often lacks; MSVC's libraries, which cannot be redistributed.
