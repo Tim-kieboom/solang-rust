@@ -577,10 +577,13 @@ rewrite (pipeline plan, "Backends, the toolchain and the bootstrap").
 
 ## Design questions found while implementing
 
-None open.
-
 Add them here as they come up; each one leaves as an O-decision in GRAMMAR.md (and moves to TODO-DONE.md). The last
 round was decided on 2026-12-30 as O181.
+
+- **Shorthands for collecting:** should an iterator have `toDynArray() [dyn]T` and `toArray() []T`? They name the type
+  in the call, where `collect()` and `[for it]` need it from where the value goes (`x := it.collect()` is
+  `UntypedGenerator`). `toArray` cannot give a `[N]T`, as the count is not known when compiling. PRELUDE 4 has only
+  `collect`. (In this compiler a `[]T` has no `len`, index or loop yet.)
 
 ## The samples (`testSolang`, for their owner)
 
