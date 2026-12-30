@@ -255,6 +255,8 @@ neither is `it` in its `else`.
   `UnknownItem` at a call.
 - [ ] **Nothing is moved out of a `*T`,** also where the box is owned and could be taken apart; `*p` on one is
   `NotYetSupported`.
+- [ ] **The range of a `for` loop with an index counts `int`** when nothing before the loop says otherwise: the body cannot
+  make `x` of `for i, x in 0..3` another integer, as it can without `i`.
 - [ ] **The bounds of an impl are not checked** where a type is asked for a trait: `[dyn]S` and `[2]S` pass `T: Debug` when
   `S` has no `Debug`, because `impl Debug where T: Debug` matches by its head alone.
 - [ ] **Bounds in a type head** (`VecMap<I: VecMapIndex, T>::`) do not parse; `::where` does.

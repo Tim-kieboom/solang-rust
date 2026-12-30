@@ -4,6 +4,10 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### `for i, x in ..`
+- 2026-12-30 A loop over items with an index runs, over `Iterator.enumerate`: `Enumerate<I>` of `std.iter` gives each item
+  with its place, counted from zero. This commit.
+
 ### The `sol` command, steps 2 to 8
 - 2026-12-30 The crate `crates/sol`: `new`, `init`, `check`, `build`, `run` (also `--interpret`), `clean` and `explain`,
   which moved out of the tester, and `Sol.toml` with its faults. A `kind` or `version` of the wrong shape is

@@ -85,7 +85,6 @@ fn the_iterator_is_moved_into_its_loop() {
 fn the_loops_that_are_not_built_yet_are_one_fault() {
     for source in [
         "f(xs [3]int) { for x in xs { } }",
-        "f() { for i, x in 0..3 { } }",
         "f() { for x in 0..3 limit 5 { } else { } }",
     ] {
         assert_eq!(names_of(source), ["NotYetSupported"], "{source}");
@@ -203,5 +202,21 @@ fn a_loop_over_an_array_of_a_type_parameter() {
     prints(
         "count<T>(xs &[dyn]T) int {\n    mut n := 0\n    for _ in xs { n += 1 }\n    n\n}\npub main() {\n    mut xs := [dyn]bool.()\n    xs.push(true)\n    xs.push(false)\n    println(count(&xs))\n}",
         "2\n",
+    );
+}
+
+#[test]
+fn a_loop_counts_its_items_from_zero() {
+    prints(
+        "pub main() {\n    for i, x in 5..8 { println(f\"{i} {x}\") }\n    xs := [dyn]u8.[7, 8, 9]\n    for i, x in &xs {\n        if i == 0 { continue }\n        at uint := i\n        println(f\"{at}:{x}\")\n    }\n}",
+        "0 5\n1 6\n2 7\n1:8\n2:9\n",
+    );
+}
+
+#[test]
+fn a_counted_loop_takes_and_changes_its_items() {
+    prints(
+        "struct Noisy(n int)::{ impl Drop drop(&mut this) { println(f\"drop {this.n}\") } }\npub main() {\n    mut xs := [dyn]int.[1, 2]\n    for i, x in &mut xs { *x += int.tryFrom(i).Some{ it }.None{ 0 } }\n    for _, x in xs { println(x) }\n    for i, held in [dyn]Noisy.[Noisy(n: 3), Noisy(n: 4)] {\n        println(f\"{i} {held.n}\")\n    }\n}",
+        "1\n3\n0 3\ndrop 3\n1 4\ndrop 4\n",
     );
 }

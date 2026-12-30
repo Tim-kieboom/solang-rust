@@ -551,7 +551,7 @@ where
         if let Some(value) = copied(expression) {
             return self.copy(value, span);
         }
-        if let Some(what) = unsupported_sugar(self.source, expression) {
+        if let Some(what) = unsupported_sugar(expression) {
             return self.not_yet(what, span);
         }
         match &expression.kind {
@@ -1105,14 +1105,14 @@ fn limited(expression: &hir::Expression) -> bool {
     )
 }
 
-fn unsupported_sugar(body: &hir::Body, expression: &hir::Expression) -> Option<&'static str> {
+fn unsupported_sugar(expression: &hir::Expression) -> Option<&'static str> {
     use hir::{DesugarKind, ExpressionKind, Origin};
 
     let Origin::Desugar { kind, .. } = expression.origin else {
         return None;
     };
     match (kind, &expression.kind) {
-        (DesugarKind::ForLoop, ExpressionKind::Block(block)) => unbuilt_loop(body, block),
+        (DesugarKind::ForLoop, ExpressionKind::Block(block)) => unbuilt_loop(block),
         _ => None,
     }
 }
@@ -1166,25 +1166,7 @@ fn built_in(operator: ast::BinaryOperatorKind) -> Option<(Requirement, bool)> {
 }
 
 /// Which of the loops over items that are not built yet `block`, what lowering made of a `for`, is.
-fn unbuilt_loop(body: &hir::Body, block: &hir::Block) -> Option<&'static str> {
-    use hir::{ExpressionKind, LanguageItem, Resolution, StatementKind};
-
+fn unbuilt_loop(block: &hir::Block) -> Option<&'static str> {
     // the iterator, and with a limit the rounds that are left
-    let [iterator, rest @ ..] = &*block.statements else {
-        return None;
-    };
-    if !rest.is_empty() {
-        return Some("a limit on a loop over items");
-    }
-    let StatementKind::Let { initializer, .. } = iterator.kind else {
-        return None;
-    };
-    let ExpressionKind::Call { callee, .. } = body.expression(initializer).kind else {
-        return None;
-    };
-    let ExpressionKind::Path(path) = &body.expression(callee).kind else {
-        return None;
-    };
-    let enumerated = Resolution::Language(LanguageItem::IteratorEnumerate);
-    (path.resolution == enumerated).then_some("a loop over items with an index")
+    (block.statements.len() > 1).then_some("a limit on a loop over items")
 }

@@ -722,6 +722,7 @@ impl Compiler {
             range: lang(Lang::Range),
             range_inclusive: lang(Lang::RangeInclusive),
             iterator: lang(Lang::Iterator),
+            enumerate: lang(Lang::Enumerate),
             slice,
             ptr: lang(Lang::Ptr),
             ptr_mut: lang(Lang::PtrMut),

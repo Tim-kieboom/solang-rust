@@ -104,6 +104,9 @@ where
             (Resolution::Language(LanguageItem::IntoIteratorIntoIter), []) => {
                 self.loop_iterator(arguments, span)
             }
+            (Resolution::Language(LanguageItem::IteratorEnumerate), []) => {
+                self.enumerated(arguments, span)
+            }
             (Resolution::Language(LanguageItem::IteratorNext), []) => {
                 self.next_item(arguments, span)
             }

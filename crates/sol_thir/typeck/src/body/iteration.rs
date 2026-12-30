@@ -119,6 +119,22 @@ where
         (value, variable)
     }
 
+    /// `Iterator.enumerate(iterator)`, which lowering makes of a `for` loop with an index.
+    pub(super) fn enumerated(&mut self, arguments: &[hir::Argument], span: Span) -> Typed {
+        let [iterator] = arguments else {
+            return self.unchecked_call(arguments, span);
+        };
+        let (value, variable) = self.expression(iterator.value);
+        let Some(function) = self.checker.language.enumerate else {
+            return self.not_yet("a loop over items with an index", span);
+        };
+        // the items of a range are the integer it counts, which is an `int` when nothing has said
+        match self.inference.decide(variable, &mut self.checker.thir) {
+            TypeId::ERROR => self.error_node(span),
+            _ => self.standard_call(function, &[(value, variable)], span),
+        }
+    }
+
     /// Whether `r#type` is a `[dyn]T`, or a reference to one.
     fn is_dyn_array(&self, r#type: TypeId) -> bool {
         match self.checker.thir.types().get(r#type) {

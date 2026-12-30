@@ -71,6 +71,7 @@ lang! {
     DropSlice = "dropSlice",
     SliceIter = "sliceIter",
     SliceIterMut = "sliceIterMut",
+    Enumerate = "enumerate",
 }
 
 /// The kind `item` is marked as.

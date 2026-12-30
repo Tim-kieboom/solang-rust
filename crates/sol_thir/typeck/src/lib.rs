@@ -83,6 +83,8 @@ pub struct LanguageItems {
     pub slice: Option<SliceItems>,
     /// `Iterator`, whose `next` a `for` loop calls
     pub iterator: Option<DefId>,
+    /// what `Iterator.enumerate` calls, which a `for` loop with an index loops over
+    pub enumerate: Option<DefId>,
     /// `Sized`, the bound every type parameter has
     pub sized: Option<DefId>,
     /// `AutoCopy`: what has it is copied where the rest is moved
