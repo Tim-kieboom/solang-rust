@@ -264,6 +264,8 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Design
 
+- 2026-12-30 serde is a crate of its own (O183): outside `std` and the prelude, as in Rust; SERDE.md is its draft, parked
+  until the compiler in sol has dependencies. This commit.
 - 2026-12-30 Printing stays in the prelude (O182): `print`, `println`, `eprintln` and `dbg`, ambient, as in Rust. This commit.
 - 2026-12-30 Methods of every slice (O181): written once on `[..]T`, reached from every array type by method lookup; a
   method block with generics in front only in `std` (`ForeignInherent`), and never on a bare parameter (`BlanketInherent`).

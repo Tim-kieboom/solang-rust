@@ -555,6 +555,9 @@ rewrite (pipeline plan, "Backends, the toolchain and the bootstrap").
 
 ## Parked, and until when
 
+- [ ] **serde (SERDE.md, O183):** a crate `serde` of its own, outside `std`; parked until the compiler in sol has dependencies, then
+  its open questions (SERDE 7: visitor widths, `Unexpected`, borrowing, `#[tag]` and `#[flatten]`) are decided with the reflection of
+  5.13 it relies on. SERDE.md is not tracked in this repository (`.gitignore`); it moves to the sol repository with the other documents.
 - [ ] **Contracts (GRAMMAR 10) and strictness levels (12):** put off until the compiler in sol runs (O177), then decided with it as
   the first large program to try them on; prune them then (the simplicity score). Their sample is the hidden
   `testSolang/.tally-contracts`, frozen on 2026-12-30.

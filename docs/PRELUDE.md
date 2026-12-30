@@ -43,7 +43,7 @@ Implicit traits (5.14) are `#[implicit]` in the prelude: **`Clone` `Debug` `Hash
 | `Error` | `Display + Debug`; `Variant(#[from] T)` attribute gives `From<T>` | D; explicit |
 | `PartialEq` `Eq` `Hash` | as Rust | implicit, dependents rule (5.14) |
 | `PartialOrd` `Ord` | as Rust | implicit for `distinct` types whose base has them; explicit for structs and enums: `impl(PartialOrd, Ord) {}` (5.14) |
-| `Serialize` `Deserialize` | serde-like; `serialize<S: Serializer>(&this, s S) Res<S.Ok, S.Error>` | explicit: `impl(Serialize, Deserialize) {}`, with `#[skip]` (5.14) |
+| `Serialize` `Deserialize` | not in the prelude: the crate `serde` (SERDE.md, O183) | explicit: `impl(Serialize, Deserialize) {}`, with `#[skip]` (5.14) |
 | `Default` | `This.()` is the default cast (2.4); `Default` is the trait that provides it | D |
 | `From<T>` `Into<T>` `TryFrom<T>` | `Into` is blanket over `From`; `.into()` | D |
 | `Iterator` | `type Item`, `next(&mut this) ?This.Item`, plus the adaptors below | D |
@@ -117,8 +117,9 @@ Only what the miniLang and comptime projects use today; every container follows 
 
 ### 6.1 `Serialize` / `Deserialize`
 
-The data-format-agnostic framework (the sol counterpart of serde: data model, `Serializer`, `Deserializer`, `Visitor`, reflection-generated impls) is specified in **`SERDE.md`**. The prelude only exports
-`Serialize` and `Deserialize` (both explicit, 5.14) and the error traits `SerError` and `DeError`; the rest lives in the package `std.serde`.
+The data-format-agnostic framework (the sol counterpart of serde: data model, `Serializer`, `Deserializer`, `Visitor`, reflection-generated impls) is drafted in **`SERDE.md`**
+for a crate `serde` of its own, outside `std`, as in Rust (O183): neither the prelude nor `std` names `Serialize`, `Deserialize`, `SerError` or `DeError`. It waits until
+the compiler in sol has dependencies.
 
 ### 6.2 `ParseError`
 
@@ -146,7 +147,7 @@ pub enum ParseError(
 
 ## 7. Still open
 
-- Serialization questions are tracked in `SERDE.md` section 7.
+- Serialization questions are in `SERDE.md` section 7, parked with the crate `serde` (O183).
 
 ## 8. The standard library packages
 
@@ -178,7 +179,6 @@ Names in sections 1 to 4 are in the **prelude** (every file sees them without `i
 | `std.alloc` | `Allocator`, `Layout`, `AllocError`, `setOomHook`, `#[globalAllocator]` (5.32) |
 | `std.text` | `graphemes()` and Unicode helpers (5.24) |
 | `std.task` | 5.22: `Future<T>`, `Poll<T>`, `Task<T>`, `PanicInfo` (from `std.error`; `isCancelled()`), `IntoFuture<T>`, `sleep(d Duration)`, `timeout(limit Duration, f impl IntoFuture<T>) Res<T, Elapsed>`, `race(a, b) Either<A, B>` (both `impl IntoFuture`; the loser is dropped), `enum Either<A, B>(Left(A), Right(B))`, `oneshot<T>()`, async `channel`/`boundedChannel`, the built-in runtime |
-| `std.serde` | the framework of SERDE.md |
 | `std.test` | `Bencher`, test helpers other than the prelude's asserts |
 | `std.error` | `Error`, `PanicInfo`, `Backtrace` |
 
