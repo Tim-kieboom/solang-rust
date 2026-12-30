@@ -227,19 +227,19 @@ Option<T>::impl PartialEq where T: PartialEq {
 
 // what has no parts, or compares whole
 Option<T>::impl Eq where T: Eq {}
-int::impl(Clone, Eq, Hash) {}
-i8::impl(Clone, Eq, Hash) {}
-i16::impl(Clone, Eq, Hash) {}
-i32::impl(Clone, Eq, Hash) {}
-i64::impl(Clone, Eq, Hash) {}
-i128::impl(Clone, Eq, Hash) {}
-uint::impl(Clone, Eq, Hash) {}
-u8::impl(Clone, Eq, Hash) {}
-u16::impl(Clone, Eq, Hash) {}
-u32::impl(Clone, Eq, Hash) {}
-u64::impl(Clone, Eq, Hash) {}
-u128::impl(Clone, Eq, Hash) {}
+int::impl(Clone, Eq, Hash, Ord) {}
+i8::impl(Clone, Eq, Hash, Ord) {}
+i16::impl(Clone, Eq, Hash, Ord) {}
+i32::impl(Clone, Eq, Hash, Ord) {}
+i64::impl(Clone, Eq, Hash, Ord) {}
+i128::impl(Clone, Eq, Hash, Ord) {}
+uint::impl(Clone, Eq, Hash, Ord) {}
+u8::impl(Clone, Eq, Hash, Ord) {}
+u16::impl(Clone, Eq, Hash, Ord) {}
+u32::impl(Clone, Eq, Hash, Ord) {}
+u64::impl(Clone, Eq, Hash, Ord) {}
+u128::impl(Clone, Eq, Hash, Ord) {}
 bool::impl(Clone, Eq, Hash) {}
-char::impl(Clone, Eq, Hash) {}
+char::impl(Clone, Eq, Hash, Ord) {}
 f32::impl Clone {}
 f64::impl Clone {}

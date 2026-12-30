@@ -55,4 +55,11 @@ pub main() {
     big := amounts.iter().filter(Fn{**it > least}).map(Fn{*it * 10}).fold(0, Fn{sum, it => sum + it})
     found := amounts.iter().any(Fn{*it == 3})
     println(f"{big} {found} {amounts.iter().count()}")
+
+    mut shuffled := [dyn]int.[4, 2, 5, 1, 3]
+    shuffled.sort()
+    three := 3
+    at := shuffled.partitionPoint(Fn{*it < three})
+    steps := shuffled.windows(2).fold(0, Fn{sum, pair => sum + pair[1] - pair[0]})
+    println(f"{shuffled:?} {shuffled.contains(&three)} {at} {steps}")
 }

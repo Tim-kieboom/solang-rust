@@ -118,6 +118,24 @@ Filtered<I, F>::where I: Iterator, F: FnMut(&I.Item) bool {
     }
 }
 
+// what `windows` gives: each run of `size` neighbours of `of`
+pub struct Windows<T>&(pub(crate) of &[..]T, pub(crate) size uint, pub(crate) at uint)
+
+Windows<T>::{
+    impl Iterator {
+        type Item := [&]T
+
+        next(&mut this) ?[&]T {
+            if this.at + this.size > this.of.len() {
+                return None
+            }
+            from := this.at
+            this.at += 1
+            Some(&this.of[from..from + this.size])
+        }
+    }
+}
+
 // what `enumerate` gives: each item of `inner` with its place, counted from zero
 pub struct Enumerate<I>(inner I, index uint)
 

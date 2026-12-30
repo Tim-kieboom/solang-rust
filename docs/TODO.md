@@ -452,6 +452,8 @@ One commit per step, each test-first and ending with a program that runs or is r
   - `sum` needs a bound on an associated type (`This.Item: Add`);
   - `collect` needs the array cast from an iterator to whatever type is asked for, and `join` a bound on `This.Item`;
 - [ ] **6. Slices and arrays:** `sortBy`, `partitionPoint`, `windows`, `contains`, as the samples call them.
+  Built on `[dyn]T`, with `sort` (`T: Ord`, which the integers and `char` now implement). Not built: the same on a
+  slice or an array (see the design question below).
 - [ ] **7. Generators:** `[dyn]T.[for x in xs => ..]`, a closure of kind `Generator`.
 
 Not in these steps: async closures, `weak` (gol), a closure as `dyn Fn` or as `extern "C" Fn`, a closure returned as
@@ -558,7 +560,9 @@ rewrite (pipeline plan, "Backends, the toolchain and the bootstrap").
 
 ## Design questions found while implementing
 
-None open.
+- **Inherent methods of a slice.** PRELUDE 4 gives every array type `get`, `first`, `contains` and the like, but the
+  grammar (2.3) allows generics in front of a head only for an `impl` (`<E> [dyn]E::impl ..`), so `std` cannot write
+  `<T> [..]T::{ pub contains(..) }`. Is that form to be allowed, at least in `std`, or are they methods of a trait?
 
 Add them here as they come up; each one leaves as an O-decision in GRAMMAR.md (and moves to TODO-DONE.md). The last
 round was decided on 2026-12-30 as O179.

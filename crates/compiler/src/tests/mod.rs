@@ -1,4 +1,5 @@
 mod array_lengths;
+mod array_methods;
 mod arrays;
 mod associated;
 mod auto_copy;
