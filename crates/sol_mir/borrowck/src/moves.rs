@@ -4,7 +4,7 @@
 //! that `is` binds is read only where it was written, which the walk does not follow.
 
 use std::collections::HashSet;
-use std::collections::{BTreeMap, btree_map::Entry};
+use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 
 use faults::{Faultable, Fix};
 use mir::{
@@ -20,7 +20,8 @@ use utils::{
 use crate::{MoveFault, MoveFaultKind};
 
 /// A part of a local: all of it when there are no steps.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// Ordered by local and then by steps, so that the parts inside a part come right after it.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct Path {
     pub(crate) local: LocalId,
     pub(crate) steps: Vec<Step>,
@@ -56,11 +57,11 @@ impl Path {
 #[derive(Debug, Clone, Default)]
 pub(crate) struct State {
     /// moved on some way here
-    pub(crate) moved: Vec<Path>,
+    pub(crate) moved: BTreeSet<Path>,
     /// holding nothing on some way here: moved, or not written yet
-    pub(crate) empty: Vec<Path>,
+    pub(crate) empty: BTreeSet<Path>,
     /// holding nothing on every way here
-    pub(crate) gone: Vec<Path>,
+    pub(crate) gone: BTreeSet<Path>,
     /// where each moved place was moved, for the fault of using it again
     moved_at: Vec<(Path, Span)>,
 }
@@ -68,14 +69,14 @@ pub(crate) struct State {
 impl State {
     /// Before anything has run, only the parameters hold a value.
     fn at_entry(body: &Body) -> Self {
-        let unwritten: Vec<_> = body
+        let unwritten: BTreeSet<_> = body
             .locals()
             .map(|(id, _)| id)
             .filter(|id| !body.parameters().contains(id))
             .map(|id| Path::new(id, Vec::new()))
             .collect();
         Self {
-            moved: Vec::new(),
+            moved: BTreeSet::new(),
             empty: unwritten.clone(),
             gone: unwritten,
             moved_at: Vec::new(),
@@ -90,20 +91,20 @@ impl State {
     fn take(&mut self, path: Path, span: Span) {
         self.moved_at.retain(|(it, _)| *it != path);
         self.moved_at.push((path.clone(), span));
-        insert(&mut self.moved, path.clone());
+        self.moved.insert(path.clone());
         self.clear(path);
     }
 
     /// Leaves `path` with nothing in it, without its having been moved.
     fn clear(&mut self, path: Path) {
-        insert(&mut self.empty, path.clone());
-        insert(&mut self.gone, path);
+        self.empty.insert(path.clone());
+        self.gone.insert(path);
     }
 
     fn fill(&mut self, path: &Path) {
-        self.moved.retain(|it| !path.holds(it));
-        self.empty.retain(|it| !path.holds(it));
-        self.gone.retain(|it| !path.holds(it));
+        remove_inside(&mut self.moved, path);
+        remove_inside(&mut self.empty, path);
+        remove_inside(&mut self.gone, path);
         self.moved_at.retain(|(it, _)| !path.holds(it));
     }
 
@@ -111,7 +112,9 @@ impl State {
     fn join(&mut self, other: &Self) -> bool {
         let mut changed = false;
         for path in &other.moved {
-            changed |= insert(&mut self.moved, path.clone());
+            if !self.moved.contains(path) {
+                changed |= self.moved.insert(path.clone());
+            }
         }
         for (path, span) in &other.moved_at {
             if !self.moved_at.iter().any(|(it, _)| it == path) {
@@ -119,35 +122,40 @@ impl State {
             }
         }
         for path in &other.empty {
-            changed |= insert(&mut self.empty, path.clone());
+            if !self.empty.contains(path) {
+                changed |= self.empty.insert(path.clone());
+            }
         }
-        let both: Vec<_> = self
+        let both: BTreeSet<_> = self
             .gone
             .iter()
             .filter(|path| covers(&other.gone, path))
             .chain(other.gone.iter().filter(|path| covers(&self.gone, path)))
             .cloned()
             .collect();
-        let mut gone = Vec::new();
-        for path in both {
-            insert(&mut gone, path);
-        }
-        changed |= gone.len() != self.gone.len() || !gone.iter().all(|it| self.gone.contains(it));
-        self.gone = gone;
+        changed |= both != self.gone;
+        self.gone = both;
         changed
     }
 }
 
-fn covers(paths: &[Path], path: &Path) -> bool {
-    paths.iter().any(|it| it.holds(path))
+/// Whether `path` is one of `paths` or inside one.
+fn covers(paths: &BTreeSet<Path>, path: &Path) -> bool {
+    // those of its local that are not after it: the ones that hold it are among them
+    let first = Path::new(path.local, Vec::new());
+    paths.range(first..=path.clone()).any(|it| it.holds(path))
 }
 
-fn insert(paths: &mut Vec<Path>, path: Path) -> bool {
-    let new = !paths.contains(&path);
-    if new {
-        paths.push(path);
+/// Takes `path` and what is inside it out of `paths`.
+fn remove_inside(paths: &mut BTreeSet<Path>, path: &Path) {
+    let inside: Vec<_> = paths
+        .range(path.clone()..)
+        .take_while(|it| path.holds(it))
+        .cloned()
+        .collect();
+    for it in &inside {
+        paths.remove(it);
     }
-    new
 }
 
 /// Where `body` calls a value by handing it over.
@@ -203,7 +211,8 @@ pub(crate) fn starts(body: &Body) -> BTreeMap<usize, (BlockId, State)> {
         return BTreeMap::new();
     };
     let mut starts = BTreeMap::from([(entry.index(), (entry, State::at_entry(body)))]);
-    let mut waiting = vec![entry];
+    // the block that was made first goes next, which is near to the order they run: fewer are walked again
+    let mut waiting = BTreeMap::from([(entry.index(), entry)]);
     let mut walk = Walk {
         body,
         called: HashSet::new(),
@@ -212,7 +221,7 @@ pub(crate) fn starts(body: &Body) -> BTreeMap<usize, (BlockId, State)> {
         faults: None,
         type_name: &no_names,
     };
-    while let Some(block) = waiting.pop() {
+    while let Some((_, block)) = waiting.pop_first() {
         walk.state = starts[&block.index()].1.clone();
         let Successors { targets, unwind } = walk.block(block);
         let after = walk.state.clone();
@@ -225,11 +234,11 @@ pub(crate) fn starts(body: &Body) -> BTreeMap<usize, (BlockId, State)> {
             match starts.entry(next.index()) {
                 Entry::Vacant(free) => {
                     free.insert((next, walk.state.clone()));
-                    waiting.push(next);
+                    waiting.insert(next.index(), next);
                 }
                 Entry::Occupied(mut taken) => {
                     if taken.get_mut().1.join(&walk.state) {
-                        waiting.push(next);
+                        waiting.insert(next.index(), next);
                     }
                 }
             }
