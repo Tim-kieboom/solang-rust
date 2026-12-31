@@ -750,7 +750,7 @@ fn the_llvm_code_has_the_names_of_the_program() {
             "define internal i1 @sol.main(",
             r#"define internal i1 @"sol.println<&str>"("#,
             r#"define internal i1 @"sol.emit<&str>"("#,
-            "define internal { i1, ptr, ptr } @sol.Formatter.make(",
+            "define internal i1 @sol.Formatter.make(ptr ",
             "define internal { i1, i8 } @sol.Formatter.write(",
             "define internal { i1, i8 } @sol.str.Display.fmt(",
             "define internal { i1, i8 } @sol.Console.Sink.write(",

@@ -277,6 +277,9 @@ define_tagged_enum! {
         #[error("integer literal out of range")]
         LiteralOutOfRange,
 
+        #[error("`{spec}` is not a format spec: `[[fill]align][sign]['#']['0'][width]['.' precision][type]`")]
+        UnsupportedFormat { spec: Box<str> },
+
         #[error("a positional argument cannot follow a named argument")]
         PositionalAfterNamed,
 

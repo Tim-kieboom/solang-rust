@@ -287,5 +287,7 @@ fn language_item_name(item: LanguageItem) -> &'static str {
         LanguageItem::FormatDebug => "formatDebug",
         LanguageItem::FormatDone => "formatDone",
         LanguageItem::FormatSpec => "formatSpec",
+        LanguageItem::FormatDisplaySpec => "formatDisplaySpec",
+        LanguageItem::FormatDebugSpec => "formatDebugSpec",
     }
 }

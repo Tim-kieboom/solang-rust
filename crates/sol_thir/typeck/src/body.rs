@@ -399,6 +399,13 @@ where
             if *found == Type::Primitive(InternalType::Never) {
                 continue;
             }
+            // a limited type is compared, and nothing else
+            if matches!(found, Type::Limited { .. }) {
+                if !matches!(requirement, Requirement::Equatable | Requirement::Ordered) {
+                    self.fault(TypeFaultKind::LimitOperator, span);
+                }
+                continue;
+            }
             let c_type = matches!(found, Type::Named { def, .. } if self.checker.language.c_types.contains_key(def));
             if !requirement.holds(found, c_type) {
                 self.unsupported("this operator on these types", span);
@@ -890,6 +897,10 @@ where
         let right = self.expression(right);
         let (left, left_variable) = self.operand(left);
         let (right, right_variable) = self.operand(right);
+        let compares = matches!(requirement, Requirement::Equatable | Requirement::Ordered);
+        if !compares && self.refuses_limited([left_variable, right_variable], span) {
+            return self.error_node(span);
+        }
 
         let operands = self.same_operands(left_variable, right_variable, span);
         let logical = matches!(
@@ -939,6 +950,9 @@ where
         let right = self.expression(right);
         self.assignable(left, span);
         let (right, value) = self.operand(right);
+        if self.refuses_limited([place, value], span) {
+            return self.error_node(span);
+        }
         let operands = self.same_operands(place, value, span);
         if self.overloaded(operands).is_some() {
             return self.overloaded_assign(operator, (left, right), operands, span);
@@ -953,6 +967,19 @@ where
             resolution: OperatorResolution::Builtin,
         };
         self.typed(kind, span, none)
+    }
+
+    /// Reports `LimitOperator` when an operand is of a limited type, which has no arithmetic.
+    fn refuses_limited(&mut self, operands: [Variable; 2], span: Span) -> bool {
+        let limited = operands.into_iter().any(|variable| {
+            let known = self.inference.known_type(variable);
+            known
+                .is_some_and(|it| matches!(self.checker.thir.types().get(it), Type::Limited { .. }))
+        });
+        if limited {
+            self.fault(TypeFaultKind::LimitOperator, span);
+        }
+        limited
     }
 
     /// A local read by an expression that is worked out when compiling.

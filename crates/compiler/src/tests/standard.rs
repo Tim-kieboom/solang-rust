@@ -350,7 +350,7 @@ fn formatting_goes_through_one_formatter_over_a_sink() {
 
     for part in [
         "type FmtError := distinct none",
-        "struct Formatter&(sink &mut dyn Sink)",
+        "struct Formatter&(sink &mut dyn Sink, spec FormatSpec)",
         "write(&mut this, text &str) FmtRes",
         "writeChar(&mut this, ch char) FmtRes",
         "fmt(&this, f &mut Formatter&) FmtRes",

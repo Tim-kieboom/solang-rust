@@ -49,6 +49,8 @@ where
             LanguageItem::FormatText => Some(format.text),
             LanguageItem::FormatDisplay => Some(format.display),
             LanguageItem::FormatDebug => Some(format.debug),
+            LanguageItem::FormatDisplaySpec => Some(format.display_spec),
+            LanguageItem::FormatDebugSpec => Some(format.debug_spec),
             LanguageItem::FormatDone => Some(format.done),
             _ => None,
         }
@@ -79,7 +81,16 @@ where
         {
             return made;
         }
-        if let Some(variant) = self.checker.variant_named(path) {
+        if let Resolution::Definition(def) = path.resolution
+            && let [name] = &*path.tail
+            && name.name.as_str() == "tryFrom"
+            && let Some(made) = self.try_from_limited(def, arguments, span)
+        {
+            return made;
+        }
+        if let Some(variant) = self.checker.variant_named(path)
+            && !self.names_function_of_enum(path, span)
+        {
             return self.variant(variant, arguments, span);
         }
         // `Coin.Head.worth()`: a method of the value
@@ -104,7 +115,10 @@ where
         match (path.resolution, &*path.tail) {
             (Resolution::Language(LanguageItem::FormatSpec), []) => {
                 self.values(arguments);
-                self.not_yet("a format spec other than `?`", span)
+                self.not_yet(
+                    "`#`, or a format spec for another trait than `Display` and `Debug`",
+                    span,
+                )
             }
             (Resolution::Language(LanguageItem::IntoIteratorIntoIter), []) => {
                 self.loop_iterator(arguments, span)
@@ -514,6 +528,18 @@ where
             return self.unchecked_call(arguments, span);
         }
         self.call_method(method, (receiver, base), written, (arguments, None), span)
+    }
+
+    /// Whether `path` is `Enum.name` with a function of the enum for `name`, which is then no variant.
+    fn names_function_of_enum(&mut self, path: &hir::Path, span: Span) -> bool {
+        let (Resolution::Definition(def), [name]) = (path.resolution, &*path.tail) else {
+            return false;
+        };
+        if !self.checker.is_enum(def) {
+            return false;
+        }
+        let receiver = self.checker.named(def, span);
+        self.has_method(receiver, name.name.as_str(), span)
     }
 
     fn has_field(&mut self, receiver: TypeId, name: &str) -> bool {

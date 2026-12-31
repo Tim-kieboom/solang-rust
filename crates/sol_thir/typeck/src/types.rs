@@ -348,8 +348,9 @@ where
             self.unsupported_type("a generic type", item.span)
         } else if alias.view == ViewKind::View {
             self.unsupported_type("a view type", item.span)
-        } else if alias.limit.is_some() {
-            self.unsupported_type("a `limit` type", item.span)
+        } else if let Some(limit) = alias.limit {
+            let base = self.lower_type(&alias.r#type, None);
+            self.limited(base, limit, item.span)
         } else if generic
             && self
                 .type_parameters(&alias.generics, TypeDefaults::Refused, item.span)

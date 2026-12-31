@@ -545,6 +545,9 @@ impl<'a> Builder<'a> {
                 };
                 self.assign(place, value, span);
             }
+            ExpressionKind::TryLimit { operand, low, high } => {
+                self.try_limit(place, r#type, *operand, (*low, *high), span)?
+            }
             ExpressionKind::TryCast { operand, below } => {
                 self.try_cast(place, r#type, *operand, *below, span)?
             }
@@ -825,7 +828,7 @@ impl<'a> Builder<'a> {
 
     fn may_hold_mutable_reference(&self, id: ExpressionId) -> bool {
         match self.thir.types().get(self.source.expression(id).r#type) {
-            Type::Primitive(_) => false,
+            Type::Primitive(_) | Type::Limited { .. } => false,
             Type::Reference { mutable, .. } => mutable.is_mut(),
             _ => true,
         }

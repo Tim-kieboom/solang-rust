@@ -121,6 +121,12 @@ define_tagged_enum! {
         MismatchedOperands { left: Box<str>, right: Box<str> },
         #[error("the number does not fit in `{type}`")]
         LiteralOutOfRange { r#type: Box<str> },
+        #[error("a limit is a range of an integer type or `char`")]
+        LimitNeedsInteger,
+        #[error("the range of this limit holds no value")]
+        EmptyLimit,
+        #[error("a limited type has no arithmetic: compute on its base, `T.(value)`, and come back with `tryFrom`")]
+        LimitOperator,
         #[error("`{type}` has no C layout, so it cannot be in the signature of a foreign function")]
         NotFfiSafe { r#type: Box<str> },
         #[error(

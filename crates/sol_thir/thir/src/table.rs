@@ -79,7 +79,7 @@ impl TypeTable {
             Type::Counted { .. } => true,
             Type::Associated { base, .. } => part(base),
             Type::Dyn { associated, .. } => associated.iter().any(|(_, it)| part(it)),
-            Type::Primitive(_) | Type::Length(_) | Type::Error => false,
+            Type::Primitive(_) | Type::Length(_) | Type::Limited { .. } | Type::Error => false,
         }
     }
 

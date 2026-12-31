@@ -71,6 +71,8 @@ pub enum LanguageItem {
     FormatDisplay,
     FormatDebug,
     FormatDone,
+    FormatDisplaySpec,
+    FormatDebugSpec,
     /// a hole with a format spec that is not built: no function, typeck says so
     FormatSpec,
 }

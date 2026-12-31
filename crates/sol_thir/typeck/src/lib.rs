@@ -13,6 +13,7 @@ mod implicit;
 mod infer;
 mod items;
 mod lifetimes;
+mod limited;
 mod members;
 mod objects;
 mod operators;
@@ -42,6 +43,8 @@ pub struct FormatItems {
     pub text: DefId,
     pub display: DefId,
     pub debug: DefId,
+    pub display_spec: DefId,
+    pub debug_spec: DefId,
     pub done: DefId,
 }
 

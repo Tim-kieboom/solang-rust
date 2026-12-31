@@ -871,6 +871,44 @@ f() { x := u8.(1)
     y := x + 200 }
 ```
 
+## UnsupportedFormat
+What follows the `:` in a hole of an f-string is not a format spec.
+```err
+f(x int) str => f"{x:zz}"
+```
+```ok
+f(x int) str => f"{x:>5}"
+```
+
+## LimitNeedsInteger
+Only an integer type or `char` takes a `limit`.
+```err
+type Half := f64 limit 0.0..=0.5
+```
+```ok
+type Percent := u8 limit 0..=100
+```
+
+## EmptyLimit
+The range of a `limit` holds no value.
+```err
+type Bad := u8 limit 9..=1
+```
+```ok
+type Digit := u8 limit 0..=9
+```
+
+## LimitOperator
+A limited type has no arithmetic. Compute on its base and come back with `tryFrom`.
+```err
+type Percent := u8 limit 0..=100
+f(q Percent) u8 => q + 1
+```
+```ok
+type Percent := u8 limit 0..=100
+f(q Percent) u8 => u8.(q) + 1
+```
+
 ## PositionalAfterNamed
 An argument without a name cannot follow a named one.
 ```err

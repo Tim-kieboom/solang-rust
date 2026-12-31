@@ -509,3 +509,45 @@ fn unreachable_takes_an_optional_message() {
         assert_eq!(faults(source), Vec::<TypeFaultTag>::new(), "{source}");
     }
 }
+
+#[test]
+fn an_enum_has_associated_functions_beside_its_variants() {
+    returns(
+        "enum B (A, C)::{\n    pub make() B => .C\n}\nf() int => match B.make() { .A => 1, .C => 2 }",
+        Value::Int(2),
+    );
+    returns(
+        "trait Made {\n    made() This\n}\nenum B (A, C)\nB::impl Made {\n    made() B => B.C\n}\nf() int => match B.made() { .A => 1, .C => 2 }",
+        Value::Int(2),
+    );
+    // a name that is neither stays unknown
+    assert_eq!(
+        faults("enum B (A, C)\nf() { x := B.make() }"),
+        [TypeFaultTag::UnknownItem]
+    );
+}
+
+#[test]
+fn question_converts_the_error_with_the_cast_of_the_returned_one() {
+    // GRAMMAR 5.15: the payload goes through the cast, which `#[from]` or a written one gives
+    let low = "enum Low(Broken(int))\nfail() Res<none, Low> => .Err(.Broken(7))\n";
+    let read = "f() int => match g() {\n    .Ok => 0,\n    .Err(.Wrapped(.Broken(n))) => n,\n    .Err(.Other) => 1,\n}";
+    returns(
+        &format!(
+            "{low}enum High(Wrapped(#[from] Low), Other)\ng() Res<none, High> {{\n    fail()?\n    Ok\n}}\n{read}"
+        ),
+        Value::Int(7),
+    );
+    returns(
+        &format!(
+            "{low}enum High(Wrapped(Low), Other)::{{\n    This.(low Low) => .Wrapped(low)\n}}\ng() Res<none, High> {{\n    fail()?\n    Ok\n}}\n{read}"
+        ),
+        Value::Int(7),
+    );
+    assert_eq!(
+        faults(&format!(
+            "{low}enum High(Wrapped(Low), Other)\ng() Res<none, High> {{\n    fail()?\n    Ok\n}}"
+        )),
+        [TypeFaultTag::MismatchedTypes]
+    );
+}

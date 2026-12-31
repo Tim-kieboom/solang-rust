@@ -1,8 +1,12 @@
 //! Making a variant of an enum, `is` and `?`.
 
 use ast::IsKind;
-use mir::{Constant, ConstantKind, Operand, Place, Projection, Rvalue, TerminatorKind};
-use thir::{Argument, ExpressionId, PatternId, TryExit, TryPayload, Type, TypeId};
+use mir::{
+    Constant, ConstantKind, FunctionRef, Operand, Place, Projection, Rvalue, TerminatorKind, Unwind,
+};
+use thir::{
+    Argument, Conversion, ConversionBy, ExpressionId, PatternId, TryExit, TryPayload, Type, TypeId,
+};
 use utils::{collections::array::Arr, span::Span};
 use vocab::{Ident, InternalType, Literal};
 
@@ -66,6 +70,40 @@ impl Builder<'_> {
         Ok(())
     }
 
+    /// The one payload in `fields` as what `through` makes of it.
+    fn converted(&mut self, through: &Conversion, fields: Vec<Operand>, span: Span) -> Operand {
+        let result = Place::local(self.temporary(through.r#type, span));
+        let fields = Arr::from_vec(fields);
+        match &through.by {
+            ConversionBy::Variant { at, name } => {
+                let made = Rvalue::Variant {
+                    variant: *at,
+                    name: name.clone(),
+                    fields,
+                };
+                self.assign(result.clone(), made, span);
+            }
+            ConversionBy::Cast(function) => {
+                let next = self.body.alloc_block();
+                let call = TerminatorKind::Call {
+                    function: FunctionRef {
+                        function: *function,
+                        generics: Default::default(),
+                        default: None,
+                        callee: Default::default(),
+                    },
+                    arguments: fields,
+                    destination: result.clone(),
+                    target: Some(next),
+                    unwind: Unwind::Continue,
+                };
+                self.terminate(call, span);
+                self.block = next;
+            }
+        }
+        Operand::Move(result)
+    }
+
     /// `value?`: an exit variant returns the variant of the same name, and else the payload is written.
     pub(crate) fn r#try(
         &mut self,
@@ -94,7 +132,7 @@ impl Builder<'_> {
         for exit in exits {
             let mut next = None;
             self.test_variant(exit.from, &tested, &mut next, span);
-            let fields = (0..exit.fields)
+            let mut fields: Vec<_> = (0..exit.fields)
                 .map(|index| {
                     let mut field = tested.place.clone();
                     field.projections.push(Projection::Variant {
@@ -109,6 +147,10 @@ impl Builder<'_> {
                     }
                 })
                 .collect();
+            if let Some(through) = &exit.through {
+                let payload = self.converted(through, fields, span);
+                fields = vec![payload];
+            }
             let returned = Rvalue::Variant {
                 variant: exit.to,
                 name: exit.name.clone(),

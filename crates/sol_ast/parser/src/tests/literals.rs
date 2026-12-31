@@ -116,3 +116,23 @@ fn a_bare_type_with_a_dot_is_its_cast_as_a_value() {
     assert_eq!(value("apply(Point.)"), printed("apply(Point.)"));
     assert_eq!(value("[str.]"), printed("[str.]"));
 }
+
+#[test]
+fn a_format_spec_is_printed_back() {
+    for spec in [
+        "5", "<5", "*^6", "+05", ".3", "8.2", ">{w}.{p}", "?", "#?", "08x",
+    ] {
+        let source = format!("f\"{{x:{spec}}}\"");
+        assert_eq!(value(&source), printed(&source));
+    }
+}
+
+#[test]
+fn a_spec_that_is_not_one_is_unsupported() {
+    for spec in ["zz", ".", "5x5", "{w}{p}", "-"] {
+        assert_fault(
+            &format!("f() => f\"{{x:{spec}}}\""),
+            FaultTag::UnsupportedFormat,
+        );
+    }
+}

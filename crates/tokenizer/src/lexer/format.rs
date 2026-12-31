@@ -25,6 +25,8 @@ pub struct Hole {
     pub(crate) position: SpanLine,
     /// what follows the `:`, as written
     pub spec: Option<String>,
+    /// the `{..}` in the spec, in order
+    pub spec_holes: Vec<Hole>,
 }
 
 /// The pieces of the `f".."` at `span` of `source`, whose body is `length` bytes.
@@ -105,6 +107,7 @@ impl Lexer<'_> {
         let position = self.span_line;
         let mut depth = 0_usize;
         let mut colon = None;
+        let mut spec_holes = Vec::new();
         let mut end = self.offset;
         while let Some(ch) = self.next_char_tracked(faults) {
             match ch {
@@ -115,6 +118,7 @@ impl Lexer<'_> {
                 {
                     self.skip_quoted('\'', faults);
                 }
+                '{' if depth == 0 && colon.is_some() => spec_holes.push(self.hole(faults)),
                 '(' | '[' | '{' => depth += 1,
                 ')' | ']' => depth = depth.saturating_sub(1),
                 '}' if depth > 0 => depth -= 1,
@@ -131,6 +135,7 @@ impl Lexer<'_> {
             end: colon.unwrap_or(end),
             position,
             spec,
+            spec_holes,
         }
     }
 

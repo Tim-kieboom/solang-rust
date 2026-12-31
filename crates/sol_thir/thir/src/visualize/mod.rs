@@ -230,6 +230,11 @@ impl Printer<'_> {
 pub fn write_type(writer: &mut Writer, types: &TypeTable, crates: &Crates, id: TypeId) {
     match types.get(id) {
         Type::Primitive(primitive) => writer.write(primitive.as_str()),
+        Type::Limited { base, low, high } => {
+            writer.write(base.as_str());
+            writer.write(" limit ");
+            writer.write(&format!("{low}..={high}"));
+        }
         Type::Named { def, arguments } if types.dyn_array() == Some(*def) => {
             write_array_kind(writer, ArrayKind::Dynamic);
             for argument in arguments.iter() {

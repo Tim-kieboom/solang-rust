@@ -124,6 +124,18 @@ pub struct Signature {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Borrowing {
     pub arguments: Arr<ArgumentBorrows>,
+    /// for a result that is a `This` with several lifetimes: what gets into each of them, by argument. Empty
+    /// for any other result.
+    pub result_lifetimes: Arr<Arr<LifetimeSources>>,
+}
+
+/// Which borrows of an argument get into one lifetime of a result.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LifetimeSources {
+    /// that of the reference the argument is
+    pub reference: bool,
+    /// those of what it holds, or what it refers to holds
+    pub inner: bool,
 }
 
 /// Where what an argument borrows can end up.
@@ -133,6 +145,8 @@ pub struct ArgumentBorrows {
     pub reference: Option<Arr<Sink>>,
     /// of what the argument holds, or what it refers to holds
     pub inner: Arr<Sink>,
+    /// for `this` of a type with several lifetimes: which of them reach the result. Empty otherwise.
+    pub lifetimes: Arr<bool>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

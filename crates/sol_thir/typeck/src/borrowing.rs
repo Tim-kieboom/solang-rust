@@ -8,7 +8,7 @@
 use ast::{AliasKind, ArrayKind, CrateId, Lifetime, Mutable, ThisType};
 use collect::DefId;
 use hir::{AssociatedType, Function, FunctionKind, Hir, ItemKind, Resolution, Type, TypeKind};
-use thir::{ArgumentBorrows, Borrowing, Sink};
+use thir::{ArgumentBorrows, Borrowing, LifetimeSources, Sink};
 use utils::collections::array::Arr;
 
 use crate::Checker;
@@ -287,7 +287,7 @@ where
         let declared = self.declaration_lifetimes(def);
         if !declared.is_empty() {
             this.retain(|&carrier| carrier != VIEW);
-            this.extend(declared.into_iter().map(Carrier::Named));
+            this.extend(declared.iter().copied().map(Carrier::Named));
         }
         if let Some(ItemKind::Trait(declaration)) = container.map(|item| &item.kind) {
             let owner = container.map_or(def, |item| item.def);
@@ -402,16 +402,53 @@ where
             }
             Arr::from_vec(sinks)
         };
-        let arguments = inputs
+        // a `This` with several lifetimes keeps what each of them borrows apart
+        let lifetimes: Vec<_> = match declared.len() {
+            0 | 1 => Vec::new(),
+            _ => declared.iter().map(|name| Carrier::Named(name)).collect(),
+        };
+        let takes_this = matches!(
+            &function.kind,
+            FunctionKind::Method { this, .. } if this.ty != ThisType::NONE
+        );
+        let arguments: Vec<_> = inputs
             .iter()
             .enumerate()
             .map(|(position, input)| ArgumentBorrows {
                 reference: input.reference.map(|outer| sinks(&[outer], position)),
                 inner: sinks(&input.inner, position),
+                lifetimes: Arr::from_vec(match takes_this && position == 0 {
+                    true => lifetimes
+                        .iter()
+                        .map(|&from| result.iter().any(|&to| reaches(&outlives, from, to)))
+                        .collect(),
+                    false => Vec::new(),
+                }),
+            })
+            .collect();
+        let returns_this = matches!(
+            &function.return_type.kind,
+            TypeKind::Path(path) if path.resolution == Resolution::ThisType && path.tail.is_empty()
+        );
+        let result_lifetimes: Vec<_> = lifetimes
+            .iter()
+            .filter(|_| returns_this)
+            .map(|&into| {
+                let sources = inputs.iter().map(|input| LifetimeSources {
+                    reference: input
+                        .reference
+                        .is_some_and(|from| reaches(&outlives, from, into)),
+                    inner: input
+                        .inner
+                        .iter()
+                        .any(|&from| reaches(&outlives, from, into)),
+                });
+                Arr::from_vec(sources.collect())
             })
             .collect();
         Ok(Borrowing {
             arguments: Arr::from_vec(arguments),
+            result_lifetimes: Arr::from_vec(result_lifetimes),
         })
     }
 }

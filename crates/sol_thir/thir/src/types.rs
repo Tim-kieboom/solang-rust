@@ -52,6 +52,13 @@ pub enum Type {
         /// what each associated type of the trait and its supertraits is, in definition order
         associated: Arr<(DefId, TypeId)>,
     },
+    /// `u8 limit 0..=100`: the values of `base`, an integer or `char`, from `low` to `high`. Two with the same
+    /// base and range are the same type.
+    Limited {
+        base: InternalType,
+        low: i128,
+        high: i128,
+    },
     /// the type is wrong or not supported; its fault is already reported
     Error,
 }

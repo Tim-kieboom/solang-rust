@@ -71,6 +71,9 @@ where
         if target == TypeId::ERROR {
             return self.error_node(span);
         }
+        if self.is_limited(target) {
+            return self.cast_into_limited(target, variable, span);
+        }
         match self.numeric(target) {
             Some(numeric) if self.takes_type_of(value, numeric) => {
                 let expected = self.inference.known(target);
@@ -310,6 +313,10 @@ where
         span: Span,
     ) -> Typed {
         let typed = self.expression(value);
+        // only its `tryFrom` makes a limited value
+        if casts.is_empty() && self.is_limited(base) {
+            return self.cast_into_limited(target, typed.1, span);
+        }
         if !casts.is_empty() {
             let found = self.inference.decide(typed.1, &mut self.checker.thir);
             if found != base {
@@ -322,6 +329,50 @@ where
         self.coerce(variable, expected, Asker::Nothing, span);
         let result = self.inference.known(target);
         self.node(ExpressionKind::Cast(operand), span, result)
+    }
+
+    fn is_limited(&self, r#type: TypeId) -> bool {
+        matches!(self.checker.thir.types().get(r#type), Type::Limited { .. })
+    }
+
+    /// There is no cast into a limited type: its `tryFrom` makes a value.
+    fn cast_into_limited(&mut self, target: TypeId, from: Variable, span: Span) -> Typed {
+        let kind = TypeFaultKind::MismatchedTypes {
+            expected: self.type_name(target).into(),
+            found: self.describe(from).into(),
+        };
+        self.fault(kind, span);
+        self.error_node(span)
+    }
+
+    /// `T.tryFrom(x)` of a limited type, or of a `distinct` one over it; `None` when `def` is neither.
+    pub(super) fn try_from_limited(
+        &mut self,
+        def: DefId,
+        arguments: &[hir::Argument],
+        span: Span,
+    ) -> Option<Typed> {
+        let item = self.checker.item_of(def)?;
+        if !matches!(item.kind, hir::ItemKind::Alias(_)) {
+            return None;
+        }
+        let made = self.checker.named(def, span);
+        let limited = self.checker.base_of(made, span).unwrap_or(made);
+        let Type::Limited { base, low, high } = *self.checker.thir.types().get(limited) else {
+            return None;
+        };
+        let [argument] = arguments else {
+            return None;
+        };
+        let typed = self.expression(argument.value);
+        let primitive = self.primitive(base);
+        let expected = self.inference.known(primitive);
+        let written = self.source.expression(argument.value).span;
+        let operand = self.coerce_value(typed.0, typed.1, expected, Asker::Nothing, written);
+        let option = self.checker.optional(made, span);
+        let option = self.inference.known(option);
+        let kind = ExpressionKind::TryLimit { operand, low, high };
+        Some(self.node(kind, span, option))
     }
 
     /// The one of `casts` that takes what `value` is.
@@ -620,7 +671,11 @@ where
     }
 
     pub(super) fn check_cast(&mut self, from: Variable, to: TypeId, span: Span) {
-        let from = self.inference.finish(from, &mut self.checker.thir);
+        let mut from = self.inference.finish(from, &mut self.checker.thir);
+        // a limited value goes out as its base
+        if let Type::Limited { base, .. } = *self.checker.thir.types().get(from) {
+            from = self.primitive(base);
+        }
         if from == TypeId::ERROR || from == to {
             return;
         }

@@ -4,6 +4,14 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### What the calc sample stopped at
+- 2026-12-31 `?` puts an exit's payload through the cast of the returned variant, a written one or that of `#[from]`
+  (GRAMMAR 5.15). `limit` types, made by `tryFrom` alone and left by the base cast (2.10). Format specs with fill,
+  alignment, sign, zeros, width and precision, both of which may be `{expr}`; `FormatSpec`, `Align`, `f.spec()`, `f.pad` and
+  `f.padNumber`; a float with a precision is rounded half to even. The borrows of a `This` with several lifetimes are told
+  apart. An associated function of an enum is no variant. The LLVM backend raises floats to a power and calls a function
+  that never returns where another type is wanted. This commit.
+
 ### `for i, x in ..`
 - 2026-12-30 A loop over items with an index runs, over `Iterator.enumerate`: `Enumerate<I>` of `std.iter` gives each item
   with its place, counted from zero. This commit.

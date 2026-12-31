@@ -24,7 +24,7 @@ impl Visualize<Visualizer<'_>> for Expression {
                             v.expression(*value);
                             if let Some(spec) = spec {
                                 v.write(":");
-                                v.write(spec);
+                                v.format_spec(spec);
                             }
                             v.write("}");
                         }
@@ -719,6 +719,58 @@ impl<'a> Visualizer<'a> {
             self.write(")");
         } else {
             self.expression(id);
+        }
+    }
+}
+
+impl Visualizer<'_> {
+    fn format_spec(&mut self, spec: &crate::FormatSpec) {
+        use crate::{Form, FormatAlign, FormatTrait, Sign, Zeros};
+        if let Some(fill) = spec.fill {
+            self.write(fill.encode_utf8(&mut [0; 4]));
+        }
+        self.write(match spec.align {
+            Some(FormatAlign::Left) => "<",
+            Some(FormatAlign::Center) => "^",
+            Some(FormatAlign::Right) => ">",
+            None => "",
+        });
+        if spec.sign == Sign::Always {
+            self.write("+");
+        }
+        if spec.form == Form::Alternate {
+            self.write("#");
+        }
+        if spec.zeros == Zeros::Pad {
+            self.write("0");
+        }
+        if let Some(width) = &spec.width {
+            self.format_count(width);
+        }
+        if let Some(precision) = &spec.precision {
+            self.write(".");
+            self.format_count(precision);
+        }
+        self.write(match spec.trait_of {
+            FormatTrait::Display => "",
+            FormatTrait::Debug => "?",
+            FormatTrait::LowerHex => "x",
+            FormatTrait::UpperHex => "X",
+            FormatTrait::Octal => "o",
+            FormatTrait::Binary => "b",
+            FormatTrait::LowerExp => "e",
+            FormatTrait::UpperExp => "E",
+        });
+    }
+
+    fn format_count(&mut self, count: &crate::FormatCount) {
+        match count {
+            crate::FormatCount::Number(number) => self.write(&number.to_string()),
+            crate::FormatCount::Value(value) => {
+                self.write("{");
+                self.expression(*value);
+                self.write("}");
+            }
         }
     }
 }

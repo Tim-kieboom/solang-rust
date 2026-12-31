@@ -42,7 +42,11 @@ impl Shape {
     /// The shape of `r#type` and the types it holds; `None` for a parameter and the error type.
     pub(crate) fn of(r#type: &Type) -> Option<(Self, Vec<TypeId>)> {
         Some(match r#type {
-            Type::Primitive(_) | Type::Parameter { .. } | Type::Length(_) | Type::Error => {
+            Type::Primitive(_)
+            | Type::Parameter { .. }
+            | Type::Length(_)
+            | Type::Limited { .. }
+            | Type::Error => {
                 return None;
             }
             Type::Counted { length, element } => (Self::Counted, vec![*length, *element]),

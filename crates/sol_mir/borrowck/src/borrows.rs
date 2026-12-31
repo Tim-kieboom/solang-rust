@@ -96,8 +96,22 @@ enum Access {
     Move,
 }
 
-/// What each local borrows: the loans, by their number.
+/// What each local borrows: the loans, by their number. Besides the locals, it has the entries of
+/// [`lifetime_key`] and [`referent_key`], which no local is, so that they join where blocks do.
 type Holds = BTreeMap<usize, BTreeSet<usize>>;
+
+/// How many lifetimes of a type are told apart.
+const LIFETIMES: usize = 8;
+
+/// The entry for what `local`, of a type with several lifetimes, borrows by its lifetime at `position`.
+fn lifetime_key(local: usize, position: usize) -> usize {
+    usize::MAX / 2 + local * (LIFETIMES + 1) + position
+}
+
+/// The entry for the loan that made `local` a reference to a whole local.
+fn referent_key(local: usize) -> usize {
+    lifetime_key(local, LIFETIMES)
+}
 
 type Live = BTreeSet<usize>;
 
@@ -236,7 +250,11 @@ fn holds_reference(
             }
         }
         Type::Counted { element, .. } => part(*element, inside),
-        Type::Primitive(_) | Type::Dyn { .. } | Type::Length(_) | Type::Error => false,
+        Type::Primitive(_)
+        | Type::Limited { .. }
+        | Type::Dyn { .. }
+        | Type::Length(_)
+        | Type::Error => false,
     }
 }
 
@@ -525,8 +543,13 @@ impl Walk<'_> {
                     });
                 }
                 self.required_static(function.function, arguments, span);
+                let lifetimes = match destination.projections.is_empty() {
+                    true => self.given_back_by_lifetime(function.function, lending),
+                    false => Vec::new(),
+                };
                 self.live = after.clone();
                 self.written(destination, given, span);
+                self.set_lifetimes(destination.local.index(), lifetimes);
                 self.stored(function.function, lending);
                 next.extend(target.map(|target| (target, self.holds.clone())));
             }
@@ -568,14 +591,24 @@ impl Walk<'_> {
             StatementKind::Assign { place, value } => {
                 let loans = self.rvalue(at, place, value, span);
                 self.live = after.clone();
+                let lifetimes = self.lifetimes_moved(place, value);
                 self.written(place, loans, statement.written);
+                self.set_lifetimes(place.local.index(), lifetimes);
+                if let Rvalue::Reference {
+                    place: referred, ..
+                } = value
+                {
+                    self.set_referent(at, place, referred);
+                }
             }
             StatementKind::StorageLive(local) => {
                 self.holds.remove(&local.index());
+                self.forget_lifetimes(local.index());
                 self.forget(local.index(), false);
             }
             StatementKind::StorageDead(local) => {
                 self.holds.remove(&local.index());
+                self.forget_lifetimes(local.index());
                 self.ends(local.index(), after, span);
                 self.forget(local.index(), false);
             }
@@ -839,6 +872,124 @@ impl Walk<'_> {
         }
     }
 
+    /// What `value` borrows by lifetime, when it is a whole local that has that and `place` takes all of it.
+    fn lifetimes_moved(&self, place: &Place, value: &Rvalue) -> Vec<BTreeSet<usize>> {
+        let Rvalue::Use(Operand::Copy(from) | Operand::Move(from)) = value else {
+            return Vec::new();
+        };
+        if !place.projections.is_empty() || !from.projections.is_empty() {
+            return Vec::new();
+        }
+        (0..LIFETIMES)
+            .map_while(|position| self.holds.get(&lifetime_key(from.local.index(), position)))
+            .cloned()
+            .collect()
+    }
+
+    fn set_lifetimes(&mut self, local: usize, lifetimes: Vec<BTreeSet<usize>>) {
+        for (position, loans) in lifetimes.into_iter().take(LIFETIMES).enumerate() {
+            self.holds.insert(lifetime_key(local, position), loans);
+        }
+    }
+
+    /// Drops what is known by lifetime: `local` then borrows all it holds by each of them.
+    fn forget_lifetimes(&mut self, local: usize) {
+        for position in 0..=LIFETIMES {
+            self.holds.remove(&lifetime_key(local, position));
+        }
+    }
+
+    fn set_referent(&mut self, at: (usize, usize), destination: &Place, referred: &Place) {
+        if destination.projections.is_empty()
+            && referred.projections.is_empty()
+            && let Some(&loan) = self.made_at.get(&at)
+        {
+            let key = referent_key(destination.local.index());
+            self.holds.insert(key, BTreeSet::from([loan]));
+        }
+    }
+
+    /// The local that `reference` refers to as a whole, when there is just one.
+    fn referent(&self, reference: usize) -> Option<usize> {
+        let mut locals = self
+            .holds
+            .get(&referent_key(reference))?
+            .iter()
+            .map(|&loan| self.loans[loan].path.local);
+        let first = locals.next()?;
+        locals.all(|local| local == first).then_some(first)
+    }
+
+    /// What `local` borrows by the lifetimes that `wanted` has, which is all of it where they are not told
+    /// apart. `None` then.
+    fn by_lifetimes(&self, local: usize, wanted: &[bool]) -> Option<BTreeSet<usize>> {
+        let all = self.held(local);
+        let mut told = BTreeSet::new();
+        let mut selected = BTreeSet::new();
+        for (position, &wanted) in wanted.iter().enumerate() {
+            let loans = self.holds.get(&lifetime_key(local, position))?;
+            told.extend(loans);
+            if wanted {
+                selected.extend(loans.intersection(&all).copied());
+            }
+        }
+        // a loan that got in some other way is of an unknown lifetime
+        all.is_subset(&told).then_some(selected)
+    }
+
+    /// What of the lifetimes of the value that `local` refers to reaches the result: what those borrow, and
+    /// what the values borrow that they borrow.
+    fn inside_by_lifetimes(&self, local: usize, wanted: &[bool]) -> Option<BTreeSet<usize>> {
+        if wanted.is_empty() {
+            return None;
+        }
+        let selected = self.by_lifetimes(self.referent(local)?, wanted)?;
+        let mut inside = selected.clone();
+        for loan in selected {
+            let path = &self.loans[loan].path;
+            match path.through_reference() {
+                true => inside.extend(self.borrowed_inside(path.local)),
+                false => inside.extend(self.held(path.local)),
+            }
+        }
+        Some(inside)
+    }
+
+    /// What the result of a call of `function` borrows by each of its lifetimes.
+    fn given_back_by_lifetime(
+        &self,
+        function: DefId,
+        arguments: &[Operand],
+    ) -> Vec<BTreeSet<usize>> {
+        let Some(borrowing) = self.borrowing_of(function) else {
+            return Vec::new();
+        };
+        borrowing
+            .result_lifetimes
+            .iter()
+            .map(|sources| {
+                let mut loans = BTreeSet::new();
+                for ((argument, borrows), from) in arguments
+                    .iter()
+                    .zip(&borrowing.arguments)
+                    .zip(sources.iter())
+                {
+                    let (Operand::Copy(place) | Operand::Move(place)) = argument else {
+                        continue;
+                    };
+                    if from.reference {
+                        loans.extend(self.borrowed_by(argument));
+                    } else if from.inner && borrows.reference.is_some() {
+                        loans.extend(self.borrowed_inside(place.local.index()));
+                    } else if from.inner {
+                        loans.extend(self.borrowed_by(argument));
+                    }
+                }
+                loans
+            })
+            .collect()
+    }
+
     fn held(&self, local: usize) -> BTreeSet<usize> {
         self.holds.get(&local).cloned().unwrap_or_default()
     }
@@ -1061,7 +1212,11 @@ impl Walk<'_> {
                 }
                 // only what the value behind the reference borrows can get there
                 Some(_) if borrows.inner.contains(&sink) => {
-                    loans.extend(self.borrowed_inside(place.local.index()));
+                    let local = place.local.index();
+                    let told = (sink == Sink::Result)
+                        .then(|| self.inside_by_lifetimes(local, &borrows.lifetimes))
+                        .flatten();
+                    loans.extend(told.unwrap_or_else(|| self.borrowed_inside(local)));
                 }
                 None if borrows.inner.contains(&sink) => {
                     loans.extend(self.borrowed_by(argument));
@@ -1145,6 +1300,9 @@ impl Walk<'_> {
                     .collect(),
             };
             for target in self.written_through(place.local.index()) {
+                if !others.is_empty() {
+                    self.forget_lifetimes(target);
+                }
                 self.holds.entry(target).or_default().extend(&others);
             }
         }
@@ -1154,6 +1312,8 @@ impl Walk<'_> {
         let path = Path::of(place);
         self.access(&path, Access::Write, &BTreeSet::new(), span);
         let local = path.local;
+        // what is put into a part of a value, or through it, is of a lifetime that is not known here
+        self.forget_lifetimes(local);
         if local == self.body.return_local().index() || path.through_reference() {
             self.filled.extend(loans.iter().map(|&loan| (loan, span)));
         }
@@ -1171,6 +1331,7 @@ impl Walk<'_> {
         }
         if path.through_reference() {
             for target in self.written_through(local) {
+                self.forget_lifetimes(target);
                 self.holds.entry(target).or_default().extend(&loans);
             }
         }

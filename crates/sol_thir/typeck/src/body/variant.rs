@@ -1,7 +1,10 @@
 //! Enum values: making a variant, the pattern of one, `is` and `?`.
 
 use ast::IsKind;
-use thir::{Argument, Exit, ExpressionKind, PatternKind, TryExit, TryPayload, Type, TypeId};
+use thir::{
+    Argument, Conversion, ConversionBy, Exit, ExpressionKind, PatternKind, TryExit, TryPayload,
+    Type, TypeId,
+};
 use utils::{collections::array::Arr, span::Span};
 use vocab::Ident;
 
@@ -514,16 +517,23 @@ where
                 self.fault(TypeFaultKind::QuestionMismatch { variant }, span);
                 break;
             };
+            let mut through = None;
             for (field, expected) in variant.fields.iter().zip(&*target.fields) {
                 let found = self.instantiate(field.r#type, &arguments);
                 let expected = self.instantiate(expected.r#type, returned_arguments);
-                self.coerce(found, expected, Asker::Nothing, span);
+                match self.conversion_of_exit(found, expected) {
+                    Some(conversion) if variant.fields.len() == 1 => through = Some(conversion),
+                    _ => {
+                        self.coerce(found, expected, Asker::Nothing, span);
+                    }
+                }
             }
             exits.push(TryExit {
                 name: variant.name.clone(),
                 fields: variant.fields.len(),
                 from: position,
                 to: at,
+                through,
             });
         }
         let success = TryPayload {
@@ -537,6 +547,69 @@ where
         };
         self.node(kind, span, result)
     }
+
+    /// The cast from `found` to `expected` (`From`, GRAMMAR 2.4): a written one, or the one of a `#[from]`.
+    fn conversion_of_exit(&mut self, found: Variable, expected: Variable) -> Option<Conversion> {
+        let found = self.inference.known_type(found)?;
+        let expected = self.inference.known_type(expected)?;
+        if found == expected || found == TypeId::ERROR || expected == TypeId::ERROR {
+            return None;
+        }
+        let by = self
+            .written_conversion(found, expected)
+            .or_else(|| self.variant_marked_from(found, expected))?;
+        Some(Conversion {
+            r#type: expected,
+            by,
+        })
+    }
+
+    fn written_conversion(&mut self, found: TypeId, expected: TypeId) -> Option<ConversionBy> {
+        let casts = self.checker.casts(expected, 1);
+        let cast = casts.into_iter().find(|&cast| {
+            self.checker.signature_of(cast).is_some_and(|signature| {
+                signature.generics.is_empty()
+                    && matches!(&*signature.parameters, [one] if one.r#type == found)
+            })
+        })?;
+        Some(ConversionBy::Cast(cast))
+    }
+
+    fn variant_marked_from(&mut self, found: TypeId, expected: TypeId) -> Option<ConversionBy> {
+        let Type::Named { def, arguments } = self.checker.thir.types().get(expected) else {
+            return None;
+        };
+        let (def, arguments) = (*def, arguments.to_vec());
+        let hir::ItemKind::Enum(declaration) = &self.checker.item_of(def)?.kind else {
+            return None;
+        };
+        let marked: Vec<usize> = declaration
+            .variants
+            .iter()
+            .enumerate()
+            .filter(|(_, variant)| {
+                matches!(&variant.shape, hir::VariantShape::Tuple(items)
+                    if matches!(&**items, [one] if one.attributes.iter().any(is_from)))
+            })
+            .map(|(at, _)| at)
+            .collect();
+        let enumeration = self.checker.enum_of(def)?;
+        for at in marked {
+            let variant = &enumeration.variants[at];
+            let [field] = &*variant.fields else {
+                continue;
+            };
+            if self.checker.substitute(field.r#type, &arguments) == found {
+                let name = variant.name.clone();
+                return Some(ConversionBy::Variant { at, name });
+            }
+        }
+        None
+    }
+}
+
+fn is_from(attribute: &ast::Attribute) -> bool {
+    &*attribute.name == "from"
 }
 
 /// Whether a field is one of a tuple-like variant, which is named by its position.

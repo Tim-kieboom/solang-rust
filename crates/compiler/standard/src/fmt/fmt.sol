@@ -1,4 +1,4 @@
-// std.fmt (docs/PRELUDE.md 8): formatting into any `Sink`. A stub: `FormatSpec` and `Align` come when a mock needs them.
+// std.fmt (docs/PRELUDE.md 8): formatting into any `Sink`.
 
 import (
     crate.panic.panic
@@ -34,17 +34,100 @@ StringBuilder::impl Sink {
     }
 }
 
+/// Where a format spec puts a value in its width: `<`, `^` or `>`, and `Unset` when it says none.
+pub enum Align(Unset, Left, Center, Right)
+Align::impl AutoCopy {}
+
+/// What follows the `:` in a hole of an f-string (GRAMMAR 5.1).
+pub struct FormatSpec(
+    pub fill char,
+    pub align Align,
+    pub sign bool,
+    pub alternate bool,
+    pub zeroPad bool,
+    pub width ?uint,
+    pub precision ?uint,
+)
+FormatSpec::impl AutoCopy {}
+
+/// The spec of a hole that says nothing.
+plainSpec() FormatSpec => FormatSpec(
+    fill: ' ',
+    align: .Unset,
+    sign: false,
+    alternate: false,
+    zeroPad: false,
+    width: .None,
+    precision: .None,
+)
+
 /// What `Display` and `Debug` write into, whatever the sink is.
-pub struct Formatter&(sink &mut dyn Sink)::{
+pub struct Formatter&(sink &mut dyn Sink, spec FormatSpec)::{
     /// The formatter that writes into `sink`, for the printing functions of `std`.
-    pub make(sink &mut dyn Sink) This => This(sink:)
+    pub make(sink &mut dyn Sink) This => This(sink:, spec: plainSpec())
+
+    pub spec(&this) FormatSpec => this.spec
     
     pub write(&mut this, text &str) FmtRes => this.sink.write(text)
     pub writeChar(&mut this, ch char) FmtRes => this.sink.writeChar(ch)
 
-    /// Writes `text` with the width and alignment of the format spec. For a type with a `fmt` of its own the
-    /// value is rendered into a temporary string first, then padded.
-    pub pad(&mut this, text &str) FmtRes => todo()
+    /// Writes `text` with the precision, width, fill and alignment of the format spec. For a type with a `fmt`
+    /// of its own the value is rendered into a temporary string first, then padded.
+    pub pad(&mut this, text &str) FmtRes {
+        cut := match this.spec.precision {
+            .Some(count) => text.firstChars(count),
+            .None => text,
+        }
+        this.aligned("", cut, .Left)
+    }
+
+    /// Writes the digits of a number, which may start with `-`, with the sign, zeros, width, fill and alignment
+    /// of the format spec.
+    pub padNumber(&mut this, text &str) FmtRes {
+        negative := text.startsWith("-")
+        digits := if negative { &text[1..] } else { text }
+        sign := if negative { "-" } else if this.spec.sign { "+" } else { "" }
+        if this.spec.zeroPad {
+            this.write(sign)?
+            length := sign.len() + digits.len()
+            match this.spec.width {
+                .Some(width) => if width > length { this.repeated('0', width - length)? },
+                .None => (),
+            }
+            return this.write(digits)
+        }
+        this.aligned(sign, digits, .Right)
+    }
+
+    aligned(&mut this, sign &str, body &str, unset Align) FmtRes {
+        length := sign.len() + body.charCount()
+        width := match this.spec.width {
+            .Some(width) => width,
+            .None => 0uint,
+        }
+        padding := if width > length { width - length } else { 0uint }
+        align := match this.spec.align {
+            .Unset => unset,
+            other => other,
+        }
+        before := match align {
+            .Right => padding,
+            .Center => padding / 2,
+            _ => 0uint,
+        }
+        fill := this.spec.fill
+        this.repeated(fill, before)?
+        this.write(sign)?
+        this.write(body)?
+        this.repeated(fill, padding - before)
+    }
+
+    repeated(&mut this, ch char, count uint) FmtRes {
+        for _ in 0..count {
+            this.writeChar(ch)?
+        }
+        Ok
+    }
 }
 
 // What an f-string is built with. The compiler calls these, which `#[lang(..)]` marks.
@@ -67,6 +150,73 @@ pub(crate) formatDisplay<T: Display + ?Sized>(out &mut StringBuilder, value &T) 
 #[lang(formatDebug)]
 pub(crate) formatDebug<T: Debug + ?Sized>(out &mut StringBuilder, value &T) {
     mut formatter := Formatter.make(out)
+    value.debug(&mut formatter)
+        .Err{panic("a `Debug` returned an error")}
+}
+
+/// The spec of a hole, from the parts the compiler passes. Without `hasWidth` the width says nothing, and
+/// the same for the precision.
+specOf(
+    fill char,
+    align u8,
+    sign bool,
+    zeroPad bool,
+    hasWidth bool,
+    width uint,
+    hasPrecision bool,
+    precision uint,
+) FormatSpec {
+    mut spec := plainSpec()
+    spec.fill = fill
+    spec.align = match align {
+        1 => .Left,
+        2 => .Center,
+        3 => .Right,
+        _ => .Unset,
+    }
+    spec.sign = sign
+    spec.zeroPad = zeroPad
+    if hasWidth { spec.width = .Some(width) }
+    if hasPrecision { spec.precision = .Some(precision) }
+    spec
+}
+
+#[lang(formatDisplaySpec)]
+pub(crate) formatDisplaySpec<T: Display + ?Sized>(
+    out &mut StringBuilder,
+    value &T,
+    fill char,
+    align u8,
+    sign bool,
+    zeroPad bool,
+    hasWidth bool,
+    width uint,
+    hasPrecision bool,
+    precision uint,
+) {
+    mut formatter := Formatter.make(out)
+    formatter.spec = specOf(fill, align, sign, zeroPad, hasWidth, width, hasPrecision, precision)
+    match value.fmt(&mut formatter) {
+        .Ok(_) => (),
+        .Err(_) => panic("a `Display` returned an error"),
+    }
+}
+
+#[lang(formatDebugSpec)]
+pub(crate) formatDebugSpec<T: Debug + ?Sized>(
+    out &mut StringBuilder,
+    value &T,
+    fill char,
+    align u8,
+    sign bool,
+    zeroPad bool,
+    hasWidth bool,
+    width uint,
+    hasPrecision bool,
+    precision uint,
+) {
+    mut formatter := Formatter.make(out)
+    formatter.spec = specOf(fill, align, sign, zeroPad, hasWidth, width, hasPrecision, precision)
     value.debug(&mut formatter)
         .Err{panic("a `Debug` returned an error")}
 }
@@ -111,7 +261,7 @@ pub trait Display {
     /// Panics when `fmt` fails: a string does not.
     toString(&this) str => {
         mut builder := StringBuilder.()
-        mut formatter := Formatter(sink: &mut builder)
+        mut formatter := Formatter.make(&mut builder)
         this.fmt(&mut formatter)
             .Err{panic("a `Display` returned an error")}
         str.(builder)

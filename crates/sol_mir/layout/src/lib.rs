@@ -91,7 +91,10 @@ impl<'a> Layouts<'a> {
 
     fn of(&mut self, r#type: TypeId) -> Result<Layout, LayoutError> {
         match self.types.get(r#type) {
-            Type::Primitive(primitive) => Ok(self.primitive(*primitive)),
+            Type::Primitive(primitive)
+            | Type::Limited {
+                base: primitive, ..
+            } => Ok(self.primitive(*primitive)),
             Type::Reference { inner, .. } => self.reference_to(*inner),
             Type::Pointer(inner) => Ok(self.pointer_to(*inner)),
             Type::Tuple(items) => self.aggregate(items),

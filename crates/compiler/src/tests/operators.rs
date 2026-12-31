@@ -174,3 +174,19 @@ fn an_std_without_a_lang_item_says_which_is_missing() {
         [TypeFaultTag::MissingLangItem]
     );
 }
+
+#[test]
+fn a_float_is_raised_to_a_power() {
+    returns(
+        "f() int {\n    base := 2.0\n    int.lossy(base ** 10.0 + (-2.0) ** 2.0)\n}",
+        Value::Int(1028),
+    );
+}
+
+#[test]
+fn a_function_that_never_returns_gives_a_result_of_any_type() {
+    returns(
+        "g() str => todo(\"x\")\nf() int {\n    if 1 == 2 {\n        s := g()\n        println(&s)\n    }\n    4\n}",
+        Value::Int(4),
+    );
+}

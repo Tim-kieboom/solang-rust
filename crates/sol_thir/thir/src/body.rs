@@ -66,6 +66,24 @@ pub struct TryExit {
     pub from: usize,
     /// the position of the variant of that name in the enum the function returns
     pub to: usize,
+    /// how the payload becomes that of the returned variant, when their types differ
+    pub through: Option<Conversion>,
+}
+
+/// The cast an exit of `?` puts its payload through (GRAMMAR 5.15).
+#[derive(Debug, Clone)]
+pub struct Conversion {
+    /// what the payload becomes
+    pub r#type: TypeId,
+    pub by: ConversionBy,
+}
+
+#[derive(Debug, Clone)]
+pub enum ConversionBy {
+    /// a cast that is written for the type
+    Cast(DefId),
+    /// the variant of the type whose payload says `#[from]`
+    Variant { at: usize, name: Ident },
 }
 
 /// Where the fields a struct literal does not list come from.
@@ -137,6 +155,12 @@ pub enum ExpressionKind {
         /// between an integer and a float: what the float of the two is below when the integer can hold it, a
         /// power of two. Above, converting there and back can give the same number although it does not fit.
         below: Option<f64>,
+    },
+    /// `T.tryFrom(x)` of a limited type, of the type `?T`: `None` where `x` is not from `low` to `high`
+    TryLimit {
+        operand: ExpressionId,
+        low: i128,
+        high: i128,
     },
     /// `()`
     Unit,

@@ -16,7 +16,7 @@ where
     /// tuple, `?T` or `Res` whose parts are.
     pub(crate) fn copies_by_itself(&mut self, r#type: TypeId) -> bool {
         match self.thir.types().get(r#type) {
-            Type::Primitive(_) => true,
+            Type::Primitive(_) | Type::Limited { .. } => true,
             Type::Reference { mutable, .. } => *mutable == Mutable::Immut,
             Type::Tuple(parts) => {
                 let parts: Vec<_> = parts.iter().copied().collect();

@@ -2,8 +2,9 @@
 
 use ast::{
     Asyncness, Capture, DeclarePattern, ExpressionId, ExpressionKind, FieldValue, For, ForKind,
-    FormatPiece, GenericTypeKind, If, IfBranch, Lifetime, Limit, SpawnKind, TaskKind, TypeNode,
-    TypeNodeKind, VariablePattern,
+    Form, FormatAlign, FormatCount, FormatPiece, FormatSpec, FormatTrait, GenericTypeKind, If,
+    IfBranch, Lifetime, Limit, Sign, SpawnKind, TaskKind, TypeNode, TypeNodeKind, VariablePattern,
+    Zeros,
 };
 use tokenizer::token::{
     DocKind, Ident, Literal, NumberValue, StringKind, SuffixedNumber, TokenKind, keyword::Keyword,
@@ -663,7 +664,10 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
                 }
                 tokenizer::FormatPiece::Hole(hole) => FormatPiece::Value {
                     value: self.hole(&hole)?,
-                    spec: hole.spec.map(Into::into),
+                    spec: match &hole.spec {
+                        Some(spec) => Some(Box::new(self.format_spec(spec, &hole, span)?)),
+                        None => None,
+                    },
                 },
                 tokenizer::FormatPiece::Stray(at) => {
                     let kind = FaultKind::ExpectedExactToken {
@@ -677,6 +681,96 @@ impl<'source, 'sinks> FileParser<'source, 'sinks> {
         }
         let kind = ExpressionKind::Format(Arr::from_vec(parts));
         Ok(self.alloc_kind(kind, span))
+    }
+
+    /// The `spec` of `hole`, in the f-string at `span`: `[[fill]align][sign]['#']['0'][width]['.' precision][type]`.
+    fn format_spec(
+        &mut self,
+        spec: &str,
+        hole: &tokenizer::Hole,
+        span: Span,
+    ) -> AbortResult<FormatSpec> {
+        let mut read = SpecReader {
+            rest: spec,
+            holes: hole.spec_holes.iter(),
+        };
+        let mut parsed = FormatSpec::default();
+        let mut chars = read.rest.chars();
+        let (first, second) = (chars.next(), chars.next());
+        if let (Some(fill), Some(align)) = (first, second.and_then(alignment)) {
+            (parsed.fill, parsed.align) = (Some(fill), Some(align));
+            read.rest = &read.rest[fill.len_utf8() + 1..];
+        } else if let Some(align) = first.and_then(alignment) {
+            parsed.align = Some(align);
+            read.rest = &read.rest[1..];
+        }
+        if read.eat('+') {
+            parsed.sign = Sign::Always;
+        }
+        if read.eat('#') {
+            parsed.form = Form::Alternate;
+        }
+        if read.eat('0') {
+            parsed.zeros = Zeros::Pad;
+        }
+        parsed.width = self.format_count(&mut read)?;
+        let mut missing = false;
+        if read.eat('.') {
+            parsed.precision = self.format_count(&mut read)?;
+            missing = parsed.precision.is_none();
+        }
+        let trait_of = match read.rest {
+            "" => Some(FormatTrait::Display),
+            "?" => Some(FormatTrait::Debug),
+            "x" => Some(FormatTrait::LowerHex),
+            "X" => Some(FormatTrait::UpperHex),
+            "o" => Some(FormatTrait::Octal),
+            "b" => Some(FormatTrait::Binary),
+            "e" => Some(FormatTrait::LowerExp),
+            "E" => Some(FormatTrait::UpperExp),
+            _ => None,
+        };
+        match trait_of {
+            Some(trait_of) if !missing => {
+                parsed.trait_of = trait_of;
+                Ok(parsed)
+            }
+            _ => {
+                let kind = FaultKind::UnsupportedFormat { spec: spec.into() };
+                Err(fault_at(&mut self.cursor, kind, span))
+            }
+        }
+    }
+
+    /// The number or `{expression}` that a spec goes on with, if it does.
+    fn format_count(&mut self, read: &mut SpecReader<'_>) -> AbortResult<Option<FormatCount>> {
+        if read.rest.starts_with('{') {
+            let Some(hole) = read.holes.next() else {
+                return Ok(None);
+            };
+            let value = self.hole(hole)?;
+            // the braces of the hole, with what nests in it
+            let mut depth = 0;
+            let end = read.rest.char_indices().find(|&(_, ch)| {
+                depth += i32::from(ch == '{') - i32::from(ch == '}');
+                depth == 0
+            });
+            let Some((end, _)) = end else {
+                return Ok(None);
+            };
+            read.rest = &read.rest[end + 1..];
+            return Ok(Some(FormatCount::Value(value)));
+        }
+        let digits = read.rest.len()
+            - read
+                .rest
+                .trim_start_matches(|ch: char| ch.is_ascii_digit())
+                .len();
+        let number = read.rest[..digits].parse().ok();
+        if number.is_some() {
+            read.rest = &read.rest[digits..];
+        }
+        Ok(number.map(FormatCount::Number))
     }
 
     /// The expression in a `{..}`, read by a parser of its own that shares the arenas.
@@ -926,4 +1020,31 @@ where
     };
 
     Ok(FieldValue { name, value })
+}
+
+/// What is left of a format spec, and the `{..}` that are still to come in it.
+struct SpecReader<'a> {
+    rest: &'a str,
+    holes: std::slice::Iter<'a, tokenizer::Hole>,
+}
+
+impl SpecReader<'_> {
+    fn eat(&mut self, expected: char) -> bool {
+        match self.rest.strip_prefix(expected) {
+            Some(rest) => {
+                self.rest = rest;
+                true
+            }
+            None => false,
+        }
+    }
+}
+
+fn alignment(ch: char) -> Option<FormatAlign> {
+    match ch {
+        '<' => Some(FormatAlign::Left),
+        '^' => Some(FormatAlign::Center),
+        '>' => Some(FormatAlign::Right),
+        _ => None,
+    }
 }

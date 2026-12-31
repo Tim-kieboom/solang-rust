@@ -55,6 +55,7 @@ mod interpreter;
 mod lang_items;
 mod layout;
 mod lifetimes;
+mod limited_types;
 mod limits;
 mod local_types;
 mod lower;

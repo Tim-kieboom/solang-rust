@@ -899,7 +899,11 @@ impl<'a> Builder<'a> {
                 let base = part(self, *base);
                 return self.associated(base, *associated, parent);
             }
-            Type::Primitive(primitive) => Type::Primitive(*primitive),
+            // a program has no limits left: only what makes a value of one asks for them
+            Type::Primitive(primitive)
+            | Type::Limited {
+                base: primitive, ..
+            } => Type::Primitive(*primitive),
             Type::Error => Type::Error,
             Type::Length(length) => Type::Length(*length),
             Type::Counted { length, element } => Type::Counted {

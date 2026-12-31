@@ -844,27 +844,24 @@ impl Lowerer<'_, '_> {
         };
         let mut statements = vec![hir::Statement::new(declared, span)];
         for piece in pieces {
-            let (item, value, at) = match piece {
+            let (item, value, spec, at) = match piece {
                 ast::FormatPiece::Text(text) => {
                     let text = vocab::LiteralString::new(text.clone());
                     let literal = ExpressionKind::Literal(Literal::String(text));
                     let value = self.emit_desugared(literal, span, sugar);
-                    (LanguageItem::FormatText, value, span)
+                    (LanguageItem::FormatText, value, Vec::new(), span)
                 }
                 ast::FormatPiece::Value { value, spec } => {
                     let value = self.expression(*value);
                     let at = self.top().builder.node(value).span;
-                    let item = match spec.as_deref() {
-                        None | Some("") => LanguageItem::FormatDisplay,
-                        Some("?") => LanguageItem::FormatDebug,
-                        Some(_) => LanguageItem::FormatSpec,
-                    };
                     // the value is only read
                     let borrowed = ExpressionKind::AddressOf {
                         mutable: ast::Mutable::Immut,
                         operand: value,
                     };
-                    (item, self.emit_desugared(borrowed, at, sugar), at)
+                    let borrowed = self.emit_desugared(borrowed, at, sugar);
+                    let (item, spec) = self.hole_item(spec.as_deref(), at);
+                    (item, borrowed, spec, at)
                 }
             };
             let read = self.read_local(out, at, sugar);
@@ -873,7 +870,8 @@ impl Lowerer<'_, '_> {
                 operand: read,
             };
             let into = self.emit_desugared(into, at, sugar);
-            let call = self.call_language_item(item, vec![into, value], at, sugar);
+            let arguments = [into, value].into_iter().chain(spec).collect();
+            let call = self.call_language_item(item, arguments, at, sugar);
             statements.push(hir::Statement::new(
                 hir::StatementKind::Expression(call),
                 at,
@@ -887,6 +885,63 @@ impl Lowerer<'_, '_> {
             tail: Some(done),
         };
         self.emit_desugared(ExpressionKind::Block(block), span, sugar)
+    }
+
+    /// The function of `std` that writes a hole with `spec`, and the arguments after the value: `fill`,
+    /// `align`, `sign`, `zeroPad`, `hasWidth`, `width`, `hasPrecision`, `precision`.
+    fn hole_item(
+        &mut self,
+        spec: Option<&ast::FormatSpec>,
+        span: Span,
+    ) -> (LanguageItem, Vec<ExpressionId>) {
+        let Some(spec) = spec else {
+            return (LanguageItem::FormatDisplay, Vec::new());
+        };
+        let (plain, with_spec) = match spec.trait_of {
+            ast::FormatTrait::Display => {
+                (LanguageItem::FormatDisplay, LanguageItem::FormatDisplaySpec)
+            }
+            ast::FormatTrait::Debug => (LanguageItem::FormatDebug, LanguageItem::FormatDebugSpec),
+            _ => return (LanguageItem::FormatSpec, Vec::new()),
+        };
+        if spec.form == ast::Form::Alternate {
+            return (LanguageItem::FormatSpec, Vec::new());
+        }
+        let nothing = ast::FormatSpec {
+            trait_of: spec.trait_of,
+            ..Default::default()
+        };
+        if *spec == nothing {
+            return (plain, Vec::new());
+        }
+
+        let align = match spec.align {
+            None => 0,
+            Some(ast::FormatAlign::Left) => 1,
+            Some(ast::FormatAlign::Center) => 2,
+            Some(ast::FormatAlign::Right) => 3,
+        };
+        let mut arguments = vec![
+            self.literal_argument(Literal::Char(spec.fill.unwrap_or(' ')), span),
+            self.literal_argument(Literal::Uint(align), span),
+            self.literal_argument(Literal::Bool(spec.sign == ast::Sign::Always), span),
+            self.literal_argument(Literal::Bool(spec.zeros == ast::Zeros::Pad), span),
+        ];
+        for count in [&spec.width, &spec.precision] {
+            arguments.push(self.literal_argument(Literal::Bool(count.is_some()), span));
+            arguments.push(match count {
+                Some(ast::FormatCount::Value(value)) => self.expression(*value),
+                Some(ast::FormatCount::Number(number)) => {
+                    self.literal_argument(Literal::Uint(u128::from(*number)), span)
+                }
+                None => self.literal_argument(Literal::Uint(0), span),
+            });
+        }
+        (with_spec, arguments)
+    }
+
+    fn literal_argument(&mut self, literal: Literal, span: Span) -> ExpressionId {
+        self.emit_desugared(ExpressionKind::Literal(literal), span, DesugarKind::Format)
     }
 
     /// The calls of a block that is one bare path, unless the path is a value by what it resolves to.

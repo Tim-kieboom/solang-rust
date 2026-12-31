@@ -220,6 +220,7 @@ where
             | Type::Dyn { .. }
             | Type::Primitive(_)
             | Type::Length(_)
+            | Type::Limited { .. }
             | Type::Error => false,
         }
     }

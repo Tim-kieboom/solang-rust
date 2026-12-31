@@ -94,6 +94,72 @@ impl Builder<'_> {
             Some(_) => self.and_a_char(fits, converted.clone(), bool, u32, span),
             None => fits,
         };
+        self.option_of(place, fits, converted, char, span);
+        Ok(())
+    }
+
+    /// `T.tryFrom(x)` of a limited type: `Some` of the value when it is from `low` to `high`.
+    pub(crate) fn try_limit(
+        &mut self,
+        place: Place,
+        option: TypeId,
+        value: ExpressionId,
+        (low, high): (i128, i128),
+        span: Span,
+    ) -> Lowered<()> {
+        let Type::Named { arguments, .. } = self.thir.types().get(option) else {
+            return Err(Stop::Unsupported);
+        };
+        let &[to] = &**arguments else {
+            return Err(Stop::Unsupported);
+        };
+        let operand = self.operand(value)?;
+        let base = self.checked(value)?.r#type;
+        let bool = self.mir.intern(Type::Primitive(InternalType::Bool));
+        let char = self.is_char(base);
+        let bound = |number: i128| match char {
+            true => u32::try_from(number)
+                .ok()
+                .and_then(char::from_u32)
+                .map(Literal::Char),
+            false => match i64::try_from(number) {
+                Ok(number) => Some(Literal::Int(number)),
+                Err(_) => u128::try_from(number).ok().map(Literal::Uint),
+            },
+        };
+        let (Some(low), Some(high)) = (bound(low), bound(high)) else {
+            return Err(Stop::Unsupported);
+        };
+        let binary = |operator, left, right| Rvalue::Binary {
+            operator,
+            left,
+            right,
+        };
+        let low = self.literal(low, base);
+        let above = binary(BinaryOperatorKind::GreaterEq, operand.clone(), low);
+        let above = self.stored(above, bool, span);
+        let high = self.literal(high, base);
+        let below = binary(BinaryOperatorKind::LesserEQ, operand.clone(), high);
+        let below = self.stored(below, bool, span);
+        let fits = self.stored(binary(BinaryOperatorKind::And, above, below), bool, span);
+        let converted = Rvalue::Cast {
+            operand,
+            r#type: to,
+        };
+        let converted = self.stored(converted, to, span);
+        self.option_of(place, fits, converted, None, span);
+        Ok(())
+    }
+
+    /// Writes `Some(converted)` to `place` when `fits`, else `None`. For a `char`, `converted` is its number.
+    fn option_of(
+        &mut self,
+        place: Place,
+        fits: Operand,
+        converted: Operand,
+        char: Option<TypeId>,
+        span: Span,
+    ) {
         let [some, none, join] = [(); 3].map(|()| self.body.alloc_block());
         self.branch_on(fits, some, none, span);
         for (block, variant, fields) in [(some, SOME, vec![converted]), (none, NONE, Vec::new())] {
@@ -118,7 +184,6 @@ impl Builder<'_> {
             self.terminate(TerminatorKind::Goto(join), span);
         }
         self.block = join;
-        Ok(())
     }
 
     /// Whether `fits` and `code`, a `u32`, is a `char`: no surrogate and not above the maximum.

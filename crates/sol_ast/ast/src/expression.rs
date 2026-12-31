@@ -499,9 +499,75 @@ impl BinaryOperatorKind {
 pub enum FormatPiece {
     /// written as it is
     Text(SharedStr),
-    /// `{value}`, or `{value:spec}` with the spec as written
+    /// `{value}`, or `{value:spec}`
     Value {
         value: ExpressionId,
-        spec: Option<Box<str>>,
+        spec: Option<Box<FormatSpec>>,
     },
+}
+
+/// `[[fill]align][sign]['#']['0'][width]['.' precision][type]` (GRAMMAR 5.1).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct FormatSpec {
+    pub fill: Option<char>,
+    pub align: Option<FormatAlign>,
+    pub sign: Sign,
+    pub form: Form,
+    pub zeros: Zeros,
+    pub width: Option<FormatCount>,
+    pub precision: Option<FormatCount>,
+    pub trait_of: FormatTrait,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FormatAlign {
+    Left,
+    Center,
+    Right,
+}
+
+/// Whether `+` asks for the sign of a number that is not negative.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Sign {
+    #[default]
+    Negative,
+    Always,
+}
+
+/// `#`: the alternate form.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Form {
+    #[default]
+    Usual,
+    Alternate,
+}
+
+/// `0`: a number is filled up with zeros after its sign.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Zeros {
+    #[default]
+    None,
+    Pad,
+}
+
+/// A width or a precision.
+#[derive(Debug, Clone, PartialEq)]
+pub enum FormatCount {
+    Number(u32),
+    /// `{expression}`
+    Value(ExpressionId),
+}
+
+/// The trait a hole writes its value with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum FormatTrait {
+    #[default]
+    Display,
+    Debug,
+    LowerHex,
+    UpperHex,
+    Octal,
+    Binary,
+    LowerExp,
+    UpperExp,
 }

@@ -210,7 +210,6 @@ fn what_the_checker_cannot_type_yet_is_one_fault_each() {
     assert_not_yet("enum Color (Red = 1, Green = 2)", 1);
     assert_not_yet("trait Named<T> {}", 1);
     assert_not_yet("trait B: Into<u8> {}", 1);
-    assert_not_yet("type Percent := u8 limit 0..=100", 1);
     assert_not_yet("async f() {}", 1);
 }
 

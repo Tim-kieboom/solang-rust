@@ -57,6 +57,8 @@ lang! {
     FormatText = "formatText",
     FormatDisplay = "formatDisplay",
     FormatDebug = "formatDebug",
+    FormatDisplaySpec = "formatDisplaySpec",
+    FormatDebugSpec = "formatDebugSpec",
     WriteText = "writeText",
     FormatDone = "formatDone",
     ReportMain = "reportMain",

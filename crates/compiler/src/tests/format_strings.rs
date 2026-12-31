@@ -80,7 +80,7 @@ fn a_value_without_display_does_not_go_into_a_hole() {
 
 #[test]
 fn another_format_spec_is_not_built_yet() {
-    assert_faults("f() str => f\"{1:>4}\"", &[TypeFaultTag::NotYetSupported]);
+    assert_faults("f() str => f\"{1:x}\"", &[TypeFaultTag::NotYetSupported]);
 }
 
 /// What the source says where the fault of `source` is.
@@ -109,5 +109,59 @@ fn a_fault_inside_a_hole_points_into_the_string() {
     assert_eq!(
         faulted("f(a int) str {\n    x := 1\n    f\"one\ntwo {a + true}\"\n}"),
         "a + true"
+    );
+}
+
+#[test]
+fn a_width_pads_with_the_fill_on_the_side_of_the_alignment() {
+    prints(
+        "",
+        "    println(f\"{\"ab\":4}|{\"ab\":>4}|{\"ab\":*^6}|{true:>6}|{'é':<3}|\")\n    println(f\"{7:4}|{7:<4}|{-7:^4}|{\"abc\":2}|\")",
+        &["ab  |  ab|**ab**|  true|é  |\n", "   7|7   | -7 |abc|\n"],
+    );
+}
+
+#[test]
+fn a_sign_and_zeros_are_for_numbers() {
+    prints(
+        "",
+        "    println(f\"{7:+} {-7:+} {7:05} {-7:05} {7:+05}\")",
+        &["+7 -7 00007 -0007 +0007\n"],
+    );
+}
+
+#[test]
+fn a_precision_cuts_text_and_rounds_a_float_half_to_even() {
+    prints(
+        "",
+        "    println(f\"{\"abcdef\":.3}|{3.14159:.2}|{-2.5:.0}|{0.125:.2}|{1.0:.3}|{3.14159:8.2}|\")\n    println(f\"{1234567.891:.1} {-0.0005:.3}\")",
+        &["abc|3.14|-2|0.12|1.000|    3.14|\n", "1234567.9 -0.001\n"],
+    );
+}
+
+#[test]
+fn a_width_and_a_precision_can_be_expressions() {
+    prints(
+        "",
+        "    w := 8uint\n    p := 2uint\n    println(f\"{3.14159:>{w}.{p}}|{3.14159:.{p + 1}}|{5:{w}}|\")",
+        &["    3.14|3.142|       5|\n"],
+    );
+}
+
+#[test]
+fn a_fmt_of_its_own_pads_with_the_spec_it_is_given() {
+    prints(
+        "import std.fmt.{Formatter, FmtRes}\nstruct Name(text str)\nName::impl Display fmt(&this, f &mut Formatter&) FmtRes => f.pad(&this.text)\nstruct Wide(n int)\nWide::impl Display fmt(&this, f &mut Formatter&) FmtRes {\n    match f.spec().width {\n        .Some(w) => f.write(&f\"{w}\"),\n        .None => f.write(\"none\"),\n    }\n}",
+        "    println(f\"[{Name(text: f\"sol\"):>5}] [{Name(text: f\"sol\")}]\")\n    println(f\"{Wide(n: 1):12} {Wide(n: 1)}\")",
+        &["[  sol] [sol]\n", "12 none\n"],
+    );
+}
+
+#[test]
+fn a_debug_takes_a_width_too() {
+    prints(
+        "",
+        "    println(f\"{\"a\":>5?}|{'b':4?}|\")",
+        &["  \"a\"|'b' |\n"],
     );
 }

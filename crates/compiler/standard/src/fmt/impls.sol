@@ -5,30 +5,38 @@ import crate.fmt.FmtRes
 import crate.collections.DynArray
 
 str::impl Display {
-    fmt(&this, f &mut Formatter&) FmtRes => f.write(this)
+    fmt(&this, f &mut Formatter&) FmtRes => f.pad(this)
 }
 
 bool::{
-    impl Display fmt(&this, f &mut Formatter&) FmtRes => f.write(if *this { "true" } else { "false" })
-    impl Debug debug(&this, f &mut Formatter&) FmtRes => f.write(if *this { "true" } else { "false" })
+    impl Display fmt(&this, f &mut Formatter&) FmtRes => f.pad(if *this { "true" } else { "false" })
+    impl Debug debug(&this, f &mut Formatter&) FmtRes => f.pad(if *this { "true" } else { "false" })
 }
 
 char::{
-    impl Display fmt(&this, f &mut Formatter&) FmtRes => f.writeChar(*this)
+    impl Display fmt(&this, f &mut Formatter&) FmtRes {
+        mut written := StringBuilder.()
+        written.push(*this)
+        text := str.(written)
+        f.pad(&text)
+    }
 
     // quoted, with what would end the quote or the line escaped
     impl Debug debug(&this, f &mut Formatter&) FmtRes {
-        f.writeChar('\'')?
+        mut written := StringBuilder.()
+        written.push('\'')
         match *this {
-            '\0' => f.write("\\0")?,
-            '\t' => f.write("\\t")?,
-            '\n' => f.write("\\n")?,
-            '\r' => f.write("\\r")?,
-            '\'' => f.write("\\'")?,
-            '\\' => f.write("\\\\")?,
-            other => f.writeChar(other)?,
+            '\0' => written.pushStr("\\0"),
+            '\t' => written.pushStr("\\t"),
+            '\n' => written.pushStr("\\n"),
+            '\r' => written.pushStr("\\r"),
+            '\'' => written.pushStr("\\'"),
+            '\\' => written.pushStr("\\\\"),
+            other => written.push(other),
         }
-        f.writeChar('\'')
+        written.push('\'')
+        text := str.(written)
+        f.pad(&text)
     }
 }
 
@@ -97,10 +105,10 @@ f32::{
     impl Display fmt(&this, f &mut Formatter&) FmtRes => writeSigned(f, i128.lossy(*this))
     impl Debug debug(&this, f &mut Formatter&) FmtRes => writeSigned(f, i128.lossy(*this))
 }
-///!!warning!! dummy impl for now 
+///!!warning!! without a precision only the whole part is written, for now
 f64::{
-    impl Display fmt(&this, f &mut Formatter&) FmtRes => writeSigned(f, i128.lossy(*this))
-    impl Debug debug(&this, f &mut Formatter&) FmtRes => writeSigned(f, i128.lossy(*this))
+    impl Display fmt(&this, f &mut Formatter&) FmtRes => writeFloat(f, *this)
+    impl Debug debug(&this, f &mut Formatter&) FmtRes => writeFloat(f, *this)
 }
 
 // quoted, with what would end the quote or the line escaped
@@ -127,7 +135,7 @@ str::impl Debug {
         }
         written.push('"')
         text := str.(written)
-        outcome := f.write(&text)
+        outcome := f.pad(&text)
         outcome
     }
 }
@@ -176,18 +184,95 @@ Option<T>::impl Debug where T: Debug {
 }
 
 writeSigned(f &mut Formatter&, value i128) FmtRes {
+    mut written := StringBuilder.()
     if value < 0 {
-        f.writeChar('-')?
+        written.push('-')
     }
-    writeUnsigned(f, value.unsignedAbs())
+    pushUnsigned(&mut written, value.unsignedAbs())
+    text := str.(written)
+    f.padNumber(&text)
+}
+
+writeUnsigned(f &mut Formatter&, value u128) FmtRes {
+    mut written := StringBuilder.()
+    pushUnsigned(&mut written, value)
+    text := str.(written)
+    f.padNumber(&text)
 }
 
 // the higher digits first, then the last one
-writeUnsigned(f &mut Formatter&, value u128) FmtRes {
+pushUnsigned(out &mut StringBuilder, value u128) {
     if value >= 10 {
-        writeUnsigned(f, value / 10)?
+        pushUnsigned(&mut *out, value / 10)
     }
-    f.writeChar(digit(value % 10))
+    out.push(digit(value % 10))
+}
+
+writeFloat(f &mut Formatter&, value f64) FmtRes => match f.spec().precision {
+    .Some(precision) => writeFixed(f, value, precision),
+    .None => writeSigned(f, i128.lossy(value)),
+}
+
+// `value` with `precision` digits after the point, rounded half to even. It is exact: a float is a whole
+// number times a power of two, which is found by doubling or halving it. Past 18 digits it writes zeros.
+writeFixed(f &mut Formatter&, value f64, precision uint) FmtRes {
+    if value != value {
+        return f.pad("NaN")
+    }
+    negative := value < 0.0
+    mut rest := if negative { -value } else { value }
+    if rest - rest != 0.0 {
+        return f.pad(if negative { "-inf" } else { "inf" })
+    }
+    mut halved := 0u128
+    for rest >= 9007199254740992.0 {
+        rest /= 2.0
+        halved += 1
+    }
+    mut doubled := 0u128
+    for rest != f64.lossy(u64.lossy(rest)) {
+        rest *= 2.0
+        doubled += 1
+    }
+    // too large to scale: only the whole part is written
+    if halved > 14 {
+        return writeSigned(f, i128.lossy(value))
+    }
+    shown := if precision > 18 { 18uint } else { precision }
+    mut unit := 1u128
+    for _ in 0..shown {
+        unit *= 10
+    }
+    mut scaled := u128.(u64.lossy(rest)) * unit
+    scaled = scaled << halved
+    if doubled >= 128 {
+        scaled = 0
+    } else if doubled > 0 {
+        quotient := scaled >> doubled
+        remainder := scaled - (quotient << doubled)
+        half := 1u128 << (doubled - 1)
+        up := remainder > half || (remainder == half && quotient % 2 == 1)
+        scaled = if up { quotient + 1 } else { quotient }
+    }
+
+    mut written := StringBuilder.()
+    if negative {
+        written.push('-')
+    }
+    pushUnsigned(&mut written, scaled / unit)
+    if precision > 0 {
+        written.push('.')
+        mut place := unit / 10
+        for _ in 0..shown {
+            written.push(digit(scaled / place % 10))
+            place /= 10
+        }
+        for _ in shown..precision {
+            written.push('0')
+        }
+    }
+    text := str.(written)
+    f.padNumber(&text)
 }
 
 digit(last u128) char => match last {

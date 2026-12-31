@@ -147,6 +147,7 @@ impl Walk<'_> {
             | ExpressionKind::Continue { .. }
             | ExpressionKind::Error => (),
             ExpressionKind::TryCast { operand, .. }
+            | ExpressionKind::TryLimit { operand, .. }
             | ExpressionKind::Unary { operand, .. }
             | ExpressionKind::Cast(operand)
             | ExpressionKind::Unsize { operand, .. }

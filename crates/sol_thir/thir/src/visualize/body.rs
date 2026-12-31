@@ -130,6 +130,16 @@ impl Printer<'_> {
                 self.write(".");
                 self.write(name.as_str());
             }
+            ExpressionKind::TryLimit { operand, .. } => {
+                if let Type::Named { arguments, .. } = self.types.get(expression.r#type)
+                    && let [target] = **arguments
+                {
+                    self.ty(target);
+                }
+                self.write(".tryFrom(");
+                self.expression(body, *operand);
+                self.write(")");
+            }
             ExpressionKind::TryCast { operand, .. } => {
                 if let Type::Named { arguments, .. } = self.types.get(expression.r#type)
                     && let [target] = **arguments

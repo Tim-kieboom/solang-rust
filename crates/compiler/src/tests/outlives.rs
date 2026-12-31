@@ -166,3 +166,29 @@ fn nothing_borrowed_from_an_owned_pointer_outlives_it() {
     clean("f(p *View&) &int => &p.held.value");
     clean("f(o &int) {\n    p := new(Held(value: 1))\n    r := &p.value\n    println(*r)\n}");
 }
+
+/// A view type with two lifetimes, whose borrows are told apart.
+const TWO: &str = "struct Two&['a, 'b](left &'a int, right &'b int)::{\n    make(left &'a int, right &'b int) This => This(left:, right:)\n    one(&this) &'a int => this.left\n    other(&mut this) &'b int => this.right\n}\n";
+
+#[test]
+fn a_result_of_one_lifetime_of_a_type_does_not_borrow_the_other() {
+    clean(&format!(
+        "{TWO}f(outer &int) &int {{\n    local := 1\n    mut two := Two.make(&local, outer)\n    two.other()\n}}"
+    ));
+    clean(&format!(
+        "{TWO}f(outer &int) &int {{\n    local := 1\n    two := Two.make(outer, &local)\n    moved := two\n    moved.one()\n}}"
+    ));
+    outlives(&format!(
+        "{TWO}f(outer &int) &int {{\n    local := 1\n    mut two := Two.make(&local, outer)\n    two.one()\n}}"
+    ));
+    outlives(&format!(
+        "{TWO}f(outer &int) &int {{\n    local := 1\n    mut two := Two.make(outer, &local)\n    two.other()\n}}"
+    ));
+}
+
+#[test]
+fn what_is_written_into_a_value_with_two_lifetimes_is_borrowed_by_both() {
+    outlives(&format!(
+        "{TWO}f(outer &int) &int {{\n    local := 1\n    mut two := Two.make(outer, outer)\n    two.right = &local\n    two.other()\n}}"
+    ));
+}

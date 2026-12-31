@@ -285,9 +285,16 @@ neither is `it` in its `else`.
 - [ ] **What is left of const generics** (GRAMMAR 3): `N` as a value (`NotYetSupported`), parameters of structs and enums,
   explicit arguments (`f<4>()`), a length computed from `N` (`[N * 2]T`), and `const N` of a type other than `uint` is
   not rejected.
-- [ ] **The borrow checker does not tell the lifetimes of a type apart:** a value of a type with `&['a, 'b]` keeps one set of
-  borrows, so a result of `'b` borrows what `'a` does too. `firstName` of the calc sample's `lookahead.sol` is
-  `BorrowOutlivesValue` for it.
+- [ ] **The borrow checker tells the lifetimes of a type apart only for a `This`:** what a function that returns `This`
+  puts into each lifetime, what a whole local moved from it keeps, and what a method gets back from `this`. A result or a
+  `this` that is written otherwise (`Two&['a, 'b]`), and a value that something was written into, borrow all by each.
+- [ ] **What is left of limited types** (GRAMMAR 2.10): `match` on one, its `Debug`, `Clone`, `Hash` and the other traits of
+  the base, the niches, `#[noBaseCast]`, bounds that are not a literal or the name of a constant, and `u128` bounds above
+  `i128::MAX`.
+- [ ] **What is left of format specs** (GRAMMAR 5.1): `x X o b e E` and `#` (`NotYetSupported`), `UnsupportedFormat` for a
+  spec the type does not support, `padNumber` for a `fmt` of one's own being untested, and a float without a precision,
+  which still writes its whole part only.
+- [ ] **`std.env` and `mem.new` are `todo()`**, so the calc sample builds and panics at once.
 - [ ] **Methods of a block whose head names lifetimes** (`Pair&['a, 'b]::{ .. }`, apart from the declaration) are
   `UnknownItem` at a call.
 - [ ] **Nothing is moved out of a `*T`,** also where the box is owned and could be taken apart; `*p` on one is
@@ -475,7 +482,7 @@ Not in these steps: async closures, `weak` (gol), a closure as `dyn Fn` or as `e
 - [ ] Iterators beyond the adaptors above (closures are planned above)
 - [ ] Async: `task`, `spawn`, `spawn.parallel`, async closures
 - [ ] Concurrency, FFI, `unsafe`
-- [ ] Patterns (`is`, slice patterns), type aliases, limited types
+- [ ] Patterns (`is`, slice patterns), type aliases
 - [ ] Rust-spelling faults and fixes (O142): the two tables, `sol fix`, `sol fix --suggested`, `sol check --json`
 - [ ] `Sol.toml` driven multi-crate builds
 
@@ -490,13 +497,11 @@ Not in these steps: async closures, `weak` (gol), a closure as `dyn Fn` or as `e
 - [ ] `testSolang/tally` compiles and its tests pass: plain sol with capabilities (section 11), since O177 put off sections 10
   and 12; their version is the hidden `testSolang/.tally-contracts`, frozen and not compiled
 
-Where they stand (tester runs of 2026-12-30): the calc sample stops at 15 faults, tally at 69, of which O180 (not built yet) accounts for 4 and 11.
+Where they stand (2026-12-31): `sol check` reports no fault for the calc sample. The tally sample stopped at 69 faults on
+2026-12-30, of which O180 (not built yet) accounted for 11.
 
-- **The calc sample** follows the grammar as of O180; what it stops at is the compiler's: `limit` types (`Precision`), format
-  specs other than `?` (`{v:.{digits}}`), generators (`test_lexer.sol`), `?` converting through `#[from]` (`tokens(src)?` in
-  `parse`), `.map` on an iterator (`Expr.render`), a static method of an `as` enum (`BinOp.fromSymbol`), the lifetimes of a type
-  told apart (`firstName` in `lookahead.sol`, `test_report.sol`), and in `readPrecision` a `return Err(..)` inside `.None{ }`
-  (`CannotInfer`) and `->Err{ }?` (`QuestionMismatch`).
+- **The calc sample** builds, and panics in `env.args()`. `std`'s `mem.new` is the next stub it reaches. Its test files are not
+  compiled yet.
 - **tally** follows the grammar as of O180 (O177 took sections 10 and 12 out of it, O178 gave it `Fs`); what it stops at is the
   compiler's and `std`'s: the implicit traits of a `distinct` type (`AccountId` has no `PartialEq`), `impl(PartialOrd, Ord) {}`
   (`Period`), `Eq` of a struct holding a `Map`, `.copy` of a struct, `for` over a `&Map`, the `[dyn]T` and iterator methods
@@ -577,6 +582,12 @@ rewrite (pipeline plan, "Backends, the toolchain and the bootstrap").
 
 Add them here as they come up; each one leaves as an O-decision in GRAMMAR.md (and moves to TODO-DONE.md). The last
 round was decided on 2026-12-30 as O181.
+
+- **The names of `Align`:** GRAMMAR 5.1 gives `FormatSpec` an `align Align` and no variants. `std.fmt` has
+  `Align(Unset, Left, Center, Right)`, `Unset` being a spec without `<`, `^` or `>`, which each value takes as it likes
+  (text to the left, a number to the right). Is that the set and are those the names?
+- **The base cast of a `distinct` limited type:** `Level := distinct u8 limit 1..=5` casts to `u8 limit 1..=5` (2.10), which
+  is not written as a cast target. Should `u8.(level)` work, or is a named alias needed (`u8.(Small.(level))`, as built)?
 
 - **Shorthands for collecting:** should an iterator have `toDynArray() [dyn]T` and `toArray() []T`? They name the type
   in the call, where `collect()` and `[for it]` need it from where the value goes (`x := it.collect()` is

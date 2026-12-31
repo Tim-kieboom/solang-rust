@@ -1,6 +1,6 @@
 //! Enums as typeck sees them (GRAMMAR 2.7): their variants, and which variant a path names.
 
-use collect::DefId;
+use collect::{DefId, DefKind};
 use hir::{ItemKind, LanguageItem, Resolution, VariantShape};
 use thir::{Exit, TypeId};
 use utils::{
@@ -208,7 +208,7 @@ where
         }
     }
 
-    fn is_enum(&self, def: DefId) -> bool {
+    pub(crate) fn is_enum(&self, def: DefId) -> bool {
         matches!(
             self.item_of(def).map(|item| &item.kind),
             Some(ItemKind::Enum(_))
@@ -243,6 +243,10 @@ where
     /// The variant that `def` is, when it is one.
     pub(crate) fn variant_of(&self, def: DefId) -> Option<VariantName> {
         let definition = self.definition(def)?;
+        // a function of an enum is a member of it as a variant is
+        if definition.kind() != DefKind::Variant {
+            return None;
+        }
         let enumeration = definition.parent().filter(|parent| self.is_enum(*parent))?;
         Some(VariantName {
             enumeration,

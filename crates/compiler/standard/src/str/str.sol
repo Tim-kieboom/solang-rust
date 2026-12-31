@@ -14,6 +14,26 @@ str::{
 
     pub chars(&this) Chars& => Chars(bytes: <&[..]u8>.(this), at: 0)
 
+    pub(crate) charCount(&this) uint {
+        mut chars := this.chars()
+        mut count := 0uint
+        for chars.next() is Some(_) {
+            count += 1
+        }
+        count
+    }
+
+    /// The first `count` chars of this, or all of it when it has fewer.
+    pub(crate) firstChars(&this, count uint) &str {
+        mut chars := this.chars()
+        mut end := 0uint
+        for _ in 0..count {
+            if chars.next() is None { break }
+            end = chars.at
+        }
+        &this[..end]
+    }
+
     /// The byte at which the first `ch` starts.
     pub find(&this, ch char) ?uint {
         mut chars := this.chars()

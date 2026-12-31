@@ -158,9 +158,27 @@ impl<'c> Unit<'c, '_> {
             Operator::Mul => self.builder.build_float_mul(left, right, "")?,
             Operator::Div => self.builder.build_float_div(left, right, "")?,
             Operator::Rem => self.builder.build_float_rem(left, right, "")?,
+            Operator::Pow => self.power_of(left, right)?,
             _ => return Err(CodegenError::NotSupported("this operator on floats")),
         };
         self.bits_of(result)
+    }
+
+    fn power_of(
+        &mut self,
+        left: FloatValue<'c>,
+        right: FloatValue<'c>,
+    ) -> Result<FloatValue<'c>, CodegenError> {
+        let intrinsic = Intrinsic::find("llvm.pow")
+            .and_then(|it| it.get_declaration(&self.module, &[left.get_type().into()]))
+            .ok_or_else(|| CodegenError::Llvm("no intrinsic `llvm.pow`".into()))?;
+        let call = self
+            .builder
+            .build_call(intrinsic, &[left.into(), right.into()], "")?;
+        match call.try_as_basic_value().basic() {
+            Some(BasicValueEnum::FloatValue(result)) => Ok(result),
+            _ => Err(CodegenError::Llvm("a call that gives no float".into())),
+        }
     }
 
     /// The `i1` that says whether `left operator right` is no value of its type, or the shift is too far.

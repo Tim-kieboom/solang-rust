@@ -711,6 +711,8 @@ impl Compiler {
                 text: lang(Lang::FormatText)?,
                 display: lang(Lang::FormatDisplay)?,
                 debug: lang(Lang::FormatDebug)?,
+                display_spec: lang(Lang::FormatDisplaySpec)?,
+                debug_spec: lang(Lang::FormatDebugSpec)?,
                 done: lang(Lang::FormatDone)?,
             })
         })();

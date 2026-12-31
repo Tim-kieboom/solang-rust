@@ -800,6 +800,17 @@ impl<'c> Writer<'_, 'c, '_> {
         for argument in arguments {
             types.push(self.operand_type(argument)?);
         }
+        // a function that never returns was made without a result, whatever the call would do with one
+        let never = program
+            .body(function)
+            .map(|body| body.local(body.return_local()).r#type);
+        let never = never.filter(|&it| {
+            matches!(
+                program.types().get(it),
+                Type::Primitive(InternalType::Never)
+            )
+        });
+        let result = never.unwrap_or(result);
         let signature = self.unit.signature(types, result)?;
         let (mut values, returned) = self.returned(&signature, result)?;
         for (argument, passed) in arguments.iter().zip(&signature.parameters) {

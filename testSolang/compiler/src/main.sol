@@ -79,6 +79,45 @@ pub main() {
     meter := Meter(reading: 4, scale: Fn{=> 40})
     println(f"{meter.reading()} {(meter.scale)()}")
     println(f"{pairSize(meter.reading(), 1)}")
+
+    // format specs: fill, alignment, width and precision, which may be expressions
+    width := 8uint
+    println(f"[{"sol":<6}] [{42:06}] [{3.14159:>{width}.2}] [{"text":*^8}]")
+
+    // a limited type is made by `tryFrom` and leaves by the base cast
+    showPercent(40)
+    showPercent(200)
+
+    // `?` puts the error through the cast that `#[from]` makes
+    match converted() {
+        .Ok(_) => (),
+        .Err(fault) => println(f"{fault.code()}"),
+    }
+}
+
+type Percent := u8 limit 0..=100
+
+showPercent(raw u8) {
+    match Percent.tryFrom(raw) {
+        .Some(percent) => println(f"{u8.(percent)}%"),
+        .None => println(f"{raw} is no percent"),
+    }
+}
+
+enum Low(Broken(int))
+
+enum High(Wrapped(#[from] Low), Other)::{
+    code(&this) int => match this {
+        .Wrapped(.Broken(code)) => *code,
+        .Other => 0,
+    }
+}
+
+broken() Res<none, Low> => .Err(.Broken(7))
+
+converted() Res<none, High> {
+    broken()?
+    Ok
 }
 
 struct Meter<F>(reading int, scale F)
