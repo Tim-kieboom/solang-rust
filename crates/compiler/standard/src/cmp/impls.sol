@@ -217,6 +217,8 @@ DynArray<T>::impl PartialEq where T: PartialEq {
     }
 }
 
+DynArray<T>::impl Eq where T: Eq {}
+
 // what has no parts, or compares whole
 int::impl(Clone, Eq, Hash, Ord) {}
 i8::impl(Clone, Eq, Hash, Ord) {}

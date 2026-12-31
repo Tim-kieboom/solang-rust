@@ -1,10 +1,11 @@
 //! `value.copy` (GRAMMAR 5.6): an owned value made from a place or a reference.
 
-use ast::Mutable;
-use thir::{ExpressionKind, TypeId};
+use ast::{ArrayKind, Mutable};
+use thir::{ExpressionKind, Type, TypeId};
 use utils::span::Span;
 
 use super::{BodyChecker, Typed};
+use crate::Checker;
 use crate::infer::{Shape, View};
 
 impl<'a, F> BodyChecker<'_, 'a, F>
@@ -37,7 +38,30 @@ where
         if self.copies_its_bits(variable) {
             return (value, variable);
         }
+        if let Some(function) = self.checker.language.copy_value
+            && self.copies_part_by_part(variable)
+        {
+            let borrowed = self
+                .inference
+                .structure(Shape::Reference(Mutable::Immut), vec![variable]);
+            let kind = ExpressionKind::Reference {
+                mutable: Mutable::Immut,
+                operand: value,
+            };
+            let reference = self.node(kind, span, borrowed);
+            return self.standard_call(function, &[reference], span);
+        }
         self.not_yet("`.copy` of this type", span)
+    }
+
+    fn copies_part_by_part(&mut self, variable: crate::infer::Variable) -> bool {
+        let r#type = self.inference.finish(variable, &mut self.checker.thir);
+        let Some(clone) = self.checker.language.clone else {
+            return false;
+        };
+        r#type != TypeId::ERROR
+            && self.checker.satisfies(r#type, clone)
+            && self.checker.copy_is_written(r#type, &mut Vec::new())
     }
 
     fn copies_its_bits(&mut self, variable: crate::infer::Variable) -> bool {
@@ -49,5 +73,47 @@ where
         let auto_copy = self.checker.language.auto_copy;
         r#type != TypeId::ERROR
             && auto_copy.is_some_and(|auto_copy| self.checker.satisfies(r#type, auto_copy))
+    }
+}
+
+impl<'a, F> Checker<'a, F>
+where
+    F: Fn(ast::CrateId) -> Option<&'a hir::Hir>,
+{
+    /// Whether the copy of `r#type` can be written: what owns memory in another way than a `str` or a
+    /// `[dyn]T` does, as a `*T`, is not built yet. `seen` holds the types around it.
+    fn copy_is_written(&mut self, r#type: TypeId, seen: &mut Vec<TypeId>) -> bool {
+        let str = self.language.str;
+        if seen.contains(&r#type)
+            || matches!(self.thir.types().get(r#type), Type::Named { def, .. } if Some(*def) == str)
+        {
+            return true;
+        }
+        let parts = match self.thir.types().get(r#type) {
+            Type::Pointer(_) => return false,
+            Type::Array {
+                kind: ArrayKind::Fixed(_),
+                element,
+            } => {
+                let element = *element;
+                return self
+                    .language
+                    .auto_copy
+                    .is_some_and(|auto_copy| self.satisfies(element, auto_copy));
+            }
+            Type::Array {
+                kind: ArrayKind::Dynamic,
+                element,
+            } => vec![*element],
+            Type::Tuple(parts) => parts.to_vec(),
+            Type::Named { .. } => self.parts(r#type),
+            _ => return true,
+        };
+        seen.push(r#type);
+        let written = parts
+            .into_iter()
+            .all(|part| self.copy_is_written(part, seen));
+        seen.pop();
+        written
     }
 }

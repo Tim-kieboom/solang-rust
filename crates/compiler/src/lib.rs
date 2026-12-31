@@ -682,8 +682,12 @@ impl Compiler {
             drop_slice: self.lang.get(Lang::DropSlice),
             free_box: self.lang.get(Lang::FreeBox),
             partial_eq: self.lang.get(Lang::PartialEq),
+            partial_ord: self.lang.get(Lang::PartialOrd),
             debug: self.lang.get(Lang::Debug),
             write_text: self.lang.get(Lang::WriteText),
+            copy_value: self.lang.get(Lang::CopyValue),
+            copy_items: self.lang.get(Lang::CopyItems),
+            copy_str: self.lang.get(Lang::CopyStr),
             reference_traits: [Lang::Display, Lang::Debug]
                 .into_iter()
                 .filter_map(|lang| self.lang.get(lang))
@@ -778,6 +782,7 @@ impl Compiler {
             drop: lang(Lang::Drop),
             forget: lang(Lang::Forget),
             copy_str: lang(Lang::CopyStr),
+            copy_value: lang(Lang::CopyValue),
             display: lang(Lang::Display),
             partial_eq: lang(Lang::PartialEq),
             const_panic: lang(Lang::ConstPanic),

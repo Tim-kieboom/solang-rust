@@ -275,8 +275,9 @@ neither is `it` in its `else`.
 - [ ] **O172** (2.7, 5.1, 5.21): `E.VARIANTS` and `Tag<E>.VARIANTS` as a `&'static [..]E` (a test in `enums.rs` expects a fault today); `tryFrom` and
   `lossy` between floats and C types; `Debug` of `str` and `char` writes the other control characters and the bidirectional ones as `\u{..}`.
 - [ ] **`std` methods left out** (docs/PRELUDE.md 4): `f32.parse`, `bool.parse`, `char.parse`, and `isAlpha` of more than ASCII.
-- [ ] **What is left of `.copy`** (GRAMMAR 5.6 rule 8): it is built for `AutoCopy` values and text. `Clone` types and `[]T` from
-  `&[..]T` are `NotYetSupported`.
+- [ ] **What is left of `.copy`** (GRAMMAR 5.6 rule 8): `[]T` from `&[..]T`, a `*T`, and a `[N]T` of elements that are not
+  `AutoCopy` are `NotYetSupported`. A generic `T: Clone` that stands for one of them compiles and panics when it is copied.
+  Closures are not tested.
 - [ ] **`Map`** is a `[dyn]` searched from the front, with `K: PartialEq`; it becomes a hash map with `K: Hash + Eq` (O49) once
   `str` has them. Left of it: `remove`, `iter`, `keys`, `values`, `[k]`.
 - [ ] **What is left of tuples** (GRAMMAR 5.7): named tuples (`(id: 1, name:)`, their type and patterns), `Hash` of a
@@ -425,9 +426,8 @@ and an array length may be any `const` expression, and `const if` does not parse
   handles, so that an info can be passed to a `const` function (pipeline plan).
 - What step 6b left: `field.ty` stands for a type as a type argument of a call, not inside another type (`[]field.ty`) or in
   a declaration; `const match` on a type has no guard and binds the whole info.
-- [ ] **7b. What implicit traits still lack (5.14):** generated bodies for enums (needs variant payloads in reflection, 6c) and
-  for `distinct` types (`PartialEq`, `Debug`, `PartialOrd`, `Ord`: needs the base value), so today only a struct has `==` and
-  `Debug`; the text of `#[debug(expr)]` and `#[skip(..)]` in generated bodies (needs `attrs` in reflection; a type that has
+- [ ] **7b. What implicit traits still lack (5.14):** `Debug` of a `distinct` type (see the design questions), `partialCmp` of an
+  enum (an empty `impl PartialOrd {}` of one is `ConstPanic`); the text of `#[debug(expr)]` and `#[skip(..)]` in generated bodies (needs `attrs` in reflection; a type that has
   them has no implicit impl of that trait); `#[default]` and `Type.()` for skipped fields; `Clone` of `?T` and `Res` payloads
   that are not written fields; `Debug` of `str`, `char` and the floats; `ImplicitNeedsDefaults`; the chain to the cause in the
   fault of a missing trait; `#![implicit(none)]` in the root file only (today any file); a blanket impl loses to the implicit
@@ -519,8 +519,7 @@ Where they stand (2026-12-31): `sol check` reports no fault for the calc sample.
 
 - **The calc sample** builds, runs, and its 22 tests pass (TODO-DONE.md).
 - **tally** follows the grammar as of O180 (O177 took sections 10 and 12 out of it, O178 gave it `Fs`); what it stops at is the
-  compiler's and `std`'s: the implicit traits of a `distinct` type (`AccountId` has no `PartialEq`), `impl(PartialOrd, Ord) {}`
-  (`Period`), `Eq` of a struct holding a `Map`, `.copy` of a struct, `for` over a `&Map`, the `[dyn]T` and iterator methods
+  compiler's and `std`'s (34 faults on 2026-12-31): `for` over a `&Map`, the `[dyn]T` and iterator methods
   (`sort`, `partitionPoint`, `drain`, `insert`, `map`, `any`, `all`, `sum`), the integer methods (`checkedAdd`, `wrappingMul`,
   `toLeBytes`), `Map.remove` and `getMut`, `StringBuilder.build`, `Display` of `IoError`, `std.fs.Fs`, `limit` types, byte
   strings, calls of functions that are not `const` in `const` code, and a range without both ends.
@@ -598,6 +597,10 @@ rewrite (pipeline plan, "Backends, the toolchain and the bootstrap").
 
 Add them here as they come up; each one leaves as an O-decision in GRAMMAR.md (and moves to TODO-DONE.md). The last
 round was decided on 2026-12-30 as O181.
+
+- **`Debug` of a `distinct` type** (5.13, 5.14): it is implicit, and the default body of `Debug` handles a struct and an
+  enum only. Is `AccountId.(1)` written `AccountId(1)` or `1`? Nothing is built until this is decided, so `assertEq` on a
+  `distinct` value is `BoundNotMet`.
 
 - **The names of `Align`:** GRAMMAR 5.1 gives `FormatSpec` an `align Align` and no variants. `std.fmt` has
   `Align(Unset, Left, Center, Right)`, `Unset` being a spec without `<`, `^` or `>`, which each value takes as it likes

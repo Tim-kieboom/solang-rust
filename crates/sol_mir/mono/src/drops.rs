@@ -542,7 +542,12 @@ impl Builder<'_> {
         None
     }
 
-    fn needs_drop(&mut self, index: usize, r#type: TypeId, seen: &mut HashSet<TypeId>) -> bool {
+    pub(crate) fn needs_drop(
+        &mut self,
+        index: usize,
+        r#type: TypeId,
+        seen: &mut HashSet<TypeId>,
+    ) -> bool {
         if !seen.insert(r#type) {
             return false;
         }

@@ -13,7 +13,15 @@ struct Lucky()
 Lucky::impl Gives<int> give(&this) int => 7
 taken<S: Gives<int>>(source &S) int => source.give()
 
+// a `distinct` type compares as what it is made of, and `.copy` gives a value of its own
+type Ticket := distinct u32
+struct Basket(items [dyn]str)
+
 pub main() {
+    mut basket := Basket(items: [dyn]str.["apple".copy])
+    spare := basket.copy
+    basket.items.push("pear".copy)
+    println(f"copied {spare.items.len()} of {basket.items.len()}, first ticket {Ticket.(1) < Ticket.(2)}")
     println(f"lucky {taken(&Lucky())}")
     boxed := new([dyn]int.[20, 21])
     println(f"a box of {boxed.len()}, {env.args().toDynArray().len()} argument given")

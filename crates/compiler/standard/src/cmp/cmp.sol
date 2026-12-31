@@ -32,9 +32,22 @@ pub trait PartialEq<Right = This> {
 
 /// `<`, `<=`, `>` and `>=` (GRAMMAR 5.15): `partialCmp` gives `None` for values that cannot be compared (`NaN`).
 /// Implicit for `distinct` types only: a struct or enum would get its declaration order (GRAMMAR 5.14).
+#[lang(PartialOrd)]
 #[implicit(distinct)]
 pub trait PartialOrd<Right = This>: PartialEq<Right> {
-    partialCmp(&this, other &Right) ?Ordering
+    /// Generated for a struct: by the first field that differs, in the order they are written.
+    partialCmp(&this, other &Right) ?Ordering {
+        const match This.type {
+            .Struct(info) => {
+                const for field in info.fields() {
+                    order := get(this, field).partialCmp(&get(other, field))
+                    if !(order is Some(.Equal)) { return order }
+                }
+                return Some(.Equal)
+            },
+            _ => constPanic("only a struct has a generated `partialCmp`: write it")
+        }
+    }
 
     #[inline] #[operator("<")]
     lt(&this, other &Right) bool => this.partialCmp(other) is Some(.Less)

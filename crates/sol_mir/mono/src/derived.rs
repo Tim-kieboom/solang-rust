@@ -18,15 +18,15 @@ use vocab::{Ident, InternalType, Literal, LiteralString};
 use crate::{Builder, drops::Parts};
 
 /// The body that is being written, and the block that is filled.
-struct Writing {
-    body: Body,
-    block: BlockId,
-    exit: BlockId,
-    span: Span,
+pub(crate) struct Writing {
+    pub(crate) body: Body,
+    pub(crate) block: BlockId,
+    pub(crate) exit: BlockId,
+    pub(crate) span: Span,
 }
 
 impl Writing {
-    fn new(return_type: TypeId, span: Span) -> Self {
+    pub(crate) fn new(return_type: TypeId, span: Span) -> Self {
         let mut body = Body::new(return_type, span);
         let (block, exit) = (body.alloc_block(), body.alloc_block());
         let kind = TerminatorKind::Return;
@@ -48,22 +48,22 @@ impl Writing {
         }
     }
 
-    fn parameter(&mut self, r#type: TypeId) -> Place {
+    pub(crate) fn parameter(&mut self, r#type: TypeId) -> Place {
         let local = self.declaration(r#type);
         Place::local(self.body.alloc_parameter(local))
     }
 
-    fn local(&mut self, r#type: TypeId) -> Place {
+    pub(crate) fn local(&mut self, r#type: TypeId) -> Place {
         let local = self.declaration(r#type);
         let local: LocalId = self.body.alloc_local(local);
         Place::local(local)
     }
 
-    fn result(&self) -> Place {
+    pub(crate) fn result(&self) -> Place {
         Place::local(self.body.return_local())
     }
 
-    fn assign(&mut self, place: Place, value: Rvalue) {
+    pub(crate) fn assign(&mut self, place: Place, value: Rvalue) {
         let statement = Statement {
             kind: StatementKind::Assign { place, value },
             span: self.span,
@@ -72,13 +72,19 @@ impl Writing {
         self.body.block_mut(self.block).statements.push(statement);
     }
 
-    fn terminate(&mut self, kind: TerminatorKind) {
+    pub(crate) fn terminate(&mut self, kind: TerminatorKind) {
         let span = self.span;
         self.body.block_mut(self.block).terminator = Some(Terminator { kind, span });
     }
 
     /// Goes on in a new block when `value` is `case`, and to `otherwise` when not.
-    fn expect(&mut self, value: Place, r#type: TypeId, case: Literal, otherwise: BlockId) {
+    pub(crate) fn expect(
+        &mut self,
+        value: Place,
+        r#type: TypeId,
+        case: Literal,
+        otherwise: BlockId,
+    ) {
         let target = self.body.alloc_block();
         let cases = Arr::from_vec(vec![SwitchCase {
             value: case,
@@ -94,9 +100,18 @@ impl Writing {
     }
 
     /// Calls `function`, which leaves its result as that of the body, and goes on after it.
-    fn call(&mut self, function: FunctionRef, arguments: Vec<Operand>) {
+    pub(crate) fn call(&mut self, function: FunctionRef, arguments: Vec<Operand>) {
+        self.call_into(self.result(), function, arguments);
+    }
+
+    /// [`Writing::call`] that leaves its result at `destination`.
+    pub(crate) fn call_into(
+        &mut self,
+        destination: Place,
+        function: FunctionRef,
+        arguments: Vec<Operand>,
+    ) {
         let target = self.body.alloc_block();
-        let destination = self.result();
         self.terminate(TerminatorKind::Call {
             function,
             arguments: Arr::from_vec(arguments),
@@ -131,12 +146,12 @@ struct Derived {
 }
 
 /// The types that the body of a derived method names; `this` is not among the parameters.
-struct Signature {
+pub(crate) struct Signature {
     parameters: Vec<TypeId>,
-    return_type: TypeId,
+    pub(crate) return_type: TypeId,
 }
 
-fn field_of(value: &Place, variant: usize, index: usize, span: Span) -> Place {
+pub(crate) fn field_of(value: &Place, variant: usize, index: usize, span: Span) -> Place {
     let mut place = value.clone();
     place.projections.push(Projection::Dereference);
     place.projections.push(Projection::Variant {
@@ -148,7 +163,7 @@ fn field_of(value: &Place, variant: usize, index: usize, span: Span) -> Place {
     place
 }
 
-fn behind(value: &Place) -> Place {
+pub(crate) fn behind(value: &Place) -> Place {
     let mut place = value.clone();
     place.projections.push(Projection::Dereference);
     place
@@ -263,7 +278,8 @@ impl Builder<'_> {
         Some(at.body)
     }
 
-    /// The `eq` or `debug` of an enum or a tuple, which no impl writes. `None` for any other function.
+    /// The `eq` or `debug` of an enum or a tuple, and the `eq` or `partialCmp` of a `distinct` type, which no
+    /// impl writes. `None` for any other function.
     pub(crate) fn derived(&mut self, index: usize, function: &FunctionRef) -> Option<Body> {
         if function.default.is_some() {
             return None;
@@ -272,11 +288,19 @@ impl Builder<'_> {
         let method = self.crates.definition(function.function)?;
         let (name, parent) = (method.name().to_string(), method.parent()?);
         let equals = Some(parent) == self.partial_eq && name == "eq";
-        if !(equals || Some(parent) == self.debug && name == "debug") {
+        let orders = Some(parent) == self.partial_ord && name == "partialCmp";
+        if !(equals || orders || Some(parent) == self.debug && name == "debug") {
             return None;
         }
         let tuple = matches!(self.program.types.get(this), Type::Tuple(_));
         let variants = match self.parts_of(index, this) {
+            Parts::Distinct(base) if equals || orders => {
+                let signature = self.signature_of(index, function.function, &function.generics)?;
+                let span = self.instances[index].span;
+                return Some(self.of_base(function, (this, base), &signature, span));
+            }
+            // the `partialCmp` of anything else is the default body of the trait
+            _ if orders => return None,
             Parts::Enum(variants) => variants,
             Parts::Struct(parts) if tuple => {
                 let signature = self.signature_of(index, function.function, &function.generics)?;
@@ -302,7 +326,7 @@ impl Builder<'_> {
         }
     }
 
-    fn names_of_variants(&self, this: TypeId) -> Option<Vec<VariantNames>> {
+    pub(crate) fn names_of_variants(&self, this: TypeId) -> Option<Vec<VariantNames>> {
         let Type::Named { def, .. } = *self.program.types.get(this) else {
             return None;
         };
@@ -317,7 +341,7 @@ impl Builder<'_> {
     }
 
     /// The types of `function` for `generics`, `this` being the first parameter.
-    fn signature_of(
+    pub(crate) fn signature_of(
         &mut self,
         index: usize,
         function: DefId,
@@ -340,7 +364,7 @@ impl Builder<'_> {
         })
     }
 
-    fn reference(&mut self, inner: TypeId) -> TypeId {
+    pub(crate) fn reference(&mut self, inner: TypeId) -> TypeId {
         self.program.types.intern(Type::Reference {
             mutable: Mutable::Immut,
             inner,
@@ -483,6 +507,38 @@ impl Builder<'_> {
         Some(at.body)
     }
 
+    /// The same function of what a `distinct` type is made of, which is at the same address.
+    fn of_base(
+        &mut self,
+        function: &FunctionRef,
+        (this_type, base): (TypeId, TypeId),
+        signature: &Signature,
+        span: Span,
+    ) -> Body {
+        let receiver = self.reference(this_type);
+        let reference = self.reference(base);
+        let mut at = Writing::new(signature.return_type, span);
+        let this = at.parameter(receiver);
+        let other = at.parameter(receiver);
+        let (left, right) = (at.local(reference), at.local(reference));
+        for (borrowed, value) in [(&left, &this), (&right, &other)] {
+            let value = Rvalue::Reference {
+                mutable: Mutable::Immut,
+                place: behind(value),
+            };
+            at.assign(borrowed.clone(), value);
+        }
+        let target = FunctionRef {
+            function: function.function,
+            generics: function.generics.iter().map(|_| base).collect(),
+            default: None,
+            callee: Default::default(),
+        };
+        at.call(target, vec![Operand::Copy(left), Operand::Copy(right)]);
+        at.terminate(TerminatorKind::Goto(at.exit));
+        at.body
+    }
+
     /// The parts one by one.
     fn parts_equal(
         &mut self,
@@ -618,7 +674,7 @@ impl Writer {
 }
 
 /// The part at `index` of the tuple that `value` refers to.
-fn part_of(value: &Place, index: usize, span: Span) -> Place {
+pub(crate) fn part_of(value: &Place, index: usize, span: Span) -> Place {
     let mut place = behind(value);
     place.projections.push(Projection::Field {
         index,

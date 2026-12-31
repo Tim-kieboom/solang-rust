@@ -6,6 +6,7 @@ mod auto_copy;
 mod borrows;
 mod bounds;
 mod casts;
+mod clone;
 mod closures;
 mod compile;
 mod const_eval;

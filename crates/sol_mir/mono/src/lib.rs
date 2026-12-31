@@ -3,6 +3,7 @@
 //! table, since an instance of a generic of `std` may name a type of the user (pipeline plan, "Monomorphization
 //! before the interpreter").
 
+mod copies;
 mod derived;
 mod drops;
 mod fault;
@@ -179,9 +180,16 @@ pub struct Standard {
     pub reference_traits: Vec<DefId>,
     /// `PartialEq` and `Debug`, whose methods of an enum are written here
     pub partial_eq: Option<DefId>,
+    /// its `partialCmp` of a `distinct` type is that of the base, as `eq` is
+    pub partial_ord: Option<DefId>,
     pub debug: Option<DefId>,
     /// the function that writes a text into a `Formatter`
     pub write_text: Option<DefId>,
+    /// what `.copy` calls, whose body is written here for each type; with what it calls for a `[dyn]T`
+    /// and a `str`
+    pub copy_value: Option<DefId>,
+    pub copy_items: Option<DefId>,
+    pub copy_str: Option<DefId>,
 }
 
 /// The program that runs `entry`, a function without parameters of types. `crates` says where the definitions
@@ -201,8 +209,12 @@ pub fn monomorphize(
         free_box,
         reference_traits,
         partial_eq,
+        partial_ord,
         debug,
         write_text,
+        copy_value,
+        copy_items,
+        copy_str,
     } = standard;
     let mut types = TypeTable::new();
     types.set_dyn_array(
@@ -219,8 +231,12 @@ pub fn monomorphize(
         free_box,
         reference_traits,
         partial_eq,
+        partial_ord,
         debug,
         write_text,
+        copy_value,
+        copy_items,
+        copy_str,
         program: Program {
             missing: Vec::new(),
             entry: entry.clone(),
@@ -276,8 +292,12 @@ struct Builder<'a> {
     free_box: Option<DefId>,
     reference_traits: Vec<DefId>,
     partial_eq: Option<DefId>,
+    partial_ord: Option<DefId>,
     debug: Option<DefId>,
     write_text: Option<DefId>,
+    copy_value: Option<DefId>,
+    copy_items: Option<DefId>,
+    copy_str: Option<DefId>,
     program: Program,
     instances: Vec<Instance>,
     functions: HashSet<FunctionRef>,
@@ -390,6 +410,7 @@ impl<'a> Builder<'a> {
             .or_else(|| self.forwarding(index, &function))
             .or_else(|| self.through_reference(index, &function))
             .or_else(|| self.derived(index, &function))
+            .or_else(|| self.copied(index, &function))
         {
             self.finish(index, function, body);
             return;

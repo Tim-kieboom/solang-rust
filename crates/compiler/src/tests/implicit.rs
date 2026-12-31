@@ -172,3 +172,27 @@ fn a_reference_itself_has_no_equality_for_a_bound() {
         &[TypeFaultTag::BoundNotMet],
     );
 }
+
+#[test]
+fn a_distinct_type_compares_and_orders_as_what_it_is_made_of() {
+    prints(
+        "type Id := distinct u32\npub main() {\n    a := Id.(1)\n    b := Id.(2)\n    println(a == a)\n    println(a == b)\n    println(a != b)\n    println(a < b)\n    println(b <= a)\n}",
+        "true\nfalse\ntrue\ntrue\nfalse\n",
+    );
+}
+
+#[test]
+fn an_order_that_is_asked_for_compares_the_fields_in_turn() {
+    prints(
+        "struct Span(start int, end int)\nSpan::impl(PartialOrd, Ord) {}\npub main() {\n    a := Span(start: 1, end: 9)\n    b := Span(start: 2, end: 3)\n    c := Span(start: 1, end: 10)\n    println(a < b)\n    println(c < a)\n    println(a >= a)\n}",
+        "true\nfalse\ntrue\n",
+    );
+}
+
+#[test]
+fn a_struct_that_holds_an_array_is_eq() {
+    prints(
+        "struct Held(items [dyn]int)\nsame<T: Eq>(a &T, b &T) bool => a == b\npub main() {\n    a := Held(items: [dyn]int.[1])\n    b := Held(items: [dyn]int.[2])\n    println(same(&a, &a))\n    println(same(&a, &b))\n}",
+        "true\nfalse\n",
+    );
+}

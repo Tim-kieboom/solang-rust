@@ -127,6 +127,10 @@ where
                     && self.all_have(r#type, r#trait, &parts);
             }
         };
+        // a `str` is over a `[]u8`, which no impl says anything of: its copy allocates (`copyStr`)
+        if Some(def) == self.language.str && Some(r#trait) == self.language.clone {
+            return true;
+        }
         let Some(declared) = self.item_of(def) else {
             return false;
         };
@@ -158,7 +162,12 @@ where
                 .any(|child| lists(child.attributes, SKIP, &name));
             let generated =
                 Some(r#trait) == self.language.debug || Some(r#trait) == self.language.partial_eq;
-            if !(kind == "struct" || kind == "enum" && generated) || replaced || skipped {
+            // a `distinct` type is compared as what it is made of; how one is written is not decided
+            let forwarded = kind == "distinct" && Some(r#trait) != self.language.debug;
+            if !(kind == "struct" || kind == "enum" && generated || forwarded)
+                || replaced
+                || skipped
+            {
                 return false;
             }
         }

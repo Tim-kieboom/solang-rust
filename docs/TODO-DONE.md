@@ -4,6 +4,12 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### `.copy` of what owns something, and the order of `distinct` types and structs
+- 2026-12-31 `.copy` of a `Clone` struct, tuple, enum, `[dyn]T`, `distinct` type or `str` gives a value of its own:
+  `copyValue` of `std.marker`, whose body monomorphization writes for each type. A `distinct` type has the implicit
+  `PartialEq`, `Eq`, `PartialOrd` and `Ord` of what it is made of, an empty `impl PartialOrd {}` of a struct compares its
+  fields in turn, and `[dyn]T` is `Eq`. Tally went from 52 faults to 34. This commit.
+
 ### The calc sample passes its tests
 - 2026-12-31 The first item of the finish line for v0: `testSolang/sol` compiles and its tests pass, run by `sol test`, which
   runs every `#[test]` in the interpreter. For it, `PartialEq` takes its other side as a type argument, `str` compares with a
