@@ -60,6 +60,14 @@ pub trait Iterator {
 
     filter<F: FnMut(&This.Item) bool>(this, holds F) Filtered<This, F> where This: Sized => Filtered(inner: this, holds:)
 
+    skip(this, count uint) Skipped<This> where This: Sized => Skipped(inner: this, left: count)
+
+    // `collect` with the type named in the call
+
+    toDynArray(this) [dyn]This.Item where This: Sized => gather(this)
+
+    toArray(this) []This.Item where This: Sized => []This.Item.(gather(this))
+
     count(mut this) uint where This: Sized {
         mut count := 0uint
         for this.next() is Some(_) {
@@ -122,6 +130,26 @@ Filtered<I, F>::where I: Iterator, F: FnMut(&I.Item) bool {
                 holds := &mut this.holds
                 if holds(&item) { return Some(item) }
             }
+        }
+    }
+}
+
+// what `skip` gives: the items of `inner` after the first `left`
+pub struct Skipped<I>(inner I, left uint)
+
+Skipped<I>::where I: Iterator {
+    impl Iterator {
+        type Item := I.Item
+
+        next(&mut this) ?I.Item {
+            for this.left > 0uint {
+                this.left -= 1
+                match this.inner.next() {
+                    .Some(_) => {}
+                    None => return None
+                }
+            }
+            this.inner.next()
         }
     }
 }

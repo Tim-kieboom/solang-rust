@@ -354,3 +354,12 @@ fn what_a_box_holds_is_dropped_with_it() {
         &[1, 0, 2],
     );
 }
+
+/// A `[]T` cannot be read yet, so what `toArray()` took is seen where it is dropped.
+#[test]
+fn what_is_turned_into_an_array_is_dropped_with_it() {
+    drops(
+        "pub main() {\n    mut xs := [dyn]Noisy.()\n    xs.push(make(1))\n    xs.push(make(2))\n    held := xs.intoIter().toArray()\n    println(0)\n}",
+        &[0, 1, 2],
+    );
+}

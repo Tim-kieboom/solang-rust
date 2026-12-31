@@ -41,7 +41,7 @@ fn the_interpreter_takes_no_arguments() {
 fn an_interpreted_program_has_no_arguments() {
     let folder = program(
         "interpret_no_arguments",
-        "import std.env.args\npub main() { println(args().len()) }\n",
+        "import std.env.args\npub main() { println(args().count()) }\n",
     );
 
     let ran = sol(&folder, &["run", "--interpret"]);
@@ -141,7 +141,7 @@ mod built {
     fn the_program_reads_its_arguments_after_its_name() {
         let folder = program(
             "run_arguments",
-            "import std.env.args\npub main() {\n    given := args()\n    println(given.len())\n    for index in 1..given.len() {\n        println(&given[index])\n    }\n}\n",
+            "import std.env.args\npub main() {\n    println(args().count())\n    for given in args().skip(1) {\n        println(given)\n    }\n}\n",
         );
 
         let ran = sol(
@@ -159,7 +159,7 @@ mod built {
 
         let folder = program(
             "run_bad_argument",
-            "import std.env.args\npub main() { println(args().len()) }\n",
+            "import std.env.args\npub main() { println(args().count()) }\n",
         );
         assert_eq!(sol(&folder, &["build"]).status, Some(0));
 

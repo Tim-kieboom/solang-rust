@@ -602,10 +602,8 @@ round was decided on 2026-12-30 as O181.
 - **The base cast of a `distinct` limited type:** `Level := distinct u8 limit 1..=5` casts to `u8 limit 1..=5` (2.10), which
   is not written as a cast target. Should `u8.(level)` work, or is a named alias needed (`u8.(Small.(level))`, as built)?
 
-- **Shorthands for collecting:** should an iterator have `toDynArray() [dyn]T` and `toArray() []T`? They name the type
-  in the call, where `collect()` and `[for it]` need it from where the value goes (`x := it.collect()` is
-  `UntypedGenerator`). `toArray` cannot give a `[N]T`, as the count is not known when compiling. PRELUDE 4 has only
-  `collect`. (In this compiler a `[]T` has no `len`, index or loop yet.)
+- **The example of the arguments:** `args()` gives an iterator now (PRELUDE 8), so `args().iter().skip(1)` in the
+  example of GRAMMAR 11 would be `args().skip(1)`.
 
 ## The samples (`testSolang`, for their owner)
 

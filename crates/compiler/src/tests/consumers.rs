@@ -73,3 +73,31 @@ fn floats_are_summed_too() {
         Value::Int(1),
     );
 }
+
+/// `skip(count)` of `std.iter` leaves the first `count` items out.
+#[test]
+fn the_first_items_are_skipped() {
+    returns(
+        &format!(
+            "{DIGITS}f() int {{\n    source := [dyn]int.[1, 2, 3]\n    list [dyn]int := source.iter().map(Fn{{*it}}).skip(1).collect()\n    digits(&list)\n}}"
+        ),
+        Value::Int(23),
+    );
+    for count in [3, 9] {
+        returns(
+            &format!("f() int => [dyn]int.[1, 2, 3].iter().map(Fn{{*it}}).skip({count}).sum()"),
+            Value::Int(0),
+        );
+    }
+}
+
+/// `toDynArray()` names the type of what is collected, so nothing else has to.
+#[test]
+fn an_iterator_is_turned_into_an_array() {
+    for body in [
+        "f() int {\n    list := (1..4).toDynArray()\n    digits(&list)\n}",
+        "f() int {\n    source := [dyn]int.[1, 2, 3]\n    list := source.iter().map(Fn{*it}).toDynArray()\n    digits(&list)\n}",
+    ] {
+        returns(&format!("{DIGITS}{body}"), Value::Int(123));
+    }
+}

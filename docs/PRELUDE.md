@@ -91,7 +91,7 @@ Only what the miniLang and comptime projects use today; every container follows 
 **Arrays** (`[]T`, `[dyn]T`, `[&]T`, `[..]T`), written once on `[..]T` (O181): `len`, `get(i) ?&T`, `iter() impl Iterator<Item = &T>`, `[i]` and `[a..b]` indexing, `join(sep &str) str` for text elements, `first`, `last`.
 `[dyn]T` adds `push(x T)`, `pop() ?T`, `intoBoxed() []T`, `insert`, `remove`, `removeFirst() T`, `isEmpty()`, `clear`; `[]T` adds `intoDyn() [dyn]T`. A `[dyn]T` is made with `[dyn]T.()` (default cast) or `[dyn]T.[..]` (2.4).
 
-**Iterators:** adaptors are **lazy** (`map(Fn(A) B)`, `filter`, `zip(other)`, `enumerate`, `take`, `skip`), consumers are **eager** (`find(Fn(&A) bool) ?A`, `fold`, `collect()` into any type with the array cast (2.4), `join(sep &str)` for text items, `min`, `max`, `count`, `all`, `any`). A closure passed to an adaptor may borrow from its scope like any closure; the borrow checker keeps the iterator from outliving the borrow.
+**Iterators:** adaptors are **lazy** (`map(Fn(A) B)`, `filter`, `zip(other)`, `enumerate`, `take`, `skip`), consumers are **eager** (`find(Fn(&A) bool) ?A`, `fold`, `collect()` into any type with the array cast (2.4), `toDynArray()` and `toArray()` that name the type, `join(sep &str)` for text items, `min`, `max`, `count`, `all`, `any`). A closure passed to an adaptor may borrow from its scope like any closure; the borrow checker keeps the iterator from outliving the borrow.
 
 **`?T`:** `map`, `unwrapOr`, `isSome`, `isNone`, `take(&mut this) ?T` (leaves `None` behind), `okOr(err E) Res<T, E>`; unwrapping uses variant access (5.8), `is` (5.6) and `.else{}`, never `if let`.
 **`Res<T, E>`:** `map`, `mapErr` (spelled `->Err{..}`, 5.8), `isOk`, `isErr`, postfix `?` (5.9).
@@ -166,7 +166,7 @@ Names in sections 1 to 4 are in the **prelude** (every file sees them without `i
 | `std.math` | `PI`, `E`, `sqrt`, `sin`, `cos`, `pow`, `ln`, `floor`, `ceil`, `abs`, `hypot` .. |
 | `std.fs`, `std.path` | the capability `Fs` (GRAMMAR 11): `readToString`, `readBytes`, `write`, `createDir`, `readDir`, `remove`, `exists`, `open` giving a `File`; `Path` (borrowed) and `PathBuf` (owned). No narrowing yet (`Dir` waits, 11.2) |
 | `std.io` | `Read`, `Write`, `BufRead`, the capability `Stdin`, `stdout()` and `stderr()` (ambient), `IoError` |
-| `std.env` | `args() [dyn]str` (ambient); the capability `Env`: `var(name) ?str`, `currentDir()` |
+| `std.env` | `args() Args`, an `Iterator<Item = str>`, the program's name first (ambient); the capability `Env`: `var(name) ?str`, `currentDir()` |
 | `std.process` | `exit(code int) never` (ambient); the capability `Process`: `Command`, `run`. A started program is outside the model: `&Process` reaches everything (11.1) |
 | `std.time` | the capability `Clock` (`now`); `Duration`, `Instant`, `SystemTime` |
 | `std.net`, `std.random` | the capabilities `Net` and `Rng` |

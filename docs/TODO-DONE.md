@@ -4,6 +4,10 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### The arguments are an iterator
+- 2026-12-31 `std.env.args()` gives an `Args`, an `Iterator<Item = str>`, where it gave a `[dyn]str`, and `Iterator` has
+  `skip(count)`, `toDynArray()` and `toArray()`. The calc sample takes its arguments with `toDynArray()`. This commit.
+
 ### `new` and the arguments of a program
 - 2026-12-31 `new(v)` of `std.mem` puts a value on the heap, and dropping a `*T` drops what it holds and frees it
   (GRAMMAR 5.32). `std.env.args()` gives the arguments, the program's name first, and panics on one that is not UTF-8.

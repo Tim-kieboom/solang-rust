@@ -30,7 +30,7 @@ pub main() Res<none, str> {
 
 // `--precision N` from the command line, else the default. The only way into `Precision` is `tryFrom`.
 readPrecision() Res<Precision, str> {
-    args := env.args()                                      // the arguments are ambient (GRAMMAR 11.1)
+    args := env.args().toDynArray()                         // the arguments are ambient (GRAMMAR 11.1)
     mut raw := DEFAULT_PRECISION
     for i, arg in &args {
         if arg == "--precision" {

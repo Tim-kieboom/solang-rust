@@ -9,7 +9,7 @@ widen(convert impl Fn(u8) int, value u8) int => convert(value)
 
 pub main() {
     boxed := new([dyn]int.[20, 21])
-    println(f"a box of {boxed.len()}, {env.args().len()} argument given")
+    println(f"a box of {boxed.len()}, {env.args().toDynArray().len()} argument given")
 
     mut map := Map<str, int>.()
     map.insert(f"hello", 1)

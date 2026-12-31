@@ -2,6 +2,7 @@
 
 import (
     crate.ffi.CSize
+    crate.iter.Iterator
     crate.ptr.Ptr
 )
 
@@ -11,14 +12,25 @@ extern "C" (
     unsafe solArgument(index CSize) Ptr<u8>
 )
 
-/// The arguments the program was started with, its name first. Panics when one is not UTF-8.
-pub args() [dyn]str {
-    mut all := [dyn]str.()
-    count := uint.(unsafe { solArgumentCount() })
-    for index in 0..count {
-        all.push(argument(unsafe { solArgument(CSize.(index)) }))
+/// The arguments the program was started with, its name first.
+pub args() Args => Args(at: 0uint, count: uint.(unsafe { solArgumentCount() }))
+
+// what `args` gives: each argument as it is asked for, which panics when it is not UTF-8
+pub struct Args(at uint, count uint)::{
+    
+    pub len(&this) uint => this.count
+    impl Iterator {
+        type Item := str
+
+        next(&mut this) ?str {
+            if this.at >= this.count {
+                return None
+            }
+            start := unsafe { solArgument(CSize.(this.at)) }
+            this.at += 1
+            Some(argument(start))
+        }
     }
-    all
 }
 
 /// The text of a string of C, which ends at its first 0.
