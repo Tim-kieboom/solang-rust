@@ -30,8 +30,10 @@ This repository is the sol compiler, written in Rust (edition 2024).
 | `crates/compiler` | the `Compiler` driver (`compile_crate` runs parse, collect and the import and member checks for every crate, `std` included, and keeps each crate's results in `CrateData`; finds `.sol` and `.gol` files, `MixedPackage`), `CompileFault`, `FileSystem`, the prelude loader, what `explain` says about each fault (`explain.md`); snapshot tests |
 | `crates/sol` | the command `sol` (PROJECT.md): `new`, `init`, `check`, `build`, `run`, `test`, `clean` and `explain`. It reads `Sol.toml`, which the compiler never does, and has the faults of it (`manifest.rs`); `build` needs its `llvm` feature. Its tests are in `crates/sol/tests/` and start the binary |
 | `crates/tester` | the default binary: runs the compiler over `testSolang/` and writes printouts to `testSolang/<package>/output/visualize/*.solc`, plus `output/faults.log` when there are faults, and otherwise runs `main`; with its `llvm` feature it also builds `output/<package>`, the executable, optimized as `-O2` does, and prints its LLVM code to `visualize/llvm.ll` and, optimized, `visualize/llvmOptimized.ll`, and its assembly to `visualize/asm.s` and `visualize/asmOptimized.s` |
+| `crates/bench` | benchmarks of the compiler (docs/TODO.md, "Benchmarks"): `generate` writes the shapes of `corpus.rs` into `bench/generated/` |
 | `crates/sol_common/utils` | collections, spans, ids, colours and the shared printer (`utils::visualize`) |
 | `crates/sol_common/faults` | the fault machinery: `Faultable`, `FaultMode`, `DisplayErrorMode`, `Details` (labelled places, notes, fixes) and the renderer, `Backtrace` (the only crate with a `backtrace` dependency) |
+| `bench/` | the corpus that only benchmarks read; `generated/`, which `crates/bench` writes, is not committed |
 | `testSolang/` | sample sol crates (`sol` is the calc sample, `tally`; `compiler` is a scratch package agents may edit to try the compiler) and a gol one (`gol`): the finish line, not test fixtures to edit |
 
 **The Rust compiler will freeze.** Once the checklist in `docs/TODO.md` ("After v0", "The freeze and the split") is built, this

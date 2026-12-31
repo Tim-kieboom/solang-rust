@@ -503,18 +503,6 @@ Two kinds: how fast the compiler is (a tool of this repository, needed now: revi
 which the tester prints, are the start. Times depend on the machine, so no test fails on a time; tests guard what can be
 counted, and times are compared on one machine, before and after a change.
 
-- [ ] **2. A corpus.** Sol files that only benchmarks read, in `bench/` at the root (not `testSolang/`, which holds samples).
-  `std` alone, the calc sample and `testSolang/compiler` as they are. Generated files of size n, 2n and 4n, one shape per
-  known blowup:
-  - many small functions;
-  - one long body (B6);
-  - many impls of one trait (Y6);
-  - nested `const for` (Y6);
-  - templates that call each other (N3);
-  - deep nesting of generic types;
-  - many types that need drops (N4).
-
-  The generator is a small Rust binary or a `#[test]` helper, so that the files are not committed.
 - [ ] **3. A harness:** a `bench` binary crate, `cargo run --release -p bench -- compile`. For each file of the corpus it
   compiles a few rounds in the process and prints the median and the fastest of each stage, peak memory (`getrusage`), and,
   for the generated shapes, the ratio of the time at 4n to that at n (about 4 when it grows with the input, 64 for B6 today).

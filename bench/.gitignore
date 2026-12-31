@@ -1,0 +1,2 @@
+# written by `cargo run --release -p bench -- generate` (and `compile`), never committed
+/generated

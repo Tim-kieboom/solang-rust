@@ -3,6 +3,7 @@ resolver = "3"
 members = [
     "crates/sol_common/*",
     "crates/tester",
+    "crates/bench",
     "crates/tokenizer",
     "crates/compiler",
     "crates/sol",

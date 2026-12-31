@@ -4,6 +4,13 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### Benchmarks of the compiler: a corpus
+- 2026-12-31 Step 2 of "Benchmarks": `cargo run --release -p bench -- generate` writes the generated shapes into
+  `bench/generated/` (ignored by git), each at n, 2n and 4n: many small functions, one long body (B6), many impls of one
+  trait (Y6), nested `const for` (Y6), templates that call each other (N3), deep nesting of generic types, and many
+  types that need drops (N4). The shapes are in `crates/bench/src/corpus.rs`, whose tests compile each without faults;
+  `std`, `testSolang/sol` and `testSolang/compiler` are read where they are. This commit.
+
 ### Benchmarks of the compiler: counters, as tests
 - 2026-12-31 Step 1 of "Benchmarks": `Compiler::counts()` gives `Counts`, numbers that do not depend on the machine, each
   counted by the stage that owns it: how many times each crate's MIR was built and the rounds of templates (slice 4),
