@@ -68,9 +68,17 @@ pub struct Program {
     virtual_calls: HashSet<FunctionRef>,
     /// `Ptr` and `PtrMut` of `std`: addresses
     pointers: Vec<DefId>,
+    /// how many functions and shapes were instantiated to make it
+    instantiated: usize,
 }
 
 impl Program {
+    /// How many instances were made: each function and each shape of a type, once for each set of types. A
+    /// count that does not depend on the machine, for the benchmarks.
+    pub fn instantiated(&self) -> usize {
+        self.instantiated
+    }
+
     /// The function the program was made from.
     /// The instances of templates that the program reaches and that are not typed yet: a program with any of
     /// them cannot run.
@@ -248,6 +256,7 @@ pub fn monomorphize(
             vtables: Vec::new(),
             virtual_calls: HashSet::new(),
             pointers,
+            instantiated: 0,
         },
         instances: Vec::new(),
         functions: HashSet::new(),
@@ -262,6 +271,7 @@ pub fn monomorphize(
     while let Some(index) = builder.pending.pop_front() {
         builder.instantiate(index)?;
     }
+    builder.program.instantiated = builder.instances.len();
     Ok(builder.program)
 }
 

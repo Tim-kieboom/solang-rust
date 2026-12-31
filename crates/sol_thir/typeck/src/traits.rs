@@ -199,6 +199,8 @@ where
             })
             .collect();
         found.sort_by_key(|(def, _)| *def);
+        self.impls_visited
+            .set(self.impls_visited.get() + found.len() as u64);
         found
     }
 

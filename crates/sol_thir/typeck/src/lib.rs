@@ -21,6 +21,7 @@ mod shapes;
 mod traits;
 mod types;
 
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 
 use ast::CrateId;
@@ -152,10 +153,14 @@ pub fn check_crate<'a>(
     program: Program<'a>,
     hir_of: impl Fn(CrateId) -> Option<&'a Hir>,
     values: &'a ConstValues,
-) -> (Thir, Vec<TypeFault>) {
+) -> Typed {
     let thir = Thir::new(krate);
     let Some(hir) = hir_of(krate) else {
-        return (thir, Vec::new());
+        return Typed {
+            thir,
+            faults: Vec::new(),
+            impls_visited: 0,
+        };
     };
     let members: HashSet<DefId> = items::block_members(hir.items()).collect();
     let mut checked: Vec<&Item> = hir
@@ -178,7 +183,7 @@ pub fn check_crate<'a>(
     checker.main_result();
     checker.implicit_attributes(hir);
     checker.record_foreign_shapes();
-    (checker.thir, checker.faults)
+    checker.typed()
 }
 
 /// Checks the instances of templates of the crate whose THIR `thir` is, each for its type arguments, which
@@ -191,13 +196,23 @@ pub fn check_instances<'a>(
     hir_of: impl Fn(CrateId) -> Option<&'a Hir>,
     values: &'a ConstValues,
     wanted: &[(DefId, Box<[TypeId]>)],
-) -> (Thir, Vec<TypeFault>) {
+) -> Typed {
     let mut checker = Checker::new(hir_of, target, language, program, thir, values);
     for (def, arguments) in wanted {
         checker.instance_body(*def, arguments);
     }
     checker.record_foreign_shapes();
-    (checker.thir, checker.faults)
+    checker.typed()
+}
+
+/// What [`check_crate`] and [`check_instances`] give.
+#[derive(Debug)]
+pub struct Typed {
+    pub thir: Thir,
+    pub faults: Vec<TypeFault>,
+    /// the impls that trait queries looked at, each time one looked: a count that does not depend on the
+    /// machine, for the benchmarks
+    pub impls_visited: u64,
 }
 
 struct Checker<'a, F>
@@ -239,6 +254,8 @@ where
     /// the traits that types are taken to have while their children are looked at
     assumed: Vec<(TypeId, DefId)>,
     faults: Vec<TypeFault>,
+    /// the impls that trait queries looked at, each time one looked
+    impls_visited: Cell<u64>,
 }
 
 impl<'a, F> Checker<'a, F>
@@ -278,6 +295,15 @@ where
             per_instance: false,
             assumed: Vec::new(),
             faults: Vec::new(),
+            impls_visited: Cell::new(0),
+        }
+    }
+
+    fn typed(self) -> Typed {
+        Typed {
+            thir: self.thir,
+            faults: self.faults,
+            impls_visited: self.impls_visited.get(),
         }
     }
 

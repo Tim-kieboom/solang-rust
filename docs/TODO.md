@@ -503,14 +503,6 @@ Two kinds: how fast the compiler is (a tool of this repository, needed now: revi
 which the tester prints, are the start. Times depend on the machine, so no test fails on a time; tests guard what can be
 counted, and times are compared on one machine, before and after a change.
 
-- [ ] **1. Counters, as tests.** Numbers that do not depend on the machine, each a test with a limit:
-  - how many times a crate is typed and its MIR built (the rounds of slice 4, steps 3 to 5b);
-  - how many instances `mono` makes;
-  - the impls a trait query looks at;
-  - the visits of the borrowck dataflow;
-  - the interpreter's steps.
-
-  A change that makes one of these grow faster than its input fails a test, which a time never could.
 - [ ] **2. A corpus.** Sol files that only benchmarks read, in `bench/` at the root (not `testSolang/`, which holds samples).
   `std` alone, the calc sample and `testSolang/compiler` as they are. Generated files of size n, 2n and 4n, one shape per
   known blowup:

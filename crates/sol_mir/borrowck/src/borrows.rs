@@ -7,6 +7,7 @@
 //! behind a `&mut`, can borrow from each argument. So a reference does not outlive what it refers to: not a
 //! local that ends, and what a parameter borrows goes only where the signature lets it.
 
+use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 use thir::Closure;
 
@@ -121,9 +122,9 @@ pub(crate) fn check<'a>(
     types: &'a TypeTable,
     signature_of: &'a dyn Fn(DefId) -> Option<&'a Signature>,
     own: Option<DefId>,
-) -> Vec<MoveFault> {
+) -> (Vec<MoveFault>, u64) {
     let Some((entry, _)) = body.blocks().next() else {
-        return Vec::new();
+        return (Vec::new(), 0);
     };
     let mut walk = Walk {
         body,
@@ -146,6 +147,7 @@ pub(crate) fn check<'a>(
         report: false,
         at: (entry, 0),
         filled: BTreeMap::new(),
+        visits: Cell::new(0),
     };
     let blocks: Vec<BlockId> = body.blocks().map(|(id, _)| id).collect();
     let live_in = walk.liveness(&blocks);
@@ -178,7 +180,7 @@ pub(crate) fn check<'a>(
         walk.holds = holds;
         walk.block(block, &live_in);
     }
-    walk.faults
+    (walk.faults, walk.visits.get())
 }
 
 struct Walk<'a> {
@@ -204,6 +206,8 @@ struct Walk<'a> {
     at: (BlockId, usize),
     /// by loan: where it was last put into the result, or behind a reference
     filled: BTreeMap<usize, Span>,
+    /// the statements and terminators that liveness and the walk looked at, each time it looked
+    visits: Cell<u64>,
 }
 
 /// Whether a value of this type can hold a reference. A type parameter can, where `parameters` says so.
@@ -396,6 +400,8 @@ impl Walk<'_> {
     /// its end.
     fn live_before(&self, id: BlockId, live_in: &BTreeMap<usize, Live>) -> Vec<Live> {
         let block = self.body.block(id);
+        self.visits
+            .set(self.visits.get() + block.statements.len() as u64 + 1);
         let of = |target: BlockId| live_in.get(&target.index()).cloned().unwrap_or_default();
         let mut end = Live::new();
         let mut live = Live::new();

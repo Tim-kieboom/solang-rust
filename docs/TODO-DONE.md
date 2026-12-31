@@ -4,6 +4,14 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### Benchmarks of the compiler: counters, as tests
+- 2026-12-31 Step 1 of "Benchmarks": `Compiler::counts()` gives `Counts`, numbers that do not depend on the machine, each
+  counted by the stage that owns it: how many times each crate's MIR was built and the rounds of templates (slice 4),
+  the instances `mono` made (`Program::instantiated`), the impls typeck's trait queries looked at (`Typed`), the
+  statements the borrowck dataflow looked at (`Borrows`) and the blocks a run took (`Finished::steps`).
+  `crates/compiler/src/tests/counts.rs` holds each to a limit: a chain of templates takes one round per link (N3), the
+  others grow at most about 4 times from n to 4n. This commit.
+
 ### `.copy` of what owns something, and the order of `distinct` types and structs
 - 2026-12-31 `.copy` of a `Clone` struct, tuple, enum, `[dyn]T`, `distinct` type or `str` gives a value of its own:
   `copyValue` of `std.marker`, whose body monomorphization writes for each type. A `distinct` type has the implicit

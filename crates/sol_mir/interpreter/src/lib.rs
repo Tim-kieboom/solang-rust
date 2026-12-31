@@ -47,6 +47,8 @@ pub struct Finished {
     /// what the entry returned
     pub value: Value,
     pub leftover: Leftover,
+    /// how many blocks ran
+    pub steps: u64,
 }
 
 /// The heap memory that is still allocated when a run ends: what was leaked, by `forget` or by `malloc` without

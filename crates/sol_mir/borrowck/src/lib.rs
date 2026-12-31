@@ -28,12 +28,27 @@ pub fn check_borrows<'a>(
     mir: &'a mir::Mir,
     thir: &'a thir::Thir,
     signature_of: &'a dyn Fn(DefId) -> Option<&'a thir::Signature>,
-) -> Vec<MoveFault> {
-    mir.bodies()
+) -> Borrows {
+    let mut checked = Borrows::default();
+    let bodies = mir
+        .bodies()
         .map(|(def, body)| (Some(def), body))
-        .chain(mir.default_values().map(|body| (None, body)))
-        .flat_map(|(def, body)| borrows::check(body, thir, mir.types(), signature_of, def))
-        .collect()
+        .chain(mir.default_values().map(|body| (None, body)));
+    for (def, body) in bodies {
+        let (faults, visits) = borrows::check(body, thir, mir.types(), signature_of, def);
+        checked.faults.extend(faults);
+        checked.visits += visits;
+    }
+    checked
+}
+
+/// What [`check_borrows`] found, and how much it looked at.
+#[derive(Debug, Default)]
+pub struct Borrows {
+    pub faults: Vec<MoveFault>,
+    /// the statements and terminators that its dataflow looked at, each time it looked: a count that does not
+    /// depend on the machine, for the benchmarks
+    pub visits: u64,
 }
 
 /// Makes each drop of `mir` leave alone what was moved away, with a flag where that depends on the way there.

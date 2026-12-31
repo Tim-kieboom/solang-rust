@@ -119,11 +119,12 @@ impl<'a, 'o> Machine<'a, 'o> {
     fn finish(&mut self) -> Result<Finished, RunError> {
         self.check_foreign()?;
         self.enter(self.program.program.entry(), &[], None)?;
-        for _ in 0..self.program.step_limit {
+        for step in 0..self.program.step_limit {
             if let Some(result) = self.step()? {
                 return Ok(Finished {
                     value: result,
                     leftover: self.heap.leftover(),
+                    steps: step + 1,
                 });
             }
         }

@@ -8,6 +8,7 @@
 //! root package and needs a `main` or a `lib` file.
 
 mod const_eval;
+mod counts;
 mod discover;
 #[cfg(feature = "llvm")]
 mod executable;
@@ -25,6 +26,7 @@ mod tests;
 use faults::{FaultMode, Faultable};
 use std::path::Path;
 
+pub use crate::counts::Counts;
 use crate::lang::{Lang, LangItems};
 pub use crate::test_runner::{Test, TestRun};
 use ::collect::{DefMap, Namespace, SourceUnit, collect_crate};
@@ -59,6 +61,7 @@ pub struct Compiler {
     faults: Vec<CompileFault>,
     factory: SharedStrFactory,
     crates: Crates,
+    counter: counts::Counter,
     /// the values that were worked out for the type checker, of every compiled crate
     values: typeck::ConstValues,
     /// What the stages made of each compiled crate, `std` included.
@@ -134,10 +137,16 @@ impl Compiler {
             ast_context: AstContext::new(),
             factory: SharedStrFactory::new(),
             crates: Crates::new(),
+            counter: counts::Counter::default(),
             values: Default::default(),
             data: VecMap::new(),
             lang: LangItems::default(),
         }
+    }
+
+    /// What the stages did so far, counted.
+    pub fn counts(&self) -> Counts {
+        self.counter.counts()
     }
 
     /// Compiles for `target` instead of the default, a 64-bit one.
@@ -209,7 +218,11 @@ impl Compiler {
             target: self.target,
             step_limit: self.step_limit,
         };
-        Some(interpreter::run(program, output, errors).map(|finished| finished.leftover))
+        let finished = interpreter::run(program, output, errors);
+        Some(finished.map(|finished| {
+            self.counter.steps(finished.steps);
+            finished.leftover
+        }))
     }
 
     /// Writes the object file of the program that runs `main` of `krate`. `None` as for [`Compiler::run_main`].
@@ -298,7 +311,10 @@ impl Compiler {
             report,
             self.standard_items(),
         ) {
-            Ok(program) => Some(program),
+            Ok(program) => {
+                self.counter.instances(program.instantiated());
+                Some(program)
+            }
             Err(fault) => {
                 self.faults.push(fault.into());
                 None
@@ -384,6 +400,7 @@ impl Compiler {
             if program.missing().is_empty() {
                 break program;
             }
+            self.counter.round();
             if !self.type_instances(&program) {
                 return None;
             }
@@ -523,6 +540,7 @@ impl Compiler {
         items: &per_body::Items,
         first: usize,
     ) -> mir::Mir {
+        self.counter.built(name);
         let (mut mir, faults) = builder::lower_crate(thir);
         // a body with a fault of an earlier stage may stop the builder too: that is no second fault
         if name != standard::STANDARD_NAME {
@@ -551,7 +569,8 @@ impl Compiler {
         };
         // a value that was used after it was moved is no second fault
         let borrows = borrowck::check_borrows(&mir, thir, &signature_of);
-        self.add_checked(name, items, first, borrows);
+        self.counter.borrowck_visits(borrows.visits);
+        self.add_checked(name, items, first, borrows.faults);
         mir
     }
 
@@ -796,7 +815,11 @@ impl Compiler {
                 self.data.get(asked).map(CrateData::hir)
             }
         };
-        let (thir, faults) = match instances {
+        let typeck::Typed {
+            thir,
+            faults,
+            impls_visited,
+        } = match instances {
             None => {
                 typeck::check_crate(krate, self.target, language, program, hir_of, &self.values)
             }
@@ -810,6 +833,7 @@ impl Compiler {
                 wanted,
             ),
         };
+        self.counter.impls_visited(impls_visited);
         self.faults
             .extend(faults.into_iter().map(CompileFault::from));
         thir
