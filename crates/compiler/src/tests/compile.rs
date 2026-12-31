@@ -83,3 +83,19 @@ fn a_crate_without_a_root_file_is_still_compiled_and_reports_it() {
     });
     assert!(missing, "{:?}", compiler.faults());
 }
+
+/// Each stage that ran has a time, and the total is theirs together.
+#[test]
+fn the_stages_are_timed() {
+    let (compiler, _) = super::printing::compiled("pub main() {}");
+    let timings = compiler.timings();
+    for (stage, took) in timings.stages() {
+        if matches!(stage, crate::Stage::Parse | crate::Stage::TypeCheck) {
+            assert!(!took.is_zero(), "{}", stage.name());
+        }
+    }
+    assert_eq!(
+        timings.total(),
+        timings.stages().map(|(_, took)| took).sum()
+    );
+}

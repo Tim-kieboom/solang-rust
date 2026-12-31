@@ -22,13 +22,16 @@ mod standard;
 mod test_runner;
 #[cfg(test)]
 mod tests;
+mod timings;
 
 use faults::{FaultMode, Faultable};
 use std::path::Path;
+use std::time::Instant;
 
 pub use crate::counts::Counts;
 use crate::lang::{Lang, LangItems};
 pub use crate::test_runner::{Test, TestRun};
+pub use crate::timings::{Stage, Timings};
 use ::collect::{DefMap, Namespace, SourceUnit, collect_crate};
 pub use ::resolve::Crates;
 pub use ::resolve::visualize::imports_to_code;
@@ -61,6 +64,7 @@ pub struct Compiler {
     faults: Vec<CompileFault>,
     factory: SharedStrFactory,
     crates: Crates,
+    timings: Timings,
     counter: counts::Counter,
     /// the values that were worked out for the type checker, of every compiled crate
     values: typeck::ConstValues,
@@ -137,11 +141,17 @@ impl Compiler {
             ast_context: AstContext::new(),
             factory: SharedStrFactory::new(),
             crates: Crates::new(),
+            timings: Timings::default(),
             counter: counts::Counter::default(),
             values: Default::default(),
             data: VecMap::new(),
             lang: LangItems::default(),
         }
+    }
+
+    /// How long the stages took so far.
+    pub fn timings(&self) -> Timings {
+        self.timings
     }
 
     /// What the stages did so far, counted.
@@ -377,7 +387,9 @@ impl Compiler {
         if again {
             return false;
         }
+        let mut clock = Instant::now();
         let thir = self.type_check_instances(krate, data, thir, &wanted);
+        self.timings.lap(Stage::TypeCheck, &mut clock);
         if self.error_count() != errors {
             return false;
         }
@@ -388,7 +400,9 @@ impl Compiler {
         let name = name.unwrap_or_default();
         let items = per_body::Items::of(&data.hir);
         let mir = self.build_mir(&name, &thir, &items, first);
+        clock = Instant::now();
         data.layouts = self.lay_out(&thir, &mir);
+        self.timings.lap(Stage::Layout, &mut clock);
         data.mir = mir;
         data.thir = thir;
         self.error_count() == errors
@@ -467,11 +481,16 @@ impl Compiler {
         let before = self.error_count();
         let krate = self.ast_context.add_crate(Crate::new);
         let first = self.faults.len();
+        let mut clock = Instant::now();
         let parsed = self.parse_crate(krate, crate_folder, file_system);
+        self.timings.lap(Stage::Parse, &mut clock);
         let read = self.faults.len();
         let def_map = self.collect(&parsed, name)?;
+        self.timings.lap(Stage::Collect, &mut clock);
         let attached = self.check_crate(def_map)?;
+        self.timings.lap(Stage::Resolve, &mut clock);
         let hir = self.lower(krate, &parsed, &attached)?;
+        self.timings.lap(Stage::Lower, &mut clock);
         if name == standard::STANDARD_NAME {
             self.lang = LangItems::of(&hir);
         }
@@ -490,8 +509,11 @@ impl Compiler {
         if name != standard::STANDARD_NAME {
             self.check_main(krate, &thir, &parsed, readable);
         }
+        self.timings.lap(Stage::TypeCheck, &mut clock);
         let mir = self.build_mir(name, &thir, &items, first);
+        clock = Instant::now();
         let layouts = self.lay_out(&thir, &mir);
+        self.timings.lap(Stage::Layout, &mut clock);
         if name == standard::STANDARD_NAME {
             self.hide_what_is_not_built(first);
         }
@@ -520,12 +542,17 @@ impl Compiler {
             self.faults.extend(found);
             let warnings = self.zero_limits(krate);
             self.faults.extend(warnings);
+            self.timings.lap(Stage::Constants, &mut clock);
         }
         // only a program without errors is run, and only that one has to be concrete
         if self.error_count() == before && name != standard::STANDARD_NAME {
+            let timed = self.timings.total();
+            clock = Instant::now();
             let concrete = self
                 .main_of(krate)
                 .and_then(|main| self.monomorphize(krate, main));
+            self.timings
+                .lap_around(Stage::Monomorphize, &mut clock, timed);
             if let Some(data) = self.data.get_mut(krate) {
                 data.concrete = concrete;
             }
@@ -541,6 +568,7 @@ impl Compiler {
         items: &per_body::Items,
         first: usize,
     ) -> mir::Mir {
+        let mut clock = Instant::now();
         self.counter.built(name);
         let (mut mir, faults) = builder::lower_crate(thir);
         // a body with a fault of an earlier stage may stop the builder too: that is no second fault
@@ -549,6 +577,7 @@ impl Compiler {
             let faults = items.untouched(faults, &self.faults[first..]);
             self.faults.extend(faults);
         }
+        self.timings.lap(Stage::Mir, &mut clock);
         // nor is what such a body does with its values; those of `std` always show
         let type_name = |r#type| {
             let mut writer = utils::visualize::Writer::new();
@@ -572,6 +601,7 @@ impl Compiler {
         let borrows = borrowck::check_borrows(&mir, thir, &signature_of);
         self.counter.borrowck_visits(borrows.visits);
         self.add_checked(name, items, first, borrows.faults);
+        self.timings.lap(Stage::BorrowCheck, &mut clock);
         mir
     }
 

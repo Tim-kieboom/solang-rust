@@ -6,9 +6,10 @@ mod executable;
 mod visualize;
 
 use crate::error::CompileResult;
-use compiler::{Compiler, RunError};
+use compiler::{Compiler, RunError, Timings};
 use faults::DisplayErrorMode;
 use std::process::ExitCode;
+use std::time::{Duration, Instant};
 use std::{path::PathBuf, sync::LazyLock};
 
 const COMPILER_MODE: compiler::Mode = compiler::Mode::Test;
@@ -47,10 +48,12 @@ fn run(input: &mut Input) -> CompileResult<ExitCode> {
     let folder = TEST_PROJECTS_PATH.join(&package);
     let project = folder.canonicalize().unwrap_or(folder);
 
+    let started = Instant::now();
     compiler.load_standard()?;
     let output = project.join("output");
 
     let compiled = compiler.compile_crate(package, project);
+    let compiling = started.elapsed();
     let sources = compiler.ast_context().sources();
 
     for fault in compiler.faults() {
@@ -88,15 +91,41 @@ fn run(input: &mut Input) -> CompileResult<ExitCode> {
     );
 
     if compiler.error_count() > 0 {
+        print_times(compiler.timings(), compiling, None);
         return Ok(ExitCode::SUCCESS);
     }
     #[cfg(feature = "llvm")]
-    if let Err(error) = executable::build(compiler, root, &output.join(package.as_str())) {
-        eprintln!("no executable: {error}");
-        run_main(compiler, root);
-        return Ok(ExitCode::FAILURE);
+    {
+        let started = Instant::now();
+        let built = executable::build(compiler, root, &output.join(package.as_str()));
+        print_times(compiler.timings(), compiling, Some(started.elapsed()));
+        if let Err(error) = built {
+            eprintln!("no executable: {error}");
+            run_main(compiler, root);
+            return Ok(ExitCode::FAILURE);
+        }
     }
+    #[cfg(not(feature = "llvm"))]
+    print_times(compiler.timings(), compiling, None);
     Ok(run_main(compiler, root))
+}
+
+/// Says how long each stage took and all of it together. `compiling` is the time of `std` and the package,
+/// `building` that of the executable, when there is one.
+fn print_times(timings: Timings, compiling: Duration, building: Option<Duration>) {
+    for (stage, took) in timings.stages() {
+        print_time(stage.name(), took);
+    }
+    print_time("other", compiling.saturating_sub(timings.total()));
+    if let Some(building) = building {
+        print_time("LLVM and linking", building);
+    }
+    print_time("total", compiling + building.unwrap_or_default());
+    println!();
+}
+
+fn print_time(what: &str, took: Duration) {
+    println!("{what:<18}{:>9.1} ms", took.as_secs_f64() * 1000.0);
 }
 
 /// Runs `main`, when there is one, with its output and error stream on those of the tester.
