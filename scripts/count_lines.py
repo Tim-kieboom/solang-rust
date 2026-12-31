@@ -11,6 +11,11 @@ code, even when it ends in a comment. `target/` folders are skipped.
     python3 scripts/count_lines.py              # the workspace this script sits in
     python3 scripts/count_lines.py path/to/dir  # another one
     python3 scripts/count_lines.py --files      # also the biggest files of each kind
+    python3 scripts/count_lines.py --no-split   # keep the compiler's tests under `compiler`
+
+The tests of most stages are in `crates/compiler/src/tests/`: they compile sol and look at a stage's output. Those files are
+counted under the crate they test (`STAGE_OF_TEST`). Files that take a language feature through every stage, typed and run,
+are counted under "end to end", and a file the table does not list stays under `compiler`.
 """
 
 import argparse
@@ -27,6 +32,44 @@ RAW_STRING = re.compile(r'(?:b|c)?r(#*)"')
 SPECIAL = re.compile(r'\n|//|/\*|(?<![A-Za-z0-9_])[bc]?r#*"|"|\'')
 STRING_REST = re.compile(r'(?:[^"\\]|\\.)*"', re.DOTALL)
 NOT_NEWLINE = re.compile(r"[^\n]")
+
+
+# The folder of the compiler's tests, and for each of its files the crate it tests.
+COMPILER_TESTS = Path("crates/compiler/src/tests")
+END_TO_END = "end to end"
+STAGE_OF_TEST = {
+    **dict.fromkeys(["parse"], "parser"),
+    **dict.fromkeys(["resolve"], "resolve"),
+    **dict.fromkeys(["lower", "lower_items", "lower_nested", "lower_printout", "type_spans"], "lowering"),
+    **dict.fromkeys([
+        "typeck_bodies", "typeck_calls", "typeck_driver", "typeck_flow", "typeck_generics", "typeck_items", "typeck_target",
+        "traits", "bounds", "associated", "implicit", "auto_copy", "operators", "trait_objects", "reborrow", "casts",
+        "conversions", "const_generics", "qualified_types", "templates", "limited_types",
+        "const_eval", "constants", "const_statements", "array_lengths", "reflection",
+    ], "typeck"),
+    **dict.fromkeys(["mir_print"], "mir"),
+    **dict.fromkeys(["mir_lower"], "builder"),
+    **dict.fromkeys(["borrows", "moves", "lifetimes", "outlives", "drops", "unwinding"], "borrowck"),
+    **dict.fromkeys(["mono"], "mono"),
+    **dict.fromkeys(["layout"], "layout"),
+    **dict.fromkeys(["interpreter", "heap"], "interpreter"),
+    **dict.fromkeys(["llvm", "differential"], "llvm"),
+    **dict.fromkeys(["fault_text", "fault_fixes"], "faults"),
+    **dict.fromkeys([
+        "array_methods", "arrays", "closures", "consumers", "dynamic_arrays", "enums", "for_loops", "format_strings",
+        "generators", "indexing", "local_types", "member_types", "nested", "output", "pointers", "primitives", "printing",
+        "slices", "std_methods", "strings", "tuples", "unsafe_blocks", "variant_blocks", "limits",
+    ], END_TO_END),
+}
+
+
+def stage_of_test(path, root):
+    """The crate a file of the compiler's tests is about, or `None` when it is not one of them."""
+    relative = path.relative_to(root)
+    if COMPILER_TESTS not in relative.parents:
+        return None
+    first = relative.relative_to(COMPILER_TESTS).parts[0]
+    return STAGE_OF_TEST.get(Path(first).stem, "compiler")
 
 
 def strip(text):
@@ -154,7 +197,7 @@ def crate_of(path, root, cache):
     return (path.parent.name, path.parent)
 
 
-def count(root):
+def count(root, split=True):
     files = sorted(p for p in root.rglob("*.rs") if "target" not in p.relative_to(root).parts)
     stripped = {}
     test_files, test_folders = set(), set()
@@ -182,11 +225,13 @@ def count(root):
         for start, end in ranges:
             test_lines.update(range(code.count("\n", 0, start), code.count("\n", 0, end) + 1))
         crate, _ = crate_of(path, root, crates)
+        stage = stage_of_test(path, root) if split else None
         file_counts = defaultdict(int)
         # the newline that ends the last line starts no line of its own
         lines = zip(text.removesuffix("\n").split("\n"), code.removesuffix("\n").split("\n"))
         for number, (original, kept) in enumerate(lines):
             kind = "test" if whole_file or number in test_lines else "code"
+            owner = stage if stage and kind == "test" else crate
             if kept.strip():
                 what = "code"
             elif number in commented:
@@ -195,7 +240,7 @@ def count(root):
                 what = "blank"
             else:
                 what = "code"  # a line that is all string, the middle of a multi-line literal
-            totals[crate][f"{kind}_{what}"] += 1
+            totals[owner][f"{kind}_{what}"] += 1
             file_counts[f"{kind}_{what}"] += 1
         per_file.append((path.relative_to(root), file_counts))
     return totals, per_file
@@ -216,18 +261,19 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("root", nargs="?", default=Path(__file__).resolve().parent.parent, type=Path)
     parser.add_argument("--files", action="store_true", help="also list the ten biggest files of code and of tests")
+    parser.add_argument("--no-split", action="store_true", help="count the compiler's tests under `compiler`, not their stage")
     args = parser.parse_args()
     root = args.root.resolve()
     if not root.is_dir():
         sys.exit(f"{root} is not a folder")
 
-    totals, per_file = count(root)
+    totals, per_file = count(root, split=not args.no_split)
     keys = ["code_code", "code_comment", "code_blank", "test_code", "test_comment", "test_blank"]
     rows = []
     for crate in sorted(totals, key=lambda c: -totals[c]["code_code"]):
         t = totals[crate]
-        share = t["test_code"] / t["code_code"] if t["code_code"] else 0
-        rows.append([crate] + [t[k] for k in keys] + [f"{share:.2f}"])
+        share = f'{t["test_code"] / t["code_code"]:.2f}' if t["code_code"] else "-"
+        rows.append([crate] + [t[k] for k in keys] + [share])
     sums = [sum(totals[c][k] for c in totals) for k in keys]
     rows.append(["total"] + sums + [f"{sums[3] / sums[0]:.2f}" if sums[0] else "-"])
 
