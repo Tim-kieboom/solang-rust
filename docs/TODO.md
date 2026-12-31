@@ -379,6 +379,16 @@ Error[BorrowConflict] at src/main.sol:4:5 - 15:
     built, and `tryFrom` below only once that is ("Decided, not built yet");
   - a narrowing between integers (`u8.(n)`): `u8.tryFrom(n)`, which gives a `?u8`, or `u8.lossy(n)`, which keeps the low bits.
   The `lossy` and `tryFrom` fixes are suggested, not safe: they change the meaning or the type.
+- [ ] **Three typeck faults that say too little** (`sol_thir/typeck/src/fault.rs`):
+  - `CannotDerive` always says "`T` cannot be `AutoCopy`" (the trait is fixed in its `#[error]`), also when `implicit.rs:285` reports it
+    for another implicit trait. Seen in `testSolang/sol/src/lexer/token.sol`: "`Token` cannot be `AutoCopy`: its part of type `f64` is not",
+    where the trait at fault is `Debug`. Give the kind the trait's name and say it: "`Token` cannot be `Debug`: its part of type `f64`
+    is not". A label on the part, and a note on the attribute that skips it.
+  - `TraitItemMismatch` says only "`name` is declared unlike in its trait". Show both signatures, the trait's as a labelled place on its
+    declaration and the impl's on the method, and say what differs (a parameter's type, `this` against `&this`, the return type, `const`).
+  - `MissingLifetime` says only "a lifetime is left out that nothing decides". Say which reference has no lifetime and why elision
+    cannot decide it (more than one reference among the parameters and no `this`), mark the parameters it could come from, and offer
+    the fix with a named lifetime written in.
 
 ### Slice 4: compile time
 
