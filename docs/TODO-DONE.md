@@ -4,6 +4,16 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### Benchmarks of the compiler: a harness
+- 2026-12-31 Step 3 of "Benchmarks": `cargo run --release -p bench -- compile` compiles `std`, `testSolang/sol`,
+  `testSolang/compiler` and each generated shape a few rounds (`--rounds`, 5), each entry in a process of its own, and
+  prints tables of the median and the fastest of each stage of `compiler::Timings` (a package without what `std` took),
+  the peak memory from `getrusage`, and for each shape the time at 4n over that at n with the stage that grew the most.
+  `--save name` writes `target/bench/name.json`, `--compare name` prints the change of each stage against it, `--only`
+  picks entries. No dependency: the JSON and `getrusage` are written out. The first run put the total at 4n over n at 11
+  for small functions, 9 for one long body and for `const for`, 6 for impls, 3 for templates, 10 for generic depth (all
+  in type check) and 25 for drops; the borrow check alone grew 13 to 49 times wherever it had work (B6). This commit.
+
 ### Benchmarks of the compiler: a corpus
 - 2026-12-31 Step 2 of "Benchmarks": `cargo run --release -p bench -- generate` writes the generated shapes into
   `bench/generated/` (ignored by git), each at n, 2n and 4n: many small functions, one long body (B6), many impls of one

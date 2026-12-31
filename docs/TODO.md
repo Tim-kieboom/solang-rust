@@ -506,13 +506,6 @@ Two kinds: how fast the compiler is (a tool of this repository, needed now: revi
 which the tester prints, are the start. Times depend on the machine, so no test fails on a time; tests guard what can be
 counted, and times are compared on one machine, before and after a change.
 
-- [ ] **3. A harness:** a `bench` binary crate, `cargo run --release -p bench -- compile`. For each file of the corpus it
-  compiles a few rounds in the process and prints the median and the fastest of each stage, peak memory (`getrusage`), and,
-  for the generated shapes, the ratio of the time at 4n to that at n (about 4 when it grows with the input, 64 for B6 today).
-  - `--save name` writes the results to `target/bench/name.json`, and `--compare name` prints the change per stage, so a
-    fix of B6 shows its effect.
-  - Output is a table like that of `scripts/count_lines.py`.
-  - No new dependency for the timing; criterion or divan only if the median turns out too noisy.
 - [ ] **4. Programs that run:** `cargo run --release -p bench -- run`, with `--features llvm` for the executables. A few
   programs from the corpus that use only what is built today:
   - recursive `fib`;

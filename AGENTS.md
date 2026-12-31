@@ -30,7 +30,7 @@ This repository is the sol compiler, written in Rust (edition 2024).
 | `crates/compiler` | the `Compiler` driver (`compile_crate` runs parse, collect and the import and member checks for every crate, `std` included, and keeps each crate's results in `CrateData`; finds `.sol` and `.gol` files, `MixedPackage`), `CompileFault`, `FileSystem`, the prelude loader, what `explain` says about each fault (`explain.md`); snapshot tests |
 | `crates/sol` | the command `sol` (PROJECT.md): `new`, `init`, `check`, `build`, `run`, `test`, `clean` and `explain`. It reads `Sol.toml`, which the compiler never does, and has the faults of it (`manifest.rs`); `build` needs its `llvm` feature. Its tests are in `crates/sol/tests/` and start the binary |
 | `crates/tester` | the default binary: runs the compiler over `testSolang/` and writes printouts to `testSolang/<package>/output/visualize/*.solc`, plus `output/faults.log` when there are faults, and otherwise runs `main`; with its `llvm` feature it also builds `output/<package>`, the executable, optimized as `-O2` does, and prints its LLVM code to `visualize/llvm.ll` and, optimized, `visualize/llvmOptimized.ll`, and its assembly to `visualize/asm.s` and `visualize/asmOptimized.s` |
-| `crates/bench` | benchmarks of the compiler (docs/TODO.md, "Benchmarks"): `generate` writes the shapes of `corpus.rs` into `bench/generated/` |
+| `crates/bench` | benchmarks of the compiler (docs/TODO.md, "Benchmarks"): `generate` writes the shapes of `corpus.rs` into `bench/generated/`, and `compile` times each stage over that corpus, `std` and two samples, with `--save` and `--compare` (in `target/bench/`). Times are compared on one machine; what does not depend on it, `compiler::Counts`, is held to limits by `crates/compiler/src/tests/counts.rs` |
 | `crates/sol_common/utils` | collections, spans, ids, colours and the shared printer (`utils::visualize`) |
 | `crates/sol_common/faults` | the fault machinery: `Faultable`, `FaultMode`, `DisplayErrorMode`, `Details` (labelled places, notes, fixes) and the renderer, `Backtrace` (the only crate with a `backtrace` dependency) |
 | `bench/` | the corpus that only benchmarks read; `generated/`, which `crates/bench` writes, is not committed |
@@ -67,6 +67,7 @@ cargo run --features llvm                    # the same, and an executable of th
 cargo run -p sol -- explain UseAfterMove     # what a fault means, with a wrong and a right example
 cargo run -p sol -- check --project testSolang/compiler   # the command `sol` on a project (PROJECT.md)
 cargo install --path crates/sol --features llvm   # install `sol` (dev shell); without the feature it cannot `build`
+cargo run --release -p bench -- compile --save before   # time each stage over bench/; after a change: --compare before
 cargo clippy --workspace --all-targets
 cargo fmt
 UPDATE_SNAPSHOTS=1 cargo test -p compiler    # accept changed snapshots, then read their diff before committing
