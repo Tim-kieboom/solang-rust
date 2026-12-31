@@ -67,12 +67,12 @@ where
         let mut items: Vec<_> = hir.items().collect();
         items.sort_by_key(|item| item.def);
         for item in items {
-            if item
-                .attributes
-                .iter()
-                .any(|attribute| &*attribute.name == "lang")
-            {
+            let marked = |name| item.attributes.iter().any(|it| &*it.name == name);
+            if marked("lang") {
                 self.report(TypeFaultKind::LangItemOutsideStd, item.span);
+            }
+            if marked("capability") {
+                self.report(TypeFaultKind::CapabilityAttribute, item.span);
             }
         }
     }

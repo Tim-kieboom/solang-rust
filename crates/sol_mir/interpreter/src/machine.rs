@@ -39,6 +39,8 @@ pub(crate) struct Machine<'a, 'o> {
     /// the bytes of the string literals that were read, which no call takes with it
     statics: Statics,
     heap: Heap,
+    /// the files a test wrote
+    files: host::Files,
     /// where in `statics` each literal is, so that one read in a loop is stored once
     literals: HashMap<Box<str>, u64>,
     frames: Vec<Frame<'a>>,
@@ -95,6 +97,7 @@ impl<'a, 'o> Machine<'a, 'o> {
             errors,
             memory: vec![0; NULL_BYTES as usize],
             heap: Heap::default(),
+            files: host::Files::default(),
             statics: Statics::default(),
             literals: HashMap::new(),
             frames: Vec::new(),
@@ -118,7 +121,9 @@ impl<'a, 'o> Machine<'a, 'o> {
 
     fn finish(&mut self) -> Result<Finished, RunError> {
         self.check_foreign()?;
-        self.enter(self.program.program.entry(), &[], None)?;
+        let entry = self.program.program.entry();
+        let arguments = self.handed(entry)?;
+        self.enter(entry, &arguments, None)?;
         for step in 0..self.program.step_limit {
             if let Some(result) = self.step()? {
                 return Ok(Finished {
@@ -129,6 +134,29 @@ impl<'a, 'o> Machine<'a, 'o> {
             }
         }
         Err(RunError::StepLimit)
+    }
+
+    /// What the entry is handed, when it takes parameters: capabilities, or a `System` of them. Each one is a
+    /// word, the number of its backend: 0 is the operating system, 1 that of a test.
+    fn handed(&self, entry: &FunctionRef) -> Result<Vec<Vec<u8>>, RunError> {
+        let body = self
+            .program
+            .program
+            .body(entry)
+            .ok_or(RunError::NoBody(entry.function))?;
+        let number = u64::from(self.program.test_backends);
+        let word = self.program.target.fixed_width(InternalType::Uint);
+        body.parameters()
+            .iter()
+            .map(|&parameter| {
+                let local = body.locals().find(|(id, _)| *id == parameter);
+                let (_, local) =
+                    local.ok_or(RunError::NotSupported("a parameter without a local"))?;
+                let size = self.layout(local.r#type)?.size;
+                let one = encode(Value::Uint(number.into()), word);
+                Ok(one.iter().copied().cycle().take(size as usize).collect())
+            })
+            .collect()
     }
 
     pub(crate) fn evaluate(mut self, limits: ConstLimits<'a>) -> Result<Value, ConstError> {
@@ -451,6 +479,7 @@ impl<'a, 'o> Machine<'a, 'o> {
             stack: &self.memory,
             statics: &self.statics,
             heap: &mut self.heap,
+            files: &mut self.files,
             output: &mut *self.output,
             errors: &mut *self.errors,
         };

@@ -278,6 +278,31 @@ impl<'c> Unit<'c, '_> {
             .ok_or(CodegenError::NotSupported("a type without a layout"))
     }
 
+    /// What the entry is handed when it takes the `System`: zeroes, as 0 is the backend of the operating
+    /// system.
+    fn handed(&mut self) -> Result<Vec<BasicMetadataValueEnum<'c>>, CodegenError> {
+        let program = self.program.program;
+        let body = program
+            .body(program.entry())
+            .ok_or(CodegenError::NotSupported("a `main` without a body"))?;
+        let Some(&parameter) = body.parameters().first() else {
+            return Ok(Vec::new());
+        };
+        let r#type = body.local(parameter).r#type;
+        let size = u32::try_from(self.layout(r#type)?.size)
+            .map_err(|_| CodegenError::NotSupported("a value this large"))?;
+        let bytes = self.context.i8_type().array_type(size);
+        let value = self.builder.build_alloca(bytes, "system")?;
+        if let Some(instruction) = value.as_instruction() {
+            instruction
+                .set_alignment(8)
+                .map_err(|error| CodegenError::Llvm(error.to_string()))?;
+        }
+        self.builder.build_store(value, bytes.const_zero())?;
+        let passed = self.passed(r#type)?;
+        self.given(value, &passed)
+    }
+
     /// C's `main`, which runs the entry of the program. It ends with status 1 when that returns an `Err`,
     /// which is printed by then.
     fn entry(&mut self) -> Result<(), CodegenError> {
@@ -314,7 +339,8 @@ impl<'c> Unit<'c, '_> {
         }
         let panicked = self.context.append_basic_block(main, "panicked");
         let returned = self.passed(returned_type)?;
-        self.call_from_main(entry, &[], (&returned, result), panicked)?;
+        let handed = self.handed()?;
+        self.call_from_main(entry, &handed, (&returned, result), panicked)?;
         if self.program.show_result {
             self.show_result(result, returned_type, u64::from(size))?;
         }

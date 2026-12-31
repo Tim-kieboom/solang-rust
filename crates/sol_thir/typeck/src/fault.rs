@@ -83,6 +83,8 @@ define_tagged_enum! {
         PositionalNamedField,
         #[error("`{type}` has no `#[pass]` variant, so `?` does not work on it")]
         NotTryType { r#type: Box<str> },
+        #[error("only `std` marks a type a capability")]
+        CapabilityAttribute,
         #[error("only `std` marks an item for the compiler")]
         LangItemOutsideStd,
         #[error("`{variant}` has no value: an enum `as` text, `char` or `bool` gives each variant one")]

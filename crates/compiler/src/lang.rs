@@ -53,6 +53,8 @@ lang! {
     Drop = "Drop",
     Forget = "forget",
     CopyStr = "copyStr",
+    Fs = "Fs",
+    System = "System",
     CopyValue = "copyValue",
     CopyItems = "copyItems",
     ConstPanic = "constPanic",

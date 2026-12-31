@@ -350,6 +350,7 @@ impl Compiler {
             return Ok(None);
         }
         let program = interpreter::Program {
+            test_backends: false,
             program: &program,
             layouts: &layouts,
             target: self.target,

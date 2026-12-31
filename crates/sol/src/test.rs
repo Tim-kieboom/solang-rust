@@ -25,6 +25,15 @@ pub(crate) fn run(start: Option<&Path>, report: &Report) -> Result<ExitCode, Fai
         // a test writes into buffers of its own, shown when it fails
         let mut output = Vec::new();
         let mut errors = Vec::new();
+        if test.unsupported {
+            write_to(
+                &mut shown,
+                format!("test {} ... FAILED\n", test.name).as_bytes(),
+            )?;
+            let why = "it takes what the harness cannot hand out yet: only an `Fs` or a `System` so far\n";
+            failures.push((&test.name, why.as_bytes().to_vec()));
+            continue;
+        }
         let Some(run) = compiler.run_test(krate, test, &mut output, &mut errors) else {
             report.compiler_faults(&compiler);
             return Err(Failure::Shown);

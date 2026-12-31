@@ -216,7 +216,10 @@ neither is `it` in its `else`.
   - `&T` and `&mut T` implement `PartialEq`, `Eq`, `Hash`, `PartialOrd` and `Ord` by their pointee in `std`; the special case for
     `&T` children of an implicit impl can go.
   - Captures (5.25) and unused `match` values (5.4) need no change beyond what the closures steps and the sample do.
-- [ ] O178 (GRAMMAR 11, 5.19): capabilities, one step each, test first:
+- [ ] O178 (GRAMMAR 11, 5.19): capabilities, one step each, test first. Built so far (TODO-DONE.md): `Fs` with
+  `main(sys System)` in both backends with a `System` of `fs` alone, `Fs.readToString` and `Fs.write` on the real files and
+  on a test's, `CapabilityAttribute`, and tests that take an `Fs` or a `System`. Left: the other kinds as fields of
+  `System`, `Env.var`, `Process.run`, and steps 4 to 6.
   1. `System` in the prelude and `main(sys System)` (with or without `Res`) accepted by `BadMainSignature`; the runtime makes the
      `System` and passes it, in the interpreter and in the LLVM backend.
   2. The capability types of PRELUDE.md 8 (`Fs`, `Env`, `Stdin`, `Process`, `Clock`, `Rng`, `Net`), each one concrete type with a
@@ -558,9 +561,9 @@ Where they stand (2026-12-31): `sol check` reports no fault for the calc sample.
 
 - **The calc sample** builds, runs, and its 22 tests pass (TODO-DONE.md).
 - **tally** follows the grammar as of O180 (O177 took sections 10 and 12 out of it, O178 gave it `Fs`); what it stops at is the
-  compiler's and `std`'s (34 faults on 2026-12-31): `for` over a `&Map`, the `[dyn]T` and iterator methods
+  compiler's and `std`'s (23 faults on 2026-12-31): `for` over a `&Map`, the `[dyn]T` and iterator methods
   (`sort`, `partitionPoint`, `drain`, `insert`, `map`, `any`, `all`, `sum`), the integer methods (`checkedAdd`, `wrappingMul`,
-  `toLeBytes`), `Map.remove` and `getMut`, `StringBuilder.build`, `Display` of `IoError`, `std.fs.Fs`, `limit` types, byte
+  `toLeBytes`), `Map.remove` and `getMut`, `StringBuilder.build`, `limit` types, byte
   strings, calls of functions that are not `const` in `const` code, and a range without both ends.
 
 ## After v0: the compiler in sol
@@ -637,6 +640,9 @@ rewrite (pipeline plan, "Backends, the toolchain and the bootstrap").
 Add them here as they come up; each one leaves as an O-decision in GRAMMAR.md (and moves to TODO-DONE.md). The last
 round was decided on 2026-12-30 as O181.
 
+- **The signatures of `Fs`** (PRELUDE 8, 11): only the names are listed. Built as tally calls them:
+  `readToString(&this, path &str)` and `write(&this, path str, text str)`, so a path is borrowed by one and taken by the
+  other. Should both borrow (tally would write `&f".."`), or take a type that both a `str` and a `&str` can be?
 - **`Debug` of a `distinct` type** (5.13, 5.14): it is implicit, and the default body of `Debug` handles a struct and an
   enum only. Is `AccountId.(1)` written `AccountId(1)` or `1`? Nothing is built until this is decided, so `assertEq` on a
   `distinct` value is `BoundNotMet`.

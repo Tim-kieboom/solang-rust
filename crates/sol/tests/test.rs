@@ -78,3 +78,31 @@ fn a_failed_test_says_where_it_panicked() {
         assert!(ran.output.contains(part), "{part}\n{}", ran.output);
     }
 }
+
+/// A test that takes an `Fs` gets an empty file system in memory of its own (GRAMMAR 11.5).
+#[test]
+fn a_test_takes_a_file_system_in_memory() {
+    let folder = program("test_fs", "pub main() {}\n");
+    write(
+        &folder,
+        "src/test_main.sol",
+        "import (\n    std.fs.Fs\n)\n\n#[test]\nwritesAndReads(fs Fs) {\n    other := fs.copy\n    other.write(\"a.txt\".copy, \"one\".copy).Err{panic}\n    other.write(\"a.txt\".copy, \"two\".copy).Err{panic}\n    assertEq(fs.readToString(\"a.txt\").Err{panic}, \"two\")\n}\n\n#[test]\nstartsEmpty(fs Fs) {\n    assert(fs.readToString(\"a.txt\") is .Err(..))\n}\n\n#[test]\nsaysWhatIsMissing(fs Fs) {\n    _ := fs.readToString(\"nowhere\").Err{panic}\n}\n",
+    );
+
+    let ran = sol(&folder, &["test"]);
+
+    for part in [
+        "test writesAndReads ... ok",
+        "test startsEmpty ... ok",
+        "test saysWhatIsMissing ... FAILED",
+        "no such file",
+        "2 passed, 1 failed",
+    ] {
+        assert!(
+            ran.output.contains(part),
+            "{part}\n{}{}",
+            ran.output,
+            ran.errors
+        );
+    }
+}

@@ -57,9 +57,19 @@ impl Compiler {
     }
 }
 
+/// What a program calls that is written in C: the files of `std.fs`.
+const FILES_RUNTIME: &str = include_str!("../../sol_mir/llvm/runtime/files.c");
+
 fn link(linker: &OsStr, object: &Path, path: &Path) -> Result<(), BuildError> {
+    // beside the object file, as that folder is of this build
+    let runtime = object.with_extension("files.c");
+    std::fs::write(&runtime, FILES_RUNTIME).map_err(|error| BuildError::LinkerNotRun {
+        linker: linker.to_owned(),
+        error,
+    })?;
     let linked = Command::new(linker)
         .arg(object)
+        .arg(&runtime)
         .arg("-o")
         .arg(path)
         .arg("-lm")

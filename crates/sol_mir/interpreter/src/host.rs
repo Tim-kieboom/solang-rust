@@ -1,7 +1,11 @@
 //! The functions that `extern "C"` blocks can reach, by symbol (pipeline plan, "The first executor is a MIR
 //! interpreter"). Nothing is loaded from a library: a symbol that is not listed here is unknown.
 
-use std::io::{ErrorKind, Write};
+use std::{
+    collections::HashMap,
+    io::{ErrorKind, Write},
+    path::Path,
+};
 
 use vocab::InternalType;
 
@@ -20,11 +24,15 @@ pub(crate) enum Kind {
     BytePointer,
 }
 
+/// The files in memory of a run, those of each file system by its number and their paths.
+pub(crate) type Files = HashMap<(u64, Vec<u8>), Vec<u8>>;
+
 /// What a host function reaches outside its arguments.
 pub(crate) struct World<'w> {
     pub(crate) stack: &'w [u8],
     pub(crate) statics: &'w Statics,
     pub(crate) heap: &'w mut Heap,
+    pub(crate) files: &'w mut Files,
     /// where the standard output of the program goes
     pub(crate) output: &'w mut dyn Write,
     /// where its error stream goes
@@ -41,7 +49,41 @@ pub(crate) struct HostFunction {
     pub(crate) call: Call,
 }
 
-const FUNCTIONS: [HostFunction; 11] = [
+const FUNCTIONS: [HostFunction; 14] = [
+    HostFunction {
+        symbol: "solFsWrite",
+        parameters: &[
+            Kind::Number(InternalType::Uint),
+            Kind::BytePointer,
+            Kind::Number(InternalType::Uint),
+            Kind::BytePointer,
+            Kind::Number(InternalType::Uint),
+        ],
+        result: InternalType::I32,
+        call: write_file,
+    },
+    HostFunction {
+        symbol: "solFsLength",
+        parameters: &[
+            Kind::Number(InternalType::Uint),
+            Kind::BytePointer,
+            Kind::Number(InternalType::Uint),
+        ],
+        result: InternalType::Uint,
+        call: file_length,
+    },
+    HostFunction {
+        symbol: "solFsRead",
+        parameters: &[
+            Kind::Number(InternalType::Uint),
+            Kind::BytePointer,
+            Kind::Number(InternalType::Uint),
+            Kind::BytePointer,
+            Kind::Number(InternalType::Uint),
+        ],
+        result: InternalType::Uint,
+        call: read_file,
+    },
     HostFunction {
         symbol: "solArgument",
         parameters: &[Kind::Number(InternalType::Uint)],
@@ -119,6 +161,105 @@ pub(crate) fn function(symbol: &str) -> Result<&'static HostFunction, RunError> 
         .iter()
         .find(|function| function.symbol == symbol)
         .ok_or_else(|| RunError::UnknownSymbol(symbol.into()))
+}
+
+/// The number of the file system of the operating system; any other is one in memory.
+const SYSTEM_FILES: u64 = 0;
+
+/// Makes a text the content of a file: 0 when it is, 1 when it cannot be written.
+fn write_file(world: &mut World<'_>, arguments: &[Value]) -> Result<Value, RunError> {
+    let [system, path, path_length, text, text_length] = arguments else {
+        return Err(RunError::NotSupported("`solFsWrite` of this"));
+    };
+    let (system, path) = file(world, system, path, path_length)?;
+    let content = read(world, text, text_length)?;
+    if system != SYSTEM_FILES {
+        world.files.insert((system, path), content);
+        return Ok(Value::Int(0));
+    }
+    let failed = std::fs::write(path_of(&path)?, content).is_err();
+    Ok(Value::Int(failed.into()))
+}
+
+/// 0 for no such file, 1 for one that may not be read, otherwise the number of its bytes and 2.
+fn file_length(world: &mut World<'_>, arguments: &[Value]) -> Result<Value, RunError> {
+    let [system, path, path_length] = arguments else {
+        return Err(RunError::NotSupported("`solFsLength` of this"));
+    };
+    let name = file(world, system, path, path_length)?;
+    let found = match content(world, &name)? {
+        Ok(content) => content.len() as u128 + 2,
+        Err(ErrorKind::PermissionDenied) => 1,
+        Err(_) => 0,
+    };
+    Ok(Value::Uint(found))
+}
+
+/// Puts the first bytes of a file at an address, as many as fit, and says how many those are.
+fn read_file(world: &mut World<'_>, arguments: &[Value]) -> Result<Value, RunError> {
+    let [
+        system,
+        path,
+        path_length,
+        Value::Uint(into),
+        Value::Uint(capacity),
+    ] = arguments
+    else {
+        return Err(RunError::NotSupported("`solFsRead` of this"));
+    };
+    let name = file(world, system, path, path_length)?;
+    let Ok(mut content) = content(world, &name)? else {
+        return Ok(Value::Uint(0));
+    };
+    content.truncate(usize::try_from(*capacity).unwrap_or(usize::MAX));
+    // `std` reads into memory of the heap
+    world.heap.store(address(*into)?, &content)?;
+    Ok(Value::Uint(content.len() as u128))
+}
+
+/// What is in a file, or why it cannot be read.
+fn content(
+    world: &World<'_>,
+    name: &(u64, Vec<u8>),
+) -> Result<Result<Vec<u8>, ErrorKind>, RunError> {
+    if name.0 != SYSTEM_FILES {
+        return Ok(world.files.get(name).cloned().ok_or(ErrorKind::NotFound));
+    }
+    Ok(std::fs::read(path_of(&name.1)?).map_err(|error| error.kind()))
+}
+
+fn path_of(bytes: &[u8]) -> Result<&Path, RunError> {
+    std::str::from_utf8(bytes)
+        .map(Path::new)
+        .map_err(|_| RunError::NotSupported("a path that is not UTF-8"))
+}
+
+/// What names a file: the number of its file system and its path.
+fn file(
+    world: &World<'_>,
+    system: &Value,
+    path: &Value,
+    length: &Value,
+) -> Result<(u64, Vec<u8>), RunError> {
+    let Value::Uint(system) = system else {
+        return Err(RunError::NotSupported("this file system"));
+    };
+    Ok((address(*system)?, read(world, path, length)?))
+}
+
+/// The bytes of the program at an address.
+fn read(world: &World<'_>, at: &Value, length: &Value) -> Result<Vec<u8>, RunError> {
+    let (Value::Uint(at), Value::Uint(length)) = (at, length) else {
+        return Err(RunError::NotSupported("these bytes"));
+    };
+    let bytes = bytes_at(
+        world.stack,
+        world.statics,
+        world.heap,
+        address(*at)?,
+        address(*length)?,
+    )?;
+    Ok(bytes.to_vec())
 }
 
 /// The interpreter gives the program no arguments.

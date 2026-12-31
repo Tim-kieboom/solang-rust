@@ -5,6 +5,7 @@ mod associated;
 mod auto_copy;
 mod borrows;
 mod bounds;
+mod capabilities;
 mod casts;
 mod clone;
 mod closures;

@@ -19,6 +19,16 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
   `crates/compiler/src/tests/counts.rs` holds each to a limit: a chain of templates takes one round per link (N3), the
   others grow at most about 4 times from n to 4n. This commit.
 
+### `main(sys System)` and real files
+- 2026-12-31 `pub main(sys System)` is handed the `System` (`std.system`, in the prelude), whose `fs` reads and writes the
+  files of the operating system: the interpreter does it itself, and a built program is linked with `files.c` of the
+  backend. A test is handed the backends of a test instead. This commit.
+
+### The first capability: `Fs` in tests
+- 2026-12-31 `std.fs.Fs` is a capability (`#[capability(fs)]`, `CapabilityAttribute` outside `std`), with `readToString`
+  and `write` on files in memory that the interpreter keeps; a `#[test]` that takes an `Fs` is handed one of its own by
+  `sol test`, and `IoError` is `Display`. Tally went from 34 faults to 23. This commit.
+
 ### `.copy` of what owns something, and the order of `distinct` types and structs
 - 2026-12-31 `.copy` of a `Clone` struct, tuple, enum, `[dyn]T`, `distinct` type or `str` gives a value of its own:
   `copyValue` of `std.marker`, whose body monomorphization writes for each type. A `distinct` type has the implicit

@@ -12,14 +12,14 @@ The `src` folder of a crate has neither a `main` nor a `lib` file (`.sol` or `.g
 A package holds both `.sol` and `.gol` files: move one kind into a package of its own.
 
 ## BadMainSignature
-The `main` of a program takes nothing and returns nothing.
+The `main` of a program takes nothing or the `System`, and returns nothing or a `Res<none, E>` whose `E` shows.
 ```err
 // file: main.sol
 pub main(n int) {}
 ```
 ```ok
 // file: main.sol
-pub main() {}
+pub main(sys System) {}
 ```
 
 ## MissingMain
@@ -1673,6 +1673,16 @@ enum Maybe (Yes, No)
 ```
 ```ok
 enum Maybe (Yes, No)
+```
+
+## CapabilityAttribute
+Only `std` marks a type a capability: otherwise any code could make itself the right to reach the world.
+```err
+#[capability(fs)]
+struct Files(id uint)
+```
+```ok
+struct Files(id uint)
 ```
 
 ## OperatorOutsideStd

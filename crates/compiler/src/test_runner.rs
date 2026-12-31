@@ -7,7 +7,7 @@ use collect::DefId;
 use interpreter::{Leftover, RunError};
 use utils::span::Span;
 
-use crate::Compiler;
+use crate::{Compiler, CrateData, lang::Lang};
 
 /// A function marked `#[test]`.
 #[derive(Debug)]
@@ -16,6 +16,8 @@ pub struct Test {
     pub name: String,
     /// `#[shouldPanic]`
     pub expects_panic: bool,
+    /// it takes something the harness does not have: only an `Fs` and a `System` can be handed out so far
+    pub unsupported: bool,
 }
 
 /// How a run of a test ended.
@@ -49,11 +51,28 @@ impl Compiler {
                     def: item.def,
                     name: function.name.as_str().to_string(),
                     expects_panic: marked(item, "shouldPanic"),
+                    unsupported: !self.can_be_handed_to(data, item.def),
                 })
             })
             .collect();
         tests.sort_by_key(|test| test.def);
         tests
+    }
+
+    /// Whether each parameter of the test `def` is something the harness hands out.
+    fn can_be_handed_to(&self, data: &CrateData, def: DefId) -> bool {
+        let thir = data.thir();
+        let Some(thir::Item::Function(signature)) = thir.item(def) else {
+            return false;
+        };
+        signature.parameters.iter().all(|parameter| {
+            let thir::Type::Named { def, .. } = thir.types().get(parameter.r#type) else {
+                return false;
+            };
+            [Lang::Fs, Lang::System]
+                .into_iter()
+                .any(|it| self.lang.get(it) == Some(*def))
+        })
     }
 
     /// Runs `test`, a test of `krate`. `None` when it cannot be run, which [`Compiler::faults`] says.
@@ -70,6 +89,7 @@ impl Compiler {
             layouts: &concrete.layouts,
             target: self.target,
             step_limit: self.step_limit,
+            test_backends: true,
         };
         let (ran, trace) = interpreter::run_traced(program, output, errors);
         // what panics inside `std` was asked for by the code that calls it

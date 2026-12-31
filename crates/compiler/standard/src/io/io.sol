@@ -4,7 +4,7 @@
 import crate.ffi.{CInt, CSize, CSSize}
 import crate.mem.sizeOf
 import crate.ptr.{Ptr, PtrMut}
-import crate.fmt.{Display, FmtError, Sink, FmtRes}
+import crate.fmt.{Display, FmtError, Formatter, Sink, FmtRes}
 import crate.str.Utf8
 
 /// POSIX `write`. GRAMMAR 5.21 would have it `unsafe`, for its raw pointer; `unsafe` calls are not typed yet.
@@ -17,6 +17,14 @@ pub enum IoError(
     PermissionDenied,
     Other(str),
 )
+
+IoError::impl Display {
+    fmt(&this, f &mut Formatter&) FmtRes => match this {
+        .NotFound => f.write("no such file"),
+        .PermissionDenied => f.write("permission denied"),
+        .Other(text) => f.write(text),
+    }
+}
 
 /// Writes to standard output. A failed write (a closed pipe) is dropped.
 pub print(value impl Display) {

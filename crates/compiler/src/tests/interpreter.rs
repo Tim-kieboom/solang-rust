@@ -70,6 +70,7 @@ pub(super) fn run_f(
         layouts: &layouts,
         target,
         step_limit: interpreter::STEP_LIMIT,
+        test_backends: false,
     };
     let (mut output, mut errors) = (Vec::new(), Vec::new());
     let result = interpreter::run(program, &mut output, &mut errors).map(|finished| finished.value);

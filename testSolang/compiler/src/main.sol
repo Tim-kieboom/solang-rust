@@ -1,3 +1,5 @@
+import std.fs.Fs
+
 import std.env
 
 applyTwice<F: Fn(int) int>(step F, value int) int => step(step(value))
@@ -17,7 +19,18 @@ taken<S: Gives<int>>(source &S) int => source.give()
 type Ticket := distinct u32
 struct Basket(items [dyn]str)
 
-pub main() {
+// an `Fs` is what reaches files: a test is handed one, with its files in memory (`sol test`)
+#[test]
+keepsANote(fs Fs) {
+    fs.write("note.txt".copy, "kept".copy).Err{panic}
+    assertEq(fs.readToString("note.txt").Err{panic}, "kept")
+}
+
+// `main` is handed the `System`, whose `fs` reaches the real files
+pub main(sys System) {
+    println(f"a file that is not there: {sys.fs.readToString("nowhere") is .Err(..)}")
+    println(sys.fs.readToString("/mnt/windows_fdisk/Code/rust/solang/docs/sam.txt").Err{f"could not read file"})
+    
     mut basket := Basket(items: [dyn]str.["apple".copy])
     spare := basket.copy
     basket.items.push("pear".copy)

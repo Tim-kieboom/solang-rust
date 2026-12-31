@@ -217,6 +217,7 @@ impl Compiler {
             layouts: &concrete.layouts,
             target: self.target,
             step_limit: self.step_limit,
+            test_backends: false,
         };
         let finished = interpreter::run(program, output, errors);
         Some(finished.map(|finished| {
@@ -861,7 +862,7 @@ impl Compiler {
             (Some(_), Some((main, definition))) => {
                 let kind = if definition.visibility() != Visibility::Pub {
                     DriverFaultKind::MissingMain
-                } else if is_entry_point(thir, main) {
+                } else if is_entry_point(thir, main, self.lang.get(Lang::System)) {
                     return;
                 } else {
                     DriverFaultKind::BadMainSignature
@@ -921,14 +922,22 @@ impl Compiler {
     }
 }
 
-/// Whether `def` is a function that takes nothing and returns nothing, or a `Res` that typeck found fine.
-fn is_entry_point(thir: &thir::Thir, def: collect::DefId) -> bool {
+/// Whether `def` is a function that takes nothing or the `System`, and returns nothing or a `Res` that typeck
+/// found fine.
+fn is_entry_point(thir: &thir::Thir, def: collect::DefId, system: Option<collect::DefId>) -> bool {
     let Some(thir::Item::Function(signature)) = thir.item(def) else {
         return false;
     };
     let nothing = thir::Type::Primitive(InternalType::None);
     signature.generics.is_empty()
-        && signature.parameters.is_empty()
+        && match &*signature.parameters {
+            [] => true,
+            [only] => matches!(
+                thir.types().get(only.r#type),
+                thir::Type::Named { def, .. } if Some(*def) == system
+            ),
+            _ => false,
+        }
         && (thir.main_error().is_some()
             || signature.return_type == thir::TypeId::ERROR
             || *thir.types().get(signature.return_type) == nothing)
