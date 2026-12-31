@@ -496,6 +496,65 @@ One commit per step, each test-first and ending with a program that runs or is r
 Not in these steps: async closures, `weak` (gol), a closure as `dyn Fn` or as `extern "C" Fn`, a closure returned as
 `impl Fn` (needs `impl Trait` as a return type).
 
+### Benchmarks
+
+Two kinds: how fast the compiler is (a tool of this repository, needed now: review 3, B6, Y6, N3 and N4, make the tests take
+7.5 minutes), and how fast what it builds runs (`sol bench`, GRAMMAR 5.1, later). The per-stage `Timings` of the `Compiler`,
+which the tester prints, are the start. Times depend on the machine, so no test fails on a time; tests guard what can be
+counted, and times are compared on one machine, before and after a change.
+
+- [ ] **1. Counters, as tests.** Numbers that do not depend on the machine, each a test with a limit:
+  - how many times a crate is typed and its MIR built (the rounds of slice 4, steps 3 to 5b);
+  - how many instances `mono` makes;
+  - the impls a trait query looks at;
+  - the visits of the borrowck dataflow;
+  - the interpreter's steps.
+
+  A change that makes one of these grow faster than its input fails a test, which a time never could.
+- [ ] **2. A corpus.** Sol files that only benchmarks read, in `bench/` at the root (not `testSolang/`, which holds samples).
+  `std` alone, the calc sample and `testSolang/compiler` as they are. Generated files of size n, 2n and 4n, one shape per
+  known blowup:
+  - many small functions;
+  - one long body (B6);
+  - many impls of one trait (Y6);
+  - nested `const for` (Y6);
+  - templates that call each other (N3);
+  - deep nesting of generic types;
+  - many types that need drops (N4).
+
+  The generator is a small Rust binary or a `#[test]` helper, so that the files are not committed.
+- [ ] **3. A harness:** a `bench` binary crate, `cargo run --release -p bench -- compile`. For each file of the corpus it
+  compiles a few rounds in the process and prints the median and the fastest of each stage, peak memory (`getrusage`), and,
+  for the generated shapes, the ratio of the time at 4n to that at n (about 4 when it grows with the input, 64 for B6 today).
+  - `--save name` writes the results to `target/bench/name.json`, and `--compare name` prints the change per stage, so a
+    fix of B6 shows its effect.
+  - Output is a table like that of `scripts/count_lines.py`.
+  - No new dependency for the timing; criterion or divan only if the median turns out too noisy.
+- [ ] **4. Programs that run:** `cargo run --release -p bench -- run`, with `--features llvm` for the executables. A few
+  programs from the corpus that use only what is built today:
+  - recursive `fib`;
+  - a sieve over a `[dyn]bool`;
+  - n-body (floats and structs);
+  - a loop of method calls on structs;
+  - `dyn` trait calls;
+  - text written in a loop.
+
+  Each runs on the interpreter (steps and steps per second), as an executable at `-O0` and at `Optimization::Full`, and,
+  where there is one in `bench/c/`, as the same program in C built with `cc -O2`. The ratio to C does not depend on the
+  machine, so it is the number to watch.
+- [ ] **5. A record:** `docs/benchmarks.md`, a table per milestone (date, commit, machine) of the totals of 3 and the
+  ratios of 4. Written by hand from `--save`, not by CI.
+- [ ] **6. Black box, for the compiler in sol:** the harness also runs a `sol` binary given by path (`sol check` and
+  `sol build` over the corpus, wall time and peak memory only), so that stage 2 is compared with the Rust compiler on the
+  same files ("After v0"). The corpus moves with the samples at the split.
+- [ ] **7. `sol bench` (later, after closures, the `Clock` capability and `std.test`):** `bench_*.sol` files with
+  `#[bench] name(b &mut Bencher)` and `b.iter(Fn{=> ..})` (GRAMMAR 5.1), `Bencher` in `std.test` (PRELUDE 8), run by
+  `sol bench` (PROJECT.md "Later"). Then the programs of 4 become bench files, and the harness calls `sol bench` for them.
+  What `sol bench` prints and its flags are for PROJECT.md (design session).
+
+Order: 1 and 2 first, since they guard the fixes of B6, Y6, N3 and N4; then 3; 4 and 5 when the backend is next worked on;
+6 with the bootstrap. None of it is on the freeze checklist; the counters of 1 are part of the fixes they guard.
+
 ### Later
 - [ ] Iterators beyond the adaptors above (closures are planned above)
 - [ ] Async: `task`, `spawn`, `spawn.parallel`, async closures
