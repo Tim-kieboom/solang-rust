@@ -18,6 +18,7 @@ mod lang;
 mod parse;
 mod per_body;
 mod standard;
+mod test_runner;
 #[cfg(test)]
 mod tests;
 
@@ -25,6 +26,7 @@ use faults::{FaultMode, Faultable};
 use std::path::Path;
 
 use crate::lang::{Lang, LangItems};
+pub use crate::test_runner::{Test, TestRun};
 use ::collect::{DefMap, Namespace, SourceUnit, collect_crate};
 pub use ::resolve::Crates;
 pub use ::resolve::visualize::imports_to_code;
@@ -41,6 +43,7 @@ pub use file_system::{DiskFileSystem, Entry, EntryKind, FileSystem, MemoryFileSy
 pub use interpreter::{Leftover, RunError};
 #[cfg(feature = "llvm")]
 pub use llvm::Optimization;
+pub use mir::AssertKind;
 pub use parse::{ParsedCrate, ParsedFile};
 use resolve::{ResolveFault, ResolveFaultKind};
 use utils::collections::{shared_str::SharedStrFactory, vec_map::VecMap};
@@ -275,8 +278,11 @@ impl Compiler {
     }
 
     /// What `main` of `krate` reaches among the bodies that are typed.
-    fn reached_program(&mut self, krate: CrateId) -> Option<mono::Program> {
-        let main = self.main_of(krate)?;
+    fn reached_program(&mut self, krate: CrateId, entry: collect::DefId) -> Option<mono::Program> {
+        let report = match self.main_of(krate) {
+            Some(main) if main == entry => self.report_of(krate),
+            _ => None,
+        };
         let sources = self
             .data
             .values()
@@ -288,8 +294,8 @@ impl Compiler {
         match mono::monomorphize(
             &sources,
             &self.crates,
-            mir::FunctionRef::plain(main),
-            self.report_of(krate),
+            mir::FunctionRef::plain(entry),
+            report,
             self.standard_items(),
         ) {
             Ok(program) => Some(program),
@@ -371,10 +377,10 @@ impl Compiler {
         self.error_count() == errors
     }
 
-    /// The program that `main` of `krate` reaches, with the layouts of its types. `None` without a `main`.
-    fn monomorphize(&mut self, krate: CrateId) -> Option<Concrete> {
+    /// The program that `entry`, a function of `krate`, reaches, with the layouts of its types.
+    fn monomorphize(&mut self, krate: CrateId, entry: collect::DefId) -> Option<Concrete> {
         let program = loop {
-            let program = self.reached_program(krate)?;
+            let program = self.reached_program(krate, entry)?;
             if program.missing().is_empty() {
                 break program;
             }
@@ -499,7 +505,9 @@ impl Compiler {
         }
         // only a program without errors is run, and only that one has to be concrete
         if self.error_count() == before && name != standard::STANDARD_NAME {
-            let concrete = self.monomorphize(krate);
+            let concrete = self
+                .main_of(krate)
+                .and_then(|main| self.monomorphize(krate, main));
             if let Some(data) = self.data.get_mut(krate) {
                 data.concrete = concrete;
             }

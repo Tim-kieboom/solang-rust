@@ -13,6 +13,7 @@ use mir::{
 };
 use mono::Foreign;
 use thir::{Shape, Shapes, Type, TypeId};
+use utils::span::Span;
 use vocab::{InternalType, Literal, NumberValue, PointerWidth, StringKind};
 
 use crate::{
@@ -49,6 +50,8 @@ pub(crate) struct Machine<'a, 'o> {
     limits: Option<ConstLimits<'a>>,
     /// the functions that were being run where a panic started
     panicked_in: Vec<DefId>,
+    /// what each open call was at where a panic started, the innermost first
+    panicked_at: Vec<Span>,
 }
 
 /// One call that is running.
@@ -99,10 +102,21 @@ impl<'a, 'o> Machine<'a, 'o> {
             reporting: false,
             limits: None,
             panicked_in: Vec::new(),
+            panicked_at: Vec::new(),
         }
     }
 
+    /// [`Machine::run`], and where the run was when it panicked.
+    pub(crate) fn run_traced(mut self) -> (Result<Finished, RunError>, Vec<Span>) {
+        let ran = self.finish();
+        (ran, self.panicked_at)
+    }
+
     pub(crate) fn run(mut self) -> Result<Finished, RunError> {
+        self.finish()
+    }
+
+    fn finish(&mut self) -> Result<Finished, RunError> {
         self.check_foreign()?;
         self.enter(self.program.program.entry(), &[], None)?;
         for _ in 0..self.program.step_limit {
@@ -282,6 +296,15 @@ impl<'a, 'o> Machine<'a, 'o> {
     fn panic(&mut self, error: RunError, unwind: Unwind) -> Result<(), RunError> {
         if self.limits.is_some() && self.panicking.is_none() {
             self.panicked_in = self.open_calls();
+        }
+        if self.panicking.is_none() {
+            self.panicked_at = self
+                .frames
+                .iter()
+                .rev()
+                .filter_map(|frame| frame.body.block(frame.block).terminator.as_ref())
+                .map(|terminator| terminator.span)
+                .collect();
         }
         if self.panicking.replace(error).is_some() {
             return Err(RunError::PanicInPanic);

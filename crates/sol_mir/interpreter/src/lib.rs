@@ -11,6 +11,7 @@ use std::collections::HashSet;
 use collect::DefId;
 use layout::CrateLayouts;
 use mir::AssertKind;
+use utils::span::Span;
 use vocab::Target;
 
 /// What is run: a monomorphized program.
@@ -117,6 +118,15 @@ pub fn evaluate(
 ) -> Result<Value, ConstError> {
     let mut output = std::io::sink();
     machine::Machine::new(program, &mut output, errors).evaluate(limits)
+}
+
+/// [`run`], and when it ended in a panic what each open call was at where that started, the innermost first.
+pub fn run_traced(
+    program: Program<'_>,
+    output: &mut dyn std::io::Write,
+    errors: &mut dyn std::io::Write,
+) -> (Result<Finished, RunError>, Vec<Span>) {
+    machine::Machine::new(program, output, errors).run_traced()
 }
 
 /// Runs the entry of the program, a function that takes no arguments, and gives what it returns and what it

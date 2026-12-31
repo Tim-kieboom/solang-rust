@@ -15,6 +15,7 @@ mod new;
 mod project;
 mod report;
 mod run;
+mod test;
 
 use std::process::ExitCode;
 
@@ -33,6 +34,7 @@ fn main() -> ExitCode {
         Command::Check { tests, project } => check::run(project.path(), tests, &report),
         Command::Build { release, project } => build_command(project.path(), release, &report),
         Command::Run(arguments) => run::run(&arguments, &report),
+        Command::Test { project } => test::run(project.path(), &report),
         Command::Clean { project } => clean::run(project.path(), &report),
         Command::Explain { fault } => explain::run(&fault),
     };

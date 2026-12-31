@@ -55,6 +55,11 @@ pub(crate) enum Command {
     },
     /// Build the program and start it
     Run(RunArguments),
+    /// Run the tests of the project, in the interpreter
+    Test {
+        #[command(flatten)]
+        project: ProjectArgument,
+    },
     /// Remove `target/`
     Clean {
         #[command(flatten)]

@@ -204,8 +204,8 @@ neither is `it` in its `else`.
 - [ ] O180 (GRAMMAR 2, 5.8, 5.18, 5.26, PRELUDE). Built: the layer of test files, a field and a method of one name
   (with calls of any expression, `(x.f)()`), defaulted type parameters of functions, the implied `where This: Sized`,
   `UseMapForm`, `unreachable(message)`, and `==` between `str` and `&str`. Not built:
-  - `std`: `str: PartialEq<&str>` and back, and `assertEq`/`assertNe` as `<L: PartialEq<R> + Debug, R: Debug = L>`. Both
-    need generic traits, which typeck does not have; a bound's trait arguments are dropped without a fault.
+  - `std`: `&str: PartialEq<str>`, the way back of `str: PartialEq<&str>`, and the `debugAssert`s with the same signature as
+    `assertEq`, which are `todo()`. `assert` does not say the text of its condition.
   - `TestItemInNormalCode` (GRAMMAR 2.1): naming a test item in normal code is `UnknownItem` so far. A method that a
     test file writes on a type of the package is still seen by the package.
 - [ ] O179 (GRAMMAR 1, 5.4, 5.14, 5.15, 5.25):
@@ -281,7 +281,11 @@ neither is `it` in its `else`.
   `str` has them. Left of it: `remove`, `iter`, `keys`, `values`, `[k]`.
 - [ ] **What is left of tuples** (GRAMMAR 5.7): named tuples (`(id: 1, name:)`, their type and patterns), `Hash` of a
   tuple, a compile-time `t[i]`, and a `(..)` pattern inside a variant's payload in a `:=` declaration.
-- [ ] **`assertEq` and `assertNe` of `std.panic` are `todo()`**, so every test of a sample that asserts panics.
+- [ ] **What is left of generic traits:** a call on a type does not choose between two impls of one trait by its argument
+  (`x.like(true)` with `Like<int>` and `Like<bool>` takes the first), only a call through a bound does; an associated type
+  of a generic trait is not told apart by the arguments; there is no `dyn` of one.
+- [ ] **What is left of `sol test`** (PROJECT.md 7): it runs every test in the interpreter, one after the other. No
+  `#[timeout]`, filters, `--list` or parallel runs; a test with parameters is not refused.
 - [ ] **What is left of const generics** (GRAMMAR 3): `N` as a value (`NotYetSupported`), parameters of structs and enums,
   explicit arguments (`f<4>()`), a length computed from `N` (`[N * 2]T`), and `const N` of a type other than `uint` is
   not rejected.
@@ -507,14 +511,13 @@ Not in these steps: async closures, `weak` (gol), a closure as `dyn Fn` or as `e
 
 ## Finish line for v0
 
-- [ ] `testSolang/sol` (the calc sample) compiles and its tests pass
 - [ ] `testSolang/tally` compiles and its tests pass: plain sol with capabilities (section 11), since O177 put off sections 10
   and 12; their version is the hidden `testSolang/.tally-contracts`, frozen and not compiled
 
 Where they stand (2026-12-31): `sol check` reports no fault for the calc sample. The tally sample stopped at 69 faults on
 2026-12-30, of which O180 (not built yet) accounted for 11.
 
-- **The calc sample** builds and runs. Its test files are not compiled yet.
+- **The calc sample** builds, runs, and its 22 tests pass (TODO-DONE.md).
 - **tally** follows the grammar as of O180 (O177 took sections 10 and 12 out of it, O178 gave it `Fs`); what it stops at is the
   compiler's and `std`'s: the implicit traits of a `distinct` type (`AccountId` has no `PartialEq`), `impl(PartialOrd, Ord) {}`
   (`Period`), `Eq` of a struct holding a `Map`, `.copy` of a struct, `for` over a `&Map`, the `[dyn]T` and iterator methods
@@ -539,7 +542,7 @@ rewrite (pipeline plan, "Backends, the toolchain and the bootstrap").
 - [ ] `std.fs`, `std.env`, `std.io` and `std.process` as capabilities (O178, see "Decided, not built yet").
 - [ ] The test backends of O178 (`TestControl`, `NoTestBackend`, `#[real(..)]`), with `sol test`.
 - [ ] Interior mutability (`Cell`, `RefCell`), for interners and caches (and the `noalias` item of slice 5).
-- [ ] `sol test` (PROJECT.md 7), so that the compiler in sol has its tests.
+- [ ] The rest of `sol test` (PROJECT.md 7), so that the compiler in sol has its tests.
 
 **The backend:**
 - [ ] What slice 5 left: a float cast to an integer, a dereference of a slice and a reference to one.

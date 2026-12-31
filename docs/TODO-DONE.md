@@ -4,6 +4,12 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### The calc sample passes its tests
+- 2026-12-31 The first item of the finish line for v0: `testSolang/sol` compiles and its tests pass, run by `sol test`, which
+  runs every `#[test]` in the interpreter. For it, `PartialEq` takes its other side as a type argument, `str` compares with a
+  `&str`, `assert`, `assertEq` and `assertNe` have bodies, the default of a type parameter fills a type that is decided in
+  part, and `?T` has the `PartialEq` that is implicit, which compares what a `&T` in it refers to. This commit.
+
 ### The arguments are an iterator
 - 2026-12-31 `std.env.args()` gives an `Args`, an `Iterator<Item = str>`, where it gave a `[dyn]str`, and `Iterator` has
   `skip(count)`, `toDynArray()` and `toArray()`. The calc sample takes its arguments with `toDynArray()`. This commit.

@@ -1,0 +1,80 @@
+//! `sol test`.
+
+mod common;
+
+use common::{program, sol, write};
+
+#[test]
+fn every_test_runs_and_is_reported() {
+    let folder = program("test_run", "pub main() {}\n");
+    write(
+        &folder,
+        "src/test_main.sol",
+        "#[test]\nadds() => assertEq(1 + 1, 2)\n\n#[test]\nfails() {\n    println(\"seen\")\n    assertEq(1, 2)\n}\n\n#[test]\n#[shouldPanic]\npanics() => panic(\"no\")\n",
+    );
+    write(
+        &folder,
+        "tests/test_outside.sol",
+        "#[test]\noutside() => assert(true)\n",
+    );
+
+    let ran = sol(&folder, &["test"]);
+
+    assert_eq!(ran.status, Some(1), "{}", ran.errors);
+    for line in [
+        "test adds ... ok",
+        "test fails ... FAILED",
+        "test panics ... ok",
+        "test outside ... ok",
+        "3 passed, 1 failed",
+    ] {
+        assert!(ran.output.contains(line), "{line}\n{}", ran.output);
+    }
+    // what a failed test wrote is shown
+    assert!(ran.output.contains("seen"), "{}", ran.output);
+    assert!(ran.output.contains("left: 1"), "{}", ran.output);
+}
+
+#[test]
+fn a_project_whose_tests_pass_ends_with_status_0() {
+    let folder = program("test_pass", "pub main() {}\n");
+    write(
+        &folder,
+        "src/test_main.sol",
+        "#[test]\nholds() => assert(true)\n",
+    );
+
+    let ran = sol(&folder, &["test"]);
+
+    assert_eq!(ran.status, Some(0), "{}", ran.errors);
+    assert!(ran.output.contains("1 passed, 0 failed"), "{}", ran.output);
+}
+
+/// A failed test says where it panicked and shows the line, and the failed ones are listed at the end.
+#[test]
+fn a_failed_test_says_where_it_panicked() {
+    let folder = program("test_where", "pub main() {}\n");
+    write(
+        &folder,
+        "src/test_main.sol",
+        "helper(n int) {\n    assertEq(n, 2)\n}\n\n#[test]\nwrong() {\n    helper(1)\n}\n\n#[test]\nfalse_() => assert(false)\n\n#[test]\noverflows() {\n    mut x := 255u8\n    x += 1\n}\n",
+    );
+
+    let ran = sol(&folder, &["test"]);
+
+    assert_eq!(ran.status, Some(1), "{}", ran.errors);
+    for part in [
+        // shown as a fault is: where the failed check is written, not where the test or `std` is
+        "Error[Panic] at ",
+        "src/test_main.sol:2:5 - 19:\nassertion failed\n",
+        " 2.│     assertEq(n, 2)\n",
+        "src/test_main.sol:11:13 - 26:\nassertion failed\n",
+        "src/test_main.sol:16:5 - 11:\narithmetic overflow\n",
+        "└──",
+        "---- wrong ----",
+        "failures:\n    wrong\n    false_\n    overflows\n",
+        "0 passed, 3 failed",
+    ] {
+        assert!(ran.output.contains(part), "{part}\n{}", ran.output);
+    }
+}

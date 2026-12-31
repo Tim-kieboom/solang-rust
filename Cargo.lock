@@ -323,6 +323,7 @@ dependencies = [
  "mir",
  "mono",
  "thir",
+ "utils",
  "vocab",
 ]
 

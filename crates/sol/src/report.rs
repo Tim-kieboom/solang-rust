@@ -54,6 +54,15 @@ impl Report {
         eprintln!("{}", fault.to_display(sources, self.mode));
     }
 
+    /// What [`Report::fault`] would say, for what is written elsewhere.
+    pub(crate) fn shown<T: std::fmt::Display, F: Faultable<T>>(
+        &self,
+        fault: &F,
+        sources: &SourceMap,
+    ) -> String {
+        fault.to_display(sources, self.mode).to_string()
+    }
+
     /// Every fault the compiler has, warnings too.
     pub(crate) fn compiler_faults(&self, compiler: &Compiler) {
         let sources = compiler.ast_context().sources();
