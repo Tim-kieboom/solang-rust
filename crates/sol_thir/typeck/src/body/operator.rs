@@ -56,9 +56,10 @@ where
             self.unsupported("this operator on these types", span);
             return None;
         };
-        let signature = self.checker.signature_of(method)?;
-        // `This`, the one type parameter of the method
-        let result = self.instantiate(signature.return_type, &[operand]);
+        let signature = self.signature(method, span)?;
+        // `This`, and the parameters of a generic trait, which are the type of the other operand, the same one
+        let parameters = vec![operand; signature.generics.len()];
+        let result = self.instantiate(signature.return_type, &parameters);
         Some((method, result))
     }
 
@@ -114,7 +115,7 @@ where
         let resolution = match own {
             Some(method) => {
                 // the signature is what the lowering of the call reads
-                self.checker.signature_of(method);
+                self.signature(method, span);
                 OperatorResolution::TraitMethod(method)
             }
             None => {

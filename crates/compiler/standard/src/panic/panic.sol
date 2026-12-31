@@ -24,11 +24,25 @@ pub const constPanic(message impl Display) never => panic(message)
 /// `TodoInRelease` (docs/PRELUDE.md 3).
 pub const todo(message impl Display = "") never => panic(message)
 
-pub assert(condition bool) => todo()
+// TODO: the message of `assert` has no source text of the condition yet (GRAMMAR 5.30).
 
-pub assertEq<T: PartialEq + Debug>(left T, right T) => todo()
+pub assert(condition bool) {
+    if !condition {
+        panic("assertion failed")
+    }
+}
 
-pub assertNe<T: PartialEq + Debug>(left T, right T) => todo()
+pub assertEq<L: PartialEq<R> + Debug, R: Debug = L>(left L, right R) {
+    if !left.eq(&right) {
+        panic(f"assertion failed\n  left: {left:?}\n right: {right:?}")
+    }
+}
+
+pub assertNe<L: PartialEq<R> + Debug, R: Debug = L>(left L, right R) {
+    if left.eq(&right) {
+        panic(f"assertion failed\n  left: {left:?}\n right: {right:?}")
+    }
+}
 
 pub debugAssert(condition bool) => todo()
 

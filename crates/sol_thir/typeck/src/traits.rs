@@ -96,11 +96,7 @@ where
         let Some(ItemKind::Trait(declaration)) = self.item_of(def).map(|it| &it.kind) else {
             return false;
         };
-        !declaration.generics.parameters.iter().all(|parameter| {
-            parameter.default.as_ref().is_some_and(|default| {
-                matches!(&default.kind, TypeKind::Path(path) if path.resolution == Resolution::ThisType)
-            })
-        })
+        !declaration.generics.parameters.is_empty()
     }
 
     /// The type arguments that `written`, a generic trait named for the type `this`, gives it: those written,
@@ -133,13 +129,18 @@ where
         arguments
     }
 
-    /// The arguments of the generic traits among the bounds `written`, where `This` is `this`.
+    /// The arguments of the generic traits among `written`, the bounds of the type parameter at `index`, which
+    /// `This` in a default of the trait stands for.
     pub(crate) fn bound_arguments(
         &mut self,
         written: &[hir::Type],
-        this: Option<TypeId>,
+        index: usize,
+        name: &Ident,
     ) -> Arr<(DefId, Arr<TypeId>)> {
-        let this = this.unwrap_or(TypeId::ERROR);
+        let this = self.thir.intern(Type::Parameter {
+            index: index as u32,
+            name: name.str.clone(),
+        });
         let found = written
             .iter()
             .filter_map(|bound| {
@@ -530,13 +531,17 @@ where
         r#trait: DefId,
         arguments: &[TypeId],
     ) -> bool {
-        if arguments.is_empty() || r#type == TypeId::ERROR {
-            return self.satisfies(r#type, r#trait);
+        // what is asked with the defaults is what the implicit impls give too
+        let defaults = arguments.iter().all(|&argument| argument == r#type);
+        if r#type == TypeId::ERROR || defaults && self.satisfies(r#type, r#trait) {
+            return true;
         }
         if let Type::Parameter { index, .. } = self.thir.types().get(r#type) {
             let bounds = self.bounds.get(*index as usize);
             return bounds.is_some_and(|it| {
-                it.traits.contains(&r#trait) && it.arguments_of(r#trait) == arguments
+                // a bound that says nothing about the arguments has the defaults
+                let asked = it.arguments_of(r#trait);
+                it.traits.contains(&r#trait) && (asked.is_empty() || asked == arguments)
             });
         }
         for (def, implementation) in self.implementations() {

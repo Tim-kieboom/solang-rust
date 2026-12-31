@@ -464,7 +464,7 @@ impl Builder<'_> {
                 at.assign(borrowed.clone(), value);
                 let target = FunctionRef {
                     function: function.function,
-                    generics: Box::new([field]),
+                    generics: function.generics.iter().map(|_| field).collect(),
                     default: None,
                     callee: Default::default(),
                 };

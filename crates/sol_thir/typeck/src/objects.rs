@@ -35,6 +35,11 @@ where
             return self.unsupported_type("a `dyn` of this", bound.span);
         };
 
+        // a table has no place for the arguments of a trait yet
+        if self.is_generic_trait(r#trait) {
+            return self.unsupported_type("a `dyn` of a generic trait", bound.span);
+        }
+
         if self.has_constant(r#trait) {
             let name = self.name_of(r#trait);
             self.report(TypeFaultKind::NotObjectSafe { name }, bound.span);

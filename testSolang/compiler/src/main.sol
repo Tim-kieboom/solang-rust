@@ -7,7 +7,14 @@ runOnce(step impl FnOnce() int) int => step()
 halved(value int) int => value / 2
 widen(convert impl Fn(u8) int, value u8) int => convert(value)
 
+// a trait with a type parameter: a bound and an impl name what stands for it
+trait Gives<T> { give(&this) T }
+struct Lucky()
+Lucky::impl Gives<int> give(&this) int => 7
+taken<S: Gives<int>>(source &S) int => source.give()
+
 pub main() {
+    println(f"lucky {taken(&Lucky())}")
     boxed := new([dyn]int.[20, 21])
     println(f"a box of {boxed.len()}, {env.args().toDynArray().len()} argument given")
 

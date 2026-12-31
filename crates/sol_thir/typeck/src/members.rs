@@ -58,9 +58,11 @@ where
                 let receiver = self.lower_head(&implementation.receiver, None);
                 let mut before_bounds = self.parameter_bounds(&implementation.generics);
                 let written = &implementation.generics.parameters;
-                for (asked, parameter) in before_bounds.iter_mut().zip(written.iter()) {
+                for (at, (asked, parameter)) in
+                    before_bounds.iter_mut().zip(written.iter()).enumerate()
+                {
                     asked.callable = self.callable_of(&parameter.bounds, Some(receiver));
-                    asked.arguments = self.bound_arguments(&parameter.bounds, Some(receiver));
+                    asked.arguments = self.bound_arguments(&parameter.bounds, at, &parameter.name);
                 }
                 Some(Member {
                     receiver,

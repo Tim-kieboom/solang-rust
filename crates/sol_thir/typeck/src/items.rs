@@ -659,7 +659,8 @@ where
         for parameter in &*function.generics.parameters {
             let mut asked = self.bounds_of(&parameter.bounds);
             asked.callable = self.callable_of(&parameter.bounds, receiver);
-            asked.arguments = self.bound_arguments(&parameter.bounds, receiver);
+            let index = bounds.len();
+            asked.arguments = self.bound_arguments(&parameter.bounds, index, &parameter.name);
             bounds.push(asked);
         }
         let mut unnamed = Vec::new();

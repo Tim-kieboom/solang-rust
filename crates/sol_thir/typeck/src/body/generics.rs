@@ -10,7 +10,7 @@ use utils::{collections::array::Arr, span::Span};
 use super::{Asker, BodyChecker};
 use crate::{
     TypeFault, TypeFaultKind,
-    infer::{Class, Shape, Variable, View},
+    infer::{Class, Shape, Variable},
 };
 
 /// A call whose type arguments are written into its node at the end of the body.
@@ -135,10 +135,8 @@ where
             })
             .collect();
         for (variable, default, parameters, span) in defaulted {
-            if matches!(
-                self.inference.view(variable),
-                View::Known(_) | View::Holds(..)
-            ) {
+            // one that is decided in part, as `None` or a tuple of numbers, takes the rest from the default
+            if self.inference.known_type(variable).is_some() {
                 continue;
             }
             let default = self.instantiate(default, &parameters);

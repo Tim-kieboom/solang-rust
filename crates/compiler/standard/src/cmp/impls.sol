@@ -193,6 +193,11 @@ str::{
             true
         }
     }
+
+    // a text compares with a view of one too
+    impl PartialEq<&str> {
+        eq(&this, other &&str) bool => this.eq(*other)
+    }
 }
 
 DynArray<T>::impl PartialEq where T: PartialEq {
@@ -212,21 +217,7 @@ DynArray<T>::impl PartialEq where T: PartialEq {
     }
 }
 
-Option<T>::impl PartialEq where T: PartialEq {
-    eq(&this, other &?T) bool => match this {
-        .Some(left) => match other {
-            .Some(right) => left.eq(right),
-            .None => false,
-        },
-        .None => match other {
-            .Some(_) => false,
-            .None => true,
-        },
-    }
-}
-
 // what has no parts, or compares whole
-Option<T>::impl Eq where T: Eq {}
 int::impl(Clone, Eq, Hash, Ord) {}
 i8::impl(Clone, Eq, Hash, Ord) {}
 i16::impl(Clone, Eq, Hash, Ord) {}

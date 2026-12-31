@@ -127,11 +127,15 @@ impl Builder<'_> {
         span: Span,
     ) {
         let next = self.body.alloc_block();
+        // `This`, and the parameters of a generic trait, which for an operator are `This` too
+        let parameters = match self.thir.shape(method) {
+            Some(Item::Function(signature)) => signature.generics.len().max(1),
+            _ => 1,
+        };
         let call = TerminatorKind::Call {
             function: FunctionRef {
                 function: method,
-                // a method of a trait has one type parameter: `This`
-                generics: Box::new([this]),
+                generics: vec![this; parameters].into(),
                 default: None,
                 callee: Default::default(),
             },

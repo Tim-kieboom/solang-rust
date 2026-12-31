@@ -45,3 +45,20 @@ fn a_parameter_of_a_trait_has_its_default() {
 fn a_trait_may_have_type_parameters() {
     assert!(names_of("trait Named<T> {}").is_empty());
 }
+
+/// `assertEq<L: PartialEq<R> + Debug, R: Debug = L>` (GRAMMAR 5.30, O180): a `str` compares with a `&str`.
+#[test]
+fn a_text_is_asserted_equal_to_a_view_of_one() {
+    returns(
+        "f() int {\n    assert(true)\n    assertEq(\"a b\".copy, \"a b\")\n    assertEq(\"x\".copy, \"x\".copy)\n    assertEq(2 + 2, 4)\n    assertNe(\"a\".copy, \"b\")\n    1\n}",
+        Value::Int(1),
+    );
+}
+
+#[test]
+fn the_other_side_of_an_assert_takes_its_type_from_the_first() {
+    returns(
+        "absent() ?&'static str => None\nat() (uint, uint) => (2, 4)\nf() int {\n    assertEq(absent(), None)\n    assertEq(at(), (2, 4))\n    1\n}",
+        Value::Int(1),
+    );
+}
