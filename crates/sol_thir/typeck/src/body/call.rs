@@ -707,6 +707,7 @@ where
             let at = self.named(span);
             self.fault(TypeFaultKind::UnsafeCall { name }, at);
         }
+        self.trait_parameters(function, &types, span);
         let declared = match self.checker.item_of(function).map(|item| &item.kind) {
             Some(ItemKind::Function(declared)) => Some(declared),
             _ => None,
@@ -746,6 +747,42 @@ where
         let typed = self.node(kind, span, result);
         self.generic_call(typed.0, function, types, signature.bounds.to_vec(), omitted);
         typed
+    }
+
+    /// For a method of a generic trait, the last of whose type parameters are those of the trait: what the
+    /// bound on the type it is called on says they are.
+    fn trait_parameters(&mut self, function: DefId, types: &[Variable], span: Span) {
+        let Some(Container::Trait(r#trait)) = self.checker.container(function) else {
+            return;
+        };
+        if !self.checker.is_generic_trait(r#trait) {
+            return;
+        }
+        let Some(ItemKind::Trait(declaration)) =
+            self.checker.item_of(r#trait).map(|item| &item.kind)
+        else {
+            return;
+        };
+        let count = declaration.generics.parameters.len();
+        let Some(first) = types.len().checked_sub(count) else {
+            return;
+        };
+        let this = first
+            .checked_sub(1)
+            .and_then(|at| self.inference.known_type(types[at]));
+        let Some(Type::Parameter { index, .. }) =
+            this.map(|this| self.checker.thir.types().get(this))
+        else {
+            return;
+        };
+        let Some(bounds) = self.checker.bounds.get(*index as usize) else {
+            return;
+        };
+        let arguments = bounds.arguments_of(r#trait).to_vec();
+        for (argument, &variable) in arguments.into_iter().zip(&types[first..]) {
+            let argument = self.inference.known(argument);
+            self.coerce(argument, variable, Asker::Nothing, span);
+        }
     }
 
     /// Gives a type parameter that is the type of a parameter that was left out the type of its default.

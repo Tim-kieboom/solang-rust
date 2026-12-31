@@ -702,7 +702,6 @@ impl<'a> Builder<'a> {
         if callee.default.is_some() {
             return None;
         }
-        let (this, own) = callee.generics.split_last()?;
         let sources = self.sources;
         for source in sources {
             for implementation in source.thir.implementations() {
@@ -713,9 +712,23 @@ impl<'a> Builder<'a> {
                 else {
                     continue;
                 };
+                // the type arguments are those of the method itself, then `This`, then those of a generic trait
+                let of_trait: &[TypeId] = implementation
+                    .trait_arguments
+                    .iter()
+                    .find(|(method, _)| *method == callee.function)
+                    .map_or(&[], |(_, arguments)| arguments);
+                let at = callee.generics.len().checked_sub(of_trait.len() + 1)?;
+                let (own, rest) = callee.generics.split_at(at);
+                let (this, asked) = rest.split_first()?;
                 let mut found = vec![None; implementation.parameters];
                 let table = source.thir.types();
-                if !self.matches(table, implementation.receiver, *this, &mut found) {
+                if !self.matches(table, implementation.receiver, *this, &mut found)
+                    || !of_trait
+                        .iter()
+                        .zip(asked)
+                        .all(|(&pattern, &asked)| self.matches(table, pattern, asked, &mut found))
+                {
                     continue;
                 }
                 let generics = found

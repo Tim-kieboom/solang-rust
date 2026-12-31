@@ -189,7 +189,12 @@ where
                 );
             }
             for &r#trait in &*bounds.traits {
-                if !self.checker.satisfies(argument, r#trait) {
+                let of_trait: Vec<_> = bounds
+                    .arguments_of(r#trait)
+                    .iter()
+                    .map(|&it| self.checker.substitute(it, &arguments))
+                    .collect();
+                if !self.checker.satisfies_with(argument, r#trait, &of_trait) {
                     if Some(r#trait) == self.checker.language.display
                         && self.checker.has_values(argument)
                     {

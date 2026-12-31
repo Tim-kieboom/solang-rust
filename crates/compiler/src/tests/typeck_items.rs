@@ -208,7 +208,6 @@ fn a_name_that_did_not_resolve_is_not_reported_again() {
 #[test]
 fn what_the_checker_cannot_type_yet_is_one_fault_each() {
     assert_not_yet("enum Color (Red = 1, Green = 2)", 1);
-    assert_not_yet("trait Named<T> {}", 1);
     assert_not_yet("trait B: Into<u8> {}", 1);
     assert_not_yet("async f() {}", 1);
 }

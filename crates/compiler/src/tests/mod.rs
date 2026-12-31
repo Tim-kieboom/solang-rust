@@ -25,6 +25,7 @@ mod file_system;
 mod for_loops;
 mod format_strings;
 mod generators;
+mod generic_traits;
 mod heap;
 mod implicit;
 mod indexing;

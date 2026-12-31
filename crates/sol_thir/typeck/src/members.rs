@@ -60,6 +60,7 @@ where
                 let written = &implementation.generics.parameters;
                 for (asked, parameter) in before_bounds.iter_mut().zip(written.iter()) {
                     asked.callable = self.callable_of(&parameter.bounds, Some(receiver));
+                    asked.arguments = self.bound_arguments(&parameter.bounds, Some(receiver));
                 }
                 Some(Member {
                     receiver,

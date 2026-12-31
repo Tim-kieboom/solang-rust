@@ -7,7 +7,10 @@ use faults::Faultable;
 use hir::{ItemKind, Resolution, TypeKind};
 use resolve::{Res, Resolver, Slot};
 use thir::{Type, TypeId};
-use utils::{collections::array::Arr, span::Span};
+use utils::{
+    collections::{array::Arr, shared_str::SharedStrFactory},
+    span::Span,
+};
 use vocab::{Ident, InternalType};
 
 use crate::items::TypeDefaults;
@@ -53,6 +56,17 @@ where
             scope.push((implementation, names_of(&declaration.generics)));
         }
         scope.push((def, names_of(own)));
+        if let Some(Container::Trait(r#trait)) = self.container(def)
+            && self.is_generic_trait(r#trait)
+            && let Some(ItemKind::Trait(declaration)) = self.item_of(r#trait).map(|it| &it.kind)
+        {
+            // the parameters without a name and `This` take the places in between, under no owner a path can
+            // name
+            let between = self.opaque_parameters(def) + 1;
+            let name = Ident::new(&mut SharedStrFactory::default(), "This", Span::new_error());
+            scope.push((def, Arr::from_vec(vec![name; between])));
+            scope.push((r#trait, names_of(&declaration.generics)));
+        }
         scope
     }
 
@@ -64,14 +78,77 @@ where
         let Resolution::Definition(def) = path.resolution else {
             return None;
         };
+        let declaration = match &self.item_of(def)?.kind {
+            ItemKind::Trait(declaration) => declaration,
+            _ => return None,
+        };
         // arguments that stand for `This` are what leaving them out means
-        if !path.tail.is_empty() || !path.generics.iter().all(|it| self.stands_for_this(it)) {
-            return None;
+        let fits = match self.is_generic_trait(def) {
+            true => path.generics.len() <= declaration.generics.parameters.len(),
+            false => path.generics.iter().all(|it| self.stands_for_this(it)),
+        };
+        (path.tail.is_empty() && fits).then_some((def, declaration))
+    }
+
+    /// Whether the trait `def` has a type parameter that is not `This` when left out. One whose parameters are
+    /// all `= This` is typed as if it had none.
+    pub(crate) fn is_generic_trait(&self, def: DefId) -> bool {
+        let Some(ItemKind::Trait(declaration)) = self.item_of(def).map(|it| &it.kind) else {
+            return false;
+        };
+        !declaration.generics.parameters.iter().all(|parameter| {
+            parameter.default.as_ref().is_some_and(|default| {
+                matches!(&default.kind, TypeKind::Path(path) if path.resolution == Resolution::ThisType)
+            })
+        })
+    }
+
+    /// The type arguments that `written`, a generic trait named for the type `this`, gives it: those written,
+    /// then the defaults. Empty for any other trait.
+    pub(crate) fn trait_arguments(&mut self, written: &hir::Type, this: TypeId) -> Vec<TypeId> {
+        let Some((def, declaration)) = self.trait_of(written) else {
+            return Vec::new();
+        };
+        let TypeKind::Path(path) = &written.kind else {
+            return Vec::new();
+        };
+        if !self.is_generic_trait(def) {
+            return Vec::new();
         }
-        match &self.item_of(def)?.kind {
-            ItemKind::Trait(declaration) => Some((def, declaration)),
-            _ => None,
+        let parameters = &declaration.generics.parameters;
+        let mut arguments = Vec::with_capacity(parameters.len());
+        for (at, parameter) in parameters.iter().enumerate() {
+            let argument = match (path.generics.get(at), &parameter.default) {
+                (Some(given), _) => self.lower_type(given, Some(this)),
+                (None, Some(default)) => self.lower_type(default, Some(this)),
+                (None, None) => {
+                    let (expected, found) = (parameters.len(), path.generics.len());
+                    let kind = TypeFaultKind::TypeArgumentCount { expected, found };
+                    self.report(kind, written.span);
+                    TypeId::ERROR
+                }
+            };
+            arguments.push(argument);
         }
+        arguments
+    }
+
+    /// The arguments of the generic traits among the bounds `written`, where `This` is `this`.
+    pub(crate) fn bound_arguments(
+        &mut self,
+        written: &[hir::Type],
+        this: Option<TypeId>,
+    ) -> Arr<(DefId, Arr<TypeId>)> {
+        let this = this.unwrap_or(TypeId::ERROR);
+        let found = written
+            .iter()
+            .filter_map(|bound| {
+                let (def, _) = self.trait_of(bound)?;
+                self.is_generic_trait(def)
+                    .then(|| (def, Arr::from_vec(self.trait_arguments(bound, this))))
+            })
+            .collect();
+        Arr::from_vec(found)
     }
 
     /// `This`, or a type parameter of a trait that is `This` unless an impl says otherwise.
@@ -91,6 +168,9 @@ where
 
     /// Whether the parameter at `index` of the trait `owner` is declared `= This`.
     pub(crate) fn is_this_parameter(&self, owner: DefId, index: u32) -> bool {
+        if self.is_generic_trait(owner) {
+            return false;
+        }
         let Some(ItemKind::Trait(declaration)) = self.item_of(owner).map(|it| &it.kind) else {
             return false;
         };
@@ -443,6 +523,73 @@ where
             || self.implicitly(r#type, r#trait)
     }
 
+    /// Whether `r#type` implements `r#trait` with the type arguments `arguments`.
+    pub(crate) fn satisfies_with(
+        &mut self,
+        r#type: TypeId,
+        r#trait: DefId,
+        arguments: &[TypeId],
+    ) -> bool {
+        if arguments.is_empty() || r#type == TypeId::ERROR {
+            return self.satisfies(r#type, r#trait);
+        }
+        if let Type::Parameter { index, .. } = self.thir.types().get(r#type) {
+            let bounds = self.bounds.get(*index as usize);
+            return bounds.is_some_and(|it| {
+                it.traits.contains(&r#trait) && it.arguments_of(r#trait) == arguments
+            });
+        }
+        for (def, implementation) in self.implementations() {
+            for written in &*implementation.traits {
+                if self.trait_of(written).is_none_or(|(it, _)| it != r#trait) {
+                    continue;
+                }
+                let receiver = self.implemented_type(def, implementation);
+                let given = self.arguments_in_impl(def, implementation, written, receiver);
+                let mut bound = Vec::new();
+                if self.matches(receiver, r#type, &mut bound)
+                    && given.len() == arguments.len()
+                    && given
+                        .iter()
+                        .zip(arguments)
+                        .all(|(&given, &asked)| self.matches(given, asked, &mut bound))
+                {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    /// The trait arguments that `written`, a trait of the impl `def` for `receiver`, gives it. Its faults are
+    /// reported at the impl.
+    pub(crate) fn arguments_in_impl(
+        &mut self,
+        def: DefId,
+        implementation: &hir::Implementation,
+        written: &hir::Type,
+        receiver: TypeId,
+    ) -> Vec<TypeId> {
+        let reported = self.faults.len();
+        let scope = vec![(def, names_of(&implementation.generics))];
+        let arguments =
+            self.with_parameters(scope, |checker| checker.trait_arguments(written, receiver));
+        self.faults.truncate(reported);
+        arguments
+    }
+
+    /// How many parameters of the function `def` are `impl Trait`, each a type parameter without a name.
+    pub(crate) fn opaque_parameters(&self, def: DefId) -> usize {
+        match self.item_of(def).map(|item| &item.kind) {
+            Some(ItemKind::Function(declared)) => declared
+                .parameters
+                .iter()
+                .filter(|parameter| matches!(parameter.r#type.kind, TypeKind::Opaque(_)))
+                .count(),
+            _ => 0,
+        }
+    }
+
     /// Whether an impl of `r#trait` names `r#type`.
     pub(crate) fn has_written_impl(&mut self, r#type: TypeId, r#trait: DefId) -> bool {
         self.implementations()
@@ -605,7 +752,9 @@ where
     pub(crate) fn trait_item(&mut self, def: DefId, declaration: &hir::Trait, span: Span) {
         // the only type parameters yet are those that are `This`, as no impl can give another type
         let parameters = 0..declaration.generics.parameters.len() as u32;
-        if !{ parameters }.all(|index| self.is_this_parameter(def, index)) {
+        if !self.is_generic_trait(def)
+            && !{ parameters }.all(|index| self.is_this_parameter(def, index))
+        {
             self.unsupported::<()>("a generic trait", span);
             return;
         }
@@ -665,13 +814,20 @@ where
             }
         }
         let mut methods = Vec::new();
+        let mut trait_arguments = Vec::new();
         for &(r#trait, declaration) in &traits {
             // what is at fault with this trait is marked at its name in the impl
-            let span = implementation
+            let written_trait = implementation
                 .traits
                 .iter()
-                .find(|written| self.trait_of(written).is_some_and(|(it, _)| it == r#trait))
-                .map_or(span, |written| written.span);
+                .find(|written| self.trait_of(written).is_some_and(|(it, _)| it == r#trait));
+            let span = written_trait.map_or(span, |written| written.span);
+            let scope = vec![(def, names_of(&implementation.generics))];
+            let arguments = match written_trait {
+                Some(written) => self
+                    .with_parameters(scope, |checker| checker.trait_arguments(written, receiver)),
+                None => Vec::new(),
+            };
             for supertrait in self.with_supertraits(&[r#trait]).into_iter().skip(1) {
                 if !self.satisfies(receiver, supertrait) {
                     let name = self.name_of(supertrait);
@@ -684,6 +840,9 @@ where
                     .definition(method)
                     .and_then(|it| self.member_named(&implementation.members, it.name()));
                 methods.extend(written.map(|written| (method, written)));
+                if !arguments.is_empty() {
+                    trait_arguments.push((method, Arr::from_vec(arguments.clone())));
+                }
             }
             self.parts_derive(implementation, receiver, r#trait, span);
             if Some(r#trait) == self.language.auto_copy {
@@ -694,14 +853,15 @@ where
                 }
             }
             self.orphan(r#trait, receiver, span);
-            self.overlap(def, r#trait, receiver, span);
-            self.implemented(implementation, declaration, receiver, span);
+            self.overlap(def, r#trait, receiver, &arguments, span);
+            self.implemented(implementation, declaration, receiver, &arguments, span);
         }
         let associated_types = self.associated_types(def, implementation, &traits, receiver, span);
         self.thir.insert_implementation(thir::Implementation {
             receiver,
             parameters: implementation.generics.parameters.len(),
             methods: Arr::from_vec(methods),
+            trait_arguments: Arr::from_vec(trait_arguments),
             associated_types: Arr::from_vec(associated_types),
         });
         // a member that no trait has
@@ -793,7 +953,14 @@ where
     }
 
     /// One impl of a trait for a type: the later of two is the fault.
-    fn overlap(&mut self, def: DefId, r#trait: DefId, receiver: TypeId, span: Span) {
+    fn overlap(
+        &mut self,
+        def: DefId,
+        r#trait: DefId,
+        receiver: TypeId,
+        arguments: &[TypeId],
+        span: Span,
+    ) {
         for (other, implementation) in self.implementations() {
             // one of another crate comes before all of this one
             let earlier = other.krate() != def.krate() || other < def;
@@ -806,7 +973,12 @@ where
                 .find(|written| self.trait_of(written).is_some_and(|(it, _)| it == r#trait));
             if let Some(written) = written {
                 let pattern = self.implemented_type(other, implementation);
-                if self.overlaps(pattern, receiver) {
+                let others = self.arguments_in_impl(other, implementation, written, pattern);
+                let same_arguments = others
+                    .iter()
+                    .zip(arguments)
+                    .all(|(&other, &given)| self.overlaps(other, given));
+                if same_arguments && self.overlaps(pattern, receiver) {
                     let fault = TypeFault::new_error(TypeFaultKind::OverlappingImpl, span)
                         .with_label(written.span, "the other impl is here");
                     self.faults.push(fault);
@@ -822,6 +994,7 @@ where
         implementation: &hir::Implementation,
         declaration: &hir::Trait,
         receiver: TypeId,
+        arguments: &[TypeId],
         span: Span,
     ) {
         for &method in &*declaration.methods {
@@ -831,7 +1004,7 @@ where
             match self.member_named(&implementation.members, &name) {
                 Some(member) => {
                     let at = self.member_name_span(member).unwrap_or(span);
-                    self.same_signature(method, member, receiver, &name, at);
+                    self.same_signature(method, member, (receiver, arguments), &name, at);
                 }
                 None if self.has_body(method) => (),
                 None => {
@@ -847,7 +1020,7 @@ where
         &mut self,
         method: DefId,
         member: DefId,
-        receiver: TypeId,
+        (receiver, of_trait): (TypeId, &[TypeId]),
         name: &str,
         span: Span,
     ) {
@@ -861,8 +1034,8 @@ where
             self.report(TypeFaultKind::TraitItemMismatch { name }, span);
             return;
         }
-        // the parameters of the method itself, then `This`
-        let own = declared.generics.len().saturating_sub(1);
+        // the parameters of the method itself, then `This`, then those of the trait
+        let own = declared.generics.len().saturating_sub(1 + of_trait.len());
         let before = written.generics.len().saturating_sub(own);
         let mut arguments: Vec<_> = written
             .generics
@@ -875,6 +1048,7 @@ where
             })
             .collect();
         arguments.push(receiver);
+        arguments.extend_from_slice(of_trait);
 
         let expected: Vec<_> = declared
             .this

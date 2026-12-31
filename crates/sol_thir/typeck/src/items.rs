@@ -659,6 +659,7 @@ where
         for parameter in &*function.generics.parameters {
             let mut asked = self.bounds_of(&parameter.bounds);
             asked.callable = self.callable_of(&parameter.bounds, receiver);
+            asked.arguments = self.bound_arguments(&parameter.bounds, receiver);
             bounds.push(asked);
         }
         let mut unnamed = Vec::new();
@@ -713,13 +714,40 @@ where
         names.extend(std::iter::repeat_n(name, unnamed.len()));
         bounds.extend(unnamed);
         if let Some((name, r#trait)) = member.and_then(|member| member.after) {
+            // `This`, then the parameters of the trait, which its bound on `This` names
+            let of_trait = match self.is_generic_trait(r#trait) {
+                true => self.trait_parameter_names(r#trait),
+                false => Vec::new(),
+            };
+            let first = names.len() + 1;
+            let arguments = of_trait
+                .iter()
+                .enumerate()
+                .map(|(at, name)| {
+                    let index = (first + at) as u32;
+                    let name = name.str.clone();
+                    self.thir.intern(Type::Parameter { index, name })
+                })
+                .collect::<Vec<_>>();
             names.push(name);
             bounds.push(thir::Bounds {
+                arguments: match arguments.is_empty() {
+                    true => Arr::new(),
+                    false => Arr::from_vec(vec![(r#trait, Arr::from_vec(arguments))]),
+                },
                 callable: None,
                 default: None,
                 traits: Arr::from_vec(vec![r#trait]),
                 size: thir::Size::MaybeUnsized,
             });
+            bounds.extend(of_trait.iter().map(|_| thir::Bounds {
+                traits: Arr::new(),
+                arguments: Arr::new(),
+                size: thir::Size::MaybeUnsized,
+                callable: None,
+                default: None,
+            }));
+            names.extend(of_trait);
         }
         let generics = Arr::from_vec(names);
         let bounds = Arr::from_vec(bounds);
@@ -769,6 +797,13 @@ where
         ))
     }
 
+    fn trait_parameter_names(&self, r#trait: DefId) -> Vec<Ident> {
+        match self.item_of(r#trait).map(|item| &item.kind) {
+            Some(ItemKind::Trait(declaration)) => names_of(&declaration.generics).to_vec(),
+            _ => Vec::new(),
+        }
+    }
+
     /// Whether `bound` is one that can be asked: a trait without arguments, or a `Fn(..)`.
     fn is_bound(&self, bound: &hir::Type) -> bool {
         matches!(bound.kind, hir::TypeKind::Function { .. }) || self.trait_of(bound).is_some()
@@ -787,6 +822,7 @@ where
             .collect();
         thir::Bounds {
             traits: Arr::from_vec(traits),
+            arguments: Arr::new(),
             size,
             callable: None,
             default: None,

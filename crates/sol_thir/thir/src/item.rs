@@ -163,11 +163,23 @@ pub enum Sink {
 pub struct Bounds {
     /// the traits it has to implement
     pub traits: Arr<DefId>,
+    /// the type arguments of those of `traits` that are generic
+    pub arguments: Arr<(DefId, Arr<TypeId>)>,
     pub size: Size,
     /// `Fn(A) R`: what it can be called with
     pub callable: Option<Callable>,
     /// `<R = L>`: the type of a parameter that nothing else decides
     pub default: Option<TypeId>,
+}
+
+impl Bounds {
+    /// The type arguments of `r#trait`; none when it is not generic.
+    pub fn arguments_of(&self, r#trait: DefId) -> &[TypeId] {
+        self.arguments
+            .iter()
+            .find(|(it, _)| *it == r#trait)
+            .map_or(&[], |(_, arguments)| arguments)
+    }
 }
 
 /// The `(A) R` of a `Fn(A) R`.
@@ -194,6 +206,9 @@ pub struct Implementation {
     pub parameters: usize,
     /// each method of a trait that the impl writes, with the one it writes
     pub methods: Arr<(DefId, DefId)>,
+    /// for each method of `methods` whose trait is generic, the trait arguments of the impl, over the type
+    /// parameters
+    pub trait_arguments: Arr<(DefId, Arr<TypeId>)>,
     /// each associated type of a trait that the impl gives, with the type, over the type parameters
     pub associated_types: Arr<(DefId, TypeId)>,
 }
