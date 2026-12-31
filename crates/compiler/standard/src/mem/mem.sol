@@ -2,6 +2,7 @@
 // The bodies are placeholders: the compiler or the runtime provides these functions.
 
 import (
+    crate.io.eprintln
     crate.ffi.CSize
     crate.ptr.{Ptr, PtrMut}
 )
@@ -19,7 +20,24 @@ extern "C" (
 pub sizeOf<T>() uint => unreachable()
 
 /// Puts a value on the heap (GRAMMAR 5.32).
-pub new<T>(value T) *T => todo("new not yet impl")
+pub new<T>(value T) *T {
+    // `malloc` may give nothing for no bytes
+    size := if sizeOf<T>() == 0 { 1uint } else { sizeOf<T>() }
+    memory := unsafe { malloc(CSize.(size)) }
+    if uint.(memory) == 0 {
+        eprintln("out of memory")
+        abort()
+    }
+    place := memory.cast<T>()
+    unsafe { place.write(value) }
+    <*T>.(uint.(place))
+}
+
+/// Gives back the memory of a box, whose value is dropped by then. The compiler calls it.
+#[lang(freeBox)]
+pub(crate) freeBox(address uint) {
+    unsafe { free(PtrMut<u8>.(address)) }
+}
 
 /// Puts `value` where `place` is and gives what was there.
 pub replace<T>(place &mut T, value T) T {

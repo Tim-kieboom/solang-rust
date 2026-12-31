@@ -81,8 +81,8 @@ where
             }
             Some(_) => {}
             None if self.is_char(target) => {}
-            // `std` makes its pointers out of an address
-            None if self.is_pointer(target) && self.in_standard() => {}
+            // `std` makes its pointers out of an address, and a box out of one
+            None if (self.is_pointer(target) || self.is_box(target)) && self.in_standard() => {}
             None => return self.not_yet("this cast", span),
         }
         self.casts.push((variable, target, span));
@@ -551,7 +551,12 @@ where
                 Type::Primitive(InternalType::Uint)
             )
         };
-        self.is_pointer(from) && address(to) || address(from) && self.is_pointer(to)
+        self.is_pointer(from) && address(to)
+            || address(from) && (self.is_pointer(to) || self.is_box(to))
+    }
+
+    fn is_box(&self, r#type: TypeId) -> bool {
+        matches!(self.checker.thir.types().get(r#type), Type::Pointer(_))
     }
 
     /// `T.lossy(x)` and `T.tryFrom(x)` between numbers (GRAMMAR 5.15, 5.21), or `None` when `name` is

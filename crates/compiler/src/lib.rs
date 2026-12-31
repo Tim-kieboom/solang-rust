@@ -672,6 +672,7 @@ impl Compiler {
             drop_trait: self.drop_trait(),
             fixed_array: self.fixed_array_struct(),
             drop_slice: self.lang.get(Lang::DropSlice),
+            free_box: self.lang.get(Lang::FreeBox),
             partial_eq: self.lang.get(Lang::PartialEq),
             debug: self.lang.get(Lang::Debug),
             write_text: self.lang.get(Lang::WriteText),

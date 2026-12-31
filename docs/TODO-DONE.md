@@ -4,6 +4,11 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### `new` and the arguments of a program
+- 2026-12-31 `new(v)` of `std.mem` puts a value on the heap, and dropping a `*T` drops what it holds and frees it
+  (GRAMMAR 5.32). `std.env.args()` gives the arguments, the program's name first, and panics on one that is not UTF-8.
+  The calc sample runs. This commit.
+
 ### What the calc sample stopped at
 - 2026-12-31 `?` puts an exit's payload through the cast of the returned variant, a written one or that of `#[from]`
   (GRAMMAR 5.15). `limit` types, made by `tryFrom` alone and left by the base cast (2.10). Format specs with fill,

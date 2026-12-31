@@ -143,7 +143,7 @@ The five steps are built (TODO-DONE.md), and since slice 3 step 4 an array is fr
   in the MIR. `asRefIn`, `asMutIn` and `asStatic` are built (slice 3 step 7).
 - `free` and `realloc` over `PtrMut<CVoid>` as GRAMMAR 5.21 writes them, which needs `CVoid`.
 - `[]T.[..]`, a loop over a `[N]T` by value, and the array casts that `This.[array T]` declares, which GRAMMAR 2.4 builds
-  through iterators (`[dyn]T.[..]` pushes its items instead); and `*T` with `new`.
+  through iterators (`[dyn]T.[..]` pushes its items instead).
 
 ### Slice 3: ownership
 
@@ -299,6 +299,10 @@ neither is `it` in its `else`.
   `UnknownItem` at a call.
 - [ ] **Nothing is moved out of a `*T`,** also where the box is owned and could be taken apart; `*p` on one is
   `NotYetSupported`.
+- [ ] **A `*dyn T` and a `*[]T` are not freed:** `new` builds only the box of a value with a size; the two words of the
+  others are left as they are when dropped.
+- [ ] **The interpreter gives a program no arguments:** `std.env.args()` is empty there, and `sol run --interpret` refuses
+  them. `std.env.var` and `currentDir` are still `todo()`.
 - [ ] **The range of a `for` loop with an index counts `int`** when nothing before the loop says otherwise: the body cannot
   make `x` of `for i, x in 0..3` another integer, as it can without `i`.
 - [ ] **The bounds of an impl are not checked** where a type is asked for a trait: `[dyn]S` and `[2]S` pass `T: Debug` when
@@ -510,8 +514,7 @@ Not in these steps: async closures, `weak` (gol), a closure as `dyn Fn` or as `e
 Where they stand (2026-12-31): `sol check` reports no fault for the calc sample. The tally sample stopped at 69 faults on
 2026-12-30, of which O180 (not built yet) accounted for 11.
 
-- **The calc sample** builds, and panics in `env.args()`. `std`'s `mem.new` is the next stub it reaches. Its test files are not
-  compiled yet.
+- **The calc sample** builds and runs. Its test files are not compiled yet.
 - **tally** follows the grammar as of O180 (O177 took sections 10 and 12 out of it, O178 gave it `Fs`); what it stops at is the
   compiler's and `std`'s: the implicit traits of a `distinct` type (`AccountId` has no `PartialEq`), `impl(PartialOrd, Ord) {}`
   (`Period`), `Eq` of a struct holding a `Map`, `.copy` of a struct, `for` over a `&Map`, the `[dyn]T` and iterator methods

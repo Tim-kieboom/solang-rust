@@ -41,7 +41,19 @@ pub(crate) struct HostFunction {
     pub(crate) call: Call,
 }
 
-const FUNCTIONS: [HostFunction; 9] = [
+const FUNCTIONS: [HostFunction; 11] = [
+    HostFunction {
+        symbol: "solArgument",
+        parameters: &[Kind::Number(InternalType::Uint)],
+        result: InternalType::Uint,
+        call: argument,
+    },
+    HostFunction {
+        symbol: "solArgumentCount",
+        parameters: &[],
+        result: InternalType::Uint,
+        call: argument_count,
+    },
     HostFunction {
         symbol: "sqrt",
         parameters: &[Kind::Number(InternalType::F64)],
@@ -107,6 +119,16 @@ pub(crate) fn function(symbol: &str) -> Result<&'static HostFunction, RunError> 
         .iter()
         .find(|function| function.symbol == symbol)
         .ok_or_else(|| RunError::UnknownSymbol(symbol.into()))
+}
+
+/// The interpreter gives the program no arguments.
+fn argument_count(_: &mut World<'_>, _: &[Value]) -> Result<Value, RunError> {
+    Ok(Value::Uint(0))
+}
+
+/// There is no argument to ask for, as their count is 0.
+fn argument(_: &mut World<'_>, _: &[Value]) -> Result<Value, RunError> {
+    Err(RunError::NotSupported("an argument of the program"))
 }
 
 /// C's `abs`. That of the smallest number is not defined there; here it is that number.

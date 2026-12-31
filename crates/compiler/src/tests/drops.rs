@@ -333,3 +333,24 @@ fn nothing_is_moved_out_of_an_owned_pointer_by_reading_it() {
     let clean = format!("{held}f(p *Held) int => p.n\n");
     assert_eq!(faults(&clean), Vec::<String>::new(), "{clean}");
 }
+
+/// `new(v)` of `std.mem` puts a value on the heap (GRAMMAR 5.32), and the box owns it.
+#[test]
+fn a_box_frees_its_memory_and_what_it_holds() {
+    prints(
+        "struct Pair(a int, b int)\nsum(p &Pair) int => p.a + p.b\nenum Tree(Leaf(int), Node(*Tree, *Tree))\ntotal(t &Tree) int => match t {\n    .Leaf(n) => *n,\n    .Node(left, right) => total(left) + total(right),\n}\npub main() {\n    one *int := new(1)\n    pair := new(Pair(a: 2, b: 3))\n    println(pair.a + sum(&pair))\n    tree := Tree.Node(new(.Leaf(4)), new(.Node(new(.Leaf(5)), new(.Leaf(6)))))\n    println(total(&tree))\n    seven := new(Tree.Leaf(7))\n    println(total(&seven))\n}",
+        "7\n15\n7\n",
+    );
+}
+
+#[test]
+fn what_a_box_holds_is_dropped_with_it() {
+    drops(
+        "pub main() {\n    held := new(make(1))\n    println(0)\n}",
+        &[0, 1],
+    );
+    drops(
+        "pub main() {\n    mut held := new(make(1))\n    held = new(make(2))\n    println(0)\n}",
+        &[1, 0, 2],
+    );
+}

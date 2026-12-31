@@ -272,6 +272,9 @@ impl Builder<'_> {
         {
             return self.drop_items(at, place, element, length);
         }
+        if let Type::Pointer(inner) = *self.program.types.get(r#type) {
+            return self.drop_box(at, place, inner);
+        }
         let name = Ident::new(&mut SharedStrFactory::default(), "part", at.span);
         match self.parts_of(at.index, r#type) {
             Parts::Struct(fields) => {
@@ -338,6 +341,55 @@ impl Builder<'_> {
             }
             Parts::None => {}
         }
+    }
+
+    /// Drops what the `*T` at `place` points at, and gives the memory back.
+    fn drop_box(&mut self, at: &mut Cursor, place: Place, inner: TypeId) {
+        let Some(free_box) = self.free_box else {
+            return;
+        };
+        // the box of a value without a size is two words, and is leaked for now
+        if matches!(
+            self.program.types.get(inner),
+            Type::Dyn { .. }
+                | Type::Array {
+                    kind: ArrayKind::Unsized,
+                    ..
+                }
+        ) {
+            return;
+        }
+        if self.needs_drop(at.index, inner, &mut HashSet::new()) {
+            let reference = self.program.types.intern(Type::Reference {
+                mutable: Mutable::Mut,
+                inner,
+            });
+            let borrowed = at.local(reference);
+            let mut owned = place.clone();
+            owned.projections.push(Projection::Owned);
+            let value = Rvalue::Reference {
+                mutable: Mutable::Mut,
+                place: owned,
+            };
+            at.assign(borrowed.clone(), value);
+            if let Some(glue) = self.glue_of(inner) {
+                self.call(at, glue, Operand::Copy(borrowed));
+            }
+        }
+        let uint = self.primitive(InternalType::Uint);
+        let address = at.local(uint);
+        let value = Rvalue::Cast {
+            operand: Operand::Copy(place),
+            r#type: uint,
+        };
+        at.assign(address.clone(), value);
+        let function = FunctionRef {
+            function: free_box,
+            generics: Default::default(),
+            default: None,
+            callee: Default::default(),
+        };
+        self.call(at, function, Operand::Copy(address));
     }
 
     /// Drops the parts one after the other. When one of them panics, those after it are still dropped.
@@ -495,6 +547,10 @@ impl Builder<'_> {
             return false;
         }
         if self.drop_method(r#type).is_some() || self.fixed_element(index, r#type).is_some() {
+            return true;
+        }
+        // a `*T` owns the memory it points at
+        if matches!(self.program.types.get(r#type), Type::Pointer(_)) {
             return true;
         }
         if let Type::Array {

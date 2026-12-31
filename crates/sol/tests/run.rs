@@ -38,6 +38,19 @@ fn the_interpreter_takes_no_arguments() {
 }
 
 #[test]
+fn an_interpreted_program_has_no_arguments() {
+    let folder = program(
+        "interpret_no_arguments",
+        "import std.env.args\npub main() { println(args().len()) }\n",
+    );
+
+    let ran = sol(&folder, &["run", "--interpret"]);
+
+    assert_eq!(ran.status, Some(0), "{}", ran.errors);
+    assert_eq!(ran.output, "0\n");
+}
+
+#[test]
 fn a_program_with_a_fault_does_not_run() {
     let folder = program("interpret_fault", "pub main() { x := missing }\n");
 
@@ -122,6 +135,45 @@ mod built {
         assert_eq!(ran.status, Some(101), "{}", ran.errors);
         assert_eq!(ran.output, "before\n");
         assert!(folder.join("target/debug/app").is_file());
+    }
+
+    #[test]
+    fn the_program_reads_its_arguments_after_its_name() {
+        let folder = program(
+            "run_arguments",
+            "import std.env.args\npub main() {\n    given := args()\n    println(given.len())\n    for index in 1..given.len() {\n        println(&given[index])\n    }\n}\n",
+        );
+
+        let ran = sol(
+            &folder,
+            &["run", "--", "one", "--release", "tw\u{f6} words", ""],
+        );
+
+        assert_eq!(ran.status, Some(0), "{}", ran.errors);
+        assert_eq!(ran.output, "5\none\n--release\ntw\u{f6} words\n\n");
+    }
+
+    #[test]
+    fn an_argument_that_is_not_utf_8_panics() {
+        use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+
+        let folder = program(
+            "run_bad_argument",
+            "import std.env.args\npub main() { println(args().len()) }\n",
+        );
+        assert_eq!(sol(&folder, &["build"]).status, Some(0));
+
+        for bytes in [
+            &b"\xff"[..],
+            b"\xc3",
+            b"\xc0\xaf",
+            b"\xed\xa0\x80",
+            b"\xf4\x90\x80\x80",
+        ] {
+            let ran =
+                ran(Command::new(folder.join("target/debug/app")).arg(OsStr::from_bytes(bytes)));
+            assert_eq!(ran.status, Some(101), "{bytes:?}: {}", ran.errors);
+        }
     }
 
     #[test]

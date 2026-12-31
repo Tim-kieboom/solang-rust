@@ -717,7 +717,10 @@ fn code_of(source: &str, optimization: Optimization) -> String {
 #[test]
 fn the_llvm_code_of_a_program_is_printed() {
     let code = code_of("pub main() {\n    println(1)\n}", Optimization::None);
-    for part in ["define i32 @main()", "define internal i1 @sol."] {
+    for part in [
+        "define i32 @main(i32 %0, ptr %1)",
+        "define internal i1 @sol.",
+    ] {
         assert!(code.contains(part), "{part}\n{code}");
     }
 }

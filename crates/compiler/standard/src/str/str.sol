@@ -12,6 +12,14 @@ str::{
     // `str` is `distinct`, so it has no builtin `len()` of its own (GRAMMAR 2.4)
     impl const Len len(&this) uint => [..]u8.(this).len()
 
+    /// The text of `bytes`, or `None` when they are not UTF-8.
+    pub(crate) fromUtf8(bytes [dyn]u8) ?str {
+        if !isUtf8(&bytes) {
+            return None
+        }
+        Some(str.([]u8.(bytes)))
+    }
+
     pub chars(&this) Chars& => Chars(bytes: <&[..]u8>.(this), at: 0)
 
     pub(crate) charCount(&this) uint {
@@ -71,6 +79,54 @@ str::{
         }
         str.(built)
     }
+}
+
+/// Whether `bytes` are well-formed UTF-8: no sequence that is cut off, longer than it has to be, a surrogate or
+/// above U+10FFFF.
+isUtf8(bytes &[dyn]u8) bool {
+    mut at := 0uint
+    for at < bytes.len() {
+        first := bytes[at]
+        mut low := 0x80u8
+        mut high := 0xBFu8
+        // how long the sequence is, and for some first bytes what the second may be
+        length := match first {
+            0u8..=0x7Fu8 => 1uint,
+            0xC2u8..=0xDFu8 => 2uint,
+            0xE0u8 => {
+                low = 0xA0u8
+                3uint
+            },
+            0xEDu8 => {
+                high = 0x9Fu8
+                3uint
+            },
+            0xE1u8..=0xEFu8 => 3uint,
+            0xF0u8 => {
+                low = 0x90u8
+                4uint
+            },
+            0xF4u8 => {
+                high = 0x8Fu8
+                4uint
+            },
+            0xF1u8..=0xF3u8 => 4uint,
+            _ => return false,
+        }
+        if at + length > bytes.len() {
+            return false
+        }
+        for next in 1..length {
+            byte := bytes[at + next]
+            lowest := if next == 1 { low } else { 0x80u8 }
+            highest := if next == 1 { high } else { 0xBFu8 }
+            if byte < lowest || byte > highest {
+                return false
+            }
+        }
+        at += length
+    }
+    true
 }
 
 /// What `.copy` of a text is (GRAMMAR 3.3).

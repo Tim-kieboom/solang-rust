@@ -71,6 +71,7 @@ lang! {
     SliceRangeMut = "sliceRangeMut",
     StrRange = "strRange",
     DropSlice = "dropSlice",
+    FreeBox = "freeBox",
     SliceIter = "sliceIter",
     SliceIterMut = "sliceIterMut",
     Enumerate = "enumerate",

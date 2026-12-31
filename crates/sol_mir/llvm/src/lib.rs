@@ -10,6 +10,7 @@
 
 #![cfg(feature = "backend")]
 
+mod arguments;
 mod attributes;
 mod function;
 mod names;
@@ -200,6 +201,7 @@ fn with_module<T>(
         }
     }
     unit.write_tables()?;
+    unit.define_arguments()?;
     finish(&unit.module, &machine)
 }
 
@@ -293,12 +295,14 @@ impl<'c> Unit<'c, '_> {
         let (size, align) = (layout.size, layout.align);
 
         let i32 = self.context.i32_type();
+        let parameters = [i32.into(), self.pointer().into()];
         let main = self
             .module
-            .add_function("main", i32.fn_type(&[], false), None);
+            .add_function("main", i32.fn_type(&parameters, false), None);
         self.never_unwinds(main);
         let block = self.context.append_basic_block(main, "entry");
         self.builder.position_at_end(block);
+        self.keep_arguments(main)?;
         let size =
             u32::try_from(size).map_err(|_| CodegenError::NotSupported("a value this large"))?;
         let bytes = self.context.i8_type().array_type(size);

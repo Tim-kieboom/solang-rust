@@ -1,3 +1,5 @@
+import std.env
+
 applyTwice<F: Fn(int) int>(step F, value int) int => step(step(value))
 
 runOnce(step impl FnOnce() int) int => step()
@@ -6,6 +8,9 @@ halved(value int) int => value / 2
 widen(convert impl Fn(u8) int, value u8) int => convert(value)
 
 pub main() {
+    boxed := new([dyn]int.[20, 21])
+    println(f"a box of {boxed.len()}, {env.args().len()} argument given")
+
     mut map := Map<str, int>.()
     map.insert(f"hello", 1)
     println(map.get("hello")->Some{*it}.None{0})

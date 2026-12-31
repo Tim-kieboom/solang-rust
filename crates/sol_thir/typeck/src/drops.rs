@@ -36,11 +36,12 @@ where
         if matches!(self.thir.types().get(r#type), Type::Named { .. }) && self.has_drop(r#type) {
             return true;
         }
-        // a `[]T` owns its memory, whatever is in it
+        // a `[]T` and a `*T` own their memory, whatever is in it
         if let Type::Array {
             kind: ArrayKind::NoLen,
             ..
-        } = self.thir.types().get(r#type)
+        }
+        | Type::Pointer(_) = self.thir.types().get(r#type)
         {
             return true;
         }
