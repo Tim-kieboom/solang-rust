@@ -4,6 +4,13 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### `for key, value in &map`
+- 2027-01-01 A `for` loop with two names over a `&Map` gives each key with its value. This commit.
+
+### `Map.getMut` and `Map.remove`
+- 2027-01-01 `getMut` gives the value of a key to change where it is kept, and `remove` takes a key out and gives its
+  value. This commit.
+
 ### Compile time: `std` is not checked for moves and borrows again
 - 2027-01-01 Every compile checked the moves and borrows of `std` again, though nothing a crate does changes them.
   Loading `std` now only writes out its drops; `Compiler::with_standard_checked` checks it all, and

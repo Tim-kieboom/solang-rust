@@ -28,6 +28,15 @@ keepsANote(fs Fs) {
 
 // `main` is handed the `System`, whose `fs` reaches the real files
 pub main(sys System) {
+    mut stock := Map<str, int>.()
+    stock.insert("apple".copy, 2)
+    for fruit, amount in &stock {
+        println(f"in stock: {amount} {fruit}")
+    }
+    if stock.getMut(&"apple".copy) is Some(count) {
+        *count += 1
+    }
+    println(f"apples taken out of stock: {stock.remove(&"apple".copy).Some{it}.else{0}}, left: {stock.len()}")
     println(f"a file that is not there: {sys.fs.readToString("nowhere") is .Err(..)}")
     println(sys.fs.readToString("/mnt/windows_fdisk/Code/rust/solang/docs/sam.txt").Err{f"could not read file"})
     

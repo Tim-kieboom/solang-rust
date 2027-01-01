@@ -80,6 +80,8 @@ lang! {
     SliceIter = "sliceIter",
     SliceIterMut = "sliceIterMut",
     Enumerate = "enumerate",
+    Map = "map",
+    MapIter = "mapIter",
     Gather = "gather",
     GatherEach = "gatherEach",
     GatherCounted = "gatherCounted",

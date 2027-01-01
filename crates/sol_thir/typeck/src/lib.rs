@@ -89,6 +89,9 @@ pub struct LanguageItems {
     pub iterator: Option<DefId>,
     /// what `Iterator.enumerate` calls, which a `for` loop with an index loops over
     pub enumerate: Option<DefId>,
+    /// `Map` of `std`, and what a `for` loop over a `&Map` with two names loops over
+    pub map: Option<DefId>,
+    pub map_iter: Option<DefId>,
     /// what a generator calls: without a body, with one, and with one that is given the index too
     pub gather: Option<DefId>,
     pub gather_each: Option<DefId>,

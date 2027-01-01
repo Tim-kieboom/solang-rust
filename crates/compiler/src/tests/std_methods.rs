@@ -85,3 +85,27 @@ fn a_map_keeps_a_value_for_each_key() {
         "true\ntrue\ntrue\n1\n3\n2\nfalse\n2\n",
     );
 }
+
+#[test]
+fn a_value_is_taken_out_of_a_map() {
+    prints_main(
+        "mut vars := Map<str, str>.()\n    vars.insert(f\"a\", f\"one\")\n    vars.insert(f\"b\", f\"two\")\n    vars.insert(f\"c\", f\"three\")\n    println(vars.remove(&f\"x\") is None)\n    println(vars.remove(&f\"a\").Some{ it }.else{ f\"\" })\n    println(vars.remove(&f\"a\") is None)\n    println(vars.len())\n    println(vars.get(&f\"b\").Some{ it.len() }.else{ 0 })\n    println(vars.get(&f\"c\").Some{ it.len() }.else{ 0 })\n    println(vars.remove(&f\"c\") is Some(_))\n    println(vars.remove(&f\"b\") is Some(_))\n    println(vars.isEmpty())",
+        "true\none\ntrue\n2\n3\n5\ntrue\ntrue\ntrue\n",
+    );
+}
+
+#[test]
+fn a_value_of_a_map_is_changed_in_place() {
+    prints_main(
+        "mut counts := Map<str, int>.()\n    counts.insert(f\"a\", 1)\n    if counts.getMut(&f\"a\") is Some(count) {\n        *count += 41\n    }\n    println(counts.get(&f\"a\").Some{ *it }.else{ 0 })\n    println(counts.getMut(&f\"b\") is None)",
+        "42\ntrue\n",
+    );
+}
+
+#[test]
+fn a_map_is_looped_over_by_key_and_value() {
+    prints_main(
+        "mut ages := Map<str, int>.()\n    for key, value in &ages { println(\"none\") }\n    ages.insert(f\"ab\", 1)\n    ages.insert(f\"c\", 20)\n    mut letters := 0uint\n    mut total := 0\n    for name, age in &ages {\n        letters += name.len()\n        total += *age\n    }\n    println(letters)\n    println(total)\n    println(ages.len())",
+        "3\n21\n2\n",
+    );
+}

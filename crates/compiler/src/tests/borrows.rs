@@ -206,3 +206,17 @@ fn a_borrow_stored_in_a_loop_is_still_one_after_it() {
         );
     }
 }
+
+#[test]
+fn a_value_of_a_map_that_may_be_changed_borrows_the_map() {
+    conflicts(
+        "f() {\n    mut map := Map<int, int>.()\n    map.insert(1, 1)\n    held := map.getMut(&1)\n    map.insert(2, 2)\n    println(held is None)\n}",
+    );
+}
+
+#[test]
+fn a_map_that_is_looped_over_is_not_changed() {
+    conflicts(
+        "f() {\n    mut map := Map<int, int>.()\n    map.insert(1, 1)\n    for key, value in &map {\n        map.insert(*key + 1, *value)\n    }\n}",
+    );
+}

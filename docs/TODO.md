@@ -282,7 +282,7 @@ neither is `it` in its `else`.
   `AutoCopy` are `NotYetSupported`. A generic `T: Clone` that stands for one of them compiles and panics when it is copied.
   Closures are not tested.
 - [ ] **`Map`** is a `[dyn]` searched from the front, with `K: PartialEq`; it becomes a hash map with `K: Hash + Eq` (O49) once
-  `str` has them. Left of it: `remove`, `iter`, `keys`, `values`, `[k]`.
+  `str` has them. Left of it: `iter`, `keys`, `values`, `[k]`, and `for` over one other than by key and value.
 - [ ] **What is left of tuples** (GRAMMAR 5.7): named tuples (`(id: 1, name:)`, their type and patterns), `Hash` of a
   tuple, a compile-time `t[i]`, and a `(..)` pattern inside a variant's payload in a `:=` declaration.
 - [ ] **What is left of generic traits:** a call on a type does not choose between two impls of one trait by its argument
@@ -646,6 +646,11 @@ round was decided on 2026-12-30 as O181.
 - **The base cast of a `distinct` limited type:** `Level := distinct u8 limit 1..=5` casts to `u8 limit 1..=5` (2.10), which
   is not written as a cast target. Should `u8.(level)` work, or is a named alias needed (`u8.(Small.(level))`, as built)?
 
+- **`for` over a `Map`:** decided by the language's author on 2027-01-01 and built: over a `&Map` the two names of
+  `for a, b in x` are the key and the value, not the index and the element, so 5.5 should say so. Still open: what one
+  name binds (`for entry in &map`), and a loop over a `Map` by value or by `&mut`; none of these is built.
+- **`Map.getMut` and `remove`** (PRELUDE 4): `remove` is listed without a signature and `getMut` is not listed. Built as
+  tally calls them: `getMut(&mut this, key &K) ?&mut V` and `remove(&mut this, key &K) ?V`. Should PRELUDE list them so?
 - **The example of the arguments:** `args()` gives an iterator now (PRELUDE 8), so `args().iter().skip(1)` in the
   example of GRAMMAR 11 would be `args().skip(1)`.
 

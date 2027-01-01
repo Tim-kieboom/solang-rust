@@ -828,6 +828,8 @@ impl Compiler {
             range_inclusive: lang(Lang::RangeInclusive),
             iterator: lang(Lang::Iterator),
             enumerate: lang(Lang::Enumerate),
+            map: lang(Lang::Map),
+            map_iter: lang(Lang::MapIter),
             gather: lang(Lang::Gather),
             gather_each: lang(Lang::GatherEach),
             gather_counted: lang(Lang::GatherCounted),

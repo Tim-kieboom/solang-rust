@@ -5,6 +5,7 @@
 //! what is an `Iterator` itself is looped over, and `intoIter` gives it back.
 
 use ast::{ArrayKind, CrateId, Mutable, RangeKind};
+use hir::{LanguageItem, Resolution};
 use thir::{Argument, ExpressionKind, Type, TypeId};
 use utils::collections::array::Arr;
 use utils::span::Span;
@@ -93,7 +94,12 @@ where
         let [collection] = arguments else {
             return self.unchecked_call(arguments, span);
         };
-        let (value, variable) = self.expression(collection.value);
+        let collection = self.expression(collection.value);
+        self.iterator_of(collection)
+    }
+
+    /// What a `for` loop over `value` asks for its items.
+    fn iterator_of(&mut self, (value, variable): Typed) -> Typed {
         // deciding it now would make it `int`, before the body has said which integer it counts
         if self.undecided_range(variable).is_some() {
             return (value, variable);
@@ -145,12 +151,20 @@ where
         (value, variable)
     }
 
-    /// `Iterator.enumerate(iterator)`, which lowering makes of a `for` loop with an index.
+    /// `Iterator.enumerate(iterator)`, which lowering makes of a `for` loop with two names: the index and the
+    /// element. Over a `&Map` they are the key and the value.
     pub(super) fn enumerated(&mut self, arguments: &[hir::Argument], span: Span) -> Typed {
         let [iterator] = arguments else {
             return self.unchecked_call(arguments, span);
         };
-        let (value, variable) = self.expression(iterator.value);
+        let Some([collection]) = self.looped(iterator.value) else {
+            return self.unchecked_call(arguments, span);
+        };
+        let collection = self.expression(collection.value);
+        if let Some(items) = self.map_items(collection, span) {
+            return items;
+        }
+        let (value, variable) = self.iterator_of(collection);
         let Some(function) = self.checker.language.enumerate else {
             return self.not_yet("a loop over items with an index", span);
         };
@@ -159,6 +173,29 @@ where
             TypeId::ERROR => self.error_node(span),
             _ => self.standard_call(function, &[(value, variable)], span),
         }
+    }
+
+    /// What is looped over, where `iterator` is the `intoIter` call of a `for` loop.
+    fn looped(&self, iterator: hir::ExpressionId) -> Option<&'a [hir::Argument]> {
+        let source = self.source;
+        let hir::ExpressionKind::Call { callee, arguments } = &source.expression(iterator).kind
+        else {
+            return None;
+        };
+        let hir::ExpressionKind::Path(path) = &source.expression(*callee).kind else {
+            return None;
+        };
+        let into_iter = Resolution::Language(LanguageItem::IntoIteratorIntoIter);
+        (path.resolution == into_iter).then_some(arguments)
+    }
+
+    /// The keys with their values, when `collection` is a `&Map`.
+    fn map_items(&mut self, collection: Typed, span: Span) -> Option<Typed> {
+        let (map, function) = (self.checker.language.map?, self.checker.language.map_iter?);
+        let types = self.checker.thir.types();
+        let (mutable, inner) = self.inference.reference(collection.1, types)?;
+        let (def, _) = self.inference.named(inner, types)?;
+        (!mutable.is_mut() && def == map).then(|| self.standard_call(function, &[collection], span))
     }
 
     /// Whether `r#type` is a `[dyn]T`, or a reference to one.
