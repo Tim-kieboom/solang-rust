@@ -44,8 +44,13 @@ where
         };
         let reported = self.faults.len();
         let scope = vec![(def, names_of(&declaration.generics))];
-        let mut enumeration =
-            self.with_parameters(scope, |checker| checker.enumeration(declaration, item.span));
+        let tag = self.written_tag(&item.attributes, declaration.variants.len());
+        for variant in &*declaration.variants {
+            self.no_condition(&variant.attributes);
+        }
+        let mut enumeration = self.with_parameters(scope, |checker| {
+            checker.enumeration(declaration, tag, item.span)
+        });
         if def.krate() != self.thir.krate() && self.faults.len() > reported {
             self.faults.truncate(reported);
             enumeration = None;
@@ -54,7 +59,12 @@ where
         enumeration
     }
 
-    fn enumeration(&mut self, declaration: &hir::Enum, span: Span) -> Option<thir::Enum> {
+    fn enumeration(
+        &mut self,
+        declaration: &hir::Enum,
+        tag: Option<u64>,
+        span: Span,
+    ) -> Option<thir::Enum> {
         let generics = self.type_parameters(&declaration.generics, TypeDefaults::Refused, span)?;
         if self
             .parameter_bounds(&declaration.generics)
@@ -105,6 +115,7 @@ where
             generics,
             variants: Arr::from_vec(variants),
             values,
+            tag,
         })
     }
 

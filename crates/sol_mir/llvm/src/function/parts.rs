@@ -264,6 +264,7 @@ impl<'c> Writer<'_, 'c, '_> {
             1 => Ok(context.i8_type()),
             2 => Ok(context.i16_type()),
             4 => Ok(context.i32_type()),
+            8 => Ok(context.i64_type()),
             _ => Err(CodegenError::NotSupported("a tag of this size")),
         }
     }

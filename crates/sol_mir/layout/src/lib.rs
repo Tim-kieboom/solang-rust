@@ -128,7 +128,7 @@ impl<'a> Layouts<'a> {
         let layout = match self.shapes.shape_of(def, arguments) {
             Some(Shape::Struct(fields)) => self.aggregate(&fields),
             Some(Shape::Distinct(inner)) => self.of(inner),
-            Some(Shape::Enum(variants)) => self.enumeration(&variants),
+            Some(Shape::Enum(variants)) => self.enumeration(&variants, self.shapes.tag_of(def)),
             None => Err(LayoutError::Unsupported),
         };
         self.open.pop();
@@ -261,13 +261,17 @@ impl<'a> Layouts<'a> {
 
     /// The tag and then, for each variant, its fields, the smallest alignment first so that they fill the
     /// bytes after the tag. The variants share those bytes.
-    fn enumeration(&mut self, variants: &[Box<[TypeId]>]) -> Result<Layout, LayoutError> {
-        let tag: u64 = match variants.len() {
+    fn enumeration(
+        &mut self,
+        variants: &[Box<[TypeId]>],
+        written: Option<u64>,
+    ) -> Result<Layout, LayoutError> {
+        let tag = written.unwrap_or(match variants.len() {
             0 | 1 => 0,
             2..=0x100 => 1,
             0x101..=0x1_0000 => 2,
             _ => 4,
-        };
+        });
         let mut align = tag.max(1);
         let mut end = tag;
         let mut all = Vec::with_capacity(variants.len());

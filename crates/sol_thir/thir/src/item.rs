@@ -239,6 +239,8 @@ pub struct Enum {
     pub variants: Arr<Variant>,
     /// for an enum `as` text, `char` or `bool`
     pub values: Option<EnumValues>,
+    /// the bytes of the tag that `#[repr(..)]` asks for (GRAMMAR 5.31); the compiler chooses without one
+    pub tag: Option<u64>,
 }
 
 /// The table of constants next to an enum: the `as` type, and a value for each variant in order.

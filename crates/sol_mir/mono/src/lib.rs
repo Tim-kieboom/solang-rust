@@ -61,6 +61,8 @@ pub struct Program {
     types: TypeTable,
     bodies: BTreeMap<FunctionRef, Body>,
     shapes: BTreeMap<(DefId, Box<[TypeId]>), Shape>,
+    /// the bytes of the tag of each enum that says so
+    tags: BTreeMap<DefId, u64>,
     /// every `extern "C"` declaration, also one that nothing calls
     foreign: BTreeMap<DefId, Foreign>,
     vtables: Vec<VTable>,
@@ -153,6 +155,10 @@ impl Program {
 }
 
 impl Shapes for Program {
+    fn tag_of(&self, def: DefId) -> Option<u64> {
+        self.tags.get(&def).copied()
+    }
+
     fn shape_of(&self, def: DefId, arguments: &[TypeId]) -> Option<Shape> {
         self.shapes.get(&(def, arguments.into())).cloned()
     }
@@ -263,6 +269,7 @@ pub fn monomorphize(
             types,
             bodies: BTreeMap::new(),
             shapes: BTreeMap::new(),
+            tags: BTreeMap::new(),
             foreign: BTreeMap::new(),
             vtables: Vec::new(),
             virtual_calls: HashSet::new(),
@@ -923,21 +930,26 @@ impl<'a> Builder<'a> {
                         .collect(),
                 )
             }
-            Some(Item::Enum(enumeration)) => Shape::Enum(
-                enumeration
-                    .variants
-                    .iter()
-                    .map(|variant| {
-                        variant
-                            .fields
-                            .iter()
-                            .map(|field| {
-                                self.translate(table, field.r#type, &arguments, Some(index))
-                            })
-                            .collect()
-                    })
-                    .collect(),
-            ),
+            Some(Item::Enum(enumeration)) => {
+                if let Some(tag) = enumeration.tag {
+                    self.program.tags.insert(def, tag);
+                }
+                Shape::Enum(
+                    enumeration
+                        .variants
+                        .iter()
+                        .map(|variant| {
+                            variant
+                                .fields
+                                .iter()
+                                .map(|field| {
+                                    self.translate(table, field.r#type, &arguments, Some(index))
+                                })
+                                .collect()
+                        })
+                        .collect(),
+                )
+            }
             Some(Item::Alias(alias)) => {
                 Shape::Distinct(self.translate(table, alias.r#type, &arguments, Some(index)))
             }

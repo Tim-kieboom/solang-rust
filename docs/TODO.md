@@ -87,6 +87,10 @@ what first needs it. Checked against the compiler on 2027-01-01.
 ### Decided, not built yet
 - [ ] O186 (PRELUDE, `std.path`): `Path` is owned and `&Path` borrows it, as `str` and `&str`; `PathBuf` is gone, and
   `PathBuilder` builds one (`PathBuilder.()`, `push(part)`, `.build()`, `Path.(builder)`), as `StringBuilder` does.
+- [ ] What is left of `#[if(..)]` and `#[repr(..)]`: `test` is the only condition; it is read on items, methods and
+  imports and refused on fields and variants, but **still silently ignored** on statements, parameters, match arms,
+  arguments and items inside a body. `repr` is `"u8"` to `"u64"` on an enum only; `"C"`, `align` and `packed` are
+  `NotYetSupported`.
 - [ ] What is left of O185 (GRAMMAR 5.24): `CStr` owned and `&CStr` as one pointer, and the literal `c".."` as a
   `&'static CStr`, which does not parse yet. `DenseMap`, `SortedMap` and `SortedSet` are not built under any name.
 - [ ] O181 (GRAMMAR 2.3, 5.26): built, but a `[]T` does not reach the methods of `[..]T` yet.
@@ -421,6 +425,9 @@ rewrite (pipeline plan, "Backends, the toolchain and the bootstrap").
 
 Add them here as they come up; each one leaves as an O-decision in GRAMMAR.md (and moves to TODO-DONE.md). The last
 round was decided on 2026-12-30 as O181.
+
+- **A `repr` too small for the variants** (5.31): `#[repr("u8")]` on an enum of 257 variants has no fault name. It is
+  `NotYetSupported` so far.
 
 - **The signatures of `Fs`** (PRELUDE 8, 11): only the names are listed. Built as tally calls them:
   `readToStr(&this, path &str)` and `write(&this, path str, text str)`, so a path is borrowed by one and taken by the

@@ -4,6 +4,11 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### `#[if(test)]` and `#[repr("u16")]` are no longer passed over
+- 2027-01-01 `#[if(test)]` on an item, a method or an import, and `#![if(test)]` on a file, leave it out of a build that
+  is not for tests; any other condition is `NotYetSupported`. `#[repr("u8")]` to `#[repr("u64")]` give the tag of an enum
+  that size, in the interpreter and the backend; another `repr` is `NotYetSupported`. This commit.
+
 ### `displayStr` and `readToStr`
 - 2027-01-01 O185, what was built under the old names: `Display.toString` is `displayStr` and `Fs.readToString` is
   `readToStr`, in `std`, the tests and the samples. This commit.

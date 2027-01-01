@@ -53,6 +53,10 @@ define_tagged_enum! {
         #[error("a library has no `pub main`: a binary has its `main` in `src/main.sol`")]
         MainInLibrary,
 
+        /// What the driver reads of a source and does not build yet.
+        #[error("{0} is not supported yet")]
+        NotYetSupported(Box<str>),
+
         /// The compiler's own bookkeeping failed, for example an id that names no crate. Not a fault of the
         /// source text.
         #[error("internal error: {0}")]

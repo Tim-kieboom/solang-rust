@@ -20,11 +20,21 @@ pub enum Shape {
 pub trait Shapes {
     /// The shape of `def` with `arguments`; `None` when it is not known.
     fn shape_of(&self, def: DefId, arguments: &[TypeId]) -> Option<Shape>;
+
+    /// The bytes of the tag of the enum `def`, when its `#[repr(..)]` says.
+    fn tag_of(&self, def: DefId) -> Option<u64>;
 }
 
 /// A crate knows the shapes of its types without arguments: one with arguments gets its shape when it is
 /// monomorphized.
 impl Shapes for Thir {
+    fn tag_of(&self, def: DefId) -> Option<u64> {
+        match self.shape(def)? {
+            Item::Enum(enumeration) => enumeration.tag,
+            _ => None,
+        }
+    }
+
     fn shape_of(&self, def: DefId, arguments: &[TypeId]) -> Option<Shape> {
         if !arguments.is_empty() {
             // only a program that is monomorphized knows what an instance holds, unless that is the same in

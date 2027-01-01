@@ -2,6 +2,7 @@ import (
     std.env
     std.fs.Fs
     std.cmp.Hasher
+    std.mem.sizeOf
 )
 
 applyTwice<F: Fn(int) int>(step F, value int) int => step(step(value))
@@ -42,8 +43,23 @@ const total(numbers [&]int) int {
 
 const TWICE_TOTAL := total(&[1, 2, 3])
 
+// the tag of an enum has the size that is written
+#[repr("u16")]
+enum Wide(Left, Right)
+
+// built for tests only: a normal build does not have it
+#[if(test)]
+twiceTotalOf(numbers [&]int) int => total(numbers)
+
+#[if(test)]
+#[test]
+countsTwice() {
+    assertEq(twiceTotalOf(&[1, 2, 3]), TWICE_TOTAL)
+}
+
 // `main` is handed the `System`, whose `fs` reaches the real files
 pub main(sys System) {
+    println(f"a wide tag takes {sizeOf<Wide>()} bytes")
     mut seen := Map<(int, str), uint>.()
     seen.insert((1, "one".copy), 1)
     mut hasher := Hasher.()

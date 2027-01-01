@@ -7,6 +7,7 @@
 //! folder under them is a package, and every `.sol` or `.gol` file in a folder belongs to that package. `src/` is the
 //! root package and needs a `main` or a `lib` file.
 
+mod conditional;
 mod const_eval;
 mod counts;
 mod discover;

@@ -17,6 +17,7 @@ mod limited;
 mod members;
 mod objects;
 mod operators;
+mod representation;
 mod shapes;
 mod traits;
 mod types;

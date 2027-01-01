@@ -14,6 +14,7 @@ use utils::{
 
 use crate::{
     CompileFault, DriverFault, DriverFaultKind, FileSystem,
+    conditional::leave_out,
     discover::{Mode, discover},
 };
 
@@ -112,7 +113,13 @@ pub(crate) fn parse_crate_with(
             context,
             factory,
         ) {
-            Ok(outcome) => {
+            Ok(mut outcome) => {
+                match context.get_crate_mut(crate_id) {
+                    Ok(krate) => leave_out(&mut outcome.file, krate, mode, faults),
+                    Err(error) => {
+                        parsed.report(faults, DriverFaultKind::Internal(error.to_string().into()))
+                    }
+                }
                 faults.extend(outcome.faults.into_iter().map(CompileFault::from));
                 parsed.files.push(ParsedFile {
                     id,

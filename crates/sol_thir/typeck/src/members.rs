@@ -111,6 +111,10 @@ where
             return None;
         };
         let reported = self.faults.len();
+        self.no_representation(&item.attributes);
+        for field in &*declaration.fields {
+            self.no_condition(&field.attributes);
+        }
         let scope = vec![(def, names_of(&declaration.generics))];
         let mut structure =
             self.with_parameters(scope, |checker| checker.structure(declaration, item.span));
