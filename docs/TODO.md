@@ -71,12 +71,13 @@ what first needs it. Checked against the compiler on 2027-01-01.
 - [ ] **Closures:** a `Fn` bound on a struct or an enum is not held to.
 - [ ] **A function as a value:** a built-in, `unsafe` or foreign function, one used in a template, and `int.` or `str.` of
   text are `NotYetSupported`.
-- [ ] **`for .. in`:** `IntoIterator`, so that a `Map`, a `Set` or a type of one's own is looped over without being an `Iterator`
-  (needs `impl Trait` as a return type); a `[]T`, and a `[N]T` by value; a `limit` on a loop over items; ranges without both
+- [ ] **`for .. in`:** a `T` with an `IntoIterator` bound, whose iterator nothing picks yet; `Map` and `SortedMap` (see
+  the design questions); a `[]T`, and a `[N]T` by value; a `limit` on a loop over items; ranges without both
   ends, and of `char`. `ArrayItemsMut` must not be `Clone`: two of them would give the same `&mut` out.
 - [ ] **Generators:** the array cast a type declares itself (`This.[array T]`), which needs `impl IntoIterator<T>`;
   `collect` into such a type.
-- [ ] **`impl Trait` as a return type:** not yet on a method of a trait or of an impl of one (so not `intoIter`), not
+- [ ] **`impl Trait` as a return type:** a method of a trait may declare it and an impl names its type, but it is not
+  called through the trait, and an impl does not write `impl` itself; not
   with type arguments on the trait (`impl Into<Path>`), and a function whose only result is its own call is
   `NotYetSupported`. What such a result borrows is not read from the signature, so it is taken to borrow every argument.
 - [ ] The counter loops of `std` (`for index < length`) could be `for .. in` a range; agents copy them.
@@ -462,7 +463,8 @@ round was decided on 2026-12-30 as O181.
 
 - **`for` over a `Map`:** decided by the language's author on 2027-01-01 and built: over a `&Map` the two names of
   `for a, b in x` are the key and the value, not the index and the element, so 5.5 should say so. Still open: what one
-  name binds (`for entry in &map`), and a loop over a `Map` by value or by `&mut`; none of these is built.
+  name binds (`for entry in &map`), and a loop over a `Map` by value or by `&mut`; none of these is built. The same holds
+  for `SortedMap`, and whether its two names are key and value too.
 - **`Hash` and `Hasher`** (5.14): GRAMMAR only says "as Rust". Decided by the language's author on 2027-01-01 and built:
   `hash(&this, hasher &mut Hasher)`, with `Hasher` a struct of `std.cmp` (`write(u64)`, `finish() u64`). PRELUDE should
   list it; should it be in the prelude, so that a written impl needs no import? `type HashNumber := u64` in `cmp.sol`

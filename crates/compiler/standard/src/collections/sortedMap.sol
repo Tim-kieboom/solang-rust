@@ -343,6 +343,36 @@ pub struct SortedItems<K, V>&(nodes [&]Node<K, V>, path [dyn](uint, uint))::{
     }
 }
 
+SortedMap<K, V>::{
+    /// The keys from the least on, which the map is taken apart for.
+    pub(crate) intoKeys(this) Remaining<K> {
+        mut map := this
+        mut keys := [dyn]K.()
+        if map.length > 0 {
+            keys = map.moveKeys(map.root, keys)
+        }
+        keys.intoIter()
+    }
+
+    moveKeys(&mut this, node uint, into [dyn]K) [dyn]K {
+        mut keys := into
+        mut child := 0uint
+        leaf := this.nodes[node].isLeaf()
+        for this.nodes[node].entries.len() > 0 {
+            if !leaf {
+                keys = this.moveKeys(this.nodes[node].children[child], keys)
+                child += 1
+            }
+            entry := this.nodes[node].entries.removeFirst()
+            keys.push(entry.key)
+        }
+        if !leaf {
+            keys = this.moveKeys(this.nodes[node].children[child], keys)
+        }
+        keys
+    }
+}
+
 SortedItems<K, V>::impl Iterator {
     type Item := (&'This K, &'This V)
 

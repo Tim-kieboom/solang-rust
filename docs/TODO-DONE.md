@@ -4,6 +4,10 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### `for .. in` over `IntoIterator`
+- 2027-01-01 A value with an impl of `IntoIterator` is looped over, which takes it; `Set` and `SortedSet` have one, and
+  behind a `&` are looped over as their `iter()`. This commit.
+
 ### `impl Bound` as a return type
 - 2027-01-01 The body decides one type, which has the bounds (`BoundNotMet`, also a closure that cannot be called as
   often as `impl Fn` says); a caller has only the bounds, and monomorphization puts the type in. This commit.

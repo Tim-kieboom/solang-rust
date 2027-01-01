@@ -78,13 +78,48 @@ where
         })
     }
 
-    /// Whether `function` says itself what it returns, and no trait does.
-    pub(crate) fn returns_own_type(&self, function: DefId) -> bool {
-        match self.container(function) {
-            None => true,
-            Some(Container::Implementation(_, implementation)) => implementation.traits.is_empty(),
-            Some(Container::Trait(_)) => false,
-        }
+    /// Whether `function` is a method of an impl of a trait.
+    pub(crate) fn implements_trait(&self, function: DefId) -> bool {
+        matches!(
+            self.container(function),
+            Some(Container::Implementation(_, implementation)) if !implementation.traits.is_empty()
+        )
+    }
+
+    /// Whether `r#type` is the `impl` result of a method of a trait, which no body decides.
+    pub(crate) fn is_left_to_impls(&self, r#type: TypeId) -> bool {
+        matches!(
+            self.thir.types().get(r#type),
+            Type::Opaque { function, .. }
+                if matches!(self.container(*function), Some(Container::Trait(_)))
+        )
+    }
+
+    /// Whether `found` has what the `impl` result `declared` of a method of a trait promises.
+    pub(crate) fn fills(&mut self, declared: TypeId, found: TypeId) -> bool {
+        let Type::Opaque {
+            function,
+            associated,
+            ..
+        } = self.thir.types().get(declared)
+        else {
+            return false;
+        };
+        let (function, associated) = (*function, associated.clone());
+        let Some(asked) = self.opaques.get(&function).cloned() else {
+            return false;
+        };
+        asked
+            .traits
+            .iter()
+            .all(|&r#trait| self.satisfies(found, r#trait))
+            && associated.iter().all(|&(associated, wanted)| {
+                let given = self.thir.intern(Type::Associated {
+                    base: found,
+                    associated,
+                });
+                self.normalize(given) == wanted
+            })
     }
 
     /// The associated type `name` of `r#trait` or of a supertrait of it.

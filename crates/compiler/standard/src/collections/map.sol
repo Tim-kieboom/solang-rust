@@ -31,6 +31,17 @@ pub struct Map<K, V>(entries [dyn]Entry<K, V>, slots [dyn]uint)::{
     }
 }
 
+Map<K, V>::{
+    /// The keys, which the map is taken apart for.
+    pub(crate) intoKeys(this) Remaining<K> {
+        mut keys := [dyn]K.()
+        for entry in this.entries {
+            keys.push(entry.key)
+        }
+        keys.intoIter()
+    }
+}
+
 Map<K, V>::where K: Hash + Eq {
     /// Keeps `value` for `key`, and gives the value that was kept for it before. The key that is there stays.
     pub insert(&mut this, key K, value V) ?V {

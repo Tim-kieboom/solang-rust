@@ -75,6 +75,7 @@ lang! {
     RangeInclusive = "rangeInclusive",
     RangeFull = "rangeFull",
     Iterator = "iterator",
+    IntoIterator = "into_iterator",
     SliceIndex = "sliceIndex",
     SliceIndexMut = "sliceIndexMut",
     SliceRange = "sliceRange",

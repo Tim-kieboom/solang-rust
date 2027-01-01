@@ -1225,12 +1225,21 @@ where
         arguments.push(receiver);
         arguments.extend_from_slice(of_trait);
 
+        // what the trait leaves to the impl is one type there, with the bounds
+        let mut found_result = Some(written.return_type);
+        let mut expected_result = Some(declared.return_type);
+        if self.is_left_to_impls(declared.return_type) {
+            let declared = self.substitute(declared.return_type, &arguments);
+            if self.fills(declared, written.return_type) {
+                (expected_result, found_result) = (None, None);
+            }
+        }
         let expected: Vec<_> = declared
             .this
             .iter()
             .map(|this| this.r#type)
             .chain(declared.parameters.iter().map(|parameter| parameter.r#type))
-            .chain([declared.return_type])
+            .chain(expected_result)
             .map(|r#type| self.substitute(r#type, &arguments))
             .collect();
         let found: Vec<_> = written
@@ -1238,7 +1247,7 @@ where
             .iter()
             .map(|this| this.r#type)
             .chain(written.parameters.iter().map(|parameter| parameter.r#type))
-            .chain([written.return_type])
+            .chain(found_result)
             .collect();
         // an `unsafe` method called through a safe one would need no block
         if declared.safety != written.safety

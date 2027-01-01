@@ -81,6 +81,8 @@ pub trait Iterator {
     
 }
 
+/// What a `for` loop goes through: `intoIter` takes the value and gives the iterator of its items.
+#[lang(into_iterator)]
 pub trait IntoIterator<T> {
     intoIter(this) impl Iterator<Item = T> where This: Sized
 }

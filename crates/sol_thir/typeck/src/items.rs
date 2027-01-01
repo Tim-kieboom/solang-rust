@@ -610,7 +610,7 @@ where
         }
     }
 
-    fn is_standard(&self, krate: ast::CrateId) -> bool {
+    pub(crate) fn is_standard(&self, krate: ast::CrateId) -> bool {
         self.program
             .crates
             .get(krate)
@@ -690,8 +690,8 @@ where
                 receiver
             }
             _ => match &function.return_type.kind {
-                // not for a method of a trait or of an impl of one, whose result the trait says
-                hir::TypeKind::Opaque(bounds) if self.returns_own_type(def) => {
+                // not for a method of an impl of a trait, whose result the trait says
+                hir::TypeKind::Opaque(bounds) if !self.implements_trait(def) => {
                     let count = before + written + unnamed.len();
                     let span = function.return_type.span;
                     self.opaque_return(def, bounds, receiver, count, span)

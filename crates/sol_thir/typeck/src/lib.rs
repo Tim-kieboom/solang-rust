@@ -95,6 +95,8 @@ pub struct LanguageItems {
     pub slice: Option<SliceItems>,
     /// `Iterator`, whose `next` a `for` loop calls
     pub iterator: Option<DefId>,
+    /// what a `for` loop asks for the iterator of
+    pub into_iterator: Option<DefId>,
     /// what `Iterator.enumerate` calls, which a `for` loop with an index loops over
     pub enumerate: Option<DefId>,
     /// `Map` of `std`, and what a `for` loop over a `&Map` with two names loops over

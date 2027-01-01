@@ -44,6 +44,11 @@ SortedSet<T>::impl PartialEq where T: Ord {
 
 SortedSet<T>::impl Eq where T: Ord {}
 
+/// `for value in set` takes the set apart; `for value in &set` reads it.
+SortedSet<T>::impl IntoIterator<T> {
+    intoIter(this) Remaining<T> => this.map.intoKeys()
+}
+
 SortedSet<T>::impl Debug where T: Debug {
     debug(&this, f &mut Formatter&) FmtRes {
         f.write("SortedSet(")?

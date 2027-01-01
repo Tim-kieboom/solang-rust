@@ -1,8 +1,8 @@
 //! Ranges, and the two calls that lowering makes of a `for` loop over items: `IntoIterator.intoIter(x)`
 //! and `Iterator.next(&mut iterator)` (GRAMMAR 5.5, 5.9).
 //!
-//! `IntoIterator` has a type argument and returns an `impl Iterator`, which typeck does not have yet, so only
-//! what is an `Iterator` itself is looped over, and `intoIter` gives it back.
+//! What is an `Iterator` is looped over itself, and anything else by the `intoIter` of its impl of
+//! `IntoIterator`. A `T` that only has the bound is not looped over yet: the trait returns an `impl`.
 
 use ast::{ArrayKind, CrateId, Mutable, RangeKind};
 use hir::{LanguageItem, Resolution};
@@ -161,12 +161,59 @@ where
             return self.not_yet("a loop over items", at);
         };
         if !self.checker.satisfies(iterator, r#trait) {
+            if let Some(items) = self.items_of(value, variable, r#type, at) {
+                return items;
+            }
             let name = self.checker.name_of(r#trait);
             let r#type = self.type_name(r#type).into();
             self.fault(TypeFaultKind::BoundNotMet { name, r#type }, at);
             return self.error_node(at);
         }
         (value, variable)
+    }
+
+    /// The iterator that a value that is none itself gives: that of `intoIter`, which takes it. What is
+    /// behind a `&` has no impl of its own, so a collection of `std` gives what its `iter` does, as an array.
+    fn items_of(
+        &mut self,
+        value: thir::ExpressionId,
+        variable: Variable,
+        r#type: TypeId,
+        span: Span,
+    ) -> Option<Typed> {
+        let into_iterator = self.checker.language.into_iterator?;
+        let (receiver, base, method) = match self.borrowed_as(variable) {
+            Some(mutable) => {
+                let (receiver, base) = self.dereferenced(value, variable);
+                let Type::Named { def, .. } = *self.checker.thir.types().get(base) else {
+                    return None;
+                };
+                if mutable.is_mut()
+                    || !self.checker.is_standard(def.krate())
+                    || !self.checker.satisfies(base, into_iterator)
+                {
+                    return None;
+                }
+                let method = self.checker.method(base, "iter").flatten()?;
+                (receiver, base, method)
+            }
+            None => {
+                let method = self
+                    .checker
+                    .impl_method(r#type, into_iterator, "intoIter")?;
+                (value, r#type, method)
+            }
+        };
+        let items = self.call_method(method, (receiver, base), &[], (&[], Some(&[])), span);
+        let found = self.inference.decide(items.1, &mut self.checker.thir);
+        let r#trait = self.checker.language.iterator?;
+        if found != TypeId::ERROR && !self.checker.satisfies(found, r#trait) {
+            let name = self.checker.name_of(r#trait);
+            let r#type = self.type_name(found).into();
+            self.fault(TypeFaultKind::BoundNotMet { name, r#type }, span);
+            return Some(self.error_node(span));
+        }
+        Some(items)
     }
 
     /// `Iterator.enumerate(iterator)`, which lowering makes of a `for` loop with two names: the index and the

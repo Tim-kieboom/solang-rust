@@ -136,6 +136,13 @@ pub main(sys System) {
     println(f"remembered {lentNames.borrow().len()} names")
     triple := scaledBy(3)
     println(f"tripled {triple(14)}")
+    mut primes := SortedSet<int>.()
+    primes.insert(5)
+    primes.insert(2)
+    primes.insert(3)
+    mut product := 1
+    for prime in primes { product *= prime }
+    println(f"product of the primes {product}")
     
     print("[")
     for i in 0u8..=10 {

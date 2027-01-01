@@ -651,6 +651,10 @@ where
             self.unsupported("calling an associated function on a value", span);
             return self.unchecked_call(arguments, span);
         };
+        if self.checker.is_left_to_impls(signature.return_type) {
+            self.unsupported("a method of a trait that returns `impl`", span);
+            return self.unchecked_call(arguments, span);
+        }
         let parameters = self.type_variables(signature.generics.len());
         if let Some(declared) = signature.receiver
             && !parameters.is_empty()

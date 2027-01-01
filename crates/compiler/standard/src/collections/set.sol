@@ -46,6 +46,11 @@ Set<T>::impl PartialEq where T: Hash + Eq {
 
 Set<T>::impl Eq where T: Hash + Eq {}
 
+/// `for value in set` takes the set apart; `for value in &set` reads it.
+Set<T>::impl IntoIterator<T> {
+    intoIter(this) Remaining<T> => this.map.intoKeys()
+}
+
 Set<T>::impl Debug where T: Debug {
     debug(&this, f &mut Formatter&) FmtRes {
         f.write("Set(")?

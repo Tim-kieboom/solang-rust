@@ -37,6 +37,7 @@ mod heap;
 mod implicit;
 mod indexing;
 mod integers;
+mod into_iter;
 mod memory;
 mod moves;
 mod opaque;
