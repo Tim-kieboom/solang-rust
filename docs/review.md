@@ -4,6 +4,82 @@ Earlier code reviews have been worked through by the implementation session. The
 - code review 1 (23 December, commit `5d77351`);
 - code review 2 (24 December, commit `a85b5f2`). How each of its findings was closed is in `docs/TODO-DONE.md` under "Code review 2". M4 was kept on purpose.
 
+## Review of `Map` and `SortedMap` (1 January)
+
+**Scope.** `crates/compiler/standard/src/collections/`: `map.sol` and `set.sol` as committed (`cfec423`); `sortedMap.sol`,
+`sortedSet.sol` and `crates/compiler/src/tests/sorted.rs`, still uncommitted work of the implementation session. The tests in
+`std_methods.rs`, `hash.rs` and `sorted.rs`, and the hasher of `std.cmp`.
+
+**Verdict.** Both are sound designs and no bug was found. What they lack is API, and for `Map` some cheap speed.
+
+| | correct | speed | API |
+|---|---|---|---|
+| `Map` | yes | good; hashes keys again and again | basic |
+| `Set` | yes | as `Map` | no set operations |
+| `SortedMap` | yes | good for small keys; two searches per change | none of the ordered operations |
+| `SortedSet` | yes | as `SortedMap` | as `SortedMap` |
+
+**What was checked.**
+- `Map` keeps its entries packed in `entries`, with `slots` pointing into them (0 is free, else the place plus one). It uses
+  linear probing in a power-of-two table at most 3/4 full, a swap with the last entry on removal, and a backward shift instead
+  of deleted-key markers.
+  - The steps of `remove` are right.
+  - The shift condition in `free` (`map.sol:132`) is right.
+  - The 3/4 limit leaves `slotOf` a free slot.
+  - The `Hasher` (FNV-1a, then a splitmix finish) mixes the low bits, which linear probing needs.
+- `SortedMap` is a textbook B-tree (minimum degree 6: 5 to 11 entries per node). It splits full nodes on the way down an
+  insert and fills small ones on the way down a remove, and keeps its nodes in one array, named by index, with a free list.
+  - `split` leaves 5 entries and 6 children on each side.
+  - The three cases of deletion are right, as are `turnRight`, `turnLeft`, `merge` and the collapse of the root in `remove`.
+  - A node is empty when the free list gives it out again.
+  - The iterator's stack walks the keys in order.
+  - The churn test (300 keys, three levels, inserts and removals interleaved) reaches every case of deletion.
+
+### Speed
+
+- **C1. `Map` stores no hash, so keys are hashed again and again.**
+  - `insert` hashes its key twice (`indexOf`, then `place`).
+  - `remove` hashes up to three keys, and `free` hashes again every key of the run it shifts.
+  - `grow` hashes every key.
+
+  That is cheap for `int` but not for `str`. A hash kept with each entry would spare all of it.
+- **C2. `slots` are `uint`;** `u32` would halve the table.
+- **C3. `SortedMap.insert` and `remove` walk the tree twice:** a `find`, then the change.
+- **C4. `placeIn` compares twice per step** (`<`, then `==` in `holds`), where one `cmp` would do. It counts for `str` keys.
+- **C5. `SortedMap`'s `PartialEq` calls `get` for each key,** which is O(n log n). Both are sorted, so walking the two
+  iterators side by side is O(n).
+- Smaller:
+  - `split` and `merge` move entries one at a time with `remove(DEGREE)` and `removeFirst`, quadratic in a node of at most 11;
+  - every `iter()` allocates its path stack.
+
+### API
+
+- **C6. `SortedMap` has none of the operations that are the reason for a sorted map:**
+  - `first` and `last`;
+  - `popFirst` and `popLast`;
+  - `range(a..b)`;
+  - the nearest key below or above one.
+
+  Without them it is a slower `Map` that iterates in order. tally's `partitionPoint` kind of use wants `range`.
+- **C7. `Map` lacks:**
+  - an entry API or `getOrInsert` (the counting loop);
+  - `retain`, `drain`, and an owning loop;
+  - `iterMut` and `valuesMut`;
+  - `withCapacity` and `reserve`;
+  - building one from an iterator.
+- **C8. `Set` and `SortedSet` have no** `union`, `intersection`, `difference` or `isSubset`.
+- **C9. `Debug` of `Map` prints its internals,** `Map(entries: [Entry(key: .., value: ..)])`, where `SortedMap` prints
+  `SortedMap(1: 10, 2: 20)` and `Set` prints `Set(a, b)`. The three should agree.
+
+### Other
+
+- **C10. The hash seed is fixed,** so chosen keys can all collide (hash flooding). Already planned as `SOL_HASH_SEED`
+  ("After v0").
+- **C11. No test checks the B-tree's own rules.** The churn test checks the order and the count, not that every node but
+  the root holds at least 5 entries and that all leaves are at one depth. A wrong `fill` could leave a tree that still
+  iterates right. A check of those rules after each step of the churn test, in the test or in a debug-only function of
+  `std`, would catch it.
+
 ## Code review 3 (30 December, `88aaf73..2e685b2`)
 
 **Scope.** This covers 239 commits from 24 to 30 December, about 51,000 lines added:
