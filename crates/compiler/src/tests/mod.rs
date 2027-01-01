@@ -50,6 +50,7 @@ mod representation;
 mod resolve;
 mod slices;
 mod snapshot;
+mod sorted;
 mod standard;
 mod std_methods;
 mod templates;

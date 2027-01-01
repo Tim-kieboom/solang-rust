@@ -92,7 +92,7 @@ what first needs it. Checked against the compiler on 2027-01-01.
   arguments and items inside a body. `repr` is `"u8"` to `"u64"` on an enum only; `"C"`, `align` and `packed` are
   `NotYetSupported`.
 - [ ] What is left of O185 (GRAMMAR 5.24): `CStr` owned and `&CStr` as one pointer, and the literal `c".."` as a
-  `&'static CStr`, which does not parse yet. `DenseMap`, `SortedMap` and `SortedSet` are not built under any name.
+  `&'static CStr`, which does not parse yet. `DenseMap` is not built.
 - [ ] O181 (GRAMMAR 2.3, 5.26): built, but a `[]T` does not reach the methods of `[..]T` yet.
 - [ ] O180 (GRAMMAR 2, 5.8, 5.18, 5.26, PRELUDE). Built: the layer of test files, a field and a method of one name
   (with calls of any expression, `(x.f)()`), defaulted type parameters of functions, the implied `where This: Sized`,

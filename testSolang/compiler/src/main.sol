@@ -115,6 +115,13 @@ pub main(sys System) {
     mut tags := Set<str>.()
     tags.insert("new".copy)
     println(f"added again: {tags.insert("new".copy)}, {tags.len()} tag, {tags:?}")
+    mut ranks := SortedMap<str, int>.()
+    ranks.insert("pear".copy, 3)
+    ranks.insert("apple".copy, 1)
+    ranks.insert("fig".copy, 2)
+    mut letters := SortedSet<char>.()
+    for letter in "banana".chars() { letters.insert(letter) }
+    println(f"in order: {ranks:?}, {letters:?}")
     
     print("[")
     for i in 0u8..=10 {

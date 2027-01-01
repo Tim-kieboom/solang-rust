@@ -1,6 +1,7 @@
 // std.str (docs/PRELUDE.md 8): text. A stub: the text helpers come when a mock needs them.
 
 import crate.iter.{Len, Iterator}
+import crate.cmp.{Ordering, PartialOrd, Ord}
 import crate.ptr.Ptr
 
 /// Owned UTF-8 text (GRAMMAR 3.3).
@@ -11,6 +12,11 @@ str::{
     
     // `str` is `distinct`, so it has no builtin `len()` of its own (GRAMMAR 2.4)
     impl const Len len(&this) uint => [..]u8.(this).len()
+
+    /// By the bytes, which for UTF-8 is also by the chars; a text comes after what it starts with.
+    impl PartialOrd partialCmp(&this, other &str) ?Ordering => Some(compareBytes(this, other))
+
+    impl Ord {}
 
     /// The text of `bytes`, or `None` when they are not UTF-8.
     pub(crate) fromUtf8(bytes [dyn]u8) ?str {
@@ -135,6 +141,27 @@ pub copyStr(text &str) str {
     mut built := StringBuilder.()
     built.pushStr(text)
     str.(built)
+}
+
+compareBytes(left &str, right &str) Ordering {
+    leftBytes := <&[..]u8>.(left)
+    rightBytes := <&[..]u8>.(right)
+    shorter := if leftBytes.len() < rightBytes.len() { leftBytes.len() } else { rightBytes.len() }
+    for index in 0..shorter {
+        if leftBytes[index] < rightBytes[index] {
+            return .Less
+        }
+        if leftBytes[index] > rightBytes[index] {
+            return .Greater
+        }
+    }
+    if leftBytes.len() < rightBytes.len() {
+        .Less
+    } else if leftBytes.len() == rightBytes.len() {
+        .Equal
+    } else {
+        .Greater
+    }
 }
 
 /// Whether the bytes of `part` are those of `text` from `at`, which has room for them.

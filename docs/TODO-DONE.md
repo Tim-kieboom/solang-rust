@@ -4,6 +4,10 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### `SortedMap` and `SortedSet`
+- 2027-01-01 Both are B-trees in key order (PRELUDE 2), in the prelude, with the methods of `Map` and `Set`. `str` is
+  `PartialOrd` and `Ord`, by its bytes. This commit.
+
 ### `Set<T>`
 - 2027-01-01 `std.collections.Set`: `insert`, `remove`, `contains`, `len`, `isEmpty`, `iter`, `clear`, `==`, `.copy` and
   `Debug`, named as Rust names them (PRELUDE 4). `none` is `Clone`, as it is `AutoClone`. This commit.
