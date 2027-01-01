@@ -36,6 +36,8 @@ pub(crate) enum Shape {
     Associated(DefId),
     /// `dyn Trait`, which holds what its associated types are
     Dyn(DefId, Arr<DefId>),
+    /// `impl Bound` of a function, which holds this many type arguments, then what its associated types are
+    Opaque(DefId, usize, Arr<DefId>),
 }
 
 impl Shape {
@@ -58,6 +60,20 @@ impl Shape {
             Type::Tuple(items) => (Self::Tuple, items.iter().copied().collect()),
             Type::Array { kind, element } => (Self::Array(*kind), vec![*element]),
             Type::Associated { base, associated } => (Self::Associated(*associated), vec![*base]),
+            Type::Opaque {
+                function,
+                arguments,
+                associated,
+            } => {
+                let names = associated.iter().map(|(def, _)| *def).collect();
+                let types = arguments
+                    .iter()
+                    .copied()
+                    .chain(associated.iter().map(|(_, it)| *it))
+                    .collect();
+                let shape = Self::Opaque(*function, arguments.len(), Arr::from_vec(names));
+                (shape, types)
+            }
             Type::Dyn {
                 r#trait,
                 associated,
@@ -91,6 +107,15 @@ impl Shape {
                 length: only(),
                 element: parts.get(1).copied().unwrap_or(TypeId::ERROR),
             },
+            Self::Opaque(function, count, associated) => {
+                let mut arguments = parts;
+                let given = arguments.split_off((*count).min(arguments.len()));
+                Type::Opaque {
+                    function: *function,
+                    arguments: Arr::from_vec(arguments),
+                    associated: Arr::from_vec(associated.iter().copied().zip(given).collect()),
+                }
+            }
             Self::Dyn(r#trait, associated) => Type::Dyn {
                 r#trait: *r#trait,
                 associated: Arr::from_vec(associated.iter().copied().zip(parts).collect()),

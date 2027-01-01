@@ -4,6 +4,10 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### `impl Bound` as a return type
+- 2027-01-01 The body decides one type, which has the bounds (`BoundNotMet`, also a closure that cannot be called as
+  often as `impl Fn` says); a caller has only the bounds, and monomorphization puts the type in. This commit.
+
 ### Closures that store into a capture
 - 2027-01-01 Where a closure is made, what its body puts into one capture borrows what the others do, and a direct
   call adds what its arguments borrow. This commit.

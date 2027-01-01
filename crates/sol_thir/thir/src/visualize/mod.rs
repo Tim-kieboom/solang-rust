@@ -292,6 +292,23 @@ pub fn write_type(writer: &mut Writer, types: &TypeTable, crates: &Crates, id: T
                 None => writer.write("<missing definition>"),
             }
         }
+        Type::Opaque {
+            function,
+            associated,
+            ..
+        } => {
+            writer.write("impl ");
+            write_name(writer, crates, *function);
+            for (index, (associated, r#type)) in associated.iter().enumerate() {
+                writer.write(if index == 0 { "<" } else { ", " });
+                write_name(writer, crates, *associated);
+                writer.write(" = ");
+                write_type(writer, types, crates, *r#type);
+            }
+            if !associated.is_empty() {
+                writer.write(">");
+            }
+        }
         Type::Dyn {
             r#trait,
             associated,

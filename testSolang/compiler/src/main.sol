@@ -134,6 +134,8 @@ pub main(sys System) {
     remember("sol".copy)
     remember("gol".copy)
     println(f"remembered {lentNames.borrow().len()} names")
+    triple := scaledBy(3)
+    println(f"tripled {triple(14)}")
     
     print("[")
     for i in 0u8..=10 {
@@ -277,3 +279,6 @@ Tally::twice(&mut this) {
 
 // `3` takes the type of the `uint` beside it through the default `R = L`
 pairSize<L, R = L>(left L, right R) uint => sizeOf<R>()
+
+/// A closure is returned as what it can be called with.
+scaledBy(factor int) impl Fn(int) int => move Fn{x => x * factor}

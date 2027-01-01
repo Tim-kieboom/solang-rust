@@ -619,6 +619,7 @@ where
 
     pub(crate) fn signature(
         &mut self,
+        def: DefId,
         function: &hir::Function,
         span: Span,
         member: Option<Member>,
@@ -688,7 +689,15 @@ where
                 }
                 receiver
             }
-            _ => self.lower_type(&function.return_type, receiver),
+            _ => match &function.return_type.kind {
+                // not for a method of a trait or of an impl of one, whose result the trait says
+                hir::TypeKind::Opaque(bounds) if self.returns_own_type(def) => {
+                    let count = before + written + unnamed.len();
+                    let span = function.return_type.span;
+                    self.opaque_return(def, bounds, receiver, count, span)
+                }
+                _ => self.lower_type(&function.return_type, receiver),
+            },
         };
         if function.foreign.is_some() {
             for (written, parameter) in function.parameters.iter().zip(&parameters) {
@@ -806,7 +815,7 @@ where
     }
 
     /// Whether `bound` is one that can be asked: a trait without arguments, or a `Fn(..)`.
-    fn is_bound(&self, bound: &hir::Type) -> bool {
+    pub(crate) fn is_bound(&self, bound: &hir::Type) -> bool {
         matches!(bound.kind, hir::TypeKind::Function { .. }) || self.trait_of(bound).is_some()
     }
 

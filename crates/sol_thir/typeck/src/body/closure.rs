@@ -603,6 +603,23 @@ where
                 let inner = *inner;
                 self.callable(inner)
             }
+            Type::Opaque {
+                function,
+                arguments,
+                ..
+            } => {
+                let arguments = arguments.clone();
+                let mut callable = self.checker.opaques.get(function)?.callable.clone()?;
+                callable.parameters = Arr::from_vec(
+                    callable
+                        .parameters
+                        .iter()
+                        .map(|&it| self.checker.substitute(it, &arguments))
+                        .collect(),
+                );
+                callable.result = self.checker.substitute(callable.result, &arguments);
+                Some(callable)
+            }
             Type::Named { def, .. } => match self.checker.thir.item(*def)? {
                 thir::Item::Closure(closure) => Some(Callable {
                     kind: closure.kind,
@@ -645,28 +662,85 @@ where
             if found == TypeId::ERROR {
                 continue;
             }
-            let fits = self.callable(found).is_some_and(|found| {
-                found.kind <= wanted.kind
-                    && found.parameters.len() == wanted.parameters.len()
-                    && found
-                        .parameters
-                        .iter()
-                        .chain([&found.result])
-                        .zip(wanted.parameters.iter().chain([&wanted.result]))
-                        .all(|(found, wanted)| {
-                            let found = self.inference.known(*found);
-                            let wanted = self.instantiate(*wanted, types);
-                            self.inference
-                                .unify(found, wanted, self.checker.thir.types())
-                                .is_ok()
-                        })
-            });
+            let fits = self.fits(found, &wanted, types);
             if !fits {
                 let name = "Fn".into();
                 let r#type = self.type_name(found).into();
                 let span = self.body.expression(argument.value).span;
                 self.fault(TypeFaultKind::BoundNotMet { name, r#type }, span);
             }
+        }
+    }
+
+    /// Whether a value of `found` can be called as `wanted` asks, whose types count into `types`.
+    fn fits(&mut self, found: TypeId, wanted: &Callable, types: &[Variable]) -> bool {
+        self.callable(found).is_some_and(|found| {
+            found.kind <= wanted.kind
+                && found.parameters.len() == wanted.parameters.len()
+                && found
+                    .parameters
+                    .iter()
+                    .chain([&found.result])
+                    .zip(wanted.parameters.iter().chain([&wanted.result]))
+                    .all(|(found, wanted)| {
+                        let found = self.inference.known(*found);
+                        let wanted = self.instantiate(*wanted, types);
+                        self.inference
+                            .unify(found, wanted, self.checker.thir.types())
+                            .is_ok()
+                    })
+        })
+    }
+
+    /// Notes that the `impl` result is made by `root`, so that a closure there takes its types from the bound.
+    pub(super) fn expect_result(&mut self, root: hir::ExpressionId) {
+        self.promised = self
+            .checker
+            .opaques
+            .get(&self.def)
+            .and_then(|it| it.callable.clone());
+        if self.promised.is_some() {
+            self.note_result(root);
+        }
+    }
+
+    /// Notes the expressions that `value` gets its value from.
+    pub(super) fn note_result(&mut self, value: hir::ExpressionId) {
+        self.results.insert(value);
+        match &self.source.expression(value).kind {
+            hir::ExpressionKind::Block(block) => {
+                if let Some(tail) = block.tail {
+                    self.note_result(tail);
+                }
+            }
+            hir::ExpressionKind::If {
+                then, otherwise, ..
+            } => {
+                let (then, otherwise) = (*then, *otherwise);
+                self.note_result(then);
+                if let Some(otherwise) = otherwise {
+                    self.note_result(otherwise);
+                }
+            }
+            _ => (),
+        }
+    }
+
+    /// Holds `hidden`, what stands behind the `impl` result, to the `Fn(..)` among its bounds.
+    pub(super) fn promised_callable(&mut self, hidden: TypeId, span: Span) {
+        let Some(wanted) = self
+            .checker
+            .opaques
+            .get(&self.def)
+            .and_then(|it| it.callable.clone())
+        else {
+            return;
+        };
+        // a parameter of the function is itself here
+        if hidden != TypeId::ERROR && !self.fits(hidden, &wanted, &[]) {
+            let name = "Fn".into();
+            let r#type = self.type_name(hidden).into();
+            self.fault(TypeFaultKind::BoundNotMet { name, r#type }, span);
         }
     }
 

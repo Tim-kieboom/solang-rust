@@ -76,7 +76,9 @@ what first needs it. Checked against the compiler on 2027-01-01.
   ends, and of `char`. `ArrayItemsMut` must not be `Clone`: two of them would give the same `&mut` out.
 - [ ] **Generators:** the array cast a type declares itself (`This.[array T]`), which needs `impl IntoIterator<T>`;
   `collect` into such a type.
-- [ ] **`impl Trait` as a return type**, and with it a returned closure.
+- [ ] **`impl Trait` as a return type:** not yet on a method of a trait or of an impl of one (so not `intoIter`), not
+  with type arguments on the trait (`impl Into<Path>`), and a function whose only result is its own call is
+  `NotYetSupported`. What such a result borrows is not read from the signature, so it is taken to borrow every argument.
 - [ ] The counter loops of `std` (`for index < length`) could be `for .. in` a range; agents copy them.
 
 ### Arrays and `std` methods

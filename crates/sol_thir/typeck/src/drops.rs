@@ -75,7 +75,7 @@ where
             return true;
         }
         let parts = match self.thir.types().get(r#type) {
-            Type::Parameter { .. } | Type::Associated { .. } => return true,
+            Type::Parameter { .. } | Type::Associated { .. } | Type::Opaque { .. } => return true,
             Type::Tuple(parts) => parts.iter().copied().collect(),
             Type::Array {
                 kind: ArrayKind::Unsized,

@@ -46,6 +46,13 @@ pub enum Type {
         /// as the trait declares it
         associated: DefId,
     },
+    /// `impl Bound` as the return type of `function`, with the function's type parameters: one type that only the
+    /// function knows. `associated` holds what the bounds say of the associated types.
+    Opaque {
+        function: DefId,
+        arguments: Arr<TypeId>,
+        associated: Arr<(DefId, TypeId)>,
+    },
     /// `dyn Trait`, a value of some type that implements the trait; only behind a pointer
     Dyn {
         r#trait: DefId,

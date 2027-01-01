@@ -104,7 +104,8 @@ impl<'a> Layouts<'a> {
             }
             Type::Dyn { .. } => Err(LayoutError::Unsized),
             // a parameter has no layout until it is replaced by an argument
-            Type::Parameter { .. }
+            Type::Opaque { .. }
+            | Type::Parameter { .. }
             | Type::Associated { .. }
             | Type::Counted { .. }
             | Type::Length(_)

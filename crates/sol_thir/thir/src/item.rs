@@ -313,6 +313,8 @@ pub struct Thir {
     defaults: BTreeMap<(DefId, usize), Body>,
     implementations: Vec<Implementation>,
     main_error: Option<TypeId>,
+    /// the type that each function with an `impl` result returns
+    hidden: BTreeMap<DefId, TypeId>,
 }
 
 impl Thir {
@@ -330,6 +332,7 @@ impl Thir {
             defaults: BTreeMap::new(),
             implementations: Vec::new(),
             main_error: None,
+            hidden: BTreeMap::new(),
         }
     }
 
@@ -445,6 +448,20 @@ impl Thir {
                 length: part(*length),
                 element: part(*element),
             },
+            Type::Opaque {
+                function,
+                arguments,
+                associated,
+            } => Type::Opaque {
+                function: *function,
+                arguments: Arr::from_vec(arguments.iter().map(|it| part(*it)).collect()),
+                associated: Arr::from_vec(
+                    associated
+                        .iter()
+                        .map(|&(def, r#type)| (def, part(r#type)))
+                        .collect(),
+                ),
+            },
             Type::Dyn {
                 r#trait,
                 associated,
@@ -460,6 +477,15 @@ impl Thir {
             other => other.clone(),
         };
         self.types.intern(imported)
+    }
+
+    pub fn set_hidden(&mut self, function: DefId, r#type: TypeId) {
+        self.hidden.insert(function, r#type);
+    }
+
+    /// What `function`, whose result is `impl`, returns.
+    pub fn hidden(&self, function: DefId) -> Option<TypeId> {
+        self.hidden.get(&function).copied()
     }
 
     pub fn insert_query(&mut self, key: ConstKey, body: Body) {

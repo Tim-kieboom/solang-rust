@@ -92,7 +92,7 @@ where
                 })
             }
         };
-        let mut signature = self.signature(function, span, member)?;
+        let mut signature = self.signature(def, function, span, member)?;
         signature.borrowing = self.borrowing_of(def, function);
         Some(signature)
     }

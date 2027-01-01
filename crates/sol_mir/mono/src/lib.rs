@@ -1045,6 +1045,14 @@ impl<'a> Builder<'a> {
                 kind: *kind,
                 element: part(self, *element),
             },
+            Type::Opaque {
+                function,
+                arguments,
+                ..
+            } => {
+                let arguments: Vec<_> = arguments.iter().map(|&it| part(self, it)).collect();
+                return self.hidden(*function, &arguments, parent);
+            }
             Type::Dyn {
                 r#trait,
                 associated,
@@ -1059,6 +1067,17 @@ impl<'a> Builder<'a> {
             },
         };
         self.program.types.intern(translated)
+    }
+
+    /// What `function`, whose result is `impl`, returns for `arguments`.
+    fn hidden(&mut self, function: DefId, arguments: &[TypeId], parent: Option<usize>) -> TypeId {
+        let Some(source) = self.source(function.krate()) else {
+            return TypeId::ERROR;
+        };
+        match source.thir.hidden(function) {
+            Some(hidden) => self.translate(source.thir.types(), hidden, arguments, parent),
+            None => TypeId::ERROR,
+        }
     }
 
     /// The instances that lead to the one at `index`, the first ones and the last.

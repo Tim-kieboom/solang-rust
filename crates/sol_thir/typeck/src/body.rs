@@ -153,6 +153,10 @@ where
     indexed: HashMap<thir::ExpressionId, index::Indexed>,
     /// the places that `deref` reached, which `derefMut` reaches instead where they are changed
     derefs: HashMap<thir::ExpressionId, deref::Dereffed>,
+    /// the `Fn(..)` that the `impl` result of the function promises
+    promised: Option<thir::Callable>,
+    /// the expressions that give what the function returns, where that is an `impl`
+    results: HashSet<hir::ExpressionId>,
     /// the dereferences of a `*T`, which is as mutable as what it is reached through
     owned: HashSet<thir::ExpressionId>,
 }
@@ -182,7 +186,12 @@ where
         let inference = Inference::new(self.language.c_types.keys().copied());
         let mut inference = inference;
         // a closure that nothing asks a type of gives what its body and its `return`s agree on
+        // what stands behind an `impl` result is for the body to decide
+        let hiding = context.expected.filter(|&it| {
+            matches!(self.thir.types().get(it), Type::Opaque { function, .. } if *function == context.def)
+        });
         let returns = match context.expected {
+            Some(_) if hiding.is_some() => Some(inference.unknown(Class::Any)),
             Some(expected) => Some(inference.known(expected)),
             None if context.captures.of_closure() => Some(inference.unknown(Class::Any)),
             None => None,
@@ -225,6 +234,8 @@ where
             callee_names: HashMap::new(),
             indexed: HashMap::new(),
             derefs: HashMap::new(),
+            promised: None,
+            results: HashSet::new(),
             owned: HashSet::new(),
         };
         for (local, r#type) in source.parameters().iter().zip(context.parameters) {
@@ -236,10 +247,16 @@ where
             checker.body.add_parameter(declared);
         }
 
+        if hiding.is_some() {
+            checker.expect_result(root);
+        }
         let (value, variable) = checker.expression(root);
         let value = match context.expected {
             Some(expected) => {
-                let expected = checker.inference.known(expected);
+                let expected = match checker.returns.filter(|_| hiding.is_some()) {
+                    Some(returns) => returns,
+                    None => checker.inference.known(expected),
+                };
                 let span = source.expression(root).span;
                 let asker = checker.result_asker();
                 if let facts::Asker::Result(written) = asker {
@@ -258,6 +275,13 @@ where
             _ => (value, variable),
         };
         checker.body.set_value(value);
+        if let (Some(declared), Some(returns)) = (hiding, checker.returns) {
+            let span = source.expression(root).span;
+            let hidden = checker.inference.decide(returns, &mut checker.checker.thir);
+            let def = checker.def;
+            checker.promised_callable(hidden, span);
+            checker.checker.hide(def, declared, hidden, span);
+        }
         checker.finish(variable)
     }
 }
@@ -733,7 +757,18 @@ where
                 self.generator_cast(r#type, *generator, span)
             }
             Source::Generator { source, item } => self.generator(*source, *item, span),
-            Source::Closure(closure) => self.closure(closure, None, span),
+            Source::Closure(closure) => {
+                let expected = self
+                    .results
+                    .contains(&id)
+                    .then_some(self.promised.as_ref())
+                    .flatten()
+                    .map(|promised| closure::Expected {
+                        parameters: promised.parameters.to_vec(),
+                        result: Some(promised.result),
+                    });
+                self.closure(closure, expected, span)
+            }
             Source::Tuple(items) => self.tuple(items, span),
             Source::NamedTuple(_) => self.not_yet("a named tuple", span),
             Source::Await(_) | Source::Task { .. } | Source::Spawn { .. } => {
@@ -1101,6 +1136,9 @@ where
             return self.not_yet("`return` outside a function", span);
         };
         self.returned = true;
+        if let Some(value) = value.filter(|_| self.promised.is_some()) {
+            self.note_result(value);
+        }
         let value = value.map(|value| self.expression(value));
         let (value, variable, value_span) = match value {
             Some((value, variable)) => (Some(value), variable, self.body.expression(value).span),

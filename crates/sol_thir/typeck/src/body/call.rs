@@ -251,6 +251,10 @@ where
             let index = *index;
             return self.parameter_method(index, receiver, name);
         }
+        if let Type::Opaque { function, .. } = self.checker.thir.types().get(receiver) {
+            let found = self.checker.opaque_methods(*function, name.as_str());
+            return self.bound_method(found, receiver, name);
+        }
         let found = self.checker.method(receiver, name.as_str());
         if !matches!(found, Some(Some(_))) {
             // a method of the type comes before one of a trait (GRAMMAR 5.26)
@@ -324,13 +328,18 @@ where
 
     /// The method `name` of a type parameter, which only its bounds give.
     fn parameter_method(&mut self, index: u32, parameter: TypeId, name: &Ident) -> Option<DefId> {
-        let at = name.span;
         let found = self.checker.bound_methods(index, name.as_str());
+        self.bound_method(found, parameter, name)
+    }
+
+    /// The one of `found`, the methods that the bounds of `of` give.
+    fn bound_method(&mut self, found: Vec<DefId>, of: TypeId, name: &Ident) -> Option<DefId> {
+        let at = name.span;
         let name = name.as_str().into();
         match *found {
             [method] => return Some(method),
             [] => {
-                let on = self.type_name(parameter).into();
+                let on = self.type_name(of).into();
                 self.fault(TypeFaultKind::UnknownItem { name, on }, at);
             }
             _ => self.fault(TypeFaultKind::AmbiguousMethod { name }, at),

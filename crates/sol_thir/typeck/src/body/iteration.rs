@@ -307,7 +307,7 @@ where
         }
         let method = match self.checker.thir.types().get(base) {
             // picked by monomorphization, or from the object's table
-            Type::Parameter { .. } | Type::Dyn { .. } => {
+            Type::Parameter { .. } | Type::Dyn { .. } | Type::Opaque { .. } => {
                 self.checker.trait_members(r#trait, "next").first().copied()
             }
             _ => self.checker.impl_method(base, r#trait, "next"),

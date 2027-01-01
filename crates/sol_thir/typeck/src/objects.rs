@@ -221,6 +221,7 @@ where
             Type::Tuple(items) => items.iter().any(part),
             Type::Array { element, .. } => part(element),
             Type::Counted { length, element } => part(length) || part(element),
+            Type::Opaque { arguments, .. } => arguments.iter().any(part),
             Type::Associated { .. }
             | Type::Dyn { .. }
             | Type::Primitive(_)

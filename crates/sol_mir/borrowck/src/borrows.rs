@@ -229,7 +229,7 @@ fn holds_reference(
     };
     match types.get(r#type) {
         Type::Reference { .. } => true,
-        Type::Parameter { .. } | Type::Associated { .. } => parameters,
+        Type::Parameter { .. } | Type::Associated { .. } | Type::Opaque { .. } => parameters,
         Type::Pointer(inner) => part(*inner, inside),
         Type::Tuple(parts) => parts.iter().any(|&it| part(it, inside)),
         Type::Array { kind, element } => {
@@ -295,6 +295,8 @@ fn holds_cell(thir: &Thir, types: &TypeTable, r#type: TypeId, inside: &mut HashS
                 _ => false,
             }
         }
+        // what it is, is not known here
+        Type::Opaque { .. } => true,
         _ => false,
     }
 }

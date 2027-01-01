@@ -16,6 +16,7 @@ mod lifetimes;
 mod limited;
 mod members;
 mod objects;
+mod opaque;
 mod operators;
 mod representation;
 mod shapes;
@@ -247,6 +248,8 @@ where
     /// the constants whose types need each other
     cycles: Vec<Vec<DefId>>,
     structures: HashMap<DefId, Option<thir::Struct>>,
+    /// what the `impl` result of each function asks of its type
+    opaques: HashMap<DefId, thir::Bounds>,
     enumerations: HashMap<DefId, Option<thir::Enum>>,
     /// what is built: the typed items and the table their types are in
     thir: Thir,
@@ -306,6 +309,7 @@ where
             typing: Vec::new(),
             cycles: Vec::new(),
             structures: HashMap::new(),
+            opaques: HashMap::new(),
             enumerations: HashMap::new(),
             aliases: HashMap::new(),
             scope: Vec::new(),

@@ -439,6 +439,9 @@ where
         let (base, associated) = (*base, *associated);
         if let Type::Dyn {
             associated: fixed, ..
+        }
+        | Type::Opaque {
+            associated: fixed, ..
         } = self.thir.types().get(base)
         {
             let fixed = fixed.iter().find(|(it, _)| *it == associated);
@@ -562,6 +565,18 @@ where
             .collect()
     }
 
+    /// The methods called `name` that the bounds of the `impl` result of `function` give.
+    pub(crate) fn opaque_methods(&self, function: DefId, name: &str) -> Vec<DefId> {
+        let Some(bounds) = self.opaques.get(&function) else {
+            return Vec::new();
+        };
+        bounds
+            .traits
+            .iter()
+            .flat_map(|&r#trait| self.trait_members(r#trait, name))
+            .collect()
+    }
+
     /// The methods called `name` of `r#trait` and its supertraits.
     pub(crate) fn trait_members(&self, r#trait: DefId, name: &str) -> Vec<DefId> {
         self.with_supertraits(&[r#trait])
@@ -616,7 +631,10 @@ where
     /// whose bounds are those of the body that asks, and no closure, which is made while a body is typed.
     pub(crate) fn is_settled(&self, r#type: TypeId) -> bool {
         match self.thir.types().get(r#type) {
-            Type::Parameter { .. } | Type::Associated { .. } | Type::Counted { .. } => false,
+            Type::Parameter { .. }
+            | Type::Associated { .. }
+            | Type::Counted { .. }
+            | Type::Opaque { .. } => false,
             Type::Named { def, arguments } => {
                 self.item_of(*def).is_some()
                     && !matches!(self.thir.item(*def), Some(thir::Item::Closure(_)))
@@ -659,6 +677,12 @@ where
         }
         if let Type::Parameter { index, .. } = self.thir.types().get(r#type)
             && let Some(bounds) = self.bounds.get(*index as usize)
+            && self.with_supertraits(&bounds.traits).contains(&r#trait)
+        {
+            return true;
+        }
+        if let Type::Opaque { function, .. } = self.thir.types().get(r#type)
+            && let Some(bounds) = self.opaques.get(function)
             && self.with_supertraits(&bounds.traits).contains(&r#trait)
         {
             return true;

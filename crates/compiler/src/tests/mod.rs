@@ -39,6 +39,7 @@ mod indexing;
 mod integers;
 mod memory;
 mod moves;
+mod opaque;
 mod operators;
 mod outlives;
 mod output;
