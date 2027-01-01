@@ -560,3 +560,33 @@ fn a_move_fault_of_std_is_shown() {
     assert_eq!(faults.len(), 1, "{faults:?}");
     assert!(matches!(faults[0], crate::CompileFault::Move(_)));
 }
+
+#[test]
+fn an_unbuilt_std_function_that_a_test_calls_says_why() {
+    let mut files = crate::standard::standard_file_system();
+    files.file("<std>/src/collections/broken.sol", UNBUILT);
+    let mut user = MemoryFileSystem::new();
+    user.file(
+        "app/src/main.sol",
+        "import std.collections.brokenCalled\n#[test]\ncalls() {\n    println(brokenCalled())\n}\npub main() {}",
+    );
+    let mut compiler = Compiler::new(Mode::Test);
+    compiler
+        .compile_in(
+            crate::standard::STANDARD_NAME,
+            std::path::Path::new(crate::standard::STANDARD_FOLDER),
+            &files,
+        )
+        .expect("std compiles");
+    let krate = compiler
+        .compile_crate_with("app", "app", &user)
+        .expect("compiles");
+    let tests = compiler.tests(krate);
+
+    let run = compiler
+        .run_test(krate, &tests[0], &mut Vec::new(), &mut Vec::new())
+        .expect("runs");
+
+    let checked = compiler.faults_behind_test_in(&run, &files);
+    assert_eq!(checked.faults().len(), 1, "{:?}", checked.faults());
+}

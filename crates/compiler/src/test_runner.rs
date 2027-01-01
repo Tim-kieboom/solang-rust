@@ -26,6 +26,8 @@ pub struct TestRun {
     pub ran: Result<Leftover, RunError>,
     /// for a panic: the call or check outside `std` that it came from
     pub panicked_at: Option<Span>,
+    /// the functions the test calls that have no code, see [`Compiler::faults_behind_test`]
+    pub(crate) bodiless: Vec<DefId>,
 }
 
 impl Compiler {
@@ -159,6 +161,7 @@ impl Compiler {
                 .is_ok_and(|path| !path.starts_with(crate::standard::STANDARD_FOLDER))
         });
         Some(TestRun {
+            bodiless: concrete.program.bodiless().to_vec(),
             ran: ran.map(|finished| finished.leftover),
             panicked_at,
         })

@@ -182,7 +182,6 @@ what first needs it. Checked against the compiler on 2027-01-01.
 - [ ] **What is left of tuples** (GRAMMAR 5.7): named tuples (`(id: 1, name:)`, their type and patterns), a compile-time `t[i]`, and a `(..)` pattern inside a variant's payload in a `:=` declaration.
 - [ ] **What is left of `sol test`** (PROJECT.md 7): it runs every test in the interpreter, one after the other. No
   `#[timeout]`, filters, `--list` or parallel runs; a test with parameters is not refused.
-- [ ] A test that ends in a fault of `std` does not show it, as `sol build` and `sol run` do (`faults_of_standard`).
 - [ ] **What is left of const generics** (GRAMMAR 3): `N` as a value, parameters of enums, explicit arguments (`f<4>()`), a
   length computed from `N` (`[N * 2]T`), `const N` of a type other than `uint` is not rejected, and `[_]T`.
 - [ ] **What is left of limited types** (GRAMMAR 2.10): `match` on one, its `Debug`, `Clone`, `Hash` and the other traits of

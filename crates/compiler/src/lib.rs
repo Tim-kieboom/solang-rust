@@ -497,20 +497,39 @@ impl Compiler {
         self.faults_of_standard_in(krate, &standard::standard_file_system())
     }
 
+    /// [`Compiler::faults_of_standard`] for the run of a test, which has its own program.
+    pub fn faults_behind_test(&self, run: &TestRun) -> Self {
+        self.faults_behind_test_in(run, &standard::standard_file_system())
+    }
+
+    /// [`Compiler::faults_behind_test`], over the files of `std` that `file_system` has.
+    pub(crate) fn faults_behind_test_in(
+        &self,
+        run: &TestRun,
+        file_system: &impl FileSystem,
+    ) -> Self {
+        self.checked_standard(&run.bodiless, file_system)
+    }
+
     /// [`Compiler::faults_of_standard`], over the files of `std` that `file_system` has.
     pub(crate) fn faults_of_standard_in(
         &self,
         krate: CrateId,
         file_system: &impl FileSystem,
     ) -> Self {
+        let concrete = self.data.get(krate).and_then(|data| data.concrete.as_ref());
+        let bodiless = concrete.map_or(&[][..], |concrete| concrete.program.bodiless());
+        self.checked_standard(bodiless, file_system)
+    }
+
+    /// `std` compiled on its own, for a program that calls the functions in `bodiless`, which have no code.
+    fn checked_standard(&self, bodiless: &[collect::DefId], file_system: &impl FileSystem) -> Self {
         let mut checked = Self::new(self.mode).with_standard_checked();
         checked.show_unbuilt = true;
         let folder = Path::new(standard::STANDARD_FOLDER);
         if let Err(fault) = checked.compile_in(standard::STANDARD_NAME, folder, file_system) {
             checked.faults.push(fault);
         }
-        let concrete = self.data.get(krate).and_then(|data| data.concrete.as_ref());
-        let bodiless = concrete.map_or(&[][..], |concrete| concrete.program.bodiless());
         let called: Vec<Span> = bodiless
             .iter()
             .filter_map(|&def| {

@@ -45,6 +45,9 @@ pub(crate) fn run(start: Option<&Path>, report: &Report) -> Result<ExitCode, Fai
             format!("test {} ... {verdict}\n", test.name).as_bytes(),
         )?;
         if let Some(why) = why {
+            if ended_early(&run.ran) {
+                report.test_standard_faults(&compiler, &run, &mut output);
+            }
             match run.panicked_at {
                 // a panic is shown as a fault is, with what it wrote as its message
                 Some(at) if why.is_empty() => {
@@ -150,6 +153,12 @@ impl Faultable<String> for Panic {
             backtrace: Backtrace::capture_or_empty(),
         }
     }
+}
+
+/// Whether the run stopped at something the compiler could not do, not at something the program did.
+fn ended_early(ran: &Result<Leftover, RunError>) -> bool {
+    use RunError::{Aborted, MainFailed, Panic, Panicked};
+    matches!(ran, Err(error) if !matches!(error, Aborted | MainFailed | Panic(_) | Panicked))
 }
 
 /// Why `test` failed, or `None` when it passed. A panic says why itself, on the error stream.

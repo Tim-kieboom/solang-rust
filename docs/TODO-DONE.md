@@ -4,6 +4,9 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### `sol test` says what is wrong in `std`
+- 2027-01-02 A test that ends at something `std` could not give code for shows the fault of `std` above the error. This commit.
+
 ### A variant on a line of its own says it continues the line above
 - 2027-01-02 `UnknownItem` of a variant written `.Name` at the start of a line has a note saying that the line continues
   the one above, with `return` and the enum's name as the ways out. This commit.

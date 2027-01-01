@@ -3,7 +3,7 @@
 use std::io::IsTerminal;
 
 use ast::CrateId;
-use compiler::Compiler;
+use compiler::{Compiler, TestRun};
 use faults::{DisplayErrorMode, Faultable};
 use utils::span::SourceMap;
 
@@ -80,6 +80,20 @@ impl Report {
     /// The faults of `std` itself, for a program that could not be built or run through no fault of its own.
     pub(crate) fn standard_faults(&self, compiler: &Compiler, krate: CrateId) {
         self.compiler_faults(&compiler.faults_of_standard(krate));
+    }
+
+    /// [`Report::standard_faults`] for a test that did not run to its end, written into `output`.
+    pub(crate) fn test_standard_faults(
+        &self,
+        compiler: &Compiler,
+        run: &TestRun,
+        output: &mut Vec<u8>,
+    ) {
+        let checked = compiler.faults_behind_test(run);
+        let sources = checked.ast_context().sources();
+        for fault in checked.faults() {
+            output.extend(format!("{}\n", fault.display(sources, self.mode)).into_bytes());
+        }
     }
 
     pub(crate) fn failure(&self, failure: &Failure) {
