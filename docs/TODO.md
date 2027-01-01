@@ -174,7 +174,7 @@ what first needs it. Checked against the compiler on 2027-01-01.
   `saturating` as their default methods) turns those defaults into the provided `CheckedAdd`, `WrappingAdd` and `SaturatingAdd` and the
   same for `Sub` and `Mul`, adds `R = This`, and gives each integer an own `Wrapping` impl. Left of the integers meanwhile: `u128` and
   `i128`, and the methods for `neg`, `shl`, `shr` and `pow` (GRAMMAR 5.15). Tests: the `u8` example of 2.9.
-- [ ] **O172** (2.7, 5.1, 5.21): `E.VARIANTS` and `Tag<E>.VARIANTS` as a `&'static [..]E` (a test in `enums.rs` expects a fault today); `tryFrom` and
+- [ ] **O172** (2.7, 5.1, 5.21): `Tag<E>.VARIANTS`, and `E.VARIANTS` of a generic enum or in `const` code; `tryFrom` and
   `lossy` between floats and C types; `Debug` of `str` and `char` writes the other control characters and the bidirectional ones as `\u{..}`.
 - [ ] **What is left of `.copy`** (GRAMMAR 5.6 rule 8): `[]T` from `&[..]T`, a `*T`, and a `[N]T` of elements that are not
   `AutoClone` are `NotYetSupported`. A generic `T: Clone` that stands for one of them compiles and panics when it is copied.

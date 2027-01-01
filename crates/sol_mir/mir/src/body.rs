@@ -101,6 +101,8 @@ pub enum ConstantKind {
     /// `()`
     Unit,
     Literal(Literal),
+    /// a `&'static [..]E` of all the variants of `E`, which has this many and no payloads
+    Variants(usize),
 }
 
 /// A value that is read.

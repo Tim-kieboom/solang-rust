@@ -30,6 +30,7 @@ impl Printer<'_> {
             ExpressionKind::Local(local) => self.write(body.local(*local).name.as_str()),
             ExpressionKind::This => self.write("this"),
             ExpressionKind::Constant(def) => self.name(*def),
+            ExpressionKind::Variants(_) => self.write("VARIANTS"),
             ExpressionKind::Unary {
                 operator, operand, ..
             } => {

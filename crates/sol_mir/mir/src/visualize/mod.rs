@@ -462,6 +462,7 @@ impl Printer<'_> {
         match &constant.kind {
             ConstantKind::Unit => self.write("()"),
             ConstantKind::Literal(literal) => self.literal(literal, constant.r#type),
+            ConstantKind::Variants(_) => self.write("VARIANTS"),
         }
     }
 

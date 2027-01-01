@@ -1,6 +1,7 @@
 //! Enum values: making a variant, the pattern of one, `is` and `?`.
 
 use ast::IsKind;
+use collect::DefId;
 use thir::{
     Argument, Conversion, ConversionBy, Exit, ExpressionKind, PatternKind, TryExit, TryPayload,
     Type, TypeId,
@@ -181,7 +182,13 @@ where
             .find(|(_, variant)| variant.name.str == named.name)
         else {
             // `Enum.tryFrom(x)` and `Enum.VARIANTS` read like variants
-            let from_values = matches!(&*named.name, "tryFrom" | "VARIANTS");
+            if &*named.name == "VARIANTS"
+                && arguments.is_empty()
+                && let Some(listed) = self.variants_list(named.enumeration, span)
+            {
+                return listed;
+            }
+            let from_values = &*named.name == "tryFrom";
             let enum_type = self.checker.thir.intern(Type::named(named.enumeration));
             if from_values && self.checker.has_values(enum_type) {
                 self.unsupported("what the values of an enum give", span);
@@ -231,6 +238,34 @@ where
             fields,
         };
         (kind, result)
+    }
+
+    /// `E.VARIANTS`, a `&'static [..]E`, or `None` when a variant of `E` has a payload.
+    fn variants_list(&mut self, def: DefId, span: Span) -> Option<(ExpressionKind, Variable)> {
+        let enumeration = self.checker.enum_of(def)?;
+        if enumeration
+            .variants
+            .iter()
+            .any(|variant| !variant.fields.is_empty())
+        {
+            return None;
+        }
+        if !enumeration.generics.is_empty() {
+            self.unsupported("the variants of a generic enum", span);
+            let failed = self.inference.known(TypeId::ERROR);
+            return Some((ExpressionKind::Error, failed));
+        }
+        let element = self.checker.thir.intern(Type::named(def));
+        let items = self.checker.thir.intern(Type::Array {
+            kind: ast::ArrayKind::Unsized,
+            element,
+        });
+        let list = self.checker.thir.intern(Type::Reference {
+            mutable: ast::Mutable::Immut,
+            inner: items,
+        });
+        let kind = ExpressionKind::Variants(enumeration.variants.len());
+        Some((kind, self.inference.known(list)))
     }
 
     /// The `()` of a variant whose payload is `none`, which is written without it (GRAMMAR 5.1).

@@ -418,12 +418,27 @@ fn an_enum_with_a_payload_has_no_try_from() {
     );
 }
 
-/// `Enum.VARIANTS` is a `[..]Enum` (GRAMMAR 2.7), a type that no value has (3.3): a design question.
 #[test]
-fn the_list_of_variants_is_not_built_yet() {
+fn the_variants_are_listed_in_the_order_they_are_written() {
+    prints(
+        "enum Symbol as &str (Add = \"+\", Pow = \"**\")\npub main() {\n    all := Symbol.VARIANTS\n    println(all.len())\n    for symbol in Symbol.VARIANTS { println(<&str>.(symbol)) }\n    println(f\"{all[1]}\")\n}",
+        "2\n+\n**\n**\n",
+    );
+}
+
+#[test]
+fn the_variants_of_an_enum_without_values_are_listed() {
+    prints(
+        "enum Side (Left, Right)\nall() &'static [..]Side => Side.VARIANTS\npub main() {\n    for side in all() {\n        match side {\n            .Left => println(\"left\"),\n            .Right => println(\"right\"),\n        }\n    }\n}",
+        "left\nright\n",
+    );
+}
+
+#[test]
+fn an_enum_with_a_payload_has_no_variants_list() {
     assert_faults(
-        &format!("{OP}f() {{ all := Op.VARIANTS }}"),
-        &[TypeFaultTag::NotYetSupported],
+        "enum K (Click(int), Key)\nf() { all := K.VARIANTS }",
+        &[TypeFaultTag::UnknownItem],
     );
 }
 

@@ -142,6 +142,7 @@ impl Walk<'_> {
             | ExpressionKind::Local(_)
             | ExpressionKind::This
             | ExpressionKind::Constant(_)
+            | ExpressionKind::Variants(_)
             | ExpressionKind::SizeOf(_)
             | ExpressionKind::Overrun { .. }
             | ExpressionKind::Continue { .. }

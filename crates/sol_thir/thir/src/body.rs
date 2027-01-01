@@ -171,6 +171,8 @@ pub enum ExpressionKind {
     This,
     /// the value of a `const` of a package, which has a body of its own that takes nothing
     Constant(DefId),
+    /// every variant of an enum without payloads, as many as there are, in static memory (GRAMMAR 2.7)
+    Variants(usize),
     Unary {
         operator: UnaryOperatorKind,
         operand: ExpressionId,

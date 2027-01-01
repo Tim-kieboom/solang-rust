@@ -694,6 +694,16 @@ impl<'a, 'o> Machine<'a, 'o> {
     fn constant(&mut self, constant: &Constant) -> Result<Vec<u8>, RunError> {
         match &constant.kind {
             ConstantKind::Unit => Ok(Vec::new()),
+            ConstantKind::Variants(count) => {
+                let element = self.element_of_slice(constant.r#type)?;
+                let layout = self.layout(element)?;
+                let bytes = vocab::tags_of(*count, layout.tag, layout.size);
+                let address = self.literal_address(&bytes)?;
+                let size = self.word();
+                let mut slice = encode_word(address, size);
+                slice.extend(encode_word(*count as u64, size));
+                Ok(slice)
+            }
             ConstantKind::Literal(Literal::String(literal))
                 if literal.kind == StringKind::Plain
                     && is_text(self.program.program, constant.r#type) =>
@@ -706,6 +716,18 @@ impl<'a, 'o> Machine<'a, 'o> {
                 Ok(encode(literal_value(literal, kind)?, kind))
             }
         }
+    }
+
+    /// `E` of a `&[..]E`.
+    fn element_of_slice(&self, r#type: TypeId) -> Result<TypeId, RunError> {
+        if let Type::Reference { inner, .. } = self.type_of(r#type)?
+            && let Type::Array { element, .. } = self.type_of(*inner)?
+        {
+            return Ok(*element);
+        }
+        Err(RunError::NotSupported(
+            "a list of variants that is no slice",
+        ))
     }
 
     /// A `&str` or a `[&]u8` of the bytes of a literal: their address and their length.

@@ -594,6 +594,8 @@ impl<'c> Unit<'c, '_> {
         global.set_initializer(&bytes);
         global.set_constant(true);
         global.set_linkage(Linkage::Private);
+        // the tags of a list of variants are read as numbers of up to this size
+        global.set_alignment(8);
         let pointer = global.as_pointer_value();
         self.texts.insert(text.into(), pointer);
         Ok(pointer)

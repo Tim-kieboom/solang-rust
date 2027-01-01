@@ -4,6 +4,10 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### `E.VARIANTS`
+- 2027-01-01 Every variant of an enum without payloads, as a `&'static [..]E` in static memory, in both backends (O172).
+  A test that expected `NotYetSupported` is replaced. This commit.
+
 ### `str.fromUtf8`
 - 2027-01-01 `str.fromUtf8(bytes [&]u8) ?&str` of PRELUDE 4 is public: it checks the bytes and borrows them. This commit.
 

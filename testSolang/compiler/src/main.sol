@@ -72,6 +72,8 @@ countsTwice() {
 }
 
 // `main` is handed the `System`, whose `fs` reaches the real files
+enum Symbol as &str (Add = "+", Pow = "**")
+
 pub main(sys System) {
     capped := Fn{value int =>
         if value > 10 {
@@ -124,6 +126,10 @@ pub main(sys System) {
     println(f"boxed: {sizes:?}, length {sizes.len()}")
     println(f"slices equal: {sizes[..] == sizes[0..1]}, {sizes[1..] != sizes[..1]}")
     println(f"word: {str.fromUtf8(&"let x".bytes()[0..3]).Some{ it }.else{ "?" }}")
+    symbols := Symbol.VARIANTS
+    for symbol in symbols {
+        println(f"symbol {symbol}")
+    }
     println(sys.fs.readToStr("/mnt/windows_fdisk/Code/rust/solang/docs/sam.txt").Err{f"could not read file"})
     
     mut basket := Basket(items: [dyn]str.["apple".copy])

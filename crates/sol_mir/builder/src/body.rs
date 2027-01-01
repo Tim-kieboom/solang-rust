@@ -610,6 +610,7 @@ impl<'a> Builder<'a> {
             } => self.r#try(place, r#type, *value, success, exits, span)?,
             ExpressionKind::Unit
             | ExpressionKind::Literal(_)
+            | ExpressionKind::Variants(_)
             | ExpressionKind::Local(_)
             | ExpressionKind::This
             | ExpressionKind::Field { .. }
@@ -645,6 +646,7 @@ impl<'a> Builder<'a> {
         let kind = match &source.expression(id).kind {
             ExpressionKind::Unit => ConstantKind::Unit,
             ExpressionKind::Literal(literal) => ConstantKind::Literal(literal.clone()),
+            ExpressionKind::Variants(count) => ConstantKind::Variants(*count),
             ExpressionKind::Local(_)
             | ExpressionKind::This
             | ExpressionKind::Field { .. }
@@ -773,6 +775,7 @@ impl<'a> Builder<'a> {
             self.source.expression(id).kind,
             ExpressionKind::Call { .. }
                 | ExpressionKind::Constant(_)
+                | ExpressionKind::Variants(_)
                 | ExpressionKind::If { .. }
                 | ExpressionKind::Match { .. }
                 | ExpressionKind::Loop { .. }
@@ -801,7 +804,8 @@ impl<'a> Builder<'a> {
             | ExpressionKind::Literal(_)
             | ExpressionKind::Local(_)
             | ExpressionKind::This
-            | ExpressionKind::Constant(_) => false,
+            | ExpressionKind::Constant(_)
+            | ExpressionKind::Variants(_) => false,
             ExpressionKind::Unary { operand, .. } | ExpressionKind::Dereference(operand) => {
                 self.may_write(*operand)
             }

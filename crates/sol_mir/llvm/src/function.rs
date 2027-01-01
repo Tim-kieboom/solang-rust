@@ -399,6 +399,7 @@ impl<'c> Writer<'_, 'c, '_> {
     ) -> Result<(), CodegenError> {
         match &constant.kind {
             ConstantKind::Unit => Ok(()),
+            ConstantKind::Variants(count) => self.slice_of_variants(*count, constant.r#type, into),
             ConstantKind::Literal(Literal::String(literal))
                 if literal.kind == StringKind::Plain =>
             {
@@ -426,6 +427,36 @@ impl<'c> Writer<'_, 'c, '_> {
         let second = self.offset(into, 8)?;
         self.unit.builder.build_store(second, length)?;
         Ok(())
+    }
+
+    /// The slice of all `count` variants of an enum, which are tags in static memory.
+    fn slice_of_variants(
+        &mut self,
+        count: usize,
+        r#type: TypeId,
+        into: PointerValue<'c>,
+    ) -> Result<(), CodegenError> {
+        let element = self.element_of_slice(r#type)?;
+        let layout = self.layout(element)?;
+        let bytes = vocab::tags_of(count, layout.tag, layout.size);
+        let pointer = self.unit.text(&bytes)?;
+        self.unit.builder.build_store(into, pointer)?;
+        let length = self.unit.context.i64_type().const_int(count as u64, false);
+        let second = self.offset(into, 8)?;
+        self.unit.builder.build_store(second, length)?;
+        Ok(())
+    }
+
+    /// `E` of a `&[..]E`.
+    fn element_of_slice(&self, r#type: TypeId) -> Result<TypeId, CodegenError> {
+        if let Type::Reference { inner, .. } = self.type_of(r#type)
+            && let Type::Array { element, .. } = self.type_of(*inner)
+        {
+            return Ok(*element);
+        }
+        Err(CodegenError::NotSupported(
+            "a list of variants that is no slice",
+        ))
     }
 
     /// The bits of a number, a `bool` or a `char`.

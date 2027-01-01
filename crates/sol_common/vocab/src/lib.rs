@@ -140,3 +140,14 @@ impl DocKind {
         self == DocKind::Node
     }
 }
+
+/// The memory of `count` variants of an enum without payloads, one after the other: each is its place in
+/// the declaration in `tag` bytes, little-endian, in `size` bytes.
+pub fn tags_of(count: usize, tag: u64, size: u64) -> Vec<u8> {
+    let (tag, size) = (tag as usize, size as usize);
+    let mut bytes = vec![0; count * size];
+    for (variant, item) in bytes.chunks_exact_mut(size.max(1)).enumerate() {
+        item[..tag].copy_from_slice(&variant.to_le_bytes()[..tag]);
+    }
+    bytes
+}
