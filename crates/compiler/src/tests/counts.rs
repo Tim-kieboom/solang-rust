@@ -52,6 +52,20 @@ fn impls(n: usize) -> String {
     program(&items, &body)
 }
 
+/// `n` traits, each with one impl and one method, each called from `main`.
+fn traits(n: usize) -> String {
+    let mut items = String::new();
+    let mut body = String::from("    mut total := 0\n");
+    for i in 0..n {
+        writeln!(items, "trait Get{i} {{\n    get{i}(&this) int\n}}").unwrap();
+        writeln!(items, "struct S{i}(v int)").unwrap();
+        writeln!(items, "S{i}::impl Get{i} get{i}(&this) int => this.v + {i}").unwrap();
+        writeln!(body, "    total += S{i}(v: 1).get{i}()").unwrap();
+    }
+    body.push_str("    println(total)\n");
+    program(&items, &body)
+}
+
 /// `n` small functions, each called once from `main`, whose temporaries are in use only around their call.
 fn calls(n: usize) -> String {
     let mut items = String::new();
@@ -153,6 +167,13 @@ fn the_impls_trait_queries_visit_grow_with_the_impls() {
     // Y6: each query collects every impl of every crate, so this is quadratic once the impls outnumber those
     // of `std`; at this size it is not yet
     grows_at_most(impls, 4, |counts| counts.impls_visited, 5);
+}
+
+#[test]
+fn a_trait_query_visits_only_the_impls_that_could_answer_it() {
+    // Y6: a query about one trait, or one method name, looks at the impls of that trait, not at every impl of
+    // every crate, so that impls of other traits cost it nothing
+    grows_at_most(traits, 50, |counts| counts.impls_visited, 5);
 }
 
 #[test]

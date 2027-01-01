@@ -383,9 +383,9 @@ where
         let Some(debug) = self.language.debug else {
             return false;
         };
-        self.implementations()
-            .into_iter()
-            .any(|(owner, implementation)| {
+        self.implementations_of(debug)
+            .iter()
+            .any(|&(owner, implementation)| {
                 !implementation.members.is_empty()
                     && implementation
                         .traits

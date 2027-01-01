@@ -21,7 +21,7 @@ mod shapes;
 mod traits;
 mod types;
 
-use std::cell::Cell;
+use std::cell::{Cell, OnceCell};
 use std::collections::{HashMap, HashSet};
 
 use ast::CrateId;
@@ -256,6 +256,10 @@ where
     faults: Vec<TypeFault>,
     /// the impls that trait queries looked at, each time one looked
     impls_visited: Cell<u64>,
+    /// every impl, by trait and by method name, gathered when first asked for
+    impl_index: OnceCell<traits::ImplIndex<'a>>,
+    /// the type each impl is for, as [`Checker::implemented_type`] worked it out
+    implemented: HashMap<DefId, TypeId>,
 }
 
 impl<'a, F> Checker<'a, F>
@@ -296,6 +300,8 @@ where
             assumed: Vec::new(),
             faults: Vec::new(),
             impls_visited: Cell::new(0),
+            impl_index: OnceCell::new(),
+            implemented: HashMap::new(),
         }
     }
 

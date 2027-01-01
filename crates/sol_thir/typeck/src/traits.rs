@@ -2,6 +2,9 @@
 //! trait a call means. A method of a trait that has a body is generic over `This`; one of an impl is generic
 //! over what the impl is.
 
+use std::collections::HashMap;
+use std::rc::Rc;
+
 use collect::{DefId, Viewer};
 use faults::Faultable;
 use hir::{ItemKind, Resolution, TypeKind};
@@ -15,6 +18,18 @@ use vocab::{Ident, InternalType};
 
 use crate::items::TypeDefaults;
 use crate::{Checker, STANDARD_CRATE, TypeFault, TypeFaultKind, infer::Shape};
+
+/// Impls, in definition order, each with its `DefId`.
+pub(crate) type Impls<'a> = Rc<[(DefId, &'a hir::Implementation)]>;
+
+/// Every impl of every crate, gathered once, by what trait queries ask for (Y6).
+pub(crate) struct ImplIndex<'a> {
+    all: Impls<'a>,
+    /// the impls that name each trait among their traits
+    by_trait: HashMap<DefId, Impls<'a>>,
+    /// the impls that name a trait with a method of each name
+    by_method: HashMap<Box<str>, Impls<'a>>,
+}
 
 /// What a method is written in.
 #[derive(Clone, Copy)]
@@ -186,22 +201,92 @@ where
     }
 
     /// Every impl of every crate, in definition order.
-    pub(crate) fn implementations(&self) -> Vec<(DefId, &'a hir::Implementation)> {
-        let mut found: Vec<_> = self
-            .program
-            .crates
-            .iter()
-            .filter_map(|map| (self.hir_of)(map.krate()))
-            .flat_map(|hir| hir.items())
-            .filter_map(|item| match &item.kind {
-                ItemKind::Implementation(implementation) => Some((item.def, implementation)),
-                _ => None,
-            })
-            .collect();
-        found.sort_by_key(|(def, _)| *def);
+    pub(crate) fn implementations(&self) -> Impls<'a> {
+        self.visited(self.impl_index().all.clone())
+    }
+
+    /// The impls that name `r#trait` among their traits, in definition order.
+    pub(crate) fn implementations_of(&self, r#trait: DefId) -> Impls<'a> {
+        let found = self.impl_index().by_trait.get(&r#trait).cloned();
+        self.visited(found.unwrap_or_else(|| Rc::new([])))
+    }
+
+    /// The impls that name a trait with a method called `name`, in definition order.
+    fn implementations_with(&self, name: &str) -> Impls<'a> {
+        let found = self.impl_index().by_method.get(name).cloned();
+        self.visited(found.unwrap_or_else(|| Rc::new([])))
+    }
+
+    /// Counts the impls that a query is about to look at.
+    fn visited(&self, impls: Impls<'a>) -> Impls<'a> {
         self.impls_visited
-            .set(self.impls_visited.get() + found.len() as u64);
-        found
+            .set(self.impls_visited.get() + impls.len() as u64);
+        impls
+    }
+
+    /// The index of the impls, gathered from the HIR the first time it is asked for; gathering it asks no
+    /// trait query.
+    fn impl_index(&self) -> &ImplIndex<'a> {
+        self.impl_index.get_or_init(|| {
+            let mut all: Vec<_> = self
+                .program
+                .crates
+                .iter()
+                .filter_map(|map| (self.hir_of)(map.krate()))
+                .flat_map(|hir| hir.items())
+                .filter_map(|item| match &item.kind {
+                    ItemKind::Implementation(implementation) => Some((item.def, implementation)),
+                    _ => None,
+                })
+                .collect();
+            all.sort_by_key(|(def, _)| *def);
+            let mut by_trait: HashMap<DefId, Vec<_>> = HashMap::new();
+            let mut by_method: HashMap<Box<str>, Vec<_>> = HashMap::new();
+            for &(def, implementation) in &all {
+                let mut traits = Vec::new();
+                let mut names: Vec<Box<str>> = Vec::new();
+                for written in &*implementation.traits {
+                    let Some((r#trait, declaration)) = self.trait_of(written) else {
+                        continue;
+                    };
+                    if !traits.contains(&r#trait) {
+                        traits.push(r#trait);
+                    }
+                    for &method in &*declaration.methods {
+                        let Some(definition) = self.definition(method) else {
+                            continue;
+                        };
+                        let name: &str = definition.name();
+                        if !names.iter().any(|it| **it == *name) {
+                            names.push(name.into());
+                        }
+                    }
+                }
+                for r#trait in traits {
+                    by_trait
+                        .entry(r#trait)
+                        .or_default()
+                        .push((def, implementation));
+                }
+                for name in names {
+                    by_method
+                        .entry(name)
+                        .or_default()
+                        .push((def, implementation));
+                }
+            }
+            ImplIndex {
+                all: all.into(),
+                by_trait: by_trait
+                    .into_iter()
+                    .map(|(key, it)| (key, it.into()))
+                    .collect(),
+                by_method: by_method
+                    .into_iter()
+                    .map(|(key, it)| (key, it.into()))
+                    .collect(),
+            }
+        })
     }
 
     /// The type an impl is for. Its faults are those of its methods, which report them.
@@ -210,12 +295,17 @@ where
         def: DefId,
         implementation: &hir::Implementation,
     ) -> TypeId {
+        // the scope is the impl's own, so that this is the same wherever it is asked for
+        if let Some(&receiver) = self.implemented.get(&def) {
+            return receiver;
+        }
         let reported = self.faults.len();
         let scope = vec![(def, names_of(&implementation.generics))];
         let receiver = self.with_parameters(scope, |checker| {
             checker.lower_head(&implementation.receiver, None)
         });
         self.faults.truncate(reported);
+        self.implemented.insert(def, receiver);
         receiver
     }
 
@@ -364,7 +454,11 @@ where
         };
         let r#trait = self.definition(associated).and_then(|it| it.parent());
 
-        for (def, implementation) in self.implementations() {
+        let impls = match r#trait {
+            Some(r#trait) => self.implementations_of(r#trait),
+            None => self.implementations(),
+        };
+        for &(def, implementation) in impls.iter() {
             let of_trait = implementation
                 .traits
                 .iter()
@@ -514,9 +608,9 @@ where
         {
             return true;
         }
-        self.implementations()
-            .into_iter()
-            .any(|(def, implementation)| {
+        self.implementations_of(r#trait)
+            .iter()
+            .any(|&(def, implementation)| {
                 implementation
                     .traits
                     .iter()
@@ -546,7 +640,7 @@ where
                 it.traits.contains(&r#trait) && (asked.is_empty() || asked == arguments)
             });
         }
-        for (def, implementation) in self.implementations() {
+        for &(def, implementation) in self.implementations_of(r#trait).iter() {
             for written in &*implementation.traits {
                 if self.trait_of(written).is_none_or(|(it, _)| it != r#trait) {
                     continue;
@@ -599,9 +693,9 @@ where
 
     /// Whether an impl of `r#trait` names `r#type`.
     pub(crate) fn has_written_impl(&mut self, r#type: TypeId, r#trait: DefId) -> bool {
-        self.implementations()
-            .into_iter()
-            .any(|(def, implementation)| {
+        self.implementations_of(r#trait)
+            .iter()
+            .any(|&(def, implementation)| {
                 implementation
                     .traits
                     .iter()
@@ -630,7 +724,8 @@ where
         name: &str,
     ) -> Vec<DefId> {
         let mut found: Vec<(DefId, DefId)> = Vec::new();
-        for (def, implementation) in self.implementations() {
+        // an impl of no trait with a method of that name has nothing to give
+        for &(def, implementation) in self.implementations_with(name).iter() {
             if !self.applies(def, implementation, receiver) {
                 continue;
             }
@@ -674,7 +769,7 @@ where
         r#trait: DefId,
         name: &str,
     ) -> Option<DefId> {
-        for (def, implementation) in self.implementations() {
+        for &(def, implementation) in self.implementations_of(r#trait).iter() {
             let of_it = implementation
                 .traits
                 .iter()
@@ -968,7 +1063,7 @@ where
         arguments: &[TypeId],
         span: Span,
     ) {
-        for (other, implementation) in self.implementations() {
+        for &(other, implementation) in self.implementations_of(r#trait).iter() {
             // one of another crate comes before all of this one
             let earlier = other.krate() != def.krate() || other < def;
             if !earlier {

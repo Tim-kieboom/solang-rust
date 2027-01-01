@@ -4,6 +4,16 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### Compile time: trait queries look only at the impls that could answer them (Y6)
+- 2027-01-01 Every trait query of typeck collected every impl of every crate, sorted them, and lowered the type of
+  each again. The impls are now gathered once per checker, from the HIR alone (`ImplIndex` in
+  `typeck/src/traits.rs`): in definition order, by each trait they name, and by each method name of those traits.
+  `satisfies`, `satisfies_with`, `has_written_impl`, `impl_method`, the normalizing of associated types, the check of
+  overlapping impls and `writes_debug` look at the impls of their trait, `trait_methods` at those with a method of
+  its name, and the type an impl is for is lowered once (its scope is the impl's own). A test holds the impls visited
+  linear for many traits of one impl each. Against the first bench run: type check of `std` -90%, of
+  `testSolang/compiler` -90%, many impls at 4n -93%, deep generic nesting and many drops at 4n -97%. This commit.
+
 ### Compile time: the move analysis keeps only the locals in use
 - 2027-01-01 The states of the move analysis (`borrowck/src/moves.rs`), which the check of moves and the elaboration of
   drops walk, held every local of a body: each local that was not written yet was in `empty` and `gone`, and each
