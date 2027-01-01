@@ -4,6 +4,16 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### Build time: the runtime in C is compiled once, and the tester optimizes each module once
+- 2027-01-01 Every link handed `cc` the source of the runtime in C (`files.c`), so each executable compiled it
+  again (38 of the 56 ms of a link). `build.rs` of `compiler` now compiles it once with the `llvm` feature, with `cc`
+  or what `CC` names, and the link is given its object; a test with a stand-in linker holds that no `.c` file reaches
+  it. The tester built and optimized the module of a program once for each of `llvm.ll`, `llvmOptimized.ll`, `asm.s`
+  and `asmOptimized.s`; `llvm::texts` (`Compiler::llvm_texts`) gives the code and the assembly of one module, and a
+  test holds them equal to those of each alone. `sol build` of `testSolang/compiler` 212 ms to 195 ms, a run of the
+  tester 1.37 s to 1.07 s. What is left of its 440 ms of LLVM and linking is mostly `-O2` over a module of 50 000
+  lines. This commit.
+
 ### `for key, value in &map`
 - 2027-01-01 A `for` loop with two names over a `&Map` gives each key with its value. This commit.
 

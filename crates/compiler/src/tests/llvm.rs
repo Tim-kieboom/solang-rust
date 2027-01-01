@@ -1031,6 +1031,57 @@ fn the_executable_of_a_program_is_linked_where_it_is_asked_for() {
 }
 
 #[test]
+fn the_code_and_the_assembly_from_one_module_are_those_of_each_alone() {
+    let (compiler, krate) = compiled("pub main() {\n    x := 3\n    println(x * 2)\n}");
+    for optimization in [Optimization::None, Optimization::Full] {
+        let texts = compiler
+            .llvm_texts(krate, optimization)
+            .expect("a `main`")
+            .expect("compiled");
+        let code = compiler.llvm_code(krate, optimization).unwrap().unwrap();
+        let assembly = compiler.assembly(krate, optimization).unwrap().unwrap();
+        assert_eq!(texts.code, code, "{optimization:?}");
+        assert_eq!(texts.assembly, assembly, "{optimization:?}");
+    }
+}
+
+#[test]
+fn the_linker_is_given_objects_and_compiles_no_c() {
+    // the runtime in C is compiled when the compiler is built, not at each link
+    let (compiler, krate) = compiled("pub main() {}");
+    let directory = directory();
+    let arguments = directory.join("arguments");
+    let linker = directory.join("linker.sh");
+    std::fs::write(
+        &linker,
+        format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$@\" > '{}'\n",
+            arguments.display()
+        ),
+    )
+    .expect("written");
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&linker, std::fs::Permissions::from_mode(0o755)).expect("runs");
+
+    let result = compiler.build_executable_with(
+        krate,
+        Optimization::None,
+        &directory.join("program"),
+        linker.as_os_str(),
+    );
+
+    let given = std::fs::read_to_string(&arguments).unwrap_or_default();
+    let _ = std::fs::remove_dir_all(&directory);
+    result.expect("a `main`").expect("linked");
+    let sources: Vec<_> = given.lines().filter(|it| it.ends_with(".c")).collect();
+    assert!(sources.is_empty(), "compiled at the link: {sources:?}");
+    assert!(
+        given.lines().filter(|it| it.ends_with(".o")).count() >= 2,
+        "{given}"
+    );
+}
+
+#[test]
 fn a_linker_that_is_not_there_is_named() {
     let (compiler, krate) = compiled("pub main() {}");
     let directory = directory();

@@ -180,16 +180,29 @@ fn llvm_code(out: &Path, root: CrateId, compiler: &compiler::Compiler) -> Compil
     use compiler::Optimization::{Full, None as Unoptimized};
 
     let printouts = [
-        (LLVM_OUTPUT, compiler.llvm_code(root, Unoptimized)),
-        (LLVM_OPTIMIZED_OUTPUT, compiler.llvm_code(root, Full)),
-        (ASM_OUTPUT, compiler.assembly(root, Unoptimized)),
-        (ASM_OPTIMIZED_OUTPUT, compiler.assembly(root, Full)),
+        (Unoptimized, LLVM_OUTPUT, ASM_OUTPUT),
+        (Full, LLVM_OPTIMIZED_OUTPUT, ASM_OPTIMIZED_OUTPUT),
     ];
-    for (file, code) in printouts {
-        match code {
-            Some(Ok(code)) => write_output(out, file, &code)?,
+    for (optimization, code_file, assembly_file) in printouts {
+        // the code and the assembly from one module, built and optimized once
+        match compiler.llvm_texts(root, optimization) {
+            Some(Ok(texts)) => {
+                write_output(out, code_file, &texts.code)?;
+                write_output(out, assembly_file, &texts.assembly)?;
+            }
+            Some(Err(_)) if optimization == Unoptimized => {
+                // the code as the backend writes it shows also what LLVM would not accept
+                match compiler.llvm_code(root, optimization) {
+                    Some(Ok(code)) => write_output(out, code_file, &code)?,
+                    _ => {
+                        let _ = std::fs::remove_file(out.join(code_file));
+                    }
+                }
+                let _ = std::fs::remove_file(out.join(assembly_file));
+            }
             _ => {
-                let _ = std::fs::remove_file(out.join(file));
+                let _ = std::fs::remove_file(out.join(code_file));
+                let _ = std::fs::remove_file(out.join(assembly_file));
             }
         }
     }

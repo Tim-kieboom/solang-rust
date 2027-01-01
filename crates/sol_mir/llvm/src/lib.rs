@@ -131,6 +131,28 @@ pub fn assembly(program: Program<'_>, optimization: Optimization) -> Result<Stri
     })
 }
 
+/// The LLVM code and the assembly of one program.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Texts {
+    pub code: String,
+    pub assembly: String,
+}
+
+/// What [`code`] and [`assembly`] give, from one module, built and optimized once.
+pub fn texts(program: Program<'_>, optimization: Optimization) -> Result<Texts, CodegenError> {
+    with_module(program, optimization, |module, machine| {
+        verify(module)?;
+        optimize(module, machine, optimization)?;
+        // before the assembly is written, which changes the module
+        let code = module.print_to_string().to_string();
+        let written = machine
+            .write_to_memory_buffer(module, FileType::Assembly)
+            .map_err(|error| CodegenError::Llvm(error.to_string()))?;
+        let assembly = String::from_utf8_lossy(written.as_slice()).into_owned();
+        Ok(Texts { code, assembly })
+    })
+}
+
 fn verify(module: &Module<'_>) -> Result<(), CodegenError> {
     module
         .verify()

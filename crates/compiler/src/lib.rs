@@ -281,6 +281,16 @@ impl Compiler {
         Some(llvm::assembly(self.llvm_program(krate)?, optimization))
     }
 
+    /// Both, from one module: what the printouts of the tester show. `None` as for [`Compiler::run_main`].
+    #[cfg(feature = "llvm")]
+    pub fn llvm_texts(
+        &self,
+        krate: CrateId,
+        optimization: Optimization,
+    ) -> Option<Result<llvm::Texts, llvm::CodegenError>> {
+        Some(llvm::texts(self.llvm_program(krate)?, optimization))
+    }
+
     #[cfg(feature = "llvm")]
     fn llvm_program(&self, krate: CrateId) -> Option<llvm::Program<'_>> {
         let concrete = self.data.get(krate)?.concrete.as_ref()?;

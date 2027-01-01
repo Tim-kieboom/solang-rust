@@ -1,5 +1,5 @@
-//! The executable of a program: an object file from the LLVM backend, linked with `cc`, or with what the
-//! environment variable `CC` names.
+//! The executable of a program: an object file from the LLVM backend, linked with the runtime in C that
+//! `build.rs` compiled, by `cc` or by what the environment variable `CC` names.
 
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
@@ -57,12 +57,12 @@ impl Compiler {
     }
 }
 
-/// What a program calls that is written in C: the files of `std.fs`.
-const FILES_RUNTIME: &str = include_str!("../../sol_mir/llvm/runtime/files.c");
+/// What a program calls that is written in C, the files of `std.fs`, as `build.rs` compiled it.
+const FILES_RUNTIME: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/files.o"));
 
 fn link(linker: &OsStr, object: &Path, path: &Path) -> Result<(), BuildError> {
     // beside the object file, as that folder is of this build
-    let runtime = object.with_extension("files.c");
+    let runtime = object.with_extension("files.o");
     std::fs::write(&runtime, FILES_RUNTIME).map_err(|error| BuildError::LinkerNotRun {
         linker: linker.to_owned(),
         error,

@@ -1,12 +1,17 @@
 //! Writes the list of the files of the crate `std`, every `.sol` and `.gol` file under `standard/`, which
-//! `standard.rs` embeds in the compiler.
+//! `standard.rs` embeds in the compiler. With the `llvm` feature it also compiles the runtime in C that every
+//! executable is linked with, once, so that a build only links it (`executable.rs`).
 
 use std::{
     env, fs, io,
     path::{Path, PathBuf},
+    process::Command,
 };
 
 fn main() -> io::Result<()> {
+    if env::var_os("CARGO_FEATURE_LLVM").is_some() {
+        runtime()?;
+    }
     // cargo looks through a folder that is named here, so an added or removed file runs this again
     println!("cargo::rerun-if-changed=standard");
 
@@ -26,6 +31,30 @@ fn main() -> io::Result<()> {
 
     let out = env::var_os("OUT_DIR").ok_or(io::ErrorKind::NotFound)?;
     fs::write(Path::new(&out).join("standard_files.rs"), list)
+}
+
+/// Compiles the runtime with the C compiler that links, `cc` or what `CC` names.
+fn runtime() -> io::Result<()> {
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../sol_mir/llvm/runtime/files.c");
+    println!("cargo::rerun-if-changed={}", source.display());
+    println!("cargo::rerun-if-env-changed=CC");
+    let out = env::var_os("OUT_DIR").ok_or(io::ErrorKind::NotFound)?;
+    let compiler = env::var_os("CC").filter(|it| !it.is_empty());
+    let compiler = compiler.unwrap_or_else(|| "cc".into());
+    let compiled = Command::new(&compiler)
+        .arg("-c")
+        .arg(&source)
+        .arg("-o")
+        .arg(Path::new(&out).join("files.o"))
+        .status()?;
+    if !compiled.success() {
+        return Err(io::Error::other(format!(
+            "{} did not compile {}",
+            compiler.display(),
+            source.display()
+        )));
+    }
+    Ok(())
 }
 
 fn find(folder: &Path, found: &mut Vec<PathBuf>) -> io::Result<()> {
