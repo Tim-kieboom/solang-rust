@@ -30,11 +30,25 @@ fn std_is_loaded_as_the_crate_std() {
 
 #[test]
 fn the_embedded_source_of_std_is_free_of_faults() {
-    let mut compiler = Compiler::new(Mode::Normal);
+    // moves and borrows too, which a compile of another crate does not check again
+    let mut compiler = Compiler::new(Mode::Normal).with_standard_checked();
 
     compiler.load_standard().expect("loads");
 
     assert!(compiler.faults().is_empty(), "{:?}", compiler.faults());
+    assert!(
+        compiler.counts().borrowck_visits > 0,
+        "std was borrow checked"
+    );
+}
+
+#[test]
+fn std_is_not_checked_for_moves_and_borrows_again_unless_asked() {
+    let mut compiler = Compiler::new(Mode::Normal);
+
+    compiler.load_standard().expect("loads");
+
+    assert_eq!(compiler.counts().borrowck_visits, 0);
 }
 
 #[test]

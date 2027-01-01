@@ -4,6 +4,13 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### Compile time: `std` is not checked for moves and borrows again
+- 2027-01-01 Every compile checked the moves and borrows of `std` again, though nothing a crate does changes them.
+  Loading `std` now only writes out its drops; `Compiler::with_standard_checked` checks it all, and
+  `the_embedded_source_of_std_is_free_of_faults` does so, holding `std` free of such faults. A test holds that a
+  compile leaves them out otherwise. Against the run before: the borrow check of `std` 16.6 ms to 4.7 ms, its total
+  35.7 ms to 26.2 ms (42.0 ms before the shared walk). This commit.
+
 ### Compile time: the move check and drop elaboration share one walk
 - 2027-01-01 The move check walked each body to its fixed point, and drop elaboration walked it again for the
   same states. `moves::check` now also gives what becomes of each drop (`drops::decide` over the states it found),

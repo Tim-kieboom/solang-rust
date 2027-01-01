@@ -60,6 +60,8 @@ pub struct Compiler {
     target: Target,
     /// see [`interpreter::Program::step_limit`]
     step_limit: u64,
+    /// see [`Compiler::with_standard_checked`]
+    check_standard: bool,
     ast_context: AstContext,
     faults: Vec<CompileFault>,
     factory: SharedStrFactory,
@@ -137,6 +139,7 @@ impl Compiler {
             mode,
             target: Target::default(),
             step_limit: interpreter::STEP_LIMIT,
+            check_standard: false,
             faults: vec![],
             ast_context: AstContext::new(),
             factory: SharedStrFactory::new(),
@@ -168,6 +171,13 @@ impl Compiler {
     /// Ends a run of `main` after `step_limit` blocks instead of the default.
     pub fn with_step_limit(mut self, step_limit: u64) -> Self {
         self.step_limit = step_limit;
+        self
+    }
+
+    /// Checks `std` for moves and borrows too, as its own tests do. Without it they are left out when `std` is
+    /// loaded: a test holds `std` free of such faults, so they tell a crate that uses it nothing.
+    pub fn with_standard_checked(mut self) -> Self {
+        self.check_standard = true;
         self
     }
 
@@ -579,6 +589,13 @@ impl Compiler {
             self.faults.extend(faults);
         }
         self.timings.lap(Stage::Mir, &mut clock);
+        if name == standard::STANDARD_NAME && !self.check_standard {
+            // its drops still need writing out
+            let counts = borrowck::elaborate_drops(&mut mir);
+            self.counter.moves(counts);
+            self.timings.lap(Stage::BorrowCheck, &mut clock);
+            return mir;
+        }
         // nor is what such a body does with its values; those of `std` always show
         let type_name = |r#type| {
             let mut writer = utils::visualize::Writer::new();
