@@ -1,5 +1,5 @@
 // std.ffi (GRAMMAR 5.21): the C types whose size or sign depends on the target. The compiler gives each its size
-// from the target, so the type written here is only its usual one. `CStr` and `CString` are still to come.
+// from the target, so the type written here is only its usual one. `CStr` is still to come.
 pub import crate.ptr.{Ptr, PtrMut}
 
 #[lang(CChar)]

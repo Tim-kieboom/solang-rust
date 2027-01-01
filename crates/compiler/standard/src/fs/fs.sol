@@ -23,7 +23,7 @@ extern "C" (
 #[capability(fs)]
 pub struct Fs(files uint)::{
     /// The text of the file at `path`.
-    pub readToString(&this, path &str) Res<str, IoError> {
+    pub readToStr(&this, path &str) Res<str, IoError> {
         files := CSize.(this.files)
         name := Ptr<u8>.(path)
         nameLength := CSize.(path.len())
@@ -73,5 +73,5 @@ pub struct File(path str)::{
     impl Sink write(&mut this, text &str) FmtRes => todo("")
 }
 
-pub readToString(path &str) Res<str, IoError> => todo("")
+pub readToStr(path &str) Res<str, IoError> => todo("")
 pub exists(path &str) bool => todo("")

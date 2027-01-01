@@ -4,7 +4,7 @@ mod common;
 
 use common::{program, sol};
 
-const WRITES_AND_READS: &str = "import (\n    std.io.IoError\n)\n\npub main(sys System) Res<none, IoError> {\n    sys.fs.write(\"note.txt\".copy, \"kept\".copy)?\n    println(sys.fs.readToString(\"note.txt\")?)\n    println(sys.fs.readToString(\"nowhere\")?)\n    Ok\n}\n";
+const WRITES_AND_READS: &str = "import (\n    std.io.IoError\n)\n\npub main(sys System) Res<none, IoError> {\n    sys.fs.write(\"note.txt\".copy, \"kept\".copy)?\n    println(sys.fs.readToStr(\"note.txt\")?)\n    println(sys.fs.readToStr(\"nowhere\")?)\n    Ok\n}\n";
 
 fn writes_a_real_file(name: &str, arguments: &[&str]) {
     let folder = program(name, WRITES_AND_READS);

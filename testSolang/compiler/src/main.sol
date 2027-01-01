@@ -25,7 +25,7 @@ struct Basket(items [dyn]str)
 #[test]
 keepsANote(fs Fs) {
     fs.write("note.txt".copy, "kept".copy).Err{panic}
-    assertEq(fs.readToString("note.txt").Err{panic}, "kept")
+    assertEq(fs.readToStr("note.txt").Err{panic}, "kept")
 }
 
 // `const` code loops over ranges and over the items of a slice or an array
@@ -59,8 +59,8 @@ pub main(sys System) {
         *count += 1
     }
     println(f"apples taken out of stock: {stock.remove(&"apple".copy).Some{it}.else{0}}, left: {stock.len()}")
-    println(f"a file that is not there: {sys.fs.readToString("nowhere") is .Err(..)}")
-    println(sys.fs.readToString("/mnt/windows_fdisk/Code/rust/solang/docs/sam.txt").Err{f"could not read file"})
+    println(f"a file that is not there: {sys.fs.readToStr("nowhere") is .Err(..)}")
+    println(sys.fs.readToStr("/mnt/windows_fdisk/Code/rust/solang/docs/sam.txt").Err{f"could not read file"})
     
     mut basket := Basket(items: [dyn]str.["apple".copy])
     spare := basket.copy

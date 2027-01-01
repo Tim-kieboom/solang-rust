@@ -40,7 +40,7 @@ fn a_character_is_pushed_as_utf8() {
 #[test]
 fn a_value_with_a_display_becomes_text() {
     prints(
-        "struct P(x int)\nP::impl Display {\n    fmt(&this, f &mut Formatter&) Res<none, FmtError> {\n        f.write(\"P \")?\n        f.write(\"one\")\n    }\n}\npub main() {\n    text := P(x: 1).toString()\n    println(&text)\n}",
+        "struct P(x int)\nP::impl Display {\n    fmt(&this, f &mut Formatter&) Res<none, FmtError> {\n        f.write(\"P \")?\n        f.write(\"one\")\n    }\n}\npub main() {\n    text := P(x: 1).displayStr()\n    println(&text)\n}",
         "P one\n",
     );
 }

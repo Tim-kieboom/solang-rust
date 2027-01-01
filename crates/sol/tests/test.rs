@@ -86,7 +86,7 @@ fn a_test_takes_a_file_system_in_memory() {
     write(
         &folder,
         "src/test_main.sol",
-        "import (\n    std.fs.Fs\n)\n\n#[test]\nwritesAndReads(fs Fs) {\n    other := fs.copy\n    other.write(\"a.txt\".copy, \"one\".copy).Err{panic}\n    other.write(\"a.txt\".copy, \"two\".copy).Err{panic}\n    assertEq(fs.readToString(\"a.txt\").Err{panic}, \"two\")\n}\n\n#[test]\nstartsEmpty(fs Fs) {\n    assert(fs.readToString(\"a.txt\") is .Err(..))\n}\n\n#[test]\nsaysWhatIsMissing(fs Fs) {\n    _ := fs.readToString(\"nowhere\").Err{panic}\n}\n",
+        "import (\n    std.fs.Fs\n)\n\n#[test]\nwritesAndReads(fs Fs) {\n    other := fs.copy\n    other.write(\"a.txt\".copy, \"one\".copy).Err{panic}\n    other.write(\"a.txt\".copy, \"two\".copy).Err{panic}\n    assertEq(fs.readToStr(\"a.txt\").Err{panic}, \"two\")\n}\n\n#[test]\nstartsEmpty(fs Fs) {\n    assert(fs.readToStr(\"a.txt\") is .Err(..))\n}\n\n#[test]\nsaysWhatIsMissing(fs Fs) {\n    _ := fs.readToStr(\"nowhere\").Err{panic}\n}\n",
     );
 
     let ran = sol(&folder, &["test"]);

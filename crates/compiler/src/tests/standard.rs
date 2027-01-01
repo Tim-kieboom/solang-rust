@@ -369,7 +369,7 @@ fn formatting_goes_through_one_formatter_over_a_sink() {
         "writeChar(&mut this, ch char) FmtRes",
         "fmt(&this, f &mut Formatter&) FmtRes",
         "debug(&this, f &mut Formatter&) FmtRes",
-        "toString(&this) str",
+        "displayStr(&this) str",
         "StringBuilder::impl Sink",
     ] {
         assert!(text.contains(part), "missing `{part}` in:\n{text}");

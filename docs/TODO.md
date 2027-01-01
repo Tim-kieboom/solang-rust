@@ -87,10 +87,8 @@ what first needs it. Checked against the compiler on 2027-01-01.
 ### Decided, not built yet
 - [ ] O186 (PRELUDE, `std.path`): `Path` is owned and `&Path` borrows it, as `str` and `&str`; `PathBuf` is gone, and
   `PathBuilder` builds one (`PathBuilder.()`, `push(part)`, `.build()`, `Path.(builder)`), as `StringBuilder` does.
-- [ ] O185 (GRAMMAR 9, 5.24, PRELUDE): `CStr` is owned and `&CStr` borrows it as one pointer (its length ends at
-  the NUL; `.len()` counts to it), `c".."` is a `&'static CStr`, and `CString` is gone; `VecMap` is `DenseMap`
-  (`DenseMapIndex`), `BTreeMap` and `BTreeSet` are `SortedMap` and `SortedSet`; `Display.toString` is `displayStr`, and
-  `Fs.readToString` is `readToStr`. Rename them in `std`, the compiler, the tests and the samples.
+- [ ] What is left of O185 (GRAMMAR 5.24): `CStr` owned and `&CStr` as one pointer, and the literal `c".."` as a
+  `&'static CStr`, which does not parse yet. `DenseMap`, `SortedMap` and `SortedSet` are not built under any name.
 - [ ] O181 (GRAMMAR 2.3, 5.26): built, but a `[]T` does not reach the methods of `[..]T` yet.
 - [ ] O180 (GRAMMAR 2, 5.8, 5.18, 5.26, PRELUDE). Built: the layer of test files, a field and a method of one name
   (with calls of any expression, `(x.f)()`), defaulted type parameters of functions, the implied `where This: Sized`,
@@ -108,14 +106,14 @@ what first needs it. Checked against the compiler on 2027-01-01.
     `&T` children of an implicit impl can go.
   - Captures (5.25) and unused `match` values (5.4) need no change beyond what the closures steps and the sample do.
 - [ ] O178 (GRAMMAR 11, 5.19): capabilities, one step each, test first. Built so far (TODO-DONE.md): `Fs` with
-  `main(sys System)` in both backends with a `System` of `fs` alone, `Fs.readToString` and `Fs.write` on the real files and
+  `main(sys System)` in both backends with a `System` of `fs` alone, `Fs.readToStr` and `Fs.write` on the real files and
   on a test's, `CapabilityAttribute`, and tests that take an `Fs` or a `System`. Left: the other kinds as fields of
   `System`, `Env.var`, `Process.run`, and steps 4 to 6.
   1. `System` in the prelude and `main(sys System)` (with or without `Res`) accepted by `BadMainSignature`; the runtime makes the
      `System` and passes it, in the interpreter and in the LLVM backend.
   2. The capability types of PRELUDE.md 8 (`Fs`, `Env`, `Stdin`, `Process`, `Clock`, `Rng`, `Net`), each one concrete type with a
      private backend, marked `#[capability(kind)]`, with no public constructor, `Default` or base cast; `CapabilityAttribute` outside `std`.
-  3. `std.env.args()` (ambient) and the methods the compiler in sol needs first: `Fs.readToString`, `Fs.write`, `Env.var`,
+  3. `std.env.args()` (ambient) and the methods the compiler in sol needs first: `Fs.readToStr`, `Fs.write`, `Env.var`,
      `Process.run`; host functions in the interpreter, libc in the backend. Then the rest of PRELUDE.md 8.
   4. `System.ambient()` with `[capabilities] self = ["ambient"]` in `Sol.toml` (PROJECT.md), `MissingGrant` without it.
   5. Test backends and `TestControl` (in-memory `Fs`, a clock that moves when told, a seeded `Rng`, `Stdin` and `Env` set by the test),
@@ -425,7 +423,7 @@ Add them here as they come up; each one leaves as an O-decision in GRAMMAR.md (a
 round was decided on 2026-12-30 as O181.
 
 - **The signatures of `Fs`** (PRELUDE 8, 11): only the names are listed. Built as tally calls them:
-  `readToString(&this, path &str)` and `write(&this, path str, text str)`, so a path is borrowed by one and taken by the
+  `readToStr(&this, path &str)` and `write(&this, path str, text str)`, so a path is borrowed by one and taken by the
   other. Should both borrow (tally would write `&f".."`), or take a type that both a `str` and a `&str` can be?
 - **Open ranges and `drain`** (GRAMMAR 1.6, 2.3): a bare `..` is a value of a `std` struct (`RangeFull`, not in the
   prelude), and `[dyn]T.drain(..)` takes every element out and gives the memory to the iterator. Not built, because

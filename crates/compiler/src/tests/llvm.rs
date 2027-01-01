@@ -516,7 +516,7 @@ pub main() {
     owned := str.(builder)
     show(&owned)
     println(owned.len())
-    text := P(x: 4).toString()
+    text := P(x: 4).displayStr()
     println(&text)
     println(match &text {
         \"P 4\" => 1,

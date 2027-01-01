@@ -259,7 +259,7 @@ pub trait Display {
     fmt(&this, f &mut Formatter&) FmtRes
 
     /// Panics when `fmt` fails: a string does not.
-    toString(&this) str => {
+    displayStr(&this) str => {
         mut builder := StringBuilder.()
         mut formatter := Formatter.make(&mut builder)
         this.fmt(&mut formatter)

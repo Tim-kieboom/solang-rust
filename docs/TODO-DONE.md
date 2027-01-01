@@ -4,6 +4,10 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### `displayStr` and `readToStr`
+- 2027-01-01 O185, what was built under the old names: `Display.toString` is `displayStr` and `Fs.readToString` is
+  `readToStr`, in `std`, the tests and the samples. This commit.
+
 ### `AutoClone`, with `Clone` as its supertrait
 - 2027-01-01 O184: `AutoCopy` and `DropAutoCopy` are `AutoClone` and `DropAutoClone` in `std`, the compiler, the tests and
   the samples. A type that is not `Clone` cannot be `AutoClone` (`BoundNotMet`); `Ptr<T>` and `PtrMut<T>` say they are

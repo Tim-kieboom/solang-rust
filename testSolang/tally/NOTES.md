@@ -27,5 +27,5 @@ Smaller things:
 ## Assumed APIs
 
 `windows`, `partitionPoint`, `drain`, `sum`, `andThen`; `Map.getMut`, `for key, value in &map`; a cast from `[&]T` to
-`[dyn]T` that copies; `toLeBytes`; `Fs.write(path, text)`, `Fs.readToString(path)` and `IoError`; `<&str>.(c)` for the text
+`[dyn]T` that copies; `toLeBytes`; `Fs.write(path, text)`, `Fs.readToStr(path)` and `IoError`; `<&str>.(c)` for the text
 of an `as &str` enum value. Not all of these are in PRELUDE.md yet.

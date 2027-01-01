@@ -21,13 +21,13 @@ books() Ledger {
 #[test]
 writesSortedBalances(fs Fs) {
     CsvExport.make(fs.copy, "out".copy).balances(&books(), .Eur).Err{panic}
-    assertEq(fs.readToString("out/balances-EUR.csv").Err{panic}, "account,cents\n1,500\n2,-500\n")
+    assertEq(fs.readToStr("out/balances-EUR.csv").Err{panic}, "account,cents\n1,500\n2,-500\n")
 }
 
 #[test]
 writesTheLatestMemo(fs Fs) {
     CsvExport.make(fs.copy, "out".copy).latestMemo(&books()).Err{panic}
-    assertEq(fs.readToString("out/latest.txt").Err{panic}, "coffee")
+    assertEq(fs.readToStr("out/latest.txt").Err{panic}, "coffee")
 }
 
 #[test]
