@@ -22,7 +22,7 @@ pub const constPanic(message impl Display) never => panic(message)
 
 /// Marks unfinished code: panics when it is reached. A release build with a call left in it is the fault
 /// `TodoInRelease` (docs/PRELUDE.md 3).
-pub const todo(message impl Display = "") never => panic(message)
+pub const todo(message impl Display = "not yet implemented") never => panic(message)
 
 // TODO: the message of `assert` has no source text of the condition yet (GRAMMAR 5.30).
 

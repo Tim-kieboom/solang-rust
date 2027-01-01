@@ -100,6 +100,12 @@ fn a_panic_writes_its_message_and_unwinds() {
         "later\n",
     );
     unwinds(
+        "pub main() {\n    a := make(1)\n    todo()\n}",
+        RunError::Panicked,
+        &[1],
+        "not yet implemented\n",
+    );
+    unwinds(
         "pub main() {\n    a := make(1)\n    unreachable()\n}",
         RunError::Panicked,
         &[1],
