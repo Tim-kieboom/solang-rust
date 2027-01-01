@@ -59,6 +59,7 @@ lang! {
     CopyStr = "copyStr",
     Fs = "Fs",
     Env = "Env",
+    Process = "Process",
     System = "System",
     CopyValue = "copyValue",
     CopyItems = "copyItems",

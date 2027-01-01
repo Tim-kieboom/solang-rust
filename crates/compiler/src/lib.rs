@@ -238,7 +238,7 @@ impl Compiler {
             layouts: &concrete.layouts,
             target: self.target,
             step_limit: self.step_limit,
-            test_backends: false,
+            backends: &[],
         };
         let finished = interpreter::run(program, output, errors);
         Some(finished.map(|finished| {
@@ -858,6 +858,7 @@ impl Compiler {
             size_of: lang(Lang::SizeOf),
             dyn_array: lang(Lang::DynArray),
             cell: lang(Lang::Cell),
+            process: lang(Lang::Process),
             deref: lang(Lang::Deref),
             deref_mut: lang(Lang::DerefMut),
             fixed_array: lang(Lang::FixedArray),

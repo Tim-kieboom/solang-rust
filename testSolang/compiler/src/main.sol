@@ -5,7 +5,7 @@ import (
     std.cell.Cell
     std.cell.RefCell
     std.mem.sizeOf
-    std.process.Command
+    std.process.{Command, Process}
 )
 
 applyTwice<F: Fn(int) int>(step F, value int) int => step(step(value))
@@ -30,6 +30,17 @@ struct Basket(items [dyn]str)
 keepsANote(fs Fs) {
     fs.write("note.txt".copy, "kept".copy).Err{panic}
     assertEq(fs.readToStr("note.txt").Err{panic}, "kept")
+}
+
+// a test has no process of its own, so it asks for the real one
+#[test]
+#[real(process)]
+startsAProgram(process Process) {
+    mut said := [dyn]str.()
+    said.push("started".copy)
+    echo := Command(program: "echo".copy, args: said)
+    output := process.run(&echo).Err{panic}
+    assertEq(output.stdout, "started\n")
 }
 
 // `const` code loops over ranges and over the items of a slice or an array

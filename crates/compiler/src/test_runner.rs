@@ -7,7 +7,7 @@ use collect::DefId;
 use interpreter::{Leftover, RunError};
 use utils::span::Span;
 
-use crate::{Compiler, CrateData, lang::Lang};
+use crate::{Compiler, Concrete, CrateData, lang::Lang};
 
 /// A function marked `#[test]`.
 #[derive(Debug)]
@@ -16,7 +16,7 @@ pub struct Test {
     pub name: String,
     /// `#[shouldPanic]`
     pub expects_panic: bool,
-    /// it takes something the harness does not have: only an `Fs` and a `System` can be handed out so far
+    /// it takes something the harness does not have: only the capabilities that are built and a `System` can be handed out so far
     pub unsupported: bool,
 }
 
@@ -69,10 +69,68 @@ impl Compiler {
             let thir::Type::Named { def, .. } = thir.types().get(parameter.r#type) else {
                 return false;
             };
-            [Lang::Env, Lang::Fs, Lang::System]
+            [Lang::Env, Lang::Fs, Lang::Process, Lang::System]
                 .into_iter()
                 .any(|it| self.lang.get(it) == Some(*def))
         })
+    }
+
+    /// The backends of what the test `def` is handed: those of a test, and the real ones it asks for.
+    fn backends(&self, krate: CrateId, def: DefId, concrete: &Concrete) -> Option<Vec<Vec<u64>>> {
+        let data = self.data.get(krate)?;
+        let item = data.hir().items().find(|item| item.def == def)?;
+        let number = |capability: DefId| {
+            let real = [
+                (Lang::Env, "env"),
+                (Lang::Fs, "fs"),
+                (Lang::Process, "process"),
+            ]
+            .into_iter()
+            .any(|(lang, kind)| {
+                self.lang.get(lang) == Some(capability) && item.asks_for_real(kind)
+            });
+            u64::from(!real)
+        };
+        let thir::Item::Function(signature) = data.thir().item(def)? else {
+            return None;
+        };
+        let body = concrete.program.body(concrete.program.entry())?;
+        let parameters = signature.parameters.iter().zip(body.parameters());
+        parameters
+            .map(|(parameter, &local)| {
+                let thir::Type::Named { def, .. } = data.thir().types().get(parameter.r#type)
+                else {
+                    return None;
+                };
+                if self.lang.get(Lang::System) != Some(*def) {
+                    return Some(vec![number(*def)]);
+                }
+                let layout = concrete.layouts.of(body.local(local).r#type)?;
+                self.system_backends(*def, layout, number)
+            })
+            .collect()
+    }
+
+    /// The backends of the fields of a `System`, each a word, in the order they are in memory.
+    fn system_backends(
+        &self,
+        system: DefId,
+        layout: &layout::Layout,
+        number: impl Fn(DefId) -> u64,
+    ) -> Option<Vec<u64>> {
+        let thir = self.data.get(system.krate())?.thir();
+        let thir::Item::Struct(declared) = thir.item(system)? else {
+            return None;
+        };
+        let mut numbers = vec![0; declared.fields.len()];
+        let width = layout.size / numbers.len().max(1) as u64;
+        for (field, &offset) in declared.fields.iter().zip(layout.offsets.iter()) {
+            let thir::Type::Named { def, .. } = thir.types().get(field.r#type) else {
+                return None;
+            };
+            *numbers.get_mut(offset.checked_div(width)? as usize)? = number(*def);
+        }
+        Some(numbers)
     }
 
     /// Runs `test`, a test of `krate`. `None` when it cannot be run, which [`Compiler::faults`] says.
@@ -84,12 +142,13 @@ impl Compiler {
         errors: &mut dyn Write,
     ) -> Option<TestRun> {
         let concrete = self.monomorphize(krate, test.def)?;
+        let backends = self.backends(krate, test.def, &concrete)?;
         let program = interpreter::Program {
             program: &concrete.program,
             layouts: &concrete.layouts,
             target: self.target,
             step_limit: self.step_limit,
-            test_backends: true,
+            backends: &backends,
         };
         let (ran, trace) = interpreter::run_traced(program, output, errors);
         // what panics inside `std` was asked for by the code that calls it

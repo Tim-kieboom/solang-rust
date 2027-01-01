@@ -85,6 +85,8 @@ define_tagged_enum! {
         NotTryType { r#type: Box<str> },
         #[error("only `std` marks a type a capability")]
         CapabilityAttribute,
+        #[error("a test has no process of its own: write `#[real(process)]` for the real one")]
+        NoTestBackend,
         #[error("only `std` marks an item for the compiler")]
         LangItemOutsideStd,
         #[error("`{variant}` has no value: an enum `as` text, `char` or `bool` gives each variant one")]

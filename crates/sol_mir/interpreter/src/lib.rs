@@ -23,8 +23,9 @@ pub struct Program<'a> {
     pub target: Target,
     /// how many blocks may run before the run is ended, so that an endless loop ends
     pub step_limit: u64,
-    /// the entry is a test: what it is handed is on the backends of a test, not on those of the operating system
-    pub test_backends: bool,
+    /// for each parameter of the entry the number of the backend of each of its words; 0, the operating system,
+    /// where none is said
+    pub backends: &'a [Vec<u64>],
 }
 
 /// A limit that a program which ends does not come near.

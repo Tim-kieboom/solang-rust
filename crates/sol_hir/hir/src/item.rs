@@ -21,6 +21,17 @@ pub struct Item {
     pub kind: ItemKind,
 }
 
+impl Item {
+    /// Whether a `#[real(..)]` of the item names the capability `kind` (GRAMMAR 11.5).
+    pub fn asks_for_real(&self, kind: &str) -> bool {
+        self.attributes
+            .iter()
+            .filter(|attribute| &*attribute.name == "real")
+            .flat_map(|attribute| attribute.arguments.iter().flatten())
+            .any(|word| &*word.text == kind)
+    }
+}
+
 #[derive(Debug, Clone)]
 pub enum ItemKind {
     Function(Box<Function>),

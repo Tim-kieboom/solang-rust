@@ -123,8 +123,9 @@ what first needs it. Checked against the compiler on 2027-01-01.
   - Captures (5.25) and unused `match` values (5.4) need no change beyond what the closures steps and the sample do.
 - [ ] O178 (GRAMMAR 11, 5.19): capabilities, one step each, test first. Built so far (TODO-DONE.md): `main(sys System)`
   in both backends with a `System` of `fs`, `env` and `process`; `Fs.readToStr` and `Fs.write` on the real files and on
-  a test's; `Env.var`; `Process.run`; `CapabilityAttribute`; and tests that take an `Fs`, an `Env` or a `System`. Left:
-  `Stdin`, `Clock`, `Rng`, `Net`, `Env.currentDir`, the rest of `Fs`, and steps 4 to 6.
+  a test's; `Env.var`; `Process.run`; `CapabilityAttribute`; tests that take an `Fs`, an `Env`, a `Process` or a
+  `System`; and `#[real(..)]` with `NoTestBackend`. Left: `Stdin`, `Clock`, `Rng`, `Net`, `Env.currentDir`, the rest of
+  `Fs`, step 4, `TestControl` of step 5, and step 6.
   1. `System` in the prelude and `main(sys System)` (with or without `Res`) accepted by `BadMainSignature`; the runtime makes the
      `System` and passes it, in the interpreter and in the LLVM backend.
   2. The capability types of PRELUDE.md 8 (`Fs`, `Env`, `Stdin`, `Process`, `Clock`, `Rng`, `Net`), each one concrete type with a
@@ -475,7 +476,12 @@ round was decided on 2026-12-30 as O181.
   should list them. Built without a decision, to be confirmed: the status of a program that a signal ended is 128 and
   the signal; output that is not UTF-8 is an `IoError`; an argument that holds a 0 is an `IoError`.
 - **`Env.var` of a value that is not UTF-8** panics, as `args()` does. Should it be `None`, or give bytes?
-- **`Process` in a test** panics until `NoTestBackend` and `#[real(process)]` are built (11.5).
+- **A test that passes its whole `System` on** (11.5, "uses them from"): `NoTestBackend` is reported for a test that
+  takes a `Process` or reads the `process` of a `System` in its own body. A function it hands the `System` to, and a
+  pattern that takes the field out, are not followed, and the program panics when it is started. Should they be
+  followed, or should a test that passes a `System` on ask for `#[real(process)]`?
+- **The words of `#[real(..)]`:** `#[real(fs, env)]` is read as both, and a word that is no kind is ignored. Should
+  either be a fault?
 - **The example of the arguments:** `args()` gives an iterator now (PRELUDE 8), so `args().iter().skip(1)` in the
   example of GRAMMAR 11 would be `args().skip(1)`.
 

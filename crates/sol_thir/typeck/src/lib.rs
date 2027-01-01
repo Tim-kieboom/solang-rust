@@ -79,6 +79,8 @@ pub struct LanguageItems {
     pub dyn_array: Option<DefId>,
     /// `Cell` of `std.cell`, which is changed through a `&`
     pub cell: Option<DefId>,
+    /// `Process` of `std.process`, which a test asks for by name (GRAMMAR 11.5)
+    pub process: Option<DefId>,
     /// `Deref` and `DerefMut`, by which `*x` and fields and methods reach through a type
     pub deref: Option<DefId>,
     pub deref_mut: Option<DefId>,
@@ -196,6 +198,7 @@ pub fn check_crate<'a>(
     checker.operator_bindings();
     checker.lang_markers();
     checker.main_result();
+    checker.test_backends();
     checker.implicit_attributes(hir);
     checker.record_foreign_shapes();
     checker.typed()

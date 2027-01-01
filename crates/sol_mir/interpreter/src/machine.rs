@@ -137,24 +137,28 @@ impl<'a, 'o> Machine<'a, 'o> {
     }
 
     /// What the entry is handed, when it takes parameters: capabilities, or a `System` of them. Each one is a
-    /// word, the number of its backend: 0 is the operating system, 1 that of a test.
+    /// word, the number of its backend.
     fn handed(&self, entry: &FunctionRef) -> Result<Vec<Vec<u8>>, RunError> {
         let body = self
             .program
             .program
             .body(entry)
             .ok_or(RunError::NoBody(entry.function))?;
-        let number = u64::from(self.program.test_backends);
         let word = self.program.target.fixed_width(InternalType::Uint);
+        let width = encode(Value::Uint(0), word).len();
         body.parameters()
             .iter()
-            .map(|&parameter| {
+            .enumerate()
+            .map(|(index, &parameter)| {
                 let local = body.locals().find(|(id, _)| *id == parameter);
                 let (_, local) =
                     local.ok_or(RunError::NotSupported("a parameter without a local"))?;
                 let size = self.layout(local.r#type)?.size;
-                let one = encode(Value::Uint(number.into()), word);
-                Ok(one.iter().copied().cycle().take(size as usize).collect())
+                let numbers = self.program.backends.get(index);
+                Ok((0..size as usize / width)
+                    .map(|at| numbers.and_then(|it| it.get(at)).copied().unwrap_or(0))
+                    .flat_map(|number| encode(Value::Uint(number.into()), word))
+                    .collect())
             })
             .collect()
     }

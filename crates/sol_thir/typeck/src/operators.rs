@@ -3,7 +3,9 @@
 use std::collections::{HashMap, HashSet};
 
 use collect::DefId;
-use hir::ItemKind;
+use hir::{Item, ItemKind};
+use thir::{ExpressionKind, Type};
+use utils::span::Span;
 
 use crate::{Checker, STANDARD_CRATE, TypeFaultKind, traits::Container};
 
@@ -75,6 +77,43 @@ where
                 self.report(TypeFaultKind::CapabilityAttribute, item.span);
             }
         }
+    }
+
+    /// A test that takes a `Process`, or uses the one of its `System`, asks for the real one with
+    /// `#[real(process)]`, as there is none for tests.
+    pub(crate) fn test_backends(&mut self) {
+        let Some(process) = self.language.process else {
+            return;
+        };
+        let Some(hir) = (self.hir_of)(self.thir.krate()) else {
+            return;
+        };
+        let mut items: Vec<_> = hir
+            .items()
+            .filter(|item| item.attributes.iter().any(|it| &*it.name == "test"))
+            .filter(|item| !item.asks_for_real("process"))
+            .collect();
+        items.sort_by_key(|item| item.def);
+        for item in items {
+            if let Some(span) = self.use_of(item, process) {
+                self.report(TypeFaultKind::NoTestBackend, span);
+            }
+        }
+    }
+
+    /// Where the test takes the capability `capability`, or first reads it from a field.
+    fn use_of(&self, test: &Item, capability: DefId) -> Option<Span> {
+        let is_it = |r#type| matches!(self.thir.types().get(r#type), Type::Named { def, .. } if *def == capability);
+        if let Some(thir::Item::Function(signature)) = self.thir.item(test.def)
+            && signature.parameters.iter().any(|it| is_it(it.r#type))
+        {
+            return Some(test.span);
+        }
+        self.thir
+            .body(test.def)?
+            .expressions()
+            .find(|it| matches!(it.kind, ExpressionKind::Field { .. }) && is_it(it.r#type))
+            .map(|it| it.span)
     }
 
     /// The faults of the `#[operator]`s of the crate that is checked.

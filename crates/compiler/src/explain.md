@@ -1685,6 +1685,22 @@ struct Files(id uint)
 struct Files(id uint)
 ```
 
+## NoTestBackend
+A test that takes a `Process`, or uses the one of its `System`, has none to use: write `#[real(process)]` to get the real one.
+```err
+#[test]
+starts(sys System) {
+    process := &sys.process
+}
+```
+```ok
+#[test]
+#[real(process)]
+starts(sys System) {
+    process := &sys.process
+}
+```
+
 ## OperatorOutsideStd
 Only `std` binds an operator.
 ```err

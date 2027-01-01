@@ -25,6 +25,7 @@ pub struct Command(pub program str, pub args [dyn]str)
 pub struct Output(pub status int, pub stdout str, pub stderr str)
 
 /// The right to start programs. `main` and the harness of a test hand it out, nothing else makes one.
+#[lang(Process)]
 #[capability(process)]
 pub struct Process(processes uint)::{
     /// Runs `command` to its end, with nothing on its standard input. An exit status other than 0 is no error.

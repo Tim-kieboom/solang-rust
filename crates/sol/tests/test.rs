@@ -127,12 +127,12 @@ fn a_test_has_an_environment_without_variables() {
 }
 
 #[test]
-fn a_test_starts_no_program() {
+fn a_test_that_passes_its_system_on_starts_no_program() {
     let folder = program("test_process", "pub main() {}\n");
     write(
         &folder,
         "src/test_main.sol",
-        "import (\n    std.process.Command\n)\n\n#[test]\nstartsOne(sys System) {\n    command := Command(program: \"true\".copy, args: [dyn]str.())\n    _ := sys.process.run(&command)\n}\n",
+        "import (\n    std.process.Command\n)\n\nstart(sys &System) {\n    command := Command(program: \"true\".copy, args: [dyn]str.())\n    _ := sys.process.run(&command)\n}\n\n#[test]\nstartsOne(sys System) {\n    start(&sys)\n}\n",
     );
 
     let ran = sol(&folder, &["test"]);
@@ -145,4 +145,25 @@ fn a_test_starts_no_program() {
             ran.errors
         );
     }
+}
+
+#[test]
+fn a_test_gets_the_real_backends_it_asks_for() {
+    let folder = program("test_real", "pub main() {}\n");
+    write(
+        &folder,
+        "src/test_main.sol",
+        "import (\n    std.env.Env\n    std.fs.Fs\n    std.process.{Command, Process}\n)\n\n#[test]\n#[real(process)]\nstartsOne(process Process) {\n    command := Command(program: \"echo\".copy, args: [dyn]str.())\n    assertEq(process.run(&command).Err{panic}.status, 0)\n}\n\n#[test]\n#[real(env)]\n#[real(process)]\nhasAPath(sys System) {\n    assert(sys.env.var(\"PATH\") is Some(..))\n    assert(sys.fs.readToStr(\"real.txt\") is .Err(..))\n    command := Command(program: \"true\".copy, args: [dyn]str.())\n    _ := sys.process.run(&command).Err{panic}\n}\n\n#[test]\n#[real(fs)]\nwritesAFile(fs Fs, env Env) {\n    fs.write(\"real.txt\".copy, \"kept\".copy).Err{panic}\n    assert(env.var(\"PATH\") is None)\n}\n",
+    );
+
+    let ran = sol(&folder, &["test"]);
+
+    assert!(
+        ran.output.contains("3 passed, 0 failed"),
+        "{}{}",
+        ran.output,
+        ran.errors
+    );
+    let written = std::fs::read_to_string(folder.join("real.txt")).expect("a file");
+    assert_eq!(written, "kept");
 }
