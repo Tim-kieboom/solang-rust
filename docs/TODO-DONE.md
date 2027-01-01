@@ -4,6 +4,9 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### A number read through a view is no borrow
+- 2027-01-02 A field of plain data copied out of a view type no longer counts as borrowing what the view does, so a method of a `Parser&` can return an error with a `&'static str` and a position (was `LifetimeMismatch`). This commit.
+
 ### `sol test` says what is wrong in `std`
 - 2027-01-02 A test that ends at something `std` could not give code for shows the fault of `std` above the error. This commit.
 

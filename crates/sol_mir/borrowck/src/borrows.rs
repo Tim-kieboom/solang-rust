@@ -1159,32 +1159,42 @@ impl Walk<'_> {
 
     /// Whether the field that `projections` of `local` ends in is a `&mut`.
     fn is_mutable_reference(&self, local: usize, projections: &[Projection]) -> bool {
-        let Some(mut r#type) = self.type_of(local) else {
-            return false;
-        };
+        self.place_type(local, projections)
+            .is_some_and(|(types, r#type)| {
+                matches!(types.get(r#type), Type::Reference { mutable, .. } if mutable.is_mut())
+            })
+    }
+
+    /// Whether the value at `place` can hold a reference; one whose type is not found here may.
+    fn may_hold_reference(&self, place: &Place) -> bool {
+        self.place_type(place.local.index(), &place.projections)
+            .is_none_or(|(types, r#type)| {
+                holds_reference(self.thir, types, r#type, true, &mut HashSet::new())
+            })
+    }
+
+    /// The type that `projections` of `local` end in, with the table it is in.
+    fn place_type(&self, local: usize, projections: &[Projection]) -> Option<(&TypeTable, TypeId)> {
+        let mut r#type = self.type_of(local)?;
         let mut types = self.types;
         for projection in projections {
-            let found = match (types.get(r#type), projection) {
+            r#type = match (types.get(r#type), projection) {
                 (Type::Reference { inner, .. }, Projection::Dereference)
-                | (Type::Pointer(inner), Projection::Owned) => Some(*inner),
+                | (Type::Pointer(inner), Projection::Owned) => *inner,
                 (Type::Named { def, .. }, Projection::Field { index, .. }) => {
                     let Some(Item::Struct(structure) | Item::Closure(Closure { structure, .. })) =
                         self.thir.shape(*def)
                     else {
-                        return false;
+                        return None;
                     };
                     // the fields are types of the table of the THIR
                     types = self.thir.types();
-                    structure.fields.get(*index).map(|field| field.r#type)
+                    structure.fields.get(*index)?.r#type
                 }
-                _ => None,
+                _ => return None,
             };
-            match found {
-                Some(found) => r#type = found,
-                None => return false,
-            }
         }
-        matches!(types.get(r#type), Type::Reference { mutable, .. } if mutable.is_mut())
+        Some((types, r#type))
     }
 
     fn value(
@@ -1199,6 +1209,8 @@ impl Walk<'_> {
             None => {
                 self.operand(operand, span);
                 match operand {
+                    // plain data, such as a number read through `this`, takes no borrow with it
+                    Operand::Copy(place) if !self.may_hold_reference(place) => BTreeSet::new(),
                     // what is copied out of a reference borrows what the value behind it does
                     Operand::Copy(place) | Operand::Move(place)
                         if Path::of(place).through_reference() =>

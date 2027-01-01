@@ -192,3 +192,22 @@ fn what_is_written_into_a_value_with_two_lifetimes_is_borrowed_by_both() {
         "{TWO}f(outer &int) &int {{\n    local := 1\n    mut two := Two.make(outer, outer)\n    two.right = &local\n    two.other()\n}}"
     ));
 }
+
+/// A view with plain data beside its reference, and a result that could hold a reference but is not given one.
+const CURSOR: &str = "struct Cursor&(data &Held, position uint, count Count)\nstruct Count(value uint)::impl AutoClone {}\nenum Lost(At(&'static str, uint), Of(&'static str, Count), Nowhere)\n";
+
+#[test]
+fn plain_data_copied_out_of_a_view_borrows_nothing() {
+    clean(&format!(
+        "{CURSOR}lost(c &mut Cursor&) Lost => .At(\"name\", c.position)"
+    ));
+    clean(&format!(
+        "{CURSOR}lost(c &Cursor&) Lost => .Of(\"name\", c.count)"
+    ));
+    clean(&format!(
+        "{CURSOR}lost(c &mut Cursor&) Lost {{\n    at := c.position\n    return .At(\"name\", at)\n}}"
+    ));
+    mismatch(&format!(
+        "{CURSOR}held(c &mut Cursor&) &'static Held => c.data"
+    ));
+}
