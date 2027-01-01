@@ -12,7 +12,7 @@ use crate::{Compiler, CrateData, lang::Lang};
 /// A function marked `#[test]`.
 #[derive(Debug)]
 pub struct Test {
-    def: DefId,
+    pub(crate) def: DefId,
     pub name: String,
     /// `#[shouldPanic]`
     pub expects_panic: bool,

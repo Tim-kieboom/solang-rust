@@ -4,6 +4,11 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### The samples' tests run as executables too
+- 2027-01-01 With the `llvm` feature, a test of the compiler builds every `#[test]` of the calc sample and `tally` into
+  an executable, unoptimized and optimized, and runs it: all 50 pass. An `Fs` reaches real files there, in a folder
+  of its own. `sol test` still runs them in the interpreter only. This commit.
+
 ### The finish line: `tally` builds and its tests pass
 - 2027-01-01 `testSolang/tally` has no fault and its 28 tests pass in the interpreter. The last of it: `[dyn]T` has
   `insert`, `drain(..)` and a copy of a slice (`[dyn]T.(slice)`), a bare `..` is a value, `StringBuilder` has `build`,

@@ -110,4 +110,6 @@ pub(crate) fn root_file(source: &str) -> &'static str {
 }
 #[cfg(feature = "llvm")]
 mod llvm;
+#[cfg(feature = "llvm")]
+mod native_samples;
 mod strings;
