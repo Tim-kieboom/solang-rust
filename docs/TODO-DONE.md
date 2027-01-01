@@ -4,6 +4,10 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### The seed of `Map` and `Set`
+- 2027-01-01 `SOL_HASH_SEED` fixes the hashes of `Map` and `Set`; without it each run draws a seed. A `Hasher` that
+  the program makes is not seeded. Both in the interpreter and the LLVM backend. This commit.
+
 ### `#[real(..)]` and `NoTestBackend`
 - 2027-01-01 A test takes a `Process` and gets the real backends it asks for (`fs`, `env`, `process`); without
   `#[real(process)]` one that takes a `Process`, or reads the one of its `System`, is `NoTestBackend`. This commit.

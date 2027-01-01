@@ -10,6 +10,7 @@ use std::{
 use vocab::InternalType;
 
 mod process;
+mod seed;
 
 use crate::{
     RunError, Value,
@@ -51,7 +52,13 @@ pub(crate) struct HostFunction {
     pub(crate) call: Call,
 }
 
-const FUNCTIONS: [HostFunction; 17] = [
+const FUNCTIONS: [HostFunction; 18] = [
+    HostFunction {
+        symbol: "solHashSeed",
+        parameters: &[],
+        result: InternalType::U64,
+        call: seed::hash_seed,
+    },
     HostFunction {
         symbol: "solProcessRun",
         parameters: &[

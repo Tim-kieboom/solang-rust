@@ -92,6 +92,7 @@ pub(super) mod native {
         }
         let linked = Command::new("cc")
             .arg(&object)
+            .args(crate::executable::write_runtime(&object).expect("written"))
             .arg("-o")
             .arg(&executable)
             .arg("-lm")

@@ -159,8 +159,16 @@ Map<K, V>::where K: Hash + Eq {
     }
 }
 
+// The interpreter provides this, and `runtime/hash.c` of the backend for a built program: the number of
+// `SOL_HASH_SEED`, or one drawn when the program starts, so that keys cannot be picked to collide. It is the
+// runtime's own setting and no capability (GRAMMAR 11).
+extern "C" (
+    unsafe solHashSeed() u64
+)
+
 hashOf<K: Hash>(key &K) uint {
     mut hasher := Hasher.()
+    hasher.write(unsafe { solHashSeed() })
     key.hash(&mut hasher)
     uint.lossy(hasher.finish())
 }

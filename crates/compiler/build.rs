@@ -38,7 +38,8 @@ fn runtime() -> io::Result<()> {
     println!("cargo::rerun-if-env-changed=CC");
     compile("files")?;
     compile("env")?;
-    compile("process")
+    compile("process")?;
+    compile("hash")
 }
 
 /// Compiles `runtime/<name>.c` to `<name>.o`.

@@ -58,7 +58,7 @@ impl Compiler {
 }
 
 /// What a program calls that is written in C, each under its name, as `build.rs` compiled them.
-const RUNTIME: [(&str, &[u8]); 3] = [
+const RUNTIME: [(&str, &[u8]); 4] = [
     (
         "files.o",
         include_bytes!(concat!(env!("OUT_DIR"), "/files.o")),
@@ -68,19 +68,28 @@ const RUNTIME: [(&str, &[u8]); 3] = [
         "process.o",
         include_bytes!(concat!(env!("OUT_DIR"), "/process.o")),
     ),
+    (
+        "hash.o",
+        include_bytes!(concat!(env!("OUT_DIR"), "/hash.o")),
+    ),
 ];
 
+/// Writes the object files of the runtime beside `object`, as that folder is of this build, and says where.
+pub(crate) fn write_runtime(object: &Path) -> std::io::Result<Vec<PathBuf>> {
+    RUNTIME
+        .into_iter()
+        .map(|(name, bytes)| {
+            let written = object.with_extension(name);
+            std::fs::write(&written, bytes).map(|()| written)
+        })
+        .collect()
+}
+
 fn link(linker: &OsStr, object: &Path, path: &Path) -> Result<(), BuildError> {
-    // beside the object file, as that folder is of this build
-    let mut runtime = Vec::with_capacity(RUNTIME.len());
-    for (name, bytes) in RUNTIME {
-        let written = object.with_extension(name);
-        std::fs::write(&written, bytes).map_err(|error| BuildError::LinkerNotRun {
-            linker: linker.to_owned(),
-            error,
-        })?;
-        runtime.push(written);
-    }
+    let runtime = write_runtime(object).map_err(|error| BuildError::LinkerNotRun {
+        linker: linker.to_owned(),
+        error,
+    })?;
     let linked = Command::new(linker)
         .arg(object)
         .args(&runtime)

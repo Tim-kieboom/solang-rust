@@ -102,3 +102,48 @@ fn a_program_that_is_interpreted_starts_programs() {
 fn a_built_program_starts_programs() {
     starts_programs("process_built", &["run"]);
 }
+
+// a key that prints what its hasher holds when a `Map` or a `Set` hashes it, which shows the seed
+const SHOWS_THE_SEED: &str = "import (\n    std.cmp.Hasher\n)\n\nstruct Key(number int)\n\nKey::{\n    impl PartialEq eq(&this, other &Key) bool => this.number == other.number\n    impl Eq {}\n    impl Hash hash(&this, hasher &mut Hasher) {\n        println(f\"hasher {hasher.finish()}\")\n        this.number.hash(hasher)\n    }\n}\n\npub main() {\n    mut map := Map<Key, int>.()\n    map.insert(Key(number: 1), 10)\n    mut set := Set<Key>.()\n    set.insert(Key(number: 2))\n    println(f\"found {map.get(&Key(number: 1)) is Some(..)} {set.contains(&Key(number: 2))}\")\n    mut plain := Hasher.()\n    7.hash(&mut plain)\n    println(f\"plain {plain.finish()}\")\n}\n";
+
+/// What the program prints with `SOL_HASH_SEED` as `seed`.
+fn printed_with(folder: &std::path::Path, arguments: &[&str], seed: Option<&str>) -> Vec<String> {
+    let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_sol"));
+    command.args(arguments).current_dir(folder);
+    match seed {
+        Some(seed) => command.env("SOL_HASH_SEED", seed),
+        None => command.env_remove("SOL_HASH_SEED"),
+    };
+    let ran = common::ran(&mut command);
+    assert_eq!(ran.status, Some(0), "{}", ran.errors);
+    ran.output.lines().map(str::to_owned).collect()
+}
+
+fn seeds_maps_and_sets(name: &str, arguments: &[&str]) {
+    let folder = program(name, SHOWS_THE_SEED);
+    let printed = |seed| printed_with(&folder, arguments, seed);
+
+    let one = printed(Some("1"));
+    let two = printed(Some("two"));
+    let drawn = printed(None);
+
+    assert_eq!(one, printed(Some("1")), "a seed fixes the hashes");
+    assert_ne!(one, two, "another seed, other hashes");
+    assert_ne!(drawn, printed(None), "without a seed each run draws one");
+    for output in [&one, &two, &drawn] {
+        assert!(output.contains(&"found true true".to_owned()), "{output:?}");
+        // a `Hasher` that the program makes is not seeded
+        assert_eq!(output.last(), one.last());
+    }
+}
+
+#[test]
+fn a_program_that_is_interpreted_seeds_its_maps() {
+    seeds_maps_and_sets("seed_interpreted", &["run", "--interpret"]);
+}
+
+#[cfg(feature = "llvm")]
+#[test]
+fn a_built_program_seeds_its_maps() {
+    seeds_maps_and_sets("seed_built", &["run"]);
+}

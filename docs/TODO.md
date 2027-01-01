@@ -86,7 +86,6 @@ what first needs it. Checked against the compiler on 2027-01-01.
   and `intoBoxed`; `Map` `[k]` (see the design questions); `floor` and `root`; `f64.NAN` and the like; `bool.parse`,
   `char.parse`, `f32.parse`, `isAlpha` of more than ASCII.
 - [ ] **`[]T`:** `len()`, indexing, a loop and `&[..]T` of one.
-- [ ] **The seed of `Map` and `Set`:** `SOL_HASH_SEED` is not read, so keys can be made to collide on purpose.
 - [ ] **Pointers** (5.31): `add` panics on overflow instead of wrapping; `alignOf`, `null`, `addr`, `offset` and the rest; the
   anchored slices `sliceIn`, `sliceMutIn` and `sliceStatic` (O152), which `sliceOf` of `std.collections` becomes;
   `free` and `realloc` over `PtrMut<CVoid>` (5.21).
@@ -373,9 +372,8 @@ rewrite (pipeline plan, "Backends, the toolchain and the bootstrap").
 **The language and `std` (implementation), each with what first needs it:**
 - [ ] Closures, iterators and `for .. in` over any `IntoIterator`: what is left of them (above), of which `impl Trait` as a
   return type is the largest.
-- [ ] The seed of `Map` and `Set`.
 - [ ] `std.fs`, `std.env`, `std.io` and `std.process` as capabilities (O178, see "Decided, not built yet").
-- [ ] The test backends of O178 (`TestControl`, `NoTestBackend`, `#[real(..)]`), with `sol test`.
+- [ ] The test backends of O178: `TestControl` (`#[real(..)]` and `NoTestBackend` are built), with `sol test`.
 - [ ] The rest of `sol test` (PROJECT.md 7), so that the compiler in sol has its tests.
 
 **The backend:**
@@ -480,6 +478,9 @@ round was decided on 2026-12-30 as O181.
   takes a `Process` or reads the `process` of a `System` in its own body. A function it hands the `System` to, and a
   pattern that takes the field out, are not followed, and the program panics when it is started. Should they be
   followed, or should a test that passes a `System` on ask for `#[real(process)]`?
+- **`SOL_HASH_SEED`** (pipeline plan): built so that any text is a seed, and without it each run draws one, so the
+  hashes of `Map` and `Set` differ between runs. The seed is fed into the `Hasher` before the key, which is FNV-1a and
+  not a keyed hash like SipHash: is that strong enough against keys made to collide?
 - **The words of `#[real(..)]`:** `#[real(fs, env)]` is read as both, and a word that is no kind is ignored. Should
   either be a fault?
 - **The example of the arguments:** `args()` gives an iterator now (PRELUDE 8), so `args().iter().skip(1)` in the

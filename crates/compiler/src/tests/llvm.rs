@@ -1023,6 +1023,7 @@ fn each_write(source: &str, optimization: Optimization, most: usize) -> String {
         .expect("an object file");
     let linked = Command::new("cc")
         .args([&object, &replaced])
+        .args(crate::executable::write_runtime(&object).expect("written"))
         .arg("-o")
         .arg(&executable)
         .arg("-lm")
