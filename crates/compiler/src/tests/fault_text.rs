@@ -582,3 +582,29 @@ fn a_method_block_of_an_unknown_type_is_one_fault_at_its_name() {
         assert_eq!(marks(source), *expected, "{source}");
     }
 }
+
+const CONTINUED: &str = "a line that starts with `.` continues the line above";
+
+/// Whether some fault of the crate that `source` is has the note about a continued line.
+fn says_the_line_is_continued(source: &str) -> bool {
+    shown(&[("<crate>/src/lib.sol", source)])
+        .iter()
+        .any(|fault| fault.contains(CONTINUED))
+}
+
+#[test]
+fn a_variant_that_continues_the_line_above_says_so() {
+    assert!(says_the_line_is_continued(
+        "enum Kind(Word(int), Other)\nf(x int) Kind {\n    y := x\n    .Word(y)\n}\n"
+    ));
+}
+
+#[test]
+fn an_unknown_variant_on_its_own_line_says_nothing_of_the_line_above() {
+    assert!(!says_the_line_is_continued(
+        "enum Kind(Word(int), Other)\nf() Kind => Kind.Missing\n"
+    ));
+    assert!(!says_the_line_is_continued(
+        "f(x int) {\n    x\n    .missing()\n}\n"
+    ));
+}

@@ -9,6 +9,7 @@
 
 mod conditional;
 mod const_eval;
+mod continued_line;
 mod counts;
 mod discover;
 #[cfg(feature = "llvm")]
@@ -571,6 +572,7 @@ impl Compiler {
         let found = self.faults.split_off(first);
         self.faults
             .extend(per_body::without_missing_receivers(found));
+        continued_line::note(&mut self.faults[first..], self.ast_context.sources());
         if name != standard::STANDARD_NAME {
             self.check_main(krate, &thir, &parsed, readable);
         }

@@ -4,6 +4,10 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### A variant on a line of its own says it continues the line above
+- 2027-01-02 `UnknownItem` of a variant written `.Name` at the start of a line has a note saying that the line continues
+  the one above, with `return` and the enum's name as the ways out. This commit.
+
 ### A failed build says what is wrong in `std`
 - 2027-01-01 When `sol build` or `sol run` cannot build or run a program, it checks `std` on its own and shows its move
   and borrow faults, and what is not built yet in a function the program calls. This commit.
