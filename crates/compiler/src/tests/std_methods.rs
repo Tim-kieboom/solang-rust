@@ -266,3 +266,19 @@ fn a_slice_says_whether_it_starts_with_another() {
         "true\ntrue\ntrue\nfalse\nfalse\n",
     );
 }
+
+#[test]
+fn slices_are_compared_item_by_item() {
+    prints_main(
+        "list := [dyn]int.[1, 2, 3]\n    whole := &list[..]\n    println(whole == &list[..])\n    println(whole == &list[0..2])\n    println(&list[1..2] == &list[0..1])\n    println(whole != &list[0..2])\n    println(list[1..] != list[1..])\n    println(list[0..0] == list[3..])",
+        "true\nfalse\nfalse\ntrue\nfalse\ntrue\n",
+    );
+}
+
+#[test]
+fn slices_of_text_are_compared() {
+    prints_main(
+        "names := [dyn]str.[f\"a\", f\"b\"]\n    same := [dyn]str.[f\"a\", f\"b\"]\n    println(&names[..] == &same[..])\n    println(&names[1..] == &same[..1])",
+        "true\nfalse\n",
+    );
+}

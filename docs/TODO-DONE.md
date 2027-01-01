@@ -4,6 +4,10 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### `==` and `!=` of slices
+- 2027-01-01 Two slices are equal when their lengths and items are, by an impl of `PartialEq` on `[..]T` in `std`.
+  This commit.
+
 ### `[]T` is used as the slice of its elements
 - 2027-01-01 `len()`, indexing, ranges, loops behind a `&`, and the methods and `Len` of `[..]T`; `Debug` is an impl on
   `[]T`. A loop over a `[]T` by value is still left. `FixedArray` of `std` is `BoxedArray`. This commit.

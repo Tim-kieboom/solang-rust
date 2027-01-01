@@ -1,6 +1,6 @@
 //! Operators of types that are not primitives, through the trait methods `std` binds them to.
 
-use ast::{BinaryOperatorKind, UnaryOperatorKind};
+use ast::{ArrayKind, BinaryOperatorKind, UnaryOperatorKind};
 use collect::DefId;
 use thir::{ExpressionId, ExpressionKind, OperatorResolution, Type, TypeId};
 use utils::span::Span;
@@ -19,13 +19,20 @@ where
     /// The type of an operand whose operators are those of its impls: a type of the program or a type
     /// parameter.
     pub(super) fn overloaded(&mut self, operand: Variable) -> Option<TypeId> {
-        // a tuple is known once its parts are
-        if let View::Holds(Shape::Tuple, _) = self.inference.view(operand) {
+        // a tuple and a slice are known once their parts are
+        if let View::Holds(Shape::Tuple | Shape::Array(ArrayKind::Unsized), _) =
+            self.inference.view(operand)
+        {
             return Some(self.inference.decide(operand, &mut self.checker.thir));
         }
         let r#type = self.inference.known_type(operand)?;
         match self.checker.thir.types().get(r#type) {
             Type::Parameter { .. } | Type::Tuple(_) => Some(r#type),
+            // `==` of slices is an impl of `std`
+            Type::Array {
+                kind: ArrayKind::Unsized,
+                ..
+            } => Some(r#type),
             Type::Named { def, .. } if !self.checker.language.c_types.contains_key(def) => {
                 Some(r#type)
             }

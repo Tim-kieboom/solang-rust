@@ -150,17 +150,7 @@ partsOf<T>(slice [&]T) SliceParts<T> => unsafe { Ptr.from(&slice).cast<SlicePart
         false
     }
     
-    pub startsWith(&this, slice [&]T) bool {
-        if this.len() < slice.len() {
-            return false
-        }
-        for index in 0uint..slice.len() {
-            if this[index] != slice[index] {
-                return false
-            }
-        }
-        true
-    }
+    pub startsWith(&this, slice [&]T) bool => this.len() >= slice.len() && this[0..slice.len()] == slice
 }
 
 <T: Ord> [..]T::{
@@ -304,4 +294,19 @@ pub(crate) const sliceIter<T>(slice [&]T) SliceItems<T>& => SliceItems(items: sl
 pub(crate) const sliceIterMut<T>(slice [&mut]T) SliceItemsMut<T>& {
     parts := partsOf(&*slice)
     SliceItemsMut(borrowed: &*slice, data: parts.data, at: 0, length: parts.length)
+}
+
+// `==` and `!=` of slices (GRAMMAR 5.14)
+<T: PartialEq> [..]T::impl PartialEq {
+    eq(&this, other &[..]T) bool {
+        if this.len() != other.len() {
+            return false
+        }
+        for index in 0uint..this.len() {
+            if this[index] != other[index] {
+                return false
+            }
+        }
+        true
+    }
 }
