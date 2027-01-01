@@ -576,6 +576,9 @@ rewrite (pipeline plan, "Backends, the toolchain and the bootstrap").
 - [ ] The test backends of O178 (`TestControl`, `NoTestBackend`, `#[real(..)]`), with `sol test`.
 - [ ] Interior mutability (`Cell`, `RefCell`), for interners and caches (and the `noalias` item of slice 5).
 - [ ] The rest of `sol test` (PROJECT.md 7), so that the compiler in sol has its tests.
+- [ ] `#[if(test)]` on an item and `#![if(test)]` on a file (GRAMMAR 5.11, 2): a normal build drops them, so normal code
+  that names one is `UnknownItem`. Today the parser reads the attribute and nothing acts on it, so `main` can call
+  `LinkedArray.emptySpaceStack` (`std.collections`, `#[if(test)]`). Only test file names (`test_*.sol`, `tests/`) work.
 
 **The backend:**
 - [ ] What slice 5 left: a float cast to an integer, a dereference of a slice and a reference to one.
