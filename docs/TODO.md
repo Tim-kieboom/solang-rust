@@ -272,8 +272,10 @@ neither is `it` in its `else`.
   `toString() str => {`) and `fixedArray.sol` (`name: name`), and the sol code in the compiler tests where it is not what is tested.
 - [ ] **O171, provided impls** (2.9, 5.26): `impl` as a trait item in the parser, AST, printer and HIR; in typeck the impl for each type that
   implements the outer trait, the order of 5.26, the supertrait it implies, the orphan rule at the type's impl, `TraitCycle`. A fault in one
-  names both traits. Then `Overflowing<T>` and the `Overflowing`, `Checked`, `Wrapping` and `Saturating` traits of `Add`, `Sub` and `Mul` in
-  `std.num`, with an own `Wrapping` impl for each integer. Tests: the `u8` example, and an `i8` that goes below `MIN`.
+  names both traits. Then `std.num` (which has `Overflowing<T>` and `OverflowingAdd`, `Sub` and `Mul`, with `checked`, `wrapping` and
+  `saturating` as their default methods) turns those defaults into the provided `CheckedAdd`, `WrappingAdd` and `SaturatingAdd` and the
+  same for `Sub` and `Mul`, adds `R = This`, and gives each integer an own `Wrapping` impl. Left of the integers meanwhile: `u128` and
+  `i128`, and the methods for `neg`, `shl`, `shr` and `pow` (GRAMMAR 5.15). Tests: the `u8` example of 2.9.
 - [ ] **O172** (2.7, 5.1, 5.21): `E.VARIANTS` and `Tag<E>.VARIANTS` as a `&'static [..]E` (a test in `enums.rs` expects a fault today); `tryFrom` and
   `lossy` between floats and C types; `Debug` of `str` and `char` writes the other control characters and the bidirectional ones as `\u{..}`.
 - [ ] **`std` methods left out** (docs/PRELUDE.md 4): `f32.parse`, `bool.parse`, `char.parse`, and `isAlpha` of more than ASCII.
@@ -341,6 +343,8 @@ neither is `it` in its `else`.
   `.copy` is built, `ArrayItemsMut` of `std.collections` must not be `Clone`: two of them would give the same `&mut` out.
 - [ ] **`for .. in` over a range is built:** rewrite the counter loops of `std` (`mut index := 0`, `for index < length`, `index += 1`; in
   `cmp/impls.sol`, `io.sol`, `str.sol`), because agents copy them. Then decide whether such a loop gets a warning.
+- [ ] A method called straight on a constant of a type, `u8.MAX.wrappingAdd(1)`, is `NotYetSupported` ("this call"): the
+  constant goes in a local first.
 - [ ] A second `m` on `Data` written as `A::m` with `type A := Data` is found by typeck only: collect or resolve attaches it to `Data` (O148).
 - [ ] The AST printer writes a method of an `impl` block as `P::f(..)` inside the block, which does not parse again.
 
@@ -554,8 +558,7 @@ Where they stand (2026-12-31): `sol check` reports no fault for the calc sample.
 - **The calc sample** builds, runs, and its 22 tests pass (TODO-DONE.md).
 - **tally** follows the grammar as of O180 (O177 took sections 10 and 12 out of it, O178 gave it `Fs`); what it stops at is the
   compiler's and `std`'s (23 faults on 2026-12-31): `for` over a `&Map`, the `[dyn]T` and iterator methods
-  (`sort`, `partitionPoint`, `drain`, `insert`, `map`, `any`, `all`, `sum`), the integer methods (`checkedAdd`, `wrappingMul`,
-  `toLeBytes`), `Map.remove` and `getMut`, `StringBuilder.build`, `limit` types, byte
+  (`sort`, `partitionPoint`, `drain`, `insert`, `map`, `any`, `all`, `sum`), `Map.remove` and `getMut`, `StringBuilder.build`, `limit` types, byte
   strings, calls of functions that are not `const` in `const` code, and a range without both ends.
 
 ## After v0: the compiler in sol
@@ -638,6 +641,8 @@ round was decided on 2026-12-30 as O181.
 - **The signatures of `Fs`** (PRELUDE 8, 11): only the names are listed. Built as tally calls them:
   `readToString(&this, path &str)` and `write(&this, path str, text str)`, so a path is borrowed by one and taken by the
   other. Should both borrow (tally would write `&f".."`), or take a type that both a `str` and a `&str` can be?
+- **`toLeBytes`** is in no list of PRELUDE 4, and tally calls it. Built as called: `toLeBytes(this) [N]u8` on the integers of a
+  fixed width. Should PRELUDE name it, with `toBeBytes` and the ways back?
 - **`Debug` of a `distinct` type** (5.13, 5.14): it is implicit, and the default body of `Debug` handles a struct and an
   enum only. Is `AccountId.(1)` written `AccountId(1)` or `1`? Nothing is built until this is decided, so `assertEq` on a
   `distinct` value is `BoundNotMet`.

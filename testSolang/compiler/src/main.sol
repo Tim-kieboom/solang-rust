@@ -138,6 +138,11 @@ pub main(sys System) {
     showPercent(40)
     showPercent(200)
 
+    // integers say when a result left the type, and give their bytes lowest first
+    most := u8.MAX
+    hundred := 100u8
+    println(f"{most.checkedAdd(1) is None} {most.wrappingAdd(3)} {hundred.saturatingSub(200)} {u32.(258).toLeBytes():?}")
+
     // `?` puts the error through the cast that `#[from]` makes
     match converted() {
         .Ok(_) => (),

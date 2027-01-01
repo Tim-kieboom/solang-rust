@@ -11,7 +11,7 @@ pub import (
     crate.marker.{Clone, AutoCopy, Sized}
     crate.io.{print, println, eprintln}
     crate.iter.{Iterator, IntoIterator, Len, Range, RangeInclusive}
-    crate.num.{MaxValue, MinValue, ParseError}
+    crate.num.{MaxValue, MinValue, ParseError, OverflowingAdd, OverflowingSub, OverflowingMul}
     crate.fmt.{Formatter, FmtError, Sink, Display, Debug}
     crate.cmp.{PartialEq, Eq, PartialOrd, Ord, Hash, min, max}
     crate.ops.{Drop, Add, Sub, Mul, Div, Rem, Pow, BitAnd, BitOr, BitXor, Shl, Shr, Neg, Not}

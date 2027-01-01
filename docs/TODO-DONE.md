@@ -4,6 +4,11 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### Integers: overflow methods and `toLeBytes`
+- 2027-01-01 `std.num` has `Overflowing<T>` and the traits `OverflowingAdd`, `OverflowingSub` and `OverflowingMul`, in the
+  prelude, for every integer but `u128` and `i128`: `checked`, `wrapping` and `saturating` are their default methods until
+  provided impls (O171) are built. The integers of a fixed width have `toLeBytes`. All are `const`. This commit.
+
 ### LLVM backend: constants and structs are written where they go
 - 2027-01-01 A constant operand was stored into a temporary of its own and then copied, and every struct, variant,
   tuple and array was built in a temporary (`made`) and then copied whole. A constant is now written straight into

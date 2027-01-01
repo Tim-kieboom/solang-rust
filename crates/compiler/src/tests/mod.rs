@@ -30,6 +30,7 @@ mod format_strings;
 mod generators;
 mod generic_traits;
 mod hash;
+mod integers;
 mod heap;
 mod implicit;
 mod indexing;
