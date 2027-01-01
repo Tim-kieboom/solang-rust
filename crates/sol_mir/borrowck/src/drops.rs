@@ -24,8 +24,9 @@ struct Flag {
     local: LocalId,
 }
 
-pub(crate) fn elaborate(body: &mut Body, bool: TypeId) {
-    let decided = decide(body);
+/// Elaborates the drops of `body`, and gives what the move walk carried.
+pub(crate) fn elaborate(body: &mut Body, bool: TypeId) -> u64 {
+    let (decided, carried) = decide(body);
     let mut flags: Vec<Flag> = Vec::new();
     for (_, what) in &decided {
         let Decided::Without(parts) = what else {
@@ -77,10 +78,14 @@ pub(crate) fn elaborate(body: &mut Body, bool: TypeId) {
             }
         }
     }
+    carried
 }
 
-fn decide(body: &Body) -> Vec<(BlockId, Decided)> {
-    let starts = moves::starts(body);
+fn decide(body: &Body) -> (Vec<(BlockId, Decided)>, u64) {
+    let moves::Starts {
+        states: starts,
+        carried,
+    } = moves::starts(body);
     let mut decided = Vec::new();
     for (id, block) in body.blocks() {
         let Some(TerminatorKind::Drop { place, target, .. }) =
@@ -107,19 +112,19 @@ fn decide(body: &Body) -> Vec<(BlockId, Decided)> {
             }
         }
     }
-    decided
+    (decided, carried)
 }
 
 /// What of `dropped` may have been moved away: each part, from `dropped` on, with the path to flag when it is
 /// only some ways here that moved it.
 fn moved_parts(state: &State, dropped: &Path) -> Vec<(Vec<mir::Step>, Option<Path>)> {
     state
-        .empty
-        .iter()
+        .empty_of(dropped.local)
+        .into_iter()
         .filter(|path| path.holds(dropped) || dropped.holds(path))
         .map(|path| {
             let inside = path.steps.get(dropped.steps.len()..).unwrap_or_default();
-            let flagged = (!state.is_gone(path)).then(|| path.clone());
+            let flagged = (!state.is_gone(&path)).then(|| path.clone());
             (inside.to_vec(), flagged)
         })
         .collect()

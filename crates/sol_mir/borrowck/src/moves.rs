@@ -5,6 +5,8 @@
 
 use std::collections::HashSet;
 use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
+use std::ops::Bound;
+use std::rc::Rc;
 
 use faults::{Faultable, Fix};
 use mir::{
@@ -53,84 +55,81 @@ impl Path {
     }
 }
 
-/// What holds no value somewhere in a body.
+/// What holds no value somewhere in a body, by local. A local that is not in it holds nothing and was not
+/// moved, as before it is written and after its storage ends: most of a body's locals, most of the time, so
+/// that what is carried from block to block is what is in use. The parts of a local are shared between the
+/// states that have them the same, and copied where one is changed.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct State {
-    /// moved on some way here
-    pub(crate) moved: BTreeSet<Path>,
-    /// holding nothing on some way here: moved, or not written yet
-    pub(crate) empty: BTreeSet<Path>,
-    /// holding nothing on every way here
-    pub(crate) gone: BTreeSet<Path>,
-    /// where each moved place was moved, for the fault of using it again
-    moved_at: Vec<(Path, Span)>,
+    locals: BTreeMap<LocalId, Rc<Parts>>,
 }
 
-impl State {
-    /// Before anything has run, only the parameters hold a value.
-    fn at_entry(body: &Body) -> Self {
-        let unwritten: BTreeSet<_> = body
-            .locals()
-            .map(|(id, _)| id)
-            .filter(|id| !body.parameters().contains(id))
-            .map(|id| Path::new(id, Vec::new()))
-            .collect();
+/// What holds no value in one local, by the steps into it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Parts {
+    /// moved on some way here
+    moved: BTreeSet<Vec<Step>>,
+    /// holding nothing on some way here: moved, or not written yet
+    empty: BTreeSet<Vec<Step>>,
+    /// holding nothing on every way here
+    gone: BTreeSet<Vec<Step>>,
+    /// where each moved part was moved, for the fault of using it again
+    moved_at: Vec<(Vec<Step>, Span)>,
+}
+
+impl Parts {
+    /// Those of a local that was not written: all of it is empty and gone, and nothing was moved.
+    fn unwritten() -> Self {
         Self {
             moved: BTreeSet::new(),
-            empty: unwritten.clone(),
-            gone: unwritten,
+            empty: BTreeSet::from([Vec::new()]),
+            gone: BTreeSet::from([Vec::new()]),
             moved_at: Vec::new(),
         }
     }
 
-    /// Whether every way here leaves all of `path` empty.
-    pub(crate) fn is_gone(&self, path: &Path) -> bool {
-        covers(&self.gone, path)
+    /// Those of a local that holds all of its value.
+    fn filled() -> Self {
+        Self {
+            moved: BTreeSet::new(),
+            empty: BTreeSet::new(),
+            gone: BTreeSet::new(),
+            moved_at: Vec::new(),
+        }
     }
 
-    fn take(&mut self, path: Path, span: Span) {
-        self.moved_at.retain(|(it, _)| *it != path);
-        self.moved_at.push((path.clone(), span));
-        self.moved.insert(path.clone());
-        self.clear(path);
+    fn is_unwritten(&self) -> bool {
+        *self == Self::unwritten()
     }
 
-    /// Leaves `path` with nothing in it, without its having been moved.
-    fn clear(&mut self, path: Path) {
-        self.empty.insert(path.clone());
-        self.gone.insert(path);
-    }
-
-    fn fill(&mut self, path: &Path) {
-        remove_inside(&mut self.moved, path);
-        remove_inside(&mut self.empty, path);
-        remove_inside(&mut self.gone, path);
-        self.moved_at.retain(|(it, _)| !path.holds(it));
+    /// The local, and the paths into it.
+    fn size(&self) -> u64 {
+        (1 + self.moved.len() + self.empty.len() + self.gone.len()) as u64
     }
 
     /// Adds what another way here leaves, and says whether that changed anything.
     fn join(&mut self, other: &Self) -> bool {
         let mut changed = false;
-        for path in &other.moved {
-            if !self.moved.contains(path) {
-                changed |= self.moved.insert(path.clone());
+        for steps in &other.moved {
+            if !self.moved.contains(steps) {
+                changed |= self.moved.insert(steps.clone());
             }
         }
-        for (path, span) in &other.moved_at {
-            if !self.moved_at.iter().any(|(it, _)| it == path) {
-                self.moved_at.push((path.clone(), *span));
+        for (steps, span) in &other.moved_at {
+            if !self.moved_at.iter().any(|(it, _)| it == steps) {
+                self.moved_at.push((steps.clone(), *span));
             }
         }
-        for path in &other.empty {
-            if !self.empty.contains(path) {
-                changed |= self.empty.insert(path.clone());
+        for steps in &other.empty {
+            if !self.empty.contains(steps) {
+                changed |= self.empty.insert(steps.clone());
             }
         }
         let both: BTreeSet<_> = self
             .gone
             .iter()
-            .filter(|path| covers(&other.gone, path))
-            .chain(other.gone.iter().filter(|path| covers(&self.gone, path)))
+            .filter(|steps| covers(&other.gone, steps))
+            .chain(other.gone.iter().filter(|steps| covers(&self.gone, steps)))
             .cloned()
             .collect();
         changed |= both != self.gone;
@@ -139,22 +138,152 @@ impl State {
     }
 }
 
-/// Whether `path` is one of `paths` or inside one.
-fn covers(paths: &BTreeSet<Path>, path: &Path) -> bool {
-    // those of its local that are not after it: the ones that hold it are among them
-    let first = Path::new(path.local, Vec::new());
-    paths.range(first..=path.clone()).any(|it| it.holds(path))
+impl State {
+    /// Before anything has run, only the parameters hold a value.
+    fn at_entry(body: &Body) -> Self {
+        let locals = body
+            .parameters()
+            .iter()
+            .map(|&id| (id, Rc::new(Parts::filled())));
+        Self {
+            locals: locals.collect(),
+        }
+    }
+
+    /// How many locals and paths it holds: what carrying it into a block costs.
+    fn size(&self) -> u64 {
+        self.locals.values().map(|parts| parts.size()).sum()
+    }
+
+    /// Whether every way here leaves all of `path` empty.
+    pub(crate) fn is_gone(&self, path: &Path) -> bool {
+        self.locals
+            .get(&path.local)
+            .is_none_or(|parts| covers(&parts.gone, &path.steps))
+    }
+
+    /// The parts of `local` that hold nothing on some way here, in order.
+    pub(crate) fn empty_of(&self, local: LocalId) -> Vec<Path> {
+        let Some(parts) = self.locals.get(&local) else {
+            return vec![Path::new(local, Vec::new())];
+        };
+        let each = parts.empty.iter();
+        each.map(|steps| Path::new(local, steps.clone())).collect()
+    }
+
+    /// Whether a moved part holds `path` and, when `inside`, whether one is inside it.
+    fn moved_over(&self, path: &Path, inside: bool) -> bool {
+        self.locals.get(&path.local).is_some_and(|parts| {
+            let mut moved = parts.moved.iter();
+            moved.any(|it| path.steps.starts_with(it) || (inside && it.starts_with(&path.steps)))
+        })
+    }
+
+    /// Whether a moved part holds `path`, and is more than it.
+    fn moved_around(&self, path: &Path) -> bool {
+        self.locals.get(&path.local).is_some_and(|parts| {
+            let mut moved = parts.moved.iter();
+            moved.any(|it| *it != path.steps && path.steps.starts_with(it))
+        })
+    }
+
+    /// Where the first moved part that holds `used` or is inside it was moved.
+    fn moved_at(&self, used: &Path) -> Option<(Path, Span)> {
+        let parts = self.locals.get(&used.local)?;
+        let (steps, span) = parts
+            .moved_at
+            .iter()
+            .find(|(it, _)| used.steps.starts_with(it) || it.starts_with(&used.steps))?;
+        Some((Path::new(used.local, steps.clone()), *span))
+    }
+
+    /// The parts of `local`, to change: copied first where another state has them too.
+    fn parts(&mut self, local: LocalId) -> &mut Parts {
+        let parts = self.locals.entry(local);
+        Rc::make_mut(parts.or_insert_with(|| Rc::new(Parts::unwritten())))
+    }
+
+    /// Leaves `local` out again where it holds nothing and was not moved.
+    fn settle(&mut self, local: LocalId) {
+        if self
+            .locals
+            .get(&local)
+            .is_some_and(|parts| parts.is_unwritten())
+        {
+            self.locals.remove(&local);
+        }
+    }
+
+    fn take(&mut self, path: Path, span: Span) {
+        let parts = self.parts(path.local);
+        parts.moved_at.retain(|(it, _)| *it != path.steps);
+        parts.moved_at.push((path.steps.clone(), span));
+        parts.moved.insert(path.steps.clone());
+        self.clear(path);
+    }
+
+    /// Leaves `path` with nothing in it, without its having been moved.
+    fn clear(&mut self, path: Path) {
+        let parts = self.parts(path.local);
+        parts.empty.insert(path.steps.clone());
+        parts.gone.insert(path.steps);
+        self.settle(path.local);
+    }
+
+    fn fill(&mut self, path: &Path) {
+        let parts = self.parts(path.local);
+        remove_inside(&mut parts.moved, &path.steps);
+        remove_inside(&mut parts.empty, &path.steps);
+        remove_inside(&mut parts.gone, &path.steps);
+        parts
+            .moved_at
+            .retain(|(it, _)| !it.starts_with(&path.steps));
+    }
+
+    /// Adds what another way here leaves, and says whether that changed anything. A local that is in only
+    /// one of the two is joined with one that holds nothing.
+    fn join(&mut self, other: &Self) -> bool {
+        let mut changed = false;
+        // joined with a local that holds nothing, what holds nothing on some way is all of it
+        for (local, parts) in &mut self.locals {
+            if !other.locals.contains_key(local) && !parts.empty.contains(&Vec::new()) {
+                Rc::make_mut(parts).empty.insert(Vec::new());
+                changed = true;
+            }
+        }
+        for (local, theirs) in &other.locals {
+            // the same parts, shared: joining them changes nothing
+            if self
+                .locals
+                .get(local)
+                .is_some_and(|ours| Rc::ptr_eq(ours, theirs))
+            {
+                continue;
+            }
+            let ours = self.parts(*local);
+            changed |= ours.join(theirs);
+            self.settle(*local);
+        }
+        changed
+    }
 }
 
-/// Takes `path` and what is inside it out of `paths`.
-fn remove_inside(paths: &mut BTreeSet<Path>, path: &Path) {
-    let inside: Vec<_> = paths
-        .range(path.clone()..)
-        .take_while(|it| path.holds(it))
+/// Whether `steps` are among `parts` or inside one of them.
+fn covers(parts: &BTreeSet<Vec<Step>>, steps: &[Step]) -> bool {
+    // those that are not after it: the ones that hold it are among them
+    let mut before = parts.range::<[Step], _>((Bound::Unbounded, Bound::Included(steps)));
+    before.any(|it| steps.starts_with(it))
+}
+
+/// Takes `steps` and what is inside them out of `parts`.
+fn remove_inside(parts: &mut BTreeSet<Vec<Step>>, steps: &[Step]) {
+    let inside: Vec<_> = parts
+        .range::<[Step], _>((Bound::Included(steps), Bound::Unbounded))
+        .take_while(|it| it.starts_with(steps))
         .cloned()
         .collect();
     for it in &inside {
-        paths.remove(it);
+        parts.remove(it);
     }
 }
 
@@ -206,10 +335,22 @@ impl Successors {
 }
 
 /// What holds no value where each block that is reached starts.
-pub(crate) fn starts(body: &Body) -> BTreeMap<usize, (BlockId, State)> {
+pub(crate) struct Starts {
+    pub(crate) states: BTreeMap<usize, (BlockId, State)>,
+    /// the locals and paths that the walk carried into the blocks it walked, each time it walked one: a count that does
+    /// not depend on the machine, for the benchmarks
+    pub(crate) carried: u64,
+}
+
+/// What holds no value where each block that is reached starts.
+pub(crate) fn starts(body: &Body) -> Starts {
     let Some((entry, _)) = body.blocks().next() else {
-        return BTreeMap::new();
+        return Starts {
+            states: BTreeMap::new(),
+            carried: 0,
+        };
     };
+    let mut carried = 0;
     let mut starts = BTreeMap::from([(entry.index(), (entry, State::at_entry(body)))]);
     // the block that was made first goes next, which is near to the order they run: fewer are walked again
     let mut waiting = BTreeMap::from([(entry.index(), entry)]);
@@ -223,6 +364,7 @@ pub(crate) fn starts(body: &Body) -> BTreeMap<usize, (BlockId, State)> {
     };
     while let Some((_, block)) = waiting.pop_first() {
         walk.state = starts[&block.index()].1.clone();
+        carried += walk.state.size();
         let Successors { targets, unwind } = walk.block(block);
         let after = walk.state.clone();
         for (next, state) in targets
@@ -244,7 +386,10 @@ pub(crate) fn starts(body: &Body) -> BTreeMap<usize, (BlockId, State)> {
             }
         }
     }
-    starts
+    Starts {
+        states: starts,
+        carried,
+    }
 }
 
 /// What holds no value where the block `block`, which starts in `state`, ends.
@@ -261,7 +406,8 @@ pub(crate) fn at_end(body: &Body, block: BlockId, state: State) -> State {
     walk.state
 }
 
-pub(crate) fn check(body: &Body, type_name: &dyn Fn(TypeId) -> String) -> Vec<MoveFault> {
+/// The move faults of `body`, and what its walk carried.
+pub(crate) fn check(body: &Body, type_name: &dyn Fn(TypeId) -> String) -> (Vec<MoveFault>, u64) {
     let mut walk = Walk {
         type_name,
         body,
@@ -270,11 +416,12 @@ pub(crate) fn check(body: &Body, type_name: &dyn Fn(TypeId) -> String) -> Vec<Mo
         state: State::default(),
         faults: Some(Vec::new()),
     };
-    for (block, start) in starts(body).into_values() {
+    let Starts { states, carried } = starts(body);
+    for (block, start) in states.into_values() {
         walk.state = start;
         walk.block(block);
     }
-    walk.faults.unwrap_or_default()
+    (walk.faults.unwrap_or_default(), carried)
 }
 
 impl Walk<'_> {
@@ -431,13 +578,8 @@ impl Walk<'_> {
     /// Reading needs the whole of the place to be there.
     fn read(&mut self, place: &Place, span: Span) {
         let (read, through) = Path::of(place);
-        let gone = self
-            .state
-            .moved
-            .iter()
-            // of what is behind a reference, only the reference itself is read here
-            .any(|path| path.holds(&read) || (!through && read.holds(path)));
-        if gone {
+        // of what is behind a reference, only the reference itself is read here
+        if self.state.moved_over(&read, !through) {
             self.used_after_move(&read, span);
         }
     }
@@ -449,12 +591,7 @@ impl Walk<'_> {
             self.read(place, span);
             return;
         }
-        if self
-            .state
-            .moved
-            .iter()
-            .any(|path| *path != written && path.holds(&written))
-        {
+        if self.state.moved_around(&written) {
             self.used_after_move(&written, span);
         }
         self.state.fill(&written);
@@ -465,12 +602,8 @@ impl Walk<'_> {
         let name = self.name_of(used.local);
         let shown = name.as_deref().map(|name| format!("`{name}`"));
         let shown = shown.as_deref().unwrap_or("a value");
-        let moved = self
-            .state
-            .moved_at
-            .iter()
-            .find(|(path, _)| path.holds(used) || used.holds(path));
-        let note = moved.map(|(path, _)| match path.steps.is_empty() {
+        let moved = self.state.moved_at(used);
+        let note = moved.as_ref().map(|(path, _)| match path.steps.is_empty() {
             true => {
                 let r#type = (self.type_name)(self.body.local(path.local).r#type);
                 format!("{shown} is moved, not copied: `{type}` is not `AutoCopy`")
@@ -478,7 +611,7 @@ impl Walk<'_> {
             false => format!("the part of {shown} is moved, not copied, not being `AutoCopy`"),
         });
         let again = self.calling
-            && moved.is_some_and(|&(_, moved)| {
+            && moved.as_ref().is_some_and(|&(_, moved)| {
                 self.called
                     .contains(&(moved.start.line, moved.start.offset))
             });
@@ -487,7 +620,7 @@ impl Walk<'_> {
             false => MoveFaultKind::UseAfterMove { name },
         };
         let mut fault = MoveFault::new_error(kind, span);
-        if let Some(&(_, moved)) = moved {
+        if let Some((_, moved)) = moved {
             fault = match moved == span {
                 true => fault.with_primary("moved here, in an earlier turn of the loop"),
                 false => {

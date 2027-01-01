@@ -52,6 +52,18 @@ fn impls(n: usize) -> String {
     program(&items, &body)
 }
 
+/// `n` small functions, each called once from `main`, whose temporaries are in use only around their call.
+fn calls(n: usize) -> String {
+    let mut items = String::new();
+    let mut body = String::from("    mut total := 0\n");
+    for i in 0..n {
+        writeln!(items, "add{i}(x int) int => x + {i}").unwrap();
+        writeln!(body, "    total += add{i}(1)").unwrap();
+    }
+    body.push_str("    println(total)\n");
+    program(&items, &body)
+}
+
 /// A chain of `n` templates, each calling the next from a `const if` on its type parameter, so that each is
 /// typed for its instance (N3).
 fn templates(n: usize) -> String {
@@ -146,6 +158,13 @@ fn the_impls_trait_queries_visit_grow_with_the_impls() {
 #[test]
 fn the_borrowck_dataflow_grows_with_the_body() {
     grows_at_most(long_body, 8, |counts| counts.borrowck_visits, 5);
+}
+
+#[test]
+fn the_move_analysis_carries_what_is_in_use_not_every_local() {
+    // a block starts with what is moved or empty there; the locals that are not in use yet, or no longer, are
+    // left out, so a long body of short-lived temporaries is linear
+    grows_at_most(calls, 8, |counts| counts.moves_carried, 5);
 }
 
 #[test]

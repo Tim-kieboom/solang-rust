@@ -14,12 +14,27 @@ use utils::span::{Span, SpanLine};
 pub use fault::{MoveFault, MoveFaultKind, MoveFaultTag};
 
 /// The faults of every body of `mir`; `type_name` is a type of it in sol syntax.
-pub fn check_crate(mir: &mir::Mir, type_name: &dyn Fn(TypeId) -> String) -> Vec<MoveFault> {
-    mir.bodies()
+pub fn check_crate(mir: &mir::Mir, type_name: &dyn Fn(TypeId) -> String) -> Moves {
+    let mut checked = Moves::default();
+    let bodies = mir
+        .bodies()
         .map(|(_, body)| body)
-        .chain(mir.default_values())
-        .flat_map(|body| moves::check(body, type_name))
-        .collect()
+        .chain(mir.default_values());
+    for body in bodies {
+        let (faults, carried) = moves::check(body, type_name);
+        checked.faults.extend(faults);
+        checked.carried += carried;
+    }
+    checked
+}
+
+/// What [`check_crate`] found, and how much it carried.
+#[derive(Debug, Default)]
+pub struct Moves {
+    pub faults: Vec<MoveFault>,
+    /// the locals and paths that the move analysis carried into the blocks it walked, each time it walked one: a count
+    /// that does not depend on the machine, for the benchmarks
+    pub carried: u64,
 }
 
 /// The borrow faults of every body of `mir`, whose drops are elaborated: one that no longer runs uses
@@ -52,11 +67,12 @@ pub struct Borrows {
 }
 
 /// Makes each drop of `mir` leave alone what was moved away, with a flag where that depends on the way there.
-pub fn elaborate_drops(mir: &mut mir::Mir) {
+/// Gives the paths that its move analysis carried, as [`Moves::carried`] counts them.
+pub fn elaborate_drops(mir: &mut mir::Mir) -> u64 {
     let bool = mir.intern(thir::Type::Primitive(vocab::InternalType::Bool));
-    for body in mir.all_bodies_mut() {
-        drops::elaborate(body, bool);
-    }
+    mir.all_bodies_mut()
+        .map(|body| drops::elaborate(body, bool))
+        .sum()
 }
 
 /// The last character of `span`, which of a block is its `}`.

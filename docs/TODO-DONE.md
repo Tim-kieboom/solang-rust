@@ -4,6 +4,17 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### Compile time: the move analysis keeps only the locals in use
+- 2027-01-01 The states of the move analysis (`borrowck/src/moves.rs`), which the check of moves and the elaboration of
+  drops walk, held every local of a body: each local that was not written yet was in `empty` and `gone`, and each
+  block cloned all of it, so a long body cost its blocks times its locals. A state now holds by local only those that
+  differ from one that holds nothing and was not moved, as before it is written and after its storage ends; every
+  operation on paths stays within one local, so what it finds is the same. The parts of a local are shared between
+  states (`Rc`) and copied where one changes, and a join skips parts that are shared. `Counts::moves_carried` counts
+  the locals and paths carried into blocks; a test holds it linear for a body of short-lived temporaries. Against the
+  first bench run: the borrow check of `testSolang/compiler` -74% (total -69%), many small functions at 4n -94%, one
+  long body at 4n -78%, many drops at 4n -46%. This commit.
+
 ### Benchmarks of the compiler: a harness
 - 2026-12-31 Step 3 of "Benchmarks": `cargo run --release -p bench -- compile` compiles `std`, `testSolang/sol`,
   `testSolang/compiler` and each generated shape a few rounds (`--rounds`, 5), each entry in a process of its own, and
