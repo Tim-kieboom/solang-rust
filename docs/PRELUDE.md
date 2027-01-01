@@ -164,7 +164,7 @@ Names in sections 1 to 4 are in the **prelude** (every file sees them without `i
 | `std.collections` | `Map`, `Set`, `DenseMap`, `SortedMap`, `SortedSet`, `Deque` (ring buffer), `Heap<T: Ord>` |
 | `std.str`, `std.char` | text helpers (`split`, `trim`, `find`, `replace`, `parse`), char classes and conversions |
 | `std.math` | `PI`, `E`, `sqrt`, `sin`, `cos`, `pow`, `ln`, `floor`, `ceil`, `abs`, `hypot` .. |
-| `std.fs`, `std.path` | the capability `Fs` (GRAMMAR 11): `readToStr`, `readBytes`, `write`, `createDir`, `readDir`, `remove`, `exists`, `open` giving a `File`; `Path` (borrowed) and `PathBuf` (owned). No narrowing yet (`Dir` waits, 11.2) |
+| `std.fs`, `std.path` | the capability `Fs` (GRAMMAR 11): `readToStr`, `readBytes`, `write`, `createDir`, `readDir`, `remove`, `exists`, `open` giving a `File`; `Path` (owned) and `&Path` (borrowed), as `str` and `&str`, and `PathBuilder`, as `StringBuilder`: `PathBuilder.()` is empty, `push(part)` adds a part with the separator, and `.build()` or `Path.(builder)` gives a `Path` (O186). No narrowing yet (`Dir` waits, 11.2) |
 | `std.io` | `Read`, `Write`, `BufRead`, the capability `Stdin`, `stdout()` and `stderr()` (ambient), `IoError` |
 | `std.env` | `args() Args`, an `Iterator<Item = str>`, the program's name first (ambient); the capability `Env`: `var(name) ?str`, `currentDir()` |
 | `std.process` | `exit(code int) never` (ambient); the capability `Process`: `Command`, `run`. A started program is outside the model: `&Process` reaches everything (11.1) |
