@@ -4,6 +4,15 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### Compile time: monomorphization works out the drop of each type once (N4)
+- 2027-01-01 Whether a type needs a drop asked it again of each part, with nothing kept, and `drop_method` looked at
+  every impl of every crate each time it was asked, so the drops of a chain of structs were quadratic. The builder of
+  `mono` now keeps, by type, what `needs_drop` answered (`true`, and `false` where its walk met no type again) and
+  which `drop` `drop_method` found; asking again with another instance changes nothing, since each shape is wanted
+  once. `Program::drop_lookups` and `Counts::drop_lookups` count the types worked out and the impls looked at; a test
+  holds them linear for a chain of drops. Against the run before: monomorphize of many drops at 4n -95% (26.3 ms to
+  1.2 ms), its total -51%. This commit.
+
 ### Compile time: the dataflows of borrowck walk blocks in reverse postorder (B6)
 - 2027-01-01 The move walk took the block with the lowest number next, the borrow walk the last one found, and
   liveness went round all blocks by their numbers, so a body whose cleanup blocks come late was walked about eleven

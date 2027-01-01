@@ -183,7 +183,7 @@ impl Builder<'_> {
 
     /// Drops what `place` holds, but for the parts in `moved`.
     fn drop_value(&mut self, at: &mut Cursor, place: Place, r#type: TypeId, moved: &[MovedPart]) {
-        if !self.needs_drop(at.index, r#type, &mut HashSet::new()) {
+        if !self.needs_drop(at.index, r#type) {
             return;
         }
         let (whole, parts): (Vec<_>, Vec<_>) =
@@ -294,10 +294,7 @@ impl Builder<'_> {
                 let tag = at.local(u32);
                 at.assign(tag.clone(), Rvalue::Tag(place.clone()));
                 for (variant, fields) in variants.into_iter().enumerate() {
-                    if !fields
-                        .iter()
-                        .any(|&field| self.needs_drop(at.index, field, &mut HashSet::new()))
-                    {
+                    if !fields.iter().any(|&field| self.needs_drop(at.index, field)) {
                         continue;
                     }
                     let taken = at.body.alloc_block();
@@ -323,7 +320,7 @@ impl Builder<'_> {
             }
             // it is at the address of what it is made of
             Parts::Distinct(inner) => {
-                if self.needs_drop(at.index, inner, &mut HashSet::new()) {
+                if self.needs_drop(at.index, inner) {
                     let reference = self.program.types.intern(Type::Reference {
                         mutable: Mutable::Mut,
                         inner,
@@ -359,7 +356,7 @@ impl Builder<'_> {
         ) {
             return;
         }
-        if self.needs_drop(at.index, inner, &mut HashSet::new()) {
+        if self.needs_drop(at.index, inner) {
             let reference = self.program.types.intern(Type::Reference {
                 mutable: Mutable::Mut,
                 inner,
@@ -394,7 +391,7 @@ impl Builder<'_> {
 
     /// Drops the parts one after the other. When one of them panics, those after it are still dropped.
     fn drop_in_order(&mut self, at: &mut Cursor, mut parts: Vec<(Place, TypeId, Vec<MovedPart>)>) {
-        parts.retain(|part| self.needs_drop(at.index, part.1, &mut HashSet::new()));
+        parts.retain(|part| self.needs_drop(at.index, part.1));
         let (outer, start) = (at.unwind, at.block);
         // where a panic goes from each part, built from the last one: the chains share their ends
         let mut after = vec![outer; parts.len()];
@@ -507,12 +504,22 @@ impl Builder<'_> {
         self.program.types.intern(Type::Primitive(primitive))
     }
 
-    /// The `drop` that an impl writes for `r#type`.
+    /// The `drop` that an impl writes for `r#type`, worked out once for each type (N4).
     fn drop_method(&mut self, r#type: TypeId) -> Option<FunctionRef> {
+        if let Some(known) = self.drop_methods.get(&r#type) {
+            return known.clone();
+        }
+        let found = self.drop_method_anew(r#type);
+        self.drop_methods.insert(r#type, found.clone());
+        found
+    }
+
+    fn drop_method_anew(&mut self, r#type: TypeId) -> Option<FunctionRef> {
         let drop_trait = self.drop_trait?;
         let sources = self.sources;
         for source in sources {
             for implementation in source.thir.implementations() {
+                self.program.drop_lookups += 1;
                 let written = implementation.methods.iter().find(|(method, _)| {
                     let parent = self
                         .crates
@@ -542,15 +549,44 @@ impl Builder<'_> {
         None
     }
 
-    pub(crate) fn needs_drop(
+    /// Whether dropping a value of `r#type` runs something; `index` is the instance that asks.
+    pub(crate) fn needs_drop(&mut self, index: usize, r#type: TypeId) -> bool {
+        self.needs_drop_in(index, r#type, &mut HashSet::new(), &mut false)
+    }
+
+    /// [`Builder::needs_drop`], where `seen` were looked at on the way here; `cut` is set where a type is met
+    /// again. An answer is kept where it does not depend on that: `true`, or one that cut nothing short (N4).
+    fn needs_drop_in(
         &mut self,
         index: usize,
         r#type: TypeId,
         seen: &mut HashSet<TypeId>,
+        cut: &mut bool,
+    ) -> bool {
+        if let Some(&known) = self.drop_needed.get(&r#type) {
+            return known;
+        }
+        let before = std::mem::replace(cut, false);
+        let answer = self.needs_drop_anew(index, r#type, seen, cut);
+        if answer || !*cut {
+            self.drop_needed.insert(r#type, answer);
+        }
+        *cut |= before;
+        answer
+    }
+
+    fn needs_drop_anew(
+        &mut self,
+        index: usize,
+        r#type: TypeId,
+        seen: &mut HashSet<TypeId>,
+        cut: &mut bool,
     ) -> bool {
         if !seen.insert(r#type) {
+            *cut = true;
             return false;
         }
+        self.program.drop_lookups += 1;
         if self.drop_method(r#type).is_some() || self.fixed_element(index, r#type).is_some() {
             return true;
         }
@@ -563,7 +599,7 @@ impl Builder<'_> {
             element,
         } = *self.program.types.get(r#type)
         {
-            return length > 0 && self.needs_drop(index, element, seen);
+            return length > 0 && self.needs_drop_in(index, element, seen, cut);
         }
         let parts: Vec<_> = match self.parts_of(index, r#type) {
             Parts::Struct(fields) => fields,
@@ -573,7 +609,7 @@ impl Builder<'_> {
         };
         parts
             .into_iter()
-            .any(|part| self.needs_drop(index, part, seen))
+            .any(|part| self.needs_drop_in(index, part, seen, cut))
     }
 
     pub(crate) fn parts_of(&mut self, index: usize, r#type: TypeId) -> Parts {

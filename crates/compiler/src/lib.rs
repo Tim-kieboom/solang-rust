@@ -324,6 +324,7 @@ impl Compiler {
         ) {
             Ok(program) => {
                 self.counter.instances(program.instantiated());
+                self.counter.drop_lookups(program.drop_lookups());
                 Some(program)
             }
             Err(fault) => {

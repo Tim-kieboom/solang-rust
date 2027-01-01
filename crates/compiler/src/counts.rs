@@ -14,6 +14,9 @@ pub struct Counts {
     pub rounds: u32,
     /// the instances that monomorphization made, over every time it ran, constants too
     pub instances: u64,
+    /// the types whose drop monomorphization worked out, and the impls it looked at for a `drop` of them, over
+    /// every time it ran, constants too
+    pub drop_lookups: u64,
     /// the impls that trait queries of typeck looked at, each time one looked
     pub impls_visited: u64,
     /// the statements and terminators that the borrow check's dataflow looked at, each time it looked
@@ -40,6 +43,7 @@ impl Counts {
 pub(crate) struct Counter {
     counts: Counts,
     instances: Cell<u64>,
+    drop_lookups: Cell<u64>,
     steps: Cell<u64>,
 }
 
@@ -47,6 +51,7 @@ impl Counter {
     pub(crate) fn counts(&self) -> Counts {
         Counts {
             instances: self.counts.instances + self.instances.get(),
+            drop_lookups: self.counts.drop_lookups + self.drop_lookups.get(),
             steps: self.counts.steps + self.steps.get(),
             ..self.counts.clone()
         }
@@ -62,6 +67,10 @@ impl Counter {
 
     pub(crate) fn instances(&self, made: usize) {
         self.instances.set(self.instances.get() + made as u64);
+    }
+
+    pub(crate) fn drop_lookups(&self, lookups: u64) {
+        self.drop_lookups.set(self.drop_lookups.get() + lookups);
     }
 
     pub(crate) fn impls_visited(&mut self, visited: u64) {

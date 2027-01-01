@@ -210,6 +210,13 @@ fn what_a_nested_type_has_is_worked_out_once_for_each_type() {
 }
 
 #[test]
+fn monomorphization_works_out_the_drop_of_each_type_once() {
+    // N4: a drop of a struct asks whether each field needs one, and which `drop` a type has; the answers for a
+    // type are the same each time
+    grows_at_most(drops, 8, |counts| counts.drop_lookups, 5);
+}
+
+#[test]
 fn the_move_analysis_walks_each_block_about_once() {
     // its blocks are walked in an order where those before a block come first: only a loop walks one again
     grows_at_most(drops, 8, |counts| counts.moves_walked, 5);

@@ -10,7 +10,7 @@ mod fault;
 
 pub use fault::{MonoFault, MonoFaultKind, MonoFaultTag};
 
-use std::collections::{BTreeMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use thir::{CallKind, Closure};
 
 use ast::{ArrayKind, CrateId, Mutable};
@@ -70,6 +70,8 @@ pub struct Program {
     pointers: Vec<DefId>,
     /// how many functions and shapes were instantiated to make it
     instantiated: usize,
+    /// the types whose drop was worked out, and the impls looked at for a `drop` of them
+    drop_lookups: u64,
 }
 
 impl Program {
@@ -77,6 +79,12 @@ impl Program {
     /// count that does not depend on the machine, for the benchmarks.
     pub fn instantiated(&self) -> usize {
         self.instantiated
+    }
+
+    /// The types whose drop was worked out, and the impls looked at for a `drop` of them, each time: a count
+    /// that does not depend on the machine, for the benchmarks.
+    pub fn drop_lookups(&self) -> u64 {
+        self.drop_lookups
     }
 
     /// The function the program was made from.
@@ -257,10 +265,13 @@ pub fn monomorphize(
             virtual_calls: HashSet::new(),
             pointers,
             instantiated: 0,
+            drop_lookups: 0,
         },
         instances: Vec::new(),
         functions: HashSet::new(),
         nominals: HashSet::new(),
+        drop_needed: HashMap::new(),
+        drop_methods: HashMap::new(),
         pending: VecDeque::new(),
     };
     builder.foreign_functions();
@@ -313,6 +324,10 @@ struct Builder<'a> {
     functions: HashSet<FunctionRef>,
     nominals: HashSet<(DefId, Box<[TypeId]>)>,
     pending: VecDeque<usize>,
+    /// what [`Builder::needs_drop`] answered for each type
+    drop_needed: HashMap<TypeId, bool>,
+    /// what [`Builder::drop_method`] found for each type
+    drop_methods: HashMap<TypeId, Option<FunctionRef>>,
 }
 
 impl<'a> Builder<'a> {

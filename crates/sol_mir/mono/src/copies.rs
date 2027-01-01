@@ -1,8 +1,6 @@
 //! `.copy` of a value that owns something (GRAMMAR 5.6): the body of `copyValue` of `std` for one type, which
 //! copies part by part.
 
-use std::collections::HashSet;
-
 use ast::{ArrayKind, Mutable};
 use mir::{Body, Callee, FunctionRef, Operand, Place, Rvalue, TerminatorKind};
 use thir::{Type, TypeId};
@@ -30,7 +28,7 @@ impl Builder<'_> {
         let mut at = Writing::new(this, span);
         let value = at.parameter(receiver);
         // what owns nothing is its bytes
-        if !self.needs_drop(index, this, &mut HashSet::new()) {
+        if !self.needs_drop(index, this) {
             at.assign(at.result(), Rvalue::Use(Operand::Copy(behind(&value))));
         } else if self.is_text(index, this) {
             let target = call_of(self.copy_str?, &[]);
