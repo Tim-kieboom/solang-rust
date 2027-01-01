@@ -4,6 +4,11 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### `Env.var` and `Process.run`
+- 2027-01-01 `System` has `fs`, `env` and `process`. `Env.var(name)` reads the environment variables, none in a test;
+  `Process.run(&command)` starts a program and gives its exit status, output and error stream, and panics in a test.
+  Both in the interpreter and the LLVM backend. This commit.
+
 ### `for` over a `Map` and a `SortedMap`
 - 2027-01-01 By value and behind a `&`, one name binds the pair and two bind the key and the value. This commit.
 

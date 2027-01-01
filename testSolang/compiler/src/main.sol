@@ -5,6 +5,7 @@ import (
     std.cell.Cell
     std.cell.RefCell
     std.mem.sizeOf
+    std.process.Command
 )
 
 applyTwice<F: Fn(int) int>(step F, value int) int => step(step(value))
@@ -90,6 +91,15 @@ pub main(sys System) {
     }
     println(f"apples taken out of stock: {stock.remove(&"apple".copy).Some{it}.else{0}}, left: {stock.len()}")
     println(f"a file that is not there: {sys.fs.readToStr("nowhere") is .Err(..)}")
+
+    println(f"a variable nobody set: {sys.env.var("SOL_SAMPLE_UNSET") is None}")
+    mut said := [dyn]str.()
+    said.push("started".copy)
+    echo := Command(program: "echo".copy, args: said)
+    match sys.process.run(&echo) {
+        Ok(output) => print(f"echo exited {output.status}: {output.stdout}"),
+        Err(error) => println(f"echo: {error}"),
+    }
     println(sys.fs.readToStr("/mnt/windows_fdisk/Code/rust/solang/docs/sam.txt").Err{f"could not read file"})
     
     mut basket := Basket(items: [dyn]str.["apple".copy])

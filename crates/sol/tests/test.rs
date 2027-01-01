@@ -106,3 +106,43 @@ fn a_test_takes_a_file_system_in_memory() {
         );
     }
 }
+
+#[test]
+fn a_test_has_an_environment_without_variables() {
+    let folder = program("test_env", "pub main() {}\n");
+    write(
+        &folder,
+        "src/test_main.sol",
+        "import (\n    std.env.Env\n)\n\n#[test]\nhasNoPath(env Env) {\n    assert(env.var(\"PATH\") is None)\n}\n\n#[test]\nhasNoPathInTheSystem(sys System) {\n    assert(sys.env.var(\"PATH\") is None)\n}\n",
+    );
+
+    let ran = sol(&folder, &["test"]);
+
+    assert!(
+        ran.output.contains("2 passed, 0 failed"),
+        "{}{}",
+        ran.output,
+        ran.errors
+    );
+}
+
+#[test]
+fn a_test_starts_no_program() {
+    let folder = program("test_process", "pub main() {}\n");
+    write(
+        &folder,
+        "src/test_main.sol",
+        "import (\n    std.process.Command\n)\n\n#[test]\nstartsOne(sys System) {\n    command := Command(program: \"true\".copy, args: [dyn]str.())\n    _ := sys.process.run(&command)\n}\n",
+    );
+
+    let ran = sol(&folder, &["test"]);
+
+    for part in ["a test cannot start a program", "0 passed, 1 failed"] {
+        assert!(
+            ran.output.contains(part),
+            "{part}\n{}{}",
+            ran.output,
+            ran.errors
+        );
+    }
+}

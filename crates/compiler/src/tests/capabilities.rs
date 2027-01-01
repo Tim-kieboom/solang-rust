@@ -16,6 +16,29 @@ fn a_capability_cannot_be_made() {
 }
 
 #[test]
+fn an_environment_cannot_be_made() {
+    gives(
+        "import std.env.Env\nf() Env => Env(vars: 0)",
+        &["PrivateItem"],
+    );
+}
+
+#[test]
+fn a_process_cannot_be_made() {
+    gives(
+        "import std.process.Process\nf() Process => Process(processes: 0)",
+        &["PrivateItem"],
+    );
+}
+
+#[test]
+fn the_environment_is_not_ambient() {
+    let (compiler, _) = super::printing::compiled("import std.env.var");
+
+    assert!(format!("{:?}", compiler.faults()).contains("UnknownItem"));
+}
+
+#[test]
 fn main_takes_the_system_and_no_single_capability() {
     let faults = |source: &str| {
         let (compiler, _) = super::printing::compiled(source);

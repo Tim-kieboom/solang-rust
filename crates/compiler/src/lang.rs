@@ -58,6 +58,7 @@ lang! {
     Forget = "forget",
     CopyStr = "copyStr",
     Fs = "Fs",
+    Env = "Env",
     System = "System",
     CopyValue = "copyValue",
     CopyItems = "copyItems",

@@ -121,10 +121,10 @@ what first needs it. Checked against the compiler on 2027-01-01.
   - `&T` and `&mut T` implement `PartialEq`, `Eq`, `Hash`, `PartialOrd` and `Ord` by their pointee in `std`; the special case for
     `&T` children of an implicit impl can go.
   - Captures (5.25) and unused `match` values (5.4) need no change beyond what the closures steps and the sample do.
-- [ ] O178 (GRAMMAR 11, 5.19): capabilities, one step each, test first. Built so far (TODO-DONE.md): `Fs` with
-  `main(sys System)` in both backends with a `System` of `fs` alone, `Fs.readToStr` and `Fs.write` on the real files and
-  on a test's, `CapabilityAttribute`, and tests that take an `Fs` or a `System`. Left: the other kinds as fields of
-  `System`, `Env.var`, `Process.run`, and steps 4 to 6.
+- [ ] O178 (GRAMMAR 11, 5.19): capabilities, one step each, test first. Built so far (TODO-DONE.md): `main(sys System)`
+  in both backends with a `System` of `fs`, `env` and `process`; `Fs.readToStr` and `Fs.write` on the real files and on
+  a test's; `Env.var`; `Process.run`; `CapabilityAttribute`; and tests that take an `Fs`, an `Env` or a `System`. Left:
+  `Stdin`, `Clock`, `Rng`, `Net`, `Env.currentDir`, the rest of `Fs`, and steps 4 to 6.
   1. `System` in the prelude and `main(sys System)` (with or without `Res`) accepted by `BadMainSignature`; the runtime makes the
      `System` and passes it, in the interpreter and in the LLVM backend.
   2. The capability types of PRELUDE.md 8 (`Fs`, `Env`, `Stdin`, `Process`, `Clock`, `Rng`, `Net`), each one concrete type with a
@@ -380,7 +380,7 @@ rewrite (pipeline plan, "Backends, the toolchain and the bootstrap").
 **The backend:**
 - [ ] What slice 5 left: a dereference of a slice and a reference to one.
 - [ ] A Windows target for the LLVM backend: an operating system in `Target` (the sizes of `CLong`, `CWChar` and `CChar`),
-  `write` of the Windows C runtime (32-bit lengths) for panic messages and `std`, linking with the bundled `lld` and MinGW
+  `write` of the Windows C runtime (32-bit lengths) for panic messages and `std`, `runtime/process.c` (which is POSIX), linking with the bundled `lld` and MinGW
   sysroot (which also cross-compiles from Linux), and the Unix-only exit status in the tests.
 - [ ] Text IR through the bundled toolchain (pipeline plan, "Backends, the toolchain and the bootstrap"), one step each:
   1. The Rust compiler prints its inkwell module and hands the text to `clang` instead of writing the object file itself; the
@@ -469,6 +469,13 @@ round was decided on 2026-12-30 as O181.
   is not used.
 - **`Map.getMut` and `remove`** (PRELUDE 4): `remove` is listed without a signature and `getMut` is not listed. Built as
   tally calls them: `getMut(&mut this, key &K) ?&mut V` and `remove(&mut this, key &K) ?V`. Should PRELUDE list them so?
+- **`Process`** (PRELUDE 8): only the names `Command` and `run` are listed. Decided by the language's author on
+  2027-01-01 and built: `Command(program str, args [dyn]str)`, `run(&this, command &Command) Res<Output, IoError>` and
+  `Output(status int, stdout str, stderr str)`, the program run to its end with nothing on its standard input. PRELUDE
+  should list them. Built without a decision, to be confirmed: the status of a program that a signal ended is 128 and
+  the signal; output that is not UTF-8 is an `IoError`; an argument that holds a 0 is an `IoError`.
+- **`Env.var` of a value that is not UTF-8** panics, as `args()` does. Should it be `None`, or give bytes?
+- **`Process` in a test** panics until `NoTestBackend` and `#[real(process)]` are built (11.5).
 - **The example of the arguments:** `args()` gives an iterator now (PRELUDE 8), so `args().iter().skip(1)` in the
   example of GRAMMAR 11 would be `args().skip(1)`.
 

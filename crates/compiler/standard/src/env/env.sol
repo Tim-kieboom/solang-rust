@@ -1,9 +1,19 @@
-// std.env (docs/PRELUDE.md 8): the process environment. A stub: the signatures are the contract, the bodies are placeholders.
+// std.env (docs/PRELUDE.md 8): the arguments, which are ambient, and `Env`, the capability that reaches the
+// environment variables (GRAMMAR 11). Its number says which backend it has, 0 the operating system and any
+// other that of a test, which has no variables. `currentDir` is a stub.
 
 import (
     crate.ffi.CSize
     crate.iter.Iterator
-    crate.ptr.Ptr
+    crate.mem.{malloc, free}
+    crate.ptr.{Ptr, PtrMut}
+    crate.str.Utf8
+)
+
+// The interpreter provides these, and `runtime/env.c` of the backend for a built program.
+extern "C" (
+    unsafe solEnvLength(vars CSize, name Ptr<u8>, nameLength CSize) CSize
+    unsafe solEnvRead(vars CSize, name Ptr<u8>, nameLength CSize, into PtrMut<u8>, capacity CSize) CSize
 )
 
 // The compiler or the runtime provides these.
@@ -48,5 +58,33 @@ argument(start Ptr<u8>) str {
         None => panic("an argument of the program is not UTF-8"),
     }
 }
-pub var(name &str) ?str => todo("")
+/// The environment variables of the program. `main` and the harness of a test hand it out, nothing else makes
+/// one; a copy shares the right.
+#[lang(Env)]
+#[capability(env)]
+pub struct Env(vars uint)::{
+    /// The value of the variable called `name`, `None` when there is none. A value that is not UTF-8 panics.
+    pub var(&this, name &str) ?str {
+        vars := CSize.(this.vars)
+        start := Ptr<u8>.(name)
+        nameLength := CSize.(name.len())
+        // 0 for no such variable, otherwise the length and 1
+        found := uint.(unsafe { solEnvLength(vars, start, nameLength) })
+        if found == 0 { return None }
+        length := found - 1
+        // one byte more: a request for none may give no memory
+        buffer := unsafe { malloc(CSize.(length + 1)) }
+        read := uint.(unsafe { solEnvRead(vars, start, nameLength, buffer, CSize.(length)) })
+        mut bytes := [dyn]u8.()
+        for at in 0uint..read {
+            bytes.push(unsafe { buffer.add(at).read() })
+        }
+        unsafe { free(buffer) }
+        match str.fromUtf8(bytes) {
+            Some(text) => Some(text),
+            None => panic("an environment variable is not UTF-8"),
+        }
+    }
+}
+
 pub currentDir() str => todo("")

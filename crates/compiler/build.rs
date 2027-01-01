@@ -35,9 +35,18 @@ fn main() -> io::Result<()> {
 
 /// Compiles the runtime with the C compiler that links, `cc` or what `CC` names.
 fn runtime() -> io::Result<()> {
-    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../sol_mir/llvm/runtime/files.c");
-    println!("cargo::rerun-if-changed={}", source.display());
     println!("cargo::rerun-if-env-changed=CC");
+    compile("files")?;
+    compile("env")?;
+    compile("process")
+}
+
+/// Compiles `runtime/<name>.c` to `<name>.o`.
+fn compile(name: &str) -> io::Result<()> {
+    let source = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../sol_mir/llvm/runtime")
+        .join(format!("{name}.c"));
+    println!("cargo::rerun-if-changed={}", source.display());
     let out = env::var_os("OUT_DIR").ok_or(io::ErrorKind::NotFound)?;
     let compiler = env::var_os("CC").filter(|it| !it.is_empty());
     let compiler = compiler.unwrap_or_else(|| "cc".into());
@@ -45,7 +54,7 @@ fn runtime() -> io::Result<()> {
         .arg("-c")
         .arg(&source)
         .arg("-o")
-        .arg(Path::new(&out).join("files.o"))
+        .arg(Path::new(&out).join(format!("{name}.o")))
         .status()?;
     if !compiled.success() {
         return Err(io::Error::other(format!(

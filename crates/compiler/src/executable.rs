@@ -57,19 +57,33 @@ impl Compiler {
     }
 }
 
-/// What a program calls that is written in C, the files of `std.fs`, as `build.rs` compiled it.
-const FILES_RUNTIME: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/files.o"));
+/// What a program calls that is written in C, each under its name, as `build.rs` compiled them.
+const RUNTIME: [(&str, &[u8]); 3] = [
+    (
+        "files.o",
+        include_bytes!(concat!(env!("OUT_DIR"), "/files.o")),
+    ),
+    ("env.o", include_bytes!(concat!(env!("OUT_DIR"), "/env.o"))),
+    (
+        "process.o",
+        include_bytes!(concat!(env!("OUT_DIR"), "/process.o")),
+    ),
+];
 
 fn link(linker: &OsStr, object: &Path, path: &Path) -> Result<(), BuildError> {
     // beside the object file, as that folder is of this build
-    let runtime = object.with_extension("files.o");
-    std::fs::write(&runtime, FILES_RUNTIME).map_err(|error| BuildError::LinkerNotRun {
-        linker: linker.to_owned(),
-        error,
-    })?;
+    let mut runtime = Vec::with_capacity(RUNTIME.len());
+    for (name, bytes) in RUNTIME {
+        let written = object.with_extension(name);
+        std::fs::write(&written, bytes).map_err(|error| BuildError::LinkerNotRun {
+            linker: linker.to_owned(),
+            error,
+        })?;
+        runtime.push(written);
+    }
     let linked = Command::new(linker)
         .arg(object)
-        .arg(&runtime)
+        .args(&runtime)
         .arg("-o")
         .arg(path)
         .arg("-lm")

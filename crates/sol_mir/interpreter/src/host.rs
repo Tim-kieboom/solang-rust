@@ -9,6 +9,8 @@ use std::{
 
 use vocab::InternalType;
 
+mod process;
+
 use crate::{
     RunError, Value,
     heap::Heap,
@@ -49,7 +51,39 @@ pub(crate) struct HostFunction {
     pub(crate) call: Call,
 }
 
-const FUNCTIONS: [HostFunction; 14] = [
+const FUNCTIONS: [HostFunction; 17] = [
+    HostFunction {
+        symbol: "solProcessRun",
+        parameters: &[
+            Kind::Number(InternalType::Uint),
+            Kind::BytePointer,
+            Kind::Number(InternalType::Uint),
+        ],
+        result: InternalType::Uint,
+        call: process::run,
+    },
+    HostFunction {
+        symbol: "solEnvLength",
+        parameters: &[
+            Kind::Number(InternalType::Uint),
+            Kind::BytePointer,
+            Kind::Number(InternalType::Uint),
+        ],
+        result: InternalType::Uint,
+        call: variable_length,
+    },
+    HostFunction {
+        symbol: "solEnvRead",
+        parameters: &[
+            Kind::Number(InternalType::Uint),
+            Kind::BytePointer,
+            Kind::Number(InternalType::Uint),
+            Kind::BytePointer,
+            Kind::Number(InternalType::Uint),
+        ],
+        result: InternalType::Uint,
+        call: read_variable,
+    },
     HostFunction {
         symbol: "solFsWrite",
         parameters: &[
@@ -260,6 +294,61 @@ fn read(world: &World<'_>, at: &Value, length: &Value) -> Result<Vec<u8>, RunErr
         address(*length)?,
     )?;
     Ok(bytes.to_vec())
+}
+
+/// The number of the environment of the operating system; any other is that of a test, which is empty.
+const SYSTEM_VARIABLES: u64 = 0;
+
+/// 0 for no such variable, otherwise the number of the bytes of its value and 1.
+fn variable_length(world: &mut World<'_>, arguments: &[Value]) -> Result<Value, RunError> {
+    let [vars, name, name_length] = arguments else {
+        return Err(RunError::NotSupported("`solEnvLength` of this"));
+    };
+    let found = variable(world, vars, name, name_length)?;
+    Ok(Value::Uint(
+        found.map_or(0, |value| value.len() as u128 + 1),
+    ))
+}
+
+/// Puts the first bytes of a variable at an address, as many as fit, and says how many those are.
+fn read_variable(world: &mut World<'_>, arguments: &[Value]) -> Result<Value, RunError> {
+    let [
+        vars,
+        name,
+        name_length,
+        Value::Uint(into),
+        Value::Uint(capacity),
+    ] = arguments
+    else {
+        return Err(RunError::NotSupported("`solEnvRead` of this"));
+    };
+    let Some(mut value) = variable(world, vars, name, name_length)? else {
+        return Ok(Value::Uint(0));
+    };
+    value.truncate(usize::try_from(*capacity).unwrap_or(usize::MAX));
+    // `std` reads into memory of the heap
+    world.heap.store(address(*into)?, &value)?;
+    Ok(Value::Uint(value.len() as u128))
+}
+
+/// The bytes of a variable, when there is one. A name with `=` or a 0 names none.
+fn variable(
+    world: &World<'_>,
+    vars: &Value,
+    name: &Value,
+    length: &Value,
+) -> Result<Option<Vec<u8>>, RunError> {
+    let Value::Uint(vars) = vars else {
+        return Err(RunError::NotSupported("this environment"));
+    };
+    let name = read(world, name, length)?;
+    if address(*vars)? != SYSTEM_VARIABLES || name.contains(&b'=') || name.contains(&0) {
+        return Ok(None);
+    }
+    let Ok(name) = std::str::from_utf8(&name) else {
+        return Ok(None);
+    };
+    Ok(std::env::var_os(name).map(std::ffi::OsString::into_encoded_bytes))
 }
 
 /// The interpreter gives the program no arguments.

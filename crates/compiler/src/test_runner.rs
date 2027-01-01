@@ -69,7 +69,7 @@ impl Compiler {
             let thir::Type::Named { def, .. } = thir.types().get(parameter.r#type) else {
                 return false;
             };
-            [Lang::Fs, Lang::System]
+            [Lang::Env, Lang::Fs, Lang::System]
                 .into_iter()
                 .any(|it| self.lang.get(it) == Some(*def))
         })
