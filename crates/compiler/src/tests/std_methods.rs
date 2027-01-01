@@ -282,3 +282,11 @@ fn slices_of_text_are_compared() {
         "true\nfalse\n",
     );
 }
+
+#[test]
+fn bytes_are_read_as_text() {
+    prints_main(
+        "line := \"let é = 1\"\n    bytes := line.bytes()\n    word := str.fromUtf8(&bytes[0..3])\n    println(word.Some{ it }.else{ \"?\" })\n    println(str.fromUtf8(&bytes[4..6]).Some{ it }.else{ \"?\" })\n    println(str.fromUtf8(&bytes[4..5]) is None)\n    empty := str.fromUtf8(&bytes[0..0])\n    println(empty.Some{ it.len() }.else{ 9 })",
+        "let\né\ntrue\n0\n",
+    );
+}

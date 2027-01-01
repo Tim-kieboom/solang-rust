@@ -4,6 +4,9 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### `str.fromUtf8`
+- 2027-01-01 `str.fromUtf8(bytes [&]u8) ?&str` of PRELUDE 4 is public: it checks the bytes and borrows them. This commit.
+
 ### `==` and `!=` of slices
 - 2027-01-01 Two slices are equal when their lengths and items are, by an impl of `PartialEq` on `[..]T` in `std`.
   This commit.

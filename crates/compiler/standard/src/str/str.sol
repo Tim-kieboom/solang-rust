@@ -18,8 +18,17 @@ str::{
 
     impl Ord {}
 
-    /// The text of `bytes`, or `None` when they are not UTF-8.
-    pub(crate) fromUtf8(bytes [dyn]u8) ?str {
+    /// The text `bytes` hold, which borrows them, or `None` when they are not UTF-8.
+    pub fromUtf8(bytes [&]u8) ?&str {
+        if !isUtf8(bytes) {
+            return None
+        }
+        // a `&str` is laid out as the slice of its bytes: a pointer and a length
+        Some(unsafe { Ptr.from(&bytes).cast<&str>().read() })
+    }
+
+    /// `bytes` as an owned text, or `None` when they are not UTF-8.
+    pub fromUtf8Owned(bytes [dyn]u8) ?str {
         if !isUtf8(&bytes) {
             return None
         }
@@ -257,7 +266,7 @@ pub(crate) struct Utf8(word u32, length uint)::{
         }
     }
 
-    /// The bytes as text, which borrows this. Until `str.fromUtf8` or the cast of O165 is built, the `&str` is
+    /// The bytes as text, which borrows this. Until the cast of O165 is built, the `&str` is
     /// read from its two parts, the pointer and the length.
     pub(crate) text(&this) &str {
         parts := TextParts(data: Ptr.from(&this.word).cast<u8>(), length: this.length)

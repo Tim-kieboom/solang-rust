@@ -37,7 +37,7 @@ pub struct Process(processes uint)::{
             addWord(&mut words, argument)?
         }
         // UTF-8 and zeroes are UTF-8, so this is always text
-        match str.fromUtf8(words) {
+        match str.fromUtf8Owned(words) {
             Some(text) => this.started(&text),
             None => panic("the words of a command are not UTF-8"),
         }
@@ -93,7 +93,7 @@ textAt(block PtrMut<u8>, at uint, length uint) Res<str, IoError> {
     for index in 0uint..length {
         bytes.push(unsafe { block.add(at + index).read() })
     }
-    match str.fromUtf8(bytes) {
+    match str.fromUtf8Owned(bytes) {
         Some(text) => Ok(text),
         None => Err(IoError.Other("the output is not UTF-8".copy)),
     }

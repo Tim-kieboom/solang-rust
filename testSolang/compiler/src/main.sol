@@ -123,6 +123,7 @@ pub main(sys System) {
     sizes[0] = 4
     println(f"boxed: {sizes:?}, length {sizes.len()}")
     println(f"slices equal: {sizes[..] == sizes[0..1]}, {sizes[1..] != sizes[..1]}")
+    println(f"word: {str.fromUtf8(&"let x".bytes()[0..3]).Some{ it }.else{ "?" }}")
     println(sys.fs.readToStr("/mnt/windows_fdisk/Code/rust/solang/docs/sam.txt").Err{f"could not read file"})
     
     mut basket := Basket(items: [dyn]str.["apple".copy])

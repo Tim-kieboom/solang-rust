@@ -154,7 +154,7 @@ what first needs it. Checked against the compiler on 2027-01-01.
 - [ ] **O164, reflection** (5.13): `field.get(value)` instead of the function `get`, in the compiler and in `std` (`cmp.sol`, `fmt.sol`);
   `name()` without type arguments, `fullName()`; `NotConst`; `constPanic` in a branch of a `const` function; `ComputedTypeInSignature`.
 - [ ] **O165, `distinct`** (2.10, 3.3): the `unsafe` cast from `&base` to `&T`, `UnsafeCast` (today `NotYetSupported`), `#[noBaseCast]` that
-  leaves the declaring package alone, `&Name` of a `distinct` of a `distinct` (layout: `Unsupported`). Then `str.fromUtf8`.
+  leaves the declaring package alone, `&Name` of a `distinct` of a `distinct` (layout: `Unsupported`).
 - [ ] **O166, constants** (2.3, 2.5): `const` in a method block; `PatternInConst`; the fault for an `int` constant as a length suggests
   `const N uint := 4`.
 - [ ] **O167, calls** (5.26, 5.38): `Point.read(&p)` and `Point.read` as a value; `NotAMethod`; a default that decides the type of an

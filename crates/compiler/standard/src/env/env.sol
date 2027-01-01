@@ -53,7 +53,7 @@ argument(start Ptr<u8>) str {
         bytes.push(byte)
         at = at.add(1)
     }
-    match str.fromUtf8(bytes) {
+    match str.fromUtf8Owned(bytes) {
         Some(text) => text,
         None => panic("an argument of the program is not UTF-8"),
     }
@@ -80,7 +80,7 @@ pub struct Env(vars uint)::{
             bytes.push(unsafe { buffer.add(at).read() })
         }
         unsafe { free(buffer) }
-        match str.fromUtf8(bytes) {
+        match str.fromUtf8Owned(bytes) {
             Some(text) => Some(text),
             None => panic("an environment variable is not UTF-8"),
         }

@@ -210,3 +210,12 @@ fn a_part_keeps_its_array_borrowed_and_needs_a_reference() {
     );
     faults_filled("", "xs := filled()\n    part := xs[1..]", &["UnsizedValue"]);
 }
+
+#[test]
+fn text_read_from_bytes_borrows_them() {
+    faults_filled(
+        "",
+        "mut bytes := [dyn]u8.()\n    bytes.push(97u8)\n    text := str.fromUtf8(&bytes)\n    bytes.push(98u8)\n    println(text is None)",
+        &["BorrowConflict"],
+    );
+}

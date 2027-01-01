@@ -40,7 +40,7 @@ pub struct Fs(files uint)::{
             bytes.push(unsafe { buffer.add(at).read() })
         }
         unsafe { free(buffer) }
-        match str.fromUtf8(bytes) {
+        match str.fromUtf8Owned(bytes) {
             Some(text) => Ok(text),
             None => Err(IoError.Other("the file is not UTF-8".copy)),
         }
