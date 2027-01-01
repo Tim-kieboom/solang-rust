@@ -44,6 +44,8 @@ lang! {
     Option = "Option",
     Result = "Res",
     Cell = "cell",
+    Deref = "Deref",
+    DerefMut = "DerefMut",
     Sized = "Sized",
     AutoClone = "AutoClone",
     Clone = "Clone",

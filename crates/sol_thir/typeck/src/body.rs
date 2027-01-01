@@ -6,6 +6,7 @@ mod call;
 mod cast;
 mod chain;
 mod closure;
+mod deref;
 mod function_value;
 mod usage;
 pub(crate) use closure::Captures;
@@ -150,6 +151,8 @@ where
     callee_names: HashMap<(FileId, usize, usize), Span>,
     /// the `a[i]`s that read so far, by the node of the element
     indexed: HashMap<thir::ExpressionId, index::Indexed>,
+    /// the places that `deref` reached, which `derefMut` reaches instead where they are changed
+    derefs: HashMap<thir::ExpressionId, deref::Dereffed>,
     /// the dereferences of a `*T`, which is as mutable as what it is reached through
     owned: HashSet<thir::ExpressionId>,
 }
@@ -221,6 +224,7 @@ where
             captured_places: HashMap::new(),
             callee_names: HashMap::new(),
             indexed: HashMap::new(),
+            derefs: HashMap::new(),
             owned: HashSet::new(),
         };
         for (local, r#type) in source.parameters().iter().zip(context.parameters) {

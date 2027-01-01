@@ -102,6 +102,9 @@ where
                 self.make_mutable(operand);
             }
             ExpressionKind::Dereference(_) => {
+                if self.make_deref_mutable(place) {
+                    return;
+                }
                 let Some(indexed) = self.indexed.remove(&place) else {
                     return;
                 };

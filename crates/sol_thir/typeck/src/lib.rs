@@ -78,6 +78,9 @@ pub struct LanguageItems {
     pub dyn_array: Option<DefId>,
     /// `Cell` of `std.cell`, which is changed through a `&`
     pub cell: Option<DefId>,
+    /// `Deref` and `DerefMut`, by which `*x` and fields and methods reach through a type
+    pub deref: Option<DefId>,
+    pub deref_mut: Option<DefId>,
     /// the struct that holds what a `[]T` does, whose cast `[]T.(list)` calls
     pub fixed_array: Option<DefId>,
     /// `Option`, which `?T` is

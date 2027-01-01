@@ -4,6 +4,11 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### `Deref`, `DerefMut` and `std.cell.RefCell`
+- 2027-01-01 `*x`, and fields and methods a type has not itself, go through `Deref`, and through `DerefMut` where
+  what is reached is changed. `RefCell.(v)` lends by `borrow` and `borrowMut`, which panic when the value is lent the
+  other way; `replace` and `intoInner`. This commit.
+
 ### `std.cell.Cell`
 - 2027-01-01 `Cell.(v)`, `get`, `set`, `replace` and `intoInner`, named as Rust names them. A `&` that reaches a `Cell`
   borrows as a `&mut` does for what is written through it, and LLVM is told nothing about it. This commit.

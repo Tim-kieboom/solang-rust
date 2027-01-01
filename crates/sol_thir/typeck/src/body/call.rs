@@ -513,7 +513,14 @@ where
             let uint = self.primitive(InternalType::Uint);
             return self.typed(ExpressionKind::Length(slice), span, uint);
         }
-        let (receiver, base) = self.auto_dereferenced(receiver, variable);
+        let (mut receiver, mut base) = self.auto_dereferenced(receiver, variable);
+        // a method that the type has not may be one of what it dereferences to
+        while base != TypeId::ERROR && !self.has_method(base, name.as_str(), span) {
+            let Some((place, variable)) = self.user_deref(receiver, base, span) else {
+                break;
+            };
+            (receiver, base) = self.auto_dereferenced(place, variable);
+        }
         if base == TypeId::ERROR {
             return self.unchecked_call(arguments, span);
         }
@@ -542,7 +549,7 @@ where
         self.has_method(receiver, name.name.as_str(), span)
     }
 
-    fn has_field(&mut self, receiver: TypeId, name: &str) -> bool {
+    pub(super) fn has_field(&mut self, receiver: TypeId, name: &str) -> bool {
         let Type::Named { def, .. } = self.checker.thir.types().get(receiver) else {
             return false;
         };

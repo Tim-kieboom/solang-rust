@@ -58,6 +58,8 @@ what first needs it. Checked against the compiler on 2027-01-01.
 - [ ] **Panics:** no location in the message; `catch`, `setHook` and `PanicInfo`; `panic = "abort"`.
 
 ### What the borrow check does not follow
+- [ ] A value taken out of a guard of a `RefCell` (`replace(&mut *cell.borrowMut(), v)`) is taken to borrow the cell,
+  so a function with a `&RefCell<T>` cannot return it.
 - [ ] A closure that puts one of its captures into another (`Fn{=> xs.push(&short)}` with `xs` and `short` from around
   it) is not followed, so `short` can end while `xs` still refers to it.
 - [ ] A `Cell` behind a `T` or a `dyn` is not known to the reader of a signature: a trait method with `&this` that stores
@@ -369,7 +371,6 @@ rewrite (pipeline plan, "Backends, the toolchain and the bootstrap").
 - [ ] The seed of `Map` and `Set`.
 - [ ] `std.fs`, `std.env`, `std.io` and `std.process` as capabilities (O178, see "Decided, not built yet").
 - [ ] The test backends of O178 (`TestControl`, `NoTestBackend`, `#[real(..)]`), with `sol test`.
-- [ ] Interior mutability: `RefCell`, whose guards need `Deref` and `DerefMut` (GRAMMAR 5.15), for interners and caches.
 - [ ] The rest of `sol test` (PROJECT.md 7), so that the compiler in sol has its tests.
 
 **The backend:**

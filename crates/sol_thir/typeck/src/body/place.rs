@@ -69,7 +69,7 @@ where
         )
     }
 
-    /// `*operand`, of a reference. `Deref` of other types needs traits.
+    /// `*operand`, of a reference or of a type that implements `Deref`.
     pub(super) fn dereference(&mut self, operand: hir::ExpressionId, span: Span) -> Typed {
         let (operand, variable) = self.expression(operand);
         let reference = self
@@ -78,9 +78,13 @@ where
         if let Some((_, inner)) = reference {
             return self.node(ExpressionKind::Dereference(operand), span, inner);
         }
-        match self.inference.decide(variable, &mut self.checker.thir) {
-            TypeId::ERROR => self.error_node(span),
-            _ => self.not_yet("a dereference of this type", span),
+        let base = self.inference.decide(variable, &mut self.checker.thir);
+        if base == TypeId::ERROR {
+            return self.error_node(span);
+        }
+        match self.user_deref(operand, base, span) {
+            Some(place) => place,
+            None => self.not_yet("a dereference of this type", span),
         }
     }
 

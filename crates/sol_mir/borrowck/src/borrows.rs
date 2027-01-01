@@ -322,7 +322,10 @@ impl Walk<'_> {
         self.held(reference)
             .into_iter()
             .map(|loan| &self.loans[loan])
-            .filter(|loan| through_cell || loan.mutable.is_mut())
+            // a guard of a `RefCell` borrows the cell by a `&`, and writes what is in it
+            .filter(|loan| {
+                through_cell || loan.mutable.is_mut() || self.reaches_cell(loan.path.local)
+            })
             .map(|loan| loan.path.local)
             // what stands behind a parameter is no local, and takes anything
             .filter(|&local| self.type_of(local).is_none() || self.can_borrow(local))

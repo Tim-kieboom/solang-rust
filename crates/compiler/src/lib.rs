@@ -857,6 +857,8 @@ impl Compiler {
             size_of: lang(Lang::SizeOf),
             dyn_array: lang(Lang::DynArray),
             cell: lang(Lang::Cell),
+            deref: lang(Lang::Deref),
+            deref_mut: lang(Lang::DerefMut),
             fixed_array: lang(Lang::FixedArray),
             option: lang(Lang::Option),
             result: lang(Lang::Result),

@@ -202,7 +202,14 @@ where
     pub(super) fn field(&mut self, target: hir::ExpressionId, name: &Ident, span: Span) -> Typed {
         let marked = name.span;
         let (target, variable) = self.expression(target);
-        let (target, base) = self.auto_dereferenced(target, variable);
+        let (mut target, mut base) = self.auto_dereferenced(target, variable);
+        // a field that the type has not may be one of what it dereferences to
+        while base != TypeId::ERROR && !self.has_field(base, name.as_str()) {
+            let Some((place, variable)) = self.user_deref(target, base, span) else {
+                break;
+            };
+            (target, base) = self.auto_dereferenced(place, variable);
+        }
         if base == TypeId::ERROR {
             return self.error_node(span);
         }

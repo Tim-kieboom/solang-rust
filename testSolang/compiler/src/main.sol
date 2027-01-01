@@ -3,6 +3,7 @@ import (
     std.fs.Fs
     std.cmp.Hasher
     std.cell.Cell
+    std.cell.RefCell
     std.mem.sizeOf
 )
 
@@ -128,6 +129,11 @@ pub main(sys System) {
     visit()
     visit()
     println(f"visited {visits.get()} times")
+    lentNames := RefCell.([dyn]str.())
+    remember := Fn{name => lentNames.borrowMut().push(name)}
+    remember("sol".copy)
+    remember("gol".copy)
+    println(f"remembered {lentNames.borrow().len()} names")
     
     print("[")
     for i in 0u8..=10 {

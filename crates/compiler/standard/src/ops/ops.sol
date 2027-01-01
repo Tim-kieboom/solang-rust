@@ -1,6 +1,20 @@
 // std.ops (docs/PRELUDE.md 8): the operator traits of GRAMMAR 5.15. The impls of the primitives, in
 // `impls.sol`, are what a bounded type parameter runs; an operator on a primitive itself is built into the compiler.
 
+/// `*x`, and fields and methods reached through a type (GRAMMAR 5.15).
+#[lang(Deref)]
+pub trait Deref {
+    type Target
+
+    deref(&this) &This.Target
+}
+
+/// `Deref` through which what is reached is changed.
+#[lang(DerefMut)]
+pub trait DerefMut: Deref {
+    derefMut(&mut this) &mut This.Target
+}
+
 /// `+`
 pub trait Add<Right = This> {
     type Output

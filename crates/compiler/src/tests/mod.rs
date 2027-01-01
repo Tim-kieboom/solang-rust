@@ -17,6 +17,7 @@ mod const_statements;
 mod constants;
 mod consumers;
 mod counts;
+mod deref;
 mod differential;
 mod discover;
 mod drops;

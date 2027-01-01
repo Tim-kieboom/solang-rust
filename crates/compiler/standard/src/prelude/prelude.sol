@@ -16,7 +16,7 @@ pub import (
     crate.num.{MaxValue, MinValue, ParseError, OverflowingAdd, OverflowingSub, OverflowingMul}
     crate.panic.{constPanic, panic, unreachable, assert, assertEq, assertNe, debugAssert, debugAssertEq, debugAssertNe, todo}
     crate.ops.{
-        Drop, Add, Sub, Mul, Div, Rem, Pow, BitAnd, BitOr, BitXor, Shl, Shr, Neg, Not,
+        Deref, DerefMut, Drop, Add, Sub, Mul, Div, Rem, Pow, BitAnd, BitOr, BitXor, Shl, Shr, Neg, Not,
         AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, PowAssign, BitAndAssign, BitOrAssign, BitXorAssign, ShlAssign, ShrAssign,
     }
 )
