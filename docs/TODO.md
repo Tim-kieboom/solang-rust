@@ -71,8 +71,7 @@ what first needs it. Checked against the compiler on 2027-01-01.
 - [ ] **Closures:** a `Fn` bound on a struct or an enum is not held to.
 - [ ] **A function as a value:** a built-in, `unsafe` or foreign function, one used in a template, and `int.` or `str.` of
   text are `NotYetSupported`.
-- [ ] **`for .. in`:** a `T` with an `IntoIterator` bound, whose iterator nothing picks yet; `Map` and `SortedMap` (see
-  the design questions); a `[]T`, and a `[N]T` by value; a `limit` on a loop over items; ranges without both
+- [ ] **`for .. in`:** a `T` with an `IntoIterator` bound, whose iterator nothing picks yet; a map by `&mut`; a `[]T`, and a `[N]T` by value; a `limit` on a loop over items; ranges without both
   ends, and of `char`. `ArrayItemsMut` must not be `Clone`: two of them would give the same `&mut` out.
 - [ ] **Generators:** the array cast a type declares itself (`This.[array T]`), which needs `impl IntoIterator<T>`;
   `collect` into such a type.
@@ -461,10 +460,9 @@ round was decided on 2026-12-30 as O181.
 - **The base cast of a `distinct` limited type:** `Level := distinct u8 limit 1..=5` casts to `u8 limit 1..=5` (2.10), which
   is not written as a cast target. Should `u8.(level)` work, or is a named alias needed (`u8.(Small.(level))`, as built)?
 
-- **`for` over a `Map`:** decided by the language's author on 2027-01-01 and built: over a `&Map` the two names of
-  `for a, b in x` are the key and the value, not the index and the element, so 5.5 should say so. Still open: what one
-  name binds (`for entry in &map`), and a loop over a `Map` by value or by `&mut`; none of these is built. The same holds
-  for `SortedMap`, and whether its two names are key and value too.
+- **`for` over a `Map` and a `SortedMap`:** decided by the language's author on 2027-01-01 and built: one name binds the
+  pair and two bind the key and the value, by value and behind a `&`, so 5.5 should say so. Still open: a loop over
+  one by `&mut`, which is not built.
 - **`Hash` and `Hasher`** (5.14): GRAMMAR only says "as Rust". Decided by the language's author on 2027-01-01 and built:
   `hash(&this, hasher &mut Hasher)`, with `Hasher` a struct of `std.cmp` (`write(u64)`, `finish() u64`). PRELUDE should
   list it; should it be in the prelude, so that a written impl needs no import? `type HashNumber := u64` in `cmp.sol`

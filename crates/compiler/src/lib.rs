@@ -843,7 +843,7 @@ impl Compiler {
             into_iterator: lang(Lang::IntoIterator),
             enumerate: lang(Lang::Enumerate),
             map: lang(Lang::Map),
-            map_iter: lang(Lang::MapIter),
+            sorted_map: lang(Lang::SortedMap),
             gather: lang(Lang::Gather),
             gather_each: lang(Lang::GatherEach),
             gather_counted: lang(Lang::GatherCounted),

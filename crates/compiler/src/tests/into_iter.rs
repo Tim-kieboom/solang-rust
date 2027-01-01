@@ -51,3 +51,20 @@ fn a_large_sorted_set_is_taken_apart_in_order() {
         "500\n499\n",
     );
 }
+
+/// Each loop over a map of `name`: one name binds the pair, two bind the key and the value.
+fn maps(name: &str) -> String {
+    format!(
+        "import std.collections.{name}\npub main() {{\n    mut map := {name}<str, int>.()\n    map.insert(\"a\".copy, 1)\n    map.insert(\"b\".copy, 2)\n    for entry in &map {{\n        (key, value) := entry\n        println(key)\n        println(value)\n    }}\n    for (key, value) in &map {{\n        println(key)\n        println(value)\n    }}\n    for key, value in &map {{\n        println(key)\n        println(value)\n    }}\n    println(map.len())\n    for key, value in map {{\n        println(key)\n        println(value)\n    }}\n    mut owned := {name}<str, str>.()\n    owned.insert(\"k\".copy, \"v\".copy)\n    for entry in owned {{\n        (key, value) := entry\n        println(key)\n        println(value)\n    }}\n}}"
+    )
+}
+
+#[test]
+fn a_map_is_looped_over_as_pairs_or_as_key_and_value() {
+    for name in ["Map", "SortedMap"] {
+        prints(
+            &maps(name),
+            "a\n1\nb\n2\na\n1\nb\n2\na\n1\nb\n2\n2\na\n1\nb\n2\nk\nv\n",
+        );
+    }
+}

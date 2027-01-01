@@ -20,6 +20,7 @@ struct Node<K, V>(entries [dyn]SortedEntry<K, V>, children [dyn]uint)::{
 }
 
 /// Map from a key to a value, in the order of the keys.
+#[lang(sortedMap)]
 pub struct SortedMap<K, V>(nodes [dyn]Node<K, V>, unused [dyn]uint, root uint, length uint)::{
     /// `SortedMap.()`, with nothing in it.
     pub This.() => This(nodes: [dyn]Node<K, V>.(), unused: [dyn]uint.(), root: 0, length: 0)
@@ -344,33 +345,47 @@ pub struct SortedItems<K, V>&(nodes [&]Node<K, V>, path [dyn](uint, uint))::{
 }
 
 SortedMap<K, V>::{
+    /// The keys with their values from the least key on, which the map is taken apart for.
+    pub(crate) intoPairs(this) [dyn](K, V) {
+        mut map := this
+        mut pairs := [dyn](K, V).()
+        if map.length > 0 {
+            pairs = map.movePairs(map.root, pairs)
+        }
+        pairs
+    }
+
     /// The keys from the least on, which the map is taken apart for.
     pub(crate) intoKeys(this) Remaining<K> {
-        mut map := this
         mut keys := [dyn]K.()
-        if map.length > 0 {
-            keys = map.moveKeys(map.root, keys)
+        for (key, _) in this.intoPairs() {
+            keys.push(key)
         }
         keys.intoIter()
     }
 
-    moveKeys(&mut this, node uint, into [dyn]K) [dyn]K {
-        mut keys := into
+    movePairs(&mut this, node uint, into [dyn](K, V)) [dyn](K, V) {
+        mut pairs := into
         mut child := 0uint
         leaf := this.nodes[node].isLeaf()
         for this.nodes[node].entries.len() > 0 {
             if !leaf {
-                keys = this.moveKeys(this.nodes[node].children[child], keys)
+                pairs = this.movePairs(this.nodes[node].children[child], pairs)
                 child += 1
             }
             entry := this.nodes[node].entries.removeFirst()
-            keys.push(entry.key)
+            pairs.push((entry.key, entry.value))
         }
         if !leaf {
-            keys = this.moveKeys(this.nodes[node].children[child], keys)
+            pairs = this.movePairs(this.nodes[node].children[child], pairs)
         }
-        keys
+        pairs
     }
+}
+
+/// `for entry in map` takes the map apart; `for entry in &map` reads it. From the least key on.
+SortedMap<K, V>::impl IntoIterator<(K, V)> {
+    intoIter(this) Remaining<(K, V)> => this.intoPairs().intoIter()
 }
 
 SortedItems<K, V>::impl Iterator {

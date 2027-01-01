@@ -217,7 +217,7 @@ where
     }
 
     /// `Iterator.enumerate(iterator)`, which lowering makes of a `for` loop with two names: the index and the
-    /// element. Over a `&Map` they are the key and the value.
+    /// element. Over a map they are the key and the value.
     pub(super) fn enumerated(&mut self, arguments: &[hir::Argument], span: Span) -> Typed {
         let [iterator] = arguments else {
             return self.unchecked_call(arguments, span);
@@ -226,10 +226,12 @@ where
             return self.unchecked_call(arguments, span);
         };
         let collection = self.expression(collection.value);
-        if let Some(items) = self.map_items(collection, span) {
-            return items;
-        }
+        let pairs = self.is_map(collection.1);
         let (value, variable) = self.iterator_of(collection);
+        // an item of a map is a pair already, which the two names take apart
+        if pairs {
+            return (value, variable);
+        }
         let Some(function) = self.checker.language.enumerate else {
             return self.not_yet("a loop over items with an index", span);
         };
@@ -254,13 +256,19 @@ where
         (path.resolution == into_iter).then_some(arguments)
     }
 
-    /// The keys with their values, when `collection` is a `&Map`.
-    fn map_items(&mut self, collection: Typed, span: Span) -> Option<Typed> {
-        let (map, function) = (self.checker.language.map?, self.checker.language.map_iter?);
-        let types = self.checker.thir.types();
-        let (mutable, inner) = self.inference.reference(collection.1, types)?;
-        let (def, _) = self.inference.named(inner, types)?;
-        (!mutable.is_mut() && def == map).then(|| self.standard_call(function, &[collection], span))
+    /// Whether `variable` is a `Map` or a `SortedMap`, or a reference to one, whose two names in a loop are
+    /// the key and the value.
+    fn is_map(&mut self, mut variable: Variable) -> bool {
+        while let Some((_, inner)) = self
+            .inference
+            .reference(variable, self.checker.thir.types())
+        {
+            variable = inner;
+        }
+        let maps = [self.checker.language.map, self.checker.language.sorted_map];
+        self.inference
+            .named(variable, self.checker.thir.types())
+            .is_some_and(|(def, _)| maps.contains(&Some(def)))
     }
 
     /// Whether `r#type` is a `[dyn]T`, or a reference to one.

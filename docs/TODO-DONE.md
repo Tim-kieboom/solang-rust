@@ -4,6 +4,9 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### `for` over a `Map` and a `SortedMap`
+- 2027-01-01 By value and behind a `&`, one name binds the pair and two bind the key and the value. This commit.
+
 ### `for .. in` over `IntoIterator`
 - 2027-01-01 A value with an impl of `IntoIterator` is looped over, which takes it; `Set` and `SortedSet` have one, and
   behind a `&` are looped over as their `iter()`. This commit.

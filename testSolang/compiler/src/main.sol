@@ -143,6 +143,10 @@ pub main(sys System) {
     mut product := 1
     for prime in primes { product *= prime }
     println(f"product of the primes {product}")
+    mut prices := SortedMap<str, int>.()
+    prices.insert("pear".copy, 3)
+    prices.insert("apple".copy, 1)
+    for fruit, price in prices { println(f"{fruit} costs {price}") }
     
     print("[")
     for i in 0u8..=10 {

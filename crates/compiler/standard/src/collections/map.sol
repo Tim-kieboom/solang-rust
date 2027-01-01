@@ -32,11 +32,20 @@ pub struct Map<K, V>(entries [dyn]Entry<K, V>, slots [dyn]uint)::{
 }
 
 Map<K, V>::{
+    /// The keys with their values, which the map is taken apart for.
+    pub(crate) intoPairs(this) [dyn](K, V) {
+        mut pairs := [dyn](K, V).()
+        for entry in this.entries {
+            pairs.push((entry.key, entry.value))
+        }
+        pairs
+    }
+
     /// The keys, which the map is taken apart for.
     pub(crate) intoKeys(this) Remaining<K> {
         mut keys := [dyn]K.()
-        for entry in this.entries {
-            keys.push(entry.key)
+        for (key, _) in this.intoPairs() {
+            keys.push(key)
         }
         keys.intoIter()
     }
@@ -187,6 +196,11 @@ Map<K, V>::impl Debug where K: Debug, V: Debug {
 /// What `for key, value in &map` loops over.
 pub struct MapItems<K, V>&(entries [&]Entry<K, V>, at uint)
 
+/// `for entry in map` takes the map apart; `for entry in &map` reads it. The order is the map's own.
+Map<K, V>::impl IntoIterator<(K, V)> {
+    intoIter(this) Remaining<(K, V)> => this.intoPairs().intoIter()
+}
+
 MapItems<K, V>::impl Iterator {
     type Item := (&'This K, &'This V)
 
@@ -223,6 +237,3 @@ MapValues<K, V>::impl Iterator {
         None => None,
     }
 }
-
-#[lang(mapIter)]
-pub(crate) mapIter<K, V>(map &Map<K, V>) MapItems<K, V>& => MapItems(entries: &map.entries, at: 0)
