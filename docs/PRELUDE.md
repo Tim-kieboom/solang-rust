@@ -171,7 +171,7 @@ Names in sections 1 to 4 are in the **prelude** (every file sees them without `i
 | `std.time` | the capability `Clock` (`now`); `Duration`, `Instant`, `SystemTime` |
 | `std.net`, `std.random` | the capabilities `Net` and `Rng` |
 | `std.test` | `TestControl` (11.5): `advance(d)`, `setStdin(text)`, `setVar(name, value)` on the test backends |
-| `std.thread`, `std.sync`, `std.cell` | 5.20: `start`, `scope`, `Arc`, `Mutex`, `RwLock`, `Atomic`, `Order`, `fence`, `ThreadLocal`, `channel`, `Cell`, `RefCell`, `OnceCell`, `Lazy`, `Once` |
+| `std.thread`, `std.sync`, `std.cell` | 5.20: `start`, `scope`, `Arc`, `Mutex`, `RwLock`, `Atomic`, `Order`, `fence`, `ThreadLocal`, `channel`, `Cell`, `RefCell`, `OnceCell`, `Lazy`, `Once`; the aliases `RcMut` (`std.cell`), `ArcMut` and `ArcRw` (`std.sync`) with their casts `ArcMut.(v)` (O187) |
 | `std.ffi` | `Ptr`, `PtrMut` (re-exports of `std.ptr`), `CStr` (owned; `&CStr` is one pointer, and `c".."` is a `&'static CStr`), and the C types `CChar CSChar CUChar CShort CUShort CInt CUInt CLong CULong CLongLong CULongLong CSize CSSize CWChar CVoid` (5.21, O149) |
 | `std.any` | `Any`, `TypeId`, `typeId<T>()`, `typeName<T>()` (5.35) |
 | `std.ptr` | `Ptr<T>`, `PtrMut<T>` and their methods (5.31) |

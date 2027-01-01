@@ -83,6 +83,8 @@ what first needs it. Checked against the compiler on 2027-01-01.
 - [ ] **`async`** and the rest of concurrency.
 
 ### Decided, not built yet
+- [ ] O187 (GRAMMAR 5.20, PRELUDE): the aliases `RcMut<T> := Rc<RefCell<T>>` (`std.cell`), `ArcMut<T> := Arc<Mutex<T>>`
+  and `ArcRw<T> := Arc<RwLock<T>>` (`std.sync`), each with the cast `This.(value T)` written on the alias.
 - [ ] O186 (PRELUDE, `std.path`): `Path` is owned and `&Path` borrows it, as `str` and `&str`; `PathBuf` is gone, and
   `PathBuilder` builds one (`PathBuilder.()`, `push(part)`, `.build()`, `Path.(builder)`), as `StringBuilder` does.
 - [ ] What is left of `#[if(..)]` and `#[repr(..)]`: `test` is the only condition; it is read on items, methods and

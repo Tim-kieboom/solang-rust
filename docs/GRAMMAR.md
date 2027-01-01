@@ -2215,6 +2215,7 @@ err  main(args [&]str) { }                                 // BadMainSignature: 
   | `Channel`: `channel<T>() (Sender<T>, Receiver<T>)`, `boundedChannel<T>(size uint)` | `send(v) Res<none, SendError<T>>`, `recv() Res<T, RecvError>`, `tryRecv()`, iterating a `Receiver` ends when every `Sender` is gone |
   | `Cell<T>`, `RefCell<T>`, `OnceCell<T>`, `Lazy<T>` | interior mutability on one thread (`OnceCell` and `Lazy` also have `Sync` forms in `std.sync`) |
   | `Once` | run a closure once |
+  | `RcMut<T>`, `ArcMut<T>`, `ArcRw<T>` | plain aliases (2.10) of `Rc<RefCell<T>>` (`std.cell`), `Arc<Mutex<T>>` and `Arc<RwLock<T>>` (`std.sync`), so everything of the two types still works; each has the cast `This.(value T)`, which wraps the value in both: `ArcMut.(0)` is `Arc.make(Mutex.(0))` |
 
 - **Async** (decided, not part of the 2026 core): the surface is `async` functions, postfix `.await`, structured `task { }` / `spawn { }` / `spawn.parallel { }` / `task.blocking { }`, written up in 5.22. Threads and channels of this section are complete without it.
   `.await` is a postfix keyword member like `.copy` (O13): `body := fetch(url).await?`, valid only inside an `async` function (`AwaitOutsideAsync`; there are no `async { }` blocks, 5.22). A future does nothing until it is awaited; the runtime is the only caller of `poll` (5.28), there is no executor to choose, and `task.blocking` is the way in from synchronous code (5.22).
@@ -2224,6 +2225,7 @@ err  main(args [&]str) { }                                 // BadMainSignature: 
 ```
 ok   handle := thread.start(Fn{=> heavy(input) })
 ok   counter := Arc.make(Mutex.(0)); other := counter.copy; thread.start(Fn{=> *other.lock() += 1 })
+ok   counter := ArcMut.(0)                                 // ArcMut<int>, the same type as above
 ok   (tx, rx) := channel<int>(); thread.start(Fn{=> tx.send(1)? })
 err  thread.start(Fn{=> rc.copy })                          // NotSend: `Rc` is single-threaded
 err  const LOG Mutex<Rc<int>> := Mutex.(Rc.make(1))        // NotSync: `Rc` is not thread safe
@@ -3188,10 +3190,11 @@ Early questions (all decided):
 - **O184** *`AutoCopy` is `AutoClone` (5.14, 5.16):* the marker of a type whose moves copy its bits is `AutoClone`, with `Clone` as its supertrait as in Rust (`trait AutoClone: Clone {}`), so `impl AutoClone {}` on a type that is not `Clone` is `BoundNotMet`; `DropAutoCopy` is `DropAutoClone`. `Clone` keeps its name, so both sol names mean what the Rust ones do, and `.copy` stays the one surface of both. Rejected: `Clone` renamed to `Copy` to match `.copy`, which would make sol's `Copy` Rust's `Clone`; `.copy` renamed to `.clone`, which reads badly for making an owned `str` (`"end".copy`).
 - **O185** *Rust names that did not fit (9, 5.24, PRELUDE):* `CStr` is the owned C string and `&CStr` borrows one, as `str` and `&str`; `CStr..` ends at its NUL, so `&CStr` is one pointer and stays FFI-safe, and `c".."` is a `&'static CStr`. `CString` is gone. `VecMap` is `DenseMap` (`DenseMapIndex`), as sol has no `Vec`; `BTreeMap` and `BTreeSet` are `SortedMap` and `SortedSet`, as `Map` and `Set` do not name their hashing either. `Display` provides `displayStr(&this) str`, which says where the text comes from and keeps it apart from the cast `str.(x)`; `Fs.readToString` is `readToStr`. Kept: `Static` and the two meanings of `dyn`. Rejected: `IndexMap`, which in Rust is an insertion-ordered hash map; `toStr()`, which does not say that it is `Display`; a two-word `&CStr` like `&str`, which C cannot take.
 - **O186** *`Path` is owned (PRELUDE, `std.path`):* `Path` is the owned path and `&Path` borrows one, as `str` and `&str` and, since O185, `CStr` and `&CStr`; a path is built with `PathBuilder`, as text is with `StringBuilder`. `PathBuf` is gone. Rejected: Rust's borrowed `Path` and owned `PathBuf`, the split sol dropped for `str`.
+- **O187** *Shared mutable aliases (5.20):* `RcMut<T> := Rc<RefCell<T>>` in `std.cell`, `ArcMut<T> := Arc<Mutex<T>>` and `ArcRw<T> := Arc<RwLock<T>>` in `std.sync` are plain aliases, so `.copy`, `lock()`, `borrowMut()` and the rest of both types still work and a function that takes `Arc<Mutex<T>>` takes an `ArcMut<T>`. Each has the cast `This.(value T)`, written on the alias, which `std` may do as it owns `Rc` and `Arc` (O148): `ArcMut.(0)`. Rejected: types of their own, which would repeat the API of `Arc` and need a cast to reach it; a cast from `impl Into<Mutex<T>>`, whose `T` cannot be inferred from `ArcMut.(0)` and which, being a blanket `From`, would overlap the other casts of `Arc`.
 
 **Open, to discuss later:**
 
-Decided: O1 to O186. The sample crate `testSolang` (a calculator: lexer, Pratt parser, evaluator; never compiled) exercises the core; what it raised is decided in O137 to O139.
+Decided: O1 to O187. The sample crate `testSolang` (a calculator: lexer, Pratt parser, evaluator; never compiled) exercises the core; what it raised is decided in O137 to O139.
 
 - Contracts, laws and property tests (C1 to C16) are a proposal in section 10, not yet decided; put off until the compiler in sol runs (O177).
 - Strictness levels (S1 to S20: an opt-in default plus `careful` and `critical` as bundles of restrictions, the overflow operators `+% +| +? /? %?`, `Finite` iterators, `#[recursionLimit]`) are a proposal in section 12, not yet decided; put off until the compiler in sol runs (O177).

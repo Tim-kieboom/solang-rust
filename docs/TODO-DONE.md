@@ -493,6 +493,7 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Design
 
+- 2027-01-01 `RcMut`, `ArcMut` and `ArcRw` (O187): plain aliases with the cast `This.(value T)`. This commit.
 - 2027-01-01 `Path` is owned and `&Path` borrows it (O186), with `PathBuilder`; `PathBuf` is gone. This commit.
 - 2027-01-01 Rust names that did not fit (O185): owned `CStr` with a one-pointer `&CStr`, `DenseMap`, `SortedMap`,
   `SortedSet`, `displayStr()` and `readToStr`. This commit.
