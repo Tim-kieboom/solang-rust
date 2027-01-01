@@ -12,7 +12,7 @@ pub type Day := i32
 pub struct Period(
     pub start Day,
     pub end Day,
-)::impl AutoCopy{}
+)::impl AutoClone{}
 
 Period::{
     pub make(start Day, end Day) ?Period {

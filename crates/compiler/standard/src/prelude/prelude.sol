@@ -8,7 +8,7 @@ pub import (
     crate.error.{Res, Error}
     crate.str.{str, StringBuilder}
     crate.io.{print, println, eprintln}
-    crate.marker.{Clone, AutoCopy, Sized}
+    crate.marker.{Clone, AutoClone, Sized}
     crate.num.{MaxValue, MinValue, ParseError, OverflowingAdd, OverflowingSub, OverflowingMul}
     crate.mem.{new, sizeOf, drop, forget, replace}
     crate.fmt.{Formatter, FmtError, Sink, Display, Debug}

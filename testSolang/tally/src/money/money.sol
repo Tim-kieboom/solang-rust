@@ -8,12 +8,12 @@ pub type Parts := u32 limit 1..=1000
 pub enum Currency as &str (
     Eur = "EUR",
     Usd = "USD",
-)::impl AutoCopy{}
+)::impl AutoClone{}
 
 pub struct Money(
     pub cents Cents,
     pub currency Currency,
-)::impl AutoCopy{}
+)::impl AutoClone{}
 
 Money::{
     pub of(cents Cents, currency Currency) This => This(cents:, currency:)

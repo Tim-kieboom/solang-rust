@@ -43,7 +43,7 @@ define_tagged_enum! {
         UnknownTraitItem { name: Box<str> },
         #[error("`{name}` is declared unlike in its trait")]
         TraitItemMismatch { name: Box<str> },
-        #[error("`{type}` cannot be `AutoCopy`: its part of type `{part}` is not")]
+        #[error("`{type}` cannot be `AutoClone`: its part of type `{part}` is not")]
         CannotDerive { r#type: Box<str>, part: Box<str> },
         #[error("the pattern leaves out `{name}`: write it, or end with `..`")]
         MissingPatternField { name: Box<str> },
@@ -103,8 +103,8 @@ define_tagged_enum! {
         DuplicateOperator { token: Box<str> },
         #[error("the function does not return an enum with the exit `{variant}` of this `?`")]
         QuestionMismatch { variant: Box<str> },
-        #[error("`{type}` is `Drop`, so it cannot be `AutoCopy` too")]
-        DropAutoCopy { r#type: Box<str> },
+        #[error("`{type}` is `Drop`, so it cannot be `AutoClone` too")]
+        DropAutoClone { r#type: Box<str> },
         #[error("`drop` runs on its own when the value goes away: `drop(value)` ends it early")]
         ExplicitDrop,
         #[error("a type used with `?` has one variant without `#[pass]`")]

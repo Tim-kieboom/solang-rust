@@ -383,7 +383,7 @@ Error[UseAfterMove] at <crate>/src/lib.sol:3:10 - 11:
     │          ^ used here
   4.│ }
     └─────────────
-  = note: `s` is moved, not copied: `str` is not `AutoCopy`
+  = note: `s` is moved, not copied: `str` is not `AutoClone`
   = help: copy it there: `.copy` (suggested)
 ";
     assert_eq!(shown, [expected]);
@@ -404,7 +404,7 @@ Error[UseAfterMove] at <crate>/src/lib.sol:3:14 - 15:
     │              ^ moved here, in an earlier turn of the loop
   4.│     }
     └─────────────────
-  = note: `s` is moved, not copied: `str` is not `AutoCopy`
+  = note: `s` is moved, not copied: `str` is not `AutoClone`
 ";
     assert_eq!(shown, [expected]);
 }

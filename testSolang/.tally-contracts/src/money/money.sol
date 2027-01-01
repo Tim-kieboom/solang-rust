@@ -14,12 +14,12 @@ pub type Parts := u32 limit 1..=1000
 pub enum Currency as &str (
     Eur = "EUR",
     Usd = "USD",
-)::impl AutoCopy{}
+)::impl AutoClone{}
 
 pub struct Money(
     pub cents Cents,
     pub currency Currency,
-)::impl AutoCopy{}
+)::impl AutoClone{}
 
 Money::{
     // A `const` function with an expression body is its own specification: `contracts` asks for nothing more (12.7).

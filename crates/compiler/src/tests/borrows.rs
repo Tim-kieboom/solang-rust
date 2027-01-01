@@ -7,7 +7,7 @@ use faults::Faultable;
 use super::typeck_items::compiled;
 use crate::CompileFault;
 
-/// `Held` is not `AutoCopy`, and `Bag` gives references into itself.
+/// `Held` is not `AutoClone`, and `Bag` gives references into itself.
 const HELD: &str = "struct Held(value int)\nstruct Pair(left int, right int)\nstruct View&(held &Held)\nstruct Bag(items [dyn]int)::{\n    first(&this) &int => &this.items[0]\n}\ntake(held Held) {}\nmake() Held => Held(value: 1)\nbump(n &mut int) { *n += 1 }\nboth(a &mut int, b &int) {}\n";
 
 #[track_caller]

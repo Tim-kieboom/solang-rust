@@ -147,4 +147,4 @@ import (
         crate.error.Error
 )
 
-ParseError::impl AutoCopy {}
+ParseError::impl AutoClone {}

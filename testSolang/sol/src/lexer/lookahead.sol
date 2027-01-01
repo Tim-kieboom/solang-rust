@@ -6,7 +6,7 @@
 
 pub(crate) struct Lookahead&['a, 'src](
     lexer &'a mut Lexer&'src,
-    peeked ?Spanned&'src,                                        // `Spanned` is `AutoCopy`
+    peeked ?Spanned&'src,                                        // `Spanned` is `AutoClone`
 )::{                                                             // the trailing block sees `'a` and `'src` of the declaration
     pub(crate) make(lexer &'a mut Lexer&'src) This => This(lexer:, peeked: .None)
 

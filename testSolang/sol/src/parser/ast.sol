@@ -26,7 +26,7 @@ pub enum BinOp as &str (
     Div = "/", 
     Pow = "^",
 )::{
-    impl AutoCopy{}
+    impl AutoClone{}
     
     // Binding power (left, right) for the Pratt loop; `^` binds to the right.
     pub power(this) (u8, u8) => match this {

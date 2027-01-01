@@ -36,7 +36,7 @@ StringBuilder::impl Sink {
 
 /// Where a format spec puts a value in its width: `<`, `^` or `>`, and `Unset` when it says none.
 pub enum Align(Unset, Left, Center, Right)
-Align::impl AutoCopy {}
+Align::impl AutoClone {}
 
 /// What follows the `:` in a hole of an f-string (GRAMMAR 5.1).
 pub struct FormatSpec(
@@ -48,7 +48,7 @@ pub struct FormatSpec(
     pub width ?uint,
     pub precision ?uint,
 )
-FormatSpec::impl AutoCopy {}
+FormatSpec::impl AutoClone {}
 
 /// The spec of a hole that says nothing.
 plainSpec() FormatSpec => FormatSpec(

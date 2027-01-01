@@ -264,7 +264,7 @@ where
     /// Records which of the types of the body are moved, and what dropping them takes. A `&mut` is lent again
     /// each time it is read, until borrows are checked, so no reference is one of them.
     fn note_moved(&mut self) {
-        let Some(auto_copy) = self.checker.language.auto_copy else {
+        let Some(auto_clone) = self.checker.language.auto_clone else {
             return;
         };
         let expressions = self
@@ -286,7 +286,7 @@ where
                 self.checker.thir.types().get(r#type),
                 Type::Reference { .. } | Type::Error
             );
-            if reference || self.checker.satisfies(r#type, auto_copy) {
+            if reference || self.checker.satisfies(r#type, auto_clone) {
                 continue;
             }
             moved.insert(r#type);
@@ -299,11 +299,11 @@ where
         }
         self.body.set_moved(moved);
         self.body.set_drops(dropped, owning);
-        self.note_moved_fields(auto_copy);
+        self.note_moved_fields(auto_clone);
     }
 
     /// The fields a struct update takes from its value may be of types that nothing in the body has.
-    fn note_moved_fields(&mut self, auto_copy: DefId) {
+    fn note_moved_fields(&mut self, auto_clone: DefId) {
         let updates: Vec<_> = self
             .expression_types
             .iter()
@@ -331,7 +331,7 @@ where
             let mut moved = HashSet::new();
             for (index, field) in declared.into_iter().enumerate() {
                 let field = self.checker.substitute(field, &arguments);
-                if !self.checker.satisfies(field, auto_copy) {
+                if !self.checker.satisfies(field, auto_clone) {
                     moved.insert(index);
                 }
             }

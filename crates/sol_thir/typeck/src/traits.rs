@@ -507,6 +507,26 @@ where
         given
     }
 
+    /// Reports a supertrait of `r#trait` that `receiver` lacks, with the bounds the impl itself has.
+    fn supertraits_implemented(
+        &mut self,
+        implementation: &hir::Implementation,
+        receiver: TypeId,
+        r#trait: DefId,
+        span: Span,
+    ) {
+        let bounds = self.parameter_bounds(&implementation.generics).into();
+        let outer = std::mem::replace(&mut self.bounds, bounds);
+        for supertrait in self.with_supertraits(&[r#trait]).into_iter().skip(1) {
+            if !self.satisfies(receiver, supertrait) {
+                let name = self.name_of(supertrait);
+                let r#type = self.type_name(receiver).into();
+                self.report(TypeFaultKind::BoundNotMet { name, r#type }, span);
+            }
+        }
+        self.bounds = outer;
+    }
+
     /// `traits` and their supertraits, each once.
     pub(crate) fn with_supertraits(&self, traits: &[DefId]) -> Vec<DefId> {
         let mut found = traits.to_vec();
@@ -615,7 +635,7 @@ where
         if r#type == TypeId::ERROR {
             return true;
         }
-        if Some(r#trait) == self.language.auto_copy && self.copies_by_itself(r#type) {
+        if Some(r#trait) == self.language.auto_clone && self.copies_by_itself(r#type) {
             return true;
         }
         // `&T` has the `Display` and the `Debug` of `T`, and no other trait of it (GRAMMAR 5.1)
@@ -962,13 +982,7 @@ where
                     .with_parameters(scope, |checker| checker.trait_arguments(written, receiver)),
                 None => Vec::new(),
             };
-            for supertrait in self.with_supertraits(&[r#trait]).into_iter().skip(1) {
-                if !self.satisfies(receiver, supertrait) {
-                    let name = self.name_of(supertrait);
-                    let r#type = self.type_name(receiver).into();
-                    self.report(TypeFaultKind::BoundNotMet { name, r#type }, span);
-                }
-            }
+            self.supertraits_implemented(implementation, receiver, r#trait, span);
             for &method in &*declaration.methods {
                 let written = self
                     .definition(method)
@@ -979,11 +993,11 @@ where
                 }
             }
             self.parts_derive(implementation, receiver, r#trait, span);
-            if Some(r#trait) == self.language.auto_copy {
+            if Some(r#trait) == self.language.auto_clone {
                 self.parts_copy(implementation, receiver, span);
                 if self.has_drop(receiver) {
                     let r#type = self.type_name(receiver).into();
-                    self.report(TypeFaultKind::DropAutoCopy { r#type }, span);
+                    self.report(TypeFaultKind::DropAutoClone { r#type }, span);
                 }
             }
             self.orphan(r#trait, receiver, span);

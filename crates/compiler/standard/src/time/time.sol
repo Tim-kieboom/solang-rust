@@ -12,7 +12,7 @@ pub struct Duration(
     secs u64,
     nanos Nanoseconds,
 )::{
-    impl AutoCopy {}
+    impl AutoClone {}
     
     // until a method block may declare constants (O166, docs/TODO.md):
     // pub const ZERO := This.fromNanos(0)

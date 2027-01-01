@@ -169,8 +169,8 @@ where
             let copied = self
                 .checker
                 .language
-                .auto_copy
-                .is_none_or(|auto_copy| self.checker.satisfies(r#type, auto_copy));
+                .auto_clone
+                .is_none_or(|auto_clone| self.checker.satisfies(r#type, auto_clone));
             if !copied {
                 body.add_moved(r#type, dropped);
             }

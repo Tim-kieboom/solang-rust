@@ -326,7 +326,7 @@ pub struct Body {
     value: Option<ExpressionId>,
     /// where the result type is written, for a fault of what leaves the body
     result_written: Option<Span>,
-    /// the types of the body whose values are moved, not being `AutoCopy` where the body is
+    /// the types of the body whose values are moved, not being `AutoClone` where the body is
     moved: HashSet<TypeId>,
     /// those of the moved ones that may run something when they are dropped
     dropped: HashSet<TypeId>,

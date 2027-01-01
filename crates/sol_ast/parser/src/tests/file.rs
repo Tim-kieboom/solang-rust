@@ -509,9 +509,12 @@ fn holds_and_invariants_follow_the_fields() {
     assert!(code.contains("    invariant.test start != 0"), "{code}");
     assert!(code.contains("Period::len(&this) int"), "{code}");
     // the `::` on the line after the invariants still belongs to the type
-    ok("struct P(a int)\n    invariant a > 0\n::impl AutoCopy{}");
+    ok("struct P(a int)\n    invariant a > 0\n::impl AutoClone{}");
     // without an invariant a `::` on a new line is not a method block
-    assert_fault("struct P(a int)\n::impl AutoCopy{}", FaultTag::ExpectedItem);
+    assert_fault(
+        "struct P(a int)\n::impl AutoClone{}",
+        FaultTag::ExpectedItem,
+    );
     ok("enum Mode(A, B) holds fs");
 }
 
@@ -727,17 +730,17 @@ fn a_variant_block_needs_its_brace_touching_the_name() {
 fn impls_print_back() {
     // after a declaration, in a block, compact, stacked and with an associated type
     let code = ok(
-        "struct Span(\n pub start uint,\n)::impl AutoCopy{}\nenum E(\n A,\n)::impl Display {\n fmt(&this) => 1\n}",
+        "struct Span(\n pub start uint,\n)::impl AutoClone{}\nenum E(\n A,\n)::impl Display {\n fmt(&this) => 1\n}",
     );
-    assert!(code.contains("Span::impl AutoCopy {}"), "{code}");
+    assert!(code.contains("Span::impl AutoClone {}"), "{code}");
     assert!(code.contains("E::impl Display {"), "{code}");
     assert!(code.contains("fmt(&this)"), "{code}");
 
     let code = ok(
-        "Data::{\n impl const Len len(&this) uint => this.len\n impl AutoCopy{}\n impl(Debug, Clone) {}\n value(&this) int => 1\n}",
+        "Data::{\n impl const Len len(&this) uint => this.len\n impl AutoClone{}\n impl(Debug, Clone) {}\n value(&this) int => 1\n}",
     );
     assert!(code.contains("Data::impl const Len {"), "{code}");
-    assert!(code.contains("Data::impl AutoCopy {}"), "{code}");
+    assert!(code.contains("Data::impl AutoClone {}"), "{code}");
     assert!(code.contains("Data::impl(Debug, Clone) {}"), "{code}");
     assert!(code.contains("value(&this) int"), "{code}");
 

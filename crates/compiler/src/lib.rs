@@ -860,7 +860,7 @@ impl Compiler {
             result: lang(Lang::Result),
             sized: lang(Lang::Sized),
             main: self.main_of(krate),
-            auto_copy: lang(Lang::AutoCopy),
+            auto_clone: lang(Lang::AutoClone),
             clone: lang(Lang::Clone),
             debug: lang(Lang::Debug),
             drop: lang(Lang::Drop),

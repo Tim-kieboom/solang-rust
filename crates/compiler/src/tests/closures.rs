@@ -163,8 +163,8 @@ fn borrow_faults(source: &str, expected: &[MoveFaultTag]) {
 }
 
 #[test]
-fn a_captured_auto_copy_value_is_borrowed_too() {
-    // 5.25, as in Rust: what is only read is borrowed, also when it is `AutoCopy`
+fn a_captured_auto_clone_value_is_borrowed_too() {
+    // 5.25, as in Rust: what is only read is borrowed, also when it is `AutoClone`
     borrow_faults(
         "f() int {\n    mut x := 1\n    g := Fn{=> x}\n    x = 2\n    g()\n}",
         &[BorrowConflict],
@@ -332,7 +332,7 @@ fn a_bound_says_how_a_closure_may_be_called() {
 
 #[test]
 fn a_move_closure_takes_what_it_captures() {
-    // an `AutoCopy` value is copied
+    // an `AutoClone` value is copied
     returns(
         "f() int {\n    mut x := 1\n    g := move Fn{=> x}\n    x = 2\n    g() * 10 + x\n}",
         Value::Int(12),

@@ -10,7 +10,7 @@ import (
 
 pub type AccountId := distinct pub u32
 
-AccountId::impl AutoCopy {}
+AccountId::impl AutoClone {}
 
 // Amounts per currency. A missing currency is zero, so zeros are never stored: then two equal
 // totals are equal maps, and `==` means what it says.
@@ -53,7 +53,7 @@ Totals::impl Combine {
 pub struct Line(
     pub account AccountId,
     pub amount Money,
-)::impl AutoCopy{}
+)::impl AutoClone{}
 
 pub enum EntryFault(
     TooFewLines,

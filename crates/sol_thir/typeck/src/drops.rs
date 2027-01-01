@@ -51,7 +51,7 @@ where
         seen: &mut HashSet<TypeId>,
         cut: &mut bool,
     ) -> bool {
-        let Some(auto_copy) = self.language.auto_copy else {
+        let Some(auto_clone) = self.language.auto_clone else {
             return false;
         };
         // a type that is met again holds nothing that was not looked at already
@@ -59,7 +59,7 @@ where
             *cut = true;
             return false;
         }
-        if self.satisfies(r#type, auto_copy) {
+        if self.satisfies(r#type, auto_clone) {
             return false;
         }
         if matches!(self.thir.types().get(r#type), Type::Named { .. }) && self.has_drop(r#type) {

@@ -330,7 +330,7 @@ fn the_prelude_has_its_types() {
 #[test]
 fn the_prelude_has_its_traits() {
     assert_compiles_with_std(
-        "f<T: Clone + AutoCopy + Debug + Display + PartialEq + Eq + PartialOrd + Ord + Hash>(x T) {}\nh<E: Error>(e E) {}\ng<I: Iterator<Item = int> + IntoIterator + Len>(i I) {}",
+        "f<T: Clone + AutoClone + Debug + Display + PartialEq + Eq + PartialOrd + Ord + Hash>(x T) {}\nh<E: Error>(e E) {}\ng<I: Iterator<Item = int> + IntoIterator + Len>(i I) {}",
     );
 }
 
@@ -426,7 +426,7 @@ fn a_prelude_name_is_the_re_export_of_a_std_package() {
         ("error", &["Res", "Error"]),
         ("iter", &["Iterator", "IntoIterator", "Len"]),
         ("collections", &["Map"]),
-        ("marker", &["Clone", "AutoCopy"]),
+        ("marker", &["Clone", "AutoClone"]),
     ];
     let values: &[(&str, &[&str])] = &[
         ("cmp", &["min", "max"]),

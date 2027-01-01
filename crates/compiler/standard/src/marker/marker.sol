@@ -19,8 +19,8 @@ pub copyItems<T: Clone>(items &[dyn]T) [dyn]T {
 }
 
 /// `.copy` is a bit copy, moves become copies. Explicit, never implicit (GRAMMAR 5.14).
-#[lang(AutoCopy)]
-pub trait AutoCopy {}
+#[lang(AutoClone)]
+pub trait AutoClone: Clone {}
 
 /// Types whose size is known. Every type parameter is `Sized` unless it says `?Sized` (GRAMMAR 5.18).
 #[lang(Sized)]

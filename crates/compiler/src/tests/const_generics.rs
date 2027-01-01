@@ -5,7 +5,7 @@ use super::printing::prints;
 #[test]
 fn a_function_takes_an_array_of_any_length() {
     prints(
-        "count<const N uint>(xs &[N]int) uint => xs.len()\nfirst<T: AutoCopy, const N uint>(xs &[N]T) T => xs[0]\npub main() {\n    println(count(&[1, 2, 3]))\n    println(count(&[7]))\n    println(first(&[true, false]))\n}",
+        "count<const N uint>(xs &[N]int) uint => xs.len()\nfirst<T: AutoClone, const N uint>(xs &[N]T) T => xs[0]\npub main() {\n    println(count(&[1, 2, 3]))\n    println(count(&[7]))\n    println(first(&[true, false]))\n}",
         "3\n1\ntrue\n",
     );
 }

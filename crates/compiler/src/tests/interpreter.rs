@@ -278,11 +278,11 @@ fn a_struct_holds_each_field_at_its_offset() {
 #[test]
 fn a_struct_is_copied_with_all_its_fields() {
     returns(
-        "struct Point(x int, y int)::{ impl AutoCopy {} }\nf() int {\n    a := Point(x: 1, y: 2)\n    mut b := a\n    b.x = 10\n    a.x * 100 + b.x * 10 + b.y\n}",
+        "struct Point(x int, y int)::{ impl AutoClone {} }\nf() int {\n    a := Point(x: 1, y: 2)\n    mut b := a\n    b.x = 10\n    a.x * 100 + b.x * 10 + b.y\n}",
         Value::Int(202),
     );
     returns(
-        "struct Point(x int, y int)::{ impl AutoCopy {} }\nchange(mut p Point) int {\n    p.x += 5\n    p.x\n}\nf() int {\n    p := Point(x: 1, y: 2)\n    q := change(p)\n    p.x * 10 + q\n}",
+        "struct Point(x int, y int)::{ impl AutoClone {} }\nchange(mut p Point) int {\n    p.x += 5\n    p.x\n}\nf() int {\n    p := Point(x: 1, y: 2)\n    q := change(p)\n    p.x * 10 + q\n}",
         Value::Int(16),
     );
 }
@@ -871,7 +871,7 @@ fn generic_functions_run_for_each_type_they_are_used_with() {
         Value::Int(42),
     );
     returns(
-        "read<T: AutoCopy>(x &T) T => *x\nwrap<T: AutoCopy>(x T) T => read(&x)\nf() u8 => wrap(7u8)",
+        "read<T: AutoClone>(x &T) T => *x\nwrap<T: AutoClone>(x T) T => read(&x)\nf() u8 => wrap(7u8)",
         Value::Uint(7),
     );
 }

@@ -12,7 +12,7 @@ impl<'a, F> BodyChecker<'_, 'a, F>
 where
     F: Fn(ast::CrateId) -> Option<&'a hir::Hir>,
 {
-    /// A bit copy of an `AutoCopy` value, however many references it is behind, and an owned `str` of a
+    /// A bit copy of an `AutoClone` value, however many references it is behind, and an owned `str` of a
     /// text. Nothing else is built yet.
     pub(super) fn copy(&mut self, value: hir::ExpressionId, span: Span) -> Typed {
         let (value, variable) = self.expression(value);
@@ -70,9 +70,9 @@ where
             return true;
         }
         let r#type = self.inference.finish(variable, &mut self.checker.thir);
-        let auto_copy = self.checker.language.auto_copy;
+        let auto_clone = self.checker.language.auto_clone;
         r#type != TypeId::ERROR
-            && auto_copy.is_some_and(|auto_copy| self.checker.satisfies(r#type, auto_copy))
+            && auto_clone.is_some_and(|auto_clone| self.checker.satisfies(r#type, auto_clone))
     }
 }
 
@@ -98,8 +98,8 @@ where
                 let element = *element;
                 return self
                     .language
-                    .auto_copy
-                    .is_some_and(|auto_copy| self.satisfies(element, auto_copy));
+                    .auto_clone
+                    .is_some_and(|auto_clone| self.satisfies(element, auto_clone));
             }
             Type::Array {
                 kind: ArrayKind::Dynamic,

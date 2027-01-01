@@ -35,7 +35,7 @@ struct Parser&(
     peek(&this) ?Token&'This => this.tokens.get(this.pos)->Some{ it.token }   // map the `?&Spanned` to its token
 
     advance(&mut this) ?Spanned&'This {
-        next := this.tokens.get(this.pos)->Some{ *it }      // `Spanned` is `AutoCopy`
+        next := this.tokens.get(this.pos)->Some{ *it }      // `Spanned` is `AutoClone`
         if next is Some(_) { this.pos += 1 }
         next
     }

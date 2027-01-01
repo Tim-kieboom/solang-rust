@@ -1,4 +1,4 @@
-//! Moves (GRAMMAR 5.6, 5.15, 5.16): a value that is not `AutoCopy` is moved where it is read, and what was
+//! Moves (GRAMMAR 5.6, 5.15, 5.16): a value that is not `AutoClone` is moved where it is read, and what was
 //! moved is not used again.
 
 use borrowck::MoveFaultTag;
@@ -7,7 +7,7 @@ use faults::Faultable;
 use super::{printing::prints, typeck_items::compiled};
 use crate::CompileFault;
 
-/// Types and functions that move: `Held` is not `AutoCopy`.
+/// Types and functions that move: `Held` is not `AutoClone`.
 const HELD: &str = "struct Held(value int)\nstruct Pair(left Held, right Held)\ntake(held Held) {}\nmake() Held => Held(value: 1)\n";
 
 fn move_faults(source: &str) -> Vec<MoveFaultTag> {
@@ -89,9 +89,9 @@ fn a_field_is_moved_by_itself() {
 }
 
 #[test]
-fn what_is_auto_copy_is_copied() {
+fn what_is_auto_clone_is_copied() {
     clean(
-        "struct Copied(value int)::{ impl AutoCopy {} }\ng(c Copied) {}\nf(c Copied) {\n    g(c)\n    g(c)\n}",
+        "struct Copied(value int)::{ impl AutoClone {} }\ng(c Copied) {}\nf(c Copied) {\n    g(c)\n    g(c)\n}",
     );
     clean(
         "g(a int, b &str, c ?int) {}\nf(a int, b &str, c ?int) {\n    g(a, b, c)\n    g(a, b, c)\n}",

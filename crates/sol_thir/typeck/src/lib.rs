@@ -2,7 +2,7 @@
 //! it gives every item its type and checks literals, locals and
 //! operators in function bodies and constants. What it cannot type is a `NotYetSupported` fault.
 
-mod auto_copy;
+mod auto_clone;
 mod body;
 mod borrowing;
 mod checks;
@@ -106,8 +106,8 @@ pub struct LanguageItems {
     pub sum_refs: Option<DefId>,
     /// `Sized`, the bound every type parameter has
     pub sized: Option<DefId>,
-    /// `AutoCopy`: what has it is copied where the rest is moved
-    pub auto_copy: Option<DefId>,
+    /// `AutoClone`: what has it is copied where the rest is moved
+    pub auto_clone: Option<DefId>,
     /// `Drop`: what has it runs code when it goes away
     pub drop: Option<DefId>,
     /// `forget(value)`, which takes a value without dropping it

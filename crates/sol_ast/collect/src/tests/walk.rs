@@ -596,7 +596,7 @@ fn methods_and_impls_of_a_block_belong_to_the_types_of_that_block() {
         f() {
             Count::{ reset(&mut this) {} }
             struct Count(n int)::{ get(&this) int => this.n }
-            Count::impl AutoCopy {}
+            Count::impl AutoClone {}
             Outer::{ other(&this) {} }
         }
     ");

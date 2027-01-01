@@ -187,10 +187,10 @@ fn refused(source: &str, expected: impl std::fmt::Debug) {
 }
 
 #[test]
-fn a_type_is_not_both_drop_and_auto_copy() {
+fn a_type_is_not_both_drop_and_auto_clone() {
     refused(
-        "struct Both(id int)::{\n    impl AutoCopy {}\n    impl Drop drop(&mut this) {}\n}",
-        TypeFaultTag::DropAutoCopy,
+        "struct Both(id int)::{\n    impl AutoClone {}\n    impl Drop drop(&mut this) {}\n}",
+        TypeFaultTag::DropAutoClone,
     );
 }
 

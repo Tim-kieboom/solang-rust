@@ -44,7 +44,7 @@ lang! {
     Option = "Option",
     Result = "Res",
     Sized = "Sized",
-    AutoCopy = "AutoCopy",
+    AutoClone = "AutoClone",
     Clone = "Clone",
     Debug = "Debug",
     Display = "Display",

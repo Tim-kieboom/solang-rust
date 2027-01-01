@@ -742,9 +742,9 @@ impl Walk<'_> {
         let note = moved.as_ref().map(|(path, _)| match path.steps.is_empty() {
             true => {
                 let r#type = (self.type_name)(self.body.local(path.local).r#type);
-                format!("{shown} is moved, not copied: `{type}` is not `AutoCopy`")
+                format!("{shown} is moved, not copied: `{type}` is not `AutoClone`")
             }
-            false => format!("the part of {shown} is moved, not copied, not being `AutoCopy`"),
+            false => format!("the part of {shown} is moved, not copied, not being `AutoClone`"),
         });
         let again = self.calling
             && moved.as_ref().is_some_and(|&(_, moved)| {

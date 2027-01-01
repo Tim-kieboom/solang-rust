@@ -46,8 +46,8 @@ what first needs it. Checked against the compiler on 2027-01-01.
 - [ ] `Res.Ok(none)` is `NotYetSupported`, so a `main` ends with `.Ok`.
 
 ### Ownership and borrowing
-- [ ] **`AutoCopy` for some type arguments only** (`P<T: AutoCopy>::{ impl AutoCopy {} }`, 2.3), so a generic type of the
-  program is `AutoCopy` only if `T` does not matter; a generic type cannot give a `T` by value from `&this`.
+- [ ] **`AutoClone` for some type arguments only** (`P<T: AutoClone>::{ impl AutoClone {} }`, 2.3), so a generic type of the
+  program is `AutoClone` only if `T` does not matter; a generic type cannot give a `T` by value from `&this`.
 - [ ] **Drops:** `onExit`; a `match` with a guard that may write is not lowered when its value needs dropping.
 - [ ] **`*p` on a `*T`** is `NotYetSupported`, so nothing is moved out of a box. A `*dyn T` and a `*[]T` are not freed.
 - [ ] **Lifetimes not read:** a signature with `dyn`, `impl`, `Fn(..)` or a type alias, so anything comes out of anything
@@ -85,14 +85,12 @@ what first needs it. Checked against the compiler on 2027-01-01.
 - [ ] **`async`** and the rest of concurrency.
 
 ### Decided, not built yet
+- [ ] O186 (PRELUDE, `std.path`): `Path` is owned and `&Path` borrows it, as `str` and `&str`; `PathBuf` is gone, and
+  `PathBuilder` builds one (`PathBuilder.()`, `push(part)`, `.build()`, `Path.(builder)`), as `StringBuilder` does.
 - [ ] O185 (GRAMMAR 9, 5.24, PRELUDE): `CStr` is owned and `&CStr` borrows it as one pointer (its length ends at
   the NUL; `.len()` counts to it), `c".."` is a `&'static CStr`, and `CString` is gone; `VecMap` is `DenseMap`
   (`DenseMapIndex`), `BTreeMap` and `BTreeSet` are `SortedMap` and `SortedSet`; `Display.toString` is `displayStr`, and
   `Fs.readToString` is `readToStr`. Rename them in `std`, the compiler, the tests and the samples.
-- [ ] O184 (GRAMMAR 5.14, 5.16, PRELUDE): `AutoCopy` is `AutoClone`, with `Clone` as its supertrait
-  (`trait AutoClone: Clone {}`), so `impl AutoClone {}` on a type that is not `Clone` is `BoundNotMet`; the fault
-  `DropAutoCopy` is `DropAutoClone` (and its section in `explain.md`). Rename it in `std`, the compiler, the tests and
-  the samples; `.copy` does not change.
 - [ ] O181 (GRAMMAR 2.3, 5.26): built, but a `[]T` does not reach the methods of `[..]T` yet.
 - [ ] O180 (GRAMMAR 2, 5.8, 5.18, 5.26, PRELUDE). Built: the layer of test files, a field and a method of one name
   (with calls of any expression, `(x.f)()`), defaulted type parameters of functions, the implied `where This: Sized`,
@@ -167,7 +165,7 @@ what first needs it. Checked against the compiler on 2027-01-01.
 - [ ] **O172** (2.7, 5.1, 5.21): `E.VARIANTS` and `Tag<E>.VARIANTS` as a `&'static [..]E` (a test in `enums.rs` expects a fault today); `tryFrom` and
   `lossy` between floats and C types; `Debug` of `str` and `char` writes the other control characters and the bidirectional ones as `\u{..}`.
 - [ ] **What is left of `.copy`** (GRAMMAR 5.6 rule 8): `[]T` from `&[..]T`, a `*T`, and a `[N]T` of elements that are not
-  `AutoCopy` are `NotYetSupported`. A generic `T: Clone` that stands for one of them compiles and panics when it is copied.
+  `AutoClone` are `NotYetSupported`. A generic `T: Clone` that stands for one of them compiles and panics when it is copied.
   Closures are not tested.
 - [ ] **What is left of tuples** (GRAMMAR 5.7): named tuples (`(id: 1, name:)`, their type and patterns), a compile-time `t[i]`, and a `(..)` pattern inside a variant's payload in a `:=` declaration.
 - [ ] **What is left of `sol test`** (PROJECT.md 7): it runs every test in the interpreter, one after the other. No
@@ -187,7 +185,7 @@ what first needs it. Checked against the compiler on 2027-01-01.
 - [ ] **`Number`, `AnyInteger`, `SignedInteger`, `UnsignedInteger` and `Float` in `std.num`**, so that a type like `Vec2<T: Number>` can have
   fields of any number. Ordinary traits, written by hand, that a user's own type (`Fixed`, `Meters`) can implement too. The primitives get them in `num/impls.sol`.
   The contents are a proposal, to be settled when they are built:
-  - `Number`: `AutoCopy`, `PartialOrd`, `Add`, `Sub`, `Mul`, `Div`, `Rem` with `Output = This`, and the constants `ZERO` and `ONE`;
+  - `Number`: `AutoClone`, `PartialOrd`, `Add`, `Sub`, `Mul`, `Div`, `Rem` with `Output = This`, and the constants `ZERO` and `ONE`;
     `lossyToF64(this) f64` and `T.lossyFromF64(x f64) This`, which do what `f64.lossy(n)` and `T.lossy(x)` do (GRAMMAR 5.15: a float to an
     integer saturates, `NaN` is 0). The name says `lossy` as O162 asks: an `i64`, `u64` or wider above 2^53 does not fit in an `f64`. The
     restriction `noLossyCast` (12.3) has to count them too
@@ -255,8 +253,8 @@ Error[BorrowConflict] at src/main.sol:4:5 - 15:
   - a narrowing between integers (`u8.(n)`): `u8.tryFrom(n)`, which gives a `?u8`, or `u8.lossy(n)`, which keeps the low bits.
   The `lossy` and `tryFrom` fixes are suggested, not safe: they change the meaning or the type.
 - [ ] **Three typeck faults that say too little** (`sol_thir/typeck/src/fault.rs`):
-  - `CannotDerive` always says "`T` cannot be `AutoCopy`" (the trait is fixed in its `#[error]`), also when `implicit.rs:285` reports it
-    for another implicit trait. Seen in `testSolang/sol/src/lexer/token.sol`: "`Token` cannot be `AutoCopy`: its part of type `f64` is not",
+  - `CannotDerive` always says "`T` cannot be `AutoClone`" (the trait is fixed in its `#[error]`), also when `implicit.rs:285` reports it
+    for another implicit trait. Seen in `testSolang/sol/src/lexer/token.sol`: "`Token` cannot be `AutoClone`: its part of type `f64` is not",
     where the trait at fault is `Debug`. Give the kind the trait's name and say it: "`Token` cannot be `Debug`: its part of type `f64`
     is not". A label on the part, and a note on the attribute that skips it.
   - `TraitItemMismatch` says only "`name` is declared unlike in its trait". Show both signatures, the trait's as a labelled place on its

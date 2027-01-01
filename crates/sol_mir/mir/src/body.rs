@@ -106,7 +106,7 @@ pub enum ConstantKind {
 /// A value that is read.
 #[derive(Debug, Clone)]
 pub enum Operand {
-    /// of an `AutoCopy` type, or a bit copy read through a pointer
+    /// of an `AutoClone` type, or a bit copy read through a pointer
     Copy(Place),
     /// the place holds no value afterwards
     Move(Place),

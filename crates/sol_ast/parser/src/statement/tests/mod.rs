@@ -377,7 +377,7 @@ fn types_and_blocks_stand_in_a_body() {
         "{ type Id := distinct int }",
         "{ struct S(a int)::{ get(&this) int => 1 } }",
         "{ S::{ get(&this) int => 1 }\n struct S(a int) }",
-        "{ struct S(a int)\n S::impl AutoCopy {}\n x := 1 }",
+        "{ struct S(a int)\n S::impl AutoClone {}\n x := 1 }",
         "{ import crate.a }",
         "{ import (\n crate.a\n crate.b.*\n )\n x := 1 }",
     ] {

@@ -394,18 +394,18 @@ P::impl() {}
 ```
 ```ok
 struct P(x int)
-P::impl(AutoCopy) {}
+P::impl(AutoClone) {}
 ```
 
 ## StackedImplBody
 `impl(A, B)` has an empty body: write one `impl` for each trait that needs methods.
 ```err
 struct P(x int)
-P::impl(AutoCopy) { x() {} }
+P::impl(AutoClone) { x() {} }
 ```
 ```ok
 struct P(x int)
-P::impl(AutoCopy) {}
+P::impl(AutoClone) {}
 ```
 
 ## MixedPayloadFields
@@ -1396,11 +1396,11 @@ P::impl T { g(&this) {} }
 A type cannot get an implicit trait because one of its parts does not have it.
 ```err
 struct W(s str)
-W::impl AutoCopy {}
+W::impl AutoClone {}
 ```
 ```ok
 struct W(n int)
-W::impl AutoCopy {}
+W::impl AutoClone {}
 ```
 
 ## MissingPatternField
@@ -1717,11 +1717,11 @@ f(a ?int) int => a?
 f(a ?int) ?int => Some(a?)
 ```
 
-## DropAutoCopy
-A `Drop` type cannot be `AutoCopy` too.
+## DropAutoClone
+A `Drop` type cannot be `AutoClone` too.
 ```err
 struct P(x int)
-P::impl AutoCopy {}
+P::impl AutoClone {}
 P::impl Drop { drop(&mut this) {} }
 ```
 ```ok

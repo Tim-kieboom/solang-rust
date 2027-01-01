@@ -16,7 +16,7 @@ pub enum Symbol as &str (           // `as &str` is `as &'static str`: enum valu
     RParen = ")",
     Assign = "=",
     Comma = ",",
-)::impl AutoCopy {}
+)::impl AutoClone {}
 
 pub enum Token&(
     Num(f64),
@@ -24,19 +24,19 @@ pub enum Token&(
     Symbol(Symbol),
     Let,
     Newline,
-)::impl AutoCopy {}
+)::impl AutoClone {}
 
 // A byte range in the source.
 pub struct Span(
     pub start uint,
     pub end uint,
-)::impl AutoCopy {}
+)::impl AutoClone {}
 
 // A token and where it was found. It holds a `Token&`, so it is a view type too.
 pub struct Spanned&(
     pub token Token&, 
     pub at Span,
-)::impl AutoCopy {}
+)::impl AutoClone {}
 
 pub enum LexFault(
     UnknownChar(at uint, found char),

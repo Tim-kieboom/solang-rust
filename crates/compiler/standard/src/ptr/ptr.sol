@@ -8,7 +8,8 @@ pub type Ptr<T> := distinct uint
 pub type PtrMut<T> := distinct uint
 
 Ptr<T>::{
-    impl AutoCopy {}
+    impl Clone {}
+    impl AutoClone {}
 
     pub const nullptr() This => This.(0)
 
@@ -33,7 +34,8 @@ Ptr<T>::{
 }
 
 PtrMut<T>::{
-    impl AutoCopy {}
+    impl Clone {}
+    impl AutoClone {}
 
     pub const nullptr() This => This.(0)
     

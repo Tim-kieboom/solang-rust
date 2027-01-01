@@ -60,7 +60,7 @@ Totals::impl const Combine {
 pub struct Line(
     pub account AccountId,
     pub amount Money,
-)::impl AutoCopy{}
+)::impl AutoClone{}
 
 pub enum EntryFault(
     TooFewLines,

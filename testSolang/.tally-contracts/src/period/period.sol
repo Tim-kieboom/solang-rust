@@ -1,7 +1,7 @@
 // Days and sets of days.
 //
 // Both types have an `invariant` (GRAMMAR 10.4). After the invariant clauses the trailing `::` may
-// start the next line (C14), so `Period` keeps its `::impl AutoCopy{}`; the methods are in their own blocks.
+// start the next line (C14), so `Period` keeps its `::impl AutoClone{}`; the methods are in their own blocks.
 //
 // `Period` has `pub` fields, but a literal `Period(start:, end:)` is allowed only in this package
 // (`InvariantLiteral`, C11): other code goes through `Period.make`.
@@ -17,7 +17,7 @@ pub struct Period(
     pub end Day,
 )
     invariant start < end
-::impl AutoCopy{}
+::impl AutoClone{}
 
 Period::{
     pub make(start Day, end Day) ?Period {

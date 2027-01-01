@@ -15,7 +15,7 @@ max(area, sqrt(2))
 | file | package | what it shows |
 |---|---|---|
 | `src/main.sol` | root | `pub main() Res<none, str>`, a limited type validated at the edge (`Precision`, `tryFrom` in, base cast out), `->Err{..}` then `?`, f-string format specs, `std.env` |
-| `src/lexer/token.sol` | `lexer` | `enum .. as &str` (implied `'static`), view types `Token&` / `Spanned&`, struct-like payloads, `AutoCopy` in a trailing method block, compact `impl Display` |
+| `src/lexer/token.sol` | `lexer` | `enum .. as &str` (implied `'static`), view types `Token&` / `Spanned&`, struct-like payloads, `AutoClone` in a trailing method block, compact `impl Display` |
 | `src/lexer/lexer.sol` | `lexer` | `struct Lexer&` with `'This`, `impl Iterator` inside a method block, `is` in `for` conditions, or-patterns of chars, `.None{ unreachable() }`, `->Err{..}`, arm bindings hiding an outer name (O136), `pub(crate)` |
 | `src/lexer/lookahead.sol` | `lexer` | **two named lifetimes** (O140): `struct Lookahead&['a, 'src]` holds a `&'a mut Lexer&'src` (the `MutBorrowsView` case), returns `'src` tokens; used elided as `Lookahead&` |
 | `src/lexer/test_lexer.sol` | `lexer` | generators with a declared type, `.Err{panic}`, `is` with literal fields, a lookahead test |

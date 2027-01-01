@@ -13,7 +13,7 @@ pub(crate) enum Method as &str (                 // `as &str` is `as &'static st
     Put = "PUT",
     Delete = "DELETE",
     Other = "?",
-)::impl AutoCopy{}
+)::impl AutoClone{}
 
 pub(crate) struct Line&(                         // a view type: `path` borrows the uploaded text
     pub method Method,
@@ -21,7 +21,7 @@ pub(crate) struct Line&(                         // a view type: `path` borrows 
     pub status u16,
     pub bytes u64,
     pub latencyMs u32,
-)::impl AutoCopy{}
+)::impl AutoClone{}
 
 // Faults own their data: they travel back into gol, long after the text is gone.
 pub(crate) enum LineFault(
