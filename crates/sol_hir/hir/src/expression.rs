@@ -309,6 +309,8 @@ pub struct Capture {
 pub enum CaptureSource {
     Local(LocalId),
     Capture(u32),
+    /// `this` of the method around the closure
+    This,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

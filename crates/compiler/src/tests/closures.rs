@@ -591,3 +591,69 @@ fn what_a_closure_returns_agrees() {
     let faults: Vec<_> = compiler.faults().iter().map(|fault| fault.name()).collect();
     assert_eq!(faults, ["MismatchedTypes"]);
 }
+
+#[test]
+fn the_literal_beside_it_types_a_parameter() {
+    prints(
+        "pub main() {\n    x := Fn{it + 1}\n    println(x(4))\n    half := Fn{it / 2.0}\n    println(half(3.0) > 1.0)\n    same := Fn{it => it == 'a'}\n    println(same('a'))\n}",
+        "5\ntrue\ntrue\n",
+    );
+}
+
+#[test]
+fn a_typed_parameter_types_the_one_beside_it() {
+    prints(
+        "pub main() {\n    add := Fn{a u8, b => a + b}\n    println(add(1, 2))\n}",
+        "3\n",
+    );
+}
+
+#[test]
+fn a_parameter_that_the_body_does_not_decide_is_not_inferred() {
+    type_faults("f() {\n    g := Fn{it}\n}", &[CannotInfer]);
+    type_faults(
+        "f() {\n    g := Fn{a, b => a}\n}",
+        &[CannotInfer, CannotInfer],
+    );
+}
+
+#[test]
+fn this_is_captured_by_a_closure_in_a_method() {
+    prints(
+        "struct Counter(n int)\nCounter::{\n    next(&this) int {\n        step := Fn{=> this.n + 1}\n        step()\n    }\n}\npub main() {\n    println(Counter(n: 4).next())\n}",
+        "5\n",
+    );
+}
+
+#[test]
+fn a_closure_changes_what_this_refers_to() {
+    prints(
+        "struct Counter(n int)\nCounter::{\n    twice(&mut this) {\n        mut bump := Fn{=> this.n += 1}\n        bump()\n        bump()\n    }\n}\npub main() {\n    mut c := Counter(n: 0)\n    c.twice()\n    println(c.n)\n}",
+        "2\n",
+    );
+}
+
+#[test]
+fn a_closure_in_a_closure_reaches_this() {
+    prints(
+        "struct Counter(n int)\nCounter::{\n    get(&this) int => this.n\n    nested(&this) int {\n        outer := Fn{a int =>\n            inner := Fn{b int => this.get() + b}\n            inner(a)\n        }\n        outer(1)\n    }\n}\npub main() {\n    println(Counter(n: 4).nested())\n}",
+        "5\n",
+    );
+}
+
+#[test]
+fn this_by_value_is_read_and_returned_by_a_closure() {
+    prints(
+        "struct Named(name str)\nNamed::{\n    size(mut this) uint {\n        this.name = \"ab\".copy\n        read := Fn{=> this.name.len()}\n        read()\n    }\n    take(this) str {\n        give := Fn{=> this.name}\n        give()\n    }\n}\npub main() {\n    println(Named(name: \"x\".copy).size())\n    println(Named(name: \"sol\".copy).take())\n}",
+        "2\nsol\n",
+    );
+}
+
+#[test]
+fn a_closure_holds_this_borrowed() {
+    let (compiler, _) = compiled(
+        "struct Counter(n int)\nCounter::{\n    read(&mut this) int {\n        get := Fn{=> this.n}\n        this.n = 2\n        get()\n    }\n}",
+    );
+    let faults: Vec<_> = compiler.faults().iter().map(|fault| fault.name()).collect();
+    assert_eq!(faults, ["BorrowConflict"]);
+}

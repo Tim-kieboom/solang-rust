@@ -371,7 +371,7 @@ impl Lowerer<'_, '_> {
 
     pub(crate) fn variable_or_this(&mut self, ident: &Ident) -> Option<Resolution> {
         if ident.as_str() == "this" && self.has_this {
-            return Some(Resolution::ThisValue);
+            return Some(self.this_value());
         }
         self.variable(&ident.str, ident.span)
     }

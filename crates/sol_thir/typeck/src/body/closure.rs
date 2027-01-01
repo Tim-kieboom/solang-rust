@@ -76,6 +76,7 @@ where
         let def = DefId::nested(closure.body.owner(), closure.body.index());
         let mut names = SharedStrFactory::default();
         let mut parameters = Vec::with_capacity(closure.parameters.len());
+        let mut asked = Vec::with_capacity(closure.parameters.len());
         for (position, local) in closure.parameters.iter().enumerate() {
             let local = source.local(*local);
             let written = closure
@@ -86,21 +87,17 @@ where
                 .as_ref()
                 .and_then(|expected| expected.parameters.get(position));
             let r#type = match (written, expected) {
-                (Some(written), _) => self.written_type(written),
-                (None, Some(expected)) => *expected,
-                (None, None) => TypeId::ERROR,
+                (Some(written), _) => Some(self.written_type(written)),
+                (None, Some(expected)) if *expected != TypeId::ERROR => Some(*expected),
+                // with a callee that asks for another number of parameters, the call has its fault
+                _ if self.expects_other_count(&closure.parameters, position) => Some(TypeId::ERROR),
+                _ => None,
             };
-            // with a callee that asks for another number of parameters, the call has its fault
-            if written.is_none() && expected.is_none_or(|it| *it == TypeId::ERROR) {
-                let counted_wrong = self.expects_other_count(&closure.parameters, position);
-                if !counted_wrong {
-                    self.fault(TypeFaultKind::CannotInfer, local.name.span);
-                }
-            }
+            asked.push(r#type);
             parameters.push(thir::Parameter {
                 name: local.name.clone(),
                 mutable: local.mutable,
-                r#type,
+                r#type: r#type.unwrap_or(TypeId::ERROR),
             });
         }
         let Some(captured) = self.captured_by(closure, span) else {
@@ -116,7 +113,7 @@ where
             def: self.def,
             receiver: self.receiver,
             this: None,
-            parameters: parameters.iter().map(|it| it.r#type).collect(),
+            parameters: asked.clone(),
             captures: Captures {
                 this: Some(reference),
                 fields: captured.clone(),
@@ -126,7 +123,11 @@ where
             safety: self.safety,
         };
         let wanted = context.expected;
+        let faults = self.checker.faults.len();
         let (mut body, found) = self.checker.check_body(source, context);
+        // a body with a fault of its own has said why
+        let silent = faults == self.checker.faults.len();
+        self.decided_parameters(source, closure, &body, &asked, silent, &mut parameters);
         let return_type = wanted.unwrap_or(found);
 
         let moving = closure
@@ -191,6 +192,30 @@ where
         self.typed(fields, span, r#type)
     }
 
+    /// Gives each parameter that the body decides the type found there.
+    fn decided_parameters(
+        &mut self,
+        source: &'a hir::Body,
+        closure: &'a hir::Closure,
+        body: &thir::Body,
+        asked: &[Option<TypeId>],
+        silent: bool,
+        parameters: &mut [thir::Parameter],
+    ) {
+        for (position, (parameter, local)) in
+            parameters.iter_mut().zip(body.parameters()).enumerate()
+        {
+            if asked.get(position).is_none_or(Option::is_some) {
+                continue;
+            }
+            parameter.r#type = body.local(*local).r#type;
+            if parameter.r#type == TypeId::ERROR && silent {
+                let span = source.local(closure.parameters[position]).name.span;
+                self.fault(TypeFaultKind::CannotInfer, span);
+            }
+        }
+    }
+
     /// The type parameters of the function around a closure, which its type has too.
     pub(super) fn enclosing_generics(&mut self) -> (Arr<Ident>, Arr<thir::Bounds>, Arr<TypeId>) {
         let outer = self.checker.signature_of(self.def);
@@ -226,6 +251,15 @@ where
                     let r#type = self.inference.decide(variable, &mut self.checker.thir);
                     let mutable = self.body.local(declared).mutable;
                     (self.source.local(local).name.clone(), r#type, mutable)
+                }
+                CaptureSource::This => {
+                    let Some(this) = &self.this else {
+                        self.unsupported("capturing this", span);
+                        return None;
+                    };
+                    let mutable = this.mutable;
+                    let mut names = SharedStrFactory::default();
+                    (Ident::new(&mut names, "this", span), this.r#type, mutable)
                 }
                 CaptureSource::Capture(outer) => {
                     let outer = self.captures.fields.get(outer as usize)?;
@@ -365,6 +399,7 @@ where
                     }
                     None => self.error_node(span),
                 },
+                CaptureSource::This => self.this_read(span),
                 CaptureSource::Capture(outer) => self.capture_read(outer, span),
             };
             let mutable = match mode {
@@ -394,6 +429,17 @@ where
             });
         }
         values
+    }
+
+    /// `this` of the method that is typed.
+    fn this_read(&mut self, span: Span) -> Typed {
+        match &self.this {
+            Some(this) => {
+                let r#type = this.r#type;
+                self.typed(ExpressionKind::This, span, r#type)
+            }
+            None => self.error_node(span),
+        }
     }
 
     /// The captured variable at `index` of the closure that is typed: what the reference refers to that a

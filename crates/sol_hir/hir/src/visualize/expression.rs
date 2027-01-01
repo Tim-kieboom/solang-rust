@@ -577,6 +577,7 @@ impl Visualizer<'_> {
             .iter()
             .map(|capture| match capture.source {
                 CaptureSource::Local(local) => self.current().local(local).name.as_str().to_owned(),
+                CaptureSource::This => "this".to_owned(),
                 CaptureSource::Capture(index) => self
                     .captures
                     .last()

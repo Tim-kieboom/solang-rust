@@ -60,8 +60,8 @@ pub(crate) struct Context<'h> {
     pub(crate) this: Option<thir::This>,
     /// the lifetimes that the signature and the head around it name
     pub(crate) lifetimes: Vec<&'h str>,
-    /// the types of the parameters, in order
-    pub(crate) parameters: Vec<TypeId>,
+    /// the types of the parameters, in order; `None` for one that the body of a closure decides
+    pub(crate) parameters: Vec<Option<TypeId>>,
     /// what the body of a closure reads of the variables around it
     pub(crate) captures: Captures,
     /// the type the value of the body must have, and every `return`; `None` for a constant without a
@@ -224,7 +224,10 @@ where
             owned: HashSet::new(),
         };
         for (local, r#type) in source.parameters().iter().zip(context.parameters) {
-            let variable = checker.inference.known(r#type);
+            let variable = match r#type {
+                Some(r#type) => checker.inference.known(r#type),
+                None => checker.inference.unknown(Class::Any),
+            };
             let declared = checker.declare(*local, variable);
             checker.body.add_parameter(declared);
         }

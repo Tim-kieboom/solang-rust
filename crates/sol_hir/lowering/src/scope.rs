@@ -342,6 +342,38 @@ impl Lowerer<'_, '_> {
         self.variable_in(depth, name, span)
     }
 
+    /// `this` in the body that is lowered: the value of the method, which a closure captures.
+    pub(crate) fn this_value(&mut self) -> Resolution {
+        self.this_in(self.stack.len() - 1)
+    }
+
+    fn this_in(&mut self, depth: usize) -> Resolution {
+        if depth == 0 || self.stack[depth].builder.kind() != hir::BodyKind::Closure {
+            return Resolution::ThisValue;
+        }
+        let source = match self.this_in(depth - 1) {
+            Resolution::Capture(index) => CaptureSource::Capture(index),
+            _ => CaptureSource::This,
+        };
+        self.capture(depth, &SharedStr::new("this"), source)
+    }
+
+    /// The capture called `name` of the closure at `depth`, added when it is the first read.
+    fn capture(&mut self, depth: usize, name: &SharedStr, source: CaptureSource) -> Resolution {
+        let captures = &mut self.stack[depth].captures;
+        let index = match captures.iter().position(|entry| entry.name == *name) {
+            Some(index) => index,
+            None => {
+                captures.push(CaptureEntry {
+                    name: name.clone(),
+                    source,
+                });
+                captures.len() - 1
+            }
+        };
+        Resolution::Capture(index as u32)
+    }
+
     fn variable_in(&mut self, depth: usize, name: &SharedStr, span: Span) -> Option<Resolution> {
         match self.stack[depth].find(name) {
             Some(Found::Local(local)) => return Some(Resolution::Local(local)),
@@ -356,18 +388,7 @@ impl Lowerer<'_, '_> {
             Resolution::Capture(index) => CaptureSource::Capture(index),
             other => return Some(other),
         };
-        let captures = &mut self.stack[depth].captures;
-        let index = match captures.iter().position(|entry| entry.name == *name) {
-            Some(index) => index,
-            None => {
-                captures.push(CaptureEntry {
-                    name: name.clone(),
-                    source,
-                });
-                captures.len() - 1
-            }
-        };
-        Some(Resolution::Capture(index as u32))
+        Some(self.capture(depth, name, source))
     }
 
     /// The name looked up outside the nested function that starts at `depth`: only functions are usable there.

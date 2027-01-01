@@ -58,8 +58,7 @@ what first needs it. Checked against the compiler on 2027-01-01.
 - [ ] **Panics:** no location in the message; `catch`, `setHook` and `PanicInfo`; `panic = "abort"`.
 
 ### Closures, iterators and `for`
-- [ ] **Closures:** a parameter typed by the literal beside it (`x := Fn{it + 1}`) is `CannotInfer`; `this` inside a
-  closure of a method; a `Fn` bound on a struct or an enum is not held to.
+- [ ] **Closures:** a `Fn` bound on a struct or an enum is not held to.
 - [ ] **A function as a value:** a built-in, `unsafe` or foreign function, one used in a template, and `int.` or `str.` of
   text are `NotYetSupported`.
 - [ ] **`for .. in`:** `IntoIterator`, so that a `Map` or a type of one's own is looped over without being an `Iterator`

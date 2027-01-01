@@ -140,7 +140,7 @@ where
         let parameters: Vec<_> = signature
             .parameters
             .iter()
-            .map(|parameter| parameter.r#type)
+            .map(|parameter| Some(parameter.r#type))
             .collect();
         let context = Context {
             captures: Default::default(),
@@ -187,7 +187,7 @@ where
         let parameters = signature
             .parameters
             .iter()
-            .map(|parameter| self.substitute(parameter.r#type, arguments))
+            .map(|parameter| Some(self.substitute(parameter.r#type, arguments)))
             .collect();
         let receiver = signature
             .receiver
@@ -275,7 +275,7 @@ where
                 parameters: match of {
                     Defaults::Parameters => values[..position]
                         .iter()
-                        .map(|(_, r#type)| *r#type)
+                        .map(|(_, r#type)| Some(*r#type))
                         .collect(),
                     Defaults::Fields => Vec::new(),
                 },

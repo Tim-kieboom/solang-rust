@@ -136,6 +136,10 @@ pub struct BodyBuilder {
 }
 
 impl BodyBuilder {
+    pub fn kind(&self) -> BodyKind {
+        self.kind
+    }
+
     pub fn new(id: BodyId, kind: BodyKind, span: Span) -> Self {
         Self {
             id,

@@ -66,6 +66,11 @@ pub main(sys System) {
         value
     }
     println(f"capped: {capped(3)} and {capped(30)}")
+    next := Fn{it + 1}
+    println(f"after 4 comes {next(4)}")
+    mut tally := Tally(count: 0)
+    tally.twice()
+    println(f"counted to {tally.count}")
     println(f"a wide tag takes {sizeOf<Wide>()} bytes")
     mut seen := Map<(int, str), uint>.()
     seen.insert((1, "one".copy), 1)
@@ -228,6 +233,14 @@ converted() Res<none, High> {
 struct Meter<F>(reading int, scale F)
 
 Meter<F>::reading(&this) int => this.reading + 1
+
+struct Tally(count int)
+
+Tally::twice(&mut this) {
+    mut bump := Fn{=> this.count += 1}
+    bump()
+    bump()
+}
 
 // `3` takes the type of the `uint` beside it through the default `R = L`
 pairSize<L, R = L>(left L, right R) uint => sizeOf<R>()
