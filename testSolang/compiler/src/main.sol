@@ -101,6 +101,17 @@ pub main(sys System) {
     mut map := Map<str, int>.()
     map.insert(f"hello", 1)
     println(map.get("hello")->Some{*it}.None{0})
+    map.insert(f"world", 2)
+    println(f"{map.keys().count()} keys that sum to {map.values().fold(0, Fn{acc, value => acc + *value})}")
+    mut waiting := [dyn]int.[1, 2, 3]
+    waiting.reserve(8)
+    first := waiting.removeFirst()
+    println(f"took {first}, then {waiting.remove(1)}, {waiting.len()} left")
+    waiting.clear()
+    mut emptied := Map<int, int>.()
+    emptied.insert(1, 2)
+    emptied.clear()
+    println(f"{waiting.len()} and {emptied.len()} after clearing")
     
     print("[")
     for i in 0u8..=10 {

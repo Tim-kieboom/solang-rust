@@ -2,9 +2,10 @@
 
 use borrowck::MoveFaultTag;
 use faults::Faultable;
+use interpreter::RunError;
 use typeck::TypeFaultTag;
 
-use super::{printing::prints, typeck_items::compiled};
+use super::{differential::run_main, printing::prints, typeck_items::compiled};
 use crate::CompileFault;
 
 #[test]
@@ -71,4 +72,45 @@ fn an_array_that_was_moved_is_not_used_again() {
         })
         .collect();
     assert_eq!(found, [MoveFaultTag::UseAfterMove], "{source}");
+}
+
+#[test]
+fn an_element_is_removed_and_the_rest_move_down() {
+    prints(
+        "pub main() {\n    mut xs := [dyn]str.()\n    xs.push(\"a\".copy)\n    xs.push(\"b\".copy)\n    xs.push(\"c\".copy)\n    xs.push(\"d\".copy)\n    println(xs.remove(1))\n    println(xs.removeFirst())\n    println(xs.len())\n    println(&xs[0])\n    println(xs.remove(1))\n    println(&xs[0])\n}",
+        "b\na\n2\nc\nd\nc\n",
+    );
+}
+
+/// Runs a `main` of `main`, which panics on an index.
+fn panics_on_index(main: &str) {
+    let source = format!("pub main() {{\n    {main}\n}}");
+    let (compiler, krate) = compiled(&source);
+    assert!(compiler.faults().is_empty(), "{:?}", compiler.faults());
+    let (mut output, mut errors) = (Vec::new(), Vec::new());
+    let result = run_main(&compiler, krate, &mut output, &mut errors).expect("a `main`");
+    assert_eq!(result.map(|_| ()), Err(RunError::Panicked), "{source}");
+    assert_eq!(String::from_utf8_lossy(&errors), "index out of range\n");
+}
+
+#[test]
+fn nothing_is_removed_past_the_end() {
+    panics_on_index("mut xs := [dyn]int.()\n    println(xs.removeFirst())");
+    panics_on_index("mut xs := [dyn]int.()\n    xs.push(1)\n    println(xs.remove(1))");
+}
+
+#[test]
+fn a_cleared_array_is_used_again() {
+    prints(
+        "pub main() {\n    mut xs := [dyn]str.()\n    xs.push(\"a\".copy)\n    xs.push(\"b\".copy)\n    xs.clear()\n    println(xs.len())\n    xs.push(\"c\".copy)\n    println(&xs[0])\n}",
+        "0\nc\n",
+    );
+}
+
+#[test]
+fn reserved_room_is_not_asked_for_again() {
+    prints(
+        "pub main() {\n    mut xs := [dyn]int.()\n    xs.reserve(10)\n    room := xs.cap()\n    for i in 0..10 {\n        xs.push(i)\n    }\n    println(room >= 10uint)\n    println(xs.cap() == room)\n    xs.reserve(0)\n    println(xs.cap() == room)\n    xs.reserve(1)\n    println(xs.cap() >= 11uint)\n}",
+        "true\ntrue\ntrue\ntrue\n",
+    );
 }

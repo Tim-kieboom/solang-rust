@@ -52,6 +52,42 @@ pub struct DynArray<T>(data PtrMut<T>, capacity uint, length uint)::{
         this.length += 1
     }
 
+    /// Takes out the element at `at`, and moves those after it down.
+    pub remove(&mut this, at uint) T {
+        this.check(at)
+        value := unsafe { this.data.add(at).read() }
+        for index in at + 1..this.length {
+            unsafe { this.data.add(index - 1).write(this.data.add(index).read()) }
+        }
+        this.length -= 1
+        value
+    }
+
+    pub removeFirst(&mut this) T => this.remove(0)
+
+    /// Drops every element, in index order. The room they were in is kept.
+    pub clear(&mut this) {
+        // the array holds nothing while they are dropped, so that a panic there drops none of them twice
+        mut rest := Remaining(data: this.data, at: 0uint, length: this.length)
+        capacity := this.capacity
+        this.data = PtrMut<T>.(0uint)
+        this.capacity = 0
+        this.length = 0
+        rest.dropElements()
+        this.data = rest.data
+        this.capacity = capacity
+        forget(rest)
+    }
+
+    /// Makes room for `additional` more elements than there are.
+    pub reserve(&mut this, additional uint) {
+        needed := this.length + additional
+        if needed > this.capacity {
+            doubled := this.capacity * 2
+            this.growTo(if needed > doubled { needed } else { doubled })
+        }
+    }
+
     /// Takes every element out, as `xs.drain(..)`: the array is empty at once, and what the caller does not
     /// take is dropped with the iterator.
     pub drain(&mut this, all RangeFull) Remaining<T> {
@@ -99,7 +135,11 @@ pub struct DynArray<T>(data PtrMut<T>, capacity uint, length uint)::{
     
     /// Room for twice as many values.
     grow(&mut this) {
-        capacity := if this.capacity == 0 { 4 } else { this.growCapacity() }
+        this.growTo(if this.capacity == 0 { 4 } else { this.growCapacity() })
+    }
+
+    /// Moves the values to room for `capacity` of them.
+    growTo(&mut this, capacity uint) {
         size := CSize.(capacity * sizeOf<T>())
         memory := unsafe { realloc(this.data.cast<u8>(), size) }
         if uint.(memory) == 0 {

@@ -4,6 +4,10 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### More methods of `Map` and `[dyn]T`
+- 2027-01-01 `Map` has `iter`, `keys`, `values` and `clear`; `[dyn]T` has `remove`, `removeFirst`, `clear` and
+  `reserve`. This commit.
+
 ### A closure's own parameters, and `this`
 - 2027-01-01 A parameter that nothing asks a type of is what the body makes of it (`x := Fn{it + 1}`, GRAMMAR 5.10),
   and a closure in a method captures `this` as it does a local. This commit.

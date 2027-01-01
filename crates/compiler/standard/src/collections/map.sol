@@ -1,5 +1,6 @@
 import (
     crate.cmp.Hasher
+    crate.iter.{Iterator, Len}
     crate.fmt.{Formatter, FmtRes}
 )
 
@@ -15,6 +16,19 @@ pub struct Map<K, V>(entries [dyn]Entry<K, V>, slots [dyn]uint)::{
     pub This.() => This(entries: [dyn]Entry<K, V>.(), slots: [dyn]uint.())
 
     impl const Len len(&this) uint => this.entries.len()
+
+    /// Each key with its value.
+    pub iter(&this) MapItems<K, V>& => MapItems(entries: &this.entries, at: 0)
+
+    pub keys(&this) MapKeys<K, V>& => MapKeys(items: this.iter())
+
+    pub values(&this) MapValues<K, V>& => MapValues(items: this.iter())
+
+    /// Takes every key out. The room it was in is kept.
+    pub clear(&mut this) {
+        this.entries.clear()
+        for slot in 0..this.slots.len() { this.slots[slot] = 0 }
+    }
 }
 
 Map<K, V>::where K: Hash + Eq {
@@ -172,6 +186,30 @@ MapItems<K, V>::impl Iterator {
         index := this.at
         this.at += 1
         Some((&this.entries[index].key, &this.entries[index].value))
+    }
+}
+
+/// What `Map.keys` gives.
+pub struct MapKeys<K, V>&(items MapItems<K, V>&)
+
+MapKeys<K, V>::impl Iterator {
+    type Item := &'This K
+
+    next(&mut this) ?&'This K => match this.items.next() {
+        Some((key, _)) => Some(key),
+        None => None,
+    }
+}
+
+/// What `Map.values` gives.
+pub struct MapValues<K, V>&(items MapItems<K, V>&)
+
+MapValues<K, V>::impl Iterator {
+    type Item := &'This V
+
+    next(&mut this) ?&'This V => match this.items.next() {
+        Some((_, value)) => Some(value),
+        None => None,
     }
 }
 

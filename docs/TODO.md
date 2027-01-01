@@ -70,8 +70,8 @@ what first needs it. Checked against the compiler on 2027-01-01.
 - [ ] The counter loops of `std` (`for index < length`) could be `for .. in` a range; agents copy them.
 
 ### Arrays and `std` methods
-- [ ] **Missing methods of PRELUDE 4:** `[dyn]T` `remove`, `removeFirst`, `clear`, `tryPush`, `reserve`; `[]T` `intoDyn`
-  and `intoBoxed`; `Map` `iter`, `keys`, `values`, `[k]`; `floor` and `root`; `f64.NAN` and the like; `bool.parse`,
+- [ ] **Missing methods of PRELUDE 4:** `[dyn]T` `tryPush` (see the design questions); `[]T` `intoDyn`
+  and `intoBoxed`; `Map` `[k]` (see the design questions); `floor` and `root`; `f64.NAN` and the like; `bool.parse`,
   `char.parse`, `f32.parse`, `isAlpha` of more than ASCII.
 - [ ] **`[]T`:** `len()`, indexing, a loop and `&[..]T` of one.
 - [ ] **A set, and the seed of `Map`:** `SOL_HASH_SEED` is not read, so keys can be made to collide on purpose.
@@ -365,9 +365,6 @@ rewrite (pipeline plan, "Backends, the toolchain and the bootstrap").
 - [ ] The test backends of O178 (`TestControl`, `NoTestBackend`, `#[real(..)]`), with `sol test`.
 - [ ] Interior mutability (`Cell`, `RefCell`), for interners and caches (and the `noalias` item of slice 5).
 - [ ] The rest of `sol test` (PROJECT.md 7), so that the compiler in sol has its tests.
-- [ ] `#[if(test)]` on an item and `#![if(test)]` on a file (GRAMMAR 5.11, 2): a normal build drops them, so normal code
-  that names one is `UnknownItem`. Today the parser reads the attribute and nothing acts on it, so `main` can call
-  `LinkedArray.emptySpaceStack` (`std.collections`, `#[if(test)]`). Only test file names (`test_*.sol`, `tests/`) work.
 
 **The backend:**
 - [ ] What slice 5 left: a dereference of a slice and a reference to one.
@@ -423,6 +420,11 @@ rewrite (pipeline plan, "Backends, the toolchain and the bootstrap").
 
 Add them here as they come up; each one leaves as an O-decision in GRAMMAR.md (and moves to TODO-DONE.md). The last
 round was decided on 2026-12-30 as O181.
+
+- **The key in `map[k]`** (PRELUDE 4, `Index<I>`): is `I` the `&K` (`map[&1]`, `map["a"]` for `str` keys) or the `K`,
+  which the index takes by value? And does `map[k] = v` insert a missing key, or panic as reading does? Not built.
+- **`tryPush`** (GRAMMAR 5.32) gives an `AllocError`, which belongs to `std.alloc` (PRELUDE 8) and has no shape written.
+  Is it a plain `struct AllocError`, or does it hold the `Layout` that was refused? Not built.
 
 - **A `repr` too small for the variants** (5.31): `#[repr("u8")]` on an enum of 257 variants has no fault name. It is
   `NotYetSupported` so far.

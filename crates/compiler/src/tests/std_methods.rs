@@ -1,6 +1,6 @@
 //! The methods of `std` that a program reaches for first (docs/PRELUDE.md 4).
 
-use super::printing::prints;
+use super::{printing::prints, typeck_items::compiled};
 
 fn prints_main(main: &str, expected: &str) {
     prints(&format!("pub main() {{\n    {main}\n}}"), expected);
@@ -156,4 +156,29 @@ fn a_slice_is_copied_into_a_dyn_array() {
         "mut first := [dyn]str.[\"a\".copy, \"b\".copy]\n    slice [&]str := &first\n    copied := [dyn]str.(slice)\n    first.push(\"c\".copy)\n    println(copied.join(\"\"))\n    println(first.join(\"\"))\n    println([dyn]int.().len())",
         "ab\nabc\n0\n",
     );
+}
+
+#[test]
+fn a_map_gives_its_entries_keys_and_values() {
+    prints(
+        "import std.collections.Map\npub main() {\n    mut map := Map<str, int>.()\n    map.insert(\"a\".copy, 1)\n    map.insert(\"b\".copy, 2)\n    mut sum := 0\n    for (key, value) in map.iter() {\n        sum += int.lossy(key.len()) * *value\n    }\n    println(sum)\n    mut letters := 0uint\n    for key in map.keys() {\n        letters += key.len()\n    }\n    println(letters)\n    println(map.values().fold(0, Fn{total, value => total + *value}))\n    println(map.keys().count())\n}",
+        "3\n2\n3\n2\n",
+    );
+}
+
+#[test]
+fn a_cleared_map_is_used_again() {
+    prints(
+        "import std.collections.Map\npub main() {\n    mut map := Map<int, str>.()\n    for i in 0..20 {\n        map.insert(i, \"x\".copy)\n    }\n    map.clear()\n    println(map.len())\n    println(map.contains(&3))\n    map.insert(3, \"y\".copy)\n    println(map.len())\n    println(map.contains(&3))\n}",
+        "0\nfalse\n1\ntrue\n",
+    );
+}
+
+#[test]
+fn a_map_is_not_changed_while_its_keys_are_read() {
+    let (compiler, _) = compiled(
+        "import std.collections.Map\nf() {\n    mut map := Map<int, int>.()\n    keys := map.keys()\n    map.clear()\n    for key in keys {\n        println(*key)\n    }\n}",
+    );
+    let faults: Vec<_> = compiler.faults().iter().map(|fault| fault.name()).collect();
+    assert_eq!(faults, ["BorrowConflict"]);
 }
