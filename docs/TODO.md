@@ -61,7 +61,7 @@ what first needs it. Checked against the compiler on 2027-01-01.
 - [ ] **Closures:** a `Fn` bound on a struct or an enum is not held to.
 - [ ] **A function as a value:** a built-in, `unsafe` or foreign function, one used in a template, and `int.` or `str.` of
   text are `NotYetSupported`.
-- [ ] **`for .. in`:** `IntoIterator`, so that a `Map` or a type of one's own is looped over without being an `Iterator`
+- [ ] **`for .. in`:** `IntoIterator`, so that a `Map`, a `Set` or a type of one's own is looped over without being an `Iterator`
   (needs `impl Trait` as a return type); a `[]T`, and a `[N]T` by value; a `limit` on a loop over items; ranges without both
   ends, and of `char`. `ArrayItemsMut` must not be `Clone`: two of them would give the same `&mut` out.
 - [ ] **Generators:** the array cast a type declares itself (`This.[array T]`), which needs `impl IntoIterator<T>`;
@@ -74,7 +74,7 @@ what first needs it. Checked against the compiler on 2027-01-01.
   and `intoBoxed`; `Map` `[k]` (see the design questions); `floor` and `root`; `f64.NAN` and the like; `bool.parse`,
   `char.parse`, `f32.parse`, `isAlpha` of more than ASCII.
 - [ ] **`[]T`:** `len()`, indexing, a loop and `&[..]T` of one.
-- [ ] **A set, and the seed of `Map`:** `SOL_HASH_SEED` is not read, so keys can be made to collide on purpose.
+- [ ] **The seed of `Map` and `Set`:** `SOL_HASH_SEED` is not read, so keys can be made to collide on purpose.
 - [ ] **Pointers** (5.31): `add` panics on overflow instead of wrapping; `alignOf`, `null`, `addr`, `offset` and the rest; the
   anchored slices `sliceIn`, `sliceMutIn` and `sliceStatic` (O152), which `sliceOf` of `std.collections` becomes;
   `free` and `realloc` over `PtrMut<CVoid>` (5.21).
@@ -360,7 +360,7 @@ rewrite (pipeline plan, "Backends, the toolchain and the bootstrap").
 **The language and `std` (implementation), each with what first needs it:**
 - [ ] Closures, iterators and `for .. in` over any `IntoIterator`: what is left of them (above), of which `impl Trait` as a
   return type is the largest.
-- [ ] A set, and the seed of `Map`.
+- [ ] The seed of `Map` and `Set`.
 - [ ] `std.fs`, `std.env`, `std.io` and `std.process` as capabilities (O178, see "Decided, not built yet").
 - [ ] The test backends of O178 (`TestControl`, `NoTestBackend`, `#[real(..)]`), with `sol test`.
 - [ ] Interior mutability (`Cell`, `RefCell`), for interners and caches (and the `noalias` item of slice 5).

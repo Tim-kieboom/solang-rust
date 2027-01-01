@@ -182,3 +182,27 @@ fn a_map_is_not_changed_while_its_keys_are_read() {
     let faults: Vec<_> = compiler.faults().iter().map(|fault| fault.name()).collect();
     assert_eq!(faults, ["BorrowConflict"]);
 }
+
+#[test]
+fn a_set_holds_each_value_once() {
+    prints(
+        "import std.collections.Set\npub main() {\n    mut seen := Set<str>.()\n    println(seen.isEmpty())\n    println(seen.insert(\"a\".copy))\n    println(seen.insert(\"b\".copy))\n    println(seen.insert(\"a\".copy))\n    println(seen.len())\n    println(seen.contains(&\"a\".copy))\n    println(seen.remove(&\"a\".copy))\n    println(seen.remove(&\"a\".copy))\n    println(seen.contains(&\"a\".copy))\n    println(seen.len())\n}",
+        "true\ntrue\ntrue\nfalse\n2\ntrue\ntrue\nfalse\nfalse\n1\n",
+    );
+}
+
+#[test]
+fn a_set_is_looped_over_and_cleared() {
+    prints(
+        "import std.collections.Set\npub main() {\n    mut numbers := Set<int>.()\n    for i in 0..40 {\n        numbers.insert(i % 10)\n    }\n    mut sum := 0\n    for number in numbers.iter() {\n        sum += *number\n    }\n    println(sum)\n    numbers.clear()\n    println(numbers.len())\n    println(numbers.insert(3))\n}",
+        "45\n0\ntrue\n",
+    );
+}
+
+#[test]
+fn sets_with_the_same_values_are_equal() {
+    prints(
+        "import std.collections.Set\npub main() {\n    mut left := Set<int>.()\n    mut right := Set<int>.()\n    left.insert(1)\n    left.insert(2)\n    right.insert(2)\n    println(left == right)\n    right.insert(1)\n    println(left == right)\n    mut copied := left.copy\n    copied.insert(3)\n    println(left == copied)\n    println(left.len())\n    mut one := Set<int>.()\n    one.insert(7)\n    println(f\"{one:?}\")\n}",
+        "false\ntrue\nfalse\n2\nSet(7)\n",
+    );
+}

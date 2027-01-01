@@ -5,6 +5,7 @@ pub import (
     crate.option.Option
     crate.system.System
     crate.collections.Map
+    crate.collections.Set
     crate.error.{Res, Error}
     crate.str.{str, StringBuilder}
     crate.io.{print, println, eprintln}

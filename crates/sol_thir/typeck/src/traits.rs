@@ -635,7 +635,10 @@ where
         if r#type == TypeId::ERROR {
             return true;
         }
-        if Some(r#trait) == self.language.auto_clone && self.copies_by_itself(r#type) {
+        // `AutoClone` has `Clone` as its supertrait, so what has the one has both
+        if [self.language.auto_clone, self.language.clone].contains(&Some(r#trait))
+            && self.copies_by_itself(r#type)
+        {
             return true;
         }
         // `&T` has the `Display` and the `Debug` of `T`, and no other trait of it (GRAMMAR 5.1)

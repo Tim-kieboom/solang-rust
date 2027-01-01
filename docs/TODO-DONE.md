@@ -4,6 +4,10 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### `Set<T>`
+- 2027-01-01 `std.collections.Set`: `insert`, `remove`, `contains`, `len`, `isEmpty`, `iter`, `clear`, `==`, `.copy` and
+  `Debug`, named as Rust names them (PRELUDE 4). `none` is `Clone`, as it is `AutoClone`. This commit.
+
 ### More methods of `Map` and `[dyn]T`
 - 2027-01-01 `Map` has `iter`, `keys`, `values` and `clear`; `[dyn]T` has `remove`, `removeFirst`, `clear` and
   `reserve`. This commit.

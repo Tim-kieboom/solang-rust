@@ -112,6 +112,9 @@ pub main(sys System) {
     emptied.insert(1, 2)
     emptied.clear()
     println(f"{waiting.len()} and {emptied.len()} after clearing")
+    mut tags := Set<str>.()
+    tags.insert("new".copy)
+    println(f"added again: {tags.insert("new".copy)}, {tags.len()} tag, {tags:?}")
     
     print("[")
     for i in 0u8..=10 {
