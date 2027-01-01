@@ -25,6 +25,8 @@ str::{
         }
         Some(str.([]u8.(bytes)))
     }
+    
+    pub bytes(&this) [&]u8 => <&[..]u8>.(this)
 
     pub chars(&this) Chars& => Chars(bytes: <&[..]u8>.(this), at: 0)
 
@@ -89,7 +91,7 @@ str::{
 
 /// Whether `bytes` are well-formed UTF-8: no sequence that is cut off, longer than it has to be, a surrogate or
 /// above U+10FFFF.
-isUtf8(bytes &[dyn]u8) bool {
+pub isUtf8(bytes [&]u8) bool {
     mut at := 0uint
     for at < bytes.len() {
         first := bytes[at]

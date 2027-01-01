@@ -8,8 +8,8 @@ import (
 )
 
 /// What a `[]T` holds, whose `Drop` is the one of the array: the compiler names it where one is dropped.
-#[lang(FixedArray)]
-pub struct FixedArray<T>(data PtrMut<T>, length uint)::{
+#[lang(BoxedArray)]
+pub struct BoxedArray<T>(data PtrMut<T>, length uint)::{
     
     /// `[]T.(list)` (GRAMMAR 5.15), which the compiler makes of this cast: the memory is cut to the elements,
     /// which are not copied one by one.
@@ -31,6 +31,16 @@ pub struct FixedArray<T>(data PtrMut<T>, length uint)::{
         This(data: data, length: length)
     }
     
+    /// The array as `[&]T`, which `&xs` turns into where a slice is wanted.
+    pub(crate) const asSlice(&this) [&]T => sliceOf(this, this.data, this.length)
+
+    /// The array as `[&mut]T`.
+    pub(crate) const asSliceMut(&mut this) [&mut]T {
+        data := this.data
+        length := this.length
+        sliceOfMut(this, data, length)
+    }
+      
     pub unsafe asPtrMut(&this) PtrMut<T> => this.data 
     pub unsafe fromPtr(data PtrMut<T>, length uint) This {
         This(data:, length:)
@@ -42,3 +52,6 @@ pub struct FixedArray<T>(data PtrMut<T>, length uint)::{
         rest.dropElements()
     }
 }
+
+// `this.len()` is the built-in length here, as on `[..]T`
+<T> []T::impl const Len len(&this) uint => this.len()

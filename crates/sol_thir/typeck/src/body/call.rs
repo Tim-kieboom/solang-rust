@@ -584,7 +584,7 @@ where
                 arguments.first().copied()?
             }
             Type::Array {
-                kind: ArrayKind::Fixed(_),
+                kind: ArrayKind::Fixed(_) | ArrayKind::NoLen,
                 element,
             } => *element,
             _ => return None,

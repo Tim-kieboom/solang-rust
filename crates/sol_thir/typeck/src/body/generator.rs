@@ -118,7 +118,7 @@ where
             return;
         };
         let value = match fixed {
-            Some(element) => self.fixed_from(target, element, (generator.source, array), span),
+            Some(element) => self.boxed_from(target, element, (generator.source, array), span),
             None => array,
         };
         let block = ExpressionKind::Block {

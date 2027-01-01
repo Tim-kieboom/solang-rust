@@ -206,3 +206,63 @@ fn sets_with_the_same_values_are_equal() {
         "false\ntrue\nfalse\n2\nSet(7)\n",
     );
 }
+
+#[test]
+fn the_bytes_of_a_text_are_read() {
+    prints_main(
+        "s := \"hé\"\n    bytes := s.bytes()\n    println(bytes.len())\n    println(bytes[0])\n    owned := \"ab\".copy\n    println(owned.bytes()[1])",
+        "3\n104\n98\n",
+    );
+}
+
+const BOXED: &str = "mut list := [dyn]int.()\n    list.push(4)\n    list.push(5)\n    list.push(6)\n    mut owned := []int.(list)\n    ";
+
+#[test]
+fn a_boxed_array_says_how_long_it_is() {
+    prints_main(
+        &format!("{BOXED}println(owned.len())\n    println([]int.([dyn]int.()).isEmpty())"),
+        "3\ntrue\n",
+    );
+    prints(
+        "f<L: Len>(x &L) uint => x.len()\npub main() {\n    owned := []int.([dyn]int.[1, 2])\n    println(f(&owned))\n}",
+        "2\n",
+    );
+}
+
+#[test]
+fn a_boxed_array_is_indexed_and_changed() {
+    prints_main(
+        &format!(
+            "{BOXED}println(owned[0])\n    owned[1] = 9\n    println(owned[1])\n    println(owned[1..].len())\n    view := &owned\n    println(view[2])"
+        ),
+        "4\n9\n2\n6\n",
+    );
+}
+
+#[test]
+fn a_boxed_array_has_the_methods_of_a_slice() {
+    prints_main(
+        &format!(
+            "{BOXED}println(owned.get(1uint) is Some(..))\n    println(owned.first() is Some(..))\n    mut sum := 0\n    for x in &owned {{\n        sum += *x\n    }}\n    println(sum)\n    view := &owned[..]\n    println(view.len())"
+        ),
+        "true\ntrue\n15\n3\n",
+    );
+}
+
+#[test]
+fn a_boxed_array_is_shown_for_debugging() {
+    prints_main(
+        &format!(
+            "{BOXED}println(f\"{{owned:?}}\")\n    empty := []str.([dyn]str.())\n    println(f\"{{empty:?}}\")"
+        ),
+        "[4, 5, 6]\n[]\n",
+    );
+}
+
+#[test]
+fn a_slice_says_whether_it_starts_with_another() {
+    prints_main(
+        "list := [dyn]int.[1, 2, 3]\n    whole := &list[..]\n    println(whole.startsWith(&list[0..2]))\n    println(whole.startsWith(whole))\n    println(whole.startsWith(&list[0..0]))\n    println(whole.startsWith(&list[1..]))\n    println(list[0..1].startsWith(whole))",
+        "true\ntrue\ntrue\nfalse\nfalse\n",
+    );
+}

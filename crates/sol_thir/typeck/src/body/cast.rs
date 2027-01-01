@@ -45,7 +45,7 @@ where
             return self.text_cast(value, result, span);
         }
         if let Some(element) = self.fixed_element(target) {
-            return self.fixed_array(target, element, value, span);
+            return self.boxed_array(target, element, value, span);
         }
         let casts = self.checker.casts(target, 1);
         if let Some(base) = self.checker.base_of(target, span) {
@@ -235,7 +235,7 @@ where
 
     /// `[]T.(list)`: a growable array gives its memory to a fixed one (GRAMMAR 5.15). The cast of `std`
     /// makes the struct that holds the parts of one.
-    fn fixed_array(
+    fn boxed_array(
         &mut self,
         target: TypeId,
         element: TypeId,
@@ -243,11 +243,11 @@ where
         span: Span,
     ) -> Typed {
         let typed = self.expression(value);
-        self.fixed_from(target, element, (value, typed), span)
+        self.boxed_from(target, element, (value, typed), span)
     }
 
-    /// [`Self::fixed_array`] of a list that is typed already, which is written as `value`.
-    pub(super) fn fixed_from(
+    /// [`Self::boxed_array`] of a list that is typed already, which is written as `value`.
+    pub(super) fn boxed_from(
         &mut self,
         target: TypeId,
         element: TypeId,
@@ -260,7 +260,7 @@ where
             Type::Named { def, .. } => Some(*def) == dyn_array,
             _ => false,
         };
-        let Some(def) = self.checker.language.fixed_array.filter(|_| listed) else {
+        let Some(def) = self.checker.language.boxed_array.filter(|_| listed) else {
             return self.not_yet("this cast", span);
         };
         let parts = self.checker.thir.intern(Type::Named {

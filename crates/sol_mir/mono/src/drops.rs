@@ -207,7 +207,7 @@ impl Builder<'_> {
         if parts.is_empty()
             && self.drop_method(r#type).is_none()
             && let Some(element) = self.fixed_element(at.index, r#type)
-            && let Some(holder) = self.fixed_array
+            && let Some(holder) = self.boxed_array
         {
             // what it holds has the same bytes, and drops as the struct of `std` does
             let arguments: Box<[TypeId]> = Box::new([element]);

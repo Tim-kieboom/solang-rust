@@ -1,8 +1,10 @@
 // the `Display` and `Debug` of the primitives; `&T` is `Display` when `T` is. The floats come later.
 
-import crate.ptr.Ptr
-import crate.fmt.FmtRes
-import crate.collections.DynArray
+import (
+    crate.ptr.Ptr
+    crate.fmt.FmtRes
+    crate.collections.DynArray
+)
 
 str::impl Display {
     fmt(&this, f &mut Formatter&) FmtRes => f.pad(this)
@@ -157,6 +159,22 @@ str::impl Debug {
 }
 
 DynArray<T>::impl Debug where T: Debug {
+    debug(&this, f &mut Formatter&) FmtRes {
+        f.write("[")?
+        length := this.len()
+        mut index := 0uint
+        for index < length {
+            if index > 0 {
+                f.write(", ")?
+            }
+            this[index].debug(f)?
+            index += 1
+        }
+        f.write("]")
+    }
+}
+
+<T: Debug> []T::impl Debug {
     debug(&this, f &mut Formatter&) FmtRes {
         f.write("[")?
         length := this.len()

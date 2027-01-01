@@ -759,7 +759,7 @@ impl Compiler {
         mono::Standard {
             pointers: self.pointer_types(),
             drop_trait: self.drop_trait(),
-            fixed_array: self.fixed_array_struct(),
+            boxed_array: self.boxed_array_struct(),
             drop_slice: self.lang.get(Lang::DropSlice),
             free_box: self.lang.get(Lang::FreeBox),
             partial_eq: self.lang.get(Lang::PartialEq),
@@ -777,9 +777,9 @@ impl Compiler {
         }
     }
 
-    /// `FixedArray` of `std`, which holds what a `[]T` does.
-    pub(crate) fn fixed_array_struct(&self) -> Option<collect::DefId> {
-        self.lang.get(Lang::FixedArray)
+    /// `BoxedArray` of `std`, which holds what a `[]T` does.
+    pub(crate) fn boxed_array_struct(&self) -> Option<collect::DefId> {
+        self.lang.get(Lang::BoxedArray)
     }
 
     /// `Ptr` and `PtrMut` of `std`: the types that are addresses.
@@ -861,7 +861,7 @@ impl Compiler {
             process: lang(Lang::Process),
             deref: lang(Lang::Deref),
             deref_mut: lang(Lang::DerefMut),
-            fixed_array: lang(Lang::FixedArray),
+            boxed_array: lang(Lang::BoxedArray),
             option: lang(Lang::Option),
             result: lang(Lang::Result),
             sized: lang(Lang::Sized),

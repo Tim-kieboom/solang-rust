@@ -337,7 +337,7 @@ where
             Type::Array { kind, .. } => matches!(kind, ArrayKind::Unsized | ArrayKind::Fixed(_)),
             Type::Named { def, .. } => {
                 let language = &self.checker.language;
-                [language.dyn_array, language.fixed_array].contains(&Some(*def))
+                [language.dyn_array, language.boxed_array].contains(&Some(*def))
             }
             _ => false,
         }

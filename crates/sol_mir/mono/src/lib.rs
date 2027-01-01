@@ -224,7 +224,7 @@ pub struct Standard {
     /// `Drop`
     pub drop_trait: Option<DefId>,
     /// the struct that holds what a `[]T` does
-    pub fixed_array: Option<DefId>,
+    pub boxed_array: Option<DefId>,
     /// what drops the elements of a `[N]T`
     pub drop_slice: Option<DefId>,
     /// gives back the memory of a `*T`
@@ -258,7 +258,7 @@ pub fn monomorphize(
     let Standard {
         pointers,
         drop_trait,
-        fixed_array,
+        boxed_array,
         drop_slice,
         free_box,
         reference_traits,
@@ -282,7 +282,7 @@ pub fn monomorphize(
         sources,
         crates,
         drop_trait,
-        fixed_array,
+        boxed_array,
         drop_slice,
         free_box,
         reference_traits,
@@ -350,7 +350,7 @@ struct Builder<'a> {
     sources: &'a [Source<'a>],
     crates: &'a Crates,
     drop_trait: Option<DefId>,
-    fixed_array: Option<DefId>,
+    boxed_array: Option<DefId>,
     drop_slice: Option<DefId>,
     free_box: Option<DefId>,
     reference_traits: Vec<DefId>,

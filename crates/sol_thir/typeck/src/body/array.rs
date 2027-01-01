@@ -100,14 +100,16 @@ where
         }
     }
 
-    /// What `variable` holds, when it is a `[N]T`.
+    /// What `variable` holds, when it is a `[N]T` or a `[]T`, which are both used as the slice of all of them.
     pub(super) fn fixed_items(&mut self, variable: Variable) -> Option<Variable> {
         let element = match self.inference.view(variable) {
-            View::Holds(Shape::Array(ArrayKind::Fixed(_)), parts) => return parts.first().copied(),
+            View::Holds(Shape::Array(ArrayKind::Fixed(_) | ArrayKind::NoLen), parts) => {
+                return parts.first().copied();
+            }
             View::Holds(Shape::Counted, parts) => return parts.get(1).copied(),
             View::Known(r#type) => match *self.checker.thir.types().get(r#type) {
                 Type::Array {
-                    kind: ArrayKind::Fixed(_),
+                    kind: ArrayKind::Fixed(_) | ArrayKind::NoLen,
                     element,
                 }
                 | Type::Counted { element, .. } => element,
@@ -118,7 +120,8 @@ where
         Some(self.inference.known(element))
     }
 
-    /// The `[N]T` that `value` is or refers to, with the references around it taken off, and what it holds.
+    /// The `[N]T` or `[]T` that `value` is or refers to, with the references around it taken off, and what it
+    /// holds.
     pub(super) fn as_fixed_array(
         &mut self,
         value: thir::ExpressionId,
@@ -135,7 +138,21 @@ where
         Some((self.peel(value, variable), element))
     }
 
-    /// The slice of all of `array`, a `[N]T` that holds `element`.
+    fn is_boxed_array(&mut self, variable: Variable) -> bool {
+        match self.inference.view(variable) {
+            View::Holds(shape, _) => matches!(shape, Shape::Array(ArrayKind::NoLen)),
+            View::Known(r#type) => matches!(
+                self.checker.thir.types().get(r#type),
+                Type::Array {
+                    kind: ArrayKind::NoLen,
+                    ..
+                }
+            ),
+            _ => false,
+        }
+    }
+
+    /// The slice of all of `array`, a `[N]T` or `[]T` that holds `element`.
     pub(super) fn slice_of_fixed(
         &mut self,
         (array, variable): Typed,
@@ -145,6 +162,20 @@ where
     ) -> Typed {
         if mutable.is_mut() && !self.is_mutable_place(array) {
             self.immutable(array);
+        }
+        // a reference to a `[]T` is one to its elements already; one to a `[N]T` is cast to its slice
+        if self.is_boxed_array(variable) {
+            let items = self
+                .inference
+                .structure(Shape::Array(ArrayKind::Unsized), vec![element]);
+            let slice = self
+                .inference
+                .structure(Shape::Reference(mutable), vec![items]);
+            let kind = ExpressionKind::Reference {
+                mutable,
+                operand: array,
+            };
+            return self.node(kind, span, slice);
         }
         let borrowed = self
             .inference

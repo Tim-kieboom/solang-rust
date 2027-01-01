@@ -85,7 +85,7 @@ pub struct LanguageItems {
     pub deref: Option<DefId>,
     pub deref_mut: Option<DefId>,
     /// the struct that holds what a `[]T` does, whose cast `[]T.(list)` calls
-    pub fixed_array: Option<DefId>,
+    pub boxed_array: Option<DefId>,
     /// `Option`, which `?T` is
     pub option: Option<DefId>,
     /// `Res`

@@ -116,6 +116,12 @@ pub main(sys System) {
     numbers := [dyn]int.[7, 8, 9]
     view := &numbers[..]
     println(f"first behind a *: {(*view)[0]}, the rest: {(*view)[1..].len()}")
+    println(f"bytes of é: {"é".bytes().len()}")
+
+    // a `[]T` is an array of a fixed length that owns its elements
+    mut sizes := []int.([dyn]int.[3, 5])
+    sizes[0] = 4
+    println(f"boxed: {sizes:?}, length {sizes.len()}")
     println(sys.fs.readToStr("/mnt/windows_fdisk/Code/rust/solang/docs/sam.txt").Err{f"could not read file"})
     
     mut basket := Basket(items: [dyn]str.["apple".copy])

@@ -40,7 +40,7 @@ lang! {
     PtrMut = "PtrMut",
     SizeOf = "sizeOf",
     DynArray = "DynArray",
-    FixedArray = "FixedArray",
+    BoxedArray = "BoxedArray",
     Option = "Option",
     Result = "Res",
     Cell = "cell",

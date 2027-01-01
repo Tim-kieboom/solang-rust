@@ -4,6 +4,10 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### `[]T` is used as the slice of its elements
+- 2027-01-01 `len()`, indexing, ranges, loops behind a `&`, and the methods and `Len` of `[..]T`; `Debug` is an impl on
+  `[]T`. A loop over a `[]T` by value is still left. `FixedArray` of `std` is `BoxedArray`. This commit.
+
 ### A dereference of a slice
 - 2027-01-01 `(*s)[i]`, `(*s)[a..b]` and `(**r)[i]` are what `s` refers to (`NotYetSupported` before). This was what
   TODO.md listed as left of slice 5; no other program was found that reaches the backend's refusals of a dereference of

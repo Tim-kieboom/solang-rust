@@ -149,6 +149,18 @@ partsOf<T>(slice [&]T) SliceParts<T> => unsafe { Ptr.from(&slice).cast<SlicePart
         }
         false
     }
+    
+    pub startsWith(&this, slice [&]T) bool {
+        if this.len() < slice.len() {
+            return false
+        }
+        for index in 0uint..slice.len() {
+            if this[index] != slice[index] {
+                return false
+            }
+        }
+        true
+    }
 }
 
 <T: Ord> [..]T::{

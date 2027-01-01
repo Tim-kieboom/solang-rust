@@ -85,7 +85,6 @@ what first needs it. Checked against the compiler on 2027-01-01.
 - [ ] **Missing methods of PRELUDE 4:** `[dyn]T` `tryPush` (see the design questions); `[]T` `intoDyn`
   and `intoBoxed`; `Map` `[k]` (see the design questions); `floor` and `root`; `f64.NAN` and the like; `bool.parse`,
   `char.parse`, `f32.parse`, `isAlpha` of more than ASCII.
-- [ ] **`[]T`:** `len()`, indexing, a loop and `&[..]T` of one.
 - [ ] **Pointers** (5.31): `add` panics on overflow instead of wrapping; `alignOf`, `null`, `addr`, `offset` and the rest; the
   anchored slices `sliceIn`, `sliceMutIn` and `sliceStatic` (O152), which `sliceOf` of `std.collections` becomes;
   `free` and `realloc` over `PtrMut<CVoid>` (5.21).
@@ -104,7 +103,6 @@ what first needs it. Checked against the compiler on 2027-01-01.
   `NotYetSupported`.
 - [ ] What is left of O185 (GRAMMAR 5.24): `CStr` owned and `&CStr` as one pointer, and the literal `c".."` as a
   `&'static CStr`, which does not parse yet. `DenseMap` is not built.
-- [ ] O181 (GRAMMAR 2.3, 5.26): built, but a `[]T` does not reach the methods of `[..]T` yet.
 - [ ] O180 (GRAMMAR 2, 5.8, 5.18, 5.26, PRELUDE). Built: the layer of test files, a field and a method of one name
   (with calls of any expression, `(x.f)()`), defaulted type parameters of functions, the implied `where This: Sized`,
   `UseMapForm`, `unreachable(message)`, and `==` between `str` and `&str`. Not built:
