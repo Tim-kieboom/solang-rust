@@ -456,6 +456,8 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Design
 
+- 2027-01-01 Rust names that did not fit (O185): owned `CStr` with a one-pointer `&CStr`, `DenseMap`, `SortedMap`,
+  `SortedSet`, `displayStr()` and `readToStr`. This commit.
 - 2027-01-01 `AutoCopy` is `AutoClone` (O184): `trait AutoClone: Clone {}`, as Rust's `Copy: Clone`; `Clone` and
   `.copy` keep their names. This commit.
 - 2026-12-30 serde is a crate of its own (O183): outside `std` and the prelude, as in Rust; SERDE.md is its draft, parked

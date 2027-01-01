@@ -20,7 +20,7 @@ FLOAT     = (digits '.' digits [exp] | digits exp) [suffix]     (`1.5`, `2e9`, `
 CHAR      = '\'' (char | escape) '\''
 STRING    = '"' ... '"'                              // `\` + newline skips the newline and the leading whitespace of the next line
 BYTES     = 'b"' ... '"'                             // byte string, type `[&'static]u8`
-CSTRING   = 'c"' ... '"'                             // C string, type `CStr` over `'static` data, NUL added (5.24)
+CSTRING   = 'c"' ... '"'                             // C string, type `&'static CStr`, NUL added (5.24)
 RAW       = 'r' '#'* '"' ... '"' '#'*                  // raw string: no escapes, ends at `"` followed by the same number of `#` (also `br".."` and `cr".."`)
 FARGS     = 'fstr"' ... '"'                          [later]  same body as FSTRING but lazy: a `std.fmt.FmtArgs&`, which borrows what is in its `{}` and allocates nothing (5.1)
                                                        (`f""` is Rust's `format!`, `fstr""` is `format_args!`)
@@ -360,7 +360,7 @@ ok   Entry<T>::{ orInsert(this, default T) &'This mut T => ... }    // `Entry<T>
 ok   <E: Serialize> [dyn]E::impl Serialize { .. }                  // impl for every `[dyn]E` whose `E` is `Serialize`
 ok   <T: Deserialize&'static> T::impl DeserializeOwned {}          // a blanket impl: the head is a bare parameter
 err  <T> Entry<T>::{ }                                             // a named type declares its generics after the name
-ok   VecMap<I: VecMapIndex, T>::where T: Default {
+ok   DenseMap<I: DenseMapIndex, T>::where T: Default {
          getOrDefault(&this, index I) T => ...
      }
 ok   Wrapper<T>::impl From<T>{ This.(v T) => This(v:) }
@@ -1041,7 +1041,7 @@ A reference to the owned box itself cannot be written as a type; the table above
 - `.copy` on a `&str` (a literal or a view) makes an owned `str`: `"end of input".copy`. The same rule gives `[]T` from a `&[..]T` (`view.copy`), so `.copy` on any reference to an unsized owner pointee allocates the owner.
 - `f"..."` is always an owned `str`, with or without placeholders: `f"end of input"`.
 
-So a `match` that produces a `str` writes `.Newline => "end of line".copy` next to `.Num(n) => f"number {n}"`; there is no `.toString()` and no literal that silently allocates.
+So a `match` that produces a `str` writes `.Newline => "end of line".copy` next to `.Num(n) => f"number {n}"`; there is no `.toString()` (the text of a `Display` value is `.displayStr()`, PRELUDE) and no literal that silently allocates.
 `as &str` enums (2.7) and `&str` constants (both `'static`) avoid the allocation entirely.
 
 ```
@@ -2190,7 +2190,7 @@ err  Point(a, b) := p                                      // PositionalStructPa
 ```
 ok   pub main() { println("hello") }
 ok   pub main() Res<none, MiniFault> { run(source)?; Ok }
-ok   pub main(sys System) Res<none, IoError> { println(sys.fs.readToString("notes.txt")?); Ok }
+ok   pub main(sys System) Res<none, IoError> { println(sys.fs.readToStr("notes.txt")?); Ok }
 ok   const HITS Atomic<uint> := Atomic.(0)                  // `Atomic` is `Static`: one address
 ok   const LIMIT uint := 10                                  // plain value, inlined
 err  const HITS Atomic<uint> := Atomic.(0); HITS = other   // AssignToConst
@@ -2278,15 +2278,15 @@ extern "C" (
   - **`CVoid`** is unsized and has no values: it is only written behind `Ptr` / `PtrMut` (`void *` is `PtrMut<CVoid>`, `const void *` is `Ptr<CVoid>`); reading through one is a missing-method fault, `p.cast<T>()` first. A `void` return is no return type.
   - **`NotCType`.** `int`, `uint` and `char` in the signature of a foreign function, an `#[export("C")]` function or an `extern "C" Fn` type is `NotCType`: `int` is pointer-sized, not C's `int`, and sol's `char` is a 32-bit scalar, not C's `char`.
     The fix is suggested, never safe (the meaning is the author's): `int` to `CInt` (or `CSSize`), `uint` to `CUInt` (or `CSize`), `char` to `CChar` (or `u32` for `char32_t`). A `#[repr("C")]` struct's fields follow the same rule.
-- **Pointers.** `*T` is the owned heap pointer (O54), so C pointers are library types in `std.ffi`: `Ptr<T>` and `PtrMut<T>` (read and write only in `unsafe`), `CStr` (borrowed, NUL terminated), `CString` (owned), `Ptr.null()`, `Ptr.isNull()`.
+- **Pointers.** `*T` is the owned heap pointer (O54), so C pointers are library types in `std.ffi`: `Ptr<T>` and `PtrMut<T>` (read and write only in `unsafe`), `CStr` (owned, NUL terminated; `&CStr` borrows it as one pointer, 5.24), `Ptr.null()`, `Ptr.isNull()`.
 - **Callbacks.** A C function pointer has the type `extern "C" Fn(i32) i32` (a plain `Fn(A) R` is a sol closure type and is not FFI-safe, `NotFfiSafe`). A function **item** that has no captures and whose signature is FFI-safe coerces to it where the expected type names it (an argument, a field, `:=` with a type), the same site rule as trait objects (5.18); a closure never does, not even one that captures nothing (O68).
   C has no closures, so the usual `void *context` parameter is passed by hand as a `PtrMut<CVoid>`. Calling a value of this type is safe (the safe-by-default rule above); a pointer received from C that may be null is `?(extern "C" Fn(i32) i32)`, because `?` of a function pointer uses the null niche.
-- **Variadics.** A foreign function may end its parameters in `..`, C's `...`: `unsafe printf(fmt CStr, ..) CInt`. sol only **imports** variadic functions; it cannot define one.
+- **Variadics.** A foreign function may end its parameters in `..`, C's `...`: `unsafe printf(fmt &CStr, ..) CInt`. sol only **imports** variadic functions; it cannot define one.
   - **Where `..` may stand.** Only last, after at least one named parameter, in an `extern "C" ( .. )` block. `..` first, in a function with a body (also `#[export("C")]`), in an `extern "C" Fn` type or anywhere else is `MisplacedVariadic`.
   - **Always `unsafe`.** Nothing checks the arguments against what the function reads (a format string), so a variadic declaration must say `unsafe` (`SafeVariadic` otherwise) and every call is in `unsafe`.
   - **The extra arguments** are written in the call like any argument (`printf(c"%d\n", CInt.(n))`), positional only, and each is passed by its own static type, so its type must be known at the call
     (an unsuffixed literal has no expected type here: `UntypedVariadic`, write `CInt.(1)` or `1i32`). C promotes small types in this position, so an extra argument must already have a promoted type:
-    `CInt`, `CUInt`, `CLong`, `CULong`, `CLongLong`, `CULongLong`, `CSize`, `CSSize`, `i32`, `u32`, `i64`, `u64`, `f64`, `Ptr<T>`, `PtrMut<T>`, `CStr` and `?`/plain `extern "C" Fn` types.
+    `CInt`, `CUInt`, `CLong`, `CULong`, `CLongLong`, `CULongLong`, `CSize`, `CSSize`, `i32`, `u32`, `i64`, `u64`, `f64`, `Ptr<T>`, `PtrMut<T>`, `&CStr` and `?`/plain `extern "C" Fn` types.
     Anything else is `NotVariadicType`, with a suggested fix where a widening exists: `i8`, `i16`, `u8`, `u16`, `CChar`, `CSChar`, `CUChar`, `CShort`, `CUShort`, `CWChar` and `bool` to `CInt.(x)` (C promotes them to `int`; every value fits), `f32` to `f64.(x)`;
     a struct, `str`, `int`, `uint`, `char` and the 128-bit integers have no fix.
 
@@ -2302,7 +2302,7 @@ err  sqrt(2.0)                                                      // calling a
 err  extern "C" ( unsafe sqrt(x f64) f64 { x } )                    // BodyInExternBlock
 err  extern "Rust" ( unsafe f() )                                   // UnknownAbi: Rust crates come from Sol.toml (5.44)
 err  #[export("C")] pub names() [dyn]str => [dyn]str.()             // NotFfiSafe
-ok   extern "C" ( strlen(s CStr) CSize )
+ok   extern "C" ( strlen(s &CStr) CSize )
 ok   n := uint.(strlen(name))                                         // CSize to uint is lossless on every target
 ok   r := cAbs(CInt.(small))                                          // `small i16`: widening, lossless
 ok   r := i64.(labs(CLong.tryFrom(big)?))                              // `big i64`: CLong may be 32 bit, so tryFrom
@@ -2313,9 +2313,9 @@ err  labs(CLong.(big))                                              // LossyCast
 err  labs(big)                                                      // type mismatch: an `i64` is never a `CLong`, also where both are 64 bit
 err  CInt.(a) + CInt.(b)                                            // no `Add` for `CInt`: compute in `i32`, then convert
 err  x CVoid := ..                                                  // UnsizedValue: `CVoid` lives only behind a pointer
-ok   extern "C" ( unsafe printf(fmt CStr, ..) CInt )
+ok   extern "C" ( unsafe printf(fmt &CStr, ..) CInt )
 ok   unsafe { printf(c"%d %s %.2f\n", CInt.(count), c"items", total) }    // `total f64`
-err  extern "C" ( printf(fmt CStr, ..) CInt )                         // SafeVariadic: a variadic declaration is `unsafe`
+err  extern "C" ( printf(fmt &CStr, ..) CInt )                         // SafeVariadic: a variadic declaration is `unsafe`
 err  extern "C" ( unsafe f(..) )                                      // MisplacedVariadic: needs a named parameter first
 err  #[export("C")] sum(n CInt, ..) CInt { .. }                       // MisplacedVariadic: sol imports variadics, it does not define them
 err  unsafe { printf(c"%d\n", 1) }                                    // UntypedVariadic: write `CInt.(1)`
@@ -2423,7 +2423,9 @@ err  [first, ..rest] := &items                   // RefutableBinding: a slice ma
 - **Floats.** `1e9` is a float; `1.` and `.5` are not literals (`.5` would be a variant access); `1_000.5` is. `NaN` and the infinities are the constants `f64.NAN`, `f64.INF` (PRELUDE.md).
 - **Escapes** in `"..."`, `'..'` and `b".."`: `\n \r \t \0 \\ \' \"`, `\xHH` (at most `\x7F` in a string or char, any byte in a byte string), `\u{1F600}` (1 to 6 hex digits, a Unicode scalar value). Any other `\c` is `UnknownEscape`; a lone surrogate is `BadUnicodeEscape`.
 - **Strings** may span lines (the newline is part of the string; a trailing `\` skips it and the next line's leading whitespace, 1). Raw strings `r"C:\path"`, `r#"say "hi""#` have no escapes. An unclosed string is `UnterminatedString` and the lexer recovers at the next line that starts at column 0 or at `EndFile`.
-- **C strings.** `c"text"` is a `CStr` over `'static` data: the bytes of the text followed by a NUL. Escapes are those of `"..."`; `cr"..."` is the raw form. A NUL inside (`c"a\0b"`) is `NulInCString`, because C would stop there.
+- **C strings.** `CStr` is the owned C string and `&CStr` borrows one, as `str` and `&str` (3.3). Its unsized pointee `CStr..` is the one whose length is not stored: it ends at its NUL,
+  so `&CStr` is **one pointer**, which C takes as a `char*`, and `.len()` on it counts up to the NUL as `strlen` does.
+  `c"text"` is a `&'static CStr`: the bytes of the text followed by a NUL. Escapes are those of `"..."`; `cr"..."` is the raw form. A NUL inside (`c"a\0b"`) is `NulInCString`, because C would stop there.
   A C string literal **shares storage** with the string literal of the same text: the program holds `foo` once, and when any `c"foo"` exists that one copy gets a NUL after it.
   `"foo"` still has `len() == 3`; the NUL lies past its end and is never part of the `&str`. So `c"foo"` and `"foo"` point at the same first byte, and adding a `c""` never copies the text.
 - **Text model.** `char` is one Unicode scalar value (4 bytes). `str` is UTF-8 and can only be sliced by byte range on character boundaries (`s[a..b]`, a panic off a boundary); `s.chars()`, `s.bytes()` and `s.graphemes()` (std.text) iterate; `s.len()` is bytes; there is no `s[i]`.
@@ -2433,7 +2435,7 @@ ok   mask := 0xFF_u8       big := 1_000_000u64      half := 0.5f32       path :=
 err  300u8                 // LiteralOutOfRange
 err  x := 1.               // not a literal
 err  "\q"                  // UnknownEscape
-ok   name := c"sol"        greet := cr"C:\temp"     // `CStr`, NUL added; "sol".len() stays 3
+ok   name := c"sol"        greet := cr"C:\temp"     // `&'static CStr`, NUL added; "sol".len() stays 3
 err  c"a\0b"               // NulInCString
 ```
 
@@ -3184,10 +3186,11 @@ Early questions (all decided):
 - **O182** *Printing stays in the prelude (PRELUDE 7):* `print`, `println`, `eprintln` and `dbg` are prelude names, as in Rust, and ambient (O178): no `System` and no import. Rejected: `import std.io.println` to show printing in a file's imports, and a lint on a `pub` library function that prints.
 - **O183** *serde is a crate of its own (SERDE.md):* `Serialize`, `Deserialize` and the rest of SERDE.md are the crate `serde`, outside `std` and the prelude, as in Rust; it implements its traits for the `std` types itself, and a type opts in with an import and `impl(Serialize, Deserialize) {}`. SERDE.md is its draft, parked with its open questions until the compiler in sol has dependencies. Rejected: a package `std.serde`, which the frozen `std` would carry, and the traits in the prelude.
 - **O184** *`AutoCopy` is `AutoClone` (5.14, 5.16):* the marker of a type whose moves copy its bits is `AutoClone`, with `Clone` as its supertrait as in Rust (`trait AutoClone: Clone {}`), so `impl AutoClone {}` on a type that is not `Clone` is `BoundNotMet`; `DropAutoCopy` is `DropAutoClone`. `Clone` keeps its name, so both sol names mean what the Rust ones do, and `.copy` stays the one surface of both. Rejected: `Clone` renamed to `Copy` to match `.copy`, which would make sol's `Copy` Rust's `Clone`; `.copy` renamed to `.clone`, which reads badly for making an owned `str` (`"end".copy`).
+- **O185** *Rust names that did not fit (9, 5.24, PRELUDE):* `CStr` is the owned C string and `&CStr` borrows one, as `str` and `&str`; `CStr..` ends at its NUL, so `&CStr` is one pointer and stays FFI-safe, and `c".."` is a `&'static CStr`. `CString` is gone. `VecMap` is `DenseMap` (`DenseMapIndex`), as sol has no `Vec`; `BTreeMap` and `BTreeSet` are `SortedMap` and `SortedSet`, as `Map` and `Set` do not name their hashing either. `Display` provides `displayStr(&this) str`, which says where the text comes from and keeps it apart from the cast `str.(x)`; `Fs.readToString` is `readToStr`. Kept: `Static` and the two meanings of `dyn`. Rejected: `IndexMap`, which in Rust is an insertion-ordered hash map; `toStr()`, which does not say that it is `Display`; a two-word `&CStr` like `&str`, which C cannot take.
 
 **Open, to discuss later:**
 
-Decided: O1 to O184. The sample crate `testSolang` (a calculator: lexer, Pratt parser, evaluator; never compiled) exercises the core; what it raised is decided in O137 to O139.
+Decided: O1 to O185. The sample crate `testSolang` (a calculator: lexer, Pratt parser, evaluator; never compiled) exercises the core; what it raised is decided in O137 to O139.
 
 - Contracts, laws and property tests (C1 to C16) are a proposal in section 10, not yet decided; put off until the compiler in sol runs (O177).
 - Strictness levels (S1 to S20: an opt-in default plus `careful` and `critical` as bundles of restrictions, the overflow operators `+% +| +? /? %?`, `Finite` iterators, `#[recursionLimit]`) are a proposal in section 12, not yet decided; put off until the compiler in sol runs (O177).
@@ -3404,7 +3407,7 @@ and a function can only use what it is handed:
 ```
 pub main(sys System) Res<none, IoError> {
     for path in args().iter().skip(1) {                 // the arguments are ambient
-        text := sys.fs.readToString(path)?
+        text := sys.fs.readToStr(path)?
         println(f"{path}: {text.lines().count()} lines")
     }
     Ok

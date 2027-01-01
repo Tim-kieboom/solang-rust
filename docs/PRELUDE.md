@@ -19,8 +19,8 @@ Method names follow camelCase (O15). Nothing here is implemented.
 | `Arc<T>`, `Rc<T>` | shared pointers; `Arc<[..]T>`, `Arc<str..>` for shared slices/text | G (3.3) |
 | `Map<K, V>` | hash map, iteration order unspecified; `K: Hash + Eq` | D (decided, O49) |
 | `Set<T>` | hash set, same ordering rule | D |
-| `VecMap<I, T>` | map keyed by an index type (`VecMapIndex`), dense, ordered by index | D |
-| `BTreeMap<K, V>`, `BTreeSet<T>` | sorted by `K: Ord` | D |
+| `DenseMap<I, T>` | map keyed by an index type (`DenseMapIndex`), dense, ordered by index | D |
+| `SortedMap<K, V>`, `SortedSet<T>` | sorted by `K: Ord` (a B-tree) | D |
 | `Range<T>`, `RangeInclusive<T>` | values of `a..b`, `a..=b` | G (5.9) |
 | `System` | the capabilities `main(sys System)` receives (GRAMMAR 11.1, O178): `fs Fs`, `net Net`, `process Process`, `env Env`, `stdin Stdin`, `clock Clock`, `rng Rng`, each a type of the package below; `System.ambient()` with `[capabilities] self = ["ambient"]` | G (11) |
 | `Formatter&` | what `Display` and `Debug` write into; holds a `&mut dyn Sink`, made with `Formatter.(&mut sink)`; `write(&mut this, text &str) Res<none, FmtError>`, `writeChar(&mut this, ch char) Res<none, FmtError>` | D (O163) |
@@ -39,7 +39,7 @@ Implicit traits (5.14) are `#[implicit]` in the prelude: **`Clone` `Debug` `Hash
 | `Clone` | `copy`-able: `cloneInto`-free, `.copy` only | implicit |
 | `AutoClone` | marker, `trait AutoClone: Clone {}` (Rust's `Copy`): `.copy` is a bit copy, moves become copies | explicit, never implicit (5.14) |
 | `Debug` | `debug(&this, f &mut Formatter&) Res<none, FmtError>` | implicit; `{x:?}`; `#[debug("***")]` replaces the text of a field, variant or type (5.14) |
-| `Display` | `fmt(&this, f &mut Formatter&) Res<none, FmtError>`; provides `toString(&this) str`, which panics when `fmt` fails | explicit; `#[display(f"..")]` derives it (reflection, `it` = the value); an `as &str` enum is `Display` (2.7) |
+| `Display` | `fmt(&this, f &mut Formatter&) Res<none, FmtError>`; provides `displayStr(&this) str`, which panics when `fmt` fails | explicit; `#[display(f"..")]` derives it (reflection, `it` = the value); an `as &str` enum is `Display` (2.7) |
 | `Error` | `Display + Debug`; `Variant(#[from] T)` attribute gives `From<T>` | D; explicit |
 | `PartialEq` `Eq` `Hash` | as Rust | implicit, dependents rule (5.14) |
 | `PartialOrd` `Ord` | as Rust | implicit for `distinct` types whose base has them; explicit for structs and enums: `impl(PartialOrd, Ord) {}` (5.14) |
@@ -107,8 +107,8 @@ Only what the miniLang and comptime projects use today; every container follows 
 ## 5. Decisions taken for this list
 
 1. **Never type:** `never`, a primitive (1, 3). `constPanic(msg)` and `panic` return it.
-2. **`Display.toString()`** returns `str` and is the one `toString` in the language; O45 only removed it as a text-to-text conversion.
-3. **Maps:** `Map`/`Set` are hash-ordered; `VecMap` (index-keyed) and `BTreeMap`/`BTreeSet` (sorted) are also in the prelude.
+2. **`Display.displayStr()`** returns `str`, the text `Display` writes (O185); there is no `toString` (O45).
+3. **Maps:** `Map`/`Set` are hash-ordered; `DenseMap` (index-keyed) and `SortedMap`/`SortedSet` (sorted) are also in the prelude.
 4. **Iterators:** lazy adaptors, eager consumers (section 4).
 5. **Indexing:** `a[i]` and `a[x..y]` out of range panic; `get(i)` / `get(x..y)` is the checked form returning `?`.
 6. **Test names:** `assert`, `assertEq`, `assertNe`, `#[test]`, `#[shouldPanic]` are test-file-only; `debugAssert*` works everywhere.
@@ -161,10 +161,10 @@ Names in sections 1 to 4 are in the **prelude** (every file sees them without `i
 | `std.fmt` | `Formatter`, `Sink` (`write`, provided `writeChar(&mut this, ch char) Res<none, FmtError>` (O174) and `writeFmt(&mut this, args FmtArgs&) Res<none, FmtError>`), `FmtArgs&` (the type of `fstr".."`, O163), `FormatSpec`, `Align`, `LowerHex` .. (5.1) |
 | `std.mem` | `transmute`, `zeroed`, `replace`, `swap`, `take`, `drop`, `forget`, `sizeOf<T>()`, `alignOf<T>()`; also in the prelude (O54) |
 | `std.iter` | `Iterator`, adaptors, `fromFn`, `unfold`, `repeatWith`, `empty`, `chain`, `once`, `repeat`, `zip`, `successors` |
-| `std.collections` | `Map`, `Set`, `VecMap`, `BTreeMap`, `BTreeSet`, `Deque` (ring buffer), `Heap<T: Ord>` |
+| `std.collections` | `Map`, `Set`, `DenseMap`, `SortedMap`, `SortedSet`, `Deque` (ring buffer), `Heap<T: Ord>` |
 | `std.str`, `std.char` | text helpers (`split`, `trim`, `find`, `replace`, `parse`), char classes and conversions |
 | `std.math` | `PI`, `E`, `sqrt`, `sin`, `cos`, `pow`, `ln`, `floor`, `ceil`, `abs`, `hypot` .. |
-| `std.fs`, `std.path` | the capability `Fs` (GRAMMAR 11): `readToString`, `readBytes`, `write`, `createDir`, `readDir`, `remove`, `exists`, `open` giving a `File`; `Path` (borrowed) and `PathBuf` (owned). No narrowing yet (`Dir` waits, 11.2) |
+| `std.fs`, `std.path` | the capability `Fs` (GRAMMAR 11): `readToStr`, `readBytes`, `write`, `createDir`, `readDir`, `remove`, `exists`, `open` giving a `File`; `Path` (borrowed) and `PathBuf` (owned). No narrowing yet (`Dir` waits, 11.2) |
 | `std.io` | `Read`, `Write`, `BufRead`, the capability `Stdin`, `stdout()` and `stderr()` (ambient), `IoError` |
 | `std.env` | `args() Args`, an `Iterator<Item = str>`, the program's name first (ambient); the capability `Env`: `var(name) ?str`, `currentDir()` |
 | `std.process` | `exit(code int) never` (ambient); the capability `Process`: `Command`, `run`. A started program is outside the model: `&Process` reaches everything (11.1) |
@@ -172,7 +172,7 @@ Names in sections 1 to 4 are in the **prelude** (every file sees them without `i
 | `std.net`, `std.random` | the capabilities `Net` and `Rng` |
 | `std.test` | `TestControl` (11.5): `advance(d)`, `setStdin(text)`, `setVar(name, value)` on the test backends |
 | `std.thread`, `std.sync`, `std.cell` | 5.20: `start`, `scope`, `Arc`, `Mutex`, `RwLock`, `Atomic`, `Order`, `fence`, `ThreadLocal`, `channel`, `Cell`, `RefCell`, `OnceCell`, `Lazy`, `Once` |
-| `std.ffi` | `Ptr`, `PtrMut` (re-exports of `std.ptr`), `CStr` (also the type of `c".."`), `CString`, and the C types `CChar CSChar CUChar CShort CUShort CInt CUInt CLong CULong CLongLong CULongLong CSize CSSize CWChar CVoid` (5.21, O149) |
+| `std.ffi` | `Ptr`, `PtrMut` (re-exports of `std.ptr`), `CStr` (owned; `&CStr` is one pointer, and `c".."` is a `&'static CStr`), and the C types `CChar CSChar CUChar CShort CUShort CInt CUInt CLong CULong CLongLong CULongLong CSize CSSize CWChar CVoid` (5.21, O149) |
 | `std.any` | `Any`, `TypeId`, `typeId<T>()`, `typeName<T>()` (5.35) |
 | `std.ptr` | `Ptr<T>`, `PtrMut<T>` and their methods (5.31) |
 | `std.panic` | `Location`, `here()`, `#[track]` support, `catch`, `setHook`, `takeHook`, `AssertUnwindSafe`, `UnwindSafe` (5.30) |

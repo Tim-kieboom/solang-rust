@@ -198,6 +198,10 @@ One commit per step. Steps 1 to 5 and 8 have their fault names in GRAMMAR; those
 neither is `it` in its `else`.
 
 ### Decided, not built yet
+- [ ] O185 (GRAMMAR 9, 5.24, PRELUDE): `CStr` is owned and `&CStr` borrows it as one pointer (its length ends at
+  the NUL; `.len()` counts to it), `c".."` is a `&'static CStr`, and `CString` is gone; `VecMap` is `DenseMap`
+  (`DenseMapIndex`), `BTreeMap` and `BTreeSet` are `SortedMap` and `SortedSet`; `Display.toString` is `displayStr`, and
+  `Fs.readToString` is `readToStr`. Rename them in `std`, the compiler, the tests and the samples.
 - [ ] O184 (GRAMMAR 5.14, 5.16, PRELUDE): `AutoCopy` is `AutoClone`, with `Clone` as its supertrait
   (`trait AutoClone: Clone {}`), so `impl AutoClone {}` on a type that is not `Clone` is `BoundNotMet`; the fault
   `DropAutoCopy` is `DropAutoClone` (and its section in `explain.md`). Rename it in `std`, the compiler, the tests and

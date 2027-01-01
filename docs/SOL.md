@@ -342,7 +342,7 @@ macros.
 extern "C" (
     #[extern(name("abs"))]
     cAbs(x CInt) CInt                       // safe to call: no `unsafe` written
-    unsafe printf(fmt CStr, ..) CInt        // variadic, always unsafe
+    unsafe printf(fmt &CStr, ..) CInt        // variadic, always unsafe
 )
 
 pub main() {

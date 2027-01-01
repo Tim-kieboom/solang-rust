@@ -22,9 +22,9 @@ The types a `Serializer` can be asked to write and a `Deserializer` can be asked
 | scalars | `bool`, `i8 i16 i32 i64`, `u8 u16 u32 u64`, `f32 f64`, `char` |
 | text and bytes | `str` / `&str` (UTF-8), `[]u8` / `[&]u8` |
 | none | `none`; `?T` is `None` or `Some(T)` |
-| sequence | `[]T`, `[dyn]T`, `[&]T`, `Set<T>`, `BTreeSet<T>`: any length, one element type |
+| sequence | `[]T`, `[dyn]T`, `[&]T`, `Set<T>`, `SortedSet<T>`: any length, one element type |
 | tuple | `(A, B, C)`, `[N]T`: fixed length, no names, no length prefix needed |
-| map | `Map<K, V>`, `BTreeMap<K, V>`, `VecMap<I, V>`: any length, entries `(key, value)` |
+| map | `Map<K, V>`, `SortedMap<K, V>`, `DenseMap<I, V>`: any length, entries `(key, value)` |
 | struct | a `struct` (its fields are always named), and a named tuple `(a: 1)`; a fixed set of names |
 | newtype | a `distinct T` or a limited type (`u8 limit 0..=100`, 2.10): serialises as its content; deserialising a limited type checks the range |
 | unit struct | `struct Marker()`; same as none with a name |
