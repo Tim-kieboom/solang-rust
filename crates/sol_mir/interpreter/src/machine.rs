@@ -36,13 +36,13 @@ pub(crate) struct Machine<'a, 'o> {
     output: &'o mut dyn Write,
     errors: &'o mut dyn Write,
     memory: Vec<u8>,
-    /// the bytes of the string literals that were read, which no call takes with it
+    /// the bytes of the string and byte string literals that were read, which no call takes with it
     statics: Statics,
     heap: Heap,
     /// the files a test wrote
     files: host::Files,
     /// where in `statics` each literal is, so that one read in a loop is stored once
-    literals: HashMap<Box<str>, u64>,
+    literals: HashMap<Box<[u8]>, u64>,
     frames: Vec<Frame<'a>>,
     /// the panic that the calls are being left for
     panicking: Option<RunError>,
@@ -694,13 +694,9 @@ impl<'a, 'o> Machine<'a, 'o> {
                 if literal.kind == StringKind::Plain
                     && is_text(self.program.program, constant.r#type) =>
             {
-                let text: &str = &literal.str;
-                let address = self.literal_address(text)?;
-                let size = self.word();
-                let mut bytes = encode_word(address, size);
-                bytes.extend(encode_word(text.len() as u64, size));
-                Ok(bytes)
+                self.slice_of_literal(literal.str.as_bytes())
             }
+            ConstantKind::Literal(Literal::Bytes(literal)) => self.slice_of_literal(literal),
             ConstantKind::Literal(literal) => {
                 let kind = self.kind(constant.r#type)?;
                 Ok(encode(literal_value(literal, kind)?, kind))
@@ -708,8 +704,17 @@ impl<'a, 'o> Machine<'a, 'o> {
         }
     }
 
-    /// Where the bytes of a string literal are, storing them the first time.
-    fn literal_address(&mut self, text: &str) -> Result<u64, RunError> {
+    /// A `&str` or a `[&]u8` of the bytes of a literal: their address and their length.
+    fn slice_of_literal(&mut self, text: &[u8]) -> Result<Vec<u8>, RunError> {
+        let address = self.literal_address(text)?;
+        let size = self.word();
+        let mut bytes = encode_word(address, size);
+        bytes.extend(encode_word(text.len() as u64, size));
+        Ok(bytes)
+    }
+
+    /// Where the bytes of a literal are, storing them the first time.
+    fn literal_address(&mut self, text: &[u8]) -> Result<u64, RunError> {
         if let Some(address) = self.literals.get(text) {
             return Ok(*address);
         }
@@ -1011,8 +1016,8 @@ pub(crate) struct Statics {
 }
 
 impl Statics {
-    fn push(&mut self, text: &str) {
-        self.bytes.extend_from_slice(text.as_bytes());
+    fn push(&mut self, text: &[u8]) {
+        self.bytes.extend_from_slice(text);
         self.ends.push(self.bytes.len());
     }
 

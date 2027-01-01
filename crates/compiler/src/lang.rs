@@ -70,6 +70,7 @@ lang! {
     ReportMain = "reportMain",
     Range = "range",
     RangeInclusive = "rangeInclusive",
+    RangeFull = "rangeFull",
     Iterator = "iterator",
     SliceIndex = "sliceIndex",
     SliceIndexMut = "sliceIndexMut",

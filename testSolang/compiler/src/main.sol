@@ -159,6 +159,17 @@ pub main(sys System) {
 
     println(f"twice the total is {TWICE_TOTAL}")
 
+    // a `[dyn]T` takes a value in the middle, is copied from a slice and drained; a `b".."` is a slice of bytes
+    mut queue := [dyn]int.[1, 3]
+    queue.insert(1, 2)
+    front [&]int := &queue
+    saved := [dyn]int.(front)
+    mut digits := StringBuilder.()
+    for n in queue.drain(..) {
+        digits.pushStr(&f"{n}")
+    }
+    println(f"drained {digits.build()}, {queue.len()} left, {saved:?} saved, {b"sol"[0]}")
+
     // `?` puts the error through the cast that `#[from]` makes
     match converted() {
         .Ok(_) => (),

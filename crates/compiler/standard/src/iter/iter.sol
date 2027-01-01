@@ -287,6 +287,10 @@ pub(crate) enumerate<I: Iterator>(inner I) Enumerate<I> => Enumerate(inner:, ind
 #[lang(range)]
 pub struct Range<T>(pub start T, pub end T)
 
+// `..`: everything
+#[lang(rangeFull)]
+pub struct RangeFull()
+
 // `a..=b`: `done` says that `end` was given, since nothing comes after the largest value of a type
 #[lang(rangeInclusive)]
 pub struct RangeInclusive<T>(pub start T, pub end T, done bool)

@@ -402,21 +402,30 @@ impl<'c> Writer<'_, 'c, '_> {
             ConstantKind::Literal(Literal::String(literal))
                 if literal.kind == StringKind::Plain =>
             {
-                // the address and then the length
-                let text = self.unit.text(&literal.str)?;
-                self.unit.builder.build_store(into, text)?;
-                let length = self.unit.context.i64_type();
-                let length = length.const_int(literal.str.len() as u64, false);
-                let second = self.offset(into, 8)?;
-                self.unit.builder.build_store(second, length)?;
-                Ok(())
+                self.slice_of_literal(literal.str.as_bytes(), into)
             }
+            ConstantKind::Literal(Literal::Bytes(literal)) => self.slice_of_literal(literal, into),
             ConstantKind::Literal(literal) => {
                 let value = self.literal(literal, constant.r#type)?;
                 self.unit.builder.build_store(into, value)?;
                 Ok(())
             }
         }
+    }
+
+    /// A `&str` or a `[&]u8` of the bytes of a literal: their address and then their length.
+    fn slice_of_literal(
+        &mut self,
+        text: &[u8],
+        into: PointerValue<'c>,
+    ) -> Result<(), CodegenError> {
+        let pointer = self.unit.text(text)?;
+        self.unit.builder.build_store(into, pointer)?;
+        let length = self.unit.context.i64_type();
+        let length = length.const_int(text.len() as u64, false);
+        let second = self.offset(into, 8)?;
+        self.unit.builder.build_store(second, length)?;
+        Ok(())
     }
 
     /// The bits of a number, a `bool` or a `char`.

@@ -788,8 +788,16 @@ where
                 return None;
             }
             Literal::Bytes(_) => {
-                self.unsupported("a byte string", span);
-                return None;
+                let element = self.primitive(InternalType::U8);
+                let inner = self.checker.thir.intern(Type::Array {
+                    kind: ast::ArrayKind::Unsized,
+                    element,
+                });
+                let r#type = self.checker.thir.intern(Type::Reference {
+                    mutable: ast::Mutable::Immut,
+                    inner,
+                });
+                (self.inference.known(r#type), None)
             }
         };
         Some((variable, number))

@@ -67,3 +67,11 @@ fn text_owned_and_borrowed_compare_both_ways() {
         Value::Int(1),
     );
 }
+
+#[test]
+fn a_byte_string_is_a_slice_of_its_bytes() {
+    super::printing::prints(
+        "first(bytes [&]u8) u8 => bytes[0]\nmarker() [&'static]u8 => b\"a\\xffz\"\npub main() {\n    println(b\"\".len())\n    println(first(b\"a\"))\n    for byte in marker() { println(*byte) }\n}",
+        "0\n97\n97\n255\n122\n",
+    );
+}

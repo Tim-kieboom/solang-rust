@@ -84,6 +84,7 @@ pub struct LanguageItems {
     /// the structs that `a..b` and `a..=b` make
     pub range: Option<DefId>,
     pub range_inclusive: Option<DefId>,
+    pub range_full: Option<DefId>,
     pub slice: Option<SliceItems>,
     /// `Iterator`, whose `next` a `for` loop calls
     pub iterator: Option<DefId>,

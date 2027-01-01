@@ -130,3 +130,11 @@ fn a_const_function_indexes_and_slices_a_slice() {
         "13\n10\n",
     );
 }
+
+#[test]
+fn a_const_function_reads_a_dyn_array_and_takes_it_as_a_slice() {
+    prints(
+        "struct Bag(items [dyn]int)\nBag::{\n    const items(&this) [&]int => &this.items\n}\nconst summed(bag &Bag) int {\n    mut all := bag.items[0]\n    for n in bag.items() {\n        all += *n\n    }\n    for n in &bag.items {\n        all += *n\n    }\n    all\n}\npub main() {\n    println(summed(&Bag(items: [dyn]int.[1, 2])))\n}",
+        "7\n",
+    );
+}

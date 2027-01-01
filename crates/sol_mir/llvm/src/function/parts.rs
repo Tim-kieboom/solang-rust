@@ -314,7 +314,7 @@ impl<'c> Writer<'_, 'c, '_> {
                     &[pointer.into(), pointer.into(), i64.into()],
                     Some(i32.into()),
                 )?;
-                let text = self.unit.text(&literal.str)?;
+                let text = self.unit.text(literal.str.as_bytes())?;
                 let arguments = [bytes.into(), text.into(), count.into()];
                 let call = self.unit.builder.build_call(memcmp, &arguments, "")?;
                 let Some(difference) = call.try_as_basic_value().basic() else {

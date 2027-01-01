@@ -552,17 +552,7 @@ Order: 1 and 2 first, since they guard the fixes of B6, Y6, N3 and N4; then 3; 4
 
 ## Finish line for v0
 
-- [ ] `testSolang/tally` compiles and its tests pass: plain sol with capabilities (section 11), since O177 put off sections 10
-  and 12; their version is the hidden `testSolang/.tally-contracts`, frozen and not compiled
-
-Where they stand (2026-12-31): `sol check` reports no fault for the calc sample. The tally sample stopped at 69 faults on
-2026-12-30, of which O180 (not built yet) accounted for 11.
-
-- **The calc sample** builds, runs, and its 22 tests pass (TODO-DONE.md).
-- **tally** follows the grammar as of O180 (O177 took sections 10 and 12 out of it, O178 gave it `Fs`); what it stops at is the
-  compiler's and `std`'s (23 faults on 2026-12-31): `for` over a `&Map`, the `[dyn]T` and iterator methods
-  (`sort`, `partitionPoint`, `drain`, `insert`, `map`, `any`, `all`, `sum`), `Map.remove` and `getMut`, `StringBuilder.build`, `limit` types, byte
-  strings, calls of functions that are not `const` in `const` code, and a range without both ends.
+Both samples are there (TODO-DONE.md): the calc sample and `tally` build and their tests pass in the interpreter.
 
 ## After v0: the compiler in sol
 
@@ -644,6 +634,11 @@ round was decided on 2026-12-30 as O181.
 - **The signatures of `Fs`** (PRELUDE 8, 11): only the names are listed. Built as tally calls them:
   `readToString(&this, path &str)` and `write(&this, path str, text str)`, so a path is borrowed by one and taken by the
   other. Should both borrow (tally would write `&f".."`), or take a type that both a `str` and a `&str` can be?
+- **Open ranges and `drain`** (GRAMMAR 1.6, 2.3): a bare `..` is a value of a `std` struct (`RangeFull`, not in the
+  prelude), and `[dyn]T.drain(..)` takes every element out and gives the memory to the iterator. Not built, because
+  nothing says what they are: the types of `a..` and `..b`, and `drain` of a part of an array.
+- **`[dyn]T.(slice)`** is in neither GRAMMAR nor PRELUDE 4, and tally calls it ("copy out"). Built as called: a new array
+  with a `.copy` of each element, `where T: Clone`. Should PRELUDE name it?
 - **`toLeBytes`** is in no list of PRELUDE 4, and tally calls it. Built as called: `toLeBytes(this) [N]u8` on the integers of a
   fixed width. Should PRELUDE name it, with `toBeBytes` and the ways back?
 - **`Debug` of a `distinct` type** (5.13, 5.14): it is implicit, and the default body of `Debug` handles a struct and an

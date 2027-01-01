@@ -125,3 +125,35 @@ fn maps_with_the_same_entries_are_equal_in_any_order() {
         "false\ntrue\ntrue\ntrue\n",
     );
 }
+
+#[test]
+fn a_dyn_array_takes_a_value_in_the_middle() {
+    prints_main(
+        "mut xs := [dyn]str.()\n    xs.insert(0, \"c\".copy)\n    xs.insert(0, \"a\".copy)\n    xs.insert(1, \"b\".copy)\n    xs.insert(3, \"d\".copy)\n    xs.insert(4, \"e\".copy)\n    println(xs.join(\"\"))",
+        "abcde\n",
+    );
+}
+
+#[test]
+fn a_dyn_array_is_drained_of_everything() {
+    prints_main(
+        "mut xs := [dyn]str.[\"a\".copy, \"b\".copy, \"c\".copy]\n    for x in xs.drain(..) { print(x) }\n    println(xs.len())\n    xs.push(\"d\".copy)\n    println(xs.join(\"\"))\n    for x in xs.drain(..) { break }\n    println(xs.len())",
+        "abc0\nd\n0\n",
+    );
+}
+
+#[test]
+fn a_builder_is_built_into_a_text() {
+    prints_main(
+        "mut out := StringBuilder.()\n    out.pushStr(\"so\")\n    out.pushStr(\"l\")\n    println(out.build())",
+        "sol\n",
+    );
+}
+
+#[test]
+fn a_slice_is_copied_into_a_dyn_array() {
+    prints_main(
+        "mut first := [dyn]str.[\"a\".copy, \"b\".copy]\n    slice [&]str := &first\n    copied := [dyn]str.(slice)\n    first.push(\"c\".copy)\n    println(copied.join(\"\"))\n    println(first.join(\"\"))\n    println([dyn]int.().len())",
+        "ab\nabc\n0\n",
+    );
+}

@@ -256,7 +256,7 @@ struct Unit<'c, 'p> {
     /// the function that every panic starts with, made when the first one is compiled
     start_panic: Option<FunctionValue<'c>>,
     /// where each text that is a constant of the program is
-    texts: HashMap<Box<str>, PointerValue<'c>>,
+    texts: HashMap<Box<[u8]>, PointerValue<'c>>,
 }
 
 impl<'c> Unit<'c, '_> {
@@ -533,7 +533,7 @@ impl<'c> Unit<'c, '_> {
                 &[i32.into(), self.pointer().into(), i64.into()],
                 Some(i64.into()),
             )?;
-            let text = self.text(message)?;
+            let text = self.text(message.as_bytes())?;
             let length = i64.const_int(message.len() as u64, false);
             let arguments = [i32.const_int(2, false).into(), text.into(), length.into()];
             self.builder.build_call(write, &arguments, "")?;
@@ -581,14 +581,16 @@ impl<'c> Unit<'c, '_> {
     }
 
     /// Where the bytes of `text` are, as a constant of the program.
-    fn text(&mut self, text: &str) -> Result<PointerValue<'c>, CodegenError> {
+    fn text(&mut self, text: &[u8]) -> Result<PointerValue<'c>, CodegenError> {
         if let Some(&pointer) = self.texts.get(text) {
             return Ok(pointer);
         }
-        let bytes = self.context.const_string(text.as_bytes(), false);
-        let global = self
-            .module
-            .add_global(bytes.get_type(), None, &names::text(text));
+        let bytes = self.context.const_string(text, false);
+        let global = self.module.add_global(
+            bytes.get_type(),
+            None,
+            &names::text(&String::from_utf8_lossy(text)),
+        );
         global.set_initializer(&bytes);
         global.set_constant(true);
         global.set_linkage(Linkage::Private);

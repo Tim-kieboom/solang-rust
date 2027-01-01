@@ -188,6 +188,9 @@ StringBuilder::{
     }
 
     /// The bytes of UTF-8 text are UTF-8 as they are.
+    /// The text that was built, as `str.(builder)`.
+    pub build(this) str => str.(this)
+
     pub pushStr(&mut this, string &str) {
         source := Ptr<u8>.(string)
         length := <&[..]u8>.(string).len()

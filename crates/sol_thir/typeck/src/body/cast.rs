@@ -51,21 +51,18 @@ where
         if let Some(base) = self.checker.base_of(target, span) {
             return self.distinct_cast(target, base, &casts, value, span);
         }
-        if !casts.is_empty() {
-            let typed = self.expression(value);
-            if let Some(made) = self.value_cast(target, typed, span) {
-                return made;
-            }
-            return self.written_cast(target, &casts, (value, typed), span);
-        }
         let typed = self.expression(value);
-        if let Some(made) = self.value_cast(target, typed, span) {
-            return made;
-        }
-        // before the value is read through its reference: `<&Base>.(&value)` keeps it
+        // the built-in cast to the base of a `distinct` type comes before a written cast of the base, which would
+        // hide it. Before the value is read through its reference, too: `<&Base>.(&value)` keeps it
         if self.gives_base(typed.1, target, span) {
             let result = self.inference.known(target);
             return self.node(ExpressionKind::Cast(typed.0), span, result);
+        }
+        if let Some(made) = self.value_cast(target, typed, span) {
+            return made;
+        }
+        if !casts.is_empty() {
+            return self.written_cast(target, &casts, (value, typed), span);
         }
         let (operand, variable) = self.operand(typed);
         if target == TypeId::ERROR {

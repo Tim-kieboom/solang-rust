@@ -4,6 +4,12 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### The finish line: `tally` builds and its tests pass
+- 2027-01-01 `testSolang/tally` has no fault and its 28 tests pass in the interpreter. The last of it: `[dyn]T` has
+  `insert`, `drain(..)` and a copy of a slice (`[dyn]T.(slice)`), a bare `..` is a value, `StringBuilder` has `build`,
+  byte strings are typed and run, `const` code may borrow a `[dyn]T` as a slice, and the built-in cast to the base of a
+  `distinct` type comes before a written cast of that base. In the sample, `Entry.lines` became `pub const`. This commit.
+
 ### `for` loops in `const` code
 - 2027-01-01 The iterators that a `for` loop makes of a range, a slice and an array, by reference, and the indexing and
   slicing of a slice are `const` in `std`, so a `const` function may do these. A loop over an iterator of one's own that is not `const` is still rejected.

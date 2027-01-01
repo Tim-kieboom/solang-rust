@@ -28,11 +28,29 @@ where
         span: Span,
     ) -> Typed {
         let (Some(start), Some(end)) = (start, end) else {
+            if start.is_none() && end.is_none() && kind == RangeKind::Exclusive {
+                return self.full_range(span);
+            }
             return self.not_yet("a range without both ends", span);
         };
         let start = self.expression(start);
         let end = self.expression(end);
         self.between(start, end, kind, span)
+    }
+
+    /// `..`: the struct of `std` without fields.
+    fn full_range(&mut self, span: Span) -> Typed {
+        let Some(def) = self.checker.language.range_full else {
+            return self.not_yet("a range", span);
+        };
+        let result = self.own_type(def, &[]);
+        let result = self.instantiate(result, &[]);
+        let kind = ExpressionKind::Struct {
+            r#struct: def,
+            fields: Arr::new(),
+            base: None,
+        };
+        self.node(kind, span, result)
     }
 
     /// An integer where the items are asked for counts from zero up to it (GRAMMAR 5.7).

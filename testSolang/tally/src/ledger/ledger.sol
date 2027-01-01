@@ -79,7 +79,7 @@ Entry::{
         Ok(Entry(lines:, memo:))
     }
 
-    pub lines(&this) [&]Line => &this.lines
+    pub const lines(&this) [&]Line => &this.lines
 }
 
 sumOf(lines [&]Line) ?Totals {

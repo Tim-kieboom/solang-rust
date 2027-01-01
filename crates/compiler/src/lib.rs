@@ -837,6 +837,7 @@ impl Compiler {
             str: lang(Lang::Str),
             range: lang(Lang::Range),
             range_inclusive: lang(Lang::RangeInclusive),
+            range_full: lang(Lang::RangeFull),
             iterator: lang(Lang::Iterator),
             enumerate: lang(Lang::Enumerate),
             map: lang(Lang::Map),
