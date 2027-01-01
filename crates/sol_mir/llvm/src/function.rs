@@ -13,7 +13,7 @@ use inkwell::values::{
 };
 use mir::{
     AssertKind, BlockId, Body, Constant, ConstantKind, FunctionRef, LocalId, Operand, Place,
-    Rvalue, StatementKind, TerminatorKind, Unwind,
+    Projection, Rvalue, StatementKind, TerminatorKind, Unwind,
 };
 use thir::{Shape, Shapes, Type, TypeId};
 use utils::collections::vec_map::VecMapIndex;
@@ -42,6 +42,7 @@ pub(crate) fn define(unit: &mut Unit<'_, '_>, function: &FunctionRef) -> Result<
         locals: HashMap::new(),
         marked: storage::marked(body),
         temporaries: Vec::new(),
+        reachable: reachable(body),
         blocks: HashMap::new(),
     };
     writer.locals(&signature.parameters)?;
@@ -57,6 +58,32 @@ pub(crate) fn define(unit: &mut Unit<'_, '_>, function: &FunctionRef) -> Result<
 }
 
 /// What the source calls the local, or its number in the printout of the MIR: `_0` is the return value.
+/// The locals whose memory may be reached through a pointer: see `Writer::reachable`.
+fn reachable(body: &Body) -> HashSet<LocalId> {
+    let mut reachable: HashSet<LocalId> = body.parameters().iter().copied().collect();
+    reachable.insert(body.return_local());
+    for (_, block) in body.blocks() {
+        for statement in &block.statements {
+            if let StatementKind::Assign {
+                value: Rvalue::Reference { place, .. },
+                ..
+            } = &statement.kind
+            {
+                reachable.insert(place.local);
+            }
+        }
+    }
+    reachable
+}
+
+/// Whether `place` reads through a pointer.
+fn through_pointer(place: &Place) -> bool {
+    place
+        .projections
+        .iter()
+        .any(|it| matches!(it, Projection::Dereference | Projection::Owned))
+}
+
 fn local_name(body: &Body, id: LocalId) -> String {
     match &body.local(id).name {
         Some(name) => name.to_string(),
@@ -78,6 +105,9 @@ struct Writer<'u, 'c, 'p> {
     marked: HashSet<LocalId>,
     /// the memory that the statement being written made for itself
     temporaries: Vec<PointerValue<'c>>,
+    /// the locals whose memory something else may point at while they are written: those that are borrowed,
+    /// the result and the parameters, whose memory may be the caller's
+    reachable: HashSet<LocalId>,
 }
 
 impl<'c> Writer<'_, 'c, '_> {
@@ -233,7 +263,7 @@ impl<'c> Writer<'_, 'c, '_> {
                 match &statement.kind {
                     StatementKind::Assign { place, value } => {
                         let (address, r#type) = self.place(place)?;
-                        self.assign(address, r#type, value)?;
+                        self.assign(address, r#type, value, place)?;
                         self.end_temporaries()?;
                     }
                     StatementKind::StorageLive(local) => self.storage(*local, true)?,
@@ -329,6 +359,36 @@ impl<'c> Writer<'_, 'c, '_> {
                 Ok(memory)
             }
         }
+    }
+
+    /// Writes `operand`, of the type `r#type`, at `into`: a constant straight there, a place copied.
+    fn write(
+        &mut self,
+        into: PointerValue<'c>,
+        operand: &Operand,
+        r#type: TypeId,
+    ) -> Result<(), CodegenError> {
+        match operand {
+            Operand::Constant(constant) => self.constant(constant, into),
+            Operand::Copy(place) | Operand::Move(place) => {
+                let from = self.place(place)?.0;
+                self.copy(into, from, r#type)
+            }
+        }
+    }
+
+    /// Whether no part of `parts` can be read from the memory of `place`, so that a value made of them can be
+    /// written straight there: one that reads the local of `place`, or reads through a pointer where something
+    /// may point at that local, is made beside it first.
+    fn apart(&self, place: &Place, parts: &[Operand]) -> bool {
+        let written = place.local;
+        let pointed_at = through_pointer(place) || self.reachable.contains(&written);
+        parts.iter().all(|part| match part {
+            Operand::Constant(_) => true,
+            Operand::Copy(read) | Operand::Move(read) => {
+                read.local != written && !(pointed_at && through_pointer(read))
+            }
+        })
     }
 
     /// Writes the bytes of `constant` at `into`.
@@ -462,12 +522,12 @@ impl<'c> Writer<'_, 'c, '_> {
         into: PointerValue<'c>,
         r#type: TypeId,
         value: &Rvalue,
+        place: &Place,
     ) -> Result<(), CodegenError> {
         let size = self.layout(r#type)?.size;
         let result = match value {
             Rvalue::Use(operand) | Rvalue::Anchored { value: operand, .. } => {
-                let from = self.address(operand)?;
-                return self.copy(into, from, r#type);
+                return self.write(into, operand, r#type);
             }
             Rvalue::Reference { place, .. } => return self.reference(into, place, size),
             Rvalue::SizeOf(of) => {
@@ -528,16 +588,23 @@ impl<'c> Writer<'_, 'c, '_> {
                 r#type: object,
                 ..
             } => return self.unsize(into, operand, *from, *object),
-            Rvalue::Array(elements) => return self.array(into, r#type, elements),
+            Rvalue::Array(elements) => {
+                let apart = self.apart(place, elements);
+                return self.array(into, r#type, elements, apart);
+            }
             Rvalue::ArraySlice { operand, array } => {
                 return self.array_slice(into, operand, *array);
             }
             Rvalue::Aggregate { fields, .. } | Rvalue::Tuple(fields) => {
-                return self.assemble(into, r#type, None, fields);
+                let apart = self.apart(place, fields);
+                return self.assemble(into, r#type, None, fields, apart);
             }
             Rvalue::Variant {
                 variant, fields, ..
-            } => return self.assemble(into, r#type, Some(*variant), fields),
+            } => {
+                let apart = self.apart(place, fields);
+                return self.assemble(into, r#type, Some(*variant), fields, apart);
+            }
             Rvalue::Tag(place) => return self.tag(into, place),
         };
         self.unit.builder.build_store(into, result)?;

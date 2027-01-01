@@ -714,6 +714,36 @@ fn code_of(source: &str, optimization: Optimization) -> String {
         .expect("LLVM code")
 }
 
+/// The LLVM code of the function `name` in `code`.
+#[track_caller]
+fn function<'a>(code: &'a str, name: &str) -> &'a str {
+    let start = code
+        .find(&format!("@{name}("))
+        .unwrap_or_else(|| panic!("{name}\n{code}"));
+    let length = code[start..].find("\n}\n").unwrap_or(code.len() - start);
+    &code[start..start + length]
+}
+
+#[test]
+fn a_struct_and_its_constants_are_written_where_they_go() {
+    let code = code_of(
+        "struct P(x int, y int)\npub main() {\n    p := P(x: 1, y: 2)\n    q := p\n    println(q.x + q.y)\n}",
+        Optimization::None,
+    );
+    let main = function(&code, "sol.main");
+    for temporary in ["%made", "%constant"] {
+        assert!(!main.contains(temporary), "{temporary}\n{main}");
+    }
+}
+
+#[test]
+fn a_struct_that_reads_what_it_replaces_is_made_beside_it() {
+    let (output, _) = super::printing::streams(
+        "struct P(x int, y int)\npub main() {\n    mut p := P(x: 1, y: 2)\n    p = P(x: p.y, y: p.x)\n    println(p.x)\n    println(p.y)\n    mut a := [1, 2]\n    a = [a[1], a[0]]\n    println(a[0])\n    println(a[1])\n}",
+    );
+    assert_eq!(output, "2\n1\n2\n1\n");
+}
+
 #[test]
 fn the_llvm_code_of_a_program_is_printed() {
     let code = code_of("pub main() {\n    println(1)\n}", Optimization::None);
@@ -945,7 +975,8 @@ fn values_of_sixteen_bytes_are_copied_where_they_are() {
 #[test]
 fn llvm_knows_when_memory_is_in_use() {
     let code = code_of(
-        "struct Three(a int, b int, c int)\nmake(a int) Three => Three(a: a, b: 2, c: 3)\npub main() {\n    {\n        first := make(1)\n        println(first.a)\n    }\n    {\n        second := make(2)\n        println(second.b)\n    }\n}",
+        // the swap is made beside `third`, as it reads what it replaces
+        "struct Three(a int, b int, c int)\nmake(a int) Three => Three(a: a, b: 2, c: 3)\npub main() {\n    {\n        first := make(1)\n        println(first.a)\n    }\n    {\n        second := make(2)\n        println(second.b)\n    }\n    mut third := make(3)\n    third = Three(a: third.b, b: third.a, c: 3)\n    println(third.a)\n}",
         Optimization::None,
     );
     for memory in ["%first", "%second", "%result", "%made"] {

@@ -4,6 +4,16 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### LLVM backend: constants and structs are written where they go
+- 2027-01-01 A constant operand was stored into a temporary of its own and then copied, and every struct, variant,
+  tuple and array was built in a temporary (`made`) and then copied whole. A constant is now written straight into
+  its place (`Writer::write`), and a value made of parts is built in place unless a part may read the memory it
+  replaces (`Writer::apart`): a part of the same local, or one read through a pointer where the written local is
+  borrowed, is the result or a parameter. The LLVM code of the many-impls shape at 4n is 7% shorter (30 546 to
+  28 446 lines); `sol build --release` of it 330 ms to 315 ms, of many drops 471 ms to 427 ms. Most of what `-O2`
+  is given is still the memory of each local: the next step would be to keep locals that are never borrowed out of
+  memory. This commit.
+
 ### `Hash`, and `Map` as a hash map
 - 2027-01-01 `Hash` has `hash(&this, hasher &mut Hasher)`: written in `std` for the primitives, `str` and `[dyn]T`, and
   generated for structs, enums, tuples and `distinct` types. `Map` finds its keys by their hash (`K: Hash + Eq`), and two

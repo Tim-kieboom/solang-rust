@@ -146,14 +146,15 @@ impl<'c> Writer<'_, 'c, '_> {
         }
     }
 
-    /// A struct or a variant of an enum, of the type `r#type`: `parts` are what goes where. It is made
-    /// beside `into` and then moved there, as a part may be read from what is written.
+    /// A struct or a variant of an enum, of the type `r#type`: `parts` are what goes where. Unless the parts are
+    /// `apart` from `into`, it is made beside it and then moved there, as a part may be read from what is written.
     pub(super) fn assemble(
         &mut self,
         into: PointerValue<'c>,
         r#type: TypeId,
         variant: Option<usize>,
         parts: &[Operand],
+        apart: bool,
     ) -> Result<(), CodegenError> {
         let layout = self.layout(r#type)?;
         let tag = layout.tag;
@@ -166,7 +167,10 @@ impl<'c> Writer<'_, 'c, '_> {
             .iter()
             .copied()
             .collect();
-        let made = self.temporary(r#type, "made")?;
+        let made = match apart {
+            true => into,
+            false => self.temporary(r#type, "made")?,
+        };
         if let Some(variant) = variant
             && tag > 0
         {
@@ -175,30 +179,38 @@ impl<'c> Writer<'_, 'c, '_> {
         }
         for (part, offset) in parts.iter().zip(offsets) {
             let of = self.operand_type(part)?;
-            let from = self.address(part)?;
             let at = self.offset(made, offset)?;
-            self.copy(at, from, of)?;
+            self.write(at, part, of)?;
         }
-        self.copy(into, made, r#type)
+        match apart {
+            true => Ok(()),
+            false => self.copy(into, made, r#type),
+        }
     }
 
-    /// `into` = the `[N]T` of the type `r#type` that holds `elements`.
+    /// `into` = the `[N]T` of the type `r#type` that holds `elements`, made beside it unless they are `apart`.
     pub(super) fn array(
         &mut self,
         into: PointerValue<'c>,
         r#type: TypeId,
         elements: &[Operand],
+        apart: bool,
     ) -> Result<(), CodegenError> {
         let size = self.layout(r#type)?.size;
         let stride = size.checked_div(elements.len() as u64).unwrap_or(0);
-        let made = self.temporary(r#type, "made")?;
+        let made = match apart {
+            true => into,
+            false => self.temporary(r#type, "made")?,
+        };
         for (position, element) in elements.iter().enumerate() {
             let of = self.operand_type(element)?;
-            let from = self.address(element)?;
             let at = self.offset(made, position as u64 * stride)?;
-            self.copy(at, from, of)?;
+            self.write(at, element, of)?;
         }
-        self.copy(into, made, r#type)
+        match apart {
+            true => Ok(()),
+            false => self.copy(into, made, r#type),
+        }
     }
 
     /// `into` = the slice of the `length` elements that `operand` refers to: the address, then the length.
