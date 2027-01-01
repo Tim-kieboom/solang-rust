@@ -3,6 +3,7 @@
 //! that what is borrowed is left alone while the reference is in use.
 
 mod borrows;
+mod captures;
 mod drops;
 mod fault;
 mod moves;
@@ -64,6 +65,9 @@ impl MoveCounts {
     }
 }
 
+/// The signature of a function of any crate.
+pub(crate) type SignatureOf<'a> = &'a dyn Fn(DefId) -> Option<&'a thir::Signature>;
+
 /// The borrow faults of every body of `mir`, whose drops are elaborated: one that no longer runs uses
 /// nothing. `thir` is that of the same crate, and `signature_of` gives that of a function of any crate.
 pub fn check_borrows<'a>(
@@ -72,12 +76,17 @@ pub fn check_borrows<'a>(
     signature_of: &'a dyn Fn(DefId) -> Option<&'a thir::Signature>,
 ) -> Borrows {
     let mut checked = Borrows::default();
+    let captures = captures::Captures {
+        thir,
+        mir,
+        signature_of,
+    };
     let bodies = mir
         .bodies()
         .map(|(def, body)| (Some(def), body))
         .chain(mir.default_values().map(|body| (None, body)));
     for (def, body) in bodies {
-        let (faults, visits) = borrows::check(body, thir, mir.types(), signature_of, def);
+        let (faults, visits) = borrows::check(body, mir.types(), captures, def);
         checked.faults.extend(faults);
         checked.visits += visits;
     }

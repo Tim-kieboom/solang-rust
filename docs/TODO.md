@@ -60,8 +60,10 @@ what first needs it. Checked against the compiler on 2027-01-01.
 ### What the borrow check does not follow
 - [ ] A value taken out of a guard of a `RefCell` (`replace(&mut *cell.borrowMut(), v)`) is taken to borrow the cell,
   so a function with a `&RefCell<T>` cannot return it.
-- [ ] A closure that puts one of its captures into another (`Fn{=> xs.push(&short)}` with `xs` and `short` from around
-  it) is not followed, so `short` can end while `xs` still refers to it.
+- [ ] A function that is given a closure (`impl Fn`) and calls it with a reference does not say that the closure may
+  keep it in what it captured, so the reference can end first.
+- [ ] A closure that writes into one of its captures is taken to put every other capture there, which rejects more
+  than Rust does.
 - [ ] A `Cell` behind a `T` or a `dyn` is not known to the reader of a signature: a trait method with `&this` that stores
   an argument borrows nothing of it for its caller.
 

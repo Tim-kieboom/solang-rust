@@ -657,3 +657,28 @@ fn a_closure_holds_this_borrowed() {
     let faults: Vec<_> = compiler.faults().iter().map(|fault| fault.name()).collect();
     assert_eq!(faults, ["BorrowConflict"]);
 }
+
+#[test]
+fn what_a_closure_puts_into_a_capture_outlives_it() {
+    for source in [
+        "f() {\n    mut xs := [dyn]&int.()\n    {\n        short := 2\n        mut put := Fn{=> xs.push(&short)}\n        put()\n    }\n    println(xs.len())\n}",
+        "f() {\n    long := 1\n    mut last := &long\n    {\n        short := 2\n        mut put := Fn{=> last = &short}\n        put()\n    }\n    println(*last)\n}",
+        "run(mut put impl FnMut()) { put() }\nf() {\n    mut xs := [dyn]&int.()\n    {\n        short := 2\n        run(Fn{=> xs.push(&short)})\n    }\n    println(xs.len())\n}",
+        "f() {\n    mut xs := [dyn]&int.()\n    {\n        mut put := Fn{x => xs.push(x)}\n        short := 2\n        put(&short)\n    }\n    println(xs.len())\n}",
+        "import std.cell.Cell\nf() {\n    long := 1\n    cell := Cell.(&long)\n    {\n        short := 2\n        put := Fn{=> cell.set(&short)}\n        put()\n    }\n    println(*cell.get())\n}",
+    ] {
+        borrow_faults(source, &[BorrowOutlivesValue]);
+    }
+}
+
+#[test]
+fn a_closure_that_keeps_no_reference_binds_nothing() {
+    for source in [
+        "f() {\n    mut total := 0\n    {\n        short := 2\n        mut add := Fn{=> total += short}\n        add()\n    }\n    println(total)\n}",
+        "f() {\n    mut xs := [dyn]&int.()\n    {\n        short := 2\n        mut look := Fn{=> println(xs.len() + uint.(u32.lossy(short)))}\n        look()\n    }\n    println(xs.len())\n}",
+        "f() {\n    long := 1\n    mut xs := [dyn]&int.()\n    {\n        mut put := Fn{=> xs.push(&long)}\n        put()\n    }\n    println(xs.len())\n}",
+        "f() {\n    mut count := 0\n    {\n        mut add := Fn{x &int => count += *x}\n        short := 2\n        add(&short)\n    }\n    println(count)\n}",
+    ] {
+        borrow_faults(source, &[]);
+    }
+}

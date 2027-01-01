@@ -4,6 +4,10 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### Closures that store into a capture
+- 2027-01-01 Where a closure is made, what its body puts into one capture borrows what the others do, and a direct
+  call adds what its arguments borrow. This commit.
+
 ### `Deref`, `DerefMut` and `std.cell.RefCell`
 - 2027-01-01 `*x`, and fields and methods a type has not itself, go through `Deref`, and through `DerefMut` where
   what is reached is changed. `RefCell.(v)` lends by `borrow` and `borrowMut`, which panic when the value is lent the

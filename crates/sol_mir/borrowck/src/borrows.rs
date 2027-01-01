@@ -18,10 +18,10 @@ use mir::{
     BlockId, Body, Callee, LocalId, Operand, Place, Projection, Rvalue, Statement, StatementKind,
     TerminatorKind, Unwind,
 };
-use thir::{Borrowing, Item, Signature, Sink, Thir, Type, TypeId, TypeTable};
+use thir::{Borrowing, Item, Sink, Thir, Type, TypeId, TypeTable};
 use utils::{collections::vec_map::VecMapIndex, span::Span};
 
-use crate::{MoveFault, MoveFaultKind, moves};
+use crate::{MoveFault, MoveFaultKind, SignatureOf, captures::Captures, moves};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Part {
@@ -118,11 +118,11 @@ type Live = BTreeSet<usize>;
 
 pub(crate) fn check<'a>(
     body: &'a Body,
-    thir: &'a Thir,
     types: &'a TypeTable,
-    signature_of: &'a dyn Fn(DefId) -> Option<&'a Signature>,
+    captures: Captures<'a>,
     own: Option<DefId>,
 ) -> (Vec<MoveFault>, u64) {
+    let (thir, signature_of) = (captures.thir, captures.signature_of);
     let Some((entry, _)) = body.blocks().next() else {
         return (Vec::new(), 0);
     };
@@ -131,6 +131,7 @@ pub(crate) fn check<'a>(
         thir,
         types,
         signature_of,
+        captures,
         borrowing: own
             .and_then(signature_of)
             .and_then(|signature| signature.borrowing.as_ref()),
@@ -189,7 +190,9 @@ struct Walk<'a> {
     body: &'a Body,
     thir: &'a Thir,
     types: &'a TypeTable,
-    signature_of: &'a dyn Fn(DefId) -> Option<&'a Signature>,
+    signature_of: SignatureOf<'a>,
+    /// what closures do with what they capture
+    captures: Captures<'a>,
     /// what the signature of this body says; `None` for a body without one that can be read
     borrowing: Option<&'a Borrowing>,
     /// what stands for the caller's value behind each reference parameter, and the position of the parameter
@@ -284,6 +287,35 @@ fn holds_cell(thir: &Thir, types: &TypeTable, r#type: TypeId, inside: &mut HashS
                 Some(Item::Struct(structure) | Item::Closure(Closure { structure, .. })) => {
                     structure.fields.iter().any(|it| field(it.r#type))
                 }
+                Some(Item::Enum(enumeration)) => enumeration
+                    .variants
+                    .iter()
+                    .flat_map(|variant| variant.fields.iter())
+                    .any(|it| field(it.r#type)),
+                _ => false,
+            }
+        }
+        _ => false,
+    }
+}
+
+/// Whether a value of `r#type`, of the table of the THIR, can hold a reference to a `to`.
+fn refers_to(thir: &Thir, r#type: TypeId, to: TypeId, inside: &mut HashSet<DefId>) -> bool {
+    let mut part = |part: TypeId| refers_to(thir, part, to, inside);
+    match thir.types().get(r#type) {
+        Type::Reference { inner, .. } | Type::Pointer(inner) => *inner == to || part(*inner),
+        Type::Tuple(parts) => parts.iter().any(|&it| part(it)),
+        Type::Array { element, .. } | Type::Counted { element, .. } => part(*element),
+        Type::Named { def, arguments } => {
+            if arguments.iter().any(|&it| part(it)) {
+                return true;
+            }
+            if !inside.insert(*def) {
+                return false;
+            }
+            let mut field = |r#type: TypeId| refers_to(thir, r#type, to, inside);
+            match thir.shape(*def) {
+                Some(Item::Struct(structure)) => structure.fields.iter().any(|it| field(it.r#type)),
                 Some(Item::Enum(enumeration)) => enumeration
                     .variants
                     .iter()
@@ -617,6 +649,13 @@ impl Walk<'_> {
                 self.written(destination, given, span);
                 self.set_lifetimes(destination.local.index(), lifetimes);
                 self.stored(function.function, lending);
+                // a call of a closure names no function, but has the type of what is called
+                if let Callee::Value(kind) = function.callee
+                    && let Some(&callee) = function.generics.first()
+                    && let Type::Named { def, .. } = self.types.get(callee)
+                {
+                    self.stored_by_call(*def, kind, arguments);
+                }
                 next.extend(target.map(|target| (target, self.holds.clone())));
             }
             TerminatorKind::Assert {
@@ -657,6 +696,9 @@ impl Walk<'_> {
             StatementKind::Assign { place, value } => {
                 let loans = self.rvalue(at, place, value, span);
                 self.live = after.clone();
+                if let Rvalue::Aggregate { r#struct, fields } = value {
+                    self.stored_by_closure(*r#struct, fields);
+                }
                 let lifetimes = self.lifetimes_moved(place, value);
                 self.written(place, loans, statement.written);
                 self.set_lifetimes(place.local.index(), lifetimes);
@@ -1372,6 +1414,106 @@ impl Walk<'_> {
                 }
                 self.holds.entry(target).or_default().extend(&others);
             }
+        }
+    }
+
+    /// A closure that is made puts what it borrows by one capture into what it borrows by another.
+    fn stored_by_closure(&mut self, closure: DefId, fields: &[Operand]) {
+        let Some(targets) = self.captures.stored_into(closure) else {
+            return;
+        };
+        let Some(Item::Closure(Closure { structure, .. })) = self.thir.shape(closure) else {
+            return;
+        };
+        let local_of = |operand: &Operand| match operand {
+            Operand::Copy(place) | Operand::Move(place) => Some(place.local.index()),
+            Operand::Constant(_) => None,
+        };
+        let types = self.thir.types();
+        for position in targets {
+            let (Some(field), Some(local)) = (
+                structure.fields.get(position),
+                fields.get(position).and_then(local_of),
+            ) else {
+                continue;
+            };
+            let Type::Reference { mutable, inner } = types.get(field.r#type) else {
+                continue;
+            };
+            let takes = (mutable.is_mut()
+                || holds_cell(self.thir, types, *inner, &mut HashSet::new()))
+                && holds_reference(self.thir, types, *inner, true, &mut HashSet::new());
+            if !takes {
+                continue;
+            }
+            let mut others = BTreeSet::new();
+            for (other, operand) in fields.iter().enumerate() {
+                let Some(from) = local_of(operand).filter(|_| other != position) else {
+                    continue;
+                };
+                // a reference that is captured gives what it holds, and itself only where that fits
+                let captured = structure.fields.get(other).map(|it| types.get(it.r#type));
+                let itself = match captured {
+                    Some(&Type::Reference { inner: source, .. })
+                        if matches!(types.get(source), Type::Reference { .. }) =>
+                    {
+                        refers_to(self.thir, *inner, source, &mut HashSet::new())
+                    }
+                    _ => true,
+                };
+                match itself {
+                    true => others.extend(self.held(from)),
+                    false => others.extend(self.borrowed_inside(from)),
+                }
+            }
+            if others.is_empty() {
+                continue;
+            }
+            for target in self.written_through(local) {
+                self.forget_lifetimes(target);
+                self.holds.entry(target).or_default().extend(&others);
+            }
+        }
+    }
+
+    /// A call of a closure may put what an argument borrows into what the closure borrows to change.
+    fn stored_by_call(&mut self, closure: DefId, kind: thir::CallKind, arguments: &[Operand]) {
+        if self
+            .captures
+            .stored_into(closure)
+            .is_none_or(|it| it.is_empty())
+        {
+            return;
+        }
+        let Some((Operand::Copy(this) | Operand::Move(this), given)) = arguments.split_first()
+        else {
+            return;
+        };
+        let borrowed: BTreeSet<usize> = given
+            .iter()
+            .flat_map(|argument| self.borrowed_by(argument))
+            .collect();
+        if borrowed.is_empty() {
+            return;
+        }
+        let closure = match kind {
+            thir::CallKind::FnOnce => self.held(this.local.index()),
+            thir::CallKind::Fn | thir::CallKind::FnMut => self.borrowed_inside(this.local.index()),
+        };
+        let targets: Vec<_> = closure
+            .into_iter()
+            .map(|loan| &self.loans[loan])
+            .filter(|loan| loan.mutable.is_mut() || self.reaches_cell(loan.path.local))
+            .map(|loan| loan.path.local)
+            .filter(|&local| {
+                self.type_of(local).is_some_and(|r#type| {
+                    holds_reference(self.thir, self.types, r#type, true, &mut HashSet::new())
+                })
+            })
+            .collect();
+        for target in targets {
+            self.forget_lifetimes(target);
+            self.holds.entry(target).or_default().extend(&borrowed);
         }
     }
 
