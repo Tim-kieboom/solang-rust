@@ -110,7 +110,7 @@ A statement **ends** at a `;`, at a `}` that closes the enclosing block, at `End
      a line that starts with `**` or `&&` always continues the previous one. A statement that starts with a double deref is written `*(*p) = 3`.
    - after a binary operator or `=` `:=` `=>` (an operator cannot end a statement)
 4. A newline is **required** (or `;`, or the end of the block) after every statement.
-5. `else` and `where` may be on the next line (`}\nelse`, `)\nwhere T: AutoCopy`); inside a `where` clause a newline after `,` is ignored like in any list.
+5. `else` and `where` may be on the next line (`}\nelse`, `)\nwhere T: AutoClone`); inside a `where` clause a newline after `,` is ignored like in any list.
 6. **Item lists in parentheses** are the exception to rule 3: the `( .. )` of `import ( .. )` (2.1) and `extern "C" ( .. )` (5.21) hold items, not a comma list.
    Inside them a newline **is** a terminator that separates the items (like statements in a block), a `,` may separate items on one line, and a newline before the closing `)` is
    allowed without a trailing comma. Inside one item (a group `{..}`, a parameter list) the ordinary list rules apply again.
@@ -368,9 +368,9 @@ ok   Counter::{ consume(mut this) uint { this.n += 1; this.n } }
 ok   Span::impl const Len len(&this) uint => this.size    // compact impl: one method, no braces; `const` is on the impl
 ok   Data::{
          impl const Len len(&this) uint => this.size
-         impl AutoCopy{}
+         impl AutoClone{}
      }
-ok   Data::impl(Debug, Clone, AutoCopy, PartialEq, Eq, Serialize, Deserialize) {}      // stacked marker impls: same as seven `impl X{}`
+ok   Data::impl(Debug, Clone, AutoClone, PartialEq, Eq, Serialize, Deserialize) {}      // stacked marker impls: same as seven `impl X{}`
 ok   Data::{
          impl(Debug, Clone) {}
          value(&this) int => this.value
@@ -552,7 +552,7 @@ a constant like `const X T := expr` (2.5, 5.19): inlined at each use, or one val
 | `Enum.VARIANTS` | constant `&'static [..]Enum` of every variant in declaration order (a loop over it gives `&Enum`); only when no variant has a payload |
 | `Tag<Enum>` | the tag type of the enum (below) |
 
-**Tags.** `Tag<E>` is a prelude type that the compiler makes for every enum `E`: the variant without its payload. It is `AutoCopy`, `Eq`, `Hash`, `Ord` (declaration order) and `Debug` (prints the variant name), and has
+**Tags.** `Tag<E>` is a prelude type that the compiler makes for every enum `E`: the variant without its payload. It is `AutoClone`, `Eq`, `Hash`, `Ord` (declaration order) and `Debug` (prints the variant name), and has
 the layout of `T` for an integer `as T` enum. `Tag<E>.(&e)` (or `Tag<E>.(e)`) gives the tag of a value, `Tag<E>.VARIANTS` lists every tag, `tag.name() &'static str` is the variant name, and with `as T`
 `T.(tag)` is the value and `Tag<E>.tryFrom(x) ?Tag<E>` finds the tag of a value. Because `Tag<E>` is a prelude generic and not a member of `E`, a variant called `Tag` (or `Value`) does not clash with anything.
 
@@ -621,7 +621,7 @@ trait_item = method_sig_or_default | assoc_const | 'type' IDENT [ ':' bound ('+'
 ok   trait Fault: Display + Debug { kind(&this) Kind }
 ok   pub trait Ordered: Eq + PartialOrd {}                // trait inheritance, empty body
 ok   trait Iterator { type Item; next(&mut this) ?This.Item }
-ok   trait Convert<T> where T: AutoCopy { into(this) T }
+ok   trait Convert<T> where T: AutoClone { into(this) T }
 ```
 
 **Provided impls.** An `impl` inside a trait gives every type that implements the trait that other trait as well, as a default method gives it a method:
@@ -1205,7 +1205,7 @@ ok   summary(lines [&]str) int {
              add(&mut this, line &str) { this.chars += line.len() }
          }
          type Counts := [dyn]Count
-         Count::impl AutoCopy {}
+         Count::impl AutoClone {}
          ..
      }
 err  outer() { pub inner() {} }                    // VisibilityNotAllowed
@@ -1518,20 +1518,20 @@ err  match x { .A => 1 .B => 2 }    // arms need a `,` between them (a newline i
 **Binding modes (matching through references).** The rules are Rust's default binding modes, with no `ref` / `ref mut` keywords. They hold for `match`, `is`, `declare`, `for` heads, closure and function parameters and
 the payload of a variant-access block (5.8).
 
-1. **By value.** Matching a value of type `T` (not a reference) binds each name **by value**: the field is copied (`AutoCopy`) or moved out of the scrutinee. Moving out of something borrowed (a field behind `&`,
+1. **By value.** Matching a value of type `T` (not a reference) binds each name **by value**: the field is copied (`AutoClone`) or moved out of the scrutinee. Moving out of something borrowed (a field behind `&`,
    a `*r` place, an index) is `MoveOutOfBorrow`; match on a reference instead.
 2. **Through a reference.** When the scrutinee has type `&T` or `&mut T` and the pattern is not a `&` pattern, the match sees through the reference and the mode becomes **reference**: every name binds a
    `&Field` (or `&mut Field` behind `&mut`), and the mode stays in effect for the whole sub-pattern. So `match stmt { .Let(name:, value:) => .. }` with `stmt &Stmt` gives `name &str` and `value &Expr`
    (an owned `str` field is seen as `&str`, 3.3).
-3. **An explicit `&` pattern** consumes one reference layer and resets the mode to by-value: `&Some(n)` on `&?int` binds `n int` (the field must be `AutoCopy`). `&mut` patterns do the same for `&mut`.
+3. **An explicit `&` pattern** consumes one reference layer and resets the mode to by-value: `&Some(n)` on `&?int` binds `n int` (the field must be `AutoClone`). `&mut` patterns do the same for `&mut`.
 4. **`mut` bindings** are by value only: `mut x` in reference mode is `MutBindingInRefMode` (take a copy instead: `x.copy`).
 5. **Forcing a mode.** To bind by reference from a value you own, match on `&value` or `&mut value`; to take values out of a reference, write `&`-patterns or `.copy` the result. A `match` never moves its scrutinee
    unless some binding moves out of it.
 6. **Where it applies.** `x is pattern` follows the same rules (the names it binds are references when `x` is). `for e in &list`, `for (a, b) in &pairs` bind references per element. In a variant-access block
    (5.8) `it` is the payload by value for a value receiver and `&Payload` / `&mut Payload` for a reference receiver. A closure parameter pattern follows the type of the argument it receives.
 7. **Reading through a reference.** Field access, method calls and indexing see through references and boxes automatically (`stmt.name`, `value.show()`, `this.chars[i]`). Operators on primitives (`a + b`,
-   comparisons) also accept `&` operands of `AutoCopy` primitives. Nothing else converts: passing a `&f64` where an `f64` is expected needs `*r` (`AutoCopy` types only) or `r.copy`.
-8. **`.copy`.** `place.copy` makes an **owned value** from a place or a reference: a bit copy for an `AutoCopy` type, `Clone` otherwise, and on a reference to an unsized owner pointee (`&str`, `[&]T`) it
+   comparisons) also accept `&` operands of `AutoClone` primitives. Nothing else converts: passing a `&f64` where an `f64` is expected needs `*r` (`AutoClone` types only) or `r.copy`.
+8. **`.copy`.** `place.copy` makes an **owned value** from a place or a reference: a bit copy for an `AutoClone` type, `Clone` otherwise, and on a reference to an unsized owner pointee (`&str`, `[&]T`) it
    allocates the owner (`str`, `[]T`, 3.3). There is no `.clone()`; `.copy` is the one spelling.
 
 ```
@@ -1926,7 +1926,7 @@ excludes it or one of its children cannot have it. The attribute may name the ki
 | `distinct` types only | `PartialOrd`, `Ord` |
 
 The list is data in the prelude, not compiler knowledge. Everything else is written on the type, usually as an empty impl whose body is generated (5.13): `Person::impl(PartialOrd, Ord, Serialize) {}`. Deliberately **not** implicit:
-`AutoCopy`, because it changes move semantics; `PartialOrd` and `Ord` of structs and enums, because the generated order is the declaration order, so swapping two fields would silently change every sort;
+`AutoClone`, because it changes move semantics; `PartialOrd` and `Ord` of structs and enums, because the generated order is the declaration order, so swapping two fields would silently change every sort;
 `Serialize` and `Deserialize`, because they write out private fields and build values around the type's constructors.
 
 ```
@@ -2112,8 +2112,9 @@ err  tryValue?                              // TryRes in a function returning Re
 ### 5.16 destruction [later]
 
 - **`Drop`.** `trait Drop { drop(&mut this) none }`, never implicit and never derived. It runs exactly once when a value goes out of scope still owned. It cannot be called as a method (`ExplicitDrop`).
-  `AutoCopy` without an impl are the primitives, `&T`, `Ptr<T>`, `PtrMut<T>`, the C types, and tuples, `?T` and `Res` whose parts are; a declared type says `impl AutoCopy {}`, and every part of it has to be `AutoCopy` too (`CannotDerive`).
-  A type is `Drop` **or** `AutoCopy` (`DropAutoCopy`), and a value of a `Drop` type cannot be taken apart by a move pattern (`MoveOutOfDrop`); matching by reference is fine.
+  `AutoClone` is `trait AutoClone: Clone {}` (Rust's `Copy`): a move of the value copies its bits, and `.copy` is the same bit copy. The types that are
+  `AutoClone` without an impl are the primitives, `&T`, `Ptr<T>`, `PtrMut<T>`, the C types, and tuples, `?T` and `Res` whose parts are; a declared type says `impl AutoClone {}`, and every part of it has to be `AutoClone` too (`CannotDerive`), and the type has to be `Clone` (`BoundNotMet`: a struct holding an `&mut T` is not).
+  A type is `Drop` **or** `AutoClone` (`DropAutoClone`), and a value of a `Drop` type cannot be taken apart by a move pattern (`MoveOutOfDrop`); matching by reference is fine.
 - **Order.**
   1. Locals and parameters drop in **reverse declaration order** when their scope ends, on every exit: the end of the block, `return`, `break`, `continue`, `?` and a panic (panics unwind). A panic inside `drop` while unwinding aborts the process.
   2. A temporary drops at the end of the statement that created it; a value bound with `_ := expr` is not bound and drops at once.
@@ -2129,7 +2130,7 @@ ok   Connection::impl Drop { drop(&mut this) { this.socket.close() } }
 ok   guard := onExit(Fn{=> log("done") })             // runs at the end of the scope
 ok   drop(connection)                               // earlier than the scope end
 err  connection.drop()                              // ExplicitDrop
-err  Conn::impl(AutoCopy, Drop) {}                  // DropAutoCopy
+err  Conn::impl(AutoClone, Drop) {}                  // DropAutoClone
 err  Conn(socket:) := conn                          // moving the field out of a Drop type: MoveOutOfDrop (by-reference match is fine)
 ```
 
@@ -2439,7 +2440,7 @@ err  c"a\0b"               // NulInCString
 ### 5.25 closure capture and kinds [later]
 
 - **Capture mode is inferred per variable**, as the weakest that works: a closure that only reads a variable borrows it (`&`), one that assigns or calls `&mut` methods borrows it mutably, one that moves it out (returns it, passes it by value, `drop`s it) takes ownership.
-  An `AutoCopy` value is borrowed like any other, as in Rust: only `move Fn` copies it (O179). After `f := Fn{=> x}`, `x = 2` while `f` lives is `BorrowConflict`, so a closure never reads a stale value. The closure's trait follows from that: no moves and no mutation is `Fn`, mutation is `FnMut`, a move out of a capture is `FnOnce` (it is also all three where the weaker bound is asked for, as in 3.2).
+  An `AutoClone` value is borrowed like any other, as in Rust: only `move Fn` copies it (O179). After `f := Fn{=> x}`, `x = 2` while `f` lives is `BorrowConflict`, so a closure never reads a stale value. The closure's trait follows from that: no moves and no mutation is `Fn`, mutation is `FnMut`, a move out of a capture is `FnOnce` (it is also all three where the weaker bound is asked for, as in 3.2).
 - **`move Fn{ .. }`** takes ownership of every captured variable, whatever it does with it. `move` is a contextual keyword, only directly before `Fn{`. It is how a closure outlives the function that made it: `makeCounter() impl FnMut() int { mut n := 0; move Fn{=> n += 1; n} }`.
 - **Required bounds decide.** Where the expected type needs `'static` or `Send` (`thread.start`, `spawn.parallel`, a closure stored in a struct field of type `Fn() T`), a captured variable that would only be borrowed is moved automatically; if the local is used afterwards that is `UseAfterMove` at the closure, naming the variable. Inside a `task { }` scope `spawn` borrows (5.22).
 - **Calling.** An `FnOnce` closure can be called once (`CalledTwice`); calling consumes it. A closure that captures nothing coerces to a function pointer of the same signature only at an annotated site and only if it is not `extern "C"` (5.21).
@@ -2492,7 +2493,7 @@ Users never see `Pin`. The compiler turns an `async` body into a state machine t
 
 ### 5.31 raw pointers, layout and transmute [later]
 
-`*T` is the owned heap pointer (O54). Unowned, unchecked pointers are the library types `Ptr<T>` (read) and `PtrMut<T>` (write) of `std.ptr` (re-exported by `std.ffi`); they are `AutoCopy`, have no destructor and carry no lifetime.
+`*T` is the owned heap pointer (O54). Unowned, unchecked pointers are the library types `Ptr<T>` (read) and `PtrMut<T>` (write) of `std.ptr` (re-exported by `std.ffi`); they are `AutoClone`, have no destructor and carry no lifetime.
 - **Making** one is safe: the builtin casts `Ptr<u8>.(&str)` and `Ptr<u8>.(&[N]u8)` (address of the first byte; the length is `.len()`), `Ptr.from(&x)`, `PtrMut.from(&mut x)`, `p.cast<U>()`, `p.isNull()`, `Ptr.null()`, `p.addr() uint`, `p.add(n)` and `p.offset(n int)` (wrapping, no access). **Using** one is `unsafe`: `p.read()`, `p.write(v)`, the references below, `p.readVolatile()`, `p.writeVolatile(v)`, `p.copyTo(dst, n)`, `p.swap(q)`. `unsafe` is also required for `zeroed<T>()` (5.12), calling an `unsafe` function, and implementing an `unsafe trait`.
 - **References from a pointer are anchored.** A pointer carries no lifetime, so a reference made from one takes its lifetime from an **anchor**: a reference to whatever keeps the memory alive (the owner, a handle, the buffer C writes into), passed as an argument. sol has no unbounded lifetimes (3.1), so there is no `asRef()` whose lifetime the caller picks.
 
@@ -2578,8 +2579,8 @@ ok   for it in &items { it.downcastRef<int>().Some{ println(*it) } }
 ### 5.36 struct update [core in 5.7, rules here]
 
 `Type(a: 1, ..base)` (5.7) fills every field not listed from `base`, which must be an expression of the same type and is evaluated **after** the listed fields.
-- **Moves.** Fields are taken from `base` the way a destructuring move does: a non-`AutoCopy` field is moved out (a partial move: `base` can no longer be used as a whole, but its untouched fields still can), an `AutoCopy` field is copied. `..base.copy` first copies the whole value when `base` has to stay usable; `..&base` is not accepted (`UpdateFromReference`).
-- **Drop types** cannot be a base (`MoveOutOfDrop`), unless every unlisted field is `AutoCopy`.
+- **Moves.** Fields are taken from `base` the way a destructuring move does: a non-`AutoClone` field is moved out (a partial move: `base` can no longer be used as a whole, but its untouched fields still can), an `AutoClone` field is copied. `..base.copy` first copies the whole value when `base` has to stay usable; `..&base` is not accepted (`UpdateFromReference`).
+- **Drop types** cannot be a base (`MoveOutOfDrop`), unless every unlisted field is `AutoClone`.
 - **Visibility.** The expression names every private field implicitly, so it is allowed only where all fields are assignable (O70): in the declaring package, or with `mut(crate)` on each field (`PrivateFieldUpdate`).
 - `..` alone and `..other` both stay as in 5.7; `..` fills from field defaults, `..expr` from the value. Only one of them, and it is last (`UpdateNotLast`).
 
@@ -2614,7 +2615,7 @@ A parameter `name Type = expr` (2.2) is optional.
 ### 5.39 atomic orderings and the memory model [later]
 
 - **`Order`** (`std.sync`): `.Relaxed .Acquire .Release .AcqRel .SeqCst`. Every `Atomic<T>` method takes it as a defaulted last parameter (5.38), and the default is **`.SeqCst`**, so code that never names an order is correct and slow-ish: `n.load()`, `n.store(v)`, `n.fetchAdd(1, .Relaxed)`, `n.swap(v)`, `n.compareExchange(current, new)` (`Res<T, T>`: the old value either way), `n.compareExchange(current, new, success: .AcqRel, failure: .Acquire)`, `n.fetchUpdate(Fn{old => ..})`, `fence(.SeqCst)`.
-  `Atomic` works on `bool`, the integers, `uint`/`int` and `Ptr<T>`; other `AutoCopy` types go through `Mutex`.
+  `Atomic` works on `bool`, the integers, `uint`/`int` and `Ptr<T>`; other `AutoClone` types go through `Mutex`.
 - **Invalid combinations** are `InvalidOrdering` at compile time when the orders are constants (`load` with `.Release` or `.AcqRel`, `store` with `.Acquire` or `.AcqRel`, a `failure` order stronger than `success` or `.Release`/`.AcqRel`), a panic otherwise.
 - **Model.** The C++20 model: operations on one location are totally ordered, `Release` pairs with `Acquire`, `SeqCst` operations are in one global order. Thread start and `join`, `Mutex` unlock/lock, channel send/receive, `Once`, and a task's `spawn`/`await` are synchronizing. A **data race** (two unsynchronized accesses, one a write, to non-atomic memory) cannot happen in safe code and is undefined behavior in `unsafe` (5.31).
 
@@ -2724,7 +2725,7 @@ Only what the sol code uses is wrapped, so a large crate costs little. A Rust it
 | a fieldless enum | `enum` with `as` its repr type (2.7) | by value |
 
 - **Allocator.** Owned values can only cross when both sides free memory with the same allocator. A program that links a Rust crate uses Rust's global allocator for sol as well; a `#[globalAllocator]` (5.32) is then also registered as Rust's `#[global_allocator]` by the shim.
-- **Drop and copy.** Dropping a Rust value in sol calls its `Drop` through the shim; `.copy` calls `Clone` (a Rust type without `Clone` has no `.copy`, a `Copy` type is `AutoCopy`).
+- **Drop and copy.** Dropping a Rust value in sol calls its `Drop` through the shim; `.copy` calls `Clone` (a Rust type without `Clone` has no `.copy`, a `Copy` type is `AutoClone`).
 - **Names.** Rust names are mapped by one fixed rule: `snake_case` functions, methods and fields become `camelCase` (`is_match` -> `isMatch`), `new` becomes `make` (O33), and a name that is still a sol keyword gets a trailing `_` (`type` -> `type_`, `match` -> `match_`). Types keep their names; `SCREAMING_SNAKE` constants stay. A clash after mapping is `RustNameClash`; the `Sol.toml` entry may rename items: `rename = { "Regex::new_with" = "makeWith" }`.
 - **Generics.** A generic Rust function or type is instantiated by the bridge **for each set of type arguments sol uses**, so `Vec<u8>` or `HashMap<String, u32>` work. Type arguments must be Rust types or primitives in the first version; a sol type as a type argument (`Vec<MySolStruct>`) needs a Rust mirror type and is `SolTypeInRustGeneric` until that exists.
 - **Traits.** Rust traits appear as sol traits; calling their methods on Rust types goes through the shim. A **sol type implementing a Rust trait** (an `Iterator`, `std::io::Read`, a callback trait) is done by a generated Rust adapter that holds a sol vtable; sol closures passed as `impl Fn(..)` use the same adapter. Both arrive after plain calls work.
@@ -3182,10 +3183,11 @@ Early questions (all decided):
 - **O181** *Methods of every slice (2.3, 5.26):* the methods every array type shares are written once, on `[..]T`, as Rust's `impl<T> [T]`: `array_prefix` gains `..`, and method lookup tries the `[..]T` an array type holds after `T`, `&T` and `&mut T`; what needs the owner stays on `[dyn]T`. A method block with generics in front is `std`'s alone (`ForeignInherent` elsewhere; O52 meant impls and method blocks both); a block on an array of a crate's own concrete element stays allowed. `<T> T::{..}` as a method block is `BlanketInherent` everywhere, `std` included: a bare parameter heads only an impl. Rejected: the methods on each array type (four copies), and a `Slice<T>` trait (to be in scope for `contains`).
 - **O182** *Printing stays in the prelude (PRELUDE 7):* `print`, `println`, `eprintln` and `dbg` are prelude names, as in Rust, and ambient (O178): no `System` and no import. Rejected: `import std.io.println` to show printing in a file's imports, and a lint on a `pub` library function that prints.
 - **O183** *serde is a crate of its own (SERDE.md):* `Serialize`, `Deserialize` and the rest of SERDE.md are the crate `serde`, outside `std` and the prelude, as in Rust; it implements its traits for the `std` types itself, and a type opts in with an import and `impl(Serialize, Deserialize) {}`. SERDE.md is its draft, parked with its open questions until the compiler in sol has dependencies. Rejected: a package `std.serde`, which the frozen `std` would carry, and the traits in the prelude.
+- **O184** *`AutoCopy` is `AutoClone` (5.14, 5.16):* the marker of a type whose moves copy its bits is `AutoClone`, with `Clone` as its supertrait as in Rust (`trait AutoClone: Clone {}`), so `impl AutoClone {}` on a type that is not `Clone` is `BoundNotMet`; `DropAutoCopy` is `DropAutoClone`. `Clone` keeps its name, so both sol names mean what the Rust ones do, and `.copy` stays the one surface of both. Rejected: `Clone` renamed to `Copy` to match `.copy`, which would make sol's `Copy` Rust's `Clone`; `.copy` renamed to `.clone`, which reads badly for making an owned `str` (`"end".copy`).
 
 **Open, to discuss later:**
 
-Decided: O1 to O183. The sample crate `testSolang` (a calculator: lexer, Pratt parser, evaluator; never compiled) exercises the core; what it raised is decided in O137 to O139.
+Decided: O1 to O184. The sample crate `testSolang` (a calculator: lexer, Pratt parser, evaluator; never compiled) exercises the core; what it raised is decided in O137 to O139.
 
 - Contracts, laws and property tests (C1 to C16) are a proposal in section 10, not yet decided; put off until the compiler in sol runs (O177).
 - Strictness levels (S1 to S20: an opt-in default plus `careful` and `critical` as bundles of restrictions, the overflow operators `+% +| +? /? %?`, `Finite` iterators, `#[recursionLimit]`) are a proposal in section 12, not yet decided; put off until the compiler in sol runs (O177).

@@ -32,12 +32,12 @@ Method names follow camelCase (O15). Nothing here is implemented.
 ## 2. Traits
 
 Implicit traits (5.14) are `#[implicit]` in the prelude: **`Clone` `Debug` `Hash` `PartialEq` `Eq`**, and for `distinct` types only (`#[implicit(distinct)]`) **`PartialOrd` `Ord`**. Only `std` may use the attribute.
-`.copy` (O13, 5.6) is the surface of `Clone` and `AutoCopy`; there is no `.clone()` method.
+`.copy` (O13, 5.6) is the surface of `Clone` and `AutoClone`; there is no `.clone()` method.
 
 | trait | members | notes |
 |---|---|---|
 | `Clone` | `copy`-able: `cloneInto`-free, `.copy` only | implicit |
-| `AutoCopy` | marker: `.copy` is a bit copy, moves become copies | explicit, never implicit (5.14) |
+| `AutoClone` | marker, `trait AutoClone: Clone {}` (Rust's `Copy`): `.copy` is a bit copy, moves become copies | explicit, never implicit (5.14) |
 | `Debug` | `debug(&this, f &mut Formatter&) Res<none, FmtError>` | implicit; `{x:?}`; `#[debug("***")]` replaces the text of a field, variant or type (5.14) |
 | `Display` | `fmt(&this, f &mut Formatter&) Res<none, FmtError>`; provides `toString(&this) str`, which panics when `fmt` fails | explicit; `#[display(f"..")]` derives it (reflection, `it` = the value); an `as &str` enum is `Display` (2.7) |
 | `Error` | `Display + Debug`; `Variant(#[from] T)` attribute gives `From<T>` | D; explicit |
@@ -63,7 +63,7 @@ Implicit traits (5.14) are `#[implicit]` in the prelude: **`Clone` `Debug` `Hash
 | `Sized` | automatic marker: every type but `str..`, `[..]T` and `dyn Trait`; type parameters require it unless `T: ?Sized`; `where This: Sized` (5.18) | D (O64) |
 | `Static` | `trait Static: Sync {}` marker: a `const` of this type has one address instead of being inlined (5.19); implemented by `Atomic`, `Mutex`, `RwLock`, `OnceCell`, `Lazy` | D (O60) |
 | `Send` `Sync` | automatic traits, 5.20 | D (O61) |
-| `Drop` | `drop(&mut this) none`; never implicit, exclusive with `AutoCopy` | D (5.16) |
+| `Drop` | `drop(&mut this) none`; never implicit, exclusive with `AutoClone` | D (5.16) |
 
 ## 3. Functions and constants
 
@@ -143,7 +143,7 @@ pub enum ParseError(
 ```
 
 `it.found` and `it.index` in a `#[display]` argument read the variant payload (5.13); `ParseError` is `Clone`, `Eq`, `Hash` and so on through the implicit traits, and it is cheap to copy
-(no heap data), so it is `AutoCopy`: `impl AutoCopy{}` is added in the block above in the real prelude.
+(no heap data), so it is `AutoClone`: `impl AutoClone{}` is added in the block above in the real prelude.
 
 ## 7. Still open
 

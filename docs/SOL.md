@@ -221,7 +221,7 @@ later := move Fn{ => counter + 1 }         // takes ownership of what it capture
 
 This is Rust's model, unchanged:
 
-- Each value has one owner. Assigning or passing it **moves** it, unless the type is `AutoCopy` (small plain types
+- Each value has one owner. Assigning or passing it **moves** it, unless the type is `AutoClone` (small plain types
   such as numbers).
 - `&x` borrows shared, `&mut x` borrows exclusively. A borrow cannot outlive what it borrows from.
 - There is no `.clone()`: a copy is always written `.copy`, so copying is visible.

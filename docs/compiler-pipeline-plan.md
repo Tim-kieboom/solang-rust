@@ -61,7 +61,7 @@ HIR is only read up to typeck; lowering reads THIR alone.
    value is the stored tag, 2.7), `#[repr(..)]`, enum payloads (always tagged), niches (`?T` of a limited type, 2.10), slices (pointer plus length) and `transmute` all need it. The interpreter reads and writes bytes through
    the same `layout(type)` that LLVM will use, so the two backends can be compared on the same MIR.
 9. **Monomorphization before the interpreter, not only before LLVM.** Byte-addressed memory needs concrete sizes. Borrow checking
-   still runs once on generic MIR (as before, `T: AutoCopy` must be visible), except for **templates** (see "Comptime versus generic
+   still runs once on generic MIR (as before, `T: AutoClone` must be visible), except for **templates** (see "Comptime versus generic
    checking"): they have no generic MIR, because their body is only type-checked per instance, so they are borrow-checked per
    instance after mono, and a borrow error reports the instance like a type error does. Until generics exist mono is the identity.
 10. **Diagnostics tests as a first-class thing**, kept from the old plan: every checker feature gets a rejected program with the

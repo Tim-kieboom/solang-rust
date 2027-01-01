@@ -198,6 +198,10 @@ One commit per step. Steps 1 to 5 and 8 have their fault names in GRAMMAR; those
 neither is `it` in its `else`.
 
 ### Decided, not built yet
+- [ ] O184 (GRAMMAR 5.14, 5.16, PRELUDE): `AutoCopy` is `AutoClone`, with `Clone` as its supertrait
+  (`trait AutoClone: Clone {}`), so `impl AutoClone {}` on a type that is not `Clone` is `BoundNotMet`; the fault
+  `DropAutoCopy` is `DropAutoClone` (and its section in `explain.md`). Rename it in `std`, the compiler, the tests and
+  the samples; `.copy` does not change.
 - [ ] O181 (GRAMMAR 2.3, 5.26): built, but a `[]T` does not reach the methods of `[..]T` yet (nothing reads one, see
   "Closures" step 7).
 - [ ] O180 (GRAMMAR 2, 5.8, 5.18, 5.26, PRELUDE). Built: the layer of test files, a field and a method of one name

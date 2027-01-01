@@ -456,6 +456,8 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Design
 
+- 2027-01-01 `AutoCopy` is `AutoClone` (O184): `trait AutoClone: Clone {}`, as Rust's `Copy: Clone`; `Clone` and
+  `.copy` keep their names. This commit.
 - 2026-12-30 serde is a crate of its own (O183): outside `std` and the prelude, as in Rust; SERDE.md is its draft, parked
   until the compiler in sol has dependencies. This commit.
 - 2026-12-30 Printing stays in the prelude (O182): `print`, `println`, `eprintln` and `dbg`, ambient, as in Rust. This commit.
