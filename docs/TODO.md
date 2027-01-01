@@ -309,7 +309,7 @@ GRAMMAR 2.5, 5.13, 5.14 and 5.29.
   fault of a missing trait; `#![implicit(none)]` in the root file only (today any file); a blanket impl loses to the implicit
   one (5.26).
 
-- What the LLVM backend still lacks: 64-bit x86 only; no location in a panic message and no `panic = "abort"`; a dereference of a slice and a reference to one are not compiled; what a test leaves
+- What the LLVM backend still lacks: 64-bit x86 only; no location in a panic message and no `panic = "abort"`; what a test leaves
   allocated is only checked on the interpreter.
 - [ ] With the first fixed array that can be made: the buffer of `print` and `println` is a `[256]u8`, not the struct `Room` of
   `std.io`.
@@ -377,7 +377,6 @@ rewrite (pipeline plan, "Backends, the toolchain and the bootstrap").
 - [ ] The rest of `sol test` (PROJECT.md 7), so that the compiler in sol has its tests.
 
 **The backend:**
-- [ ] What slice 5 left: a dereference of a slice and a reference to one.
 - [ ] A Windows target for the LLVM backend: an operating system in `Target` (the sizes of `CLong`, `CWChar` and `CChar`),
   `write` of the Windows C runtime (32-bit lengths) for panic messages and `std`, `runtime/process.c` (which is POSIX), linking with the bundled `lld` and MinGW
   sysroot (which also cross-compiles from Linux), and the Unix-only exit status in the tests.

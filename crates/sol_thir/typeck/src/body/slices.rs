@@ -36,6 +36,12 @@ where
         self.is_unsized_array(inner).then_some(mutable)
     }
 
+    /// The variable that the node `value` was typed with.
+    fn variable_of(&self, value: thir::ExpressionId) -> Option<Variable> {
+        let mut typed = self.expression_types.iter().rev();
+        typed.find(|(it, _)| *it == value).map(|&(_, it)| it)
+    }
+
     /// The slice that `value` is or refers to, with the references around it taken off.
     pub(super) fn as_slice(
         &mut self,
@@ -43,6 +49,15 @@ where
         mut variable: Variable,
     ) -> Option<(Typed, Mutable)> {
         loop {
+            // a written `*s` of a slice is what `s` refers to
+            if self.is_unsized_array(variable)
+                && let ExpressionKind::Dereference(operand) = self.body.expression(value).kind
+                && let Some(reference) = self.variable_of(operand)
+                && self.slice_mutability(reference).is_some()
+            {
+                (value, variable) = (operand, reference);
+                continue;
+            }
             if let Some(mutable) = self.slice_mutability(variable) {
                 return Some(((value, variable), mutable));
             }

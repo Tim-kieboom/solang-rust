@@ -111,6 +111,11 @@ pub main(sys System) {
         Ok(output) => print(f"echo exited {output.status}: {output.stdout}"),
         Err(error) => println(f"echo: {error}"),
     }
+
+    // `*` of a slice is what it refers to
+    numbers := [dyn]int.[7, 8, 9]
+    view := &numbers[..]
+    println(f"first behind a *: {(*view)[0]}, the rest: {(*view)[1..].len()}")
     println(sys.fs.readToStr("/mnt/windows_fdisk/Code/rust/solang/docs/sam.txt").Err{f"could not read file"})
     
     mut basket := Basket(items: [dyn]str.["apple".copy])

@@ -4,6 +4,11 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### A dereference of a slice
+- 2027-01-01 `(*s)[i]`, `(*s)[a..b]` and `(**r)[i]` are what `s` refers to (`NotYetSupported` before). This was what
+  TODO.md listed as left of slice 5; no other program was found that reaches the backend's refusals of a dereference of
+  a slice and of a reference to one, which stay as guards. This commit.
+
 ### The seed of `Map` and `Set`
 - 2027-01-01 `SOL_HASH_SEED` fixes the hashes of `Map` and `Set`; without it each run draws a seed. A `Hasher` that
   the program makes is not seeded. Both in the interpreter and the LLVM backend. This commit.

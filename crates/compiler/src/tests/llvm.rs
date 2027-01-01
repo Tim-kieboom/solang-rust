@@ -1144,3 +1144,26 @@ fn an_object_file_that_cannot_be_written_is_named() {
         .to_string();
     assert!(error.contains("missing/program.o"), "{error}");
 }
+
+#[test]
+fn a_slice_is_indexed_behind_a_written_dereference() {
+    both_end(
+        "set(s &mut [..]int) { (*s)[0] = 9 }\nfirst(s &[..]int) int => (*s)[0]\npub main() {\n    mut xs := [dyn]int.()\n    xs.push(4)\n    xs.push(5)\n    xs.push(6)\n    set(&mut xs[..])\n    println(first(&xs[..]))\n    s := &xs[..]\n    r := &s\n    println((**r)[1])\n    println((**r).len())\n    t := &(*s)[1..]\n    println(t[0])\n    println(t.len())\n}",
+        "9\n5\n3\n5\n2\n",
+        "",
+        0,
+    );
+}
+
+#[test]
+fn a_shared_slice_is_not_changed_behind_a_written_dereference() {
+    let faults = |body: &str| {
+        let source = format!("set(s &[..]int) {{ {body} }}\npub main() {{}}");
+        let (compiler, _) = super::printing::compiled(&source);
+        let faults = compiler.faults().iter();
+        faults.map(ToString::to_string).collect::<Vec<_>>()
+    };
+
+    assert!(!faults("s[0] = 9").is_empty());
+    assert_eq!(faults("(*s)[0] = 9"), faults("s[0] = 9"));
+}
