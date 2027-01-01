@@ -580,6 +580,38 @@ where
 
     /// Whether `r#type` implements `r#trait`: a bound says so, or an impl.
     pub(crate) fn satisfies(&mut self, r#type: TypeId, r#trait: DefId) -> bool {
+        if let Some(&known) = self.satisfied.get(&(r#type, r#trait)) {
+            return known;
+        }
+        // an answer found while a type is taken to have a trait holds only under that: it is not kept
+        let outermost = self.assumed.is_empty();
+        let answer = self.satisfies_anew(r#type, r#trait);
+        if outermost && self.is_settled(r#type) {
+            self.satisfied.insert((r#type, r#trait), answer);
+        }
+        answer
+    }
+
+    /// Whether the answers about `r#type` are the same wherever they are asked: it names no type parameter,
+    /// whose bounds are those of the body that asks, and no closure, which is made while a body is typed.
+    pub(crate) fn is_settled(&self, r#type: TypeId) -> bool {
+        match self.thir.types().get(r#type) {
+            Type::Parameter { .. } | Type::Associated { .. } | Type::Counted { .. } => false,
+            Type::Named { def, arguments } => {
+                self.item_of(*def).is_some()
+                    && !matches!(self.thir.item(*def), Some(thir::Item::Closure(_)))
+                    && arguments.iter().all(|&it| self.is_settled(it))
+            }
+            Type::Reference { inner, .. } | Type::Pointer(inner) => self.is_settled(*inner),
+            Type::Array { element, .. } => self.is_settled(*element),
+            Type::Tuple(parts) => parts.iter().all(|&it| self.is_settled(it)),
+            Type::Dyn { associated, .. } => associated.iter().all(|&(_, it)| self.is_settled(it)),
+            Type::Primitive(_) | Type::Length(_) | Type::Limited { .. } | Type::Error => true,
+        }
+    }
+
+    /// [`Checker::satisfies`], without the answers kept.
+    fn satisfies_anew(&mut self, r#type: TypeId, r#trait: DefId) -> bool {
         if r#type == TypeId::ERROR {
             return true;
         }

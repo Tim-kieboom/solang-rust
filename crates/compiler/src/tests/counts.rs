@@ -66,6 +66,27 @@ fn traits(n: usize) -> String {
     program(&items, &body)
 }
 
+/// One value of wrappers nested `n` deep, given to a template.
+fn deep_type(n: usize) -> String {
+    let items = "struct Wrap<T>(value T)\nsame<T>(x T) T => x\n";
+    let value = (0..n).fold("1".to_owned(), |inner, _| format!("Wrap(value: {inner})"));
+    program(items, &format!("    w := same({value})\n"))
+}
+
+/// A chain of `n` structs, each holding the one before and a `[dyn]int`, the first with `Drop`, a local of each
+/// in `main` (N4).
+fn drops(n: usize) -> String {
+    let mut items =
+        String::from("struct D0(v [dyn]int)\nD0::impl Drop drop(&mut this) { this.v.push(0) }\n");
+    let mut body = String::from("    d0 := D0(v: [dyn]int.())\n");
+    for i in 1..n {
+        let before = i - 1;
+        writeln!(items, "struct D{i}(inner D{before}, v [dyn]int)").unwrap();
+        writeln!(body, "    d{i} := D{i}(inner: d{before}, v: [dyn]int.())").unwrap();
+    }
+    program(&items, &body)
+}
+
 /// `n` small functions, each called once from `main`, whose temporaries are in use only around their call.
 fn calls(n: usize) -> String {
     let mut items = String::new();
@@ -174,6 +195,18 @@ fn a_trait_query_visits_only_the_impls_that_could_answer_it() {
     // Y6: a query about one trait, or one method name, looks at the impls of that trait, not at every impl of
     // every crate, so that impls of other traits cost it nothing
     grows_at_most(traits, 50, |counts| counts.impls_visited, 5);
+}
+
+#[test]
+fn what_needs_a_drop_is_worked_out_once_for_each_type() {
+    // N4: whether a struct needs a drop asks it of each field, and what is asked of a field was asked of it
+    // before, so a chain of structs is linear once the answers are kept
+    grows_at_most(drops, 8, |counts| counts.impls_visited, 5);
+}
+
+#[test]
+fn what_a_nested_type_has_is_worked_out_once_for_each_type() {
+    grows_at_most(deep_type, 8, |counts| counts.impls_visited, 5);
 }
 
 #[test]

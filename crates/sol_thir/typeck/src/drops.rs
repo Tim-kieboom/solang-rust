@@ -22,15 +22,44 @@ where
     /// Whether dropping a value of `r#type` may run something: it has `Drop`, holds what does, or is a type
     /// parameter that may stand for one.
     pub(crate) fn needs_drop(&mut self, r#type: TypeId) -> bool {
-        self.needs_drop_in(r#type, &mut HashSet::new())
+        self.needs_drop_in(r#type, &mut HashSet::new(), &mut false)
     }
 
-    fn needs_drop_in(&mut self, r#type: TypeId, seen: &mut HashSet<TypeId>) -> bool {
+    /// Whether `r#type` needs a drop, where `seen` were looked at on the way here; `cut` is set where a type is
+    /// met again. An answer is kept where it does not depend on that: `true`, or one that cut nothing short.
+    fn needs_drop_in(
+        &mut self,
+        r#type: TypeId,
+        seen: &mut HashSet<TypeId>,
+        cut: &mut bool,
+    ) -> bool {
+        if let Some(&known) = self.drop_needed.get(&r#type) {
+            return known;
+        }
+        let before = std::mem::replace(cut, false);
+        let answer = self.needs_drop_anew(r#type, seen, cut);
+        if (answer || !*cut) && self.is_settled(r#type) {
+            self.drop_needed.insert(r#type, answer);
+        }
+        *cut |= before;
+        answer
+    }
+
+    fn needs_drop_anew(
+        &mut self,
+        r#type: TypeId,
+        seen: &mut HashSet<TypeId>,
+        cut: &mut bool,
+    ) -> bool {
         let Some(auto_copy) = self.language.auto_copy else {
             return false;
         };
         // a type that is met again holds nothing that was not looked at already
-        if !seen.insert(r#type) || self.satisfies(r#type, auto_copy) {
+        if !seen.insert(r#type) {
+            *cut = true;
+            return false;
+        }
+        if self.satisfies(r#type, auto_copy) {
             return false;
         }
         if matches!(self.thir.types().get(r#type), Type::Named { .. }) && self.has_drop(r#type) {
@@ -56,6 +85,8 @@ where
             Type::Named { .. } => self.parts(r#type),
             _ => Vec::new(),
         };
-        parts.into_iter().any(|part| self.needs_drop_in(part, seen))
+        parts
+            .into_iter()
+            .any(|part| self.needs_drop_in(part, seen, cut))
     }
 }

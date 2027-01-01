@@ -260,6 +260,10 @@ where
     impl_index: OnceCell<traits::ImplIndex<'a>>,
     /// the type each impl is for, as [`Checker::implemented_type`] worked it out
     implemented: HashMap<DefId, TypeId>,
+    /// what [`Checker::satisfies`] answered for a settled type, outside any assumption (N4)
+    satisfied: HashMap<(TypeId, DefId), bool>,
+    /// what [`Checker::needs_drop`] answered for a settled type (N4)
+    drop_needed: HashMap<TypeId, bool>,
 }
 
 impl<'a, F> Checker<'a, F>
@@ -302,6 +306,8 @@ where
             impls_visited: Cell::new(0),
             impl_index: OnceCell::new(),
             implemented: HashMap::new(),
+            satisfied: HashMap::new(),
+            drop_needed: HashMap::new(),
         }
     }
 

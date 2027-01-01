@@ -4,6 +4,15 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### Compile time: `satisfies` and `needs_drop` keep their answers (N4)
+- 2027-01-01 Whether a type has a trait, and whether it needs a drop, was worked out again at each question, and
+  a struct asks both of each of its fields, so a chain of structs or a deeply nested generic type was quadratic. The
+  checker now keeps the answers for a type that is settled: one that names no type parameter, associated type or
+  closure (`Checker::is_settled`). `satisfies` keeps only what it found outside any assumption of `all_have`, and
+  `needs_drop` keeps `true`, and `false` where the walk met no type again. Two tests hold the impls visited linear
+  for a chain of drops and for one deeply nested value. Against the first bench run, type check at 4n: many drops
+  -100%, deep generic nesting -99%. This commit.
+
 ### Compile time: trait queries look only at the impls that could answer them (Y6)
 - 2027-01-01 Every trait query of typeck collected every impl of every crate, sorted them, and lowered the type of
   each again. The impls are now gathered once per checker, from the HIR alone (`ImplIndex` in
