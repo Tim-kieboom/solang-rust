@@ -1,6 +1,6 @@
 // The ranges of the integers are iterators.
 
-Range<u8>::impl Iterator {
+Range<u8>::impl const Iterator {
     type Item := u8
     next(&mut this) ?u8 {
         if this.start >= this.end { return .None }
@@ -10,7 +10,7 @@ Range<u8>::impl Iterator {
     }
 }
 
-RangeInclusive<u8>::impl Iterator {
+RangeInclusive<u8>::impl const Iterator {
     type Item := u8
     next(&mut this) ?u8 {
         if this.done || this.start > this.end { return .None }
@@ -20,7 +20,7 @@ RangeInclusive<u8>::impl Iterator {
     }
 }
 
-Range<u16>::impl Iterator {
+Range<u16>::impl const Iterator {
     type Item := u16
     next(&mut this) ?u16 {
         if this.start >= this.end { return .None }
@@ -30,7 +30,7 @@ Range<u16>::impl Iterator {
     }
 }
 
-RangeInclusive<u16>::impl Iterator {
+RangeInclusive<u16>::impl const Iterator {
     type Item := u16
     next(&mut this) ?u16 {
         if this.done || this.start > this.end { return .None }
@@ -40,7 +40,7 @@ RangeInclusive<u16>::impl Iterator {
     }
 }
 
-Range<u32>::impl Iterator {
+Range<u32>::impl const Iterator {
     type Item := u32
     next(&mut this) ?u32 {
         if this.start >= this.end { return .None }
@@ -50,7 +50,7 @@ Range<u32>::impl Iterator {
     }
 }
 
-RangeInclusive<u32>::impl Iterator {
+RangeInclusive<u32>::impl const Iterator {
     type Item := u32
     next(&mut this) ?u32 {
         if this.done || this.start > this.end { return .None }
@@ -60,7 +60,7 @@ RangeInclusive<u32>::impl Iterator {
     }
 }
 
-Range<u64>::impl Iterator {
+Range<u64>::impl const Iterator {
     type Item := u64
     next(&mut this) ?u64 {
         if this.start >= this.end { return .None }
@@ -70,7 +70,7 @@ Range<u64>::impl Iterator {
     }
 }
 
-RangeInclusive<u64>::impl Iterator {
+RangeInclusive<u64>::impl const Iterator {
     type Item := u64
     next(&mut this) ?u64 {
         if this.done || this.start > this.end { return .None }
@@ -80,7 +80,7 @@ RangeInclusive<u64>::impl Iterator {
     }
 }
 
-Range<u128>::impl Iterator {
+Range<u128>::impl const Iterator {
     type Item := u128
     next(&mut this) ?u128 {
         if this.start >= this.end { return .None }
@@ -90,7 +90,7 @@ Range<u128>::impl Iterator {
     }
 }
 
-RangeInclusive<u128>::impl Iterator {
+RangeInclusive<u128>::impl const Iterator {
     type Item := u128
     next(&mut this) ?u128 {
         if this.done || this.start > this.end { return .None }
@@ -100,7 +100,7 @@ RangeInclusive<u128>::impl Iterator {
     }
 }
 
-Range<uint>::impl Iterator {
+Range<uint>::impl const Iterator {
     type Item := uint
     next(&mut this) ?uint {
         if this.start >= this.end { return .None }
@@ -110,7 +110,7 @@ Range<uint>::impl Iterator {
     }
 }
 
-RangeInclusive<uint>::impl Iterator {
+RangeInclusive<uint>::impl const Iterator {
     type Item := uint
     next(&mut this) ?uint {
         if this.done || this.start > this.end { return .None }
@@ -120,7 +120,7 @@ RangeInclusive<uint>::impl Iterator {
     }
 }
 
-Range<i8>::impl Iterator {
+Range<i8>::impl const Iterator {
     type Item := i8
     next(&mut this) ?i8 {
         if this.start >= this.end { return .None }
@@ -130,7 +130,7 @@ Range<i8>::impl Iterator {
     }
 }
 
-RangeInclusive<i8>::impl Iterator {
+RangeInclusive<i8>::impl const Iterator {
     type Item := i8
     next(&mut this) ?i8 {
         if this.done || this.start > this.end { return .None }
@@ -140,7 +140,7 @@ RangeInclusive<i8>::impl Iterator {
     }
 }
 
-Range<i16>::impl Iterator {
+Range<i16>::impl const Iterator {
     type Item := i16
     next(&mut this) ?i16 {
         if this.start >= this.end { return .None }
@@ -150,7 +150,7 @@ Range<i16>::impl Iterator {
     }
 }
 
-RangeInclusive<i16>::impl Iterator {
+RangeInclusive<i16>::impl const Iterator {
     type Item := i16
     next(&mut this) ?i16 {
         if this.done || this.start > this.end { return .None }
@@ -160,7 +160,7 @@ RangeInclusive<i16>::impl Iterator {
     }
 }
 
-Range<i32>::impl Iterator {
+Range<i32>::impl const Iterator {
     type Item := i32
     next(&mut this) ?i32 {
         if this.start >= this.end { return .None }
@@ -170,7 +170,7 @@ Range<i32>::impl Iterator {
     }
 }
 
-RangeInclusive<i32>::impl Iterator {
+RangeInclusive<i32>::impl const Iterator {
     type Item := i32
     next(&mut this) ?i32 {
         if this.done || this.start > this.end { return .None }
@@ -180,7 +180,7 @@ RangeInclusive<i32>::impl Iterator {
     }
 }
 
-Range<i64>::impl Iterator {
+Range<i64>::impl const Iterator {
     type Item := i64
     next(&mut this) ?i64 {
         if this.start >= this.end { return .None }
@@ -190,7 +190,7 @@ Range<i64>::impl Iterator {
     }
 }
 
-RangeInclusive<i64>::impl Iterator {
+RangeInclusive<i64>::impl const Iterator {
     type Item := i64
     next(&mut this) ?i64 {
         if this.done || this.start > this.end { return .None }
@@ -200,7 +200,7 @@ RangeInclusive<i64>::impl Iterator {
     }
 }
 
-Range<i128>::impl Iterator {
+Range<i128>::impl const Iterator {
     type Item := i128
     next(&mut this) ?i128 {
         if this.start >= this.end { return .None }
@@ -210,7 +210,7 @@ Range<i128>::impl Iterator {
     }
 }
 
-RangeInclusive<i128>::impl Iterator {
+RangeInclusive<i128>::impl const Iterator {
     type Item := i128
     next(&mut this) ?i128 {
         if this.done || this.start > this.end { return .None }
@@ -220,7 +220,7 @@ RangeInclusive<i128>::impl Iterator {
     }
 }
 
-Range<int>::impl Iterator {
+Range<int>::impl const Iterator {
     type Item := int
     next(&mut this) ?int {
         if this.start >= this.end { return .None }
@@ -230,7 +230,7 @@ Range<int>::impl Iterator {
     }
 }
 
-RangeInclusive<int>::impl Iterator {
+RangeInclusive<int>::impl const Iterator {
     type Item := int
     next(&mut this) ?int {
         if this.done || this.start > this.end { return .None }

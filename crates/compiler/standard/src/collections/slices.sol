@@ -161,7 +161,7 @@ partsOf<T>(slice [&]T) SliceParts<T> => unsafe { Ptr.from(&slice).cast<SlicePart
 
 /// `s[i]` where the element is read.
 #[lang(sliceIndex)]
-pub(crate) sliceIndex<T>(slice [&]T, index uint) &T {
+pub(crate) const sliceIndex<T>(slice [&]T, index uint) &T {
     if index >= slice.len() {
         panic("index out of range")
     }
@@ -171,7 +171,7 @@ pub(crate) sliceIndex<T>(slice [&]T, index uint) &T {
 
 /// `s[i]` where the element is changed.
 #[lang(sliceIndexMut)]
-pub(crate) sliceIndexMut<T>(slice [&mut]T, index uint) &mut T {
+pub(crate) const sliceIndexMut<T>(slice [&mut]T, index uint) &mut T {
     if index >= slice.len() {
         panic("index out of range")
     }
@@ -194,7 +194,7 @@ rangeEnd(length uint, start uint, end uint, toEnd bool, inclusive bool) uint {
 
 /// `&s[a..b]` where the part is read.
 #[lang(sliceRange)]
-pub(crate) sliceRange<T>(slice [&]T, start uint, end uint, toEnd bool, inclusive bool) [&]T {
+pub(crate) const sliceRange<T>(slice [&]T, start uint, end uint, toEnd bool, inclusive bool) [&]T {
     past := rangeEnd(slice.len(), start, end, toEnd, inclusive)
     data := partsOf(slice).data
     sliceOf(slice, unsafe { data.add(start) }, past - start)
@@ -202,7 +202,7 @@ pub(crate) sliceRange<T>(slice [&]T, start uint, end uint, toEnd bool, inclusive
 
 /// `&mut s[a..b]` where the part is changed.
 #[lang(sliceRangeMut)]
-pub(crate) sliceRangeMut<T>(slice [&mut]T, start uint, end uint, toEnd bool, inclusive bool) [&mut]T {
+pub(crate) const sliceRangeMut<T>(slice [&mut]T, start uint, end uint, toEnd bool, inclusive bool) [&mut]T {
     past := rangeEnd(slice.len(), start, end, toEnd, inclusive)
     data := partsOf(&*slice).data
     first := unsafe { data.add(start) }
@@ -254,7 +254,7 @@ pub(crate) dropSlice<T>(slice [&mut]T) {
 /// The elements of a slice, from the front.
 pub struct SliceItems<T>&(items [&]T, at uint)
 
-SliceItems<T>::impl Iterator {
+SliceItems<T>::impl const Iterator {
     type Item := &'This T
 
     next(&mut this) ?&'This T {
@@ -270,7 +270,7 @@ SliceItems<T>::impl Iterator {
 /// The elements of a `[&mut]T`, each given out once. `borrowed` is the slice, which keeps it borrowed.
 pub struct SliceItemsMut<T>&(borrowed [&]T, data PtrMut<T>, at uint, length uint)
 
-SliceItemsMut<T>::impl Iterator {
+SliceItemsMut<T>::impl const Iterator {
     type Item := &'This mut T
 
     next(&mut this) ?&'This mut T {
@@ -285,11 +285,11 @@ SliceItemsMut<T>::impl Iterator {
 
 /// What `for x in s` loops over.
 #[lang(sliceIter)]
-pub(crate) sliceIter<T>(slice [&]T) SliceItems<T>& => SliceItems(items: slice, at: 0)
+pub(crate) const sliceIter<T>(slice [&]T) SliceItems<T>& => SliceItems(items: slice, at: 0)
 
 /// What `for x in s` loops over for a `[&mut]T`.
 #[lang(sliceIterMut)]
-pub(crate) sliceIterMut<T>(slice [&mut]T) SliceItemsMut<T>& {
+pub(crate) const sliceIterMut<T>(slice [&mut]T) SliceItemsMut<T>& {
     parts := partsOf(&*slice)
     SliceItemsMut(borrowed: &*slice, data: parts.data, at: 0, length: parts.length)
 }

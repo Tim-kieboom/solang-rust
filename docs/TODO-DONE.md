@@ -4,6 +4,11 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### `for` loops in `const` code
+- 2027-01-01 The iterators that a `for` loop makes of a range, a slice and an array, by reference, and the indexing and
+  slicing of a slice are `const` in `std`, so a `const` function may do these. A loop over an iterator of one's own that is not `const` is still rejected.
+  This commit.
+
 ### Integers: overflow methods and `toLeBytes`
 - 2027-01-01 `std.num` has `Overflowing<T>` and the traits `OverflowingAdd`, `OverflowingSub` and `OverflowingMul`, in the
   prelude, for every integer but `u128` and `i128`: `checked`, `wrapping` and `saturating` are their default methods until

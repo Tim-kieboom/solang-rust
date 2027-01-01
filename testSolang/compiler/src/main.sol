@@ -28,6 +28,20 @@ keepsANote(fs Fs) {
     assertEq(fs.readToString("note.txt").Err{panic}, "kept")
 }
 
+// `const` code loops over ranges and over the items of a slice or an array
+const total(numbers [&]int) int {
+    mut all := 0
+    for i in 0..numbers.len() {
+        all += numbers[i]
+    }
+    for n in numbers {
+        all += *n
+    }
+    all
+}
+
+const TWICE_TOTAL := total(&[1, 2, 3])
+
 // `main` is handed the `System`, whose `fs` reaches the real files
 pub main(sys System) {
     mut seen := Map<(int, str), uint>.()
@@ -142,6 +156,8 @@ pub main(sys System) {
     most := u8.MAX
     hundred := 100u8
     println(f"{most.checkedAdd(1) is None} {most.wrappingAdd(3)} {hundred.saturatingSub(200)} {u32.(258).toLeBytes():?}")
+
+    println(f"twice the total is {TWICE_TOTAL}")
 
     // `?` puts the error through the cast that `#[from]` makes
     match converted() {

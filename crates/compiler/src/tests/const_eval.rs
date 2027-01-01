@@ -106,3 +106,27 @@ fn a_panic_is_said_where_the_constant_is_used() {
         .collect();
     assert_eq!(lines, [3]);
 }
+
+#[test]
+fn a_const_function_loops_over_a_range_and_over_items() {
+    prints(
+        "const counted(end int) int {\n    mut all := 0\n    for i in 0..end {\n        all += i\n    }\n    for i in 0..=end {\n        all += i\n    }\n    all\n}\nconst added(numbers [&]int) int {\n    mut all := 0\n    for n in numbers {\n        all += *n\n    }\n    all\n}\nconst raised(mut numbers [3]int) int {\n    for n in &mut numbers {\n        *n += 1\n    }\n    mut all := 0\n    for n in &numbers {\n        all += *n\n    }\n    all\n}\nconst COUNTED := counted(4)\nconst ADDED := added(&[1, 2, 3])\nconst RAISED := raised([1, 2, 3])\npub main() {\n    println(COUNTED)\n    println(ADDED)\n    println(RAISED)\n    println(added(&[4, 5]))\n}",
+        "16\n6\n9\n9\n",
+    );
+}
+
+#[test]
+fn a_loop_over_an_iterator_that_is_not_const_is_not_const_code() {
+    gives(
+        "struct Once(left bool)\nOnce::impl Iterator {\n    type Item := int\n    next(&mut this) ?int => None\n}\nconst ran() int {\n    mut all := 0\n    for n in Once(left: true) {\n        all += n\n    }\n    all\n}\npub main() {}",
+        &["NotYetSupported"],
+    );
+}
+
+#[test]
+fn a_const_function_indexes_and_slices_a_slice() {
+    prints(
+        "const ends(numbers [&]int) int {\n    rest := &numbers[1..]\n    numbers[0] * 10 + rest[rest.len() - 1]\n}\nconst doubled(mut numbers [3]int) int {\n    slice := &mut numbers[0..2]\n    slice[1] *= 2\n    numbers[1]\n}\nconst ENDS := ends(&[1, 2, 3])\nconst DOUBLED := doubled([4, 5, 6])\npub main() {\n    println(ENDS)\n    println(DOUBLED)\n}",
+        "13\n10\n",
+    );
+}

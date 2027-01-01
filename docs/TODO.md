@@ -343,6 +343,9 @@ neither is `it` in its `else`.
   `.copy` is built, `ArrayItemsMut` of `std.collections` must not be `Clone`: two of them would give the same `&mut` out.
 - [ ] **`for .. in` over a range is built:** rewrite the counter loops of `std` (`mut index := 0`, `for index < length`, `index += 1`; in
   `cmp/impls.sol`, `io.sol`, `str.sol`), because agents copy them. Then decide whether such a loop gets a warning.
+- [ ] **`const` code calls `const` functions only** (GRAMMAR 5.29): another call is `NotYetSupported` and should be
+  `NotConst`. Left of `for` in `const` code: two names (`for i, x in`), and a loop over a `[dyn]T` by value, a `Map` or
+  `str.chars()`.
 - [ ] A method called straight on a constant of a type, `u8.MAX.wrappingAdd(1)`, is `NotYetSupported` ("this call"): the
   constant goes in a local first.
 - [ ] A second `m` on `Data` written as `A::m` with `type A := Data` is found by typeck only: collect or resolve attaches it to `Data` (O148).
@@ -666,6 +669,9 @@ round was decided on 2026-12-30 as O181.
   example of GRAMMAR 11 would be `args().skip(1)`.
 
 ## The samples (`testSolang`, for their owner)
+
+- `tally/src/hash/hash.sol`: `const fingerprint` calls `Entry.lines`, which `ledger.sol` declares `pub lines` and not
+  `pub const lines`. By GRAMMAR 5.29 that is `NotConst`.
 
 Sample files are not edited here.
 
