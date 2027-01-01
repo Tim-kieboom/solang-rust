@@ -4,6 +4,13 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### `TODO.md` checked against the compiler
+- 2027-01-01 The entries of slices 1 to 4 and of the closures were cut down to what is still missing. Found built and no
+  longer listed: blanket impls, generic traits, supertraits and associated types, `UntypedEmptyArray`, `toString`,
+  f-strings and `StringBuilder`, `Display` and `Debug` of `char`, the floats and `str`, float to integer casts, a struct
+  with a `const N` parameter, patterns as closure parameters, names bound in an or-pattern, an enum as a `const`, and
+  O176 (a line that starts with `<`). This commit.
+
 ### The samples' tests run as executables too
 - 2027-01-01 With the `llvm` feature, a test of the compiler builds every `#[test]` of the calc sample and `tally` into
   an executable, unoptimized and optimized, and runs it: all 50 pass. An `Fs` reaches real files there, in a folder
