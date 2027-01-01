@@ -3,15 +3,15 @@
 //! it holds nothing on every way. A local that was not written yet is empty and gone, but not moved: a name
 //! that `is` binds is read only where it was written, which the walk does not follow.
 
-use std::collections::HashSet;
 use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
+use std::collections::{HashMap, HashSet};
 use std::ops::Bound;
 use std::rc::Rc;
 
 use faults::{Faultable, Fix};
 use mir::{
-    BlockId, Body, Callee, LocalId, Operand, Owner, Place, Projection, Rvalue, StatementKind, Step,
-    TerminatorKind, Unwind,
+    BasicBlock, BlockId, Body, Callee, LocalId, Operand, Owner, Place, Projection, Rvalue,
+    StatementKind, Step, TerminatorKind, Unwind,
 };
 use thir::TypeId;
 use utils::{
@@ -197,6 +197,15 @@ impl State {
         Some((Path::new(used.local, steps.clone()), *span))
     }
 
+    /// Leaves out each local that holds nothing on any way here and that `unused` says nothing names from here on:
+    /// that it was moved tells only a read or a write of it, and none comes (what a drop or the end of its
+    /// storage does with it is the same), so it is as one that was never written.
+    fn forget(&mut self, unused: impl Fn(LocalId) -> bool) {
+        let whole = |parts: &BTreeSet<Vec<Step>>| parts.len() == 1 && parts.contains(&Vec::new());
+        self.locals
+            .retain(|&local, parts| !(whole(&parts.empty) && whole(&parts.gone) && unused(local)));
+    }
+
     /// The parts of `local`, to change: copied first where another state has them too.
     fn parts(&mut self, local: LocalId) -> &mut Parts {
         let parts = self.locals.entry(local);
@@ -354,6 +363,7 @@ pub(crate) fn starts(body: &Body) -> Starts {
     // the block that comes first in reverse postorder goes next: each block after all that lead to it, except
     // along a loop, so that a block is walked again only for a loop
     let rank = ranks(body);
+    let mentions = Mentions::of(body, &rank);
     let mut waiting = BTreeMap::from([(rank[entry.index()], entry)]);
     let mut walk = Walk {
         body,
@@ -375,6 +385,7 @@ pub(crate) fn starts(body: &Body) -> Starts {
             .chain(unwind)
         {
             walk.state = state;
+            walk.state.forget(|local| !mentions.named_from(local, next));
             match starts.entry(next.index()) {
                 Entry::Vacant(free) => {
                     free.insert((next, walk.state.clone()));
@@ -391,6 +402,115 @@ pub(crate) fn starts(body: &Body) -> Starts {
     Starts {
         states: starts,
         counts,
+    }
+}
+
+/// Where a body names its locals, to tell where one can no longer be named.
+struct Mentions {
+    /// by local: the last place in reverse postorder of a block that names it
+    last: HashMap<LocalId, usize>,
+    /// by block: the first place in reverse postorder of a block that can be reached from it, itself included
+    lowest: Vec<usize>,
+}
+
+impl Mentions {
+    fn of(body: &Body, rank: &[usize]) -> Self {
+        let mut last: HashMap<LocalId, usize> = HashMap::new();
+        for (id, block) in body.blocks() {
+            let at = rank[id.index()];
+            if at == usize::MAX {
+                continue;
+            }
+            let mut name = |local: LocalId| {
+                let it = last.entry(local).or_insert(at);
+                *it = (*it).max(at);
+            };
+            named(block, &mut name);
+        }
+        let mut order = body.reverse_postorder();
+        order.reverse();
+        let mut lowest = rank.to_vec();
+        // a loop goes back to a block of a lower place, which the blocks in it can reach again
+        loop {
+            let mut changed = false;
+            for &block in &order {
+                let low = body
+                    .successors(block)
+                    .iter()
+                    .map(|next| lowest[next.index()])
+                    .fold(lowest[block.index()], usize::min);
+                if low < lowest[block.index()] {
+                    lowest[block.index()] = low;
+                    changed = true;
+                }
+            }
+            if !changed {
+                return Self { last, lowest };
+            }
+        }
+    }
+
+    /// Whether a block that names `local` can be reached from `block`, itself included.
+    fn named_from(&self, local: LocalId, block: BlockId) -> bool {
+        self.last
+            .get(&local)
+            .is_some_and(|&last| last >= self.lowest[block.index()])
+    }
+}
+
+/// Each local that `block` names: where its value, or a part of it, is read, written, moved or borrowed. Storage
+/// and drops are left out: what they do to a local that holds nothing is the same whether it was moved or not.
+fn named(block: &BasicBlock, name: &mut impl FnMut(LocalId)) {
+    let operand = |operand: &Operand, name: &mut dyn FnMut(LocalId)| {
+        if let Operand::Copy(place) | Operand::Move(place) = operand {
+            name(place.local);
+        }
+    };
+    for statement in &block.statements {
+        match &statement.kind {
+            StatementKind::Assign { place, value } => {
+                name(place.local);
+                match value {
+                    Rvalue::Use(it)
+                    | Rvalue::Unary { operand: it, .. }
+                    | Rvalue::NegationOverflows(it)
+                    | Rvalue::Length(it)
+                    | Rvalue::Cast { operand: it, .. }
+                    | Rvalue::Unsize { operand: it, .. }
+                    | Rvalue::ArraySlice { operand: it, .. } => operand(it, name),
+                    Rvalue::Anchored {
+                        value: left,
+                        anchor: right,
+                    }
+                    | Rvalue::Binary { left, right, .. }
+                    | Rvalue::Overflows { left, right, .. } => {
+                        operand(left, name);
+                        operand(right, name);
+                    }
+                    Rvalue::Aggregate { fields, .. }
+                    | Rvalue::Variant { fields, .. }
+                    | Rvalue::Array(fields)
+                    | Rvalue::Tuple(fields) => fields.iter().for_each(|it| operand(it, name)),
+                    Rvalue::Reference { place, .. } | Rvalue::Tag(place) => name(place.local),
+                    Rvalue::SizeOf(_) => (),
+                }
+            }
+            StatementKind::Forget(it) => operand(it, name),
+            StatementKind::StorageLive(_) | StatementKind::StorageDead(_) => (),
+        }
+    }
+    match block.terminator.as_ref().map(|it| &it.kind) {
+        Some(TerminatorKind::Switch { value, .. }) => operand(value, name),
+        Some(TerminatorKind::Call {
+            arguments,
+            destination,
+            ..
+        }) => {
+            arguments.iter().for_each(|it| operand(it, name));
+            name(destination.local);
+        }
+        Some(TerminatorKind::Assert { condition, .. }) => operand(condition, name),
+        _ => (),
     }
 }
 

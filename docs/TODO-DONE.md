@@ -4,6 +4,16 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### Compile time: the move analysis forgets a moved local that nothing names again
+- 2027-01-01 A local that was moved stayed in the states of the move walk until its storage ended, so a body that
+  moves many values early, as a chain of structs each moved into the next, carried all of them into every later
+  block. Where a local holds nothing on every way and no block that can still be reached names it, the walk now
+  leaves it out: that it was moved tells only a later read or write, and what a drop or the end of its storage does
+  is the same for one that was never written. Where a block can still be reached is told by reverse postorder: the
+  last place of a block that names each local, and the first place that each block can reach (`Mentions` in
+  `borrowck/src/moves.rs`). A test holds what is carried linear for a chain of drops. Against the run before: the
+  borrow check of many drops at 4n 18.8 ms to 7.4 ms, its total 22.8 ms to 11.0 ms. This commit.
+
 ### Compile time: monomorphization works out the drop of each type once (N4)
 - 2027-01-01 Whether a type needs a drop asked it again of each part, with nothing kept, and `drop_method` looked at
   every impl of every crate each time it was asked, so the drops of a chain of structs were quadratic. The builder of

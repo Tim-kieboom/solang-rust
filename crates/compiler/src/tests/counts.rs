@@ -217,6 +217,13 @@ fn monomorphization_works_out_the_drop_of_each_type_once() {
 }
 
 #[test]
+fn the_move_analysis_forgets_a_moved_local_that_nothing_mentions_again() {
+    // each struct of the chain is moved into the next and never named again: what is carried is what may still
+    // be used
+    grows_at_most(drops, 8, |counts| counts.moves_carried, 5);
+}
+
+#[test]
 fn the_move_analysis_walks_each_block_about_once() {
     // its blocks are walked in an order where those before a block come first: only a loop walks one again
     grows_at_most(drops, 8, |counts| counts.moves_walked, 5);
