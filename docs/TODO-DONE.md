@@ -4,6 +4,11 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### `Hash`, and `Map` as a hash map
+- 2027-01-01 `Hash` has `hash(&this, hasher &mut Hasher)`: written in `std` for the primitives, `str` and `[dyn]T`, and
+  generated for structs, enums, tuples and `distinct` types. `Map` finds its keys by their hash (`K: Hash + Eq`), and two
+  maps with the same entries are equal in any order. This commit.
+
 ### Build time: the runtime in C is compiled once, and the tester optimizes each module once
 - 2027-01-01 Every link handed `cc` the source of the runtime in C (`files.c`), so each executable compiled it
   again (38 of the 56 ms of a link). `build.rs` of `compiler` now compiles it once with the `llvm` feature, with `cc`

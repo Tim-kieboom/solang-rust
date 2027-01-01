@@ -12,6 +12,10 @@ int::{
         #[inline] partialCmp(&this, other &int) ?Ordering =>
             if *this < *other { .Some(.Less) } else if *this == *other { .Some(.Equal) } else if *this > *other { .Some(.Greater) } else { .None }
     }
+
+    impl Hash {
+        hash(&this, hasher &mut Hasher) => hasher.write(u64.lossy(*this))
+    }
 }
 
 i8::{
@@ -22,6 +26,10 @@ i8::{
     impl PartialOrd {
         #[inline] partialCmp(&this, other &i8) ?Ordering =>
             if *this < *other { .Some(.Less) } else if *this == *other { .Some(.Equal) } else if *this > *other { .Some(.Greater) } else { .None }
+    }
+
+    impl Hash {
+        hash(&this, hasher &mut Hasher) => hasher.write(u64.lossy(*this))
     }
 }
 
@@ -34,6 +42,10 @@ i16::{
         #[inline] partialCmp(&this, other &i16) ?Ordering =>
             if *this < *other { .Some(.Less) } else if *this == *other { .Some(.Equal) } else if *this > *other { .Some(.Greater) } else { .None }
     }
+
+    impl Hash {
+        hash(&this, hasher &mut Hasher) => hasher.write(u64.lossy(*this))
+    }
 }
 
 i32::{
@@ -44,6 +56,10 @@ i32::{
     impl PartialOrd {
         #[inline] partialCmp(&this, other &i32) ?Ordering =>
             if *this < *other { .Some(.Less) } else if *this == *other { .Some(.Equal) } else if *this > *other { .Some(.Greater) } else { .None }
+    }
+
+    impl Hash {
+        hash(&this, hasher &mut Hasher) => hasher.write(u64.lossy(*this))
     }
 }
 
@@ -56,6 +72,10 @@ i64::{
         #[inline] partialCmp(&this, other &i64) ?Ordering =>
             if *this < *other { .Some(.Less) } else if *this == *other { .Some(.Equal) } else if *this > *other { .Some(.Greater) } else { .None }
     }
+
+    impl Hash {
+        hash(&this, hasher &mut Hasher) => hasher.write(u64.lossy(*this))
+    }
 }
 
 i128::{
@@ -66,6 +86,13 @@ i128::{
     impl PartialOrd {
         #[inline] partialCmp(&this, other &i128) ?Ordering =>
             if *this < *other { .Some(.Less) } else if *this == *other { .Some(.Equal) } else if *this > *other { .Some(.Greater) } else { .None }
+    }
+
+    impl Hash {
+        hash(&this, hasher &mut Hasher) {
+            hasher.write(u64.lossy(*this))
+            hasher.write(u64.lossy(*this >> 64))
+        }
     }
 }
 
@@ -78,6 +105,10 @@ uint::{
         #[inline] partialCmp(&this, other &uint) ?Ordering =>
             if *this < *other { .Some(.Less) } else if *this == *other { .Some(.Equal) } else if *this > *other { .Some(.Greater) } else { .None }
     }
+
+    impl Hash {
+        hash(&this, hasher &mut Hasher) => hasher.write(u64.lossy(*this))
+    }
 }
 
 u8::{
@@ -88,6 +119,10 @@ u8::{
     impl PartialOrd {
         #[inline] partialCmp(&this, other &u8) ?Ordering =>
             if *this < *other { .Some(.Less) } else if *this == *other { .Some(.Equal) } else if *this > *other { .Some(.Greater) } else { .None }
+    }
+
+    impl Hash {
+        hash(&this, hasher &mut Hasher) => hasher.write(u64.(*this))
     }
 }
 
@@ -100,6 +135,10 @@ u16::{
         #[inline] partialCmp(&this, other &u16) ?Ordering =>
             if *this < *other { .Some(.Less) } else if *this == *other { .Some(.Equal) } else if *this > *other { .Some(.Greater) } else { .None }
     }
+
+    impl Hash {
+        hash(&this, hasher &mut Hasher) => hasher.write(u64.(*this))
+    }
 }
 
 u32::{
@@ -110,6 +149,10 @@ u32::{
     impl PartialOrd {
         #[inline] partialCmp(&this, other &u32) ?Ordering =>
             if *this < *other { .Some(.Less) } else if *this == *other { .Some(.Equal) } else if *this > *other { .Some(.Greater) } else { .None }
+    }
+
+    impl Hash {
+        hash(&this, hasher &mut Hasher) => hasher.write(u64.(*this))
     }
 }
 
@@ -122,6 +165,10 @@ u64::{
         #[inline] partialCmp(&this, other &u64) ?Ordering =>
             if *this < *other { .Some(.Less) } else if *this == *other { .Some(.Equal) } else if *this > *other { .Some(.Greater) } else { .None }
     }
+
+    impl Hash {
+        hash(&this, hasher &mut Hasher) => hasher.write(*this)
+    }
 }
 
 u128::{
@@ -132,6 +179,13 @@ u128::{
     impl PartialOrd {
         #[inline] partialCmp(&this, other &u128) ?Ordering =>
             if *this < *other { .Some(.Less) } else if *this == *other { .Some(.Equal) } else if *this > *other { .Some(.Greater) } else { .None }
+    }
+
+    impl Hash {
+        hash(&this, hasher &mut Hasher) {
+            hasher.write(u64.lossy(*this))
+            hasher.write(u64.lossy(*this >> 64))
+        }
     }
 }
 
@@ -161,6 +215,10 @@ bool::{
     impl PartialEq {
         #[inline] eq(&this, other &bool) bool => *this == *other
     }
+
+    impl Hash {
+        hash(&this, hasher &mut Hasher) => hasher.write(if *this { 1 } else { 0 })
+    }
 }
 
 char::{
@@ -171,6 +229,10 @@ char::{
     impl PartialOrd {
         #[inline] partialCmp(&this, other &char) ?Ordering =>
             if *this < *other { .Some(.Less) } else if *this == *other { .Some(.Equal) } else if *this > *other { .Some(.Greater) } else { .None }
+    }
+
+    impl Hash {
+        hash(&this, hasher &mut Hasher) => hasher.write(u64.(u32.(*this)))
     }
 }
 
@@ -198,41 +260,68 @@ str::{
     impl PartialEq<&str> {
         eq(&this, other &&str) bool => this.eq(*other)
     }
-}
 
-DynArray<T>::impl PartialEq where T: PartialEq {
-    eq(&this, other &[dyn]T) bool {
-        length := this.len()
-        if length != other.len() {
-            return false
-        }
-        mut index := 0uint
-        for index < length {
-            if this[index] != other[index] {
-                return false
+    impl Hash {
+        hash(&this, hasher &mut Hasher) {
+            // the length first, so that `("ab", "c")` and `("a", "bc")` differ
+            hasher.write(u64.lossy(this.len()))
+            bytes := Ptr<u8>.(this)
+            mut index := 0uint
+            for index < this.len() {
+                hasher.write(u64.(unsafe { bytes.add(index).read() }))
+                index += 1
             }
-            index += 1
         }
-        true
     }
 }
 
-DynArray<T>::impl Eq where T: Eq {}
+DynArray<T>::{
+    impl Eq where T: Eq {}
+    
+    impl PartialEq where T: PartialEq {
+        eq(&this, other &[dyn]T) bool {
+            length := this.len()
+            if length != other.len() {
+                return false
+            }
+            mut index := 0uint
+            for index < length {
+                if this[index] != other[index] {
+                    return false
+                }
+                index += 1
+            }
+            true
+        }
+    }
+    
+    impl Hash where T: Hash {
+        hash(&this, hasher &mut Hasher) {
+            hasher.write(u64.lossy(this.len()))
+            mut index := 0uint
+            for index < this.len() {
+                this[index].hash(hasher)
+                index += 1
+            }
+        }
+    }
+}
 
 // what has no parts, or compares whole
-int::impl(Clone, Eq, Hash, Ord) {}
-i8::impl(Clone, Eq, Hash, Ord) {}
-i16::impl(Clone, Eq, Hash, Ord) {}
-i32::impl(Clone, Eq, Hash, Ord) {}
-i64::impl(Clone, Eq, Hash, Ord) {}
-i128::impl(Clone, Eq, Hash, Ord) {}
-uint::impl(Clone, Eq, Hash, Ord) {}
-u8::impl(Clone, Eq, Hash, Ord) {}
-u16::impl(Clone, Eq, Hash, Ord) {}
-u32::impl(Clone, Eq, Hash, Ord) {}
-u64::impl(Clone, Eq, Hash, Ord) {}
-u128::impl(Clone, Eq, Hash, Ord) {}
-bool::impl(Clone, Eq, Hash) {}
-char::impl(Clone, Eq, Hash, Ord) {}
+int::impl(Clone, Eq, Ord) {}
+i8::impl(Clone, Eq, Ord) {}
+i16::impl(Clone, Eq, Ord) {}
+i32::impl(Clone, Eq, Ord) {}
+i64::impl(Clone, Eq, Ord) {}
+i128::impl(Clone, Eq, Ord) {}
+uint::impl(Clone, Eq, Ord) {}
+u8::impl(Clone, Eq, Ord) {}
+u16::impl(Clone, Eq, Ord) {}
+u32::impl(Clone, Eq, Ord) {}
+u64::impl(Clone, Eq, Ord) {}
+u128::impl(Clone, Eq, Ord) {}
+bool::impl(Clone, Eq) {}
+char::impl(Clone, Eq, Ord) {}
+str::impl Eq {}
 f32::impl Clone {}
 f64::impl Clone {}

@@ -109,3 +109,19 @@ fn a_map_is_looped_over_by_key_and_value() {
         "3\n21\n2\n",
     );
 }
+
+#[test]
+fn a_map_with_many_keys_finds_those_that_are_left() {
+    prints_main(
+        "mut squares := Map<int, int>.()\n    for n in 0..200 { squares.insert(n, n * n); }\n    println(squares.len())\n    for n in 0..200 {\n        if n % 3 == 0 { squares.remove(&n); }\n    }\n    println(squares.len())\n    mut wrong := 0\n    for n in 0..200 {\n        match squares.get(&n) {\n            Some(square) => { if n % 3 == 0 || *square != n * n { wrong += 1 } },\n            None => { if n % 3 != 0 { wrong += 1 } },\n        }\n    }\n    println(wrong)\n    for n in 0..200 { squares.insert(n, n); }\n    println(squares.len())\n    println(squares.get(&199).Some{ *it }.else{ 0 })",
+        "200\n133\n0\n200\n199\n",
+    );
+}
+
+#[test]
+fn maps_with_the_same_entries_are_equal_in_any_order() {
+    prints_main(
+        "mut one := Map<str, int>.()\n    mut other := Map<str, int>.()\n    one.insert(f\"a\", 1)\n    one.insert(f\"b\", 2)\n    other.insert(f\"b\", 2)\n    println(one == other)\n    other.insert(f\"a\", 1)\n    println(one == other)\n    other.insert(f\"a\", 3)\n    println(one != other)\n    println(one.copy == one)",
+        "false\ntrue\ntrue\ntrue\n",
+    );
+}

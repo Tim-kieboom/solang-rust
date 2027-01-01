@@ -119,6 +119,8 @@ pub struct LanguageItems {
     pub display: Option<DefId>,
     /// `PartialEq`, which, like `Debug`, a reference has when what it refers to does
     pub partial_eq: Option<DefId>,
+    /// the trait that feeds a value into a `Hasher`
+    pub hash: Option<DefId>,
     /// the implicit traits whose attributes or structural types are more than data (GRAMMAR 5.14)
     pub clone: Option<DefId>,
     pub debug: Option<DefId>,

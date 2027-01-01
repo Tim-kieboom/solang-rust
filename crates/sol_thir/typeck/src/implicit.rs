@@ -94,7 +94,7 @@ where
         if !self.of_standard(r#trait) {
             return false;
         }
-        // a body is generated for a struct, and `eq` and `debug` for an enum too; `.copy` of anything else needs
+        // a body is generated for a struct, and `eq`, `hash` and `debug` for an enum too; `.copy` of anything else needs
         // none
         let has_methods = !declaration.methods.is_empty();
         let (def, arguments) = match self.thir.types().get(r#type) {
@@ -118,6 +118,7 @@ where
                     self.language.clone,
                     self.language.debug,
                     self.language.partial_eq,
+                    self.language.hash,
                 ]
                 .contains(&Some(r#trait));
                 let by_parts = matches!(other, Type::Tuple(_))
@@ -160,8 +161,12 @@ where
             let skipped = children
                 .iter()
                 .any(|child| lists(child.attributes, SKIP, &name));
-            let generated =
-                Some(r#trait) == self.language.debug || Some(r#trait) == self.language.partial_eq;
+            let generated = [
+                self.language.debug,
+                self.language.partial_eq,
+                self.language.hash,
+            ]
+            .contains(&Some(r#trait));
             // a `distinct` type is compared as what it is made of; how one is written is not decided
             let forwarded = kind == "distinct" && Some(r#trait) != self.language.debug;
             if !(kind == "struct" || kind == "enum" && generated || forwarded)
@@ -277,6 +282,11 @@ where
         span: Span,
     ) {
         if !implementation.members.is_empty() || !self.implicit_traits().contains(&r#trait) {
+            return;
+        }
+        // `std` says what its own types have: a `str` is `Eq` by its `eq`, whatever its bytes are behind
+        if matches!(self.thir.types().get(receiver), Type::Named { def, .. } if self.of_standard(*def))
+        {
             return;
         }
         let bounds = self.parameter_bounds(&implementation.generics).into();

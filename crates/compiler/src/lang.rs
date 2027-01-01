@@ -49,6 +49,7 @@ lang! {
     Debug = "Debug",
     Display = "Display",
     PartialEq = "PartialEq",
+    Hash = "Hash",
     PartialOrd = "PartialOrd",
     Drop = "Drop",
     Forget = "forget",

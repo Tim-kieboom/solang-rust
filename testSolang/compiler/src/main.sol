@@ -1,5 +1,7 @@
 import std.fs.Fs
 
+import std.cmp.Hasher
+
 import std.env
 
 applyTwice<F: Fn(int) int>(step F, value int) int => step(step(value))
@@ -28,6 +30,12 @@ keepsANote(fs Fs) {
 
 // `main` is handed the `System`, whose `fs` reaches the real files
 pub main(sys System) {
+    mut seen := Map<(int, str), uint>.()
+    seen.insert((1, "one".copy), 1)
+    mut hasher := Hasher.()
+    "one".hash(&mut hasher)
+    println(f"a pair is a key: {seen.contains(&(1, "one".copy))}, and a text has a hash: {hasher.finish() != 0}")
+
     mut stock := Map<str, int>.()
     stock.insert("apple".copy, 2)
     for fruit, amount in &stock {

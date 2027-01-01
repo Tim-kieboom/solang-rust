@@ -92,8 +92,7 @@ Implicit impls (GRAMMAR 5.14) are slice 4, so a type here writes `impl PartialEq
   `Tag<E>`, a constant expression as a value (only literals so far), enums `as` an integer and `#[repr]`,
   `shared` and view enums, bounds on the parameters of an enum, names bound in an or-pattern, a
   cast of the payload in `?`, an enum as a `const`.)
-- [ ] What is left of `PartialEq` and `Debug`: `Debug` of `&mut T` (O163); `Eq` and `Hash` of `str` and `[dyn]T` (the empty
-  impl is strict, and `[]u8` and `PtrMut` have no `Eq`); `Debug` of `char` and the floats; `[]T`; bounds written in a
+- [ ] What is left of `PartialEq` and `Debug`: `Debug` of `&mut T` (O163); `Hash` of `[N]T`, `[]T` and `&T` where a bound asks for it; `Debug` of `char` and the floats; `[]T`; bounds written in a
   type head (`Option<T: PartialEq>::`); the MIR builder drops a body of `std` that it cannot lower without a word,
   which shows as `NoBody` when it runs.
 - [ ] What is left of variant blocks (GRAMMAR 5.8): a chain or `->` on a variant with several fields (needs tuples); `->` through
@@ -281,10 +280,10 @@ neither is `it` in its `else`.
 - [ ] **What is left of `.copy`** (GRAMMAR 5.6 rule 8): `[]T` from `&[..]T`, a `*T`, and a `[N]T` of elements that are not
   `AutoCopy` are `NotYetSupported`. A generic `T: Clone` that stands for one of them compiles and panics when it is copied.
   Closures are not tested.
-- [ ] **`Map`** is a `[dyn]` searched from the front, with `K: PartialEq`; it becomes a hash map with `K: Hash + Eq` (O49) once
-  `str` has them. Left of it: `iter`, `keys`, `values`, `[k]`, and `for` over one other than by key and value.
-- [ ] **What is left of tuples** (GRAMMAR 5.7): named tuples (`(id: 1, name:)`, their type and patterns), `Hash` of a
-  tuple, a compile-time `t[i]`, and a `(..)` pattern inside a variant's payload in a `:=` declaration.
+- [ ] **`Map`** is a hash map with `K: Hash + Eq` (O49). Left of it: `iter`, `keys`, `values`, `[k]`, `for` over one other
+  than by key and value, a set, and the seed: `SOL_HASH_SEED` is not read, so the hashes are the same in every run and
+  keys can be made to collide on purpose.
+- [ ] **What is left of tuples** (GRAMMAR 5.7): named tuples (`(id: 1, name:)`, their type and patterns), a compile-time `t[i]`, and a `(..)` pattern inside a variant's payload in a `:=` declaration.
 - [ ] **What is left of generic traits:** a call on a type does not choose between two impls of one trait by its argument
   (`x.like(true)` with `Like<int>` and `Like<bool>` takes the first), only a call through a bound does; an associated type
   of a generic trait is not told apart by the arguments; there is no `dyn` of one.
@@ -572,7 +571,7 @@ rewrite (pipeline plan, "Backends, the toolchain and the bootstrap").
 - [ ] Closures and captures, iterators and their adapters (`map`, `filter`, `collect`, ..), `for .. in` over any `IntoIterator`:
   the largest piece (see "Closures and iterator adaptors").
 - [ ] Owned text: `StringBuilder`, `toString`, f-strings, which need a heap `str`.
-- [ ] `Map` as a hash map with `K: Hash + Eq` (O49), and a set; `Hash` and `Eq` of `str` and `[dyn]T`.
+- [ ] A set, and the seed of `Map`.
 - [ ] `std.fs`, `std.env`, `std.io` and `std.process` as capabilities (O178, see "Decided, not built yet").
 - [ ] The test backends of O178 (`TestControl`, `NoTestBackend`, `#[real(..)]`), with `sol test`.
 - [ ] Interior mutability (`Cell`, `RefCell`), for interners and caches (and the `noalias` item of slice 5).
@@ -649,6 +648,10 @@ round was decided on 2026-12-30 as O181.
 - **`for` over a `Map`:** decided by the language's author on 2027-01-01 and built: over a `&Map` the two names of
   `for a, b in x` are the key and the value, not the index and the element, so 5.5 should say so. Still open: what one
   name binds (`for entry in &map`), and a loop over a `Map` by value or by `&mut`; none of these is built.
+- **`Hash` and `Hasher`** (5.14): GRAMMAR only says "as Rust". Decided by the language's author on 2027-01-01 and built:
+  `hash(&this, hasher &mut Hasher)`, with `Hasher` a struct of `std.cmp` (`write(u64)`, `finish() u64`). PRELUDE should
+  list it; should it be in the prelude, so that a written impl needs no import? `type HashNumber := u64` in `cmp.sol`
+  is not used.
 - **`Map.getMut` and `remove`** (PRELUDE 4): `remove` is listed without a signature and `getMut` is not listed. Built as
   tally calls them: `getMut(&mut this, key &K) ?&mut V` and `remove(&mut this, key &K) ?V`. Should PRELUDE list them so?
 - **The example of the arguments:** `args()` gives an iterator now (PRELUDE 8), so `args().iter().skip(1)` in the

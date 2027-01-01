@@ -278,8 +278,8 @@ impl Builder<'_> {
         Some(at.body)
     }
 
-    /// The `eq` or `debug` of an enum or a tuple, and the `eq` or `partialCmp` of a `distinct` type, which no
-    /// impl writes. `None` for any other function.
+    /// The `eq`, `hash` or `debug` of an enum or a tuple, and the `eq`, `hash` or `partialCmp` of a `distinct`
+    /// type, which no impl writes. `None` for any other function.
     pub(crate) fn derived(&mut self, index: usize, function: &FunctionRef) -> Option<Body> {
         if function.default.is_some() {
             return None;
@@ -289,12 +289,13 @@ impl Builder<'_> {
         let (name, parent) = (method.name().to_string(), method.parent()?);
         let equals = Some(parent) == self.partial_eq && name == "eq";
         let orders = Some(parent) == self.partial_ord && name == "partialCmp";
-        if !(equals || orders || Some(parent) == self.debug && name == "debug") {
+        let hashes = Some(parent) == self.hash && name == "hash";
+        if !(equals || orders || hashes || Some(parent) == self.debug && name == "debug") {
             return None;
         }
         let tuple = matches!(self.program.types.get(this), Type::Tuple(_));
         let variants = match self.parts_of(index, this) {
-            Parts::Distinct(base) if equals || orders => {
+            Parts::Distinct(base) if equals || orders || hashes => {
                 let signature = self.signature_of(index, function.function, &function.generics)?;
                 let span = self.instances[index].span;
                 return Some(self.of_base(function, (this, base), &signature, span));
@@ -305,6 +306,9 @@ impl Builder<'_> {
             Parts::Struct(parts) if tuple => {
                 let signature = self.signature_of(index, function.function, &function.generics)?;
                 let span = self.instances[index].span;
+                if hashes {
+                    return Some(self.parts_hashed(function, this, &[parts], &signature, span));
+                }
                 let tuple = (this, parts);
                 return match equals {
                     true => Some(self.parts_equal(function, tuple, &signature, span)),
@@ -313,6 +317,11 @@ impl Builder<'_> {
             }
             _ => return None,
         };
+        if hashes {
+            let signature = self.signature_of(index, function.function, &function.generics)?;
+            let span = self.instances[index].span;
+            return Some(self.parts_hashed(function, this, &variants, &signature, span));
+        }
         let derived = Derived {
             this,
             variants,
@@ -519,9 +528,17 @@ impl Builder<'_> {
         let reference = self.reference(base);
         let mut at = Writing::new(signature.return_type, span);
         let this = at.parameter(receiver);
-        let other = at.parameter(receiver);
-        let (left, right) = (at.local(reference), at.local(reference));
-        for (borrowed, value) in [(&left, &this), (&right, &other)] {
+        // another `&This` is borrowed like `this`, the `&mut Hasher` of `hash` is passed on as it is
+        let second = signature.parameters.first().copied().unwrap_or(receiver);
+        let other = at.parameter(second);
+        let left = at.local(reference);
+        let right = match second == receiver {
+            true => at.local(reference),
+            false => other.clone(),
+        };
+        let borrowed = [(&left, &this), (&right, &other)];
+        let passed_on = usize::from(second != receiver);
+        for (borrowed, value) in borrowed.into_iter().take(2 - passed_on) {
             let value = Rvalue::Reference {
                 mutable: Mutable::Immut,
                 place: behind(value),
@@ -577,6 +594,74 @@ impl Builder<'_> {
             at.expect(at.result(), bool, Literal::Bool(true), exit);
         }
         at.give(Literal::Bool(true), bool);
+        at.body
+    }
+
+    /// The number of the variant, when there is more than one, and then its parts one by one, all into one
+    /// `Hasher`.
+    fn parts_hashed(
+        &mut self,
+        function: &FunctionRef,
+        this_type: TypeId,
+        variants: &[Vec<TypeId>],
+        signature: &Signature,
+        span: Span,
+    ) -> Body {
+        let tagged = matches!(self.program.types.get(this_type), Type::Named { .. });
+        let u32 = self
+            .program
+            .types
+            .intern(Type::Primitive(InternalType::U32));
+        let receiver = self.reference(this_type);
+        let mut at = Writing::new(signature.return_type, span);
+        let this = at.parameter(receiver);
+        let hasher = at.parameter(signature.parameters.first().copied().unwrap_or(receiver));
+        let tag = tagged.then(|| {
+            let tag = at.local(u32);
+            at.assign(tag.clone(), Rvalue::Tag(behind(&this)));
+            tag
+        });
+
+        let hash = |at: &mut Writing, builder: &mut Self, place: Place, r#type: TypeId| {
+            let reference = builder.reference(r#type);
+            let borrowed = at.local(reference);
+            let value = Rvalue::Reference {
+                mutable: Mutable::Immut,
+                place,
+            };
+            at.assign(borrowed.clone(), value);
+            let target = FunctionRef {
+                function: function.function,
+                generics: function.generics.iter().map(|_| r#type).collect(),
+                default: None,
+                callee: Default::default(),
+            };
+            let arguments = vec![Operand::Copy(borrowed), Operand::Copy(hasher.clone())];
+            at.call(target, arguments);
+        };
+
+        for (variant, fields) in variants.iter().enumerate() {
+            let next = tag.as_ref().map(|tag| {
+                let next = at.body.alloc_block();
+                at.expect(tag.clone(), u32, Literal::Uint(variant as u128), next);
+                hash(&mut at, self, tag.clone(), u32);
+                next
+            });
+            for (index, &field) in fields.iter().enumerate() {
+                let place = match tagged {
+                    true => field_of(&this, variant, index, span),
+                    false => part_of(&this, index, span),
+                };
+                hash(&mut at, self, place, field);
+            }
+            at.terminate(TerminatorKind::Goto(at.exit));
+            let Some(next) = next else {
+                return at.body;
+            };
+            at.block = next;
+        }
+        // there is no other tag
+        at.terminate(TerminatorKind::Goto(at.exit));
         at.body
     }
 

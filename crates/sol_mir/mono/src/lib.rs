@@ -198,6 +198,7 @@ pub struct Standard {
     pub partial_eq: Option<DefId>,
     /// its `partialCmp` of a `distinct` type is that of the base, as `eq` is
     pub partial_ord: Option<DefId>,
+    pub hash: Option<DefId>,
     pub debug: Option<DefId>,
     /// the function that writes a text into a `Formatter`
     pub write_text: Option<DefId>,
@@ -226,6 +227,7 @@ pub fn monomorphize(
         reference_traits,
         partial_eq,
         partial_ord,
+        hash,
         debug,
         write_text,
         copy_value,
@@ -248,6 +250,7 @@ pub fn monomorphize(
         reference_traits,
         partial_eq,
         partial_ord,
+        hash,
         debug,
         write_text,
         copy_value,
@@ -314,6 +317,7 @@ struct Builder<'a> {
     reference_traits: Vec<DefId>,
     partial_eq: Option<DefId>,
     partial_ord: Option<DefId>,
+    hash: Option<DefId>,
     debug: Option<DefId>,
     write_text: Option<DefId>,
     copy_value: Option<DefId>,
