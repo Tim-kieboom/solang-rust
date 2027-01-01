@@ -32,6 +32,13 @@ struct Capture {
     mutable: Mutable,
 }
 
+impl Captures {
+    /// Whether the body that reads through this is that of a closure.
+    pub(crate) fn of_closure(&self) -> bool {
+        self.this.is_some()
+    }
+}
+
 /// How a closure holds a captured variable.
 #[derive(Debug, Clone, Copy)]
 enum Mode {

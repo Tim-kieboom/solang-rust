@@ -8,7 +8,7 @@ use typeck::TypeFaultTag::{
     self, AssignToImmutable, BoundNotMet, CannotInfer, LossyCast, MismatchedTypes,
 };
 
-use super::{interpreter::returns, typeck_items::compiled};
+use super::{interpreter::returns, printing::prints, typeck_items::compiled};
 use faults::Faultable;
 
 use crate::CompileFault;
@@ -528,4 +528,66 @@ fn the_adaptors_go_over_the_items_of_an_array() {
         "f() {\n    mut list := [dyn]int.[1]\n    mut doubled := list.iter().map(Fn{*it * 2})\n    list.push(2)\n    next := doubled.next()\n}",
         &[BorrowConflict],
     );
+}
+
+/// 5.10: `return` inside a closure returns from the closure, whose body then says what it gives.
+#[test]
+fn return_leaves_the_closure() {
+    prints(
+        "pub main() {\n    capped := Fn{a int =>\n        if a > 10 {\n            return 10\n        }\n        a\n    }\n    println(capped(3))\n    println(capped(30))\n    println(0)\n}",
+        "3\n10\n0\n",
+    );
+}
+
+#[test]
+fn a_closure_may_return_on_every_path() {
+    prints(
+        "pub main() {\n    sign := Fn{a int =>\n        if a < 0 {\n            return 1\n        } else {\n            return 2\n        }\n    }\n    println(sign(-5))\n    println(sign(5))\n}",
+        "1\n2\n",
+    );
+    prints(
+        "pub main() {\n    twice := Fn{a int => return a * 2}\n    println(twice(4))\n}",
+        "8\n",
+    );
+}
+
+#[test]
+fn a_closure_returns_early_without_a_value() {
+    prints(
+        "pub main() {\n    say := Fn{a int =>\n        if a == 0 {\n            return\n        }\n        println(a)\n    }\n    say(0)\n    say(7)\n}",
+        "7\n",
+    );
+}
+
+#[test]
+fn an_inner_closure_returns_to_the_outer_one() {
+    prints(
+        "pub main() {\n    outer := Fn{a int =>\n        inner := Fn{b int => return b + 1}\n        inner(a) * 10\n    }\n    println(outer(1))\n}",
+        "20\n",
+    );
+}
+
+#[test]
+fn a_bound_says_what_a_closure_returns() {
+    prints(
+        "apply(step impl Fn(int) u8, value int) u8 => step(value)\npub main() {\n    println(apply(Fn{a =>\n        if a > 0 {\n            return 1\n        }\n        0\n    }, 5))\n}",
+        "1\n",
+    );
+}
+
+#[test]
+fn a_captured_value_that_is_returned_is_moved() {
+    prints(
+        "run(step impl FnOnce() str) str => step()\npub main() {\n    name := \"sol\".copy\n    println(run(Fn{=> return name}))\n}",
+        "sol\n",
+    );
+}
+
+#[test]
+fn what_a_closure_returns_agrees() {
+    let (compiler, _) = compiled(
+        "f() {\n    g := Fn{a int =>\n        if a > 0 {\n            return \"no\"\n        }\n        a\n    }\n}",
+    );
+    let faults: Vec<_> = compiler.faults().iter().map(|fault| fault.name()).collect();
+    assert_eq!(faults, ["MismatchedTypes"]);
 }

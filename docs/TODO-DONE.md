@@ -4,6 +4,10 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### `return` inside a closure
+- 2027-01-01 `return` leaves the closure (GRAMMAR 5.10), also where nothing says what the closure gives: its body and its
+  `return`s then agree on it. This commit.
+
 ### `#[if(test)]` and `#[repr("u16")]` are no longer passed over
 - 2027-01-01 `#[if(test)]` on an item, a method or an import, and `#![if(test)]` on a file, leave it out of a build that
   is not for tests; any other condition is `NotYetSupported`. `#[repr("u8")]` to `#[repr("u64")]` give the tag of an enum

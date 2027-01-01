@@ -29,7 +29,6 @@ what first needs it. Checked against the compiler on 2027-01-01.
 - [ ] **Operators:** prefix `-` on a user type (see the design questions), an impl or bound with type arguments
   (`V::impl Add<int>`), `*Assign` impls for primitives, `Index` and `IndexMut` (only `[dyn]T` and slices are indexed),
   operators on `&str` and other `distinct` references, `T.Output` while `T` is an undecided number.
-- [ ] **`return` in a closure** is `NotYetSupported` ("`return` outside a function"), also in a block body.
 - [ ] **Monomorphization:** `InstantiationTooDeep` is fixed at 128 until `Sol.toml` is read, and a default whose type names
   a type parameter of a generic function cannot be omitted.
 - [ ] `UntypedGenerator` and `UntypedReceiver` (GRAMMAR 5.7): nothing reports them.

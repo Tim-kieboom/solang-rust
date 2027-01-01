@@ -495,7 +495,6 @@ where
 
         // each exit goes to the variant of the same name of what the function returns
         let returned = self.returns.and_then(|returns| {
-            let returns = self.inference.known(returns);
             let (def, arguments) = self.inference.named(returns, self.checker.thir.types())?;
             Some((self.checker.enum_of(def)?, arguments))
         });

@@ -93,8 +93,10 @@ where
     def: DefId,
     receiver: Option<TypeId>,
     this: Option<thir::This>,
-    /// what a `return` gives, in a function
-    returns: Option<TypeId>,
+    /// what a `return` gives, in a function or a closure
+    returns: Option<Variable>,
+    /// whether a `return` was typed, by which a closure says what it gives
+    returned: bool,
     /// the lifetimes a type written in the body can name
     lifetimes: Vec<&'a str>,
     /// [`Safety::Unsafe`] where an `unsafe` function may be called
@@ -175,6 +177,13 @@ where
         constants: Option<&HashMap<hir::LocalId, ConstLocal>>,
     ) -> (thir::Body, TypeId) {
         let inference = Inference::new(self.language.c_types.keys().copied());
+        let mut inference = inference;
+        // a closure that nothing asks a type of gives what its body and its `return`s agree on
+        let returns = match context.expected {
+            Some(expected) => Some(inference.known(expected)),
+            None if context.captures.of_closure() => Some(inference.unknown(Class::Any)),
+            None => None,
+        };
         let mut checker = BodyChecker {
             checker: self,
             source,
@@ -183,7 +192,8 @@ where
             def: context.def,
             receiver: context.receiver,
             this: context.this,
-            returns: context.expected,
+            returns,
+            returned: false,
             lifetimes: context.lifetimes,
             safety: context.safety,
             locals: HashMap::new(),
@@ -231,6 +241,14 @@ where
                 checker.coerce_value(value, variable, expected, asker, span)
             }
             None => value,
+        };
+        let (value, variable) = match checker.returns {
+            Some(returns) if context.expected.is_none() && checker.returned => {
+                let span = source.expression(root).span;
+                let value = checker.coerce_value(value, variable, returns, Asker::Nothing, span);
+                (value, returns)
+            }
+            _ => (value, variable),
         };
         checker.body.set_value(value);
         checker.finish(variable)
@@ -1072,9 +1090,10 @@ where
     }
 
     fn r#return(&mut self, value: Option<hir::ExpressionId>, span: Span) -> Typed {
-        let Some(returns) = self.returns else {
+        let Some(expected) = self.returns else {
             return self.not_yet("`return` outside a function", span);
         };
+        self.returned = true;
         let value = value.map(|value| self.expression(value));
         let (value, variable, value_span) = match value {
             Some((value, variable)) => (Some(value), variable, self.body.expression(value).span),
@@ -1083,7 +1102,6 @@ where
                 (None, self.inference.known(none), span)
             }
         };
-        let expected = self.inference.known(returns);
         let value = match value {
             Some(value) => {
                 let asker = self.result_asker();

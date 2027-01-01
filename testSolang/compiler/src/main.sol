@@ -59,6 +59,13 @@ countsTwice() {
 
 // `main` is handed the `System`, whose `fs` reaches the real files
 pub main(sys System) {
+    capped := Fn{value int =>
+        if value > 10 {
+            return 10
+        }
+        value
+    }
+    println(f"capped: {capped(3)} and {capped(30)}")
     println(f"a wide tag takes {sizeOf<Wide>()} bytes")
     mut seen := Map<(int, str), uint>.()
     seen.insert((1, "one".copy), 1)
