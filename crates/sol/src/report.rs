@@ -2,6 +2,7 @@
 
 use std::io::IsTerminal;
 
+use ast::CrateId;
 use compiler::Compiler;
 use faults::{DisplayErrorMode, Faultable};
 use utils::span::SourceMap;
@@ -74,6 +75,11 @@ impl Report {
     pub(crate) fn compile_fault(&self, compiler: &Compiler, fault: &compiler::CompileFault) {
         let sources = compiler.ast_context().sources();
         eprintln!("{}", fault.display(sources, self.mode));
+    }
+
+    /// The faults of `std` itself, for a program that could not be built or run through no fault of its own.
+    pub(crate) fn standard_faults(&self, compiler: &Compiler, krate: CrateId) {
+        self.compiler_faults(&compiler.faults_of_standard(krate));
     }
 
     pub(crate) fn failure(&self, failure: &Failure) {

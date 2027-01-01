@@ -508,3 +508,55 @@ fn a_std_with_a_line_that_does_not_parse_is_reported_and_not_a_panic() {
         .expect("compiles");
     assert!(compiler.error_count() > 0);
 }
+
+/// What `sol` shows when `main` cannot be built, with `broken` as one more file of `std`.
+fn shown_of_std(broken: &str, main: &str) -> Vec<crate::CompileFault> {
+    let mut files = crate::standard::standard_file_system();
+    files.file("<std>/src/collections/broken.sol", broken);
+    let mut user = MemoryFileSystem::new();
+    user.file("app/src/main.sol", main);
+    let mut compiler = Compiler::new(Mode::Normal);
+    compiler
+        .compile_in(
+            crate::standard::STANDARD_NAME,
+            std::path::Path::new(crate::standard::STANDARD_FOLDER),
+            &files,
+        )
+        .expect("std compiles");
+    let krate = compiler
+        .compile_crate_with("app", "app", &user)
+        .expect("compiles");
+    let checked = compiler.faults_of_standard_in(krate, &files);
+    checked.faults().to_vec()
+}
+
+const UNBUILT: &str = "pub brokenCalled() int {\n    pair := (a: 1)\n    1\n}\npub brokenUncalled() {\n    pair := (a: 1)\n}";
+
+#[test]
+fn an_unbuilt_std_function_that_is_called_says_why() {
+    let faults = shown_of_std(
+        UNBUILT,
+        "import std.collections.brokenCalled\npub main() {\n    println(brokenCalled())\n}",
+    );
+
+    assert_eq!(faults.len(), 1, "{faults:?}");
+    assert!(matches!(faults[0], crate::CompileFault::Type(_)));
+}
+
+#[test]
+fn an_unbuilt_std_function_that_is_not_called_is_not_shown() {
+    let faults = shown_of_std(UNBUILT, "pub main() {}");
+
+    assert!(faults.is_empty(), "{faults:?}");
+}
+
+#[test]
+fn a_move_fault_of_std_is_shown() {
+    let faults = shown_of_std(
+        "pub(crate) brokenTake(all [dyn]int) {\n    first := all\n    second := all\n}",
+        "pub main() {}",
+    );
+
+    assert_eq!(faults.len(), 1, "{faults:?}");
+    assert!(matches!(faults[0], crate::CompileFault::Move(_)));
+}

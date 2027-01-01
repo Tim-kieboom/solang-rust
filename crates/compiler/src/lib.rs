@@ -53,6 +53,7 @@ pub use mir::AssertKind;
 pub use parse::{ParsedCrate, ParsedFile};
 use resolve::{ResolveFault, ResolveFaultKind};
 use utils::collections::{shared_str::SharedStrFactory, vec_map::VecMap};
+use utils::span::Span;
 use vocab::InternalType;
 pub use vocab::{Endianness, PointerWidth, Target};
 
@@ -63,6 +64,8 @@ pub struct Compiler {
     step_limit: u64,
     /// see [`Compiler::with_standard_checked`]
     check_standard: bool,
+    /// keep what is not built yet in `std` among the faults, see [`Compiler::faults_of_standard`]
+    show_unbuilt: bool,
     ast_context: AstContext,
     faults: Vec<CompileFault>,
     factory: SharedStrFactory,
@@ -141,6 +144,7 @@ impl Compiler {
             target: Target::default(),
             step_limit: interpreter::STEP_LIMIT,
             check_standard: false,
+            show_unbuilt: false,
             faults: vec![],
             ast_context: AstContext::new(),
             factory: SharedStrFactory::new(),
@@ -485,6 +489,45 @@ impl Compiler {
         )
     }
 
+    /// `std` compiled on its own, for a program of `krate` that could not be built or run: the faults of it
+    /// that say why, which the compile of the program does not. Those are the moves and borrows of `std`, and
+    /// what is not built yet in a function that the program calls.
+    pub fn faults_of_standard(&self, krate: CrateId) -> Self {
+        self.faults_of_standard_in(krate, &standard::standard_file_system())
+    }
+
+    /// [`Compiler::faults_of_standard`], over the files of `std` that `file_system` has.
+    pub(crate) fn faults_of_standard_in(
+        &self,
+        krate: CrateId,
+        file_system: &impl FileSystem,
+    ) -> Self {
+        let mut checked = Self::new(self.mode).with_standard_checked();
+        checked.show_unbuilt = true;
+        let folder = Path::new(standard::STANDARD_FOLDER);
+        if let Err(fault) = checked.compile_in(standard::STANDARD_NAME, folder, file_system) {
+            checked.faults.push(fault);
+        }
+        let concrete = self.data.get(krate).and_then(|data| data.concrete.as_ref());
+        let bodiless = concrete.map_or(&[][..], |concrete| concrete.program.bodiless());
+        let called: Vec<Span> = bodiless
+            .iter()
+            .filter_map(|&def| {
+                let data = checked.data.get(def.krate())?;
+                data.hir.item(def).map(|item| item.span)
+            })
+            .collect();
+        checked.faults.retain(|fault| match fault {
+            CompileFault::Type(typed) if typed.kind.tag() == TypeFaultTag::NotYetSupported => {
+                called
+                    .iter()
+                    .any(|&function| is_within(fault.span(), function))
+            }
+            _ => true,
+        });
+        checked
+    }
+
     /// The one path of every crate: a new crate, its files parsed into it, collected, registered and checked.
     fn compile_in(
         &mut self,
@@ -536,7 +579,7 @@ impl Compiler {
         clock = Instant::now();
         let layouts = self.lay_out(&thir, &mir);
         self.timings.lap(Stage::Layout, &mut clock);
-        if name == standard::STANDARD_NAME {
+        if name == standard::STANDARD_NAME && !self.show_unbuilt {
             self.hide_what_is_not_built(first);
         }
         let heads = self
@@ -1028,4 +1071,10 @@ fn collect_into(
     let (def, collect_faults) = collect_crate(krate, crate_name, units);
     faults.extend(collect_faults.into_iter().map(CompileFault::from));
     def
+}
+
+/// Whether `inner` is a place in `outer`.
+fn is_within(inner: &Span, outer: Span) -> bool {
+    let at = |place: utils::span::SpanLine| (place.line, place.offset);
+    inner.path == outer.path && at(outer.start) <= at(inner.start) && at(inner.end) <= at(outer.end)
 }

@@ -4,6 +4,10 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### A failed build says what is wrong in `std`
+- 2027-01-01 When `sol build` or `sol run` cannot build or run a program, it checks `std` on its own and shows its move
+  and borrow faults, and what is not built yet in a function the program calls. This commit.
+
 ### `todo()` says what it is
 - 2027-01-01 Without a message of its own, `todo()` panics with `not yet implemented`, not an empty line. This commit.
 

@@ -52,9 +52,12 @@ fn interpret(project: &Project, report: &Report) -> Result<ExitCode, Failure> {
         Some(Err(RunError::MainFailed)) => Err(Failure::Shown),
         Some(Err(RunError::Panic(_) | RunError::Panicked)) => Ok(ExitCode::from(PANICKED)),
         Some(Err(RunError::Aborted)) => Ok(ExitCode::from(ABORTED)),
-        Some(Err(error)) => Err(Failure::Message(format!(
-            "the run of `main` ended early: {error:?}"
-        ))),
+        Some(Err(error)) => {
+            report.standard_faults(&compiler, krate);
+            Err(Failure::Message(format!(
+                "the run of `main` ended early: {error:?}"
+            )))
+        }
         None => Err(Failure::Message("there is no `main` to run".into())),
     }
 }

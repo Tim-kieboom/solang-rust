@@ -41,7 +41,10 @@ pub(crate) fn build(
             report.say(format_args!("built {}", executable.display()));
             Ok(Some(executable))
         }
-        Some(Err(error)) => Err(Failure::Message(error.to_string())),
+        Some(Err(error)) => {
+            report.standard_faults(&compiler, krate);
+            Err(Failure::Message(error.to_string()))
+        }
         None => Err(Failure::Message("there is no `main` to build".into())),
     }
 }

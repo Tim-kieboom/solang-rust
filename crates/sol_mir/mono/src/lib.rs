@@ -55,6 +55,8 @@ pub struct VTable {
 #[derive(Debug, Clone)]
 pub struct Program {
     missing: Vec<Missing>,
+    /// the functions it calls that have no body to copy: foreign ones, and those a fault left without one
+    bodiless: Vec<DefId>,
     entry: FunctionRef,
     /// what takes the result of an entry that returns a `Res`
     report: Option<FunctionRef>,
@@ -94,6 +96,11 @@ impl Program {
     /// them cannot run.
     pub fn missing(&self) -> &[Missing] {
         &self.missing
+    }
+
+    /// The functions that are called and have no body: a run that reaches one of them ends there.
+    pub fn bodiless(&self) -> &[DefId] {
+        &self.bodiless
     }
 
     pub fn entry(&self) -> &FunctionRef {
@@ -296,6 +303,7 @@ pub fn monomorphize(
         copy_str,
         program: Program {
             missing: Vec::new(),
+            bodiless: Vec::new(),
             entry: entry.clone(),
             report: None,
             types,
@@ -508,7 +516,10 @@ impl<'a> Builder<'a> {
             }
             None => match self.prints_value(index, &function) {
                 Some(body) => body,
-                None => return,
+                None => {
+                    self.program.bodiless.push(function.function);
+                    return;
+                }
             },
         };
         self.finish(index, function, body);
