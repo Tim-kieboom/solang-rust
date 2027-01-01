@@ -10,7 +10,10 @@ pub trait Iterator {
 
     // the consumers: each asks for items until it has its answer
 
-    fold<A, F: FnMut(A, This.Item) A>(mut this, start A, mut step F) A where This: Sized {
+    fold<A, F: FnMut(A, This.Item) A>(mut this, start A, mut step F) A 
+    where 
+        This: Sized 
+    {
         mut result := start
         for {
             item := match this.next() {
@@ -75,6 +78,7 @@ pub trait Iterator {
         }
         count
     }
+    
 }
 
 pub trait IntoIterator<T> {
@@ -97,9 +101,11 @@ pub trait Len {
 }
 
 // what `map` gives: each item of `inner` as `step` makes it
-pub struct Mapped<I, F, B>(inner I, step F)
-
-Mapped<I, F, B>::where I: Iterator, F: FnMut(I.Item) B {
+pub struct Mapped<I, F, B>(inner I, step F)::
+where 
+    I: Iterator, 
+    F: FnMut(I.Item) B 
+{
     impl Iterator {
         type Item := B
 
@@ -114,10 +120,13 @@ Mapped<I, F, B>::where I: Iterator, F: FnMut(I.Item) B {
     }
 }
 
-// what `filter` gives: the items of `inner` that `holds` says yes to
-pub struct Filtered<I, F>(inner I, holds F)
 
-Filtered<I, F>::where I: Iterator, F: FnMut(&I.Item) bool {
+// what `filter` gives: the items of `inner` that `holds` says yes to
+pub struct Filtered<I, F>(inner I, holds F)::
+where 
+    I: Iterator, 
+    F: FnMut(&I.Item) bool
+{
     impl Iterator {
         type Item := I.Item
 
@@ -135,9 +144,10 @@ Filtered<I, F>::where I: Iterator, F: FnMut(&I.Item) bool {
 }
 
 // what `skip` gives: the items of `inner` after the first `left`
-pub struct Skipped<I>(inner I, left uint)
-
-Skipped<I>::where I: Iterator {
+pub struct Skipped<I>(inner I, left uint)::
+where 
+    I: Iterator 
+{
     impl Iterator {
         type Item := I.Item
 
@@ -155,9 +165,11 @@ Skipped<I>::where I: Iterator {
 }
 
 // what `windows` gives: each run of `size` neighbours of `of`
-pub struct Windows<T>&(pub(crate) of &[..]T, pub(crate) size uint, pub(crate) at uint)
-
-Windows<T>::{
+pub struct Windows<T>&(
+    pub(crate) of &[..]T, 
+    pub(crate) size uint, 
+    pub(crate) at uint,
+)::{
     impl Iterator {
         type Item := [&]T
 

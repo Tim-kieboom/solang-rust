@@ -1,8 +1,8 @@
-import std.fs.Fs
-
-import std.cmp.Hasher
-
-import std.env
+import (
+    std.env
+    std.fs.Fs
+    std.cmp.Hasher
+)
 
 applyTwice<F: Fn(int) int>(step F, value int) int => step(step(value))
 

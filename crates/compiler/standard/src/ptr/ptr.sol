@@ -10,8 +10,10 @@ pub type PtrMut<T> := distinct uint
 Ptr<T>::{
     impl AutoCopy {}
 
+    pub const nullptr() This => This.(0)
+
     /// The address of what `value` refers to.
-    pub from(value &T) Ptr<T> => todo()
+    pub from(value &T) This => todo()
 
     /// A copy of what the pointer points at.
     pub unsafe read(this) T => todo()
@@ -33,8 +35,10 @@ Ptr<T>::{
 PtrMut<T>::{
     impl AutoCopy {}
 
+    pub const nullptr() This => This.(0)
+    
     /// The address of what `value` refers to.
-    pub from(value &mut T) PtrMut<T> => todo()
+    pub from(value &mut T) This => todo()
 
     /// A copy of what the pointer points at.
     pub unsafe read(this) T => todo()
@@ -58,7 +62,7 @@ PtrMut<T>::{
     pub(crate) unsafe asMutOnce<O>(this, anchor &'a O) &'a mut T => todo()
 
     /// The pointer `count` values further on.
-    pub add(this, count uint) PtrMut<T> => PtrMut<T>.(uint.(this) + count * sizeOf<T>())
+    pub add(this, count uint) This => PtrMut<T>.(uint.(this) + count * sizeOf<T>())
 
     /// The same address as a pointer to another type.
     pub cast<U>(this) PtrMut<U> => PtrMut<U>.(uint.(this))

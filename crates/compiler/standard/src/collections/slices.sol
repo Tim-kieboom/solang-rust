@@ -30,12 +30,16 @@ partsOf<T>(slice [&]T) SliceParts<T> => unsafe { Ptr.from(&slice).cast<SlicePart
 
 // The methods every array shares (GRAMMAR 2.3): method lookup reaches them from `[N]T` and `[dyn]T` too.
 <T> [..]T::{
+    
+    impl const Len len(&this) uint => this.len() //is internal len
+    pub lastIndex(&this) ?uint => if this.len() == 0 { None } else { Some(this.len() - 1) }
+    
     /// `a[i]`, or `None` where that would panic.
     pub get(&this, index uint) ?&T => if index < this.len() { Some(&this[index]) } else { None }
 
     pub first(&this) ?&T => this.get(0uint)
 
-    pub last(&this) ?&T => if this.len() == 0uint { None } else { this.get(this.len() - 1uint) }
+    pub last(&this) ?&T => this.lastIndex().Some{this.get(it)}.else{None}
 
     /// Where the elements that `holds` says yes to end, which come before all others.
     pub partitionPoint<F: FnMut(&T) bool>(&this, mut holds F) uint {

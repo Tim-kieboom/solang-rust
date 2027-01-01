@@ -4,8 +4,10 @@
 /docs/elias.txt
 /docs/sam.txt
 /testSolang/*/output
+/testSolang/*/target
 /testSolang/.test.sol
 .trcode
 .vscode
 .VSCodeCounter
 /.direnv
+.ccls-cache

@@ -21,9 +21,8 @@ pub struct DynArray<T>(data PtrMut<T>, capacity uint, length uint)::{
         if this.length == this.capacity {
             this.grow()
         }
-        unsafe {
-            this.data.add(this.length).write(value)
-        }
+        
+        unsafe{ this.data.add(this.length).write(value) }
         this.length += 1
     }
 
@@ -33,6 +32,23 @@ pub struct DynArray<T>(data PtrMut<T>, capacity uint, length uint)::{
         }
         this.length -= 1
         Some(unsafe { this.data.add(this.length).read() })
+    }
+
+    /// What `for x in xs` loops over: the elements and the memory are the iterator's from here on.
+    pub intoIter(this) Remaining<T> {
+        rest := Remaining(data: this.data, at: 0uint, length: this.length)
+        forget(this)
+        rest
+    }
+    
+    /// The array as `[&]T`, which `&xs` turns into where a slice is wanted.
+    pub(crate) asSlice(&this) [&]T => sliceOf(this, this.data, this.length)
+
+    /// The array as `[&mut]T`.
+    pub(crate) asSliceMut(&mut this) [&mut]T {
+        data := this.data
+        length := this.length
+        sliceOfMut(this, data, length)
     }
 
     /// `a[i]` where the element is read.
@@ -52,10 +68,10 @@ pub struct DynArray<T>(data PtrMut<T>, capacity uint, length uint)::{
             panic("index out of range")
         }
     }
-
+    
     /// Room for twice as many values.
     grow(&mut this) {
-        capacity := if this.capacity == 0 { 4 } else { this.capacity * 2 }
+        capacity := if this.capacity == 0 { 4 } else { this.growCapacity() }
         size := CSize.(capacity * sizeOf<T>())
         memory := unsafe { realloc(this.data.cast<u8>(), size) }
         if uint.(memory) == 0 {
@@ -66,22 +82,7 @@ pub struct DynArray<T>(data PtrMut<T>, capacity uint, length uint)::{
         this.capacity = capacity
     }
 
-    /// The array as `[&]T`, which `&xs` turns into where a slice is wanted.
-    pub(crate) asSlice(&this) [&]T => sliceOf(this, this.data, this.length)
-
-    /// The array as `[&mut]T`.
-    pub(crate) asSliceMut(&mut this) [&mut]T {
-        data := this.data
-        length := this.length
-        sliceOfMut(this, data, length)
-    }
-
-    /// What `for x in xs` loops over: the elements and the memory are the iterator's from here on.
-    pub intoIter(this) Remaining<T> {
-        rest := Remaining(data: this.data, at: 0uint, length: this.length)
-        forget(this)
-        rest
-    }
+    const growCapacity(&this) uint => this.cap() * 2
 
     /// The elements go in index order (GRAMMAR 5.16), then the memory they were in.
     impl Drop drop(&mut this) {
