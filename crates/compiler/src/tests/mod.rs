@@ -7,6 +7,7 @@ mod borrows;
 mod bounds;
 mod capabilities;
 mod casts;
+mod cells;
 mod clone;
 mod closures;
 mod compile;

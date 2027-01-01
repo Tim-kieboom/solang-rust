@@ -35,7 +35,7 @@ fn holds(outer: Span, inner: Span) -> bool {
 
 /// The types that `written` is made of. The lifetimes of a `Fn(..)` are its own, and those of the bounds of
 /// a `dyn` or `impl` type are not checked yet.
-fn parts(written: &Type) -> Vec<&Type> {
+pub(crate) fn parts(written: &Type) -> Vec<&Type> {
     match &written.kind {
         TypeKind::Path(path) => path.generics.iter().collect(),
         TypeKind::Bound { path, bindings } => path

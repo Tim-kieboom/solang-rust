@@ -76,6 +76,8 @@ pub struct LanguageItems {
     pub size_of: Option<DefId>,
     /// the struct that `[dyn]T` names
     pub dyn_array: Option<DefId>,
+    /// `Cell` of `std.cell`, which is changed through a `&`
+    pub cell: Option<DefId>,
     /// the struct that holds what a `[]T` does, whose cast `[]T.(list)` calls
     pub fixed_array: Option<DefId>,
     /// `Option`, which `?T` is
@@ -287,6 +289,7 @@ where
     ) -> Self {
         let mut thir = thir;
         thir.set_dyn_array(language.dyn_array);
+        thir.set_cell(language.cell);
         Self {
             hir_of,
             target,

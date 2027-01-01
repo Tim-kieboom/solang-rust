@@ -152,6 +152,37 @@ impl Program {
     pub fn foreign_functions(&self) -> impl Iterator<Item = &Foreign> {
         self.foreign.values()
     }
+
+    /// Whether what a `&` to a value of `r#type` reaches may be changed: it is a `Cell`, holds one, or could.
+    pub fn holds_cell(&self, r#type: TypeId) -> bool {
+        self.holds_cell_in(r#type, &mut HashSet::new())
+    }
+
+    fn holds_cell_in(&self, r#type: TypeId, seen: &mut HashSet<TypeId>) -> bool {
+        if !seen.insert(r#type) {
+            return false;
+        }
+        let mut part = |part: TypeId| self.holds_cell_in(part, seen);
+        match self.types.get(r#type) {
+            Type::Named { def, arguments } => {
+                if Some(*def) == self.types.cell() || arguments.iter().any(|&it| part(it)) {
+                    return true;
+                }
+                match self.shape_of(*def, arguments) {
+                    Some(Shape::Struct(fields)) => fields.iter().any(|&it| part(it)),
+                    Some(Shape::Distinct(base)) => part(base),
+                    Some(Shape::Enum(variants)) => variants.iter().flatten().any(|&it| part(it)),
+                    None => false,
+                }
+            }
+            Type::Reference { inner, .. } | Type::Pointer(inner) => part(*inner),
+            Type::Tuple(parts) => parts.iter().any(|&it| part(it)),
+            Type::Array { element, .. } => part(*element),
+            // what stands behind it is not known here
+            Type::Dyn { .. } => true,
+            _ => false,
+        }
+    }
 }
 
 impl Shapes for Program {
@@ -246,6 +277,7 @@ pub fn monomorphize(
             .iter()
             .find_map(|source| source.thir.types().dyn_array()),
     );
+    types.set_cell(sources.iter().find_map(|source| source.thir.types().cell()));
     let mut builder = Builder {
         sources,
         crates,

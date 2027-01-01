@@ -3,8 +3,8 @@
 //! - `nounwind`: a panic is an ordinary return, and a function of C has nothing to unwind into.
 //! - `noalias`: nothing else reaches the value of a `&mut` while it lives (GRAMMAR 5.31), nor the memory of a
 //!   large argument or result, which the caller makes for one call.
-//! - `readonly` and `noalias`: nobody writes the value of a `&` while it lives. A type with interior mutability
-//!   breaks that; `std` has none yet (TODO.md).
+//! - `readonly` and `noalias`: nobody writes the value of a `&` while it lives. A `Cell` is written through a
+//!   `&`, so nothing of the kind is said of a `&` that reaches one.
 
 use ast::{ArrayKind, Mutable};
 use inkwell::attributes::{Attribute, AttributeLoc};
@@ -66,11 +66,11 @@ impl<'c> Unit<'c, '_> {
                 kind: ArrayKind::MutRefSlice,
                 ..
             } => &["noalias"],
-            Type::Reference { .. }
+            Type::Reference { inner, .. }
             | Type::Array {
                 kind: ArrayKind::RefSlice,
-                ..
-            } => &["noalias", "readonly"],
+                element: inner,
+            } if !self.program.program.holds_cell(*inner) => &["noalias", "readonly"],
             _ => &[],
         }
     }

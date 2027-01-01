@@ -343,6 +343,10 @@ impl Thir {
         self.types.set_dyn_array(def);
     }
 
+    pub fn set_cell(&mut self, def: Option<DefId>) {
+        self.types.set_cell(def);
+    }
+
     pub fn types(&self) -> &TypeTable {
         &self.types
     }

@@ -43,6 +43,7 @@ lang! {
     FixedArray = "FixedArray",
     Option = "Option",
     Result = "Res",
+    Cell = "cell",
     Sized = "Sized",
     AutoClone = "AutoClone",
     Clone = "Clone",

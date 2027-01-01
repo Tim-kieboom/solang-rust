@@ -22,6 +22,8 @@ pub struct TypeTable {
     ids: IdGenerator<TypeId>,
     /// the struct of `std` that is written `[dyn]T`
     dyn_array: Option<DefId>,
+    /// the struct of `std` that is changed through a `&`
+    cell: Option<DefId>,
 }
 
 impl TypeTable {
@@ -32,6 +34,7 @@ impl TypeTable {
             types,
             ids: IdGenerator::new(),
             dyn_array: None,
+            cell: None,
         }
     }
 
@@ -41,6 +44,14 @@ impl TypeTable {
 
     pub fn set_dyn_array(&mut self, def: Option<DefId>) {
         self.dyn_array = def;
+    }
+
+    pub fn cell(&self) -> Option<DefId> {
+        self.cell
+    }
+
+    pub fn set_cell(&mut self, def: Option<DefId>) {
+        self.cell = def;
     }
 
     /// The id of `r#type`, a new one the first time it is asked for.

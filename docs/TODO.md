@@ -57,6 +57,12 @@ what first needs it. Checked against the compiler on 2027-01-01.
   something was written into, borrow all by each.
 - [ ] **Panics:** no location in the message; `catch`, `setHook` and `PanicInfo`; `panic = "abort"`.
 
+### What the borrow check does not follow
+- [ ] A closure that puts one of its captures into another (`Fn{=> xs.push(&short)}` with `xs` and `short` from around
+  it) is not followed, so `short` can end while `xs` still refers to it.
+- [ ] A `Cell` behind a `T` or a `dyn` is not known to the reader of a signature: a trait method with `&this` that stores
+  an argument borrows nothing of it for its caller.
+
 ### Closures, iterators and `for`
 - [ ] **Closures:** a `Fn` bound on a struct or an enum is not held to.
 - [ ] **A function as a value:** a built-in, `unsafe` or foreign function, one used in a template, and `int.` or `str.` of
@@ -301,8 +307,6 @@ GRAMMAR 2.5, 5.13, 5.14 and 5.29.
   allocated is only checked on the interpreter.
 - [ ] With the first fixed array that can be made: the buffer of `print` and `println` is a `[256]u8`, not the struct `Room` of
   `std.io`.
-- [ ] With the first type that has interior mutability (`Cell`, `Atomic`, `Mutex`, ..): a `&` to a value that holds one is not
-  `readonly` and `noalias` for LLVM (`crates/sol_mir/llvm/src/attributes.rs`), which every `&` parameter is today.
 
 ### Benchmarks
 
@@ -365,7 +369,7 @@ rewrite (pipeline plan, "Backends, the toolchain and the bootstrap").
 - [ ] The seed of `Map` and `Set`.
 - [ ] `std.fs`, `std.env`, `std.io` and `std.process` as capabilities (O178, see "Decided, not built yet").
 - [ ] The test backends of O178 (`TestControl`, `NoTestBackend`, `#[real(..)]`), with `sol test`.
-- [ ] Interior mutability (`Cell`, `RefCell`), for interners and caches (and the `noalias` item of slice 5).
+- [ ] Interior mutability: `RefCell`, whose guards need `Deref` and `DerefMut` (GRAMMAR 5.15), for interners and caches.
 - [ ] The rest of `sol test` (PROJECT.md 7), so that the compiler in sol has its tests.
 
 **The backend:**

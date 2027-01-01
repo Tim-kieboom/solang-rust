@@ -856,6 +856,7 @@ impl Compiler {
             ptr_mut: lang(Lang::PtrMut),
             size_of: lang(Lang::SizeOf),
             dyn_array: lang(Lang::DynArray),
+            cell: lang(Lang::Cell),
             fixed_array: lang(Lang::FixedArray),
             option: lang(Lang::Option),
             result: lang(Lang::Result),

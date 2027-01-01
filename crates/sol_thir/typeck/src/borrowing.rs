@@ -5,9 +5,12 @@
 //! `This` of a trait). Data flows from a parameter to the result, or behind a `&mut`, when one of its
 //! carriers is one of those there, or outlives one.
 
+use crate::lifetimes::parts;
 use ast::{AliasKind, ArrayKind, CrateId, Lifetime, Mutable, ThisType};
 use collect::DefId;
-use hir::{AssociatedType, Function, FunctionKind, Hir, ItemKind, Resolution, Type, TypeKind};
+use hir::{
+    AssociatedType, Function, FunctionKind, Hir, ItemKind, Resolution, Type, TypeKind, VariantShape,
+};
 use thir::{ArgumentBorrows, Borrowing, LifetimeSources, Sink};
 use utils::collections::array::Arr;
 
@@ -50,6 +53,8 @@ struct Reader<'a, 'c, F: Fn(CrateId) -> Option<&'a Hir>> {
     checker: &'c Checker<'a, F>,
     /// what `This` holds in this block
     this: Vec<Carrier<'a>>,
+    /// whether a `Cell` is reached through a value of `This`
+    this_holds_cell: bool,
     /// the associated types that the impl gives, which `This.Item` stands for
     associated: &'a [AssociatedType],
     fresh: usize,
@@ -185,6 +190,54 @@ where
         read
     }
 
+    /// Whether a `Cell` is reached through a value of the written type, which is then written through a `&`.
+    fn holds_cell(&self, written: &Type, seen: &mut Vec<DefId>) -> bool {
+        if let TypeKind::Path(path) = &written.kind {
+            match path.resolution {
+                Resolution::Definition(def) if self.definition_holds_cell(def, seen) => {
+                    return true;
+                }
+                Resolution::ThisType if self.this_holds_cell => return true,
+                _ => (),
+            }
+        }
+        parts(written)
+            .into_iter()
+            .any(|part| self.holds_cell(part, seen))
+    }
+
+    fn definition_holds_cell(&self, def: DefId, seen: &mut Vec<DefId>) -> bool {
+        if Some(def) == self.checker.language.cell {
+            return true;
+        }
+        if seen.contains(&def) {
+            return false;
+        }
+        seen.push(def);
+        match self.checker.item_of(def).map(|item| &item.kind) {
+            Some(ItemKind::Struct(structure)) => structure
+                .fields
+                .iter()
+                .any(|field| self.holds_cell(&field.r#type, seen)),
+            Some(ItemKind::Enum(enumeration)) => {
+                enumeration
+                    .variants
+                    .iter()
+                    .any(|variant| match &variant.shape {
+                        VariantShape::Unit => false,
+                        VariantShape::Tuple(items) => {
+                            items.iter().any(|it| self.holds_cell(&it.r#type, seen))
+                        }
+                        VariantShape::Named(fields) => {
+                            fields.iter().any(|it| self.holds_cell(&it.r#type, seen))
+                        }
+                    })
+            }
+            Some(ItemKind::Alias(alias)) => self.holds_cell(&alias.r#type, seen),
+            _ => false,
+        }
+    }
+
     fn parameter(&mut self, written: &'a Type) -> Result<Input<'a>, Unknown> {
         let mut input = Input::default();
         match &written.kind {
@@ -196,7 +249,7 @@ where
                 let mut outer = Vec::new();
                 self.lifetime(lifetime.as_ref(), None, &mut outer);
                 input.reference = outer.pop();
-                input.mutable = mutable.is_mut();
+                input.mutable = mutable.is_mut() || self.holds_cell(inner, &mut Vec::new());
                 self.carriers(inner, None, &mut input.inner)?;
             }
             TypeKind::Array {
@@ -208,10 +261,14 @@ where
                 let mut outer = Vec::new();
                 self.lifetime(lifetime.as_ref(), None, &mut outer);
                 input.reference = outer.pop();
-                input.mutable = *kind == ArrayKind::MutRefSlice;
+                input.mutable =
+                    *kind == ArrayKind::MutRefSlice || self.holds_cell(element, &mut Vec::new());
                 self.carriers(element, None, &mut input.inner)?;
             }
-            _ => self.carriers(written, None, &mut input.inner)?,
+            _ => {
+                input.mutable = self.holds_cell(written, &mut Vec::new());
+                self.carriers(written, None, &mut input.inner)?;
+            }
         }
         Ok(input)
     }
@@ -252,6 +309,7 @@ where
         let mut reader = Reader {
             checker: self,
             this: Vec::new(),
+            this_holds_cell: false,
             associated: &[],
             fresh: 0,
             aliases: 0,
@@ -278,6 +336,7 @@ where
         if let Some(receiver) = receiver {
             let view = [VIEW];
             reader.carriers(receiver, Some(&view), &mut this)?;
+            reader.this_holds_cell = reader.holds_cell(receiver, &mut Vec::new());
             // a head can leave out the `&` of a view type
             if self.is_view_head(receiver) && !this.contains(&VIEW) {
                 this.push(VIEW);
@@ -312,7 +371,7 @@ where
                 let mut outer = Vec::new();
                 reader.lifetime(written.lifetime.as_ref(), None, &mut outer);
                 input.reference = outer.pop();
-                input.mutable = written.ty.as_mutable() == Mutable::Mut;
+                input.mutable = written.ty.as_mutable() == Mutable::Mut || reader.this_holds_cell;
                 this_elided = input.reference.map(|carrier| vec![carrier]);
             } else if this.contains(&VIEW) {
                 this_elided = Some(vec![VIEW]);

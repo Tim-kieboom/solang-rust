@@ -4,6 +4,10 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### `std.cell.Cell`
+- 2027-01-01 `Cell.(v)`, `get`, `set`, `replace` and `intoInner`, named as Rust names them. A `&` that reaches a `Cell`
+  borrows as a `&mut` does for what is written through it, and LLVM is told nothing about it. This commit.
+
 ### `SortedMap` and `SortedSet`
 - 2027-01-01 Both are B-trees in key order (PRELUDE 2), in the prelude, with the methods of `Map` and `Set`. `str` is
   `PartialOrd` and `Ord`, by its bytes. This commit.

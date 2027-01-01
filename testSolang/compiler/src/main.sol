@@ -2,6 +2,7 @@ import (
     std.env
     std.fs.Fs
     std.cmp.Hasher
+    std.cell.Cell
     std.mem.sizeOf
 )
 
@@ -122,6 +123,11 @@ pub main(sys System) {
     mut letters := SortedSet<char>.()
     for letter in "banana".chars() { letters.insert(letter) }
     println(f"in order: {ranks:?}, {letters:?}")
+    visits := Cell.(0)
+    visit := Fn{=> visits.set(visits.get() + 1)}
+    visit()
+    visit()
+    println(f"visited {visits.get()} times")
     
     print("[")
     for i in 0u8..=10 {

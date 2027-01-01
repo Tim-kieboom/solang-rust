@@ -264,9 +264,46 @@ fn holds_reference(
     }
 }
 
+/// Whether a `Cell` is reached through a value of `r#type`, which is then written through a `&`.
+fn holds_cell(thir: &Thir, types: &TypeTable, r#type: TypeId, inside: &mut HashSet<DefId>) -> bool {
+    let part = |part: TypeId, inside: &mut HashSet<DefId>| holds_cell(thir, types, part, inside);
+    match types.get(r#type) {
+        Type::Reference { inner, .. } | Type::Pointer(inner) => part(*inner, inside),
+        Type::Tuple(parts) => parts.iter().any(|&it| part(it, inside)),
+        Type::Array { element, .. } | Type::Counted { element, .. } => part(*element, inside),
+        Type::Named { def, arguments } => {
+            if Some(*def) == types.cell() || arguments.iter().any(|&it| part(it, inside)) {
+                return true;
+            }
+            if !inside.insert(*def) {
+                return false;
+            }
+            // the fields are types of the table of the THIR
+            let mut field = |r#type: TypeId| holds_cell(thir, thir.types(), r#type, inside);
+            match thir.shape(*def) {
+                Some(Item::Struct(structure) | Item::Closure(Closure { structure, .. })) => {
+                    structure.fields.iter().any(|it| field(it.r#type))
+                }
+                Some(Item::Enum(enumeration)) => enumeration
+                    .variants
+                    .iter()
+                    .flat_map(|variant| variant.fields.iter())
+                    .any(|it| field(it.r#type)),
+                _ => false,
+            }
+        }
+        _ => false,
+    }
+}
+
 impl Walk<'_> {
     fn type_of(&self, local: usize) -> Option<TypeId> {
         self.locals.get(&local).map(|&(_, r#type)| r#type)
+    }
+
+    fn reaches_cell(&self, local: usize) -> bool {
+        self.type_of(local)
+            .is_some_and(|r#type| holds_cell(self.thir, self.types, r#type, &mut HashSet::new()))
     }
 
     fn can_borrow(&self, local: usize) -> bool {
@@ -280,10 +317,12 @@ impl Walk<'_> {
     /// what can hold a reference. A local that came to hold a borrow of itself would not count it against
     /// itself, and the borrow would be lost.
     fn written_through(&self, reference: usize) -> Vec<usize> {
+        // a `Cell` is written through a `&` too
+        let through_cell = self.reaches_cell(reference);
         self.held(reference)
             .into_iter()
             .map(|loan| &self.loans[loan])
-            .filter(|loan| loan.mutable.is_mut())
+            .filter(|loan| through_cell || loan.mutable.is_mut())
             .map(|loan| loan.path.local)
             // what stands behind a parameter is no local, and takes anything
             .filter(|&local| self.type_of(local).is_none() || self.can_borrow(local))
@@ -355,6 +394,10 @@ impl Walk<'_> {
                 holds.insert(local, BTreeSet::from([outer]));
             } else {
                 let inner = origin(Level::Inner, Mutable::Immut);
+                // what is put in a `Cell` behind it leaves the body as through a `&mut`
+                if self.reaches_cell(local) {
+                    self.referents.insert(referent, position);
+                }
                 holds.insert(referent, BTreeSet::from([inner]));
                 holds.insert(local, BTreeSet::from([inner]));
             }
@@ -1305,7 +1348,8 @@ impl Walk<'_> {
             let Type::Reference { mutable, inner } = self.types.get(r#type) else {
                 continue;
             };
-            let takes = mutable.is_mut()
+            let takes = (mutable.is_mut()
+                || holds_cell(self.thir, self.types, *inner, &mut HashSet::new()))
                 && holds_reference(self.thir, self.types, *inner, true, &mut HashSet::new());
             if !takes {
                 continue;
