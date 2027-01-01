@@ -21,9 +21,10 @@ pub fn check_crate(mir: &mir::Mir, type_name: &dyn Fn(TypeId) -> String) -> Move
         .map(|(_, body)| body)
         .chain(mir.default_values());
     for body in bodies {
-        let (faults, counts) = moves::check(body, type_name);
+        let (faults, counts, decided) = moves::check(body, type_name);
         checked.faults.extend(faults);
         checked.counts.add(counts);
+        checked.drops.0.push(decided);
     }
     checked
 }
@@ -33,6 +34,18 @@ pub fn check_crate(mir: &mir::Mir, type_name: &dyn Fn(TypeId) -> String) -> Move
 pub struct Moves {
     pub faults: Vec<MoveFault>,
     pub counts: MoveCounts,
+    /// what becomes of the drops of each body, for [`elaborate_checked`]
+    pub drops: Drops,
+}
+
+/// What becomes of the drops of each body of a crate, in the order of [`mir::Mir::all_bodies_mut`].
+#[derive(Default)]
+pub struct Drops(Vec<drops::Decisions>);
+
+impl std::fmt::Debug for Drops {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Drops({} bodies)", self.0.len())
+    }
 }
 
 /// How much the move analysis did: counts that do not depend on the machine, for the benchmarks.
@@ -78,6 +91,15 @@ pub struct Borrows {
     /// the statements and terminators that its dataflow looked at, each time it looked: a count that does not
     /// depend on the machine, for the benchmarks
     pub visits: u64,
+}
+
+/// Elaborates the drops of `mir` as [`check_crate`] decided them, from the walk it made already; `drops` are
+/// those of this `mir`, before anything changed it.
+pub fn elaborate_checked(mir: &mut mir::Mir, drops: Drops) {
+    let bool = mir.intern(thir::Type::Primitive(vocab::InternalType::Bool));
+    for (body, decided) in mir.all_bodies_mut().zip(drops.0) {
+        drops::apply(body, decided, bool);
+    }
 }
 
 /// Makes each drop of `mir` leave alone what was moved away, with a flag where that depends on the way there.

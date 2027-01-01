@@ -588,8 +588,8 @@ impl Compiler {
         let moves = borrowck::check_crate(&mir, &type_name);
         self.counter.moves(moves.counts);
         self.add_checked(name, items, first, moves.faults);
-        let counts = borrowck::elaborate_drops(&mut mir);
-        self.counter.moves(counts);
+        // the walk of the check decided the drops already
+        borrowck::elaborate_checked(&mut mir, moves.drops);
         // the signatures of this crate, then of those that were compiled before it
         let signature_of = |def| {
             let others = self.data.values().map(CrateData::thir);

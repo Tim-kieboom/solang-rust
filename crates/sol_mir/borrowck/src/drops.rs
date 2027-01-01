@@ -1,6 +1,8 @@
 //! Drop elaboration (GRAMMAR 5.16): a drop of what every way there has moved away is taken out, one that
 //! only some ways moved asks a flag, a `bool` local that says whether the part holds a value.
 
+use std::collections::BTreeMap;
+
 use mir::{
     BlockId, Body, Constant, ConstantKind, Local, LocalId, MovedPart, MovedWhen, Operand, Place,
     Rvalue, Statement, StatementKind, Terminator, TerminatorKind,
@@ -12,8 +14,11 @@ use vocab::Literal;
 use crate::MoveCounts;
 use crate::moves::{self, Path, State};
 
+/// What becomes of the drop that ends each block of a body that has one to change.
+pub(crate) type Decisions = Vec<(BlockId, Decided)>;
+
 /// What becomes of the drop that ends a block.
-enum Decided {
+pub(crate) enum Decided {
     /// nothing is left to drop
     Gone(BlockId),
     /// these parts are left alone, the flagged ones only when their flag says so
@@ -27,7 +32,14 @@ struct Flag {
 
 /// Elaborates the drops of `body`, and gives how much the move walk did.
 pub(crate) fn elaborate(body: &mut Body, bool: TypeId) -> MoveCounts {
-    let (decided, counts) = decide(body);
+    let moves::Starts { states, counts } = moves::starts(body);
+    let decided = decide(body, &states);
+    apply(body, decided, bool);
+    counts
+}
+
+/// Changes the drops of `body` as `decided` says, with the flags that takes.
+pub(crate) fn apply(body: &mut Body, decided: Decisions, bool: TypeId) {
     let mut flags: Vec<Flag> = Vec::new();
     for (_, what) in &decided {
         let Decided::Without(parts) = what else {
@@ -79,14 +91,10 @@ pub(crate) fn elaborate(body: &mut Body, bool: TypeId) -> MoveCounts {
             }
         }
     }
-    counts
 }
 
-fn decide(body: &Body) -> (Vec<(BlockId, Decided)>, MoveCounts) {
-    let moves::Starts {
-        states: starts,
-        counts,
-    } = moves::starts(body);
+/// What becomes of each drop of `body`, where `starts` is what holds no value where each block starts.
+pub(crate) fn decide(body: &Body, starts: &BTreeMap<usize, (BlockId, State)>) -> Decisions {
     let mut decided = Vec::new();
     for (id, block) in body.blocks() {
         let Some(TerminatorKind::Drop { place, target, .. }) =
@@ -113,7 +121,7 @@ fn decide(body: &Body) -> (Vec<(BlockId, Decided)>, MoveCounts) {
             }
         }
     }
-    (decided, counts)
+    decided
 }
 
 /// What of `dropped` may have been moved away: each part, from `dropped` on, with the path to flag when it is

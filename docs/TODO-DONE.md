@@ -4,6 +4,14 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### Compile time: the move check and drop elaboration share one walk
+- 2027-01-01 The move check walked each body to its fixed point, and drop elaboration walked it again for the
+  same states. `moves::check` now also gives what becomes of each drop (`drops::decide` over the states it found),
+  and `borrowck::elaborate_checked` applies that without a second walk; `elaborate_drops` stays for MIR that was not
+  checked. The move walk and the borrow check each work out the reverse postorder of a body once. Against the run
+  before: the borrow check of `std` 22.0 ms to 16.6 ms, its total 42.0 ms to 35.7 ms, and about -20% of the borrow
+  check for every shape. This commit.
+
 ### Compile time: the move analysis forgets a moved local that nothing names again
 - 2027-01-01 A local that was moved stayed in the states of the move walk until its storage ended, so a body that
   moves many values early, as a chain of structs each moved into the next, carried all of them into every later

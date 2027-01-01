@@ -19,7 +19,7 @@ use utils::{
     span::{Span, SpanLine},
 };
 
-use crate::{MoveCounts, MoveFault, MoveFaultKind};
+use crate::{MoveCounts, MoveFault, MoveFaultKind, drops};
 
 /// A part of a local: all of it when there are no steps.
 /// Ordered by local and then by steps, so that the parts inside a part come right after it.
@@ -362,8 +362,9 @@ pub(crate) fn starts(body: &Body) -> Starts {
     let mut starts = BTreeMap::from([(entry.index(), (entry, State::at_entry(body)))]);
     // the block that comes first in reverse postorder goes next: each block after all that lead to it, except
     // along a loop, so that a block is walked again only for a loop
-    let rank = ranks(body);
-    let mentions = Mentions::of(body, &rank);
+    let order = body.reverse_postorder();
+    let rank = ranks(body, &order);
+    let mentions = Mentions::of(body, &order, &rank);
     let mut waiting = BTreeMap::from([(rank[entry.index()], entry)]);
     let mut walk = Walk {
         body,
@@ -414,7 +415,7 @@ struct Mentions {
 }
 
 impl Mentions {
-    fn of(body: &Body, rank: &[usize]) -> Self {
+    fn of(body: &Body, order: &[BlockId], rank: &[usize]) -> Self {
         let mut last: HashMap<LocalId, usize> = HashMap::new();
         for (id, block) in body.blocks() {
             let at = rank[id.index()];
@@ -427,13 +428,11 @@ impl Mentions {
             };
             named(block, &mut name);
         }
-        let mut order = body.reverse_postorder();
-        order.reverse();
         let mut lowest = rank.to_vec();
         // a loop goes back to a block of a lower place, which the blocks in it can reach again
         loop {
             let mut changed = false;
-            for &block in &order {
+            for &block in order.iter().rev() {
                 let low = body
                     .successors(block)
                     .iter()
@@ -514,10 +513,11 @@ fn named(block: &BasicBlock, name: &mut impl FnMut(LocalId)) {
     }
 }
 
-/// By block: where it comes in the reverse postorder of `body`; a block that is not reached comes last.
-pub(crate) fn ranks(body: &Body) -> Vec<usize> {
+/// By block: where it comes in `order`, the reverse postorder of `body`; a block that is not reached comes
+/// last.
+pub(crate) fn ranks(body: &Body, order: &[BlockId]) -> Vec<usize> {
     let mut rank = vec![usize::MAX; body.block_bound()];
-    for (position, block) in body.reverse_postorder().into_iter().enumerate() {
+    for (position, &block) in order.iter().enumerate() {
         rank[block.index()] = position;
     }
     rank
@@ -538,10 +538,11 @@ pub(crate) fn at_end(body: &Body, block: BlockId, state: State) -> State {
 }
 
 /// The move faults of `body`, and how much its walk did.
+/// The move faults of `body`, how much its walk did, and what becomes of its drops, from the same walk.
 pub(crate) fn check(
     body: &Body,
     type_name: &dyn Fn(TypeId) -> String,
-) -> (Vec<MoveFault>, MoveCounts) {
+) -> (Vec<MoveFault>, MoveCounts, drops::Decisions) {
     let mut walk = Walk {
         type_name,
         body,
@@ -551,11 +552,12 @@ pub(crate) fn check(
         faults: Some(Vec::new()),
     };
     let Starts { states, counts } = starts(body);
-    for (block, start) in states.into_values() {
-        walk.state = start;
-        walk.block(block);
+    for (block, start) in states.values() {
+        walk.state = start.clone();
+        walk.block(*block);
     }
-    (walk.faults.unwrap_or_default(), counts)
+    let decided = drops::decide(body, &states);
+    (walk.faults.unwrap_or_default(), counts, decided)
 }
 
 impl Walk<'_> {

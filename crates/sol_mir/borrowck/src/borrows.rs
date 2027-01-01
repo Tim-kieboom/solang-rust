@@ -149,12 +149,13 @@ pub(crate) fn check<'a>(
         filled: BTreeMap::new(),
         visits: Cell::new(0),
     };
-    let live_in = walk.liveness();
+    let order = body.reverse_postorder();
+    let live_in = walk.liveness(&order);
 
     let parameters = walk.parameters();
     let mut starts = BTreeMap::from([(entry.index(), (entry, parameters))]);
     // in reverse postorder, so that a block is walked again only for a loop
-    let rank = moves::ranks(body);
+    let rank = moves::ranks(body, &order);
     let mut waiting = BTreeMap::from([(rank[entry.index()], entry)]);
     while let Some((_, block)) = waiting.pop_first() {
         walk.holds = starts[&block.index()].1.clone();
@@ -379,12 +380,11 @@ impl Walk<'_> {
         inside
     }
 
-    /// The locals that are used from the start of each block on.
-    fn liveness(&self) -> BTreeMap<usize, Live> {
+    /// The locals that are used from the start of each block on; `order` is the reverse postorder of the body.
+    fn liveness(&self, order: &[BlockId]) -> BTreeMap<usize, Live> {
         // in postorder, each block after those it goes on to, except along a loop: a body without a loop
         // settles in one round, which a second one shows; a block that is not reached comes last
-        let mut blocks = self.body.reverse_postorder();
-        blocks.reverse();
+        let mut blocks: Vec<BlockId> = order.iter().rev().copied().collect();
         let mut reached = vec![false; self.body.block_bound()];
         blocks
             .iter()
