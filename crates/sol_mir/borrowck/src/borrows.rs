@@ -21,7 +21,7 @@ use mir::{
 use thir::{Borrowing, Item, Signature, Sink, Thir, Type, TypeId, TypeTable};
 use utils::{collections::vec_map::VecMapIndex, span::Span};
 
-use crate::{MoveFault, MoveFaultKind};
+use crate::{MoveFault, MoveFaultKind, moves};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Part {
@@ -149,17 +149,18 @@ pub(crate) fn check<'a>(
         filled: BTreeMap::new(),
         visits: Cell::new(0),
     };
-    let blocks: Vec<BlockId> = body.blocks().map(|(id, _)| id).collect();
-    let live_in = walk.liveness(&blocks);
+    let live_in = walk.liveness();
 
     let parameters = walk.parameters();
     let mut starts = BTreeMap::from([(entry.index(), (entry, parameters))]);
-    let mut waiting = vec![entry];
-    while let Some(block) = waiting.pop() {
+    // in reverse postorder, so that a block is walked again only for a loop
+    let rank = moves::ranks(body);
+    let mut waiting = BTreeMap::from([(rank[entry.index()], entry)]);
+    while let Some((_, block)) = waiting.pop_first() {
         walk.holds = starts[&block.index()].1.clone();
         for (next, holds) in walk.block(block, &live_in) {
             let (_, into) = starts.entry(next.index()).or_insert_with(|| {
-                waiting.push(next);
+                waiting.insert(rank[next.index()], next);
                 (next, holds.clone())
             });
             let mut changed = false;
@@ -170,7 +171,7 @@ pub(crate) fn check<'a>(
                 }
             }
             if changed {
-                waiting.push(next);
+                waiting.insert(rank[next.index()], next);
             }
         }
     }
@@ -379,12 +380,23 @@ impl Walk<'_> {
     }
 
     /// The locals that are used from the start of each block on.
-    fn liveness(&self, blocks: &[BlockId]) -> BTreeMap<usize, Live> {
+    fn liveness(&self) -> BTreeMap<usize, Live> {
+        // in postorder, each block after those it goes on to, except along a loop: a body without a loop
+        // settles in one round, which a second one shows; a block that is not reached comes last
+        let mut blocks = self.body.reverse_postorder();
+        blocks.reverse();
+        let mut reached = vec![false; self.body.block_bound()];
+        blocks
+            .iter()
+            .for_each(|block| reached[block.index()] = true);
+        let unreached = self.body.blocks().map(|(id, _)| id);
+        let unreached: Vec<_> = unreached.filter(|id| !reached[id.index()]).collect();
+        blocks.extend(unreached.into_iter().rev());
         let mut live_in: BTreeMap<usize, Live> = BTreeMap::new();
         loop {
             let mut changed = false;
-            for &block in blocks.iter().rev() {
-                let live = self.live_before(block, &live_in).remove(0);
+            for &block in &blocks {
+                let live = self.live_before(block, &live_in).swap_remove(0);
                 if live_in.get(&block.index()) != Some(&live) {
                     live_in.insert(block.index(), live);
                     changed = true;
@@ -460,7 +472,8 @@ impl Walk<'_> {
                 _ => (),
             }
         }
-        let mut before = vec![live.clone(), end];
+        // from the end back, turned around at the end
+        let mut before = vec![end, live.clone()];
         for statement in block.statements.iter().rev() {
             match &statement.kind {
                 StatementKind::Assign { place, value } => {
@@ -478,8 +491,9 @@ impl Walk<'_> {
                 }
                 StatementKind::Forget(operand) => uses(operand, &mut live),
             }
-            before.insert(0, live.clone());
+            before.push(live.clone());
         }
+        before.reverse();
         before
     }
 

@@ -21,20 +21,34 @@ pub fn check_crate(mir: &mir::Mir, type_name: &dyn Fn(TypeId) -> String) -> Move
         .map(|(_, body)| body)
         .chain(mir.default_values());
     for body in bodies {
-        let (faults, carried) = moves::check(body, type_name);
+        let (faults, counts) = moves::check(body, type_name);
         checked.faults.extend(faults);
-        checked.carried += carried;
+        checked.counts.add(counts);
     }
     checked
 }
 
-/// What [`check_crate`] found, and how much it carried.
+/// What [`check_crate`] found, and how much its move analysis did.
 #[derive(Debug, Default)]
 pub struct Moves {
     pub faults: Vec<MoveFault>,
-    /// the locals and paths that the move analysis carried into the blocks it walked, each time it walked one: a count
-    /// that does not depend on the machine, for the benchmarks
+    pub counts: MoveCounts,
+}
+
+/// How much the move analysis did: counts that do not depend on the machine, for the benchmarks.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct MoveCounts {
+    /// the locals and paths that it carried into the blocks it walked, each time it walked one
     pub carried: u64,
+    /// the blocks it walked, each time it walked one
+    pub walked: u64,
+}
+
+impl MoveCounts {
+    pub fn add(&mut self, other: Self) {
+        self.carried += other.carried;
+        self.walked += other.walked;
+    }
 }
 
 /// The borrow faults of every body of `mir`, whose drops are elaborated: one that no longer runs uses
@@ -67,12 +81,14 @@ pub struct Borrows {
 }
 
 /// Makes each drop of `mir` leave alone what was moved away, with a flag where that depends on the way there.
-/// Gives the paths that its move analysis carried, as [`Moves::carried`] counts them.
-pub fn elaborate_drops(mir: &mut mir::Mir) -> u64 {
+/// Gives how much its move analysis did.
+pub fn elaborate_drops(mir: &mut mir::Mir) -> MoveCounts {
     let bool = mir.intern(thir::Type::Primitive(vocab::InternalType::Bool));
-    mir.all_bodies_mut()
-        .map(|body| drops::elaborate(body, bool))
-        .sum()
+    let mut counts = MoveCounts::default();
+    for body in mir.all_bodies_mut() {
+        counts.add(drops::elaborate(body, bool));
+    }
+    counts
 }
 
 /// The last character of `span`, which of a block is its `}`.

@@ -4,6 +4,17 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### Compile time: the dataflows of borrowck walk blocks in reverse postorder (B6)
+- 2027-01-01 The move walk took the block with the lowest number next, the borrow walk the last one found, and
+  liveness went round all blocks by their numbers, so a body whose cleanup blocks come late was walked about eleven
+  times over. `mir::Body` now gives `successors` and `reverse_postorder`; the move walk and the borrow walk take the
+  block that comes first in reverse postorder, and liveness goes round in postorder, so that a body without a loop is
+  walked once (liveness twice, the second to see that nothing changed). `live_before` builds its list from the end
+  and turns it around, instead of putting each entry in front. `Counts::moves_walked` counts the blocks the move
+  walk walked; two tests hold it and the borrow walk's visits linear for a chain of drops. Against the run before:
+  the borrow check of `testSolang/compiler` 108 ms to 10 ms (-91%, its total 115 ms to 16 ms), of many drops at 4n
+  -93%. This commit.
+
 ### Compile time: `satisfies` and `needs_drop` keep their answers (N4)
 - 2027-01-01 Whether a type has a trait, and whether it needs a drop, was worked out again at each question, and
   a struct asks both of each of its fields, so a chain of structs or a deeply nested generic type was quadratic. The

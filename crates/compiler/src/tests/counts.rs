@@ -210,6 +210,17 @@ fn what_a_nested_type_has_is_worked_out_once_for_each_type() {
 }
 
 #[test]
+fn the_move_analysis_walks_each_block_about_once() {
+    // its blocks are walked in an order where those before a block come first: only a loop walks one again
+    grows_at_most(drops, 8, |counts| counts.moves_walked, 5);
+}
+
+#[test]
+fn the_borrowck_dataflow_walks_each_block_about_once() {
+    grows_at_most(drops, 8, |counts| counts.borrowck_visits, 5);
+}
+
+#[test]
 fn the_borrowck_dataflow_grows_with_the_body() {
     grows_at_most(long_body, 8, |counts| counts.borrowck_visits, 5);
 }

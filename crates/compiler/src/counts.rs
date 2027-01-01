@@ -21,6 +21,9 @@ pub struct Counts {
     /// the locals and paths that the move analysis carried into the blocks it walked, each time it walked one, over the
     /// check and the elaboration of drops
     pub moves_carried: u64,
+    /// the blocks that the move analysis walked, each time it walked one, over the check and the elaboration of
+    /// drops
+    pub moves_walked: u64,
     /// the blocks that runs of `main` ran
     pub steps: u64,
 }
@@ -69,8 +72,9 @@ impl Counter {
         self.counts.borrowck_visits += visits;
     }
 
-    pub(crate) fn moves_carried(&mut self, carried: u64) {
-        self.counts.moves_carried += carried;
+    pub(crate) fn moves(&mut self, counts: borrowck::MoveCounts) {
+        self.counts.moves_carried += counts.carried;
+        self.counts.moves_walked += counts.walked;
     }
 
     pub(crate) fn steps(&self, steps: u64) {

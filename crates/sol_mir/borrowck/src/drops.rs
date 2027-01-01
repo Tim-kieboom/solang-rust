@@ -9,6 +9,7 @@ use thir::TypeId;
 use utils::{collections::vec_map::VecMapIndex, span::Span};
 use vocab::Literal;
 
+use crate::MoveCounts;
 use crate::moves::{self, Path, State};
 
 /// What becomes of the drop that ends a block.
@@ -24,9 +25,9 @@ struct Flag {
     local: LocalId,
 }
 
-/// Elaborates the drops of `body`, and gives what the move walk carried.
-pub(crate) fn elaborate(body: &mut Body, bool: TypeId) -> u64 {
-    let (decided, carried) = decide(body);
+/// Elaborates the drops of `body`, and gives how much the move walk did.
+pub(crate) fn elaborate(body: &mut Body, bool: TypeId) -> MoveCounts {
+    let (decided, counts) = decide(body);
     let mut flags: Vec<Flag> = Vec::new();
     for (_, what) in &decided {
         let Decided::Without(parts) = what else {
@@ -78,13 +79,13 @@ pub(crate) fn elaborate(body: &mut Body, bool: TypeId) -> u64 {
             }
         }
     }
-    carried
+    counts
 }
 
-fn decide(body: &Body) -> (Vec<(BlockId, Decided)>, u64) {
+fn decide(body: &Body) -> (Vec<(BlockId, Decided)>, MoveCounts) {
     let moves::Starts {
         states: starts,
-        carried,
+        counts,
     } = moves::starts(body);
     let mut decided = Vec::new();
     for (id, block) in body.blocks() {
@@ -112,7 +113,7 @@ fn decide(body: &Body) -> (Vec<(BlockId, Decided)>, u64) {
             }
         }
     }
-    (decided, carried)
+    (decided, counts)
 }
 
 /// What of `dropped` may have been moved away: each part, from `dropped` on, with the path to flag when it is

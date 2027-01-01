@@ -6,7 +6,7 @@ use ast::{BinaryOperatorKind, Mutable, UnaryOperatorKind};
 use collect::DefId;
 use thir::TypeId;
 use utils::{
-    collections::{array::Arr, id_arena::IdArena},
+    collections::{array::Arr, id_arena::IdArena, vec_map::VecMapIndex},
     impl_sol_ids,
     span::Span,
 };
@@ -671,5 +671,69 @@ impl Body {
 
     pub fn blocks(&self) -> impl Iterator<Item = (BlockId, &BasicBlock)> {
         self.blocks.iter()
+    }
+
+    /// One more than the largest index of a block: the size of a list by block index.
+    pub fn block_bound(&self) -> usize {
+        self.blocks()
+            .map(|(id, _)| id.index() + 1)
+            .max()
+            .unwrap_or(0)
+    }
+
+    /// The blocks that `id` can go on to, the way out of a panic included.
+    pub fn successors(&self, id: BlockId) -> Vec<BlockId> {
+        let cleanup = |unwind: &Unwind| match unwind {
+            Unwind::Cleanup(block) => Some(*block),
+            Unwind::Continue => None,
+        };
+        match self.block(id).terminator.as_ref().map(|it| &it.kind) {
+            Some(TerminatorKind::Goto(target)) => vec![*target],
+            Some(
+                TerminatorKind::Assert { target, unwind, .. }
+                | TerminatorKind::Drop { target, unwind, .. },
+            ) => [*target].into_iter().chain(cleanup(unwind)).collect(),
+            Some(TerminatorKind::Call { target, unwind, .. }) => {
+                target.iter().copied().chain(cleanup(unwind)).collect()
+            }
+            Some(TerminatorKind::Switch {
+                cases, otherwise, ..
+            }) => {
+                let cases = cases.iter().map(|case| case.target);
+                cases.chain([*otherwise]).collect()
+            }
+            Some(TerminatorKind::Return | TerminatorKind::Resume | TerminatorKind::Unreachable)
+            | None => Vec::new(),
+        }
+    }
+
+    /// The blocks that the first one reaches, each before those it goes on to, except along a loop: the order
+    /// in which a forward dataflow walks each block once where there is no loop. Its reverse is the order for a
+    /// backward one.
+    pub fn reverse_postorder(&self) -> Vec<BlockId> {
+        let Some((entry, _)) = self.blocks().next() else {
+            return Vec::new();
+        };
+        let mut seen = vec![false; self.block_bound()];
+        let mut order = Vec::new();
+        // each block with the successors it has still to go into
+        let mut path = vec![(entry, self.successors(entry))];
+        seen[entry.index()] = true;
+        while let Some((block, next)) = path.last_mut() {
+            match next.pop() {
+                Some(next) if !seen[next.index()] => {
+                    seen[next.index()] = true;
+                    let successors = self.successors(next);
+                    path.push((next, successors));
+                }
+                Some(_) => (),
+                None => {
+                    order.push(*block);
+                    path.pop();
+                }
+            }
+        }
+        order.reverse();
+        order
     }
 }

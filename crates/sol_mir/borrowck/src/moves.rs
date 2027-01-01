@@ -19,7 +19,7 @@ use utils::{
     span::{Span, SpanLine},
 };
 
-use crate::{MoveFault, MoveFaultKind};
+use crate::{MoveCounts, MoveFault, MoveFaultKind};
 
 /// A part of a local: all of it when there are no steps.
 /// Ordered by local and then by steps, so that the parts inside a part come right after it.
@@ -337,9 +337,8 @@ impl Successors {
 /// What holds no value where each block that is reached starts.
 pub(crate) struct Starts {
     pub(crate) states: BTreeMap<usize, (BlockId, State)>,
-    /// the locals and paths that the walk carried into the blocks it walked, each time it walked one: a count that does
-    /// not depend on the machine, for the benchmarks
-    pub(crate) carried: u64,
+    /// how much the walk did
+    pub(crate) counts: MoveCounts,
 }
 
 /// What holds no value where each block that is reached starts.
@@ -347,13 +346,15 @@ pub(crate) fn starts(body: &Body) -> Starts {
     let Some((entry, _)) = body.blocks().next() else {
         return Starts {
             states: BTreeMap::new(),
-            carried: 0,
+            counts: MoveCounts::default(),
         };
     };
-    let mut carried = 0;
+    let mut counts = MoveCounts::default();
     let mut starts = BTreeMap::from([(entry.index(), (entry, State::at_entry(body)))]);
-    // the block that was made first goes next, which is near to the order they run: fewer are walked again
-    let mut waiting = BTreeMap::from([(entry.index(), entry)]);
+    // the block that comes first in reverse postorder goes next: each block after all that lead to it, except
+    // along a loop, so that a block is walked again only for a loop
+    let rank = ranks(body);
+    let mut waiting = BTreeMap::from([(rank[entry.index()], entry)]);
     let mut walk = Walk {
         body,
         called: HashSet::new(),
@@ -364,7 +365,8 @@ pub(crate) fn starts(body: &Body) -> Starts {
     };
     while let Some((_, block)) = waiting.pop_first() {
         walk.state = starts[&block.index()].1.clone();
-        carried += walk.state.size();
+        counts.carried += walk.state.size();
+        counts.walked += 1;
         let Successors { targets, unwind } = walk.block(block);
         let after = walk.state.clone();
         for (next, state) in targets
@@ -376,11 +378,11 @@ pub(crate) fn starts(body: &Body) -> Starts {
             match starts.entry(next.index()) {
                 Entry::Vacant(free) => {
                     free.insert((next, walk.state.clone()));
-                    waiting.insert(next.index(), next);
+                    waiting.insert(rank[next.index()], next);
                 }
                 Entry::Occupied(mut taken) => {
                     if taken.get_mut().1.join(&walk.state) {
-                        waiting.insert(next.index(), next);
+                        waiting.insert(rank[next.index()], next);
                     }
                 }
             }
@@ -388,8 +390,17 @@ pub(crate) fn starts(body: &Body) -> Starts {
     }
     Starts {
         states: starts,
-        carried,
+        counts,
     }
+}
+
+/// By block: where it comes in the reverse postorder of `body`; a block that is not reached comes last.
+pub(crate) fn ranks(body: &Body) -> Vec<usize> {
+    let mut rank = vec![usize::MAX; body.block_bound()];
+    for (position, block) in body.reverse_postorder().into_iter().enumerate() {
+        rank[block.index()] = position;
+    }
+    rank
 }
 
 /// What holds no value where the block `block`, which starts in `state`, ends.
@@ -406,8 +417,11 @@ pub(crate) fn at_end(body: &Body, block: BlockId, state: State) -> State {
     walk.state
 }
 
-/// The move faults of `body`, and what its walk carried.
-pub(crate) fn check(body: &Body, type_name: &dyn Fn(TypeId) -> String) -> (Vec<MoveFault>, u64) {
+/// The move faults of `body`, and how much its walk did.
+pub(crate) fn check(
+    body: &Body,
+    type_name: &dyn Fn(TypeId) -> String,
+) -> (Vec<MoveFault>, MoveCounts) {
     let mut walk = Walk {
         type_name,
         body,
@@ -416,12 +430,12 @@ pub(crate) fn check(body: &Body, type_name: &dyn Fn(TypeId) -> String) -> (Vec<M
         state: State::default(),
         faults: Some(Vec::new()),
     };
-    let Starts { states, carried } = starts(body);
+    let Starts { states, counts } = starts(body);
     for (block, start) in states.into_values() {
         walk.state = start;
         walk.block(block);
     }
-    (walk.faults.unwrap_or_default(), carried)
+    (walk.faults.unwrap_or_default(), counts)
 }
 
 impl Walk<'_> {
