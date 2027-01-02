@@ -93,6 +93,9 @@ what first needs it. Checked against the compiler on 2027-01-01.
 - [ ] **`async`** and the rest of concurrency.
 
 ### Decided, not built yet
+- [ ] O189 (GRAMMAR 2.6): `pub mut x int` is assignable from other crates; `mut(crate)` also makes a field readable in
+  the crate; the warning `RedundantVisibility` (`pub(crate) mut(crate)`, `mut` without `pub`), with its fix and its
+  section in `explain.md`; a struct update in another crate needs `pub mut` on each field.
 - [ ] O188 (GRAMMAR 3.3, 5.15, PRELUDE 4): references to owners. For a fixed-length owner a concrete `&O` is the view,
   `&mut O` a reference to the owner (one pointer) and `&mut O..` the mutable view; generic `&T`/`&mut T` refer to the
   owner and coerce to the view; `T..` is `T` for a non-owner; an impl on a fixed-length owner is also one for `O..`;

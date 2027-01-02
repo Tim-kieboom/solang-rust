@@ -574,6 +574,8 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Design
 
+- 2027-01-02 `pub mut` fields (O189): assignable wherever readable, assigning implies reading, and the warning
+  `RedundantVisibility`. This commit.
 - 2027-01-02 References to owners (O188): a concrete `&str` is the view, `&mut str` refers to the owned `str`, generic
   `&T` refers to the owner; `T..` is the contents of any `T`, so `Map.get(key &K..)` takes a literal. It answers the
   question "A reference to an owned `str`": `replace(&mut text, ..)` replaces the whole string. This commit.

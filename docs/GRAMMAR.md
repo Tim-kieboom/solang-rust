@@ -164,7 +164,7 @@ err  total := a
 file        = (item terminator*)*
 item        = [attribute*] ( import | function | method_block | cast | global | type_decl | struct | enum | trait | extern_block )
 vis         = 'pub' | 'pub' '(' 'crate' ')'           // no modifier = the package (all files of one folder)
-mut_vis     = 'mut' '(' 'crate' ')'                   // fields: assignable in the whole crate (default: the package)
+mut_vis     = 'mut' [ '(' 'crate' ')' ]               // fields: `mut` = assignable wherever readable, `mut(crate)` = in the crate (default: the package); assigning implies reading (2.6)
 ```
 
 A file may start with inner attributes `#![name]` / `#![name(args)]` that apply to the whole file (`#![if(test)]` makes the file test-only).
@@ -490,9 +490,20 @@ ok   struct Data(
          mut(crate) value int = 1,
          pub condition bool = true,
      )::{ value(&this) int => this.value }
+ok   struct Point(pub mut x f64, pub mut y f64)          // read and assigned everywhere, other crates too
+ok   struct Count(pub(crate) mut(crate) n int)           // RedundantVisibility (warning): `mut(crate)` already makes `n` readable in the crate
 ```
 
-- **Assigning to a field.** `place.field = v` needs a mutable place (a `mut` binding, `&mut`, `&mut this`) **and** permission to assign: code in the package that declares the struct may always assign its fields, other code in the crate needs the field's `mut(crate)`. A field without `mut(crate)` cannot be assigned from another package, whatever its `pub` says (`AssignToPrivateField`); `pub` / `pub(crate)` govern reading only. Fields, like items, are readable in the whole package by default.
+- **Assigning to a field.** `place.field = v` needs a mutable place (a `mut` binding, `&mut`, `&mut this`) **and** permission to assign: code in the package that declares the struct may always assign its fields, other code in the crate needs the field's `mut(crate)`, and code in other crates its `mut` (`pub mut x int`: assignable wherever it is readable). Without them a field cannot be assigned there, whatever its `pub` says (`AssignToPrivateField`); `pub` / `pub(crate)` alone govern reading. Fields, like items, are readable in the whole package by default.
+- **Assigning implies reading** (O189): `mut(crate)` also makes the field readable in the crate, so no field is assignable where it cannot be read. A visibility that `mut` already gives is the warning `RedundantVisibility`, whose safe fix (7.1) removes it: `pub(crate) mut(crate) n int` is `mut(crate) n int`, and a `mut` on a field without `pub` adds nothing, as the package may assign it anyway.
+
+  | written | read | assign |
+  |---|---|---|
+  | `x int` | package | package |
+  | `mut(crate) x int` | crate | crate |
+  | `pub x int` | everywhere | package |
+  | `pub mut(crate) x int` | everywhere | crate |
+  | `pub mut x int` | everywhere | everywhere |
   Struct literals are not assignments: `Item(name:, qty:, ..)` may name any field the code can see.
 - **Building and taking apart.** A struct is built with named arguments, like a call: `Data(text:, value: 2, ..)` (5.7), and destructured the same way: `Data(text:, ..) := d` (4.1).
   Every field is named; there are no tuple structs.
@@ -2608,7 +2619,7 @@ ok   for it in &items { it.downcastRef<int>().Some{ println(*it) } }
 `Type(a: 1, ..base)` (5.7) fills every field not listed from `base`, which must be an expression of the same type and is evaluated **after** the listed fields.
 - **Moves.** Fields are taken from `base` the way a destructuring move does: a non-`AutoClone` field is moved out (a partial move: `base` can no longer be used as a whole, but its untouched fields still can), an `AutoClone` field is copied. `..base.copy` first copies the whole value when `base` has to stay usable; `..&base` is not accepted (`UpdateFromReference`).
 - **Drop types** cannot be a base (`MoveOutOfDrop`), unless every unlisted field is `AutoClone`.
-- **Visibility.** The expression names every private field implicitly, so it is allowed only where all fields are assignable (O70): in the declaring package, or with `mut(crate)` on each field (`PrivateFieldUpdate`).
+- **Visibility.** The expression names every private field implicitly, so it is allowed only where all fields are assignable (O70): in the declaring package, with `mut(crate)` on each field in its crate, or with `pub mut` on each field elsewhere (`PrivateFieldUpdate`).
 - `..` alone and `..other` both stay as in 5.7; `..` fills from field defaults, `..expr` from the value. Only one of them, and it is last (`UpdateNotLast`).
 
 ### 5.37 labeled blocks [later]
@@ -2858,6 +2869,7 @@ The rules are Rust's: a value has one owner, a borrow ends at its last use (not 
 | `OrPatternMismatch` | alternatives of an or-pattern that do not bind the same names, types and `mut` (5.6) |
 | `SeparateImports` | (warning) several imports in a row that could be one `import ( .. )` (2.1) |
 | `RedundantReturn` | (warning) a `return` as the last statement of a body (4.3) |
+| `RedundantVisibility` | (warning) a field visibility that its `mut` already gives: `pub(crate) mut(crate)`, or `mut` on a field without `pub` (2.6) |
 | `LongForm` | (warning) a long form that has a shorthand: `f(name: name)`, `Ok(())`, `f() T => { .. }` (5.1) |
 | `UnknownItem`, `PrivateItem` | a field or method that does not exist; one that may not be seen from here |
 | `TypeCycle` | an alias that names itself (2.10) |
@@ -3216,10 +3228,11 @@ Early questions (all decided):
 - **O186** *`Path` is owned (PRELUDE, `std.path`):* `Path` is the owned path and `&Path` borrows one, as `str` and `&str` and, since O185, `CStr` and `&CStr`; a path is built with `PathBuilder`, as text is with `StringBuilder`. `PathBuf` is gone. Rejected: Rust's borrowed `Path` and owned `PathBuf`, the split sol dropped for `str`.
 - **O187** *Shared mutable aliases (5.20):* `RcMut<T> := Rc<RefCell<T>>` in `std.cell`, `ArcMut<T> := Arc<Mutex<T>>` and `ArcRw<T> := Arc<RwLock<T>>` in `std.sync` are plain aliases, so `.copy`, `lock()`, `borrowMut()` and the rest of both types still work and a function that takes `Arc<Mutex<T>>` takes an `ArcMut<T>`. Each has the cast `This.(value T)`, written on the alias, which `std` may do as it owns `Rc` and `Arc` (O148): `ArcMut.(0)`. Rejected: types of their own, which would repeat the API of `Arc` and need a cast to reach it; a cast from `impl Into<Mutex<T>>`, whose `T` cannot be inferred from `ArcMut.(0)` and which, being a blanket `From`, would overlap the other casts of `Arc`.
 - **O188** *References to owners (3.3, 5.15):* for a fixed-length owner (`[]E`, `str`, `CStr`, `Path` and `distinct` types over one) a concrete `&O` is the view (`&str` is `&str..`, `&[]T` is `[&]T`), `&mut O` is a reference to the owner that can replace it, and `&mut O..` is the mutable view; in generic code `&T` and `&mut T` are references to the owner, which coerce to the view. So `replace(&mut text, ..)`, `IndexMut` of a `[dyn]str` and a generic `*slot = value` replace the string, and `Ptr.from(&x)` points at a `T`. Growable owners (`[dyn]E`, `StringBuilder`) are themselves behind `&` too, for the capacity. `T..` reads as the contents of a `T`, and is `T` for a non-owner, so `Map.get(key &K..)` takes a literal for a `str` key; an impl on a fixed-length owner is also one for `O..`, since its `&this` is the view, so the two hash alike; for a growable owner the impl has to agree with that of `[..]E`, unchecked. A view where the owner is needed is `ViewNotOwner`. Rejected: `&str` as the reference to the owner and `&str..` for every text parameter, since a literal has no owner; a generic `&T` that is the view, which made `Ptr.from(&x)` point at bytes as if at a box; `Ptr.from` on `&mut` only, and an `OwnedRef<T>`, which would spread to every function that holds a `&T`; a name `StrView` for `str..`; a fault on a hand-written `Hash` of an owner.
+- **O189** *`pub mut` fields (2.6):* `mut` alone on a field makes it assignable wherever it is readable, so `pub mut x int` can be assigned by other crates, which nothing allowed before; `mut(crate)` stays for the crate. Assigning implies reading: `mut(crate)` also makes the field readable in the crate, so a field is never assignable where it cannot be read (the example `mut(crate) value int` was write-only outside its package). A visibility `mut` already gives is the warning `RedundantVisibility` (`pub(crate) mut(crate)`). Rejected: fields assignable by default and narrowed with `mut(this)` / `mut(crate)`, since forgetting the narrowing lets every crate break an invariant without a fault; the spelling `pub mut(pub)`, which repeats `pub`.
 
 **Open, to discuss later:**
 
-Decided: O1 to O188. The sample crate `testSolang` (a calculator: lexer, Pratt parser, evaluator; never compiled) exercises the core; what it raised is decided in O137 to O139.
+Decided: O1 to O189. The sample crate `testSolang` (a calculator: lexer, Pratt parser, evaluator; never compiled) exercises the core; what it raised is decided in O137 to O139.
 
 - Contracts, laws and property tests (C1 to C16) are a proposal in section 10, not yet decided; put off until the compiler in sol runs (O177).
 - Strictness levels (S1 to S20: an opt-in default plus `careful` and `critical` as bundles of restrictions, the overflow operators `+% +| +? /? %?`, `Finite` iterators, `#[recursionLimit]`) are a proposal in section 12, not yet decided; put off until the compiler in sol runs (O177).
@@ -3324,7 +3337,7 @@ ok   struct Ledger(balances Map<AccountId, Totals>, entries [dyn]Entry)
 After `invariant` clauses, terminator rule 5 (1.2) lets the trailing `::` of a method block start the next line, so a type with an invariant keeps the usual `)::{ .. }` shape.
 
 - The expression sees the fields by name and follows the rules of 10.2 (const only, implied bounds). Invariants exist on structs and enums of sol only, not in gol (GOL.md).
-- **When.** The fields of a type with an invariant can only be assigned in their own package (O132; such a field cannot be `mut(crate)`), so the invariant is checked when control leaves the package: at the end of each `pub` function or method
+- **When.** The fields of a type with an invariant can only be assigned in their own package (O132; such a field cannot be `mut(crate)` or `pub mut`), so the invariant is checked when control leaves the package: at the end of each `pub` function or method
   of the defining package that built the value or held a `&mut` to it. Private helpers may break it in between.
   A trait impl method counts as `pub` here: control leaves the package through it (`Arbitrary`, `Combine`, `Display` impls).
 - **No leaks.** A `pub` function of the defining package may not return a `&mut` into a field the invariant reads (`InvariantLeak`); a `&` is fine.
