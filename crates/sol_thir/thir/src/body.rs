@@ -19,6 +19,8 @@ impl_sol_ids!(ExpressionId, LocalId, PatternId, LoopId);
 pub struct Local {
     pub name: Ident,
     pub mutable: Mutable,
+    /// declared with `const`
+    pub constant: bool,
     pub r#type: TypeId,
     /// where the name is declared; of no file for a local the compiler made
     pub span: Span,

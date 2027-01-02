@@ -45,6 +45,7 @@ where
             mutable: Mutable::Mut,
             r#type: TypeId::ERROR,
             span: Span::new_error(),
+            constant: false,
         });
         self.unrolled.push((local, variable));
         let mut statements = vec![Statement::Let {

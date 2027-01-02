@@ -559,6 +559,7 @@ where
             mutable: local.mutable,
             r#type: TypeId::ERROR,
             span: local.span,
+            constant: local.constant,
         });
         self.locals.insert(source, (declared, variable));
         declared

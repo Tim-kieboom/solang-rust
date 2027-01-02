@@ -609,6 +609,7 @@ where
             mutable: ast::Mutable::Immut,
             r#type: TypeId::ERROR,
             span: Span::new_error(),
+            constant: false,
         });
         self.unrolled.push((local, result));
         let binding = PatternKind::Binding { local, sub: None };

@@ -144,7 +144,7 @@ fn hover_is_offered() {
 fn a_format_string_never_shows_what_the_compiler_builds_it_with() {
     let text = "const RED := \"r\"\n\npub main() {\n    n := 1\n    println(f\"{RED}a {n + 2}\\\n\")\n    println(f\"{RED}b\")\n}\n";
     let says = |name: &str, at: &str| hover_in(name, text, at, 0);
-    assert_eq!(says("constant", "RED}a").as_deref(), Some("&str"));
+    assert_eq!(says("constant", "RED}a").as_deref(), Some("const RED &str"));
     assert_eq!(says("sum", "+ 2").as_deref(), Some("int"));
     for (name, at) in [("start", "f\"{RED}b"), ("piece", "b\")")] {
         let found = says(name, at).unwrap_or_default();
@@ -181,5 +181,45 @@ fn an_impl_parameter_is_written_with_its_trait() {
     assert_eq!(
         says("impl", "println(", 0).as_deref(),
         Some("println(value impl Display) none")
+    );
+}
+
+const CONSTANTS: &str = "const RED := \"r\"
+const MAX uint := 10
+
+pub main() {
+    const local := 2
+    println(f\"{RED}{MAX}{local}\")
+}
+";
+
+#[test]
+fn a_constant_shows_where_it_is_declared_and_used() {
+    let says = |name: &str, at: &str, nth| hover_in(name, CONSTANTS, at, nth);
+    assert_eq!(says("const", "RED", 0).as_deref(), Some("const RED &str"));
+    assert_eq!(
+        says("const-use", "RED}", 0).as_deref(),
+        Some("const RED &str")
+    );
+    assert_eq!(
+        says("const-typed", "MAX", 0).as_deref(),
+        Some("const MAX uint")
+    );
+    assert_eq!(
+        says("const-typed-use", "MAX}", 0).as_deref(),
+        Some("const MAX uint")
+    );
+}
+
+#[test]
+fn a_constant_of_a_body_says_that_it_is_one() {
+    let says = |name: &str, at: &str| hover_in(name, CONSTANTS, at, 0);
+    assert_eq!(
+        says("const-local", "local :=").as_deref(),
+        Some("const local int")
+    );
+    assert_eq!(
+        says("const-local-use", "local}").as_deref(),
+        Some("const local int")
     );
 }

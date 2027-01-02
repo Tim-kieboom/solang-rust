@@ -6,7 +6,7 @@ use std::path::Path;
 
 use ast::CrateId;
 use collect::DefId;
-use compiler::Compiler;
+use compiler::{Compiler, Crates};
 use serde_json::{Value, json};
 use thir::{Body, Expression, ExpressionId, ExpressionKind, Item, Local, Statement, Thir, TypeId};
 use utils::span::{FileId, Span, SpanLine};
@@ -40,11 +40,14 @@ fn answer(
         file,
         at: position::to_span(text, line, character),
         text,
+        crates: None,
         found: None,
     };
+    search.crates = Some(compiler.crates());
     for body in bodies(thir) {
         search.body(body);
     }
+    search.constants(thir);
 
     let found = search.found?;
     let word = position::word_at(text, search.at);
@@ -109,8 +112,14 @@ fn bodies(thir: &Thir) -> impl Iterator<Item = &Body> {
 
 /// The name of `local` as its declaration writes it.
 fn written_as(local: &Local) -> String {
-    let mutable = if local.mutable.is_mut() { "mut " } else { "" };
-    format!("{mutable}{}", local.name.as_str())
+    let keyword = if local.constant {
+        "const "
+    } else if local.mutable.is_mut() {
+        "mut "
+    } else {
+        ""
+    };
+    format!("{keyword}{}", local.name.as_str())
 }
 
 /// Which of the nodes with one span says the most, least first.
@@ -139,6 +148,7 @@ struct Search<'a> {
     file: FileId,
     at: SpanLine,
     text: &'a str,
+    crates: Option<&'a Crates>,
     found: Option<Found>,
 }
 
@@ -191,6 +201,29 @@ impl Search<'_> {
         made
     }
 
+    /// The constants of the packages, on their name where they are declared.
+    fn constants(&mut self, thir: &Thir) {
+        let Some((span, word)) = position::word_at(self.text, self.at) else {
+            return;
+        };
+        let span = Span {
+            path: self.file,
+            ..span
+        };
+        for (def, item) in thir.items() {
+            let Item::Global(r#type) = item else {
+                continue;
+            };
+            let Some(definition) = self.crates.and_then(|crates| crates.definition(def)) else {
+                continue;
+            };
+            if self.covers(definition.span()) && &**definition.name() == word.as_str() {
+                let name = Some(format!("const {word}"));
+                self.offer(span, Rank::Named, Some(*r#type), name);
+            }
+        }
+    }
+
     fn declaration(&mut self, local: &Local) {
         // a local the compiler made has a span that is not its name
         if self.covers(local.span) && self.is_written(local.span, local.name.as_str()) {
@@ -212,6 +245,13 @@ impl Search<'_> {
                 if self.is_written(span, local.name.as_str()) {
                     self.offer(span, Rank::Named, r#type, Some(written_as(local)));
                 }
+            }
+            ExpressionKind::Constant(def) => {
+                let definition = self.crates.and_then(|crates| crates.definition(*def));
+                let name = definition
+                    .filter(|definition| self.is_written(span, definition.name()))
+                    .map(|definition| format!("const {}", &**definition.name()));
+                self.offer(span, Rank::Named, r#type, name);
             }
             ExpressionKind::Field { name, .. } => {
                 self.offer(span, Rank::Named, r#type, Some(name.as_str().to_owned()));
