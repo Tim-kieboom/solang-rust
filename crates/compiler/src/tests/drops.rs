@@ -320,18 +320,108 @@ fn a_value_moved_by_an_or_pattern_is_dropped_once() {
     );
 }
 
-/// Unlike a `Ptr`, a `*T` owns what it points at: reading through it is no bit copy.
+/// Unlike a `Ptr`, a `*T` owns what it points at: what is taken out of it is moved, not copied.
 #[test]
-fn nothing_is_moved_out_of_an_owned_pointer_by_reading_it() {
+fn what_is_taken_out_of_an_owned_pointer_is_moved() {
     let held = "struct Held(socket Noisy, n int)::{\n    take(this) {}\n}\n";
     for body in [
-        "f(p *Held) {\n    take(p.socket)\n}",
-        "f(p *Held) {\n    p.take()\n}",
+        "f(p *Held) {\n    take(p.socket)\n    take(p.socket)\n}",
+        "f(p *Held) {\n    p.take()\n    p.take()\n}",
+        "f(p *Held) {\n    take(p.socket)\n    p.take()\n}",
     ] {
-        refused(&format!("{held}{body}"), MoveFaultTag::MoveOutOfBorrow);
+        refused(&format!("{held}{body}"), MoveFaultTag::UseAfterMove);
     }
+    // the box that is behind a reference does not give anything away
+    refused(
+        &format!("{held}f(p &*Held) {{\n    take(p.socket)\n}}"),
+        MoveFaultTag::MoveOutOfBorrow,
+    );
     let clean = format!("{held}f(p *Held) int => p.n\n");
     assert_eq!(faults(&clean), Vec::<String>::new(), "{clean}");
+}
+
+#[test]
+fn a_value_moved_out_of_a_box_is_dropped_once() {
+    drops(
+        "pub main() {\n    held := new(make(1))\n    take(*held)\n    println(0)\n}",
+        &[1, 0],
+    );
+    drops(
+        "f(c bool) {\n    held := new(make(1))\n    if c {\n        take(*held)\n    }\n    println(0)\n}\npub main() {\n    f(true)\n    f(false)\n}",
+        &[1, 0, 0, 1],
+    );
+    // the other part is still dropped with the box
+    drops(
+        "pub main() {\n    pair := new(Duo(left: make(1), right: make(2)))\n    take(pair.left)\n    println(0)\n}",
+        &[1, 0, 2],
+    );
+    // and the box takes a new value
+    drops(
+        "pub main() {\n    mut held := new(make(1))\n    take(*held)\n    *held = make(2)\n    println(0)\n}",
+        &[1, 0, 2],
+    );
+}
+
+#[test]
+fn a_box_that_was_moved_out_of_still_gives_its_memory_back() {
+    let left = left_over(
+        "enum Tree(Leaf(int), Node(*Tree, *Tree))\nsum(tree Tree) int {\n    match tree {\n        .Leaf(n) => n,\n        .Node(left, right) => sum(*left) + sum(*right),\n    }\n}\npub main() {\n    tree := Tree.Node(new(.Leaf(4)), new(.Node(new(.Leaf(5)), new(.Leaf(6)))))\n    println(sum(tree))\n    one := new(1)\n    copied := *one + *one\n    println(copied)\n}",
+    );
+    assert_eq!((left.allocations, left.bytes), (0, 0));
+}
+
+#[test]
+fn a_move_out_of_a_box_is_checked_as_other_moves_are() {
+    let held = "struct Held(socket Noisy)\nHeld::impl Drop drop(&mut this) {}\nstruct Keeps(boxed *Noisy)\n";
+    for (body, expected) in [
+        // what has `Drop` is not taken apart, in a box as outside one
+        (
+            "f(p *Held) {\n    take((*p).socket)\n}",
+            MoveFaultTag::MoveOutOfDrop,
+        ),
+        (
+            "f() {\n    p := new(make(1))\n    r := &*p\n    take(*p)\n    println(r.id)\n}",
+            MoveFaultTag::MoveWhileBorrowed,
+        ),
+        (
+            "f(k &Keeps) {\n    take(*k.boxed)\n}",
+            MoveFaultTag::MoveOutOfBorrow,
+        ),
+        (
+            "f(p *Noisy) {\n    for i < 2 {\n        take(*p)\n    }\n}",
+            MoveFaultTag::UseAfterMove,
+        ),
+    ] {
+        let body = body.replace("for i < 2", "mut i := 0\n    i += 1\n    for i < 2");
+        refused(&format!("{held}{body}"), expected);
+    }
+}
+
+#[test]
+fn boxes_in_other_values_are_moved_out_of() {
+    // a box that is a field
+    drops(
+        "struct Keeps(boxed *Noisy, other Noisy)\npub main() {\n    k := Keeps(boxed: new(make(1)), other: make(2))\n    take(*k.boxed)\n    println(0)\n}",
+        &[1, 0, 2],
+    );
+    // a box in a box
+    drops(
+        "pub main() {\n    p := new(new(make(1)))\n    take(**p)\n    println(0)\n}",
+        &[1, 0],
+    );
+    // anew each round of a loop
+    drops(
+        "pub main() {\n    mut i := 0\n    for i < 2 {\n        p := new(make(i))\n        take(*p)\n        i += 1\n    }\n    println(9)\n}",
+        &[0, 1, 9],
+    );
+}
+
+#[test]
+fn a_tree_of_boxes_is_taken_apart_and_built_again() {
+    let left = left_over(
+        "enum Node<T>(Leaf(T), Pair(*Node<T>, *Node<T>))\nswap(node Node<str>) Node<str> {\n    match node {\n        .Leaf(text) => .Leaf(text),\n        .Pair(left, right) => {\n            first := swap(*right)\n            second := swap(*left)\n            return .Pair(new(first), new(second))\n        },\n    }\n}\nshow(node &Node<str>) {\n    match node {\n        .Leaf(text) => println(text),\n        .Pair(left, right) => {\n            show(left)\n            show(right)\n        },\n    }\n}\npub main() {\n    tree := Node.Pair(new(.Leaf(\"a\".copy)), new(.Leaf(\"b\".copy)))\n    show(&swap(tree))\n}",
+    );
+    assert_eq!((left.allocations, left.bytes), (0, 0));
 }
 
 /// `new(v)` of `std.mem` puts a value on the heap (GRAMMAR 5.32), and the box owns it.

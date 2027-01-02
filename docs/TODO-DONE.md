@@ -4,6 +4,9 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### A value is moved out of a box
+- 2027-01-02 `*p` on a `*T` is a place: what it holds is moved out, copied or given anew, the parts left in it are dropped with the box, and its memory is freed. The test that expected `MoveOutOfBorrow` for `take(p.socket)` through a box now expects the move. This commit.
+
 ### A number read through a view is no borrow
 - 2027-01-02 A field of plain data copied out of a view type no longer counts as borrowing what the view does, so a method of a `Parser&` can return an error with a `&'static str` and a position (was `LifetimeMismatch`). This commit.
 

@@ -37,7 +37,8 @@ impl Path {
             steps.push(match projection {
                 Projection::Field { index, .. } => Step::Field(*index),
                 Projection::Variant { variant, index, .. } => Step::Variant(*variant, *index),
-                Projection::Dereference | Projection::Owned => {
+                Projection::Owned => Step::Owned,
+                Projection::Dereference => {
                     return (Self::new(place.local, steps), true);
                 }
             });
@@ -813,7 +814,7 @@ fn owned(place: &Place) -> bool {
     place
         .projections
         .iter()
-        .take_while(|projection| !matches!(projection, Projection::Dereference | Projection::Owned))
+        .take_while(|projection| !matches!(projection, Projection::Dereference))
         .any(|projection| {
             matches!(
                 projection,

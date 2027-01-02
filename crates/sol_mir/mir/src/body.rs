@@ -71,6 +71,8 @@ pub enum Owner {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Step {
     Field(usize),
+    /// what a `*T` owns
+    Owned,
     /// the variant, and the field of it
     Variant(usize, usize),
 }

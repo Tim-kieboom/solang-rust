@@ -367,6 +367,7 @@ impl Printer<'_> {
         for step in &part.path {
             match step {
                 Step::Field(index) => self.writer.write_fmt(format_args!(".{index}")),
+                Step::Owned => self.write(".*"),
                 Step::Variant(variant, index) => {
                     self.writer.write_fmt(format_args!(".{variant}:{index}"))
                 }

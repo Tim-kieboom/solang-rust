@@ -6,7 +6,10 @@ use thir::{ExpressionKind, Type, TypeId};
 use utils::span::Span;
 
 use super::{BodyChecker, Typed};
-use crate::{TypeFaultKind, infer::Shape};
+use crate::{
+    TypeFaultKind,
+    infer::{Shape, Variable, View},
+};
 
 impl<'a, F> BodyChecker<'_, 'a, F>
 where
@@ -69,7 +72,7 @@ where
         )
     }
 
-    /// `*operand`, of a reference or of a type that implements `Deref`.
+    /// `*operand`, of a reference, of a `*T` or of a type that implements `Deref`.
     pub(super) fn dereference(&mut self, operand: hir::ExpressionId, span: Span) -> Typed {
         let (operand, variable) = self.expression(operand);
         let reference = self
@@ -78,6 +81,14 @@ where
         if let Some((_, inner)) = reference {
             return self.node(ExpressionKind::Dereference(operand), span, inner);
         }
+        // what a `*T` points at is the box's own, as a field is of its struct
+        if let Some(inner) = self.inference.pointee(variable, self.checker.thir.types())
+            && !self.is_unsized(inner)
+        {
+            let place = self.node(ExpressionKind::Dereference(operand), span, inner);
+            self.owned.insert(place.0);
+            return place;
+        }
         let base = self.inference.decide(variable, &mut self.checker.thir);
         if base == TypeId::ERROR {
             return self.error_node(span);
@@ -85,6 +96,20 @@ where
         match self.user_deref(operand, base, span) {
             Some(place) => place,
             None => self.not_yet("a dereference of this type", span),
+        }
+    }
+
+    /// Whether `variable` is a `[..]T` or a `dyn`, which have no size: such a value cannot stand by itself.
+    fn is_unsized(&mut self, variable: Variable) -> bool {
+        if self.is_unsized_array(variable) {
+            return true;
+        }
+        match self.inference.view(variable) {
+            View::Known(r#type) => {
+                matches!(self.checker.thir.types().get(r#type), Type::Dyn { .. })
+            }
+            View::Holds(shape, _) => matches!(shape, Shape::Dyn(..)),
+            _ => false,
         }
     }
 

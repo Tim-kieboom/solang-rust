@@ -273,7 +273,7 @@ impl Builder<'_> {
             return self.drop_items(at, place, element, length);
         }
         if let Type::Pointer(inner) = *self.program.types.get(r#type) {
-            return self.drop_box(at, place, inner);
+            return self.drop_box(at, place, inner, &inside(Step::Owned));
         }
         let name = Ident::new(&mut SharedStrFactory::default(), "part", at.span);
         match self.parts_of(at.index, r#type) {
@@ -340,8 +340,8 @@ impl Builder<'_> {
         }
     }
 
-    /// Drops what the `*T` at `place` points at, and gives the memory back.
-    fn drop_box(&mut self, at: &mut Cursor, place: Place, inner: TypeId) {
+    /// Drops what the `*T` at `place` points at, but for the parts in `moved`, and gives the memory back.
+    fn drop_box(&mut self, at: &mut Cursor, place: Place, inner: TypeId, moved: &[MovedPart]) {
         let Some(free_box) = self.free_box else {
             return;
         };
@@ -356,23 +356,9 @@ impl Builder<'_> {
         ) {
             return;
         }
-        if self.needs_drop(at.index, inner) {
-            let reference = self.program.types.intern(Type::Reference {
-                mutable: Mutable::Mut,
-                inner,
-            });
-            let borrowed = at.local(reference);
-            let mut owned = place.clone();
-            owned.projections.push(Projection::Owned);
-            let value = Rvalue::Reference {
-                mutable: Mutable::Mut,
-                place: owned,
-            };
-            at.assign(borrowed.clone(), value);
-            if let Some(glue) = self.glue_of(inner) {
-                self.call(at, glue, Operand::Copy(borrowed));
-            }
-        }
+        let mut owned = place.clone();
+        owned.projections.push(Projection::Owned);
+        self.drop_value(at, owned, inner, moved);
         let uint = self.primitive(InternalType::Uint);
         let address = at.local(uint);
         let value = Rvalue::Cast {

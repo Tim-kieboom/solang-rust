@@ -74,6 +74,15 @@ countsTwice() {
 // `main` is handed the `System`, whose `fs` reaches the real files
 enum Symbol as &str (Add = "+", Pow = "**")
 
+enum Chain(Link(int, *Chain), End)
+
+chainSum(chain Chain) int {
+    match chain {
+        .Link(value, rest) => value + chainSum(*rest),
+        .End => 0,
+    }
+}
+
 pub main(sys System) {
     capped := Fn{value int =>
         if value > 10 {
@@ -139,6 +148,9 @@ pub main(sys System) {
     println(f"lucky {taken(&Lucky())}")
     boxed := new([dyn]int.[20, 21])
     println(f"a box of {boxed.len()}, {env.args().toDynArray().len()} argument given")
+    // what a box owns is moved out of it
+    chain := Chain.Link(1, new(.Link(2, new(.End))))
+    println(f"a chain that sums to {chainSum(chain)}")
 
     mut map := Map<str, int>.()
     map.insert(f"hello", 1)

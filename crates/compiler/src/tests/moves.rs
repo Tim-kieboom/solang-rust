@@ -141,6 +141,15 @@ fn nothing_is_moved_out_of_what_is_borrowed() {
 }
 
 #[test]
+fn a_box_is_moved_out_of_as_a_local_is() {
+    clean("f(p *Held) {\n    take(*p)\n}");
+    clean("f(p **Held) {\n    take(**p)\n}");
+    used_after_move("f(p *Held) {\n    take(*p)\n    take(*p)\n}");
+    used_after_move("f(p *Held) {\n    take(*p)\n    n := p.value\n}");
+    moved_out_of_borrow("f(p &*Held) {\n    take(**p)\n}");
+}
+
+#[test]
 fn a_guard_sees_the_bindings_by_reference() {
     // GRAMMAR 5.6: "The guard sees the arm's bindings by reference and cannot move them"
     clean(

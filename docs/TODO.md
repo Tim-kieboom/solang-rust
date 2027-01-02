@@ -48,7 +48,7 @@ what first needs it. Checked against the compiler on 2027-01-01.
 - [ ] **`AutoClone` for some type arguments only** (`P<T: AutoClone>::{ impl AutoClone {} }`, 2.3), so a generic type of the
   program is `AutoClone` only if `T` does not matter; a generic type cannot give a `T` by value from `&this`.
 - [ ] **Drops:** `onExit`; a `match` with a guard that may write is not lowered when its value needs dropping.
-- [ ] **`*p` on a `*T`** is `NotYetSupported`, so nothing is moved out of a box. A `*dyn T` and a `*[]T` are not freed.
+- [ ] **Boxes of what has no size:** `*p` on a `*dyn T` or a `*[]T` is `NotYetSupported`, and such a box is not freed.
 - [ ] **Lifetimes not read:** a signature with `dyn`, `impl`, `Fn(..)` or a type alias, so anything comes out of anything
   there; lifetimes on a local; bounds in a block's head; an impl's signature is not held to its trait's; view aliases and
   trait lifetimes in a bound. Dropping a value that holds references counts as a use, also a `[dyn]&T`. A generic call of a
