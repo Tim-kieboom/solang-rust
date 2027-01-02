@@ -1,9 +1,9 @@
 //! The conversions that are not written: a reference becomes a reference to a trait object where the
 //! expected type names it (GRAMMAR 5.18), a reference to an array a slice, and a reference to a built-in
-//! pointer one to what it points at (5.15).
+//! pointer one to what it points at, and a `&mut` to an owner the view of it (5.15).
 
 use crate::TypeFaultKind;
-use ast::Mutable;
+use ast::{ArrayKind, Mutable};
 use thir::{ExpressionKind, Type, TypeId};
 use utils::{collections::array::Arr, span::Span};
 
@@ -56,11 +56,16 @@ where
         let (wanted, target) = self.inference.reference(expected, types)?;
         let (found, referred) = self.inference.reference(variable, types)?;
         let (target_layers, target) = self.layers(target);
-        let (found_layers, _) = self.layers(referred);
-        if self.inference.is_open(target) || found_layers.len() <= target_layers.len() {
+        let (found_layers, behind) = self.layers(referred);
+        if self.inference.is_open(target) {
             return None;
         }
-        let extra = found_layers.len() - target_layers.len();
+        let extra = found_layers.len().checked_sub(target_layers.len())?;
+        // a `&mut` to an owner coerces to the view of it, and nothing else does without a layer to take off
+        if extra == 0 && (wanted.is_mut() || !found.is_mut() || !self.is_fixed_owner(behind, span))
+        {
+            return None;
+        }
         let through = std::iter::once((Some(found), referred)).chain(found_layers);
         let through: Vec<_> = through.take(extra + 1).collect();
         // a `*T` is as mutable as what it is reached through
@@ -94,6 +99,24 @@ where
         };
         self.coerce(r#type, expected, asker, span);
         Some(reference)
+    }
+
+    /// Whether `variable` is a `distinct` type over a `[]T`, as `str` is: a `&` to it is the view of what
+    /// it owns, and a `&mut` refers to the owner itself (O188).
+    fn is_fixed_owner(&mut self, variable: Variable, span: Span) -> bool {
+        let Some(owner) = self.inference.known_type(variable) else {
+            return false;
+        };
+        let Some(base) = self.checker.base_of(owner, span) else {
+            return false;
+        };
+        matches!(
+            self.checker.thir.types().get(base),
+            Type::Array {
+                kind: ArrayKind::NoLen,
+                ..
+            }
+        )
     }
 
     /// The references and `*T`s of `variable` from the outside, each with what it leads to (`None` is a `*T`),

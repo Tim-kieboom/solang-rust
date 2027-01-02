@@ -4,6 +4,10 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### A `&mut` to owned text refers to the owner
+- 2027-01-02 O188, the first part: `&mut str` is one pointer to the owned `str`, so `*name = ..`, `replace`, a generic
+  `*slot = value` and `list[0] = ..` on a `[dyn]str` replace it, and it coerces to `&str`. This commit.
+
 ### A value is moved out of a box
 - 2027-01-02 `*p` on a `*T` is a place: what it holds is moved out, copied or given anew, the parts left in it are dropped with the box, and its memory is freed. The test that expected `MoveOutOfBorrow` for `take(p.socket)` through a box now expects the move. This commit.
 

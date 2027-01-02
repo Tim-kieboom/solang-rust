@@ -2,7 +2,7 @@
 
 use super::fault_explain::names_of;
 use super::interpreter::returns;
-use super::printing::prints;
+use super::printing::{left_over, prints};
 use interpreter::Value;
 
 #[test]
@@ -74,4 +74,38 @@ fn a_byte_string_is_a_slice_of_its_bytes() {
         "first(bytes [&]u8) u8 => bytes[0]\nmarker() [&'static]u8 => b\"a\\xffz\"\npub main() {\n    println(b\"\".len())\n    println(first(b\"a\"))\n    for byte in marker() { println(*byte) }\n}",
         "0\n97\n97\n255\n122\n",
     );
+}
+
+/// `&mut str` is a reference to the owned `str`, which can be given a new one (GRAMMAR 3.3, O188).
+#[test]
+fn a_mutable_reference_to_text_replaces_it() {
+    prints(
+        "reset(name &mut str) { *name = \"x\".copy }\nput<T>(slot &mut T, value T) { *slot = value }\npub main() {\n    mut text := \"a\".copy\n    reset(&mut text)\n    println(&text)\n    put(&mut text, \"b\".copy)\n    println(&text)\n    old := replace(&mut text, \"c\".copy)\n    println(f\"{old} {text}\")\n}",
+        "x\nb\nb c\n",
+    );
+}
+
+#[test]
+fn an_owned_text_in_another_value_is_replaced() {
+    prints(
+        "enum Named(Name(str), Nameless)\nstruct Held(name str)\nrename(named &mut Named) {\n    match named {\n        .Name(name) => {\n            *name = \"renamed\".copy\n        },\n        .Nameless => {},\n    }\n}\nset(held &mut Held) { held.name = \"set\".copy }\npub main() {\n    mut list := [dyn]str.()\n    list.push(\"a\".copy)\n    list.push(\"b\".copy)\n    list[0] = \"first\".copy\n    for item in &mut list {\n        println(&*item)\n        *item = \"each\".copy\n    }\n    println(f\"{list[0]} {list[1]}\")\n    mut named := Named.Name(\"old\".copy)\n    rename(&mut named)\n    match &named {\n        .Name(name) => println(name),\n        .Nameless => {},\n    }\n    mut held := Held(name: \"x\".copy)\n    set(&mut held)\n    println(&held.name)\n}",
+        "first\nb\neach each\nrenamed\nset\n",
+    );
+}
+
+/// What reads the text through a `&mut str` reads it as a `&str` does.
+#[test]
+fn a_mutable_reference_to_text_is_read_as_text() {
+    prints(
+        "size(text &str) uint => text.len()\nlook(text &mut str) {\n    println(size(text))\n    println(text.len())\n    println(&*text)\n    println(text == \"abc\")\n    view &str := text\n    println(view)\n}\npub main() {\n    mut text := \"abc\".copy\n    look(&mut text)\n}",
+        "3\n3\nabc\ntrue\nabc\n",
+    );
+}
+
+#[test]
+fn the_text_that_was_replaced_is_dropped() {
+    let left = left_over(
+        "pub main() {\n    mut list := [dyn]str.()\n    list.push(\"a\".copy)\n    list[0] = \"b\".copy\n    mut text := \"c\".copy\n    old := replace(&mut text, \"d\".copy)\n    *(&mut text) = \"e\".copy\n}",
+    );
+    assert_eq!((left.allocations, left.bytes), (0, 0));
 }

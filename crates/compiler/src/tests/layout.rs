@@ -97,12 +97,13 @@ fn a_distinct_type_is_laid_out_as_its_base() {
     }
 }
 
+/// A `&` to a fixed-length owner is the view of what it owns, a `&mut` refers to the owner (O188).
 #[test]
-fn a_reference_to_an_owner_of_a_slice_is_a_pointer_and_a_length() {
+fn a_shared_reference_to_an_owner_of_a_slice_is_a_pointer_and_a_length() {
     let source = "type Name := distinct []u8\ntype Text := distinct [dyn]u8\nf(a &Name, b &mut Name, c &Text) {}";
     for (width, word) in WIDTHS {
         let fat = (2 * word, word);
-        assert_sizes(width, source, &[fat, fat, (word, word)]);
+        assert_sizes(width, source, &[fat, (word, word), (word, word)]);
     }
 }
 

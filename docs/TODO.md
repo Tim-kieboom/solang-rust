@@ -96,11 +96,11 @@ what first needs it. Checked against the compiler on 2027-01-01.
 - [ ] O189 (GRAMMAR 2.6): `pub mut x int` is assignable from other crates; `mut(crate)` also makes a field readable in
   the crate; the warning `RedundantVisibility` (`pub(crate) mut(crate)`, `mut` without `pub`), with its fix and its
   section in `explain.md`; a struct update in another crate needs `pub mut` on each field.
-- [ ] O188 (GRAMMAR 3.3, 5.15, PRELUDE 4): references to owners. For a fixed-length owner a concrete `&O` is the view,
-  `&mut O` a reference to the owner (one pointer) and `&mut O..` the mutable view; generic `&T`/`&mut T` refer to the
-  owner and coerce to the view; `T..` is `T` for a non-owner; an impl on a fixed-length owner is also one for `O..`;
-  `ViewNotOwner` (and its section in `explain.md`); `Map.get`, `getMut`, `contains` and `remove` take `key &K..`.
-  This fixes `list[0] = "w".copy`, `replace(&mut text, ..)`, a generic `*slot = value` and `*text = "y".copy`.
+- [ ] What is left of O188 (GRAMMAR 3.3, 5.15, PRELUDE 4): `&mut str..` and `[&mut]T` as the mutable view of an owner,
+  with `ViewNotOwner` and its section in `explain.md`; a concrete `&[]T` as the view (it is one pointer); a generic `&T`
+  of an owner referring to the owner (it is the view, so `Ptr.from(&x)` points at the bytes); a `&mut` to a `[]T` or a
+  `[dyn]T` coercing to its view; `T..` for any `T`; an impl on a fixed-length owner also serving `O..`; `Map.get`,
+  `getMut`, `contains` and `remove` taking `key &K..`.
 - [ ] O187 (GRAMMAR 5.20, PRELUDE): the aliases `RcMut<T> := Rc<RefCell<T>>` (`std.cell`), `ArcMut<T> := Arc<Mutex<T>>`
   and `ArcRw<T> := Arc<RwLock<T>>` (`std.sync`), each with the cast `This.(value T)` written on the alias.
 - [ ] O186 (PRELUDE, `std.path`): `Path` is owned and `&Path` borrows it, as `str` and `&str`; `PathBuf` is gone, and

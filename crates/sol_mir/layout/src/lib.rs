@@ -12,7 +12,7 @@ pub use program::{CrateLayouts, lay_out_crate, lay_out_types};
 
 use std::{cmp::Reverse, collections::HashMap};
 
-use ast::ArrayKind;
+use ast::{ArrayKind, Mutable};
 use collect::DefId;
 use thir::{Shape, Shapes, Thir, Type, TypeId, TypeTable};
 use utils::collections::array::Arr;
@@ -95,7 +95,7 @@ impl<'a> Layouts<'a> {
             | Type::Limited {
                 base: primitive, ..
             } => Ok(self.primitive(*primitive)),
-            Type::Reference { inner, .. } => self.reference_to(*inner),
+            Type::Reference { mutable, inner } => self.reference_to(*mutable, *inner),
             Type::Pointer(inner) => Ok(self.pointer_to(*inner)),
             Type::Tuple(items) => self.aggregate(items),
             Type::Array { kind, element } => self.array(*kind, *element),
@@ -165,9 +165,13 @@ impl<'a> Layouts<'a> {
         Layout::scalar(words * self.word(), self.word())
     }
 
-    /// A reference is a pointer, except to a `distinct []T`: that one is short for a reference to what it
-    /// owns, a slice (`&str` is `&str..`, GRAMMAR 3.3).
-    fn reference_to(&self, pointee: TypeId) -> Result<Layout, LayoutError> {
+    /// A reference is a pointer, except for a `&` to a `distinct []T`: that one is short for a reference to
+    /// what it owns, a slice (`&str` is `&str..`, GRAMMAR 3.3). A `&mut` to one refers to the owner, which it
+    /// can give a new value (O188).
+    fn reference_to(&self, mutable: Mutable, pointee: TypeId) -> Result<Layout, LayoutError> {
+        if mutable.is_mut() {
+            return Ok(self.pointer_to(pointee));
+        }
         let Type::Named { def, arguments } = self.types.get(pointee) else {
             return Ok(self.pointer_to(pointee));
         };

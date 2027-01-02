@@ -151,6 +151,11 @@ pub main(sys System) {
     // what a box owns is moved out of it
     chain := Chain.Link(1, new(.Link(2, new(.End))))
     println(f"a chain that sums to {chainSum(chain)}")
+    // a `&mut` to owned text can give its owner a new one
+    mut languages := [dyn]str.()
+    languages.push("rust".copy)
+    languages[0] = "sol".copy
+    println(f"renamed to {languages[0]}")
 
     mut map := Map<str, int>.()
     map.insert(f"hello", 1)
