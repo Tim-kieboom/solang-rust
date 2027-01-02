@@ -1,0 +1,51 @@
+# sol-lsp
+
+The language server of sol. It shows what `sol check` says while you type; there is no hover, completion or
+go to definition yet.
+
+A file is checked when a `Sol.toml` is above it. A `test_*` or `bench_*` file, or one under `tests/`, is checked
+as `sol check --tests` does.
+
+## Install
+
+```bash
+cargo install --path crates/sol_lsp
+```
+
+```bash nix
+nix develop --command cargo install --path crates/sol_lsp --root ~/.local
+```
+
+## trcode(`~/.config/trcode/settings.json`)
+```json
+"sol": {
+    "command": "sol-lsp",
+    "extensions": ["sol", "gol"],
+    "root_files": ["Sol.toml"]
+}
+```
+
+## Helix (`languages.toml`)
+
+```toml
+[language-server.sol-lsp]
+command = "sol-lsp"
+
+[[language]]
+name = "sol"
+scope = "source.sol"
+file-types = ["sol", "gol"]
+roots = ["Sol.toml"]
+language-servers = ["sol-lsp"]
+```
+
+## Neovim 0.11
+
+```lua
+vim.filetype.add({ extension = { sol = "sol", gol = "sol" } })
+vim.lsp.config["sol"] = { cmd = { "sol-lsp" }, filetypes = { "sol" }, root_markers = { "Sol.toml" } }
+vim.lsp.enable("sol")
+```
+
+VS Code needs an extension to start a language server; there is none yet. Its built-in `sol` filetype may also
+belong to Solidity, if you have an extension for that installed.

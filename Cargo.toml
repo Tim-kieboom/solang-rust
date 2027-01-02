@@ -7,6 +7,7 @@ members = [
     "crates/tokenizer",
     "crates/compiler",
     "crates/sol",
+    "crates/sol_lsp",
     "crates/sol_ast/*",
     "crates/sol_hir/*",
     "crates/sol_thir/*",
