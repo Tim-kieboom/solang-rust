@@ -1,21 +1,33 @@
 #!/usr/bin/env python3
-"""Count the lines of Rust in a Cargo workspace, split into code that runs and unit tests.
+"""Count the lines of Rust in a Cargo workspace,
+split into code that runs and unit tests.
 
 What counts as test code:
-  - a file or folder that a `#[cfg(test)] mod name;` declares (`tests.rs`, `tests/mod.rs`, everything in `tests/`);
-  - an inline item under `#[cfg(test)]`: a `mod tests { .. }`, a helper `fn` or `impl`;
-  - the integration tests and benches of a crate (`<crate>/tests/`, `<crate>/benches/`).
-Everything else is code that runs. Each line is also sorted into code, comment and blank; a line with any code on it is
+  - a file or folder that a `#[cfg(test)] mod name;`
+  declares (`tests.rs`, `tests/mod.rs`, everything in `tests/`);
+  - an inline item under `#[cfg(test)]`: a `mod tests { .. }`,
+  a helper `fn` or `impl`;
+  - the integration tests and benches of a crate
+  (`<crate>/tests/`, `<crate>/benches/`).
+Everything else is code that runs. Each line is also sorted into code,
+comment and blank; a line with any code on it is
 code, even when it ends in a comment. `target/` folders are skipped.
 
-    python3 scripts/count_lines.py              # the workspace this script sits in
-    python3 scripts/count_lines.py path/to/dir  # another one
-    python3 scripts/count_lines.py --files      # also the biggest files of each kind
-    python3 scripts/count_lines.py --no-split   # keep the compiler's tests under `compiler`
+    # the workspace this script sits in
+    python3 scripts/count_lines.py
+    # another one
+    python3 scripts/count_lines.py path/to/dir
+    # also the biggest files of each kind
+    python3 scripts/count_lines.py --files
+    # keep the compiler's tests under `compiler`
+    python3 scripts/count_lines.py --no-split
 
-The tests of most stages are in `crates/compiler/src/tests/`: they compile sol and look at a stage's output. Those files are
-counted under the crate they test (`STAGE_OF_TEST`). Files that take a language feature through every stage, typed and run,
-are counted under "end to end", and a file the table does not list stays under `compiler`.
+The tests of most stages are in `crates/compiler/src/tests/`:
+they compile sol and look at a stage's output. Those files are
+counted under the crate they test (`STAGE_OF_TEST`).
+Files that take a language feature through every stage, typed and run,
+are counted under "end to end",
+and a file the table does not list stays under `compiler`.
 """
 
 import argparse
@@ -25,46 +37,63 @@ from collections import defaultdict
 from pathlib import Path
 
 CFG_TEST = re.compile(r"#\s*\[\s*cfg\s*\(\s*test\s*\)\s*\]")
-MOD_DECLARATION = re.compile(r"(?:pub(?:\s*\([^)]*\))?\s+)?mod\s+([A-Za-z_][A-Za-z0-9_]*)\s*;")
+MOD_DECLARATION = re.compile(
+    r"(?:pub(?:\s*\([^)]*\))?\s+)?mod\s+([A-Za-z_][A-Za-z0-9_]*)\s*;"
+)
+
 PACKAGE_NAME = re.compile(r'^\s*name\s*=\s*"([^"]+)"', re.MULTILINE)
 RAW_STRING = re.compile(r'(?:b|c)?r(#*)"')
-# a raw string only where a name does not go on before it: `br"..."` is one, the `r"` of `bar"` is not
+# a raw string only where a name does not go on before it: `br"..."` is one,
+# the `r"` of `bar"` is not
 SPECIAL = re.compile(r'\n|//|/\*|(?<![A-Za-z0-9_])[bc]?r#*"|"|\'')
 STRING_REST = re.compile(r'(?:[^"\\]|\\.)*"', re.DOTALL)
 NOT_NEWLINE = re.compile(r"[^\n]")
 
 
-# The folder of the compiler's tests, and for each of its files the crate it tests.
+# The folder of the compiler's tests, 
+# and for each of its files the crate it tests.
 COMPILER_TESTS = Path("crates/compiler/src/tests")
 END_TO_END = "end to end"
 STAGE_OF_TEST = {
     **dict.fromkeys(["parse"], "parser"),
     **dict.fromkeys(["resolve"], "resolve"),
-    **dict.fromkeys(["lower", "lower_items", "lower_nested", "lower_printout", "type_spans"], "lowering"),
+    **dict.fromkeys(
+        ["lower", "lower_items", "lower_nested", "lower_printout", "type_spans"], 
+        "lowering",
+    ),
     **dict.fromkeys([
-        "typeck_bodies", "typeck_calls", "typeck_driver", "typeck_flow", "typeck_generics", "typeck_items", "typeck_target",
-        "traits", "bounds", "associated", "implicit", "auto_copy", "operators", "trait_objects", "reborrow", "casts",
-        "conversions", "const_generics", "qualified_types", "templates", "limited_types",
-        "const_eval", "constants", "const_statements", "array_lengths", "reflection",
+        "typeck_bodies", "typeck_calls", "typeck_driver", "typeck_flow",
+        "typeck_generics", "typeck_items", "typeck_target", "traits",
+        "bounds", "associated", "implicit", "auto_clone", "operators",
+        "trait_objects", "reborrow", "casts", "conversions",
+        "const_generics", "qualified_types", "templates", "limited_types",
+        "const_eval", "constants", "const_statements", "array_lengths",
+        "reflection",
     ], "typeck"),
     **dict.fromkeys(["mir_print"], "mir"),
     **dict.fromkeys(["mir_lower"], "builder"),
-    **dict.fromkeys(["borrows", "moves", "lifetimes", "outlives", "drops", "unwinding"], "borrowck"),
+    **dict.fromkeys(
+        ["borrows", "moves", "lifetimes", "outlives", "drops", "unwinding"],
+        "borrowck",
+    ),
     **dict.fromkeys(["mono"], "mono"),
     **dict.fromkeys(["layout"], "layout"),
     **dict.fromkeys(["interpreter", "heap"], "interpreter"),
     **dict.fromkeys(["llvm", "differential"], "llvm"),
     **dict.fromkeys(["fault_text", "fault_fixes"], "faults"),
     **dict.fromkeys([
-        "array_methods", "arrays", "closures", "consumers", "dynamic_arrays", "enums", "for_loops", "format_strings",
-        "generators", "indexing", "local_types", "member_types", "nested", "output", "pointers", "primitives", "printing",
-        "slices", "std_methods", "strings", "tuples", "unsafe_blocks", "variant_blocks", "limits",
+        "array_methods", "arrays", "closures", "consumers", "dynamic_arrays",
+        "enums", "for_loops", "format_strings", "generators", "indexing",
+        "local_types", "member_types", "nested", "output", "pointers",
+        "primitives", "printing", "slices", "std_methods", "strings",
+        "tuples", "unsafe_blocks", "variant_blocks", "limits",
     ], END_TO_END),
 }
 
 
 def stage_of_test(path, root):
-    """The crate a file of the compiler's tests is about, or `None` when it is not one of them."""
+    """The crate a file of the compiler's tests is about,
+     or `None` when it is not one of them."""
     relative = path.relative_to(root)
     if COMPILER_TESTS not in relative.parents:
         return None
@@ -73,8 +102,11 @@ def stage_of_test(path, root):
 
 
 def strip(text):
-    """The text with comments and the insides of strings and chars replaced by spaces (newlines kept), and for each line
-    whether a comment was on it. Braces and attributes can then be found without being fooled by `"{"` or `// }`."""
+    """The text with comments and the insides of strings
+    and chars replaced by spaces (newlines kept),
+    and for each line whether a comment was on it.
+    Braces and attributes can then be found
+    without being fooled by `"{"` or `// }`."""
     out = list(text)
     commented = set()
     line = 0
@@ -87,7 +119,8 @@ def strip(text):
         out[start:end] = NOT_NEWLINE.sub(" ", segment)
 
     while i < n:
-        # jump to the next place where something starts: a newline, a comment, a string or a char
+        # jump to the next place where something starts: a newline, a comment,
+        # a string or a char
         found = SPECIAL.search(text, i)
         if not found:
             break
@@ -129,7 +162,8 @@ def strip(text):
         elif c == "'":
             # a char ('x', '\n', '\u{1F600}') or a lifetime ('a, 'static)
             if i + 1 < n and text[i + 1] == "\\":
-                end = text.find("'", i + 3)  # past the escaped character, which may be a `'`
+                # past the escaped character, which may be a `'`
+                end = text.find("'", i + 3)  
             elif i + 2 < n and text[i + 2] == "'":
                 end = i + 2
             else:
@@ -157,11 +191,13 @@ def matching_brace(code, open_at):
 
 
 def test_items(code):
-    """The ranges of characters under `#[cfg(test)]`, and the names of the modules it declares in other files."""
+    """The ranges of characters under `#[cfg(test)]`,
+    and the names of the modules it declares in other files."""
     ranges, declared = [], []
     for m in CFG_TEST.finditer(code):
         rest = code[m.end():]
-        # the item ends at its first `;` or at the brace that closes its first `{`, whichever comes first
+        # the item ends at its first `;` or at the brace that closes its first `{`,
+        # whichever comes first
         semicolon, brace = rest.find(";"), rest.find("{")
         if semicolon >= 0 and (brace < 0 or semicolon < brace):
             if declaration := MOD_DECLARATION.match(rest.lstrip()):
@@ -173,7 +209,8 @@ def test_items(code):
 
 
 def module_folder(path):
-    """Where the files of a file's child modules are: `a/b.rs` has them in `a/b/`, `mod.rs`, `lib.rs` and `main.rs` beside it."""
+    """Where the files of a file's child modules are: `a/b.rs` has them in `a/b/`,
+    `mod.rs`, `lib.rs` and `main.rs` beside it."""
     if path.name in ("mod.rs", "lib.rs", "main.rs"):
         return path.parent
     return path.with_suffix("")
@@ -216,19 +253,30 @@ def count(root, split=True):
         for special in ("tests", "benches"):
             test_folders.add(crate_root / special)
 
-    totals = defaultdict(lambda: defaultdict(int))  # crate -> "code|test" + "_code|_comment|_blank" -> lines
+    # crate -> "code|test" + "_code|_comment|_blank" -> lines
+    totals = defaultdict(lambda: defaultdict(int))
     per_file = []
     for path in files:
         text, code, commented, ranges = stripped[path]
-        whole_file = path in test_files or not test_folders.isdisjoint(path.parents)
+        whole_file = path in test_files or not test_folders.isdisjoint(
+            path.parents
+        )
+
         test_lines = set()
         for start, end in ranges:
-            test_lines.update(range(code.count("\n", 0, start), code.count("\n", 0, end) + 1))
+            test_lines.update(
+                range(code.count("\n", 0, start), code.count("\n", 0, end) + 1)
+            )
+
         crate, _ = crate_of(path, root, crates)
         stage = stage_of_test(path, root) if split else None
         file_counts = defaultdict(int)
         # the newline that ends the last line starts no line of its own
-        lines = zip(text.removesuffix("\n").split("\n"), code.removesuffix("\n").split("\n"))
+        lines = zip(
+            text.removesuffix("\n").split("\n"),
+            code.removesuffix("\n").split("\n"),
+        )
+
         for number, (original, kept) in enumerate(lines):
             kind = "test" if whole_file or number in test_lines else "code"
             owner = stage if stage and kind == "test" else crate
@@ -239,7 +287,8 @@ def count(root, split=True):
             elif not original.strip():
                 what = "blank"
             else:
-                what = "code"  # a line that is all string, the middle of a multi-line literal
+                # a line that is all string, the middle of a multi-line literal
+                what = "code"  
             totals[owner][f"{kind}_{what}"] += 1
             file_counts[f"{kind}_{what}"] += 1
         per_file.append((path.relative_to(root), file_counts))
@@ -247,7 +296,11 @@ def count(root, split=True):
 
 
 def table(rows, headers):
-    widths = [max(len(str(row[k])) for row in rows + [headers]) for k in range(len(headers))]
+    widths = [
+        max(len(str(row[k])) for row in rows + [headers])
+        for k in range(len(headers))
+    ]
+
     line = lambda row: "  ".join(str(cell).rjust(w) if k else str(cell).ljust(w) for k, (cell, w) in enumerate(zip(row, widths)))
     print(line(headers))
     print("  ".join("-" * w for w in widths))

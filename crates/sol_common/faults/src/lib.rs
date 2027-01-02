@@ -118,6 +118,7 @@ impl<'a, T: Display, F: Faultable<T>> Display for DisplayFault<'a, T, F> {
     }
 }
 
+#[cfg(debug_assertions)]
 fn display_backtrace(
     f: &mut std::fmt::Formatter<'_>,
     backtrace: &Backtrace,

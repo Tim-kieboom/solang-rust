@@ -1,6 +1,7 @@
 //! The faults of the builder: a body that typeck accepted and that cannot be lowered yet.
-
-use faults::{Backtrace, Details, FaultMode, Faultable};
+#[cfg(debug_assertions)]
+use faults::Backtrace;
+use faults::{Details, FaultMode, Faultable};
 use thiserror::Error;
 use utils::{define_tagged_enum, span::Span};
 

@@ -1,7 +1,9 @@
 //! The faults of the whole compiler. Every stage has a fault type of its own (the parser's is [`parser::Fault`]);
 //! [`CompileFault`] wraps them so that one list can hold them all, and the driver's own faults live here.
 
-use faults::{Backtrace, Details, DisplayErrorMode, FaultMode, Faultable};
+#[cfg(debug_assertions)]
+use faults::Backtrace;
+use faults::{Details, DisplayErrorMode, FaultMode, Faultable};
 use std::{fmt::Display, path::PathBuf};
 
 use crate::ConstFault;
