@@ -1,10 +1,16 @@
 # sol-lsp
 
 The language server of sol. It shows what `sol check` says while you type, the type of what you hover over (the signature on the name of a
-call) and goes to definitions in your project, not yet into `std`; there is no completion.
+call) and goes to definitions; there is no completion.
 
 A file is checked when a `Sol.toml` is above it. A `test_*` or `bench_*` file, or one under `tests/`, is checked
 as `sol check --tests` does.
+
+## `std`
+
+Going to a definition in `std` opens a read-only copy of it in `~/.cache/sol-lsp/std-<hash>/` (below
+`XDG_CACHE_HOME` when that is set). The copy is of the `std` inside the server, a folder for each version of it;
+old folders can be removed. Hover and go to definition work in those files once the server has checked a project.
 
 ## Install
 

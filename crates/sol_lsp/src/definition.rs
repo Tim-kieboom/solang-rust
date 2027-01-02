@@ -3,8 +3,8 @@
 use std::path::Path;
 
 use ast::CrateId;
-use collect::{DefId, DefKind};
-use compiler::Compiler;
+use collect::{DefId, DefKind, DefMap};
+use compiler::{Compiler, STANDARD_NAME};
 use utils::span::{FileId, Span, SpanLine};
 
 use crate::position;
@@ -77,28 +77,37 @@ impl Place<'_> {
         self.declared(*member, name)
     }
 
-    /// The only item of the crate called `word`, unless the word is a member, a comment or text.
+    /// The only item called `word`, of the crate or else of `std`, unless the word is a member, a comment or
+    /// text.
     fn item(&self, word: &str) -> Option<Span> {
         if !position::is_code_item(self.text, self.at) {
             return None;
         }
-        let map = self.compiler.crates().get(self.krate)?;
-        let mut items = map.definitions().iter().filter(|definition| {
-            matches!(
-                definition.kind(),
-                DefKind::Struct
-                    | DefKind::Enum
-                    | DefKind::Trait
-                    | DefKind::TypeAlias
-                    | DefKind::Function
-                    | DefKind::Constant
-            ) && &**definition.name() == word
-        });
-        let only = items.next()?;
-        if items.next().is_some() {
-            return None;
+        let crates = self.compiler.crates();
+        let own = crates.get(self.krate)?;
+        let standard = crates.by_name(STANDARD_NAME);
+        let items = |map: &DefMap| {
+            let named = map.definitions().iter().filter(|definition| {
+                matches!(
+                    definition.kind(),
+                    DefKind::Struct
+                        | DefKind::Enum
+                        | DefKind::Trait
+                        | DefKind::TypeAlias
+                        | DefKind::Function
+                        | DefKind::Constant
+                ) && &**definition.name() == word
+            });
+            named.map(|definition| definition.id()).collect::<Vec<_>>()
+        };
+        let mut found = items(own);
+        if found.is_empty() {
+            found = standard.map(items).unwrap_or_default();
         }
-        self.declared(only.id(), word)
+        match found[..] {
+            [only] => self.declared(only, word),
+            _ => None,
+        }
     }
 
     /// The declaration of the variable `name` that a closure at this place captured: the last one before it.

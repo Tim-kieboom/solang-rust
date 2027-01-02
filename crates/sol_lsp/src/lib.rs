@@ -13,6 +13,7 @@ mod position;
 mod project;
 mod search;
 mod server;
+mod std_cache;
 pub mod transport;
 mod uri;
 

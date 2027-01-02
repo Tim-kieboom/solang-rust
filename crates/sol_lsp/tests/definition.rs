@@ -111,8 +111,6 @@ fn a_type_leads_to_its_declaration() {
 
 #[test]
 fn what_has_no_definition_here_leads_nowhere() {
-    // `std` has no files an editor can open
-    assert_eq!(target("standard", "println", 0), None);
     assert_eq!(target("text", "twice\"", 0), None);
     assert_eq!(target("space", "    mut", 0), None);
 }

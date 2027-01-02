@@ -5,18 +5,18 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 
 use ast::CrateId;
-use compiler::{Compiler, Mode};
+use compiler::{Compiler, Mode, STANDARD_FOLDER, STANDARD_NAME};
 use serde_json::{Value, json};
 
 use crate::compile::{Compiled, compile};
 use crate::documents::{Documents, full_path};
+use crate::std_cache::StdCache;
 use crate::{definition, diagnostics, hover, position, project, uri};
 
 const METHOD_NOT_FOUND: i32 = -32601;
 const INVALID_REQUEST: i32 = -32600;
 
 /// The state of one session with an editor.
-#[derive(Default)]
 pub struct Server {
     documents: Documents,
     /// the folders of the projects that changed since they were checked
@@ -25,13 +25,37 @@ pub struct Server {
     shown: BTreeMap<PathBuf, BTreeSet<String>>,
     /// the last check of each project, which hovers are answered from while nothing changed
     checked: BTreeMap<PathBuf, Compiled>,
+    std_cache: StdCache,
+    /// the project that was last worked on, whose `std` answers for a file of the cache
+    last: Option<PathBuf>,
     shut_down: bool,
     exit_status: Option<u8>,
 }
 
+impl Default for Server {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Server {
     pub fn new() -> Self {
-        Self::default()
+        Self {
+            documents: Documents::default(),
+            changed: BTreeSet::new(),
+            shown: BTreeMap::new(),
+            checked: BTreeMap::new(),
+            std_cache: StdCache::of_user(),
+            last: None,
+            shut_down: false,
+            exit_status: None,
+        }
+    }
+
+    /// Writes the files of `std` that an editor is sent to below `folder`, not in the cache of the user.
+    pub fn with_std_cache(mut self, folder: PathBuf) -> Self {
+        self.std_cache = StdCache::in_folder(&folder);
+        self
     }
 
     /// Takes one message of the editor and gives what is answered at once.
@@ -148,6 +172,7 @@ impl Server {
             )];
         };
         self.checked.insert(folder.to_path_buf(), compiled);
+        self.last = Some(folder.to_path_buf());
 
         let found: BTreeMap<String, Vec<Value>> = found
             .into_iter()
@@ -198,12 +223,16 @@ impl Server {
     fn definition(&mut self, params: &Value) -> Value {
         self.answer_at(params, |server, compiler, krate, path, line, character| {
             let found = definition::definition(compiler, krate, path, line, character);
-            // `std` is compiled from files that are not on disk
-            let found =
-                found.filter(|(path, ..)| server.documents.get(path).is_some() || path.is_file());
-            found.map_or(Value::Null, |(path, text, span)| {
-                json!({"uri": server.uri_of(path), "range": position::range_of(text, span)})
-            })
+            let place = found.and_then(|(path, text, span)| {
+                // `std` is compiled from files that are not on disk
+                let uri = if path.starts_with(STANDARD_FOLDER) {
+                    server.uri_of(&server.std_cache.file_of(path)?)
+                } else {
+                    server.uri_of(path)
+                };
+                Some(json!({"uri": uri, "range": position::range_of(text, span)}))
+            });
+            place.unwrap_or(Value::Null)
         })
     }
 
@@ -222,9 +251,16 @@ impl Server {
         let (Some(path), Some(line), Some(character)) = (path, line, character) else {
             return Value::Null;
         };
-        let Some(folder) = project::folder_of(&path) else {
+        // a file of `std` has no project: the one that led to it holds its typed code
+        let standard = self.std_cache.name_of(&path);
+        let folder = match standard {
+            Some(_) => self.last.clone(),
+            None => project::folder_of(&path),
+        };
+        let Some(folder) = folder else {
             return Value::Null;
         };
+        self.last = Some(folder.clone());
         catch_unwind(AssertUnwindSafe(|| {
             // the text may have changed since the last check, which is still to come
             if self.changed.contains(&folder) || !self.checked.contains_key(&folder) {
@@ -232,12 +268,20 @@ impl Server {
                 self.checked.insert(folder.clone(), compiled);
             }
             let compiled = &self.checked[&folder];
-            match compiled.krate {
+            let krate = match standard {
+                Some(_) => compiled
+                    .compiler
+                    .crates()
+                    .by_name(STANDARD_NAME)
+                    .map(|map| map.krate()),
+                None => compiled.krate,
+            };
+            match krate {
                 Some(krate) => ask(
                     self,
                     &compiled.compiler,
                     krate,
-                    &path,
+                    standard.as_deref().unwrap_or(&path),
                     line as usize,
                     character as usize,
                 ),

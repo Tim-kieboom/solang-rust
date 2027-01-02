@@ -53,6 +53,7 @@ pub use llvm::Optimization;
 pub use mir::AssertKind;
 pub use parse::{ParsedCrate, ParsedFile};
 use resolve::{ResolveFault, ResolveFaultKind};
+pub use standard::{STANDARD_FOLDER, STANDARD_NAME, standard_sources};
 use utils::collections::{shared_str::SharedStrFactory, vec_map::VecMap};
 use utils::span::Span;
 use vocab::InternalType;
