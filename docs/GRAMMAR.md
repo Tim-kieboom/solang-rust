@@ -677,7 +677,7 @@ Without `distinct` it is a plain alias (same type, interchangeable). With `disti
 - A `distinct` type in a body has no visibility there (4.5): all code that can name it may write the cast. The C types (5.21) have their own casts, and a limited type only `tryFrom` (below).
 
 **Out: the cast to the base.** A `distinct` type has the cast to its base type by default: `f64.(meters)`, `[]u8.(text)` (this moves the value, as any by-value conversion). On **shared references** the same cast is free and
-keeps the layout: `<&[..]u8>.(&text)` (2.4) turns a `&str` into a `&[..]u8` with no copy. The cast on a **`&mut`** (`&mut str` to `&mut [..]u8`) needs `unsafe` (`UnsafeCast` without it), because writing through it can break the invariant of the distinct type
+keeps the layout: `<&[..]u8>.(&text)` (2.4) turns a `&str` into a `&[..]u8` with no copy. The cast on a **`&mut`** view (`&mut str..` to `&mut [..]u8`) needs `unsafe` (`UnsafeCast` without it), because writing through it can break the invariant of the distinct type
 (valid UTF-8 for `str`). `#[noBaseCast]` on the declaration turns the base cast off (value and reference) **outside the declaring package**, for a type that wants to hide its representation; its own methods still read it.
 
 ```
@@ -1025,15 +1025,32 @@ The bases have no `pub`, so only `std.str` makes either one from bytes (2.10); `
 | `str` | `Box<str>` (the default string) |
 | `str..` | `str` (unsized text; only behind a pointer) |
 | `&str` (= `&str..`) | `&str` |
-| `&mut str` (= `&mut str..`) | `&mut str` |
+| `&mut str` | `&mut Box<str>`: a reference to the owned `str` (O188) |
+| `&mut str..` | `&mut str` |
 | `Arc<str..>` | `Arc<str>` |
 | `Rc<str..>` | `Rc<str>` |
 | `StringBuilder` | `String` |
 | `builder.build()` returns `str` | `String::into_boxed_str` |
 
 `str..` follows the same rule as `[..]T`: outside a pointer, reference or smart-pointer argument it is a fault (`UnsizedValue`). A string literal has the type `&'static str..`.
-`&str` and `&mut str` (with or without a lifetime) are **shorthand** for `&str..` / `&mut str..`, exactly as `[&]T` is for `&[..]T`; the same holds for any `&O` where `O` is declared `distinct []U`, also through other `distinct` types: with `type Name := distinct str`, `&Name` is a pointer and a length as `&str` is.
-A reference to the owned box itself cannot be written as a type; the table above lists `&str` as the common parameter type.
+**`T..` reads as *the contents of a `T`*:** what a view points at. For an owner it is the unsized pointee above; for any other type it is the type itself (`int..` is `int`), so generic code may write `&K..` for "a view of a `K`" (O188).
+
+**References to owners (O188).** A **fixed-length owner** is `[]E` or a `distinct` type over one (`str`, `CStr`, `Path`, `type Name := distinct str`):
+
+| written | means |
+|---|---|
+| `&str`, `&[]T`, `&Name` (the concrete type) | **the view**, the same type as `&str..`, `[&]T`, `&Name..`: a pointer and a length; a literal is one |
+| `&mut str`, `&mut []T` | **a reference to the owner**, one pointer: writing through it replaces the whole value (`*name = "x".copy`) |
+| `&mut str..`, `[&mut]T` | **the mutable view**: it changes the elements in place and cannot replace the value (`ViewNotOwner`) |
+| `&T`, `&mut T` in generic code, with `T` an owner | a reference to the owner: a `&T` always points at a `T` |
+| `&[dyn]T`, `&StringBuilder` | a reference to the owner (growable owners, below) |
+
+- **Shared references are views** for a fixed-length owner, because a view loses nothing there (the box's length is the view's) and `&` cannot write. So `greet(name &str)` takes `"a"` and `&owned` alike, and `&str` stays the common parameter type.
+- **`&mut` refers to the owner**, because only the owner can be given a new value. A literal is never `&mut`, so a reference to an owner always has a box behind it.
+- **Generic code** sees references to the owner for `&T` and `&mut T` alike: with `T = str`, `replace(&mut text, ..)`, `swap`, `IndexMut` of a `[dyn]str` (`list[0] = "w".copy`) and `*slot = value` replace the whole string, and `Ptr.from(&x)` points at a `T`. Such a reference coerces to the view (5.15); a view never becomes one, so a literal cannot fill a generic `&T` with `T = str` (`T` would be the unsized `str..`: `BoundNotMet` on `Sized`, unless `T: ?Sized`).
+- **The expression** `&text` on an owner is the view, unless a generic `&T` is expected, where it is the reference to the owner; `&mut text` is the reference to the owner, and coerces to `&str` or `&mut str..` where one of those is expected.
+- **Growable owners** (`[dyn]E`, `StringBuilder`, a `distinct` type over one) are referred to as themselves by `&` too, because a shared reference carries the capacity (`capacity(&this)`); they coerce to their view (5.15), as in Rust.
+- **Impls serve the contents.** In an impl on a fixed-length owner `&this` is the view, so the impl is also one for `O..`: the methods of a trait that take `&this` (`Hash`, `PartialEq`, `Eq`, `PartialOrd`, `Ord`, `Debug`, `Display`) are the same bodies for `O..`, and methods that take `this` or return `This` are left out, as by the implied `where This: Sized` (5.18). So `Map.get(key &K..)` hashes a `&str` the way the stored `str` was hashed, also for a `Name` with a hand-written `Hash`. For a growable owner `O..` has the impls of `[..]E`, and an impl written on the owner has to agree with them; nothing checks it (Rust's `Borrow` works so).
 
 **Owned and borrowed text never convert implicitly.** The expression `&text` on an owned `str` (or any `O` declared `distinct []U`) is the shorthand reference, so it **is** a `&str` and borrows the contents:
 `Keyword.tryFrom(&text)` needs nothing more. Going the other way is always spelled out, with one of two forms:
@@ -1050,6 +1067,11 @@ ok   owned str := "a".copy
 ok   owned2 str := f"a"
 err  owned3 str := "a"          // `&'static str..` is not `str`: write `"a".copy` or `f"a"`
 err  greet(owned)               // `str` is not `&str`: write `&owned`
+ok   reset(name &mut str) { *name = "x".copy }          // a reference to the owned `str`: the caller's string is replaced
+err  reset2(name &mut str..) { *name = "x".copy }       // ViewNotOwner: a view changes the bytes, it cannot replace the string
+ok   replace(&mut text, "z".copy)                       // generic `&mut T`, `T = str`: the whole string of `text`
+ok   list[0] = "w".copy                                 // `IndexMut` of a `[dyn]str` refers to the owned element
+ok   names.get("a")                                     // `Map<str, V>.get(key &K..)`: a view of a key, a literal fits
 ```
 
 ```
@@ -2056,7 +2078,8 @@ Which method an operator calls is written in the prelude itself, with `#[operato
   | `&&T`, `&&mut T`, `&mut &T` (any depth) | `&T` | a `&str` field bound through a reference is a `&&str` |
   | `&mut &mut T` | `&mut T` | a reborrow |
   | `&*T`, `&mut *T` (the owned pointer, 5.31) | `&T`, `&mut T` | a `*Expr&` field bound through a reference is a `&*Expr&` |
-  | `&[dyn]T`, `&[]T`, `&[N]T` | `[&]T` (from `&mut`: `[&mut]T`) | `&program` passed as a slice |
+  | `&[dyn]T`, `&[N]T` | `[&]T` (from `&mut`: `[&mut]T`) | `&program` passed as a slice (`&[]T` already is `[&]T`, 3.3) |
+  | `&mut []T`, `&mut str`, and a generic `&T` / `&mut T` of an owner (3.3) | the view: `[&]T` / `[&mut]T`, `&str` / `&mut str..` | `&mut text` passed as a `&str` |
 
   The coercion sites, also those of trait objects (5.18): call and method arguments, struct-literal fields, a `return` or tail value, a declaration with a type,
   and elements of a typed array. A coercion is never used to infer a generic argument: `f<T>(x &T)` called with a `&&str` takes `T = &str`, as written. Steps compose:
@@ -2826,6 +2849,7 @@ The rules are Rust's: a value has one owner, a borrow ends at its last use (not 
 | `ForeignInherent` | a method block with generics in front (`<T> [..]T::{..}`) outside `std` (2.3) |
 | `BlanketInherent` | a method block headed by a bare parameter (`<T> T::{..}`); only an impl may be (2.3) |
 | `FieldNotMethod` | `x.f()` where `f` is a field and not a method: call a closure in a field as `(x.f)()` (5.26) |
+| `ViewNotOwner` | a view (`&mut str..`, `[&mut]T`) where a reference to the owner is needed: passed as a `&mut str` or `&mut []T`, or `*view = value`, which would replace the value (3.3) |
 | `UseMapForm` | `.Some{..}` or `.Ok{..}` whose block does not fit what the chain gives: a map, write `->Some{..}` (5.8) |
 | `NotConst` | `const` code that calls a function that is not `const` (5.13) |
 | `PatternInConst` | a pattern instead of a name in a package constant (2.5) |
@@ -3191,10 +3215,11 @@ Early questions (all decided):
 - **O185** *Rust names that did not fit (9, 5.24, PRELUDE):* `CStr` is the owned C string and `&CStr` borrows one, as `str` and `&str`; `CStr..` ends at its NUL, so `&CStr` is one pointer and stays FFI-safe, and `c".."` is a `&'static CStr`. `CString` is gone. `VecMap` is `DenseMap` (`DenseMapIndex`), as sol has no `Vec`; `BTreeMap` and `BTreeSet` are `SortedMap` and `SortedSet`, as `Map` and `Set` do not name their hashing either. `Display` provides `displayStr(&this) str`, which says where the text comes from and keeps it apart from the cast `str.(x)`; `Fs.readToString` is `readToStr`. Kept: `Static` and the two meanings of `dyn`. Rejected: `IndexMap`, which in Rust is an insertion-ordered hash map; `toStr()`, which does not say that it is `Display`; a two-word `&CStr` like `&str`, which C cannot take.
 - **O186** *`Path` is owned (PRELUDE, `std.path`):* `Path` is the owned path and `&Path` borrows one, as `str` and `&str` and, since O185, `CStr` and `&CStr`; a path is built with `PathBuilder`, as text is with `StringBuilder`. `PathBuf` is gone. Rejected: Rust's borrowed `Path` and owned `PathBuf`, the split sol dropped for `str`.
 - **O187** *Shared mutable aliases (5.20):* `RcMut<T> := Rc<RefCell<T>>` in `std.cell`, `ArcMut<T> := Arc<Mutex<T>>` and `ArcRw<T> := Arc<RwLock<T>>` in `std.sync` are plain aliases, so `.copy`, `lock()`, `borrowMut()` and the rest of both types still work and a function that takes `Arc<Mutex<T>>` takes an `ArcMut<T>`. Each has the cast `This.(value T)`, written on the alias, which `std` may do as it owns `Rc` and `Arc` (O148): `ArcMut.(0)`. Rejected: types of their own, which would repeat the API of `Arc` and need a cast to reach it; a cast from `impl Into<Mutex<T>>`, whose `T` cannot be inferred from `ArcMut.(0)` and which, being a blanket `From`, would overlap the other casts of `Arc`.
+- **O188** *References to owners (3.3, 5.15):* for a fixed-length owner (`[]E`, `str`, `CStr`, `Path` and `distinct` types over one) a concrete `&O` is the view (`&str` is `&str..`, `&[]T` is `[&]T`), `&mut O` is a reference to the owner that can replace it, and `&mut O..` is the mutable view; in generic code `&T` and `&mut T` are references to the owner, which coerce to the view. So `replace(&mut text, ..)`, `IndexMut` of a `[dyn]str` and a generic `*slot = value` replace the string, and `Ptr.from(&x)` points at a `T`. Growable owners (`[dyn]E`, `StringBuilder`) are themselves behind `&` too, for the capacity. `T..` reads as the contents of a `T`, and is `T` for a non-owner, so `Map.get(key &K..)` takes a literal for a `str` key; an impl on a fixed-length owner is also one for `O..`, since its `&this` is the view, so the two hash alike; for a growable owner the impl has to agree with that of `[..]E`, unchecked. A view where the owner is needed is `ViewNotOwner`. Rejected: `&str` as the reference to the owner and `&str..` for every text parameter, since a literal has no owner; a generic `&T` that is the view, which made `Ptr.from(&x)` point at bytes as if at a box; `Ptr.from` on `&mut` only, and an `OwnedRef<T>`, which would spread to every function that holds a `&T`; a name `StrView` for `str..`; a fault on a hand-written `Hash` of an owner.
 
 **Open, to discuss later:**
 
-Decided: O1 to O187. The sample crate `testSolang` (a calculator: lexer, Pratt parser, evaluator; never compiled) exercises the core; what it raised is decided in O137 to O139.
+Decided: O1 to O188. The sample crate `testSolang` (a calculator: lexer, Pratt parser, evaluator; never compiled) exercises the core; what it raised is decided in O137 to O139.
 
 - Contracts, laws and property tests (C1 to C16) are a proposal in section 10, not yet decided; put off until the compiler in sol runs (O177).
 - Strictness levels (S1 to S20: an opt-in default plus `careful` and `critical` as bundles of restrictions, the overflow operators `+% +| +? /? %?`, `Finite` iterators, `#[recursionLimit]`) are a proposal in section 12, not yet decided; put off until the compiler in sol runs (O177).
