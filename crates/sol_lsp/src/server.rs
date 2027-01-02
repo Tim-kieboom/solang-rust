@@ -4,12 +4,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 
-use compiler::Mode;
+use ast::CrateId;
+use compiler::{Compiler, Mode};
 use serde_json::{Value, json};
 
 use crate::compile::{Compiled, compile};
 use crate::documents::{Documents, full_path};
-use crate::{diagnostics, hover, project, uri};
+use crate::{definition, diagnostics, hover, position, project, uri};
 
 const METHOD_NOT_FOUND: i32 = -32601;
 const INVALID_REQUEST: i32 = -32600;
@@ -72,11 +73,13 @@ impl Server {
                     "capabilities": {
                         "textDocumentSync": {"openClose": true, "change": 1, "save": true},
                         "hoverProvider": true,
+                        "definitionProvider": true,
                     },
                     "serverInfo": {"name": "sol-lsp", "version": env!("CARGO_PKG_VERSION")},
                 }),
             ),
             "textDocument/hover" => answer(id, self.hover(params)),
+            "textDocument/definition" => answer(id, self.definition(params)),
             "shutdown" => {
                 self.shut_down = true;
                 answer(id, Value::Null)
@@ -187,6 +190,29 @@ impl Server {
     }
 
     fn hover(&mut self, params: &Value) -> Value {
+        self.answer_at(params, |_, compiler, krate, path, line, character| {
+            hover::hover(compiler, krate, path, line, character)
+        })
+    }
+
+    fn definition(&mut self, params: &Value) -> Value {
+        self.answer_at(params, |server, compiler, krate, path, line, character| {
+            let found = definition::definition(compiler, krate, path, line, character);
+            // `std` is compiled from files that are not on disk
+            let found =
+                found.filter(|(path, ..)| server.documents.get(path).is_some() || path.is_file());
+            found.map_or(Value::Null, |(path, text, span)| {
+                json!({"uri": server.uri_of(path), "range": position::range_of(text, span)})
+            })
+        })
+    }
+
+    /// Asks `ask` about the place that `params` name, of a check of the text as it is now.
+    fn answer_at(
+        &mut self,
+        params: &Value,
+        ask: impl FnOnce(&Self, &Compiler, CrateId, &Path, usize, usize) -> Value,
+    ) -> Value {
         let path = params["textDocument"]["uri"]
             .as_str()
             .and_then(uri::to_path)
@@ -207,7 +233,8 @@ impl Server {
             }
             let compiled = &self.checked[&folder];
             match compiled.krate {
-                Some(krate) => hover::hover(
+                Some(krate) => ask(
+                    self,
                     &compiled.compiler,
                     krate,
                     &path,

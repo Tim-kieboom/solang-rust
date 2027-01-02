@@ -1,7 +1,7 @@
 # sol-lsp
 
-The language server of sol. It shows what `sol check` says while you type, and the type of what you hover over (the signature on the name of a call); there is no completion or go
-to definition yet.
+The language server of sol. It shows what `sol check` says while you type, the type of what you hover over (the signature on the name of a
+call) and goes to definitions in your project, not yet into `std`; there is no completion.
 
 A file is checked when a `Sol.toml` is above it. A `test_*` or `bench_*` file, or one under `tests/`, is checked
 as `sol check --tests` does.

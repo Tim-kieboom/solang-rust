@@ -87,3 +87,50 @@ pub(crate) fn word_at(text: &str, at: SpanLine) -> Option<(Span, String)> {
     };
     Some((span, word))
 }
+
+/// The first place at or after the start of `span` where `name` is written as a whole word, within `span`.
+pub(crate) fn name_in(text: &str, span: Span, name: &str) -> Option<Span> {
+    (span.start.line..=span.end.line).find_map(|line| {
+        let content: Vec<char> = line_of(text, line.checked_sub(1)?).chars().collect();
+        let from = if line == span.start.line {
+            span.start.offset
+        } else {
+            0
+        };
+        let length = name.chars().count();
+        let part =
+            |next: Option<&char>| next.is_some_and(|next| next.is_alphanumeric() || *next == '_');
+        let start = (from..content.len()).find(|&start| {
+            content[start..]
+                .iter()
+                .take(length)
+                .copied()
+                .eq(name.chars())
+                && !part(start.checked_sub(1).and_then(|before| content.get(before)))
+                && !part(content.get(start + length))
+        })?;
+        Some(Span {
+            path: span.path,
+            start: SpanLine {
+                line,
+                offset: start,
+            },
+            end: SpanLine {
+                line,
+                offset: start + length,
+            },
+        })
+    })
+}
+
+/// Whether the word at `at` can name an item: it is not after a `.`, in a comment or in a string.
+pub(crate) fn is_code_item(text: &str, at: SpanLine) -> bool {
+    let Some((span, _)) = word_at(text, at) else {
+        return false;
+    };
+    let line = line_of(text, at.line - 1);
+    let before: String = line.chars().take(span.start.offset).collect();
+    !before.ends_with('.')
+        && !before.contains("//")
+        && before.matches('"').count().is_multiple_of(2)
+}

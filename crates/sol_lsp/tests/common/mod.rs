@@ -39,6 +39,7 @@ pub fn open(server: &mut Server, uri: &str, text: &str) {
         "params": {"textDocument": {"uri": uri, "languageId": "sol", "version": 1, "text": text}}}));
 }
 
+#[allow(dead_code)] // not every test file changes one
 pub fn change(server: &mut Server, uri: &str, text: &str) {
     server.handle(&json!({"jsonrpc": "2.0", "method": "textDocument/didChange",
         "params": {"textDocument": {"uri": uri, "version": 2}, "contentChanges": [{"text": text}]}}));
