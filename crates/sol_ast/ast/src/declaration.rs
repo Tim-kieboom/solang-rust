@@ -59,7 +59,8 @@ pub struct StructField {
     pub attributes: Arr<Attribute>,
     /// Who can read the field (`pub`, `pub(crate)`, ...).
     pub visibility: Visibility,
-    /// Who can write the field: `mut(crate)` is `PubCrate`, `mut(this)` is `PubThis`; `Private` without `mut`.
+    /// Who can assign the field besides its package: `mut(crate)` is `PubCrate`, `mut` is `Pub` (wherever it is
+    /// readable), `mut(this)` is `PubThis`; `Private` without `mut`.
     pub write_visibility: Visibility,
     pub name: Ident,
     pub ty: TypeNode,

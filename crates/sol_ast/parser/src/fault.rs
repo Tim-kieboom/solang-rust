@@ -24,6 +24,9 @@ define_tagged_enum! {
         #[error("{0}")]
         Token(#[from] tokenizer::error::TokenFaultKind),
 
+        #[error("this visibility adds nothing: `mut` already gives it")]
+        RedundantVisibility,
+
         #[error("`{0}` is no ABI an `extern` block can have: only `\"C\"` is")]
         UnknownAbi(Box<str>),
 
@@ -284,9 +287,6 @@ define_tagged_enum! {
 
         #[error("a positional argument cannot follow a named argument")]
         PositionalAfterNamed,
-
-        #[error("expected `(crate)` or `(this)` after `mut` on a field")]
-        ExpectedWriteVisibility,
 
         #[error("a cast takes one parameter, or none for the default value")]
         CastParameterCount,

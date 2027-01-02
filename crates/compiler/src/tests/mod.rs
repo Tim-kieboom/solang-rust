@@ -27,6 +27,7 @@ mod fault_counts;
 mod fault_explain;
 mod fault_fixes;
 mod fault_text;
+mod field_mut;
 mod file_system;
 mod for_loops;
 mod format_strings;

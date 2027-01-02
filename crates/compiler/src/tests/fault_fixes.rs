@@ -146,3 +146,12 @@ fn a_map_written_as_a_chain_is_offered_the_arrow() {
         "f(opt ?int) { x := opt->Some{it} }",
     );
 }
+
+#[test]
+fn a_redundant_visibility_offers_to_remove_it() {
+    repairs(
+        "pub struct P(pub(crate) mut(crate) n int)\n",
+        "pub struct P(mut(crate) n int)\n",
+    );
+    repairs("pub struct P(mut n int)\n", "pub struct P(n int)\n");
+}

@@ -95,6 +95,7 @@ pub main(sys System) {
     println(f"after 4 comes {next(4)}")
     mut tally := Tally(count: 0)
     tally.twice()
+    tally.count += 1
     println(f"counted to {tally.count}")
     println(f"a wide tag takes {sizeOf<Wide>()} bytes")
     mut seen := Map<(int, str), uint>.()
@@ -337,7 +338,8 @@ struct Meter<F>(reading int, scale F)
 
 Meter<F>::reading(&this) int => this.reading + 1
 
-struct Tally(count int)
+// `pub mut`: any code that sees the field may assign it, another crate too
+struct Tally(pub mut count int)
 
 Tally::twice(&mut this) {
     mut bump := Fn{=> this.count += 1}

@@ -4,6 +4,11 @@ Items move here from [TODO.md](TODO.md) when they are finished: newest first, wi
 
 ## Implementation
 
+### `pub mut` fields
+- 2027-01-02 O189: `mut` alone makes a field assignable wherever it is readable, so another crate may assign and
+  update a `pub mut` field; `mut(crate)` also makes it readable in the crate; `RedundantVisibility` warns of
+  `pub(crate) mut(crate)` and of `mut` without `pub`, with a safe fix. `ExpectedWriteVisibility` is gone. This commit.
+
 ### A `&mut` to owned text refers to the owner
 - 2027-01-02 O188, the first part: `&mut str` is one pointer to the owned `str`, so `*name = ..`, `replace`, a generic
   `*slot = value` and `list[0] = ..` on a `[dyn]str` replace it, and it coerces to `&str`. This commit.

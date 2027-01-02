@@ -266,15 +266,24 @@ where
         viewer(from).can_see(visibility, owner.id().krate(), owner.package())
     }
 
-    /// Whether code of `from` may assign a field of the struct `owner` (GRAMMAR 2.6): its own package
-    /// may, the rest of the crate only with `mut(crate)`, another crate never.
-    pub(crate) fn assigns(&self, from: DefId, owner: DefId, write_visibility: Visibility) -> bool {
-        let (Some(from), Some(owner)) = (self.definition(from), self.definition(owner)) else {
-            return true;
-        };
-        from.id().krate() == owner.id().krate()
-            && (from.package() == owner.package()
-                || matches!(write_visibility, Visibility::PubCrate | Visibility::Pub))
+    /// Whether code of `from` may read `field` of the struct `owner` (GRAMMAR 2.6): what may assign it may
+    /// read it, and only `mut(crate)` gives more than `pub` does.
+    pub(crate) fn reads(&self, from: DefId, owner: DefId, field: &hir::Field) -> bool {
+        self.sees(from, owner, field.visibility)
+            || (field.write_visibility == Visibility::PubCrate
+                && self.sees(from, owner, Visibility::PubCrate))
+    }
+
+    /// Whether code of `from` may assign `field` of the struct `owner` (GRAMMAR 2.6): its own package may,
+    /// the rest of the crate with `mut(crate)`, and with `mut` whoever can read it.
+    pub(crate) fn assigns(&self, from: DefId, owner: DefId, field: &hir::Field) -> bool {
+        match field.write_visibility {
+            Visibility::Pub => self.reads(from, owner, field),
+            Visibility::PubCrate => self.sees(from, owner, Visibility::PubCrate),
+            Visibility::Private | Visibility::PubThis => {
+                self.sees(from, owner, Visibility::Private)
+            }
+        }
     }
 }
 

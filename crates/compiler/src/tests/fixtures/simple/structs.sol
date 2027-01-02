@@ -7,7 +7,7 @@ pub struct Data<T>(
     mut(crate) value int = 1,
     pub condition bool = true,
     pub mut(this) shared T,
-    pub(crate) mut(crate) both int = 0,
+    pub(crate) mut both int = 0,
 )::{
     value(&this) int => this.value
     set(&mut this, value int) {

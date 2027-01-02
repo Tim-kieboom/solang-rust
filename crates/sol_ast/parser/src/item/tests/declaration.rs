@@ -153,10 +153,10 @@ fn struct_field_errors_skip_the_field_only() {
         outcome.faults
     );
 
+    // `mut` alone is a field's too (O189): without `pub` it only adds a warning
     let outcome = parse("struct S(mut a int, b int)");
-    assert_eq!(outcome.shown, ["(struct S b:int)"]);
-    assert_eq!(outcome.faults, [FaultTag::ExpectedWriteVisibility]);
-    assert!(outcome.faults[0] == FaultTag::ExpectedWriteVisibility);
+    assert_eq!(outcome.shown, ["(struct S mut a:int b:int)"]);
+    assert_eq!(outcome.faults, [FaultTag::RedundantVisibility]);
 }
 
 #[test]

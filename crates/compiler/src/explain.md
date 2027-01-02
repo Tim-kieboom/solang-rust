@@ -920,13 +920,14 @@ g(a int, b int) {}
 f() { g(1, b: 2) }
 ```
 
-## ExpectedWriteVisibility
-After `mut` on a field stands `(crate)` or `(this)`.
+## RedundantVisibility
+A warning: a field's `mut` already gives this visibility. `mut(crate)` makes the field readable in the crate, and
+`mut` without `pub` lets nobody assign it who could not already.
 ```err
-struct P(pub mut(pub) x int)
+struct P(pub(crate) mut(crate) x int)
 ```
 ```ok
-struct P(pub mut(crate) x int)
+struct P(mut(crate) x int)
 ```
 
 ## CastParameterCount

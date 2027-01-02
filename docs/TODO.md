@@ -93,9 +93,7 @@ what first needs it. Checked against the compiler on 2027-01-01.
 - [ ] **`async`** and the rest of concurrency.
 
 ### Decided, not built yet
-- [ ] O189 (GRAMMAR 2.6): `pub mut x int` is assignable from other crates; `mut(crate)` also makes a field readable in
-  the crate; the warning `RedundantVisibility` (`pub(crate) mut(crate)`, `mut` without `pub`), with its fix and its
-  section in `explain.md`; a struct update in another crate needs `pub mut` on each field.
+- [ ] `mut(this)` and `pub(this)` are still parsed, although O132 removed them (GRAMMAR 2, 2.6).
 - [ ] What is left of O188 (GRAMMAR 3.3, 5.15, PRELUDE 4): `&mut str..` and `[&mut]T` as the mutable view of an owner,
   with `ViewNotOwner` and its section in `explain.md`; a concrete `&[]T` as the view (it is one pointer); a generic `&T`
   of an owner referring to the owner (it is the view, so `Ptr.from(&x)` points at the bytes); a `&mut` to a `[]T` or a

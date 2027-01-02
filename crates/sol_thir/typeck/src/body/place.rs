@@ -154,8 +154,10 @@ where
         let Some(declared) = self.checker.declared_struct(r#struct) else {
             return;
         };
-        let write_visibility = declared.fields[*index].write_visibility;
-        if !self.checker.assigns(self.def, r#struct, write_visibility) {
+        if !self
+            .checker
+            .assigns(self.def, r#struct, &declared.fields[*index])
+        {
             let name = name.as_str().into();
             self.fault(TypeFaultKind::AssignToPrivateField { name }, span);
         }

@@ -159,9 +159,7 @@ where
             match base {
                 Some(StructBase::Defaults) if field.default.is_some() => (),
                 Some(StructBase::Value(_)) => {
-                    let assigns =
-                        self.checker
-                            .assigns(self.def, literal.r#struct, field.write_visibility);
+                    let assigns = self.checker.assigns(self.def, literal.r#struct, field);
                     if !assigns {
                         self.fault(TypeFaultKind::PrivateFieldUpdate { name }, span);
                     }
@@ -176,7 +174,7 @@ where
 
     fn visible_field(&mut self, declared: &hir::Struct, r#struct: DefId, index: usize, span: Span) {
         let field = &declared.fields[index];
-        if !self.checker.sees(self.def, r#struct, field.visibility) {
+        if !self.checker.reads(self.def, r#struct, field) {
             let name = field.name.as_str().into();
             self.fault(TypeFaultKind::PrivateItem { name }, span);
         }

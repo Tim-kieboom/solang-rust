@@ -12,6 +12,7 @@ use ast::{
 };
 use std::sync::Arc;
 
+use faults::{Faultable, Fix, FixSafety};
 use tokenizer::token::{Ident, TokenKind, keyword::Keyword, symbol::Symbol};
 use utils::{
     collections::{array::Arr, shared_str::SharedStr},
@@ -19,7 +20,7 @@ use utils::{
 };
 
 use crate::{
-    Abort, AbortResult, FaultCursor, FaultKind, Place, Progress, Scope, StatementHost,
+    Abort, AbortResult, Fault, FaultCursor, FaultKind, Place, Progress, Scope, StatementHost,
     expect_ident, expect_symbol, expression, fault_at, fault_here, finish_statement,
     function_modifier, generics_definition,
     item::function::{
@@ -642,25 +643,30 @@ fn trait_associated_type<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     })
 }
 
-/// `[vis] [mut(crate) | mut(this)] name type [= default]`
+/// `[vis] ['mut' ['(' 'crate' ')']] name type [= default]`; `mut` alone is `Visibility::Pub`, "wherever it is
+/// readable"
 fn struct_field<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
     parser: &mut P,
 ) -> AbortResult<StructField> {
     let attributes = Arr::from_vec(leading_attributes(parser)?);
+    let read_start = parser.cursor().span();
     let visibility = visibility(parser.cursor())?;
+    let write_start = parser.cursor().span();
     let write_visibility = if parser.cursor().eat(&TokenKind::Keyword(Keyword::Mut)) {
-        match visibility_restriction(parser.cursor())? {
-            Some(restriction) => restriction,
-            None => {
-                return Err(fault_here(
-                    parser.cursor(),
-                    FaultKind::ExpectedWriteVisibility,
-                ));
-            }
-        }
+        visibility_restriction(parser.cursor())?.unwrap_or(Visibility::Pub)
     } else {
         Visibility::Private
     };
+    let write_end = parser.cursor().span();
+    match (visibility, write_visibility) {
+        (Visibility::PubCrate, Visibility::PubCrate) => {
+            redundant_visibility(parser.cursor(), read_start, write_start);
+        }
+        (Visibility::Private, Visibility::Pub) => {
+            redundant_visibility(parser.cursor(), write_start, write_end);
+        }
+        _ => (),
+    }
 
     let name = expect_ident(parser.cursor())?;
     let ty = ty(parser)?;
@@ -678,6 +684,22 @@ fn struct_field<'source, 'sinks, P: StatementHost<'source, 'sinks>>(
         ty,
         default,
     })
+}
+
+/// Warns of the words from `start` up to `next`, which the field's `mut` makes needless; the fix removes them.
+fn redundant_visibility(cursor: &mut FaultCursor, start: Span, next: Span) {
+    let span = Span {
+        end: next.start,
+        ..start
+    };
+    let fix = Fix {
+        span,
+        replacement: "".into(),
+        message: "remove it".into(),
+        safety: FixSafety::Safe,
+    };
+    let warning = Fault::new_warning(FaultKind::RedundantVisibility, start).with_fix(fix);
+    cursor.faults_mut().push(warning);
 }
 
 /// Whether the declaration had `invariant` clauses.
