@@ -558,6 +558,7 @@ where
             name: local.name.clone(),
             mutable: local.mutable,
             r#type: TypeId::ERROR,
+            span: local.span,
         });
         self.locals.insert(source, (declared, variable));
         declared

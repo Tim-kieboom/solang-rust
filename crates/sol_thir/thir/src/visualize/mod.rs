@@ -21,6 +21,7 @@ pub fn thir_to_code(thir: &Thir, crates: &Crates) -> String {
         types: thir.types(),
         items: thir.items_by_def(),
         writer: Writer::new(),
+        traits_of_impl: false,
     };
     for (def, item) in thir.items() {
         printer.item(def, item);
@@ -37,6 +38,7 @@ pub fn bodies_to_code(thir: &Thir, crates: &Crates) -> String {
         types: thir.types(),
         items: thir.items_by_def(),
         writer: Writer::new(),
+        traits_of_impl: false,
     };
     for (def, body) in thir.bodies() {
         let Some(value) = body.value() else {
@@ -61,12 +63,17 @@ pub fn bodies_to_code(thir: &Thir, crates: &Crates) -> String {
     printer.writer.finish()
 }
 
+/// The name of the type parameter that an `impl Trait` parameter declares.
+const IMPL: &str = "impl";
+
 struct Printer<'a> {
     crates: &'a Crates,
     types: &'a TypeTable,
     /// the typed items, to write what an associated function belongs to
     items: &'a BTreeMap<DefId, Item>,
     writer: Writer,
+    /// write an `impl` parameter with its traits, as the source does, rather than as the type parameter it is
+    traits_of_impl: bool,
 }
 
 impl Printer<'_> {
@@ -174,7 +181,17 @@ impl Printer<'_> {
             self.write("::");
         }
         self.write(signature.name.as_str());
-        self.generics(&signature.generics);
+        if self.traits_of_impl {
+            let declared: Vec<Ident> = signature
+                .generics
+                .iter()
+                .filter(|name| name.as_str() != IMPL)
+                .cloned()
+                .collect();
+            self.generics(&declared);
+        } else {
+            self.generics(&signature.generics);
+        }
         self.write("(");
         if let Some(this) = &signature.this {
             self.this(this);
@@ -187,10 +204,32 @@ impl Printer<'_> {
             }
             self.write(parameter.name.as_str());
             self.write(" ");
-            self.ty(parameter.r#type);
+            self.parameter_type(signature, parameter.r#type);
         }
         self.write(") ");
         self.ty(signature.return_type);
+    }
+
+    fn parameter_type(&mut self, signature: &Signature, id: TypeId) {
+        if !self.traits_of_impl {
+            return self.ty(id);
+        }
+        match self.types.get(id) {
+            Type::Reference { mutable, inner } => {
+                self.write(if mutable.is_mut() { "&mut " } else { "&" });
+                self.parameter_type(signature, *inner);
+            }
+            Type::Parameter { index, name } if &**name == IMPL => {
+                self.write(IMPL);
+                let bounds = signature.bounds.get(*index as usize);
+                let traits = bounds.into_iter().flat_map(|bounds| bounds.traits.iter());
+                for (position, r#trait) in traits.enumerate() {
+                    self.write(if position == 0 { " " } else { " + " });
+                    self.name(*r#trait);
+                }
+            }
+            _ => self.ty(id),
+        }
     }
 
     fn generics(&mut self, generics: &[Ident]) {
@@ -224,6 +263,24 @@ impl Printer<'_> {
     fn ty(&mut self, id: TypeId) {
         write_type(&mut self.writer, self.types, self.crates, id);
     }
+}
+
+/// The head of a function as sol writes it, for one whose types are those of `types`.
+pub fn write_signature(
+    writer: &mut Writer,
+    types: &TypeTable,
+    crates: &Crates,
+    signature: &Signature,
+) {
+    let mut printer = Printer {
+        crates,
+        types,
+        items: &BTreeMap::new(),
+        writer: Writer::new(),
+        traits_of_impl: true,
+    };
+    printer.signature(signature);
+    writer.write(&printer.writer.finish());
 }
 
 /// The type `id` of `types` in sol syntax. The printer of the MIR writes types with it too.

@@ -10,8 +10,11 @@ name = "sol-lsp"
 path = "src/main.rs"
 
 [dependencies]
+ast = { path = "../sol_ast/ast" }
+collect = { path = "../sol_ast/collect" }
 compiler = { path = "../compiler" }
 faults = { path = "../sol_common/faults" }
 serde_json = "1"
+thir = { path = "../sol_thir/thir" }
 toml = "0.9"
 utils = { path = "../sol_common/utils" }

@@ -20,6 +20,8 @@ pub struct Local {
     pub name: Ident,
     pub mutable: Mutable,
     pub r#type: TypeId,
+    /// where the name is declared; of no file for a local the compiler made
+    pub span: Span,
 }
 
 #[derive(Debug, Clone)]
@@ -392,6 +394,11 @@ impl Body {
 
     pub fn local(&self, id: LocalId) -> &Local {
         self.locals.force_get(id)
+    }
+
+    /// Every local of the body, the parameters among them.
+    pub fn locals(&self) -> impl Iterator<Item = &Local> {
+        self.locals.iter().map(|(_, local)| local)
     }
 
     pub fn expression(&self, id: ExpressionId) -> &Expression {

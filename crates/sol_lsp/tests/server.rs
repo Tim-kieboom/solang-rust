@@ -1,56 +1,11 @@
-use std::{fs, path::PathBuf};
+mod common;
 
+use common::{Project, change, close, open};
 use serde_json::{Value, json};
 use sol_lsp::{Server, transport};
 
 const CLEAN: &str = "pub main() {\n    x := 1\n    println(f\"{x}\")\n}\n";
 const UNKNOWN: &str = "pub main() {\n    println(f\"{missing}\")\n}\n";
-
-/// A project on disk, removed again at the end of the test.
-struct Project {
-    folder: PathBuf,
-}
-
-impl Project {
-    fn new(name: &str, files: &[(&str, &str)]) -> Self {
-        let folder = std::env::temp_dir().join(format!("sol-lsp-{}-{name}", std::process::id()));
-        let _ = fs::remove_dir_all(&folder);
-        fs::create_dir_all(folder.join("src")).unwrap();
-        let folder = folder.canonicalize().unwrap();
-        let manifest =
-            "[info]\nname = \"sample\"\nkind = \"bin\"\nversion = \"0.1.0\"\nedition = \"2026\"\n";
-        fs::write(folder.join("Sol.toml"), manifest).unwrap();
-        for (path, text) in files {
-            fs::write(folder.join(path), text).unwrap();
-        }
-        Self { folder }
-    }
-
-    fn uri(&self, path: &str) -> String {
-        format!("file://{}", self.folder.join(path).display())
-    }
-}
-
-impl Drop for Project {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.folder);
-    }
-}
-
-fn open(server: &mut Server, uri: &str, text: &str) {
-    server.handle(&json!({"jsonrpc": "2.0", "method": "textDocument/didOpen",
-        "params": {"textDocument": {"uri": uri, "languageId": "sol", "version": 1, "text": text}}}));
-}
-
-fn change(server: &mut Server, uri: &str, text: &str) {
-    server.handle(&json!({"jsonrpc": "2.0", "method": "textDocument/didChange",
-        "params": {"textDocument": {"uri": uri, "version": 2}, "contentChanges": [{"text": text}]}}));
-}
-
-fn close(server: &mut Server, uri: &str) {
-    server.handle(&json!({"jsonrpc": "2.0", "method": "textDocument/didClose",
-        "params": {"textDocument": {"uri": uri}}}));
-}
 
 /// The diagnostics published for `uri`, `None` when none were published for it.
 fn diagnostics(published: &[Value], uri: &str) -> Option<Vec<Value>> {
@@ -179,7 +134,8 @@ fn initialize_asks_for_whole_documents() {
 #[test]
 fn an_unknown_request_is_answered_with_an_error() {
     let mut server = Server::new();
-    let answer = server.handle(&json!({"jsonrpc": "2.0", "id": 7, "method": "textDocument/hover"}));
+    let answer =
+        server.handle(&json!({"jsonrpc": "2.0", "id": 7, "method": "textDocument/completion"}));
     assert_eq!(answer[0]["error"]["code"], -32601);
 }
 

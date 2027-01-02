@@ -609,9 +609,12 @@ dependencies = [
 name = "sol_lsp"
 version = "0.0.1"
 dependencies = [
+ "ast",
+ "collect",
  "compiler",
  "faults",
  "serde_json",
+ "thir",
  "toml",
  "utils",
 ]

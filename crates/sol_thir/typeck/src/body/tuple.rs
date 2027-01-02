@@ -108,6 +108,7 @@ where
                     name: Ident::new(&mut SharedStrFactory::default(), "tuple", span),
                     mutable: Mutable::Immut,
                     r#type: TypeId::ERROR,
+                    span: Span::new_error(),
                 });
                 self.unrolled.push((local, variable));
                 into.push(Statement::Let {

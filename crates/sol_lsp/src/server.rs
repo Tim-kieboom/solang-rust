@@ -7,8 +7,9 @@ use std::path::{Path, PathBuf};
 use compiler::Mode;
 use serde_json::{Value, json};
 
+use crate::compile::{Compiled, compile};
 use crate::documents::{Documents, full_path};
-use crate::{diagnostics, project, uri};
+use crate::{diagnostics, hover, project, uri};
 
 const METHOD_NOT_FOUND: i32 = -32601;
 const INVALID_REQUEST: i32 = -32600;
@@ -21,6 +22,8 @@ pub struct Server {
     changed: BTreeSet<PathBuf>,
     /// per project, the files that show diagnostics in the editor, by the URI they were published under
     shown: BTreeMap<PathBuf, BTreeSet<String>>,
+    /// the last check of each project, which hovers are answered from while nothing changed
+    checked: BTreeMap<PathBuf, Compiled>,
     shut_down: bool,
     exit_status: Option<u8>,
 }
@@ -36,7 +39,7 @@ impl Server {
             return vec![];
         };
         match message.get("id") {
-            Some(id) => vec![self.request(id, method)],
+            Some(id) => vec![self.request(id, method, &message["params"])],
             None => {
                 self.notification(method, &message["params"]);
                 vec![]
@@ -57,7 +60,7 @@ impl Server {
         self.exit_status
     }
 
-    fn request(&mut self, id: &Value, method: &str) -> Value {
+    fn request(&mut self, id: &Value, method: &str, params: &Value) -> Value {
         if self.shut_down {
             return error(id, INVALID_REQUEST, "the server was shut down");
         }
@@ -66,10 +69,14 @@ impl Server {
                 id,
                 json!({
                     // 1: the whole document with every change
-                    "capabilities": {"textDocumentSync": {"openClose": true, "change": 1, "save": true}},
+                    "capabilities": {
+                        "textDocumentSync": {"openClose": true, "change": 1, "save": true},
+                        "hoverProvider": true,
+                    },
                     "serverInfo": {"name": "sol-lsp", "version": env!("CARGO_PKG_VERSION")},
                 }),
             ),
+            "textDocument/hover" => answer(id, self.hover(params)),
             "shutdown" => {
                 self.shut_down = true;
                 answer(id, Value::Null)
@@ -124,23 +131,20 @@ impl Server {
     }
 
     fn check_project(&mut self, folder: &Path) -> Vec<Value> {
-        let tests = self
-            .documents
-            .inside(folder)
-            .any(|path| project::mode_for(folder, path) == Mode::Test);
-
-        let mode = if tests { Mode::Test } else { Mode::Normal };
-
         // code that is half typed may reach a bug of the compiler, which must not end the session
         let checked = catch_unwind(AssertUnwindSafe(|| {
-            diagnostics::check(folder, mode, &self.documents)
+            let compiled = self.compile_project(folder);
+            let found = diagnostics::of(folder, &compiled);
+            (compiled, found)
         }));
-        let Ok(found) = checked else {
+        let Ok((compiled, found)) = checked else {
+            self.checked.remove(folder);
             return vec![notification(
                 "window/showMessage",
                 json!({"type": 1, "message": "sol-lsp: the compiler crashed, see the log of the server"}),
             )];
         };
+        self.checked.insert(folder.to_path_buf(), compiled);
 
         let found: BTreeMap<String, Vec<Value>> = found
             .into_iter()
@@ -171,6 +175,49 @@ impl Server {
                 )
             })
             .collect()
+    }
+
+    fn compile_project(&self, folder: &Path) -> Compiled {
+        let tests = self
+            .documents
+            .inside(folder)
+            .any(|path| project::mode_for(folder, path) == Mode::Test);
+        let mode = if tests { Mode::Test } else { Mode::Normal };
+        compile(folder, mode, &self.documents)
+    }
+
+    fn hover(&mut self, params: &Value) -> Value {
+        let path = params["textDocument"]["uri"]
+            .as_str()
+            .and_then(uri::to_path)
+            .map(|path| full_path(&path));
+        let line = params["position"]["line"].as_u64();
+        let character = params["position"]["character"].as_u64();
+        let (Some(path), Some(line), Some(character)) = (path, line, character) else {
+            return Value::Null;
+        };
+        let Some(folder) = project::folder_of(&path) else {
+            return Value::Null;
+        };
+        catch_unwind(AssertUnwindSafe(|| {
+            // the text may have changed since the last check, which is still to come
+            if self.changed.contains(&folder) || !self.checked.contains_key(&folder) {
+                let compiled = self.compile_project(&folder);
+                self.checked.insert(folder.clone(), compiled);
+            }
+            let compiled = &self.checked[&folder];
+            match compiled.krate {
+                Some(krate) => hover::hover(
+                    &compiled.compiler,
+                    krate,
+                    &path,
+                    line as usize,
+                    character as usize,
+                ),
+                None => Value::Null,
+            }
+        }))
+        .unwrap_or(Value::Null)
     }
 
     fn uri_of(&self, path: &Path) -> String {
